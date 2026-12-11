@@ -85,7 +85,7 @@ def assert_same(actual: Any, expected: Any, path: str = "$") -> None:
 
 
 def leverage() -> Covenant:
-    return Covenant(CovenantType.max_debt_to_ebitda(4.5), Tenor.parse("3M"), "max_leverage")
+    return Covenant(CovenantType.max_debt_to_ebitda(4.5), "max_leverage").with_test_frequency(Tenor.parse("3M"))
 
 
 def leverage_spec() -> CovenantSpec:
@@ -137,12 +137,17 @@ def _covenant_modifiers() -> Any:
 
 def _spec_modifiers() -> Any:
     net_leverage = CovenantSpec(
-        Covenant(CovenantType.max_net_debt_to_ebitda(3.5), Tenor.parse("3M"), "max_net_leverage"), "net_debt"
+        Covenant(CovenantType.max_net_debt_to_ebitda(3.5), "max_net_leverage").with_test_frequency(Tenor.parse("3M")),
+        "net_debt",
     )
     schedule = ThresholdSchedule([("2026-01-01", 4.5), ("2026-07-01", 4.0)])
     return {
         "new": wire(
-            CovenantSpec(Covenant(CovenantType.max_net_debt_to_ebitda(3.5), Tenor.parse("3M"), "max_net_leverage"))
+            CovenantSpec(
+                Covenant(CovenantType.max_net_debt_to_ebitda(3.5), "max_net_leverage").with_test_frequency(
+                    Tenor.parse("3M")
+                )
+            )
         ),
         "with_metric": wire([leverage_spec(), net_leverage]),
         "with_denominator_metric": wire(net_leverage.with_denominator_metric("adjusted_ebitda")),

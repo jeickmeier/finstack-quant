@@ -14,7 +14,7 @@ use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_m
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::fractional::HurstExponent;
 use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_models::closed_form::{bs_price, heston_call_price_fourier};
+use finstack_quant_models::closed_form::{bs_price, heston_price};
 use finstack_quant_models::monte_carlo::discretization::exact_hw1f::ExactHullWhite1F;
 use finstack_quant_models::monte_carlo::discretization::qe_heston::QeHeston;
 use finstack_quant_models::monte_carlo::discretization::rough_heston::RoughHestonHybrid;
@@ -210,7 +210,7 @@ fn bench_heston_qe_pricer(c: &mut Criterion) {
         check_repeat(&checked, &price());
         let reference = {
             let dynamics = &params;
-            heston_call_price_fourier(
+            heston_price(
                 &finstack_quant_models::types::OptionContractParams {
                     spot: 100.0,
                     strike: 100.0,

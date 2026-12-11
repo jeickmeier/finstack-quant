@@ -22,10 +22,12 @@ class ScenarioSpec:
         Human-readable scenario name.
     description : str, optional
         Human-readable explanation of the scenario.
-    priority : int, default 0
-        Composition priority; lower values execute first.
-    resolution_mode : {"most_specific_wins", "cumulative"}
-        Hierarchy conflict policy.
+    priority : int, optional
+        Composition priority; lower values execute first. ``None`` uses the
+        Rust ``ScenarioSpec`` default (``0``).
+    resolution_mode : {"most_specific_wins", "cumulative"}, optional
+        Hierarchy conflict policy. ``None`` uses the Rust default
+        (``"most_specific_wins"``).
 
     Raises
     ------
@@ -52,8 +54,8 @@ class ScenarioSpec:
         operations: list[OperationSpec],
         name: str | None = None,
         description: str | None = None,
-        priority: int = 0,
-        resolution_mode: Literal["most_specific_wins", "cumulative"] = "most_specific_wins",
+        priority: int | None = None,
+        resolution_mode: Literal["most_specific_wins", "cumulative"] | None = None,
     ) -> None: ...
     @staticmethod
     def from_json(json: str) -> ScenarioSpec:

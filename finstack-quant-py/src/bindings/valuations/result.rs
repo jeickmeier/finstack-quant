@@ -165,5 +165,6 @@ serde_getters!(
             explanation = &s.inner.explanation;
             meta = &s.inner.meta;
             details = &s.inner.details;
+            metric_failure = &s.inner.metric_failure;
         }
 );

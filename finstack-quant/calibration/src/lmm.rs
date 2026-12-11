@@ -625,13 +625,10 @@ mod tests {
             "conversion must preserve the canonical Black premium: model={model_premium}, market={market_premium}"
         );
         // Independent analytical ATM Black premium, per unit annuity.
-        // The existing statrs normal-CDF approximation differs from the
-        // reference by about 2.1e-13 here. A 1e-12 absolute reference budget
-        // is less than $0.00001 on 10MM notional with a unit annuity; the
-        // premium-preserving conversion above retains its tighter budget.
+        // Verified to 1e-14 with libm::erfc-backed `norm_cdf`.
         let expected_premium = 0.002_854_023_497_798_254_7;
         assert!(
-            (model_premium - expected_premium).abs() < 1e-12,
+            (model_premium - expected_premium).abs() < 1e-14,
             "finite-expiry premium mismatch: model={model_premium}, market={expected_premium}"
         );
         assert!((base_vol - 0.25).abs() > 0.01);

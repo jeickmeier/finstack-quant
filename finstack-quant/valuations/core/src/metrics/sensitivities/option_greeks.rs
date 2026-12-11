@@ -89,66 +89,97 @@ where
             if let Some(inst) = instrument.as_any().downcast_ref::<I>()
                 && let Some(value) = inst.selected_model_greek(self.kind, context)?
             {
-                context.computed.insert(metric_id, value);
                 return Ok(value);
             }
         }
 
-        let base_pv =
-            matches!(self.kind, OptionGreekKind::Volga).then(|| context.base_value.amount());
         let bumps = GreekBumps::from(&super::bump_config::resolve(context)?);
-        let inst: &I = context.instrument_as()?;
-        let greeks = inst.option_greeks(
-            &context.curves,
-            context.as_of,
-            &OptionGreeksRequest {
-                greek: self.kind,
-                base_pv,
-                bumps,
-            },
-        )?;
-        store_available_greeks(context, self.kind, greeks);
-        context.computed_metric(&metric_id)
+        let value = if let Some(cache) = context.ext::<NativeGreeks>()
+            && cache.bumps == bumps
+            && let Some(value) = cache.get(self.kind)
+        {
+            value
+        } else {
+            let inst = context.instrument_as::<I>()?;
+            let values = inst.option_greeks_with_context(
+                context,
+                &OptionGreeksRequest {
+                    greek: self.kind,
+                    base_pv: matches!(self.kind, OptionGreekKind::Volga)
+                        .then(|| context.base_value.amount()),
+                    bumps,
+                },
+            )?;
+            let cache = NativeGreeks { bumps, values };
+            let value = cache
+                .get(self.kind)
+                .ok_or_else(|| crate::metrics::metric_not_found(metric_id))?;
+            // A single-field finite difference offers nothing to reuse. Keep
+            // any previous analytical bundle across such requests.
+            if cache.has_siblings(self.kind) {
+                context.set_ext(cache);
+            }
+            value
+        };
+        if self.kind == OptionGreekKind::Theta {
+            record_daily_theta(context, value);
+        }
+        Ok(value)
     }
 }
 
-/// Cache every greek the provider returned so later metric requests reuse it.
-///
-/// Theta is cached only when it is the requested greek: asking for Delta must
-/// not fill the theta breakdown that the generic theta calculator would
-/// otherwise produce. Analytic theta is a one-day value (on the
-/// `theta_day_basis` day basis) with no cashflow component, so it is reported
-/// entirely as roll-down over a one-day period.
-fn store_available_greeks(
-    context: &mut MetricContext,
-    requested_kind: OptionGreekKind,
-    greeks: OptionGreeks,
-) {
-    for (metric, value) in [
-        (MetricId::Delta, greeks.delta),
-        (MetricId::Gamma, greeks.gamma),
-        (MetricId::Vega, greeks.vega),
-        (MetricId::Rho, greeks.rho_bp),
-        (MetricId::ForeignRho, greeks.foreign_rho_bp),
-        (MetricId::Vanna, greeks.vanna),
-        (MetricId::Volga, greeks.volga),
-    ] {
-        if let Some(value) = value {
-            context.computed.entry(metric).or_insert(value);
+/// Calculated together, but published only by each selected calculator.
+/// A registered replacement must always get its own turn in dependency order.
+struct NativeGreeks {
+    bumps: GreekBumps,
+    values: OptionGreeks,
+}
+
+impl NativeGreeks {
+    fn get(&self, kind: OptionGreekKind) -> Option<f64> {
+        match kind {
+            OptionGreekKind::Delta => self.values.delta,
+            OptionGreekKind::Gamma => self.values.gamma,
+            OptionGreekKind::Vega => self.values.vega,
+            OptionGreekKind::Theta => self.values.theta,
+            OptionGreekKind::Rho => self.values.rho_bp,
+            OptionGreekKind::ForeignRho => self.values.foreign_rho_bp,
+            OptionGreekKind::Vanna => self.values.vanna,
+            OptionGreekKind::Volga => self.values.volga,
         }
     }
-    if matches!(requested_kind, OptionGreekKind::Theta)
-        && let Some(theta) = greeks.theta
-    {
-        context.computed.entry(MetricId::Theta).or_insert(theta);
-        context.computed.entry(MetricId::ThetaCarry).or_insert(0.0);
-        context
-            .computed
-            .entry(MetricId::ThetaRollDown)
-            .or_insert(theta);
-        context
-            .computed
-            .entry(MetricId::ThetaPeriodDays)
-            .or_insert(1.0);
+
+    fn has_siblings(&self, kind: OptionGreekKind) -> bool {
+        [
+            OptionGreekKind::Delta,
+            OptionGreekKind::Gamma,
+            OptionGreekKind::Vega,
+            OptionGreekKind::Theta,
+            OptionGreekKind::Rho,
+            OptionGreekKind::ForeignRho,
+            OptionGreekKind::Vanna,
+            OptionGreekKind::Volga,
+        ]
+        .into_iter()
+        .any(|other| other != kind && self.get(other).is_some())
     }
+}
+
+/// Daily analytical theta has no cashflow component and is entirely roll-down.
+fn record_daily_theta(context: &mut MetricContext, theta: f64) {
+    context.computed.entry(MetricId::ThetaCarry).or_insert(0.0);
+    context
+        .computed
+        .entry(MetricId::ThetaRollDown)
+        .or_insert(theta);
+    // One theta day on the configured basis, in calendar days: a
+    // trading-day theta (252/yr) covers 365/252 calendar days, so a
+    // consumer pairing it with a calendar window sees the mismatch.
+    let calendar_days = context
+        .get_metric_pricing_overrides()
+        .map_or(1.0, |overrides| 365.0 / overrides.theta_days_per_year());
+    context
+        .computed
+        .entry(MetricId::ThetaPeriodDays)
+        .or_insert(calendar_days);
 }

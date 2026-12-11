@@ -50,8 +50,7 @@ pub const CREDIT_GENERIC_FACTOR_ID: &str = "credit::generic";
 /// looked up from `issuer_betas`. `issuer_betas` must be sorted by
 /// `issuer_id` (binary search is used). `hierarchy` defines the level
 /// ordering and dimension keys used to build factor IDs.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditHierarchicalConfig {
     /// Dependency filter; defaults to "any credit-curve dependency".

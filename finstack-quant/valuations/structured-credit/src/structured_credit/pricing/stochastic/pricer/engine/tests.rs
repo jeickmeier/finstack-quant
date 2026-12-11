@@ -1,6 +1,5 @@
 use super::super::config::StochasticPricerConfig;
 use super::collector::{PathTrancheMetrics, ScenarioCollector, expected_shortfall};
-use super::factors::PREPAY_FACTOR_SEED_SALT;
 use super::*;
 use crate::structured_credit::pricing::stochastic::calibrations::{
     clo_default_spec, rmbs_default_spec, rmbs_prepay_spec,
@@ -525,7 +524,6 @@ mod core_tests {
                         .monthly_shock(
                             &prepared,
                             36,
-                            z,
                             z,
                             &mut pricer.prepayment_path(&prepared, (0, false)),
                         )
@@ -1151,196 +1149,6 @@ mod per_name_copula_tests {
         }
     }
 
-    /// Regression: `TwoFactor { correlation: 0.0 }` means the prepayment factor
-    /// is INDEPENDENT of credit. Collapsing it into the single-factor arm
-    /// (`|rho| <= f64::EPSILON` returning `None`) would share one factor —
-    /// implied correlation +1, the exact opposite of what was asked for.
-    #[test]
-    fn zero_correlation_is_independent_not_shared() {
-        let mut two = copula_config(0.06, 0.20, 12, PoolGranularity::PerName, 16);
-        two.tree_config.factor_spec =
-            LatentFactorSpec::two_factor(0.20, 0.25, 0.0).expect("valid model inputs");
-        assert_eq!(
-            StochasticPricer::new(two)
-                .factor_correlation()
-                .expect("two-factor spec is supported"),
-            Some(0.0),
-            "rho = 0 must stay a two-factor spec, not collapse to single-factor"
-        );
-
-        let mut single = copula_config(0.06, 0.20, 12, PoolGranularity::PerName, 16);
-        single.tree_config.factor_spec = LatentFactorSpec::SingleFactor {
-            volatility: 0.20,
-            mean_reversion: 0.0,
-        };
-        assert_eq!(
-            StochasticPricer::new(single)
-                .factor_correlation()
-                .expect("single-factor spec is supported"),
-            None,
-            "only SingleFactor shares the credit factor"
-        );
-    }
-
-    /// Prepayment and default must be driven by SEPARATE factors
-    /// correlated at the configured level.
-    ///
-    /// `monthly_shock` built `let factors = [factor]` — one scalar handed to
-    /// both `conditional_smm` and `conditional_mdr` — so the implied
-    /// prepay/default correlation was +/-1 regardless of the -0.30 configured
-    /// in the shipped RMBS/CLO calibrations, so a user calibrating a two-factor
-    /// model silently got a single-factor one.
-    ///
-    /// The correlation is measured ACROSS PATHS, not across months. Under the
-    /// canonical single-draw copula (kappa = 0 is a random walk) each
-    /// path's factor is constant over the horizon, so a time-series
-    /// correlation is degenerate — any two constant series correlate at 1.
-    /// Cross-sectional is also the quantity that matters: it is the dependence
-    /// between the two channels' realizations.
-    #[test]
-    fn prepay_factor_is_correlated_not_identical_to_the_credit_factor() {
-        const RHO: f64 = -0.30;
-        const PATHS: usize = 20_000;
-
-        let mut cfg = copula_config(0.06, 0.20, 12, PoolGranularity::PerName, 16);
-        cfg.tree_config.factor_spec =
-            LatentFactorSpec::two_factor(0.20, 0.25, RHO).expect("valid model inputs");
-        let pricer = StochasticPricer::new(cfg);
-
-        let rho = pricer
-            .factor_correlation()
-            .expect("factor spec is supported")
-            .expect("a two-factor spec must expose its correlation");
-        assert!(
-            (rho - RHO).abs() < 1e-12,
-            "the configured correlation must reach the engine, got {rho}"
-        );
-        let scale = (1.0 - rho * rho).sqrt();
-
-        // Reconstruct each path's period-0 credit and prepay factor exactly as
-        // the engine builds them.
-        let (mut sum_c, mut sum_p, mut sum_cc, mut sum_pp, mut sum_cp) =
-            (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
-        for path in 0..PATHS as u64 {
-            let mut credit_rng = PhiloxRng::new(pricer.config.tree_config.seed).substream(path);
-            let credit = credit_rng.next_std_normal().expect("normal draw");
-
-            let mut indep_rng =
-                PhiloxRng::new(pricer.config.tree_config.seed ^ PREPAY_FACTOR_SEED_SALT)
-                    .substream(path);
-            let indep = indep_rng.next_std_normal().expect("normal draw");
-
-            let prepay = rho * credit + scale * indep;
-
-            sum_c += credit;
-            sum_p += prepay;
-            sum_cc += credit * credit;
-            sum_pp += prepay * prepay;
-            sum_cp += credit * prepay;
-        }
-
-        let n = PATHS as f64;
-        let mean_c = sum_c / n;
-        let mean_p = sum_p / n;
-        let var_c = sum_cc / n - mean_c * mean_c;
-        let var_p = sum_pp / n - mean_p * mean_p;
-        let cov = sum_cp / n - mean_c * mean_p;
-        let realized = cov / (var_c.sqrt() * var_p.sqrt());
-
-        assert!(
-            (realized - RHO).abs() < 0.02,
-            "realized prepay/default factor correlation {realized:.4} must be \
-             near the configured {RHO}. A value near +/-1 means both channels \
-             still share one factor."
-        );
-        assert!(
-            (var_p - 1.0).abs() < 0.05,
-            "the prepay factor must keep a unit-variance marginal so the \
-             prepayment model's calibration is untouched, got {var_p:.4}"
-        );
-
-        // The formula above is only meaningful if the ENGINE actually consumes
-        // the second factor. Same deal, same seed, same credit factors — only
-        // the factor spec differs, so any difference in realized prepayment
-        // proves the prepay channel is reading its own series.
-        let deal = clo_deal(40);
-        let smm_for = |spec: LatentFactorSpec| -> f64 {
-            let mut cfg = copula_config(0.06, 0.20, 36, PoolGranularity::PerName, 16);
-            cfg.tree_config.factor_spec = spec;
-            // A STOCHASTIC prepay model, or the factor is ignored entirely and
-            // the comparison is vacuous.
-            cfg.tree_config.prepay_spec = rmbs_prepay_spec(0.06);
-            let pricer = StochasticPricer::new(cfg);
-            let prepared = pricer
-                .prepare_run(&deal, &MarketContext::new())
-                .expect("prepared run");
-            let factors: Vec<f64> = (0..24).map(|m| ((m as f64) * 0.37).sin()).collect();
-            pricer
-                .path_shocks_from_factors(&deal, &factors, (0, false), &prepared)
-                .expect("path shocks")
-                .iter()
-                .map(|s| s.smm)
-                .sum()
-        };
-
-        let two_factor =
-            smm_for(LatentFactorSpec::two_factor(0.20, 0.25, RHO).expect("valid model inputs"));
-        let single_factor = smm_for(LatentFactorSpec::SingleFactor {
-            volatility: 1.0,
-            mean_reversion: 0.0,
-        });
-        assert!(
-            (two_factor - single_factor).abs() > 1e-9,
-            "a two-factor spec must produce different prepayment from a \
-             single-factor one on identical credit factors: {two_factor} vs \
-             {single_factor}. Equal values mean the engine is still handing one \
-             scalar to both channels."
-        );
-    }
-
-    /// Antithetic pairs `(2k, 2k+1)` negate the credit factors, so the
-    /// pair's prepayment factors `rho * Z_credit + sqrt(1 - rho^2) * Z_indep`
-    /// must be exact negatives too: the independent draw has to come from
-    /// the pair's shared substream and be negated on the odd member. Drawing
-    /// it from `substream(path_index)` left the pair's prepayment channel
-    /// independent.
-    #[test]
-    fn antithetic_pair_prepayment_factors_sum_to_zero() {
-        let mut cfg = copula_config(0.06, 0.20, 12, PoolGranularity::PerName, 16);
-        cfg.tree_config.factor_spec =
-            LatentFactorSpec::two_factor(0.20, 0.25, -0.30).expect("valid model inputs");
-        let pricer = StochasticPricer::new(cfg);
-        let prepared = pricer
-            .prepare_run(&clo_deal(10), &MarketContext::new())
-            .expect("prepared run");
-        let credit: Vec<f64> = (0..12).map(|m| ((m as f64) * 0.61).cos()).collect();
-        let negated: Vec<f64> = credit.iter().map(|z| -z).collect();
-        for pair in [0usize, 3] {
-            let first = pricer
-                .prepay_factors(&credit, (2 * pair, true), &prepared)
-                .expect("normal draws")
-                .expect("two-factor spec");
-            let second = pricer
-                .prepay_factors(&negated, (2 * pair + 1, true), &prepared)
-                .expect("normal draws")
-                .expect("two-factor spec");
-            for (a, b) in first.iter().zip(&second) {
-                assert!(a.abs() > 0.0);
-                assert!((a + b).abs() < 1e-15, "pair {pair}: {a} + {b} != 0");
-            }
-        }
-        // Without antithetic pairing, neighbouring paths stay independent.
-        let first = pricer
-            .prepay_factors(&credit, (0, false), &prepared)
-            .expect("normal draws")
-            .expect("two-factor spec");
-        let second = pricer
-            .prepay_factors(&negated, (1, false), &prepared)
-            .expect("normal draws")
-            .expect("two-factor spec");
-        assert!(first.iter().zip(&second).any(|(a, b)| (a + b).abs() > 1e-3));
-    }
-
     /// Burnout must ACCUMULATE across a path, not sit at 1.0.
     ///
     /// `update_burnout` had zero production callers and the engine passed a
@@ -1372,7 +1180,7 @@ mod per_name_copula_tests {
         // Exercise the month loop directly so the state is observable.
         for month in 1..=24u32 {
             let _ = pricer
-                .monthly_shock(&prepared, month, 1.5, 1.5, &mut prepayment)
+                .monthly_shock(&prepared, month, 1.5, &mut prepayment)
                 .expect("valid monthly shock");
         }
 
@@ -1414,7 +1222,7 @@ mod per_name_copula_tests {
             let mut previous_high = false;
             for month in 1..=12 {
                 let smm = pricer
-                    .monthly_shock(&prepared, month, 0.0, 0.0, &mut prepayment)
+                    .monthly_shock(&prepared, month, 0.0, &mut prepayment)
                     .expect("valid monthly shock")
                     .smm;
                 assert!((smm - low).abs() < 1e-14 || (smm - high).abs() < 1e-14);
@@ -1565,7 +1373,7 @@ mod per_name_copula_tests {
             let factors = [0.0; 12];
             let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
             let shock = pricer
-                .aggregate_monthly_shocks(&prepared, 0, &factors, &factors, &mut prepayment)
+                .aggregate_monthly_shocks(&prepared, 0, &factors, &mut prepayment)
                 .expect("pool shock");
             assert!((shock.mdr + (-hazard / 12.0).exp_m1()).abs() < 1e-14);
             assert!(((1.0 - shock.mdr).powi(12) - (-hazard).exp()).abs() < 1e-14);
@@ -1588,7 +1396,7 @@ mod per_name_copula_tests {
         let factors = [-1.0, 0.0, 0.4];
         let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
         let shock = pricer
-            .aggregate_monthly_shocks(&prepared, 0, &factors, &factors, &mut prepayment)
+            .aggregate_monthly_shocks(&prepared, 0, &factors, &mut prepayment)
             .expect("shock");
         let mean = -0.2;
         assert!((shock.recovery_factor - mean).abs() < 1e-15);

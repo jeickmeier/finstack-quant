@@ -1,13 +1,57 @@
 //! [`Pcg64Rng`] deterministic generator and [`box_muller`] sampling.
 
-use rand::RngCore;
-use rand_pcg::Pcg64;
+/// PCG default 128-bit LCG multiplier (O'Neill 2014, `pcg_setseq_128`).
+const PCG_MULTIPLIER: u128 = 0x2360_ED05_1FC6_5DA4_4385_DF64_9FCC_F645;
+
+/// PCG XSL-RR 128/64 (O'Neill 2014): a 128-bit LCG with an odd per-stream
+/// increment and a xorshift-low / random-rotate output to 64 bits. Its output
+/// is bit-identical to `rand_pcg::Pcg64` (pinned by the random-module tests).
+#[derive(Clone)]
+pub(super) struct Pcg64 {
+    state: u128,
+    increment: u128,
+}
+
+impl Pcg64 {
+    fn new(state: u128, stream: u128) -> Self {
+        let increment = (stream << 1) | 1;
+        let mut pcg = Self {
+            state: state.wrapping_add(increment),
+            increment,
+        };
+        pcg.step();
+        pcg
+    }
+
+    #[inline]
+    fn step(&mut self) {
+        self.state = self
+            .state
+            .wrapping_mul(PCG_MULTIPLIER)
+            .wrapping_add(self.increment);
+    }
+
+    #[inline]
+    pub(super) fn next_u64(&mut self) -> u64 {
+        self.step();
+        let rot = (self.state >> 122) as u32;
+        let xsl = ((self.state >> 64) as u64) ^ (self.state as u64);
+        xsl.rotate_right(rot)
+    }
+}
+
+/// The state is not printed, matching the upstream generator.
+impl std::fmt::Debug for Pcg64 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Pcg64 {}")
+    }
+}
 
 /// PCG XSL-RR 128/64 with an explicit seed and stream and a cached normal companion.
 /// A clone copies both the PCG state and any pending companion.
 #[derive(Clone, Debug)]
 pub struct Pcg64Rng {
-    inner: Pcg64,
+    pub(super) inner: Pcg64,
     pub(super) cached_normal: Option<f64>,
 }
 

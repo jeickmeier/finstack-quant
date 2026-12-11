@@ -122,8 +122,7 @@ use super::super::traits::StochasticProcess;
 use crate::monte_carlo::traits::ProcessMetadata;
 use crate::volatility::heston::HestonParams;
 
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawHestonProcessParams")]
 /// Risk-neutral Heston variance dynamics and continuously compounded carry.
 ///
@@ -150,8 +149,7 @@ pub struct HestonProcessParams {
 /// Mirrors the serialized (flat) field layout exactly; conversion runs
 /// [`HestonProcessParams::new`] validation. Flat rather than a flattened
 /// [`HestonParams`] because serde's `flatten` ignores unknown fields.
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawHestonProcessParams {
     /// Continuously compounded risk-free rate as an annual decimal.

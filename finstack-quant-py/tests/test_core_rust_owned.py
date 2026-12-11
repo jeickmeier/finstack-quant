@@ -132,9 +132,6 @@ def test_fx_delta_vol_wing_pairing_is_the_rust_constructor_check(
             [0.1],
             [0.01],
             [0.005],
-            delta_convention="forward_unadjusted",
-            atm_convention="delta_neutral_straddle",
-            butterfly_convention="smile",
             rr_10d=rr_10d,
             bf_10d=bf_10d,
         )

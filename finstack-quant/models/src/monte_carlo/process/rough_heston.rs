@@ -81,8 +81,7 @@ use finstack_quant_core::math::fractional::HurstExponent;
 /// flattened on the wire. The rough specification requires positive v₀, κ, θ, σᵥ and ρ ∈ (−1, 1). `r` and `q` must be finite.
 /// The Hurst exponent is validated by [`HurstExponent`]; a warning is logged
 /// when `H ≥ 0.5` (non-rough regime).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(from = "RawRoughHestonParams")]
 pub struct RoughHestonParams {
     /// Risk-free rate (annual, continuously compounded).
@@ -101,8 +100,7 @@ pub struct RoughHestonParams {
 /// Flat rather than a flattened [`HestonParams`] because serde's `flatten`
 /// ignores unknown fields. Like a struct literal, it does not validate;
 /// [`RoughHestonParams::validate`] runs before use.
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawRoughHestonParams {
     /// Risk-free rate (annual, continuously compounded).

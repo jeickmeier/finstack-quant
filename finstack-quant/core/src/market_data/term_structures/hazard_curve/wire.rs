@@ -1,18 +1,18 @@
 //! Validated serialization adapters for [`HazardCurve`].
 
+use super::super::common::PiecewiseLinearAdjustment;
 use super::*;
 use crate::currency::Currency;
 use crate::dates::{Date, DayCount};
 
 /// Raw serializable state of a [`HazardCurve`].
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RawHazardCurve {
     /// Curve identifier.
     pub id: String,
     /// Base date.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub base: Date,
     /// Day count convention.
     pub day_count: DayCount,
@@ -38,6 +38,9 @@ pub(super) struct RawHazardCurve {
     /// Source coordinate anchor for conditioned curves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<HazardConditionSource>,
+    /// Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adjustment: Option<PiecewiseLinearAdjustment>,
 }
 
 impl From<HazardCurve> for RawHazardCurve {
@@ -48,6 +51,8 @@ impl From<HazardCurve> for RawHazardCurve {
             .zip(curve.lambdas.iter())
             .map(|(&t, &lambda)| (t, lambda))
             .collect();
+
+        let adjustment = (!curve.adjustment.is_zero()).then_some(curve.adjustment);
 
         RawHazardCurve {
             id: curve.id.to_string(),
@@ -62,6 +67,7 @@ impl From<HazardCurve> for RawHazardCurve {
             hazard_calibration: curve.hazard_calibration,
             fx_policy: curve.fx_policy,
             source: curve.source,
+            adjustment,
         }
     }
 }
@@ -82,6 +88,7 @@ impl TryFrom<RawHazardCurve> for HazardCurve {
             .currency_opt(state.currency)
             .fx_policy_opt(state.fx_policy);
         builder.source = state.source;
+        builder.adjustment = state.adjustment.unwrap_or_default();
         builder.build()
     }
 }

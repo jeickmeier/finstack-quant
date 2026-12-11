@@ -32,7 +32,7 @@ finstack-quant-models = { path = "../finstack-quant/models", version = "0.11.0-d
 finstack-quant-factor = { path = "../finstack-quant/factor", version = "0.11.0-dev.202610210600" }
 finstack-quant-valuations = { path = "../finstack-quant/valuations", version = "0.11.0-dev.202610210600" }
 finstack-quant-calibration = { path = "../finstack-quant/calibration", version = "0.11.0-dev.202610210600" }
-finstack_quant = { package = "finstack-quant", path = "../finstack-quant", version = "0.11.0-dev.202610210600", features = ["jsonschema-validate"] }
+finstack_quant = { package = "finstack-quant", path = "../finstack-quant", version = "0.11.0-dev.202610210600" }
 finstack-quant-features = { path = "../finstack-quant/features", version = "0.11.0-dev.202610210600" }
 finstack-quant-statements = { path = "../finstack-quant/statements", version = "0.11.0-dev.202610210600" }
 finstack-quant-statements-analytics = { path = "../finstack-quant/statements-analytics", version = "0.11.0-dev.202610210600" }
@@ -49,7 +49,6 @@ indexmap = { workspace = true }
 
 # Needed for Month enum used in Date bindings
 time = { workspace = true }
-strum = { workspace = true }
 rust_decimal = { workspace = true }
 
 # Build-graph alignment, not used by the binding's code. `maturin develop`
@@ -60,7 +59,7 @@ rust_decimal = { workspace = true }
 # These entries turn on, for the extension build, exactly the features the
 # workspace build already has; scripts/tests/test_build_feature_alignment.py
 # fails when the two graphs drift apart again.
-rand = { version = "0.9.3", default-features = false, features = ["std", "os_rng"] }
+getrandom = { version = "0.3", features = ["std"] }
 either = { version = "1", default-features = false, features = ["use_std"] }
 fastrand = "2"
 bit-set = "0.8"
@@ -69,7 +68,9 @@ bitflags = { version = "2", features = ["std"] }
 
 [build-dependencies]
 # Same alignment for the proc-macro side: serde_derive and thiserror are built
-# against syn, and the WASM binding's macros enable these features on it.
+# against syn 3, and the workspace build turns these features on through
+# `wasm-bindgen-macro-support` (all four) and the workspace proc-macro crates
+# (`full`, `visit-mut`).
 syn = { version = "3", features = ["extra-traits", "full", "visit", "visit-mut"] }
 
 [lints]

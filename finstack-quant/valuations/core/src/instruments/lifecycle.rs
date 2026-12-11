@@ -32,6 +32,11 @@ where
         Ok(Self { instrument })
     }
 
+    /// The enclosing composite has already validated every child and its overrides.
+    pub(crate) fn validated_child(instrument: &'a I) -> Self {
+        Self { instrument }
+    }
+
     /// Return the instrument carrying this validation.
     pub fn instrument(&self) -> &'a I {
         self.instrument

@@ -8,10 +8,9 @@ use crate::{Error, Result, dates::VolatilityClock, types::CurveId};
 /// Values are annualized decimal volatilities in tenor-major order. Unlike an
 /// expiry surface, the first grid axis is the underlying tenor, so interpolation
 /// never treats tenor as elapsed option time. Computation lives in models.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "VolCubeExpirySliceWire", into = "VolCubeExpirySliceWire")]
-#[cfg_attr(feature = "json-schema", schemars(try_from = "VolCubeExpirySliceWire"))]
+#[schemars(try_from = "VolCubeExpirySliceWire")]
 pub struct VolCubeExpirySlice {
     id: CurveId,
     expiry: f64,
@@ -23,8 +22,7 @@ pub struct VolCubeExpirySlice {
     expiry_clock: Option<VolatilityClock>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct VolCubeExpirySliceWire {
     id: String,

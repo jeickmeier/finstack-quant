@@ -243,7 +243,8 @@ def symmetric_eigen(
     tuple[list[float], list[list[float]]]
         ``(eigenvalues, eigenvectors)`` where ``eigenvectors[i][k]`` is
         the ``i``-th component of the ``k``-th eigenvector (eigenvectors
-        are the columns). Eigenvalues are not sorted.
+        are the columns). Eigenvalues are not sorted. Every returned
+        eigenvalue and eigenvector entry is finite.
 
     Raises
     ------
@@ -254,6 +255,9 @@ def symmetric_eigen(
         If ``matrix`` is not a numeric sequence/array or contains ``bool`` values.
     ValueError
         If the input is not a square nested list / 2-D array.
+    RuntimeError
+        If the decomposition exceeds 1,000 total QR iterations or an eigenvalue
+        or eigenvector entry is non-finite, including overflow from finite input.
 
     Examples
     --------

@@ -58,7 +58,8 @@ def test_convertible_credit_move_is_not_counted_as_rates(method: str | dict) -> 
         ),
     )
     payload = json.loads(result.to_json())
-    assert float(payload["rates_curves_pnl"]["amount"]) == 0.0
+    # Rolled-forward rate moves leave only float noise on unchanged rates.
+    assert abs(float(payload["rates_curves_pnl"]["amount"])) < 1e-6
     credit = float(payload["credit_curves_pnl"]["amount"])
     assert credit < 0.0
     assert abs(credit) > 5.0 * abs(float(payload["residual"]["amount"]))

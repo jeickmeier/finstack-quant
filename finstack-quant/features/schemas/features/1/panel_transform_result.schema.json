@@ -31,6 +31,34 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Ordered result columns from a panel transform pipeline.",
+  "examples": [
+    {
+      "columns": [
+        {
+          "name": "ret_1d",
+          "values": [
+            null,
+            0.02,
+            -0.00980392156863,
+            null,
+            0.01,
+            0.019801980198
+          ]
+        },
+        {
+          "name": "ret_1d_z",
+          "values": [
+            null,
+            1.0,
+            -1.0,
+            null,
+            -1.0,
+            1.0
+          ]
+        }
+      ]
+    }
+  ],
   "properties": {
     "columns": {
       "description": "Output columns in the same order as requested operations.",

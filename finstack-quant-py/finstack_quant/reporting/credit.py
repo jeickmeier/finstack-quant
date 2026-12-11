@@ -249,7 +249,6 @@ def credit_tearsheet(
         eyebrow="Credit Profile",
         title=title or "Credit Assessment",
         subtitle=subtitle if subtitle is not None else (f"As of {as_of}" if as_of else None),
-        meta_lines=view.meta_lines() if view is not None else [],
         kpis=kpis,
         sections=secs,
         generated=generated,

@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// All rates follow the crate-wide decimal convention (`0.10` means `10%`);
 /// weights are decimal fractions of total capital and must sum to one.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WaccInputs {
     /// Equity share of total capital as a decimal fraction (`0.6` means 60%

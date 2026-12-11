@@ -2,7 +2,6 @@
 
 mod artifacts;
 /// Shared diagnostics for compiled JSON Schema validators.
-#[cfg(feature = "jsonschema-validate")]
 pub mod diagnostics;
 mod externalize;
 mod generator;
@@ -10,7 +9,6 @@ mod llm;
 mod registry;
 #[cfg(test)]
 mod tests;
-#[cfg(feature = "jsonschema-validate")]
 mod validator;
 
 pub use artifacts::ARTIFACTS;
@@ -21,8 +19,7 @@ pub use generator::{
 };
 pub use llm::{DEFAULT_MAX_INLINE_BYTES, LlmProfile, RESOLVES_FROM_KEYWORD, project_llm};
 pub use registry::{
-    COMMON_SCHEMA_BASE, COMMON_SCHEMA_DEFINITIONS, JSON_SCHEMA_DIALECT, SchemaArtifact, SchemaKind,
-    SerdeSchema, example, example_from_json, find_schema_artifact,
+    COMMON_SCHEMA_DEFINITIONS, JSON_SCHEMA_DIALECT, SchemaArtifact, SchemaKind, SerdeSchema,
+    example, example_from_json, find_schema_artifact,
 };
-#[cfg(feature = "jsonschema-validate")]
 pub use validator::{ValidatorCache, reachable_resource_ids};

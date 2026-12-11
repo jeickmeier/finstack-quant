@@ -235,7 +235,7 @@ pub fn add_payment_delay(
 
 /// Error for a swap float leg set to `simple_average`, which the swap
 /// projectors do not implement (they compound or take one term forward).
-pub fn simple_average_unsupported() -> finstack_quant_core::Error {
+pub(crate) fn simple_average_unsupported() -> finstack_quant_core::Error {
     finstack_quant_core::Error::Validation(
         "float_leg.compounding = simple_average is not supported on swap legs; \
          use simple or a compounded_* variant"
@@ -244,18 +244,14 @@ pub fn simple_average_unsupported() -> finstack_quant_core::Error {
 }
 
 /// Specification for fixed rate legs in interest rate swaps.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FixedLegSpec {
     /// Discount curve identifier for pricing.
     pub discount_curve_id: CurveId,
     /// Fixed rate (e.g., 0.05 for 5%).
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub rate: Decimal,
     /// Payment frequency.
     pub frequency: Tenor,
@@ -270,16 +266,10 @@ pub struct FixedLegSpec {
     #[serde(default = "finstack_quant_core::wire::stub_short_front")]
     pub stub: StubKind,
     /// Start date of the fixed leg.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
     /// End date of the fixed leg.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end: Date,
     /// Payment lag in business days after period end (default: 0).
     #[serde(default)]
@@ -340,8 +330,7 @@ impl FixedLegSpec {
 }
 
 /// Specification for floating rate legs in interest rate swaps.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FloatLegSpec {
     /// Contractual observed index identifying historical rate publications.
@@ -352,10 +341,7 @@ pub struct FloatLegSpec {
     pub forward_curve_id: CurveId,
     /// Spread in basis points added to the forward rate.
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub spread_bp: Decimal,
     /// Payment frequency.
     pub frequency: Tenor,
@@ -376,16 +362,10 @@ pub struct FloatLegSpec {
     #[serde(default)]
     pub fixing_calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Start date of the floating leg.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
     /// End date of the floating leg.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end: Date,
     /// Compounding method for floating coupons.
     #[serde(default)]

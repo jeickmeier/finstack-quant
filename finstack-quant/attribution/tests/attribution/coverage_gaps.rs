@@ -28,7 +28,7 @@ fn flat_discount(id: &str, as_of: finstack_quant_core::dates::Date, rate: f64) -
         .base_date(as_of)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .knots(knots)
-        .interp(InterpStyle::Linear)
+        .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .unwrap()

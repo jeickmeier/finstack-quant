@@ -62,8 +62,17 @@ use finstack_quant_valuations_core::impl_instrument_base;
 ///     .build()
 ///     .expect("Valid NDF");
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum NdfFixingSource {
@@ -224,8 +233,8 @@ impl std::str::FromStr for NdfFixingSource {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 #[builder(validate = Ndf::validate)]
 pub struct Ndf {
@@ -236,16 +245,10 @@ pub struct Ndf {
     /// Settlement currency (freely convertible, typically USD, denominator and PV currency).
     pub settlement_currency: Currency,
     /// Fixing date (rate observation date, typically T-2 before maturity).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub fixing_date: Date,
     /// Maturity/settlement date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Notional amount in base currency.
     pub notional: Money,
@@ -326,8 +329,7 @@ pub struct Ndf {
 finstack_quant_valuations_core::validate_on_deserialize!(Ndf);
 
 /// Inputs of [`Ndf::from_trade_date`].
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NdfTradeDateParams {
     /// Unique instrument identifier.
@@ -337,10 +339,7 @@ pub struct NdfTradeDateParams {
     /// Convertible settlement currency (typically USD): the denominator.
     pub settlement_currency: Currency,
     /// Trade date from which the spot date is rolled.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub trade_date: Date,
     /// Calendar tenor from spot to maturity, e.g. `3M`.
     pub tenor: Tenor,

@@ -54,7 +54,6 @@
 
 /// Asset-backed facility module - warehouse lines against collateral pools.
 pub mod asset_backed_facility;
-/// CMO module - Collateralized Mortgage Obligations.
 pub mod cmo;
 /// Display field-unit metadata tables for structured-credit reports.
 pub mod field_units;

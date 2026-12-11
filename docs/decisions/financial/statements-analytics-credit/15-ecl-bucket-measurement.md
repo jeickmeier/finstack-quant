@@ -22,7 +22,7 @@ Performing exposures sum unconditional default mass times effective LGD, midpoin
 
 ## Audited scope and input domain
 
-Validated Exposure, caller-supplied stage, PD source and `EclConfig`. Bucket width must be finite and >= .0001 years. Stage-3 recovery delay is finite/nonnegative. Config validation also validates staging settings, even though this function does not classify the stage.
+Validated Exposure, caller-supplied stage, PD source and `EclConfig`. Bucket width must be finite and >= .0001 years. Stage-3 recovery delay is finite/nonnegative. The config carries no staging policy; stage classification takes its own `StagingConfig`.
 
 ## Audited algorithm
 

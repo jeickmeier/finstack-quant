@@ -11,16 +11,20 @@ use std::fmt;
 ///
 /// Classifies the nature of a margin call for proper processing
 /// and accounting treatment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum MarginCallType {
-    /// Initial margin posting requirement
-    ///
-    /// Collateral to be posted to cover potential future exposure.
-    InitialMargin,
-
     /// Variation margin paid by the desk
     ///
     /// Includes new collateral posted and excess collateral returned.
@@ -30,26 +34,13 @@ pub enum MarginCallType {
     ///
     /// Includes new collateral collected and return of collateral previously posted.
     VariationMarginCollect,
-
-    /// Top-up margin call
-    ///
-    /// Additional IM required due to increased exposure or threshold breach.
-    TopUp,
-
-    /// Collateral substitution request
-    ///
-    /// Request to substitute one form of eligible collateral for another.
-    Substitution,
 }
 
 impl fmt::Display for MarginCallType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            MarginCallType::InitialMargin => write!(f, "initial_margin"),
             MarginCallType::VariationMarginPost => write!(f, "variation_margin_post"),
             MarginCallType::VariationMarginCollect => write!(f, "variation_margin_collect"),
-            MarginCallType::TopUp => write!(f, "top_up"),
-            MarginCallType::Substitution => write!(f, "substitution"),
         }
     }
 }
@@ -59,11 +50,8 @@ impl std::str::FromStr for MarginCallType {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "initial_margin" => Ok(MarginCallType::InitialMargin),
             "variation_margin_post" => Ok(MarginCallType::VariationMarginPost),
             "variation_margin_collect" => Ok(MarginCallType::VariationMarginCollect),
-            "top_up" => Ok(MarginCallType::TopUp),
-            "substitution" => Ok(MarginCallType::Substitution),
             other => Err(format!("Unknown margin call type: {}", other)),
         }
     }
@@ -73,16 +61,15 @@ impl std::str::FromStr for MarginCallType {
 ///
 /// Represents a single margin call with all relevant details for
 /// processing and settlement.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarginCall {
     /// Date the margin call is issued
-    #[cfg_attr(feature = "json-schema", schemars(with = "String", extend("format" = "date")))]
+    #[schemars(with = "String", extend("format" = "date"))]
     pub call_date: Date,
 
     /// Settlement date for the margin transfer
-    #[cfg_attr(feature = "json-schema", schemars(with = "String", extend("format" = "date")))]
+    #[schemars(with = "String", extend("format" = "date"))]
     pub settlement_date: Date,
 
     /// Type of margin call
@@ -149,50 +136,6 @@ impl MarginCall {
             mta_applied: mta,
         }
     }
-
-    /// Create a new initial margin call.
-    #[must_use]
-    pub fn initial_margin(
-        call_date: Date,
-        settlement_date: Date,
-        amount: Money,
-        collateral_type: Option<CollateralAssetClass>,
-    ) -> Self {
-        let currency = amount.currency();
-        Self {
-            call_date,
-            settlement_date,
-            call_type: MarginCallType::InitialMargin,
-            amount,
-            collateral_type,
-            mtm_trigger: Money::from((0_i64, currency)),
-            threshold: Money::from((0_i64, currency)),
-            mta_applied: Money::from((0_i64, currency)),
-        }
-    }
-
-    /// Check if this is a posting call.
-    #[must_use]
-    pub fn is_post(&self) -> bool {
-        matches!(
-            self.call_type,
-            MarginCallType::InitialMargin
-                | MarginCallType::VariationMarginPost
-                | MarginCallType::TopUp
-        )
-    }
-
-    /// Check if the desk receives variation margin.
-    #[must_use]
-    pub fn is_collect(&self) -> bool {
-        matches!(self.call_type, MarginCallType::VariationMarginCollect)
-    }
-
-    /// Get the number of business days until settlement.
-    #[must_use]
-    pub fn days_to_settle(&self) -> i64 {
-        (self.settlement_date - self.call_date).whole_days()
-    }
 }
 
 #[cfg(test)]
@@ -208,7 +151,6 @@ mod tests {
 
     #[test]
     fn margin_call_type_display() {
-        assert_eq!(MarginCallType::InitialMargin.to_string(), "initial_margin");
         assert_eq!(
             MarginCallType::VariationMarginPost.to_string(),
             "variation_margin_post"
@@ -219,7 +161,13 @@ mod tests {
                 .expect("canonical margin call type"),
             MarginCallType::VariationMarginCollect
         );
-        for noncanonical in ["vm_post", "IM", "topup", "variation-margin-return"] {
+        for noncanonical in [
+            "vm_post",
+            "initial_margin",
+            "top_up",
+            "substitution",
+            "variation-margin-return",
+        ] {
             assert!(noncanonical.parse::<MarginCallType>().is_err());
         }
     }
@@ -235,10 +183,8 @@ mod tests {
             Money::from((500_000_i64, Currency::USD)),
         );
 
-        assert!(call.is_post());
-        assert!(!call.is_collect());
         assert_eq!(call.call_type, MarginCallType::VariationMarginPost);
-        assert_eq!(call.days_to_settle(), 1);
+        assert_eq!(call.amount, Money::from((1_000_000_i64, Currency::USD)));
     }
 
     #[test]
@@ -252,22 +198,6 @@ mod tests {
             Money::from((500_000_i64, Currency::USD)),
         );
 
-        assert!(!call.is_post());
-        assert!(call.is_collect());
-    }
-
-    #[test]
-    fn initial_margin_call() {
-        let call = MarginCall::initial_margin(
-            test_date(2025, 1, 15),
-            test_date(2025, 1, 17),
-            Money::from((10_000_000_i64, Currency::USD)),
-            Some(CollateralAssetClass::Cash),
-        );
-
-        assert!(call.is_post());
-        assert_eq!(call.call_type, MarginCallType::InitialMargin);
-        assert_eq!(call.collateral_type, Some(CollateralAssetClass::Cash));
-        assert_eq!(call.days_to_settle(), 2);
+        assert_eq!(call.call_type, MarginCallType::VariationMarginCollect);
     }
 }

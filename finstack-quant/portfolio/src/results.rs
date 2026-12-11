@@ -1,6 +1,6 @@
 //! Portfolio results and output types.
 
-use crate::metrics::PortfolioMetrics;
+use crate::metrics::{PortfolioMetrics, aggregate_metrics};
 use crate::valuation::PortfolioValuation;
 use finstack_quant_core::config::{FinstackConfig, ResultsMeta, results_meta};
 use finstack_quant_core::wire::SchemaVersion;
@@ -10,8 +10,7 @@ use time::OffsetDateTime;
 /// Complete results from portfolio evaluation.
 ///
 /// Contains valuation, metrics, and metadata about the calculation.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 pub struct PortfolioResult {
     /// Required wire-format schema version. Only numeric `1` is accepted.
     pub schema_version: SchemaVersion,
@@ -40,7 +39,6 @@ impl PortfolioResult {
     ///
     /// * `valuation` - Portfolio valuation component; its FX collapse policy is
     ///   stamped into `meta.fx_policy_applied` (e.g. `"cashflow_date"`).
-    /// * `metrics` - Aggregated metrics computed from the same valuation.
     /// * `config` - Library configuration whose rounding context is recorded
     ///   in `meta.rounding`.
     /// * `timestamp` - Optional UTC audit timestamp for `meta.timestamp`. Pass
@@ -49,22 +47,61 @@ impl PortfolioResult {
     ///
     /// # Returns
     ///
-    /// Combined result wrapper containing valuation, metrics, and calculation metadata.
+    /// Combined result with metrics derived once from the supplied valuation.
+    ///
+    /// # Errors
+    ///
+    /// Returns the aggregation error when the valuation lacks required FX evidence
+    /// or contains a monetary response that cannot be reported.
     pub fn new(
         valuation: PortfolioValuation,
-        metrics: PortfolioMetrics,
         config: &FinstackConfig,
         timestamp: Option<OffsetDateTime>,
-    ) -> Self {
+    ) -> crate::Result<Self> {
+        let metrics = aggregate_metrics(&valuation)?;
         let mut meta = results_meta(config);
         meta.timestamp = timestamp;
         meta.fx_policy_applied = Some(valuation.fx_collapse_policy.to_string());
-        Self {
+        Ok(Self {
             schema_version: SchemaVersion::CURRENT,
             valuation,
             metrics,
             meta,
+        })
+    }
+}
+
+// Serialized reports are a public input. Rebuild in valuation order so edited
+// totals, coverage or financial bases cannot bypass constructor invariants.
+impl<'de> Deserialize<'de> for PortfolioResult {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            schema_version: SchemaVersion,
+            valuation: PortfolioValuation,
+            metrics: PortfolioMetrics,
+            meta: ResultsMeta,
         }
+        let wire = Wire::deserialize(deserializer)?;
+        let policy = wire.valuation.fx_collapse_policy.to_string();
+        if wire.meta.fx_policy_applied.as_deref() != Some(policy.as_str()) {
+            return Err(serde::de::Error::custom(
+                "portfolio reporting FX policy differs from valuation",
+            ));
+        }
+        let metrics = aggregate_metrics(&wire.valuation).map_err(serde::de::Error::custom)?;
+        if metrics != wire.metrics {
+            return Err(serde::de::Error::custom(
+                "portfolio metrics differ from valuation",
+            ));
+        }
+        Ok(Self {
+            schema_version: wire.schema_version,
+            valuation: wire.valuation,
+            metrics,
+            meta: wire.meta,
+        })
     }
 }
 
@@ -72,7 +109,6 @@ impl PortfolioResult {
 mod tests {
     use super::*;
     use crate::Portfolio;
-    use crate::metrics::aggregate_metrics;
     use crate::position::{Position, PositionUnit};
     use crate::test_utils::build_test_market;
     use crate::types::Entity;
@@ -123,8 +159,7 @@ mod tests {
 
         let valuation = value_portfolio(&portfolio, &market, &config, &Default::default())
             .expect("test should succeed");
-        let metrics = aggregate_metrics(&valuation, &market).expect("test should succeed");
-        let results = PortfolioResult::new(valuation.clone(), metrics.clone(), &config, None);
+        let results = PortfolioResult::new(valuation.clone(), &config, None).unwrap();
 
         // The meta stamp names the valuation's FX policy and, without a
         // timestamp, two envelopes from identical inputs serialize identically.
@@ -133,17 +168,34 @@ mod tests {
             Some(valuation.fx_collapse_policy.to_string().as_str())
         );
         assert_eq!(results.meta.timestamp, None);
-        let again = PortfolioResult::new(valuation.clone(), metrics.clone(), &config, None);
+        let again = PortfolioResult::new(valuation.clone(), &config, None).unwrap();
         assert_eq!(
             serde_json::to_string(&results).expect("serialize"),
             serde_json::to_string(&again).expect("serialize")
         );
         let stamp = time::macros::datetime!(2024-01-01 12:00 UTC);
-        let stamped = PortfolioResult::new(valuation, metrics, &config, Some(stamp));
+        let stamped = PortfolioResult::new(valuation, &config, Some(stamp)).unwrap();
         assert_eq!(stamped.meta.timestamp, Some(stamp));
 
-        // Note: With flat curve, deposit PV is small but portfolio results should be present
-        assert!(results.valuation.total_base_currency.amount().abs() >= 0.0);
+        let mut persisted = serde_json::to_value(&results).unwrap();
+        let restored: PortfolioResult = serde_json::from_value(persisted.clone()).unwrap();
+        assert_eq!(restored.metrics, results.metrics);
+        persisted["metrics"]["aggregated"]["dv01"]["total"] = serde_json::json!(123456.0);
+        assert!(serde_json::from_value::<PortfolioResult>(persisted).is_err());
+        let mut mismatched_fx = serde_json::to_value(&results).unwrap();
+        mismatched_fx["meta"]["fx_policy_applied"] = serde_json::json!("different_policy");
+        assert!(serde_json::from_value::<PortfolioResult>(mismatched_fx).is_err());
+        // The envelope carries the valuation it was built from, unchanged.
+        let positions_total: f64 = results
+            .valuation
+            .position_values
+            .values()
+            .map(|value| value.value_base.amount())
+            .sum();
+        assert_eq!(
+            results.valuation.total_base_currency.amount(),
+            positions_total
+        );
 
         assert_eq!(results.metrics.get_total("absent"), None);
         let missing = results

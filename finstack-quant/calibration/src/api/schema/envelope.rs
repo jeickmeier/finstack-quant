@@ -23,8 +23,7 @@ pub const CALIBRATION_CONTRACT: ContractDescriptor =
 pub(super) const FINAL_MARKET_POINTER: &str = "/result/final_market";
 
 /// Exact schema marker accepted by calibration envelopes.
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum CalibrationSchema {
     /// The sole supported calibration contract.
     #[serde(rename = "finstack_quant.calibration/1")]
@@ -193,8 +192,7 @@ pub(super) fn parse_result_value(
 }
 
 /// Complete calibration result with market snapshot and diagnostics.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CalibrationResult {
     /// Final calibrated market context (all curves, surfaces, scalars, etc.)
@@ -249,8 +247,7 @@ impl CalibrationResult {
 }
 
 /// Top-level envelope for calibration results.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CalibrationResultEnvelope {
     /// Schema marker; current writers emit [`CALIBRATION_SCHEMA`].
@@ -366,8 +363,7 @@ impl CalibrationResultEnvelope {
 /// This is the outer-most structure for a calibration request. It includes
 /// the schema version, the plan to execute, and the flat market-data inputs
 /// (plus optional pre-built prior calibrated objects) to build upon.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CalibrationEnvelope {
     /// Optional `$schema` URL/path for editor-side JSON Schema discovery.
@@ -483,8 +479,7 @@ impl CalibrationEnvelope {
 ///
 /// A plan organizes market data into named sets and defines a sequence of
 /// [`CalibrationStep`] to be executed.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CalibrationPlan {
     /// Unique identifier for the calibration plan.
@@ -519,9 +514,8 @@ impl CalibrationPlan {
 ///
 /// Each step targets the construction or update of a specific market object
 /// (e.g., a yield curve) using a specified set of quotes.
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct CalibrationStep {
     /// Unique identifier for the object being calibrated in this step.
     pub id: String,

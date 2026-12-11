@@ -47,18 +47,18 @@ fn covenant_engine_add_specs() {
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 5.0 },
-            Tenor::quarterly(),
             "max_debt_ebitda",
-        ),
+        )
+        .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("debt_to_ebitda"),
     ));
 
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MinInterestCoverage { threshold: 1.5 },
-            Tenor::quarterly(),
             "min_interest_coverage",
-        ),
+        )
+        .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("interest_coverage"),
     ));
 
@@ -71,22 +71,21 @@ fn same_type_covenants_with_distinct_labels_do_not_collide() {
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            Tenor::quarterly(),
             "senior_leverage",
-        ),
+        )
+        .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("debt_to_ebitda"),
     ));
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            Tenor::quarterly(),
             "total_leverage",
-        ),
+        )
+        .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("debt_to_ebitda"),
     ));
 
-    let mut metrics = HashMapMetricSource::new();
-    metrics.insert("debt_to_ebitda", 5.0);
+    let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0)]);
 
     let test_date = Date::from_calendar_date(2025, time::Month::March, 31).unwrap();
     let reports = engine.evaluate(&metrics, test_date).expect("evaluate");
@@ -108,16 +107,16 @@ fn same_type_covenants_with_distinct_labels_do_not_collide() {
 fn covenant_description_formatting() {
     let leverage = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     assert_eq!(leverage.description(), "Debt/EBITDA <= 4.50x");
 
     let coverage = Covenant::new(
         CovenantType::MinInterestCoverage { threshold: 2.0 },
-        Tenor::quarterly(),
         "min_interest_coverage",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     assert_eq!(coverage.description(), "Interest Coverage >= 2.00x");
 
     let custom = Covenant::new(
@@ -125,9 +124,9 @@ fn covenant_description_formatting() {
             metric: "DSCR".to_string(),
             test: ThresholdTest::Minimum(1.2),
         },
-        Tenor::quarterly(),
         "custom",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     assert_eq!(custom.description(), "DSCR >= 1.20");
 }
 
@@ -137,9 +136,9 @@ fn covenant_with_multiple_consequences() {
 
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 5.0 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
     )
+    .with_test_frequency(Tenor::quarterly())
     .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 100.0 })
     .with_consequence(CovenantConsequence::BlockDistributions)
     .with_cure_period(Some(30));
@@ -152,18 +151,18 @@ fn covenant_with_multiple_consequences() {
 fn covenant_scope_maintenance_vs_incurrence() {
     let maintenance = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 5.0 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
     )
+    .with_test_frequency(Tenor::quarterly())
     .with_scope(CovenantScope::Maintenance);
 
     assert_eq!(maintenance.scope, CovenantScope::Maintenance);
 
     let incurrence = Covenant::new(
         CovenantType::MaxTotalLeverage { threshold: 6.0 },
-        Tenor::annual(),
         "max_total_leverage",
     )
+    .with_test_frequency(Tenor::annual())
     .with_scope(CovenantScope::Incurrence);
 
     assert_eq!(incurrence.scope, CovenantScope::Incurrence);
@@ -176,9 +175,9 @@ fn basket_covenant_utilization() {
             name: "permitted_investments".to_string(),
             limit: 50_000_000.0,
         },
-        Tenor::quarterly(),
         "basket",
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
 
     assert_eq!(
         basket.description(),

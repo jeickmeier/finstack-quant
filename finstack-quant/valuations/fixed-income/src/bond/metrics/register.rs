@@ -9,9 +9,11 @@ use super::{
     JapaneseSimpleYieldCalculator, MacaulayDurationCalculator, ModifiedDurationCalculator,
     OasCalculator, YieldDv01Calculator, YtmCalculator, YtwCalculator, ZSpreadCalculator,
 };
-use crate::bond::pricing::quote_conversions::WorkoutPath;
+use crate::bond::pricing::quote_conversions::{WorkoutPath, YieldCompounding, street_flow_times};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
+use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
+use std::sync::Arc;
 
 /// Pricing model the metric request selected, else the bond's default model.
 pub(crate) fn active_model(
@@ -102,56 +104,99 @@ pub(crate) fn context_workout_path(
     Ok(path)
 }
 
-/// Quoted-yield risk inputs shared by Macaulay duration, convexity and yield
-/// DV01: the workout yield and path when one is quoted, else `ytm` on the
-/// context's cached flows, timed from the quote date.
+/// Maturity cash timed at settlement. The context fixes the instrument,
+/// settlement date and entitled flows. Workout paths and Moosmüller yields
+/// use separate clocks and never populate this entry.
+#[derive(Clone)]
+pub(super) struct StreetTiming {
+    quote_date: Date,
+    pub(super) timed: Arc<Vec<(Date, f64, Money)>>,
+    pub(super) compounding: YieldCompounding,
+}
+
+/// Time the full maturity path under the bond's Street convention.
+///
+/// # Arguments
+///
+/// * `context` - Request with the settlement-entitled maturity cashflows.
+/// * `quote_date` - Buyer settlement date from which to measure coupon periods.
+pub(super) fn maturity_timing(
+    context: &mut MetricContext,
+    quote_date: Date,
+) -> finstack_quant_core::Result<StreetTiming> {
+    if let Some(timing) = context.ext::<StreetTiming>()
+        && timing.quote_date == quote_date
+    {
+        return Ok(timing.clone());
+    }
+    let (timed, compounding) = street_flow_times(
+        context.instrument_as()?,
+        context.require_cashflows()?,
+        quote_date,
+    )?;
+    let timing = StreetTiming {
+        quote_date,
+        timed: Arc::new(timed),
+        compounding,
+    };
+    context.set_ext(timing.clone());
+    Ok(timing)
+}
+
+/// One workout or maturity path shared by duration, convexity and yield DV01.
+#[derive(Clone)]
 pub(crate) struct YieldRiskBasis {
     /// Yield the risk is measured at (workout yield or YTM).
     pub(crate) yield_rate: f64,
     /// Risk cashflows with their year fractions from the quote date.
-    pub(crate) timed: Vec<(Date, f64, Money)>,
+    pub(crate) timed: Arc<Vec<(Date, f64, Money)>>,
     /// Effective discount law for the dated yield experiment.
-    pub(crate) compounding: crate::bond::pricing::quote_conversions::YieldCompounding,
-    /// Quote-law price of `timed` at `yield_rate`.
+    pub(crate) compounding: YieldCompounding,
+    /// Quote-law price at the selected yield.
     pub(crate) price: f64,
 }
 
-/// Build the [`YieldRiskBasis`] for the context's bond.
+/// Build the yield basis once per instrument and pricing dispatch.
 ///
 /// # Arguments
 ///
-/// * `context` - Metric context whose cached cashflows (built by the `Ytm`
-///   dependency) and quoted workout path are used.
-/// * `ytm` - Yield to maturity used when the bond has no quoted workout path.
+/// * `context` - Request holding the Street YTM, entitled cashflows and
+///   selected workout path, if one was quoted.
 pub(crate) fn yield_risk_basis(
-    context: &mut finstack_quant_valuations_core::metrics::MetricContext,
-    ytm: f64,
+    context: &mut MetricContext,
 ) -> finstack_quant_core::Result<YieldRiskBasis> {
+    if let Some(basis) = context.ext::<YieldRiskBasis>() {
+        return Ok(basis.clone());
+    }
+    let ytm = context.computed_metric(&MetricId::Ytm)?;
     let workout = context_workout_path(context)?;
     let bond: &crate::bond::Bond = context.instrument_as()?;
-    let flows = context.require_cashflows()?;
+    let frequency = bond.cashflow_spec.frequency();
     let quote_date = crate::bond::pricing::settlement::settlement_date(bond, context.as_of)?;
-    let (yield_rate, risk_flows) = match workout {
-        Some(path) => (path.yield_rate, std::borrow::Cow::Owned(path.flows)),
-        None => (ytm, std::borrow::Cow::Borrowed(flows)),
+    let (yield_rate, timed, compounding) = match workout {
+        Some(path) => {
+            let (timed, compounding) = street_flow_times(bond, &path.flows, quote_date)?;
+            (path.yield_rate, Arc::new(timed), compounding)
+        }
+        None => {
+            let timing = maturity_timing(context, quote_date)?;
+            (ytm, timing.timed, timing.compounding)
+        }
     };
-    let (timed, compounding) = crate::bond::pricing::quote_conversions::street_flow_times(
-        bond,
-        risk_flows.as_ref(),
-        quote_date,
-    )?;
     let price = crate::bond::pricing::quote_conversions::price_from_ytm_timed(
         &timed,
-        bond.cashflow_spec.frequency(),
+        frequency,
         yield_rate,
         compounding,
     )?;
-    Ok(YieldRiskBasis {
+    let basis = YieldRiskBasis {
         yield_rate,
         timed,
         compounding,
         price,
-    })
+    };
+    context.set_ext(basis.clone());
+    Ok(basis)
 }
 
 /// Quoted workout path cached on the metric context for the bond under
@@ -170,7 +215,6 @@ struct WorkoutPathCache(Option<WorkoutPath>);
 pub(crate) fn register_bond_metrics(
     registry: &mut finstack_quant_valuations_core::metrics::MetricRegistry,
 ) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
-    use crate::bond::pricing::quote_conversions::YieldCompounding;
     use finstack_quant_valuations_core::metrics::sensitivities::cross_factor::{
         CrossFactorCalculator, make_credit_bumper, make_rates_bumper,
     };
@@ -195,7 +239,7 @@ pub(crate) fn register_bond_metrics(
 
             (Oas, OasCalculator),
             (EmbeddedOptionValue, EmbeddedOptionValueCalculator),
-            (Vega, BondVegaCalculator),
+            (Vega, BondVegaCalculator, PositionOnly),
             (ZSpread, ZSpreadCalculator),
             (ISpread, ISpreadCalculator),
             (GSpread, GSpreadCalculator),
@@ -206,11 +250,11 @@ pub(crate) fn register_bond_metrics(
             (WAL, BondWalCalculator),
             (CarryTotal, finstack_quant_valuations_core::metrics::sensitivities::carry_decomposition::CarryDecompositionCalculator::with_clock(super::carry::BondYieldClock)),
 
-            (Dv01, BondDv01Calculator),
-            (BucketedDv01, BondBucketedDv01Calculator),
+            (Dv01, BondDv01Calculator, NativeMoney),
+            (BucketedDv01, BondBucketedDv01Calculator, NativeMoney),
 
-            (Cs01, BondCs01Calculator),
-            (BucketedCs01, BondBucketedCs01Calculator),
+            (Cs01, BondCs01Calculator, NativeMoney),
+            (BucketedCs01, BondBucketedCs01Calculator, NativeMoney),
             // Always quote-reproducing Z-spread risk, even when CS01 uses a
             // hazard/par-CDS curve.
             (SpreadDuration, BondSpreadDurationCalculator),
@@ -222,7 +266,7 @@ pub(crate) fn register_bond_metrics(
             (MoicToWorst, super::return_metrics::moic::MoicToWorstCalculator),
             (Xirr, super::return_metrics::xirr::XirrCalculator),
             (XirrToWorst, super::return_metrics::xirr::XirrToWorstCalculator),
-            (CrossGammaRatesCredit, CrossFactorCalculator::new(make_rates_bumper, make_credit_bumper)),
+            (CrossGammaRatesCredit, CrossFactorCalculator::new(make_rates_bumper, make_credit_bumper), NativeMoney),
 
         ]
     };

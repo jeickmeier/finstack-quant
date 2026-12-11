@@ -251,7 +251,7 @@ expected variance and uses a second-order small-κT series below 1e−6.
 
 ## Observed selection and controls
 
-`heston_pj_characteristic_function` selects j=1 or otherwise P2; it does not independently validate all scalar inputs. Pricing wrappers validate before calling it. Defaults v0=θ=.04,κ=2,σv=.3,ρ=−.5. `require_feller` is opt-in, with condition delegated to the shared MC process helper.
+`heston_pj_characteristic_function` selects j=1 or otherwise P2; it does not independently validate all scalar inputs. Pricing wrappers validate before calling it. Defaults v0=θ=.04,κ=2,σv=.3,ρ=−.5. The test-only `require_feller` wrapper has been removed; the Feller condition is a diagnostic only.
 
 ## Observed conventions
 

@@ -8,17 +8,13 @@ use serde::{Deserialize, Serialize};
 /// A scheduled increase of one note's balance: the lender advances `amount`
 /// into the deal on the first payment date at or after `date`; the cash
 /// joins principal proceeds (recycled while the deal revolves).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrancheDraw {
     /// Id of the note drawn.
     pub tranche_id: String,
     /// Earliest draw date; applied on the first payment date at or after it.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Amount advanced, in the deal currency.
     pub amount: Money,
@@ -27,8 +23,7 @@ pub struct TrancheDraw {
 /// Re-advance one note each revolving period up to its commitment and the
 /// borrowing base (`coverage_rules.borrowing_base` on the live collateral):
 /// the draw is `max(0, min(commitment, borrowing base) − balance)`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrancheReadvance {
     /// Id of the note re-advanced.

@@ -206,8 +206,17 @@ use crate::InputError;
 /// let ctx = DayCountContext { calendar: Some(nyse), ..Default::default() };
 /// assert!((yf(DayCount::Bus252, start, end, ctx) * 252.0 - 4.0).abs() < 1e-12);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[non_exhaustive]
 pub enum DayCount {
     /// 1/1 day count convention.
@@ -422,18 +431,13 @@ impl DayCount {
     /// # Errors
     ///
     /// Returns an error when:
-    /// - [`InputError::InvalidDateRange`](crate::InputError::InvalidDateRange):
-    ///   `start > end` (inverted date range)
-    /// - [`InputError::MissingCalendarForBus252`](crate::InputError::MissingCalendarForBus252):
-    ///   Using `Bus252` without a calendar in `ctx`
+    /// - [`InputError::InvalidDateRange`]: `start > end` (inverted date range)
+    /// - [`InputError::MissingCalendarForBus252`]: Using `Bus252` without a calendar in `ctx`
     /// - Validation error when using `Bus252` with a zero basis or when the
     ///   calendar cannot classify a counted date (the start date for an empty interval)
-    /// - [`InputError::MissingFrequencyForActActIsma`](crate::InputError::MissingFrequencyForActActIsma):
-    ///   Using `ActActIsma` without a frequency in `ctx`
-    /// - [`InputError::MissingCouponPeriodForActActIsma`](crate::InputError::MissingCouponPeriodForActActIsma):
-    ///   Using `ActActIsma` without `ctx.coupon_period`
-    /// - [`InputError::ActActIsmaUnsupportedFrequency`](crate::InputError::ActActIsmaUnsupportedFrequency):
-    ///   Using `ActActIsma` with a frequency outside `{1M, 2M, 3M, 4M, 6M, 12M, 1Y}`
+    /// - [`InputError::MissingFrequencyForActActIsma`]: Using `ActActIsma` without a frequency in `ctx`
+    /// - [`InputError::MissingCouponPeriodForActActIsma`]: Using `ActActIsma` without `ctx.coupon_period`
+    /// - [`InputError::ActActIsmaUnsupportedFrequency`]: Using `ActActIsma` with a frequency outside `{1M, 2M, 3M, 4M, 6M, 12M, 1Y}`
     /// - `Error::Validation`: using `Act365L` without an enclosing
     ///   `coupon_period`, or supplying accrual dates outside `coupon_period`
     ///   for `Act365L` or `ActActIsma` (checked for equal dates too)
@@ -530,14 +534,10 @@ impl DayCount {
     /// - `Error::Validation`: `coupon_period` is empty or inverted, or an
     ///   ACT/ACT ICMA reference period does not reproduce one nominal month
     ///   grid of `frequency`, or ACT/365L lacks `coupon_period`
-    /// - [`InputError::MissingCalendarForBus252`](crate::InputError::MissingCalendarForBus252):
-    ///   `Bus252` without a calendar
-    /// - [`InputError::MissingFrequencyForActActIsma`](crate::InputError::MissingFrequencyForActActIsma):
-    ///   `ActActIsma` without a frequency
-    /// - [`InputError::MissingCouponPeriodForActActIsma`](crate::InputError::MissingCouponPeriodForActActIsma):
-    ///   `ActActIsma` without `coupon_period`
-    /// - [`InputError::ActActIsmaUnsupportedFrequency`](crate::InputError::ActActIsmaUnsupportedFrequency):
-    ///   `ActActIsma` with a frequency outside `{1M, 2M, 3M, 4M, 6M, 12M, 1Y}`
+    /// - [`InputError::MissingCalendarForBus252`]: `Bus252` without a calendar
+    /// - [`InputError::MissingFrequencyForActActIsma`]: `ActActIsma` without a frequency
+    /// - [`InputError::MissingCouponPeriodForActActIsma`]: `ActActIsma` without `coupon_period`
+    /// - [`InputError::ActActIsmaUnsupportedFrequency`]: `ActActIsma` with a frequency outside `{1M, 2M, 3M, 4M, 6M, 12M, 1Y}`
     /// - `Error::Validation`: `ThirtyE360Isda` without an explicit
     ///   `end_is_termination_date`
     ///

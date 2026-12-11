@@ -118,7 +118,7 @@ pub(super) fn target_price_from_quote_or_model(
 ///
 /// # Flow selection
 ///
-/// Every cash-settlement flow ([`CFKind::is_cash_settlement`], the same set
+/// Every cash-settlement flow ([`CFKind::is_cash_settlement`](finstack_quant_core::cashflow::CFKind::is_cash_settlement), the same set
 /// YTM uses) paid after settlement and on or before `exercise_date` is
 /// included: coupons, fees, scheduled amortization and redemptions, and
 /// negative Notional DDTL funding legs. The redemption parameter is the claim

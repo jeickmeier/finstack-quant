@@ -4,7 +4,6 @@
 //! enabling uniform margin metric calculation and portfolio aggregation.
 
 use crate::types::OtcMarginSpec;
-use crate::types::RepoMarginSpec;
 use crate::types::{NettingSetId, SimmSensitivities};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
@@ -35,13 +34,6 @@ pub trait Marginable: Send + Sync {
 
     /// Get the OTC margin specification for this instrument.
     fn margin_spec(&self) -> Option<&OtcMarginSpec>;
-
-    /// Get the repo margin specification for this instrument.
-    ///
-    /// Default implementation returns `None`. Override for repo instruments.
-    fn repo_margin_spec(&self) -> Option<&RepoMarginSpec> {
-        None
-    }
 
     /// Get the netting set identifier for margin aggregation.
     fn netting_set_id(&self) -> Option<NettingSetId>;
@@ -94,10 +86,5 @@ pub trait Marginable: Send + Sync {
     /// exposure base or an external IM source.
     fn im_exposure_base(&self, _market: &MarketContext, _as_of: Date) -> Result<Option<Money>> {
         Ok(None)
-    }
-
-    /// Check if margin applies to this instrument.
-    fn has_margin(&self) -> bool {
-        self.margin_spec().is_some() || self.repo_margin_spec().is_some()
     }
 }

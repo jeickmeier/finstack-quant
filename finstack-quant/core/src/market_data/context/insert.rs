@@ -7,14 +7,43 @@ use crate::market_data::dividends::DividendSchedule;
 use crate::market_data::scalars::{InflationIndex, MarketScalar, ScalarTimeSeries};
 use crate::market_data::surfaces::{FxDeltaVolSurface, VolCube, VolSurface};
 use crate::market_data::term_structures::{
-    CreditIndexData, ForwardCurve, OvernightProjection, RateCalibrationCurveRole,
+    CreditIndexData, DiscountCurve, ForwardCurve, OvernightProjection, RateCalibrationCurveRole,
 };
 use crate::money::fx::FxMatrix;
 use crate::types::CurveId;
 
 use super::{CreditIndexState, CurveStorage, MarketContext};
 
+/// Resolve the role declared by a calibrated discount curve.
+fn calibrated_projection(curve: &DiscountCurve) -> crate::Result<Option<OvernightProjection>> {
+    if let Some(recipe) = curve.rate_calibration()
+        && let RateCalibrationCurveRole::LinkedOvernight {
+            discount_curve_id,
+            projection_curve_id,
+            index_id,
+        } = &recipe.role
+    {
+        if discount_curve_id != curve.id() {
+            return Err(crate::Error::Validation(format!(
+                "invalid linked overnight discount source {discount_curve_id} for {}",
+                curve.id()
+            )));
+        }
+        Ok(Some(OvernightProjection {
+            projection_curve_id: projection_curve_id.clone(),
+            index_id: index_id.clone(),
+        }))
+    } else {
+        Ok(None)
+    }
+}
+
 impl MarketContext {
+    /// Registered overnight projections keyed by their owning discount source, including recipe-free sources.
+    pub fn get_overnight_projections(&self) -> &BTreeMap<CurveId, OvernightProjection> {
+        &self.overnight_projections
+    }
+
     /// Get the discount source that supplies a registered overnight projection.
     ///
     /// # Arguments
@@ -91,7 +120,14 @@ impl MarketContext {
         link: &OvernightProjection,
     ) -> crate::Result<()> {
         let alias = &link.projection_curve_id;
-        if alias.as_str().trim().is_empty() || link.index_id.as_str().trim().is_empty() {
+        crate::market_data::fixings::validate_fixing_index_id(link.index_id.as_str()).map_err(
+            |err| {
+                crate::Error::Validation(format!(
+                    "invalid linked overnight projection index for {source}: {err}"
+                ))
+            },
+        )?;
+        if alias.as_str().trim().is_empty() {
             return Err(crate::Error::Validation(format!(
                 "invalid linked overnight projection identity for {source}"
             )));
@@ -455,6 +491,7 @@ impl MarketContext {
     ///
     /// * `curve` - Any curve type convertible into [`CurveStorage`], keyed by its own id;
     ///   replaces an existing curve of the same type and atomically rebinds dependent credit indices.
+    ///   A discount curve without a calibration recipe retains the registered overnight role.
     ///
     /// # Errors
     ///
@@ -465,6 +502,45 @@ impl MarketContext {
         C: Into<CurveStorage>,
     {
         let curve: CurveStorage = curve.into();
+        let next_link = match curve.discount() {
+            Some(source) if source.rate_calibration().is_some() => calibrated_projection(source)?,
+            Some(source) => self.overnight_projections.get(source.id()).cloned(),
+            None => None,
+        };
+        self.insert_storage(curve, next_link)
+    }
+
+    /// Install a discount source and its exact overnight benchmark role from a snapshot.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - Discount evaluator to publish under its own curve identifier.
+    /// * `projection` - Exact benchmark and projection ID to publish, or `None` to clear the role.
+    ///   A present calibration recipe must agree with this choice.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error on a conflicting recipe, occupied alias, invalid identifier
+    /// or invalid credit-index dependency, leaving the market unchanged.
+    pub fn insert_discount_with_projection(
+        &mut self,
+        source: Arc<DiscountCurve>,
+        projection: Option<OvernightProjection>,
+    ) -> crate::Result<&mut Self> {
+        if source.rate_calibration().is_some() && calibrated_projection(&source)? != projection {
+            return Err(crate::Error::Validation(format!(
+                "overnight projection conflicts with calibration role for {}",
+                source.id()
+            )));
+        }
+        self.insert_storage(source.into(), projection)
+    }
+
+    fn insert_storage(
+        &mut self,
+        curve: CurveStorage,
+        next_link: Option<OvernightProjection>,
+    ) -> crate::Result<&mut Self> {
         let id = curve.id().to_owned();
         if id.as_str().trim().is_empty() {
             return Err(crate::Error::Validation(
@@ -491,27 +567,9 @@ impl MarketContext {
                 "linked overnight projection {id} can only be published by its source discount curve"
             )));
         }
-        let next_link = if let Some(recipe) = curve.discount().and_then(|d| d.rate_calibration())
-            && let RateCalibrationCurveRole::LinkedOvernight {
-                discount_curve_id,
-                projection_curve_id,
-                index_id,
-            } = &recipe.role
-        {
-            if discount_curve_id != &id {
-                return Err(crate::Error::Validation(format!(
-                    "invalid linked overnight discount source {discount_curve_id} for {id}"
-                )));
-            }
-            let link = OvernightProjection {
-                projection_curve_id: projection_curve_id.clone(),
-                index_id: index_id.clone(),
-            };
-            self.check_overnight_link(&id, &link)?;
-            Some(link)
-        } else {
-            None
-        };
+        if let Some(link) = &next_link {
+            self.check_overnight_link(&id, link)?;
+        }
         let affects_credit_indices = self.curve_affects_credit_indices(&id);
         let previous = self.materialize_curves_mut().insert(id.clone(), curve);
         if affects_credit_indices && let Err(err) = self.rebind_all_credit_indices() {
@@ -566,14 +624,11 @@ impl MarketContext {
     /// # use finstack_quant_core::market_data::context::MarketContext;
     /// # use finstack_quant_core::currency::Currency;
     /// # use finstack_quant_core::market_data::surfaces::{
-    /// #     FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
+    /// #     FxDeltaVolSurface,
     /// # };
     /// # use finstack_quant_core::money::fx::CurrencyPair;
     /// # let pair = CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid pair");
     /// let surface = FxDeltaVolSurface::builder("EURUSD-DELTA-VOL", pair)
-    ///     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-    ///     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-    ///     .butterfly_convention(FxButterflyConvention::Smile)
     ///     .expiries(&[0.25, 0.5, 1.0])
     ///     .atm_vols(&[0.08, 0.085, 0.09])
     ///     .rr_25d(&[0.01, 0.012, 0.015])
@@ -774,27 +829,6 @@ impl MarketContext {
             }
         }
         Ok(())
-    }
-
-    /// Remove a credit index aggregate by identifier, mutating in place.
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Lookup key of the credit index aggregate to remove.
-    ///
-    /// # Returns
-    ///
-    /// The removed shared [`CreditIndexData`] if present, or `None` when absent.
-    pub fn remove_credit_index_mut(&mut self, id: impl AsRef<str>) -> Option<Arc<CreditIndexData>> {
-        let removed = self
-            .credit_indices
-            .as_mut()
-            .and_then(|map| Arc::make_mut(map).remove(id.as_ref()));
-        if self.credit_indices.as_ref().is_some_and(|m| m.is_empty()) {
-            self.credit_indices = None;
-        }
-        self.invalidate_scratch_tokens();
-        removed
     }
 
     /// Restore and insert a credit index from its persisted curve references.

@@ -307,7 +307,6 @@ def _snowball_json() -> dict:
             "forward_curve_id": "USD-SOFR-6M",
             "index_tenor": {"count": 6, "unit": "months"},
             "discount_curve_id": "USD-OIS",
-            "call_provision": None,
             "day_count": "act_365f",
             "instrument_pricing_overrides": {
                 "market_quotes": {"implied_volatility": 1e-12},
@@ -343,7 +342,6 @@ def _inverse_floater_json() -> dict:
             "forward_curve_id": "USD-SOFR-6M",
             "index_tenor": {"count": 6, "unit": "months"},
             "discount_curve_id": "USD-OIS",
-            "call_provision": None,
             "day_count": "act_365f",
             "attributes": {},
         },
@@ -442,7 +440,6 @@ def _bermudan_swaption_json() -> dict:
                 "exercise_dates": ["2029-01-17", "2030-01-17"],
                 "lockout_end": None,
             },
-            "bermudan_type": "co_terminal",
             "attributes": {},
         },
     })

@@ -437,3 +437,42 @@ fn test_currency_mismatch_detected() {
     let result = call.value(&market, as_of);
     assert!(result.is_err(), "Currency mismatch should error");
 }
+
+#[test]
+fn physical_exercise_outcome_is_required_only_until_delivery() {
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_fx::fx_option::{FxOptionDelivery, FxOptionPosition};
+
+    let expiry = date!(2026 - 12 - 07);
+    let delivery = date!(2026 - 12 - 09);
+    let settled = date!(2026 - 12 - 10);
+    let mut option = build_call_option(expiry, expiry, 1.1, 1_000_000.0);
+    let empty = MarketContext::new();
+    for exercised in [None, Some(false), Some(true)] {
+        option.delivery = FxOptionDelivery::Physical {
+            date: delivery,
+            position: FxOptionPosition::Long,
+            exercised,
+        };
+        for date in [expiry, delivery, settled] {
+            if date <= delivery && exercised == Some(true) {
+                continue;
+            }
+            let result =
+                option.price_with_metrics(&empty, date, &[MetricId::Delta], Default::default());
+            if date <= delivery && exercised.is_none() {
+                assert!(
+                    result
+                        .unwrap_err()
+                        .to_string()
+                        .contains("confirmed exercise")
+                );
+            } else {
+                let result = result.unwrap();
+                assert_eq!(result.value.amount(), 0.0);
+                assert_eq!(result.metric(MetricId::Delta), Some(0.0));
+            }
+        }
+    }
+}

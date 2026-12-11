@@ -52,7 +52,7 @@ impl SolvedRows {
     pub(super) fn interior(grid: &Grid2D) -> Self {
         Self {
             first: 1,
-            count: grid.ny_interior(),
+            count: grid.y().n_interior(),
         }
     }
 }
@@ -1505,7 +1505,7 @@ mod tests {
 
         // Cross coefficients: a_xy / (4 hx hy) where a_xy = 1
         let nx_int = grid.nx_interior();
-        let ny_int = grid.ny_interior();
+        let ny_int = grid.y().n_interior();
         let cross_coeffs: Vec<f64> = (0..nx_int * ny_int)
             .map(|flat| {
                 let ii = flat / ny_int;
@@ -1557,7 +1557,7 @@ mod tests {
         }
 
         let nx_int = grid.nx_interior();
-        let ny_int = grid.ny_interior();
+        let ny_int = grid.y().n_interior();
         let cross_coeffs: Vec<f64> = (0..nx_int * ny_int)
             .map(|flat| {
                 let ii = flat / ny_int;

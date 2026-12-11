@@ -121,9 +121,6 @@ fn test_v2_simple_usd_calibration() {
                     base_date,
                     index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
                     discount_curve_id: "USD-OIS".into(),
-                    method: CalibrationMethod::GlobalSolve {
-                        use_analytical_jacobian: false,
-                    },
                     interpolation: Default::default(),
                     extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
                     conventions: Default::default(),
@@ -141,30 +138,14 @@ fn test_v2_simple_usd_calibration() {
         prior_market: Vec::new(),
     };
 
-    // 3. Bootstrap is intentionally unsupported for forward curves because
-    // off-grid reset intervals couple the fitted rates through projection DFs.
-    let mut bootstrap_envelope = envelope.clone();
-    let StepParams::Forward(bootstrap_params) = &mut bootstrap_envelope.plan.steps[1].params else {
-        panic!("second step should be the forward curve");
-    };
-    bootstrap_params.method = CalibrationMethod::Bootstrap;
-    let bootstrap_error = engine::calibrate(&bootstrap_envelope)
-        .expect_err("forward Bootstrap must be rejected rather than silently invoking LM");
-    assert!(
-        bootstrap_error
-            .to_string()
-            .contains("requires CalibrationMethod::GlobalSolve"),
-        "unexpected Bootstrap rejection: {bootstrap_error}"
-    );
-
-    // 4. Execute the explicit global method twice to verify deterministic output.
+    // 3. Execute the global solve twice to verify deterministic output.
     let result = engine::calibrate(&envelope).expect("Calibration failed");
     let repeated = engine::calibrate(&envelope).expect("Repeated calibration failed");
 
     // Forward rate checks might need adjustment if rate changes due to different date
     // But since market data is synthetic/flat-ish, it should be robust.
 
-    // 5. Verify
+    // 4. Verify
     assert!(result.result.report.success);
     let forward_report = result
         .result

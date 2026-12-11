@@ -1195,6 +1195,120 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Debt stack by seniority at one period: leverage and coverage through each payment class, and the maturity wall.",
+  "examples": [
+    {
+      "as_of": "2025Q4",
+      "cash": null,
+      "currency": "USD",
+      "ltm_ebitda": {
+        "amount": "10750000",
+        "currency": "USD"
+      },
+      "ltm_periods_found": 4,
+      "ltm_periods_required": 4,
+      "maturity_wall": [
+        {
+          "amount": {
+            "amount": "20000000",
+            "currency": "USD"
+          },
+          "share_of_debt": 1.0,
+          "year": 2030
+        }
+      ],
+      "near_term_maturities_12m": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "near_term_maturities_24m": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "net_debt": null,
+      "net_leverage": null,
+      "rate_mix": {
+        "fixed_and_hedged_share": 1.0,
+        "fixed_debt": {
+          "amount": "20000000",
+          "currency": "USD"
+        },
+        "floating_debt": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "hedged_notional": {
+          "amount": "0",
+          "currency": "USD"
+        }
+      },
+      "scheduled_maturity_wall": [
+        {
+          "amount": {
+            "amount": "20000000",
+            "currency": "USD"
+          },
+          "share_of_debt": 1.0,
+          "year": 2030
+        }
+      ],
+      "total_cash_coverage": 17.9166666667,
+      "total_commitment": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "total_coverage": 17.9166666667,
+      "total_debt": {
+        "amount": "20000000",
+        "currency": "USD"
+      },
+      "total_leverage": 1.86046511628,
+      "total_undrawn_capacity": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "tranches": [
+        {
+          "balance": {
+            "amount": "20000000",
+            "currency": "USD"
+          },
+          "cash_interest_coverage": 17.9166666667,
+          "cumulative_debt": {
+            "amount": "20000000",
+            "currency": "USD"
+          },
+          "effective_rate": 0.03,
+          "id": "SENIOR-BOND",
+          "interest_coverage": 17.9166666667,
+          "kind": "bond",
+          "leverage": 1.86046511628,
+          "ltm_cash_interest": {
+            "amount": "600000",
+            "currency": "USD"
+          },
+          "ltm_interest": {
+            "amount": "600000",
+            "currency": "USD"
+          },
+          "ltm_pik_interest": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "maturity": "2030-01-01",
+          "native_balance": {
+            "amount": "20000000",
+            "currency": "USD"
+          },
+          "payment_class": null,
+          "rank": 0,
+          "rate_kind": "fixed",
+          "share_of_debt": 1.0
+        }
+      ],
+      "weighted_average_cost_of_debt": 0.03,
+      "weighted_average_maturity_years": 4.00273785079
+    }
+  ],
   "properties": {
     "as_of": {
       "$ref": "#/$defs/PeriodId",

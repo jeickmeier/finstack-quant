@@ -9,7 +9,7 @@
 
 use super::helpers::*;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::math::distributions::binomial_pmf_all;
+use finstack_quant_core::math::distributions::binomial_pmf_all_into;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche;
@@ -192,7 +192,9 @@ fn test_base_correlation_approach() {
 
 /// `P(X = k)` for `X ~ Binomial(n, p)`, read off the full PMF.
 fn binomial_probability(n: usize, k: usize, p: f64) -> f64 {
-    binomial_pmf_all(n, p).expect("valid probability")[k]
+    let mut pmf = Vec::new();
+    binomial_pmf_all_into(&mut pmf, n, p).expect("valid probability");
+    pmf[k]
 }
 
 #[test]

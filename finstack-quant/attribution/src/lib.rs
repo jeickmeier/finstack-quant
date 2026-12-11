@@ -132,14 +132,13 @@ pub(crate) mod credit_decomposition;
 mod detail;
 pub(crate) mod execution;
 pub(crate) mod factors;
-pub mod long_rows;
+pub(crate) mod long_rows;
 pub(crate) mod metrics_based;
 pub(crate) mod model_params;
 pub(crate) mod parallel;
 pub(crate) mod pnl_support;
 mod result;
 pub(crate) mod return_contribution;
-#[cfg(feature = "json-schema")]
 pub mod schema;
 pub(crate) mod spec;
 mod tables;
@@ -149,11 +148,9 @@ pub(crate) mod waterfall;
 
 pub use credit_cascade::CreditFactorDetailOptions;
 pub use detail::{
-    CarryDetail, CorrelationsAttribution, CreditCarryByLevel, CreditCarryDecomposition,
-    CreditCurvesAttribution, CreditFactorAttribution, CrossFactorDetail, FxAttribution,
-    InflationCurvesAttribution, LevelCarry, LevelPnl, ModelParamsAttribution, MoveUnit,
-    RatesCurvesAttribution, ScalarsAttribution, SensitivityBucket, SensitivityStep, SourceLine,
-    VolAttribution, WaterfallStep,
+    CarryDetail, CreditCarryByLevel, CreditCarryDecomposition, CreditFactorAttribution,
+    CrossFactorDetail, LevelCarry, LevelPnl, MoveUnit, SensitivityBucket, SensitivityStep,
+    SourceLine, WaterfallStep,
 };
 pub use result::pnl::PnlAttribution;
 pub use result::types::{
@@ -169,9 +166,10 @@ pub use factors::{MarketRestoreFlags, MarketSnapshot};
 pub use metrics_based::engine::attribute_pnl_metrics_based;
 pub use model_params::ModelParamsSnapshot;
 pub use return_contribution::{
-    BenchmarkRelativeContribution, FactorContribution, GroupContribution, InstrumentContribution,
-    ReturnContributionFactor, ReturnContributionPosition, ReturnContributionResult,
-    ReturnContributionSpec, ReturnContributionWeighting, attribute_return_contribution,
+    BenchmarkRelativeContribution, FactorReturnContribution, GroupContribution,
+    InstrumentContribution, ReturnContributionFactor, ReturnContributionPosition,
+    ReturnContributionResult, ReturnContributionSpec, ReturnContributionWeighting,
+    attribute_return_contribution,
 };
 pub use spec::{
     AttributionEnvelope, AttributionInputs, AttributionOptions, AttributionResult,

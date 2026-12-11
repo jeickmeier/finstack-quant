@@ -110,7 +110,9 @@ def test_signed_weights_sum_exactly_at_decimal_precision(invalid: str) -> None:
         campisi_attribution([_position("BAD", "Core", invalid, 0.02)], benchmark, _config(["Core"]))
 
 
-def test_exact_net_weight_not_fixed_fraction_of_gross() -> None:
+def test_net_weight_must_clear_the_relative_bound() -> None:
+    """A sector netting within 1e-6 of its gross weight is rejected, as the grid does."""
+
     def report(short: str, rest: str) -> FiAttributionResult:
         portfolio = [
             _position("LONG", "Pair", "0.5", 0.03),
@@ -120,9 +122,10 @@ def test_exact_net_weight_not_fixed_fraction_of_gross() -> None:
         benchmark = [_position("CASH", "Core", "1", 0.0)]
         return campisi_attribution(portfolio, benchmark, _config(["Pair", "Core"]))
 
-    assert report("-0.499999999999", "0.999999999999").sectors[0]["portfolio_weight"] == pytest.approx(1e-12)
-    with pytest.raises(PortfolioError, match="exactly zero"):
-        report("-0.5", "1")
+    for short, rest in [("-0.499999999999", "0.999999999999"), ("-0.5", "1")]:
+        with pytest.raises(PortfolioError, match="zero, or numerically near zero"):
+            report(short, rest)
+    assert report("-0.4", "0.9").sectors[0]["portfolio_weight"] == pytest.approx(0.1)
 
 
 def test_live_quote_bases_must_match_and_spread_can_cross_zero() -> None:

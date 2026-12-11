@@ -804,13 +804,12 @@ macro_rules! define_factor_transform_wire {
         /// of nested curves. The adjustment is stored as its piecewise-linear derivative
         /// so evaluating beyond a completed triangular shock does not subtract large
         /// quadratic polynomials.
-        #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-        #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-        #[cfg_attr(feature = "json-schema", schemars(rename = $schema_name))]
+        #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+        #[schemars(rename = $schema_name)]
         #[serde(deny_unknown_fields)]
         struct $name {
             /// Original, untransformed curve base date defining the source coordinate system.
-            #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+            #[schemars(with = "crate::wire::DateWire")]
             source_base_date: $crate::dates::Date,
             /// Original, untransformed interpolation pillars.
             source_points: Vec<(f64, f64)>,

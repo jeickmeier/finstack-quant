@@ -15,13 +15,18 @@ use finstack_quant_core::money::Money;
 /// Version choice controls the registry-backed risk weights, correlations, and
 /// concentration thresholds used by the calculator.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(
-    feature = "json-schema",
-    derive(schemars::JsonSchema),
-    schemars(inline)
-)]
+#[schemars(inline)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SimmVersion {

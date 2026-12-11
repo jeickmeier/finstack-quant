@@ -16,6 +16,18 @@ use std::sync::Arc;
 pub(crate) struct CdsIndexDv01Calculator(pub(crate) bool);
 
 impl MetricCalculator for CdsIndexDv01Calculator {
+    fn rate_shock_basis(
+        &self,
+        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+    ) -> Option<finstack_quant_valuations_core::metrics::ShockBasis> {
+        let product = instrument.as_any().downcast_ref::<CdsIndex>()?;
+        crate::cds::metrics::dv01::credit_rate_shock_basis(
+            &product.premium_leg.discount_curve_id,
+            market,
+        )
+    }
+
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let idx = context.instrument_as::<CdsIndex>()?.clone();
         let synthetic = idx.to_synthetic_cds()?;
@@ -34,7 +46,7 @@ impl MetricCalculator for CdsIndexDv01Calculator {
             .map(|curve_id| context.curves.get_hazard(curve_id.as_str()))
             .collect::<Result<Vec<_>>>()?;
 
-        let reprice = |context: &MetricContext, shock: DiscountShock| -> Result<f64> {
+        let reprice = |context: &MetricContext, shock: DiscountShock<'_>| -> Result<f64> {
             let replays = hazards.iter().map(|hazard| HazardReplay {
                 hazard: Arc::clone(hazard),
                 doc_clause,

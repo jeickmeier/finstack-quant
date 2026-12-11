@@ -7,8 +7,7 @@ use std::fmt;
 /// Each standard metric belongs to exactly one group. Use
 /// [`MetricGroup::metrics()`] to list members and
 /// [`MetricGroup::ALL`] to iterate all groups.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MetricGroup {
     /// Static pricing outputs: prices, yields, spreads, durations, implied
@@ -177,7 +176,6 @@ impl MetricGroup {
                 MetricId::InflationConvexity,
                 MetricId::CsGamma,
                 MetricId::CrossGammaRatesCredit,
-                MetricId::CrossGammaRatesVol,
                 MetricId::CrossGammaSpotVol,
                 MetricId::CrossGammaSpotCredit,
                 MetricId::CrossGammaFxVol,

@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "finstack-quant-ui/tests/portfolio/workbench/cases.json",
-      "sha256": "36276b91aeb1bb241b2ae9e507a775acfb6c193e97e4e91f12fa722c6f51c372"
+      "sha256": "bb1ef68adea44d54ece76ddbe78113bb025db59a60f956c3cb973469495c1a6f"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
@@ -11,10 +11,10 @@
     },
     {
       "path": "finstack-quant-ui/tests/scenarios/application/cases.json",
-      "sha256": "5fac224465ff28be9b51fceaef43f045b5bab7e496d10b37f159abfa646d005f"
+      "sha256": "9d461805b74e70cb58d5aca79d3b7babb9068551846520f3438c79c2df47dcee"
     }
   ],
-  "specJson": "{\"id\":\"MARGIN-BOOK\",\"name\":\"Margined rates book\",\"base_currency\":\"USD\",\"as_of\":\"2023-12-28\",\"entities\":{\"RATES\":{\"id\":\"RATES\",\"name\":\"Rates\"}},\"positions\":[{\"position_id\":\"IRS-A\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-A\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-A\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"USD-REGULATORY-CSA\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}],\"rehypothecation_allowed\":false},\"call_timing\":{\"notification_deadline_hours\":13,\"response_deadline_hours\":2,\"dispute_resolution_days\":1,\"delivery_grace_days\":0},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":1,\"unit\":\"units\"},{\"position_id\":\"IRS-B\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-B\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-B\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"CSA-B\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}],\"rehypothecation_allowed\":false},\"call_timing\":{\"notification_deadline_hours\":13,\"response_deadline_hours\":2,\"dispute_resolution_days\":1,\"delivery_grace_days\":0},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":2,\"unit\":\"units\"},{\"position_id\":\"DEP-1\",\"entity_id\":\"RATES\",\"instrument_id\":\"DEP-USD-6M\",\"instrument_spec\":{\"spec\":{\"attributes\":{},\"business_day_convention\":\"modified_following\",\"calendar_id\":null,\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"fixed_rate\":\"0.045\",\"id\":\"DEP-USD-6M\",\"maturity\":\"2024-07-01\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"start_date\":\"2024-01-03\"},\"type\":\"deposit\"},\"quantity\":1,\"unit\":\"units\"}]}",
+  "specJson": "{\"id\":\"MARGIN-BOOK\",\"name\":\"Margined rates book\",\"base_currency\":\"USD\",\"as_of\":\"2023-12-28\",\"entities\":{\"RATES\":{\"id\":\"RATES\",\"name\":\"Rates\"}},\"positions\":[{\"position_id\":\"IRS-A\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-A\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-A\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"USD-REGULATORY-CSA\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}]},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":1,\"unit\":\"units\"},{\"position_id\":\"IRS-B\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-B\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-B\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"CSA-B\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}]},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":2,\"unit\":\"units\"},{\"position_id\":\"DEP-1\",\"entity_id\":\"RATES\",\"instrument_id\":\"DEP-USD-6M\",\"instrument_spec\":{\"spec\":{\"attributes\":{},\"business_day_convention\":\"modified_following\",\"calendar_id\":null,\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"fixed_rate\":\"0.045\",\"id\":\"DEP-USD-6M\",\"maturity\":\"2024-07-01\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"start_date\":\"2024-01-03\"},\"type\":\"deposit\"},\"quantity\":1,\"unit\":\"units\"}]}",
   "asOfT0": "2023-12-28",
   "reconciliationTolerance": 0.01,
   "closing": {
@@ -171,15 +171,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "meta": {
                 "method": "parallel",
                 "t0": "2023-12-28",
@@ -287,15 +279,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "meta": {
                 "method": "parallel",
                 "t0": "2023-12-28",
@@ -403,15 +387,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "meta": {
                 "method": "parallel",
                 "t0": "2023-12-28",
@@ -437,7 +413,12 @@
               "result_invalid": false
             }
           },
-          "result_invalid": false
+          "result_invalid": false,
+          "notes": [
+            "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+            "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+            "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual"
+          ]
         },
         "explain": "Portfolio P&L: USD 2790.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2790.37 (100.0%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD 0.00 (0.0%)",
         "reconciliation": {
@@ -629,15 +610,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "meta": {
                 "method": "parallel",
                 "t0": "2023-12-28",
@@ -848,15 +821,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "meta": {
                 "method": "parallel",
                 "t0": "2023-12-28",
@@ -1067,15 +1032,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "meta": {
                 "method": "parallel",
                 "t0": "2023-12-28",
@@ -1359,15 +1316,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "waterfall_steps": [
                 {
                   "step_index": 0,
@@ -1640,15 +1589,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "waterfall_steps": [
                 {
                   "step_index": 0,
@@ -1921,15 +1862,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "waterfall_steps": [
                 {
                   "step_index": 0,
@@ -2120,7 +2053,23 @@
               "result_invalid": false
             }
           },
-          "result_invalid": false
+          "result_invalid": false,
+          "fx_policy": {
+            "strategy": "cashflow_date",
+            "target_currency": "USD",
+            "notes": "Waterfall FX attribution with full translation"
+          },
+          "notes": [
+            "waterfall order: Carry -> RatesCurves -> CreditCurves -> InflationCurves -> Correlations -> Fx -> Volatility -> ModelParameters -> MarketScalars",
+            "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+            "Model parameters attribution returned zero",
+            "waterfall order: Carry -> RatesCurves -> CreditCurves -> InflationCurves -> Correlations -> Fx -> Volatility -> ModelParameters -> MarketScalars",
+            "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+            "Model parameters attribution returned zero",
+            "waterfall order: Carry -> RatesCurves -> CreditCurves -> InflationCurves -> Correlations -> Fx -> Volatility -> ModelParameters -> MarketScalars",
+            "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+            "Model parameters attribution returned zero"
+          ]
         },
         "explain": "Portfolio P&L: USD 2790.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2790.37 (100.0%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD 0.00 (0.0%)",
         "reconciliation": {
@@ -2312,15 +2261,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "waterfall_steps": [
                 {
                   "step_index": 0,
@@ -2696,15 +2637,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "waterfall_steps": [
                 {
                   "step_index": 0,
@@ -3080,15 +3013,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "waterfall_steps": [
                 {
                   "step_index": 0,
@@ -3508,15 +3433,7 @@
                 "currency": "USD"
               },
               "carry_detail": null,
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "sensitivity_steps": [
                 {
                   "factor": "Rates:USD-OIS",
@@ -3819,15 +3736,7 @@
                 "currency": "USD"
               },
               "carry_detail": null,
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "sensitivity_steps": [
                 {
                   "factor": "Rates:USD-OIS",
@@ -4130,15 +4039,7 @@
                 "currency": "USD"
               },
               "carry_detail": null,
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "sensitivity_steps": [
                 {
                   "factor": "Rates:USD-OIS",
@@ -4263,7 +4164,16 @@
               "result_invalid": false
             }
           },
-          "result_invalid": false
+          "result_invalid": false,
+          "notes": [
+            "Rates attribution computed using key-rate (per-tenor) DV01 across 2 curve(s); non-parallel curve moves are attributed per tenor",
+            "Rates convexity second-order may be understated: curves twisted (signed mean shift 0.271bp vs L1 mean shift 50.000bp); the scalar `½·γ·avg²` term collapses for twist-dominated moves. Consider per-tenor second-order or parallel/waterfall attribution for an accurate second-order contribution.",
+            "Rates convexity: unreliable / bounds-exceeded",
+            "Rates attribution computed using key-rate (per-tenor) DV01 across 2 curve(s); non-parallel curve moves are attributed per tenor",
+            "Rates convexity second-order may be understated: curves twisted (signed mean shift 0.271bp vs L1 mean shift 50.000bp); the scalar `½·γ·avg²` term collapses for twist-dominated moves. Consider per-tenor second-order or parallel/waterfall attribution for an accurate second-order contribution.",
+            "Rates convexity: unreliable / bounds-exceeded",
+            "Rates attribution computed using key-rate (per-tenor) DV01 across 1 curve(s); non-parallel curve moves are attributed per tenor"
+          ]
         },
         "explain": "Portfolio P&L: USD 2790.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2830.53 (101.4%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD -40.16 (-1.4%)",
         "reconciliation": {
@@ -4438,15 +4348,7 @@
                 "currency": "USD"
               },
               "carry_detail": null,
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "sensitivity_steps": [
                 {
                   "factor": "Rates:USD-OIS",
@@ -4852,15 +4754,7 @@
                 "currency": "USD"
               },
               "carry_detail": null,
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "sensitivity_steps": [
                 {
                   "factor": "Rates:USD-OIS",
@@ -5266,15 +5160,7 @@
                 "currency": "USD"
               },
               "carry_detail": null,
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "sensitivity_steps": [
                 {
                   "factor": "Rates:USD-OIS",
@@ -5647,15 +5533,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "sensitivity_steps": [
                 {
                   "factor": "Rates:USD-OIS",
@@ -5910,7 +5788,7 @@
                 "t0": "2023-12-28",
                 "t1": "2023-12-28",
                 "instrument_id": "IRS-A",
-                "num_repricings": 50,
+                "num_repricings": 53,
                 "tolerance_abs": 10,
                 "tolerance_pct": 5,
                 "residual_pct": -1.3407823952109854,
@@ -5929,8 +5807,9 @@
                 },
                 "execution_policy": "serial",
                 "notes": [
-                  "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                  "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+                  "Taylor attribution: -1.34% residual (6 factors, 53 repricings)",
+                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
                 ]
               },
               "result_invalid": false
@@ -6018,15 +5897,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "sensitivity_steps": [
                 {
                   "factor": "Rates:USD-OIS",
@@ -6281,7 +6152,7 @@
                 "t0": "2023-12-28",
                 "t1": "2023-12-28",
                 "instrument_id": "IRS-B",
-                "num_repricings": 50,
+                "num_repricings": 53,
                 "tolerance_abs": 10,
                 "tolerance_pct": 5,
                 "residual_pct": -1.3407823952109854,
@@ -6300,8 +6171,9 @@
                 },
                 "execution_policy": "serial",
                 "notes": [
-                  "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                  "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+                  "Taylor attribution: -1.34% residual (6 factors, 53 repricings)",
+                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
                 ]
               },
               "result_invalid": false
@@ -6389,15 +6261,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "sensitivity_steps": [
                 {
                   "factor": "Rates:USD-OIS",
@@ -6554,7 +6418,7 @@
                 "t0": "2023-12-28",
                 "t1": "2023-12-28",
                 "instrument_id": "DEP-USD-6M",
-                "num_repricings": 28,
+                "num_repricings": 31,
                 "tolerance_abs": 10,
                 "tolerance_pct": 5,
                 "residual_pct": -0.13153739639856132,
@@ -6573,14 +6437,31 @@
                 },
                 "execution_policy": "serial",
                 "notes": [
-                  "Taylor attribution: -0.13% residual (5 factors, 28 repricings)",
-                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                  "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+                  "Taylor attribution: -0.13% residual (5 factors, 31 repricings)",
+                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
                 ]
               },
               "result_invalid": false
             }
           },
-          "result_invalid": false
+          "result_invalid": false,
+          "fx_policy": {
+            "strategy": "cashflow_date",
+            "target_currency": "USD",
+            "notes": "Taylor FX-exposure P&L (T0 FX matrix restored vs T1)"
+          },
+          "notes": [
+            "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+            "Taylor attribution: -1.34% residual (6 factors, 53 repricings)",
+            "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1).",
+            "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+            "Taylor attribution: -1.34% residual (6 factors, 53 repricings)",
+            "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1).",
+            "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+            "Taylor attribution: -0.13% residual (5 factors, 31 repricings)",
+            "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
+          ]
         },
         "explain": "Portfolio P&L: USD 2790.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2830.78 (101.4%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD -40.41 (-1.4%)",
         "reconciliation": {
@@ -6772,15 +6653,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "sensitivity_steps": [
                 {
                   "factor": "Rates:USD-OIS",
@@ -7035,7 +6908,7 @@
                 "t0": "2023-12-28",
                 "t1": "2023-12-28",
                 "instrument_id": "IRS-A",
-                "num_repricings": 50,
+                "num_repricings": 53,
                 "tolerance_abs": 10,
                 "tolerance_pct": 5,
                 "residual_pct": -1.3407823952109854,
@@ -7054,8 +6927,9 @@
                 },
                 "execution_policy": "serial",
                 "notes": [
-                  "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                  "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+                  "Taylor attribution: -1.34% residual (6 factors, 53 repricings)",
+                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
                 ]
               },
               "result_invalid": false
@@ -7246,15 +7120,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "sensitivity_steps": [
                 {
                   "factor": "Rates:USD-OIS",
@@ -7509,7 +7375,7 @@
                 "t0": "2023-12-28",
                 "t1": "2023-12-28",
                 "instrument_id": "IRS-B",
-                "num_repricings": 50,
+                "num_repricings": 53,
                 "tolerance_abs": 10,
                 "tolerance_pct": 5,
                 "residual_pct": -1.3407823952109854,
@@ -7528,8 +7394,9 @@
                 },
                 "execution_policy": "serial",
                 "notes": [
-                  "Taylor attribution: -1.34% residual (6 factors, 50 repricings)",
-                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                  "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+                  "Taylor attribution: -1.34% residual (6 factors, 53 repricings)",
+                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
                 ]
               },
               "result_invalid": false
@@ -7720,15 +7587,7 @@
                   }
                 }
               },
-              "rates_detail": null,
-              "credit_detail": null,
-              "inflation_detail": null,
-              "correlations_detail": null,
-              "fx_detail": null,
-              "vol_detail": null,
               "cross_factor_detail": null,
-              "model_params_detail": null,
-              "scalars_detail": null,
               "sensitivity_steps": [
                 {
                   "factor": "Rates:USD-OIS",
@@ -7885,7 +7744,7 @@
                 "t0": "2023-12-28",
                 "t1": "2023-12-28",
                 "instrument_id": "DEP-USD-6M",
-                "num_repricings": 28,
+                "num_repricings": 31,
                 "tolerance_abs": 10,
                 "tolerance_pct": 5,
                 "residual_pct": -0.13153739639856132,
@@ -7904,8 +7763,9 @@
                 },
                 "execution_policy": "serial",
                 "notes": [
-                  "Taylor attribution: -0.13% residual (5 factors, 28 repricings)",
-                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+                  "carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual",
+                  "Taylor attribution: -0.13% residual (5 factors, 31 repricings)",
+                  "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
                 ]
               },
               "result_invalid": false
@@ -8020,7 +7880,7 @@
       "method": "parallel",
       "ok": false,
       "kind": "validation",
-      "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: instrument 'IRS-A' failed PV-only fallback (Validation error: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29)) after canonical pricing also failed (Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting])"
+      "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting]"
     },
     {
       "scenario": "roll-1m-25bp",
@@ -8040,7 +7900,7 @@
       },
       "ok": false,
       "kind": "validation",
-      "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: instrument 'IRS-A' failed PV-only fallback (Validation error: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29)) after canonical pricing also failed (Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting])"
+      "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting]"
     },
     {
       "scenario": "roll-1m-25bp",
@@ -8058,7 +7918,7 @@
       },
       "ok": false,
       "kind": "validation",
-      "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: instrument 'IRS-A' failed PV-only fallback (Validation error: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29)) after canonical pricing also failed (Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting])"
+      "message": "Valuation error for position 'IRS-A': Attribution T1 valuation failed: Invalid input: Validation error: Seasoned instrument requires fixings for index 'USD-SOFR-3M' on 2023-12-28. Provide a ScalarTimeSeries with id 'FIXING:USD-SOFR-3M'. (valuation date: 2024-01-29) [instrument=IRS-A, type=interest_rate_swap, model=discounting]"
     }
   ],
   "exact": {
@@ -8188,15 +8048,7 @@
               "currency": "USD"
             },
             "carry_detail": null,
-            "rates_detail": null,
-            "credit_detail": null,
-            "inflation_detail": null,
-            "correlations_detail": null,
-            "fx_detail": null,
-            "vol_detail": null,
             "cross_factor_detail": null,
-            "model_params_detail": null,
-            "scalars_detail": null,
             "sensitivity_steps": [
               {
                 "factor": "Rates:USD-OIS",
@@ -8499,15 +8351,7 @@
               "currency": "USD"
             },
             "carry_detail": null,
-            "rates_detail": null,
-            "credit_detail": null,
-            "inflation_detail": null,
-            "correlations_detail": null,
-            "fx_detail": null,
-            "vol_detail": null,
             "cross_factor_detail": null,
-            "model_params_detail": null,
-            "scalars_detail": null,
             "sensitivity_steps": [
               {
                 "factor": "Rates:USD-OIS",
@@ -8810,15 +8654,7 @@
               "currency": "USD"
             },
             "carry_detail": null,
-            "rates_detail": null,
-            "credit_detail": null,
-            "inflation_detail": null,
-            "correlations_detail": null,
-            "fx_detail": null,
-            "vol_detail": null,
             "cross_factor_detail": null,
-            "model_params_detail": null,
-            "scalars_detail": null,
             "sensitivity_steps": [
               {
                 "factor": "Rates:USD-OIS",
@@ -8943,7 +8779,16 @@
             "result_invalid": false
           }
         },
-        "result_invalid": false
+        "result_invalid": false,
+        "notes": [
+          "Rates attribution computed using key-rate (per-tenor) DV01 across 2 curve(s); non-parallel curve moves are attributed per tenor",
+          "Rates convexity second-order may be understated: curves twisted (signed mean shift 0.271bp vs L1 mean shift 50.000bp); the scalar `½·γ·avg²` term collapses for twist-dominated moves. Consider per-tenor second-order or parallel/waterfall attribution for an accurate second-order contribution.",
+          "Rates convexity: unreliable / bounds-exceeded",
+          "Rates attribution computed using key-rate (per-tenor) DV01 across 2 curve(s); non-parallel curve moves are attributed per tenor",
+          "Rates convexity second-order may be understated: curves twisted (signed mean shift 0.271bp vs L1 mean shift 50.000bp); the scalar `½·γ·avg²` term collapses for twist-dominated moves. Consider per-tenor second-order or parallel/waterfall attribution for an accurate second-order contribution.",
+          "Rates convexity: unreliable / bounds-exceeded",
+          "Rates attribution computed using key-rate (per-tenor) DV01 across 1 curve(s); non-parallel curve moves are attributed per tenor"
+        ]
       },
       "explain": "Portfolio P&L: USD 2790.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2830.53 (101.4%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD -40.16 (-1.4%)",
       "reconciliation": {
@@ -9118,15 +8963,7 @@
               "currency": "USD"
             },
             "carry_detail": null,
-            "rates_detail": null,
-            "credit_detail": null,
-            "inflation_detail": null,
-            "correlations_detail": null,
-            "fx_detail": null,
-            "vol_detail": null,
             "cross_factor_detail": null,
-            "model_params_detail": null,
-            "scalars_detail": null,
             "sensitivity_steps": [
               {
                 "factor": "Rates:USD-OIS",
@@ -9532,15 +9369,7 @@
               "currency": "USD"
             },
             "carry_detail": null,
-            "rates_detail": null,
-            "credit_detail": null,
-            "inflation_detail": null,
-            "correlations_detail": null,
-            "fx_detail": null,
-            "vol_detail": null,
             "cross_factor_detail": null,
-            "model_params_detail": null,
-            "scalars_detail": null,
             "sensitivity_steps": [
               {
                 "factor": "Rates:USD-OIS",
@@ -9946,15 +9775,7 @@
               "currency": "USD"
             },
             "carry_detail": null,
-            "rates_detail": null,
-            "credit_detail": null,
-            "inflation_detail": null,
-            "correlations_detail": null,
-            "fx_detail": null,
-            "vol_detail": null,
             "cross_factor_detail": null,
-            "model_params_detail": null,
-            "scalars_detail": null,
             "sensitivity_steps": [
               {
                 "factor": "Rates:USD-OIS",
@@ -10308,15 +10129,7 @@
               "currency": "USD"
             },
             "carry_detail": null,
-            "rates_detail": null,
-            "credit_detail": null,
-            "inflation_detail": null,
-            "correlations_detail": null,
-            "fx_detail": null,
-            "vol_detail": null,
             "cross_factor_detail": null,
-            "model_params_detail": null,
-            "scalars_detail": null,
             "sensitivity_steps": [
               {
                 "factor": "Rates:USD-OIS",
@@ -10619,15 +10432,7 @@
               "currency": "USD"
             },
             "carry_detail": null,
-            "rates_detail": null,
-            "credit_detail": null,
-            "inflation_detail": null,
-            "correlations_detail": null,
-            "fx_detail": null,
-            "vol_detail": null,
             "cross_factor_detail": null,
-            "model_params_detail": null,
-            "scalars_detail": null,
             "sensitivity_steps": [
               {
                 "factor": "Rates:USD-OIS",
@@ -10930,15 +10735,7 @@
               "currency": "USD"
             },
             "carry_detail": null,
-            "rates_detail": null,
-            "credit_detail": null,
-            "inflation_detail": null,
-            "correlations_detail": null,
-            "fx_detail": null,
-            "vol_detail": null,
             "cross_factor_detail": null,
-            "model_params_detail": null,
-            "scalars_detail": null,
             "sensitivity_steps": [
               {
                 "factor": "Rates:USD-OIS",
@@ -11063,7 +10860,16 @@
             "result_invalid": false
           }
         },
-        "result_invalid": false
+        "result_invalid": false,
+        "notes": [
+          "Rates attribution computed using key-rate (per-tenor) DV01 across 2 curve(s); non-parallel curve moves are attributed per tenor",
+          "Rates convexity second-order may be understated: curves twisted (signed mean shift 0.271bp vs L1 mean shift 50.000bp); the scalar `½·γ·avg²` term collapses for twist-dominated moves. Consider per-tenor second-order or parallel/waterfall attribution for an accurate second-order contribution.",
+          "Rates convexity: unreliable / bounds-exceeded",
+          "Rates attribution computed using key-rate (per-tenor) DV01 across 2 curve(s); non-parallel curve moves are attributed per tenor",
+          "Rates convexity second-order may be understated: curves twisted (signed mean shift 0.271bp vs L1 mean shift 50.000bp); the scalar `½·γ·avg²` term collapses for twist-dominated moves. Consider per-tenor second-order or parallel/waterfall attribution for an accurate second-order contribution.",
+          "Rates convexity: unreliable / bounds-exceeded",
+          "Rates attribution computed using key-rate (per-tenor) DV01 across 1 curve(s); non-parallel curve moves are attributed per tenor"
+        ]
       },
       "explain": "Portfolio P&L: USD 2791.37\n  ├─ Carry: USD 0.00 (0.0%)\n  ├─ Rates Curves: USD 2830.53 (101.4%)\n  ├─ Credit Curves: USD 0.00 (0.0%)\n  ├─ Inflation: USD 0.00 (0.0%)\n  ├─ Correlations: USD 0.00 (0.0%)\n  ├─ FX: USD 0.00 (0.0%)\n  ├─ FX Translation: USD 0.00 (0.0%)\n  ├─ Cross Factor: USD 0.00 (0.0%)\n  ├─ Vol: USD 0.00 (0.0%)\n  ├─ Model Params: USD 0.00 (0.0%)\n  ├─ Market Scalars: USD 0.00 (0.0%)\n  └─ Residual: USD -40.16 (-1.4%)",
       "reconciliation": {
@@ -11238,15 +11044,7 @@
               "currency": "USD"
             },
             "carry_detail": null,
-            "rates_detail": null,
-            "credit_detail": null,
-            "inflation_detail": null,
-            "correlations_detail": null,
-            "fx_detail": null,
-            "vol_detail": null,
             "cross_factor_detail": null,
-            "model_params_detail": null,
-            "scalars_detail": null,
             "sensitivity_steps": [
               {
                 "factor": "Rates:USD-OIS",
@@ -11652,15 +11450,7 @@
               "currency": "USD"
             },
             "carry_detail": null,
-            "rates_detail": null,
-            "credit_detail": null,
-            "inflation_detail": null,
-            "correlations_detail": null,
-            "fx_detail": null,
-            "vol_detail": null,
             "cross_factor_detail": null,
-            "model_params_detail": null,
-            "scalars_detail": null,
             "sensitivity_steps": [
               {
                 "factor": "Rates:USD-OIS",
@@ -12066,15 +11856,7 @@
               "currency": "USD"
             },
             "carry_detail": null,
-            "rates_detail": null,
-            "credit_detail": null,
-            "inflation_detail": null,
-            "correlations_detail": null,
-            "fx_detail": null,
-            "vol_detail": null,
             "cross_factor_detail": null,
-            "model_params_detail": null,
-            "scalars_detail": null,
             "sensitivity_steps": [
               {
                 "factor": "Rates:USD-OIS",

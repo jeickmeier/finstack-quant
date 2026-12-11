@@ -33,8 +33,17 @@ use std::collections::HashMap;
 /// The default is fail-closed: any schedule-construction issue aborts the
 /// call. Set [`allow_partial`](Self::allow_partial) to keep a partial
 /// ladder with those issues recorded on [`PortfolioCashflows::issues`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct CashflowAggregationOptions {
     /// When `false` (default), a non-empty [`PortfolioCashflows::issues`]
@@ -50,8 +59,17 @@ pub struct CashflowAggregationOptions {
 /// that policy names a spot-equivalent provider lookup on the payment date.
 /// Collapse uses spot at `as_of` for due-or-past flows and CIP forwards for
 /// later dates.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum CashflowFxPolicy {
     /// Spot FX at `as_of` when `payment_date <= as_of`; otherwise the CIP
@@ -62,8 +80,9 @@ pub enum CashflowFxPolicy {
 
 /// A position whose instrument could not build its contractual cashflow
 /// schedule, so it contributed no classified cashflows to the ladder.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 pub struct CashflowExtractionIssue {
     /// Position whose cashflow extraction was attempted.
     pub position_id: PositionId,
@@ -76,8 +95,9 @@ pub struct CashflowExtractionIssue {
 }
 
 /// Per-position cashflow summary, including empty-schedule intent metadata.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 pub struct PortfolioCashflowPositionSummary {
     /// Position identifier.
     pub position_id: PositionId,
@@ -96,8 +116,7 @@ pub struct PortfolioCashflowPositionSummary {
 /// The ladder is a cash view: only cash-settlement rows become events, so PIK
 /// capitalization and default write-downs (noncash balance events) are not
 /// exported as amounts (record CORE-CONVENTIONS-015 #11).
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct PortfolioCashflowEvent {
     /// Position contributing the event.
     pub position_id: PositionId,
@@ -106,20 +125,14 @@ pub struct PortfolioCashflowEvent {
     /// Underlying instrument type key.
     pub instrument_type: InstrumentType,
     /// Payment date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Position-scaled amount.
     pub amount: Money,
     /// Cashflow classification preserved from the instrument schedule.
     pub kind: CFKind,
     /// Optional reset date for floating coupons.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub reset_date: Option<Date>,
     /// Accrual factor used to compute the event when available.
     pub accrual_factor: f64,
@@ -128,8 +141,7 @@ pub struct PortfolioCashflowEvent {
 }
 
 /// Rich portfolio cashflow ladder preserving event classifications.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct PortfolioCashflows {
     /// Scaled cashflow events for all supported positions, sorted by payment date.
     pub events: Vec<PortfolioCashflowEvent>,
@@ -138,11 +150,8 @@ pub struct PortfolioCashflows {
     pub by_position: IndexMap<PositionId, Vec<PortfolioCashflowEvent>>,
 
     /// Aggregated totals by date, currency, and `CFKind`.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(
-            with = "IndexMap<finstack_quant_core::wire::DateWire, IndexMap<Currency, IndexMap<CFKind, Money>>>"
-        )
+    #[schemars(
+        with = "IndexMap<finstack_quant_core::wire::DateWire, IndexMap<Currency, IndexMap<CFKind, Money>>>"
     )]
     pub by_date: IndexMap<Date, IndexMap<Currency, IndexMap<CFKind, Money>>>,
 

@@ -185,7 +185,8 @@ target-specific implementation bit pins. Derived error-bound calculations admit
 at most eight ULPs of arithmetic noise; pricing checks always use the sealed
 bounds. The implementation pins reflect compensated cumulative-hazard evaluation,
 the normalized binomial PMF recurrence, the checked Student-t quantile with
-compensated rule summation and checked Simpson quadrature, verified against the
+compensated rule summation, checked Simpson quadrature and the core numerics
+changes merged after the 27 Nov 2026 reseal, verified against the
 unchanged independent raw-cap, Student-t conditional-cap, loss, writedown, PV and
 correlation-delta bounds. They are checked only on the sealed target
 (`aarch64-macos`); other targets skip them and run the independent gates, so a

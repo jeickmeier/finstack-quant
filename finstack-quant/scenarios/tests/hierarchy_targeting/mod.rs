@@ -5,15 +5,15 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_scenarios::{OperationSpec, ScenarioSpec, compose_scenarios};
 
+use super::hierarchy_json::HierarchyJson;
+
 /// A tag filter that matches both a parent node and one of its children
 /// reaches the child's targets once per selector at the child's matched depth
 /// and retains stable preorder placement order (`BANK-5Y`, then `OXY-5Y`).
 #[test]
 fn tag_filter_matching_parent_and_child_shocks_each_curve_once() {
     use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::hierarchy::{
-        HierarchyTarget, MarketDataHierarchy, TagFilter, TagPredicate,
-    };
+    use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, TagFilter, TagPredicate};
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_scenarios::ScenarioMarketTarget;
     use finstack_quant_scenarios::{
@@ -21,14 +21,14 @@ fn tag_filter_matching_parent_and_child_shocks_each_curve_once() {
     };
     use time::macros::date;
 
-    let hierarchy = MarketDataHierarchy::builder()
+    let hierarchy = HierarchyJson::default()
         .add_node("Credit/US")
         .tag("region", "us")
         .add_node("Credit/US/Banks")
         .tag("region", "us")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("BANK-5Y")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("BANK-5Y"))])
         .add_node("Credit/US/Energy")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("OXY-5Y")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("OXY-5Y"))])
         .build()
         .expect("hierarchy should build");
     let base = date!(2025 - 01 - 01);
@@ -71,11 +71,10 @@ fn tag_filter_matching_parent_and_child_shocks_each_curve_once() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(&scenario, &mut ctx)
         .expect("scenario should apply");
 
@@ -145,18 +144,17 @@ fn resolution_mode_defaults_to_most_specific_wins() {
 fn hierarchy_curve_parallel_bp_resolves_to_individual_bumps() {
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
-    use finstack_quant_core::market_data::hierarchy::MarketDataHierarchy;
     use finstack_quant_core::market_data::hierarchy::ResolutionMode;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_scenarios::{CurveKind, ExecutionContext, ScenarioEngine};
     use finstack_quant_statements::types::FinancialModelSpec;
     use time::macros::date;
 
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Rates/USD/OIS")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))])
         .add_node("Rates/USD/Treasury")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-TSY")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-TSY"))])
         .build()
         .unwrap();
 
@@ -213,12 +211,11 @@ fn hierarchy_curve_parallel_bp_resolves_to_individual_bumps() {
         resolution_mode: ResolutionMode::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -244,7 +241,6 @@ fn hierarchy_curve_parallel_bp_resolves_to_individual_bumps() {
 fn cumulative_mode_stacks_shocks_down_tree() {
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
-    use finstack_quant_core::market_data::hierarchy::MarketDataHierarchy;
     use finstack_quant_core::market_data::hierarchy::ResolutionMode;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_scenarios::ScenarioMarketTarget;
@@ -252,11 +248,11 @@ fn cumulative_mode_stacks_shocks_down_tree() {
     use finstack_quant_statements::types::FinancialModelSpec;
     use time::macros::date;
 
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Credit/US/IG/Financials")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("JPM-5Y")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("JPM-5Y"))])
         .add_node("Credit/US/HY/Energy")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("OXY-5Y")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("OXY-5Y"))])
         .build()
         .unwrap();
 
@@ -325,12 +321,11 @@ fn cumulative_mode_stacks_shocks_down_tree() {
         resolution_mode: ResolutionMode::Cumulative,
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -378,18 +373,17 @@ fn cumulative_mode_stacks_shocks_down_tree() {
 fn most_specific_wins_keeps_only_deepest_shock() {
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
-    use finstack_quant_core::market_data::hierarchy::MarketDataHierarchy;
     use finstack_quant_core::market_data::hierarchy::ResolutionMode;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_scenarios::{CurveKind, ExecutionContext, ScenarioEngine};
     use finstack_quant_statements::types::FinancialModelSpec;
     use time::macros::date;
 
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Credit/US/IG/Financials")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("JPM-5Y")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("JPM-5Y"))])
         .add_node("Credit/US/HY/Energy")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("OXY-5Y")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("OXY-5Y"))])
         .build()
         .unwrap();
 
@@ -462,12 +456,11 @@ fn most_specific_wins_keeps_only_deepest_shock() {
         resolution_mode: ResolutionMode::MostSpecificWins,
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -488,18 +481,17 @@ fn most_specific_wins_keeps_only_deepest_shock() {
 #[test]
 fn engine_works_with_resolution_mode_field() {
     use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::hierarchy::MarketDataHierarchy;
     use finstack_quant_core::market_data::hierarchy::ResolutionMode;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_scenarios::{CurveKind, ExecutionContext, ScenarioEngine};
     use finstack_quant_statements::types::FinancialModelSpec;
     use time::macros::date;
 
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Rates/USD/OIS")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))])
         .add_node("Rates/USD/Treasury")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-TSY")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-TSY"))])
         .build()
         .unwrap();
 
@@ -552,12 +544,11 @@ fn engine_works_with_resolution_mode_field() {
         resolution_mode: ResolutionMode::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -745,17 +736,17 @@ fn compose_rejects_mixed_resolution_modes() {
 fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::hierarchy::{
-        HierarchyTarget, MarketDataHierarchy, ResolutionMode, TagFilter, TagPredicate,
+        HierarchyTarget, ResolutionMode, TagFilter, TagPredicate,
     };
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_scenarios::{CurveKind, ExecutionContext, ScenarioEngine};
     use finstack_quant_statements::types::FinancialModelSpec;
     use time::macros::date;
 
-    let hierarchy = MarketDataHierarchy::builder()
+    let hierarchy = HierarchyJson::default()
         .add_node("Credit/US/IG/Financials")
         .tag("sector", "financials")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("JPM-5Y")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("JPM-5Y"))])
         .build()
         .unwrap();
 
@@ -824,7 +815,7 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
         resolution_mode: ResolutionMode::MostSpecificWins,
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut hierarchy_model = FinancialModelSpec::new(
         "test",
         finstack_quant_core::dates::PeriodPlan::new(
@@ -846,7 +837,6 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
         market: &mut hierarchy_market,
         model: Some(&mut hierarchy_model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -854,7 +844,6 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
         market: &mut direct_market,
         model: Some(&mut direct_model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -884,9 +873,7 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
 fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::hierarchy::{
-        HierarchyTarget, MarketDataHierarchy, ResolutionMode,
-    };
+    use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, ResolutionMode};
     use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_core::market_data::surfaces::{
         VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
@@ -895,7 +882,7 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
     use finstack_quant_statements::types::FinancialModelSpec;
     use time::macros::date;
 
-    let hierarchy = MarketDataHierarchy::builder()
+    let hierarchy = HierarchyJson::default()
         .add_node("Equity/US/LargeCap")
         .targets([
             MarketDataTarget::VolSurface(CurveId::from("SPX")),
@@ -970,7 +957,7 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
         resolution_mode: ResolutionMode::MostSpecificWins,
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let base = date!(2025 - 01 - 01);
     let mut hierarchy_model = FinancialModelSpec::new(
         "test",
@@ -993,7 +980,6 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
         market: &mut hierarchy_market,
         model: Some(&mut hierarchy_model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -1001,7 +987,6 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
         market: &mut direct_market,
         model: Some(&mut direct_model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
@@ -1038,13 +1023,13 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
 #[test]
 fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_targets() {
     use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, MarketDataHierarchy};
+    use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
     use finstack_quant_scenarios::{CurveKind, ExecutionContext, ScenarioEngine};
     use time::macros::date;
 
     let base = date!(2025 - 01 - 01);
-    let hierarchy = MarketDataHierarchy::builder()
+    let hierarchy = HierarchyJson::default()
         .add_node("Rates/USD")
         .targets([
             MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")),
@@ -1083,7 +1068,7 @@ fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_t
         id: "disc-only".into(),
         operations: vec![OperationSpec::HierarchyCurveParallelBp {
             curve_kind: CurveKind::Discount,
-            target: HierarchyTarget::unfiltered(vec!["Rates".into(), "USD".into()]).unwrap(),
+            target: HierarchyTarget::new(vec!["Rates".into(), "USD".into()], None).unwrap(),
             bp: 25.0,
             discount_curve_id: None,
         }],
@@ -1093,11 +1078,10 @@ fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_t
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
-    let report = ScenarioEngine::new().apply(&ok_spec, &mut ctx).unwrap();
+    let report = ScenarioEngine::default().apply(&ok_spec, &mut ctx).unwrap();
     assert_eq!(report.expanded_operations, 1);
     assert!(market.get_discount("USD-OIS").unwrap().df(5.0).unwrap() < orig_ois_df);
     assert!((market.get_forward("USD-SOFR").unwrap().df(2.0).unwrap() - orig_sofr).abs() < 1e-12);
@@ -1107,7 +1091,7 @@ fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_t
         id: "cds-missing".into(),
         operations: vec![OperationSpec::HierarchyCurveParallelBp {
             curve_kind: CurveKind::ParCDS,
-            target: HierarchyTarget::unfiltered(vec!["Rates".into(), "USD".into()]).unwrap(),
+            target: HierarchyTarget::new(vec!["Rates".into(), "USD".into()], None).unwrap(),
             bp: 0.0,
             discount_curve_id: None,
         }],
@@ -1117,12 +1101,11 @@ fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_t
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
     assert!(
-        ScenarioEngine::new()
+        ScenarioEngine::default()
             .apply(&zero_mismatch_spec, &mut ctx)
             .is_err()
     );
@@ -1132,20 +1115,20 @@ fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_t
 fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_active_target() {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, MarketDataHierarchy};
+    use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
     use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_scenarios::{CurveKind, ExecutionContext, ScenarioEngine, TimeRollMode};
     use time::macros::date;
 
     let base = date!(2025 - 01 - 01);
-    let hierarchy = MarketDataHierarchy::builder()
+    let hierarchy = HierarchyJson::default()
         .add_node("Rates/USD")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))])
         .add_node("Equity/Missing")
-        .target(MarketDataTarget::PriceScalar(CurveId::from("NO-SUCH-EQ")))
+        .targets([MarketDataTarget::PriceScalar(CurveId::from("NO-SUCH-EQ"))])
         .add_node("Equity/WrongKind")
-        .target(MarketDataTarget::UnitlessScalar(CurveId::from("SPX")))
+        .targets([MarketDataTarget::UnitlessScalar(CurveId::from("SPX"))])
         .build()
         .unwrap();
 
@@ -1179,12 +1162,12 @@ fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_acti
             },
             OperationSpec::HierarchyCurveParallelBp {
                 curve_kind: CurveKind::Discount,
-                target: HierarchyTarget::unfiltered(vec!["Rates".into(), "USD".into()]).unwrap(),
+                target: HierarchyTarget::new(vec!["Rates".into(), "USD".into()], None).unwrap(),
                 bp: 50.0,
                 discount_curve_id: None,
             },
             OperationSpec::HierarchyEquityPricePct {
-                target: HierarchyTarget::unfiltered(vec!["Equity".into(), "Missing".into()])
+                target: HierarchyTarget::new(vec!["Equity".into(), "Missing".into()], None)
                     .unwrap(),
                 pct: -5.0,
             },
@@ -1195,12 +1178,11 @@ fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_acti
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
     assert!(
-        ScenarioEngine::new()
+        ScenarioEngine::default()
             .apply(&failing_missing, &mut ctx)
             .is_err()
     );
@@ -1217,7 +1199,7 @@ fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_acti
     let wrong_scalar_subkind = ScenarioSpec {
         id: "wrong-subkind".into(),
         operations: vec![OperationSpec::HierarchyEquityPricePct {
-            target: HierarchyTarget::unfiltered(vec!["Equity".into(), "WrongKind".into()]).unwrap(),
+            target: HierarchyTarget::new(vec!["Equity".into(), "WrongKind".into()], None).unwrap(),
             pct: -5.0,
         }],
         ..Default::default()
@@ -1226,13 +1208,78 @@ fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_acti
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base,
     };
     assert!(
-        ScenarioEngine::new()
+        ScenarioEngine::default()
             .apply(&wrong_scalar_subkind, &mut ctx)
             .is_err()
     );
+}
+
+/// m7: under `MostSpecificWins`, operations reaching a curve at the same
+/// deepest depth all survive. Two composed scenarios each shocking
+/// `Rates/USD` by +25bp stack to +50bp: the 1Y continuous zero of USD-OIS
+/// moves from -ln(0.96) by exactly 0.0050.
+#[test]
+fn most_specific_wins_ties_at_equal_depth_stack() {
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, ResolutionMode};
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_scenarios::{
+        CurveKind, ExecutionContext, ScenarioEngine, compose_scenarios,
+    };
+    use time::macros::date;
+
+    let base = date!(2025 - 01 - 01);
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(base)
+        .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.82)])
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .unwrap();
+    let mut market = MarketContext::new().insert(curve).expect("insert curve");
+    market.set_hierarchy(
+        HierarchyJson::default()
+            .add_node("Rates/USD")
+            .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))])
+            .build()
+            .unwrap(),
+    );
+    let rates_usd = |id: &str| ScenarioSpec {
+        id: id.into(),
+        operations: vec![OperationSpec::HierarchyCurveParallelBp {
+            curve_kind: CurveKind::Discount,
+            target: HierarchyTarget {
+                path: vec!["Rates".into(), "USD".into()],
+                tag_filter: None,
+            },
+            bp: 25.0,
+            discount_curve_id: None,
+        }],
+        resolution_mode: ResolutionMode::MostSpecificWins,
+        ..Default::default()
+    };
+    let composed = compose_scenarios(vec![rates_usd("a"), rates_usd("b")]).expect("compose");
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of: base,
+    };
+    let report = ScenarioEngine::default()
+        .apply(&composed, &mut ctx)
+        .unwrap();
+    assert_eq!(report.operations_applied, 2);
+    let zero = market
+        .get_discount("USD-OIS")
+        .unwrap()
+        .zero_rate(1.0, Compounding::Continuous)
+        .unwrap();
+    assert!((zero - (-(0.96_f64).ln() + 0.0050)).abs() < 1e-12, "{zero}");
 }

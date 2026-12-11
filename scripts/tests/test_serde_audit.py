@@ -525,16 +525,16 @@ def test_documented_one_way_inventory_is_exact() -> None:
         1,
     )[0]
     inventory_listing = inventory.split(
-        "The current public inventory contains 6 one-way types:",
+        "The current public inventory contains 1 one-way type:",
         1,
     )[1]
     documented_names = set(re.findall(r"`([A-Z][A-Za-z0-9]+)`", inventory_listing))
     audited_names = {identity[2] for identity in _MODULE.ONE_WAY_OUTPUT_IDENTITIES}
 
-    assert "current public inventory contains 6 one-way types" in inventory
+    assert "current public inventory contains 1 one-way type" in inventory
     assert documented_names == audited_names
-    assert len(_MODULE.ONE_WAY_OUTPUT_IDENTITIES) == 6
-    assert len(_MODULE.ONE_WAY_EXCEPTIONS) == 5
+    assert len(_MODULE.ONE_WAY_OUTPUT_IDENTITIES) == 1
+    assert len(_MODULE.ONE_WAY_EXCEPTIONS) == 0
     assert all(entry.rationale and entry.category for entry in _MODULE.ONE_WAY_EXCEPTIONS)
     assert all(
         entry.category != "serde-without-schema"
@@ -545,15 +545,14 @@ def test_documented_one_way_inventory_is_exact() -> None:
     reviewed_identities = {(entry.crate, entry.path, entry.type_name) for entry in _MODULE.REVIEWED_EXCEPTIONS}
     assert reviewed_identities.isdisjoint(_MODULE.MAINTAINED_CONTRACTS)
     assert Counter(entry.category for entry in _MODULE.REVIEWED_EXCEPTIONS) == {
-        "attribution-report": 5,
         "generic-error-result-alias": 5,
-        "in-process-serde-spec": 2,
+        "in-process-serde-spec": 1,
         "internal-registry-document": 1,
         "non-maintained-serde-output": 1,
         "runtime-result": 5,
         "runtime-spec": 1,
     }
-    assert len(_MODULE.REVIEWED_EXCEPTIONS) == 20
+    assert len(_MODULE.REVIEWED_EXCEPTIONS) == 14
 
 
 def test_maintained_contract_capability_matrix_is_complete() -> None:

@@ -10,6 +10,25 @@ use finstack_quant_core::wire::SchemaVersion;
 
 use indexmap::IndexMap;
 
+/// An isolated risk calculation failed after the canonical model admitted PV.
+///
+/// The failed batch publishes none of its measures. Values already supplied
+/// by the base pricer remain in [`ValuationResult::measures`].
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct MetricFailure {
+    /// Calculator or dependency that failed, absent for a batch-wide failure.
+    pub metric_id: Option<MetricId>,
+    /// Other requested keys withheld atomically, in original request order.
+    pub withheld_metrics: Vec<MetricId>,
+    /// Typed error category, including the cause of a failed dependency.
+    pub cause: finstack_quant_core::ErrorKind,
+    /// Diagnostic from the selected pricer and the failing calculation.
+    pub message: String,
+}
+
 /// Complete valuation result envelope with NPV, risk metrics, and metadata.
 ///
 /// This is the primary output structure returned by pricing operations.
@@ -101,8 +120,7 @@ use indexmap::IndexMap;
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValuationResult {
     /// Required wire-format schema version. Only numeric `1` is accepted.
@@ -112,10 +130,7 @@ pub struct ValuationResult {
     pub instrument_id: String,
 
     /// Valuation date (T+0) for the calculation.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
 
     /// Present value in the instrument's native currency.
@@ -166,6 +181,11 @@ pub struct ValuationResult {
     ///
     /// Always interpret a measure together with its [`MetricId`] contract.
     pub measures: IndexMap<MetricId, f64>,
+
+    /// Failure of a requested risk batch when best effort retained the admitted
+    /// base valuation. Absent for successful batches and PV-only requests.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metric_failure: Option<Box<MetricFailure>>,
 
     /// Optional rich model-specific pricing detail.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -300,6 +320,7 @@ impl ValuationResult {
             as_of,
             value,
             measures: IndexMap::new(),
+            metric_failure: None,
             details: None,
             meta,
             explanation: None,

@@ -1,9 +1,10 @@
 //! Tier 3: Pairwise cross-feature combination tests sharing state and data flow.
 //!
-//! 18 tests combining FA1–FA8 pairs through public `finstack_quant_core` APIs only.
+//! 17 tests combining FA1–FA8 pairs through public `finstack_quant_core` APIs only.
 
 use std::sync::Arc;
 
+use crate::market_data::hierarchy_json::HierarchyJson;
 use finstack_quant_core::canonical::{content_hash, to_canonical_bytes};
 use finstack_quant_core::cashflow::{npv, xirr};
 use finstack_quant_core::contract::{LoadLimits, check_json_limits, parse_json_value};
@@ -15,9 +16,7 @@ use finstack_quant_core::dates::{
 use finstack_quant_core::expr::{BinOp, CompiledExpr, Expr, Function, SimpleContext};
 use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump, MarketDataTarget};
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
-use finstack_quant_core::market_data::hierarchy::{
-    HierarchyTarget, MarketDataHierarchy, TagFilter, TagPredicate,
-};
+use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, TagFilter, TagPredicate};
 use finstack_quant_core::market_data::scalars::{
     MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
 };
@@ -39,15 +38,14 @@ use finstack_quant_core::math::linalg::{
     cholesky_correlation, ledoit_wolf_shrinkage, validate_covariance_matrix,
 };
 use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
-use finstack_quant_core::math::random::{BrownianBridge, Pcg64Rng, SobolRng};
+use finstack_quant_core::math::random::{Pcg64Rng, SobolRng};
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::special_functions::{norm_cdf, standard_normal_inv_cdf};
 use finstack_quant_core::math::stats::{
-    OnlineCovariance, OnlineStats, RealizedVarMethod, correlation, covariance, log_returns,
-    mean_var, ols, quantile, realized_variance, realized_variance_ohlc, variance,
+    OnlineStats, RealizedVarMethod, correlation, covariance, log_returns, mean_var, ols, quantile,
+    realized_variance, realized_variance_ohlc, variance,
 };
 use finstack_quant_core::math::summation::neumaier_sum;
-use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::math::{Compounding, round_half_away, z_spread_discount_factor};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, SimpleFxProvider};
@@ -698,7 +696,7 @@ fn t3_fa7_fa7_hierarchy_tag_resolution_driving_market_context_bumps() {
         VolQuoteType::BlackLognormal,
     )
     .expect("vs");
-    let hier = MarketDataHierarchy::builder()
+    let hier = HierarchyJson::default()
         .add_node("Rates")
         .targets([
             MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS")),
@@ -712,9 +710,9 @@ fn t3_fa7_fa7_hierarchy_tag_resolution_driving_market_context_bumps() {
         ])
         .add_node("Credit/Tech")
         .tag("sector", "Tech")
-        .target(MarketDataTarget::HazardCurve(CurveId::new("AAPL-HZD")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::new("AAPL-HZD"))])
         .add_node("Equity")
-        .target(MarketDataTarget::VolSurface(CurveId::new("EQ-VOL")))
+        .targets([MarketDataTarget::VolSurface(CurveId::new("EQ-VOL"))])
         .build()
         .expect("hier");
 
@@ -853,9 +851,9 @@ fn t3_fa7_fa8_market_context_condition_bump_and_canonical_digest() {
         prov.set_quotes(&[(Currency::EUR, Currency::USD, 1.08)])
             .expect("q");
         let fx = Arc::new(FxMatrix::new(prov, Some(Currency::USD)));
-        let hier = MarketDataHierarchy::builder()
+        let hier = HierarchyJson::default()
             .add_node("Rates")
-            .target(MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS")))
+            .targets([MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS"))])
             .build()
             .expect("h");
 
@@ -917,54 +915,6 @@ fn t3_fa7_fa8_market_context_condition_bump_and_canonical_digest() {
     let (loaded, rep) = MarketContext::from_state_slice(&b1, &LoadLimits::default()).expect("load");
     assert!(!rep.has_errors());
     assert_eq!(content_hash(&loaded).expect("hl"), h1);
-}
-
-#[test]
-fn t3_fa6_fa5_sobol_plus_brownian_bridge_variance_and_covariance_structure() {
-    let steps = 16_usize;
-    let paths = 2_048_usize;
-    let grid = TimeGrid::uniform(1.0, steps).expect("grid");
-    let bb = BrownianBridge::new(steps).expect("bb");
-    let mut sobol = SobolRng::new(steps, Some(77)).expect("sobol");
-    let mut z_all = vec![0.0; paths * steps];
-    sobol.fill_std_normals(&mut z_all).expect("fill");
-
-    let mut w_path = vec![0.0; steps + 1];
-    let mut st1 = OnlineStats::new();
-    let mut oc = OnlineCovariance::new();
-    for p in 0..paths {
-        let z = &z_all[p * steps..(p + 1) * steps];
-        bb.construct_path(z, &mut w_path, grid.times()).expect("bb");
-        let w_mid = w_path[steps / 2];
-        let w_end = w_path[steps];
-        st1.update(w_end).expect("u");
-        oc.update(w_mid, w_end).expect("oc");
-    }
-    assert_close(st1.get_mean().expect("m").expect("s"), 0.0, 0.01, "E[W1]");
-    assert_close(
-        st1.get_variance().expect("v").expect("s"),
-        1.0,
-        0.02,
-        "Var(W1)",
-    );
-    assert_close(
-        oc.get_variance_x().expect("vx").expect("s"),
-        0.5,
-        0.015,
-        "Var(W0.5)",
-    );
-    assert_close(
-        oc.get_covariance().expect("c").expect("s"),
-        0.5,
-        0.015,
-        "Cov",
-    );
-    assert_close(
-        oc.get_correlation().expect("r").expect("s"),
-        0.5_f64.sqrt(),
-        0.015,
-        "Corr",
-    );
 }
 
 #[test]

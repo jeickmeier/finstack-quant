@@ -46,14 +46,14 @@ pub(crate) fn register_cliquet_option_metrics(
         registry: registry,
         instrument: InstrumentType::CliquetOption,
         metrics: [
-            (Vega, finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::GenericFdVega),
-            (Rho, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_discount_only())),
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
-            (Delta, SpotPinnedFd::<CliquetOption, _>::new(GenericFdDelta)),
-            (Gamma, SpotPinnedFd::<CliquetOption, _>::new(GenericFdGamma)),
-            (Vanna, SpotPinnedFd::<CliquetOption, _>::new(GenericFdVanna)),
-            (Volga, GenericFdVolga),
+            (Vega, finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::GenericFdVega, PositionOnly),
+            (Rho, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_discount_only()), NativeMoney),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
+            (Delta, SpotPinnedFd::<CliquetOption, _>::new(GenericFdDelta), PositionOnly),
+            (Gamma, SpotPinnedFd::<CliquetOption, _>::new(GenericFdGamma), PositionOnly),
+            (Vanna, SpotPinnedFd::<CliquetOption, _>::new(GenericFdVanna), PositionOnly),
+            (Volga, GenericFdVolga, PositionOnly),
         ]
     }
     Ok(())
@@ -141,7 +141,6 @@ mod rho_tests {
             .discount_curve_id(CurveId::new("USD-OIS"))
             .spot_id("SPX-SPOT".into())
             .vol_surface_id(CurveId::new("SPX-VOL"))
-            .path_model(crate::EquityPathModel::AtmTermGbm)
             .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
             .attributes(Attributes::new())
             .build()

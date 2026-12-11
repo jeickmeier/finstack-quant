@@ -19,8 +19,8 @@ use finstack_quant_valuations_core::impl_instrument_base;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 #[builder(validate = QuantoOption::validate)]
 pub struct QuantoOption {
@@ -33,10 +33,7 @@ pub struct QuantoOption {
     /// Option type (call or put)
     pub option_type: OptionType,
     /// Option expiry date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Strike-equivalent domestic reference notional.
     ///
@@ -307,11 +304,10 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Quant
                 )?
             }
             finstack_quant_valuations_core::instruments::OptionGreekKind::Theta => {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "QuantoOption {}: Theta is not supported by the analytical quanto \
-                     pricer. Supported: Delta, Gamma, Vega, Rho, ForeignRho, Vanna, Volga.",
-                    self.id
-                )));
+                return Err(crate::market_inputs::theta_not_an_option_greek(
+                    "QuantoOption",
+                    self.id.as_str(),
+                ));
             }
             finstack_quant_valuations_core::instruments::OptionGreekKind::Rho => {
                 greeks.rho_bp = crate::market_inputs::discount_rho_greek(

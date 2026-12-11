@@ -23,14 +23,13 @@ instrument effects — live in `finstack-quant-statements-analytics` instead.
 |------|------|
 | `ScenarioSpec` | `id`, optional `name`/`description`, ordered `operations`, `priority`, `resolution_mode` |
 | `OperationSpec` | One shock or roll; 24 variants across market, instrument, statement, and time families |
-| `ScenarioEngine` | `new` / `with_config`, `apply` |
-| `ExecutionContext<'a>` | `&mut MarketContext`, optional `&mut FinancialModelSpec`, optional instruments, optional `rate_bindings`, optional calendar, `as_of` |
+| `ScenarioEngine` | `default` / `with_config`, `apply` |
+| `ExecutionContext<'a>` | `&mut MarketContext`, optional `&mut FinancialModelSpec`, optional instruments, optional calendar, `as_of` |
 | `ApplicationReport` | Operation counters, `ScenarioChangeManifest`, `Warning`s, `ResultsMeta` stamp, optional `RollForwardReport` |
 | `ApplicationEnvelope` | JSON envelope of the mutated market/model plus the report (used by bindings) |
 | `RateBindingSpec` | Links a statement `NodeId` to a curve tenor, used by `OperationSpec::RateBinding` |
-| `HorizonAnalysis` / `HorizonResult` | Scenario + attribution for one instrument's decomposed total return |
+| `compute_horizon_return` / `HorizonResult` | Scenario + attribution for one instrument's decomposed total return |
 | `templates` | `TemplateMetadata`, `list_builtin_template_metadata`, `build_from_template`, `build_template_component` |
-| `envelope` | `ScenarioEnvelope`, `ScenarioSchema`, `SCENARIO_CONTRACT` for strict versioned persistence |
 | `Warning`, `Error`, `Result` | Structured non-fatal warnings and the crate error type |
 
 Supporting types at the crate root: `CurveKind` (`Discount`, `Forward`,
@@ -89,9 +88,7 @@ through `ScenarioEngine::apply`.
 | −1 | Expand hierarchy-targeted operations into exact typed market identifiers using the opening hierarchy snapshot. Missing paths, zero matching targets, and missing or wrong-kind active targets return `Err` without partial market mutation. |
 | 0 | `TimeRollForward`, if present. With `apply_shocks = false` the engine returns immediately after this phase. |
 | 1 | Market data. `MarketBump` effects are batched within one operation, then flushed. |
-| 2 | Rate bindings, when `ExecutionContext::rate_bindings` is set. |
-| 3 | Statement forecast adjustments. |
-| 4 | Statement re-evaluation. |
+| 2 | Statement operations in operation order: forecast adjustments and `RateBinding` updates. The engine does not re-evaluate the statement model. |
 
 Phase 1 batches bumps per operation, not per scenario. Bumps queued by one
 operation are flushed before the next operation's effects are generated, so
@@ -129,7 +126,7 @@ falls back to `ResolutionMode::Cumulative` when they disagree.
   base correlation, vol surface, equity price, FX pair). These are post-expansion
   identifiers, never unresolved hierarchy paths.
 + `changed_instrument_indices` — zero-based indices of mutated instruments.
-+ `as_of_changed`, `portfolio_shape_changed`, `all_dirty`.
++ `as_of_changed`, `all_dirty`.
 
 `all_dirty` is set for an effective time roll, because date-sensitive values can
 move without any explicit market target changing. Downstream selective
@@ -210,7 +207,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
@@ -259,12 +255,12 @@ A combined time-roll and solve-to-par credit scenario derives new horizon-date
 par quotes from conditional survival and calibrates a fresh replay recipe using
 surviving contractual maturities. Later rate and credit shocks validate against
 the appropriate source dependency snapshot. Carry excludes instruments whose
-endpoint valuation or cashflow collection fails and reports the reason.
+endpoint valuation or period cash fails and reports the reason.
 
 ## Schemas
 
-This crate owns [`schemas/scenarios/1/scenario.schema.json`](schemas/scenarios/1),
-listed in [`schemas/index.json`](schemas/index.json).
+This crate owns [`schemas/scenarios/1/scenario.schema.json`](schemas/scenarios/1), the
+bare `ScenarioSpec` every host ingests, listed in [`schemas/index.json`](schemas/index.json).
 
 ```bash
 cargo run -p finstack-quant-scenarios --bin gen_scenario_schemas -- --write

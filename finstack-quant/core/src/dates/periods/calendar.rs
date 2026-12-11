@@ -12,8 +12,17 @@ use time::Month;
 /// `Fiscal(config)`. A [`PeriodPlan`] retains its calendar once; operations
 /// that resolve or step an identifier take this context explicitly (record
 /// CORE-CONVENTIONS-014 #4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum PeriodCalendar {
     /// Gregorian years with ISO 8601 weeks.

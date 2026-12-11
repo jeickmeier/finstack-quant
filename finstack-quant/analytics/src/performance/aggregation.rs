@@ -3,10 +3,13 @@
 
 use super::{LookbackReturns, Performance, invalid_return_series};
 use crate::aggregation::{
-    LookbackSample, PeriodStats, PeriodicReturn, group_period_buckets, period_stats_inner,
+    LookbackSample, PeriodStats, PeriodicReturn, group_period_bucket_values_prevalidated,
+    group_period_buckets, period_stats_slice,
 };
-use crate::drawdown::{DrawdownEpisode, drawdown_details, to_drawdown_series};
-use crate::returns::{comp_sum, comp_total, excess_returns, finite_result, validate_cash};
+use crate::drawdown::{DrawdownEpisode, drawdown_details_endpoints_validated, to_drawdown_series};
+use crate::returns::{
+    comp_sum, comp_total_prevalidated, excess_returns, finite_result, validate_cash,
+};
 use finstack_quant_core::dates::{Date, FiscalConfig, PeriodKind};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 
@@ -63,8 +66,12 @@ impl Performance {
         n: usize,
     ) -> finstack_quant_core::Result<Vec<DrawdownEpisode>> {
         self.ensure_ticker_idx(ticker_idx)?;
-        let (dd, dates) = self.active_drawdown_path(ticker_idx);
-        drawdown_details(&dd, dates, n)
+        let dd = self.active_drawdown_values(ticker_idx);
+        if dd.is_empty() || n == 0 {
+            return Ok(Vec::new());
+        }
+        let span = self.active_span_for_ticker(ticker_idx);
+        drawdown_details_endpoints_validated(dd, &self.price_dates[span.start..=span.end], n)
     }
 
     /// Common-sample Pearson correlation matrix with shared observation provenance.
@@ -249,7 +256,7 @@ impl Performance {
                         });
                     } else {
                         let span = self.active_span_for_ticker(i);
-                        values.push(comp_total(&returns[start..end])?);
+                        values.push(comp_total_prevalidated(&returns[start..end])?);
                         let sample = LookbackSample {
                             n_obs: end - start,
                             holding_start: Some(self.price_dates[span.start + start]),
@@ -302,13 +309,13 @@ impl Performance {
         fiscal_config: Option<FiscalConfig>,
     ) -> finstack_quant_core::Result<PeriodStats> {
         self.ensure_ticker_idx(ticker_idx)?;
-        let grouped = group_period_buckets(
+        let grouped = group_period_bucket_values_prevalidated(
             self.active_dates_for_ticker_unchecked(ticker_idx),
             self.active_returns(ticker_idx),
             aggregation_frequency,
             fiscal_config,
         )?;
-        period_stats_inner(grouped.into_iter().map(|point| point.value))
+        period_stats_slice(&grouped)
     }
 
     /// Calendar-bucketed compounded returns per ticker.
@@ -353,6 +360,7 @@ impl Performance {
 mod tests {
     use super::*;
     use crate::Performance;
+    use crate::returns::comp_total;
     use finstack_quant_core::dates::PeriodKind;
     use time::Month;
 

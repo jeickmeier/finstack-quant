@@ -24,8 +24,7 @@ use std::ops::RangeInclusive;
 const STRICT_ENDPOINT_BATCH_SIZE: usize = 8;
 
 /// What to compute at each replay step.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ReplayMode {
     /// Just portfolio PV at each date.
@@ -37,8 +36,9 @@ pub enum ReplayMode {
 }
 
 /// What to do when a single snapshot fails to revalue.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ReplayErrorPolicy {
     /// Fail the entire replay on the first valuation error. This is the
@@ -49,15 +49,16 @@ pub enum ReplayErrorPolicy {
     Strict,
     /// Skip snapshots that fail to revalue and continue. Failed dates are
     /// reported on `ReplayResult::skipped_dates` so callers can surface them
-    /// to ops without losing the rest of the timeline. Use this when
+    /// to ops without losing the rest of the timeline. A date that values but
+    /// whose attribution fails keeps its step without attribution and is
+    /// reported on `ReplayResult::skipped_attributions`. Use this when
     /// running ad-hoc backfills where a single bad day shouldn't discard
     /// weeks of computed steps.
     BestEffort,
 }
 
 /// Configuration for a replay run.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReplayConfig {
     /// What to compute at each step.
@@ -154,31 +155,13 @@ impl ReplayTimeline {
     pub fn is_empty(&self) -> bool {
         self.snapshots.is_empty()
     }
-
-    /// First and last dates in the timeline.
-    pub fn date_range(&self) -> (Date, Date) {
-        // Indexing is safe: new() enforces non-empty.
-        (
-            self.snapshots[0].0,
-            self.snapshots[self.snapshots.len() - 1].0,
-        )
-    }
-
-    /// Iterate over `(date, market)` pairs.
-    pub fn iter(&self) -> impl Iterator<Item = &(Date, MarketContext)> {
-        self.snapshots.iter()
-    }
 }
 
 /// Output for a single replay step.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ReplayStep {
     /// Valuation date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Full portfolio valuation at this date.
     pub valuation: PortfolioValuation,
@@ -192,24 +175,17 @@ pub struct ReplayStep {
 }
 
 /// Aggregate statistics across the full replay.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ReplaySummary {
     /// First date in the timeline.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Last date in the timeline.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end_date: Date,
     /// Number of steps (including step 0).
     #[serde(with = "finstack_quant_core::wire::count")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub num_steps: usize,
     /// Portfolio value at step 0.
     pub start_value: Money,
@@ -229,38 +205,25 @@ pub struct ReplaySummary {
     /// is not meaningful.
     pub max_mtm_drawdown_pct: f64,
     /// Date of the peak before the maximum (dollar-selected) drawdown.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub max_mtm_drawdown_peak_date: Date,
     /// Date of the trough of the maximum (dollar-selected) drawdown.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub max_mtm_drawdown_trough_date: Date,
     /// Date of the peak before the maximum percentage-selected drawdown.
     /// `None` when no positive peak ever produced a decline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub max_mtm_drawdown_pct_peak_date: Option<Date>,
     /// Date of the trough of the maximum percentage-selected drawdown.
     /// `None` when no positive peak ever produced a decline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub max_mtm_drawdown_pct_trough_date: Option<Date>,
 }
 
 /// Full output of a replay run.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ReplayResult {
     /// Per-step output.
     pub steps: Vec<ReplayStep>,
@@ -270,11 +233,15 @@ pub struct ReplayResult {
     /// run was configured for [`ReplayErrorPolicy::BestEffort`]. Empty in
     /// strict mode (the run would have aborted instead).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, String)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, String)>")]
     pub skipped_dates: Vec<(Date, String)>,
+    /// Steps that valued but whose step-over-step attribution failed, with
+    /// the failure, under [`ReplayErrorPolicy::BestEffort`]. Each such step
+    /// keeps its valuation and P&L with `attribution: None`. Empty in strict
+    /// mode (the run would have aborted instead).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, String)>")]
+    pub skipped_attributions: Vec<(Date, String)>,
 }
 
 use crate::Portfolio;
@@ -378,10 +345,13 @@ fn valuation_matches_endpoint_profile(
             return true;
         }
         if !allow_complete_metric_superset
-            || !valuation
-                .position_values
-                .values()
-                .all(|value| value.risk_metrics_complete)
+            || !valuation.position_values.values().all(|value| {
+                value.risk_metrics_complete
+                    && value
+                        .valuation_result
+                        .as_ref()
+                        .is_some_and(|result| result.metric_failure.is_none())
+            })
         {
             return false;
         }
@@ -467,6 +437,7 @@ pub fn replay_portfolio(
     )?;
 
     let mut skipped_dates: Vec<(Date, String)> = Vec::new();
+    let mut skipped_attributions: Vec<(Date, String)> = Vec::new();
     let mut surviving: Vec<(Date, &MarketContext, Option<PortfolioValuation>)> =
         Vec::with_capacity(timeline.len());
     for ((date, market), result) in timeline.snapshots.iter().zip(valuation_results) {
@@ -613,19 +584,31 @@ pub fn replay_portfolio(
                 // Attribute step-over-step using the previous surviving
                 // market. Best-effort skips therefore collapse to the latest
                 // pair that actually produced valuations.
-                let prev_endpoint =
-                    endpoint_or_fallback(previous_endpoint.as_ref(), &prev_step.valuation)?;
-                let endpoint = endpoint_or_fallback(endpoint_batch.get(&index), &val_i)?;
-                let attr = reduce_prepared(
-                    portfolio,
-                    (prev_market, market),
-                    (prev_step.date, date),
-                    finstack_config,
-                    &config.attribution_method,
-                    prev_endpoint,
-                    endpoint,
-                )?;
-                Some(attr)
+                let attempt =
+                    endpoint_or_fallback(previous_endpoint.as_ref(), &prev_step.valuation)
+                        .and_then(|prev_endpoint| {
+                            let endpoint =
+                                endpoint_or_fallback(endpoint_batch.get(&index), &val_i)?;
+                            reduce_prepared(
+                                portfolio,
+                                (prev_market, market),
+                                (prev_step.date, date),
+                                finstack_config,
+                                &config.attribution_method,
+                                prev_endpoint,
+                                endpoint,
+                            )
+                        });
+                match (attempt, config.on_error) {
+                    (Ok(attr), _) => Some(attr),
+                    // The date valued: keep its step and P&L, and report the
+                    // attribution failure instead of discarding the timeline.
+                    (Err(error), ReplayErrorPolicy::BestEffort) => {
+                        skipped_attributions.push((date, error.to_string()));
+                        None
+                    }
+                    (Err(error), ReplayErrorPolicy::Strict) => return Err(error),
+                }
             } else {
                 None
             };
@@ -649,6 +632,7 @@ pub fn replay_portfolio(
         steps,
         summary,
         skipped_dates,
+        skipped_attributions,
     })
 }
 
@@ -719,7 +703,7 @@ fn compute_summary(steps: &[ReplayStep]) -> Result<ReplaySummary> {
         start_value,
         end_value,
         total_mtm_pnl,
-        max_mtm_drawdown: Money::new(max_dd, start_value.currency())?,
+        max_mtm_drawdown: Money::from_model_value(max_dd, start_value.currency())?,
         max_mtm_drawdown_pct: max_dd_pct,
         max_mtm_drawdown_peak_date: max_dd_peak_date,
         max_mtm_drawdown_trough_date: max_dd_trough_date,

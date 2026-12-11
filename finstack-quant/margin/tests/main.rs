@@ -16,3 +16,5 @@ mod schema_parity;
 
 #[path = "simplification_contracts.rs"]
 mod simplification_contracts;
+#[path = "table_results.rs"]
+mod table_results;

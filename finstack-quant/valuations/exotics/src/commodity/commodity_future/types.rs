@@ -11,17 +11,13 @@ use finstack_quant_valuations_core::instruments::ListedFutureTerms;
 /// Final-settlement price fixing rule for a linear commodity future: which
 /// observations set the official settlement price and how they are averaged.
 /// The cash/physical delivery method lives in `terms.settlement`.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CommodityFutureFixing {
     /// One official observation at the supplied date.
     Single {
         /// Date whose forward or realized price determines final settlement.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         observation_date: Date,
         /// Official observed price once the observation date has passed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -30,17 +26,11 @@ pub enum CommodityFutureFixing {
     /// Equal-weight arithmetic average over explicit exchange observation dates.
     ArithmeticAverage {
         /// Ordered, unique exchange observation dates.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
         fixing_dates: Vec<Date>,
         /// Official prices already fixed, keyed by observation date.
         #[serde(default)]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")
-        )]
+        #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
         past_fixings: Vec<(Date, f64)>,
     },
 }
@@ -56,8 +46,8 @@ pub enum CommodityFutureFixing {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CommodityFuture {
     /// Unique instrument identifier.

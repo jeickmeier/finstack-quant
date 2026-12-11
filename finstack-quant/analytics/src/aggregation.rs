@@ -5,23 +5,21 @@ use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::wire::NonFiniteFields;
 use serde::{Deserialize, Serialize};
 
-use super::returns::{comp_total, validate_history};
+#[cfg(test)]
+use super::returns::comp_total;
+use super::returns::comp_total_prevalidated;
 
 fn invalid(message: impl Into<String>) -> finstack_quant_core::Error {
     finstack_quant_core::Error::Validation(message.into())
 }
 
 /// One occupied calendar bucket, labeled by its last actual return endpoint.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "PeriodicReturnWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct PeriodicReturn {
     /// Last actual observed return endpoint in this bucket.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Finite compounded decimal simple return, at least `-1`.
     pub value: f64,
@@ -48,24 +46,17 @@ impl TryFrom<PeriodicReturnWire> for PeriodicReturn {
 }
 
 /// Compact actual holding coverage for one selected lookback sample.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "LookbackSampleWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct LookbackSample {
     /// Number of original return intervals selected, rather than calendar buckets.
     pub n_obs: usize,
     /// Actual valuation immediately before the first selected return; absent when empty.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub holding_start: Option<Date>,
     /// Actual final selected return endpoint; absent when empty.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub holding_end: Option<Date>,
 }
 
@@ -112,10 +103,9 @@ impl LookbackSample {
 }
 
 /// Equal-weight statistics of occupied aggregation buckets, including partial buckets.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "PeriodStatsAdmission")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct PeriodStats {
     /// Number of occupied aggregation buckets, including neutral returns.
     pub n_obs: usize,
@@ -125,17 +115,11 @@ pub struct PeriodStats {
     pub losses: usize,
     /// Largest bucket return, or undefined for no buckets.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub best: f64,
     /// Smallest bucket return, or undefined for no buckets.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub worst: f64,
     /// Longest strictly positive run among successive occupied buckets; missing buckets do not interrupt it.
     pub consecutive_wins: usize,
@@ -143,59 +127,35 @@ pub struct PeriodStats {
     pub consecutive_losses: usize,
     /// Positive bucket count divided by all occupied buckets; undefined when empty.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub win_rate: f64,
     /// Arithmetic mean over all occupied bucket returns; undefined when empty.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub avg_return: f64,
     /// Conditional positive-return mean; undefined when no positive bucket exists.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub avg_win: f64,
     /// Conditional negative-return mean, retaining its negative sign; undefined when absent.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub avg_loss: f64,
     /// Conditional mean gain divided by mean loss magnitude; undefined unless both groups exist.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub payoff_ratio: f64,
     /// Sum of gains divided by loss magnitudes; positive infinity for gains without losses.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub profit_factor: f64,
     /// Cardinal Profitability Construct adaptation `profit_factor * win_rate * payoff_ratio`; requires both groups.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub cpc_index: f64,
     /// Signed loss-normalized binary risk fraction `p - q/payoff`, with decisive-bucket probabilities; requires both groups.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub kelly_risk_fraction: f64,
 }
 
@@ -428,34 +388,154 @@ pub(crate) fn group_period_buckets(
     frequency: PeriodKind,
     fiscal_config: Option<FiscalConfig>,
 ) -> finstack_quant_core::Result<Vec<PeriodicReturn>> {
-    if dates.len() != returns.len() || dates.windows(2).any(|pair| pair[0] >= pair[1]) {
+    if dates.len() != returns.len() {
         return Err(invalid(
             "period grouping requires equal date/return lengths and strictly ascending dates",
         ));
     }
-    validate_history(returns)?;
-    let Some(&first_date) = dates.first() else {
+    if dates.is_empty() {
         return Ok(Vec::new());
-    };
+    }
+    let len = dates.len();
+    for i in 0..len {
+        if i > 0 && dates[i - 1] >= dates[i] {
+            return Err(invalid(
+                "period grouping requires equal date/return lengths and strictly ascending dates",
+            ));
+        }
+        let r = returns[i];
+        if !r.is_finite() || r < -1.0 || (r <= -1.0 && i + 1 != len) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "return {i} must be finite and greater than -1, except a final terminal -1"
+            )));
+        }
+    }
     let mut result = Vec::new();
-    let mut current_pid = PeriodId::from_date(first_date, frequency, fiscal_config)?;
     let mut start = 0;
-    for i in 1..dates.len() {
-        let pid = PeriodId::from_date(dates[i], frequency, fiscal_config)?;
-        if pid != current_pid {
+    if let Some(config) = fiscal_config {
+        let mut current_pid = PeriodId::from_date(dates[0], frequency, Some(config))?;
+        for i in 1..len {
+            let pid = PeriodId::from_date(dates[i], frequency, Some(config))?;
+            if pid != current_pid {
+                result.push(PeriodicReturn {
+                    date: dates[i - 1],
+                    value: comp_total_prevalidated(&returns[start..i])?,
+                });
+                start = i;
+                current_pid = pid;
+            }
+        }
+        result.push(PeriodicReturn {
+            date: dates[len - 1],
+            value: comp_total_prevalidated(&returns[start..])?,
+        });
+        return Ok(result);
+    }
+
+    if frequency == PeriodKind::Daily {
+        result.reserve(len);
+        for i in 0..len {
+            let _ = PeriodId::from_date(dates[i], PeriodKind::Daily, None)?;
+            result.push(PeriodicReturn {
+                date: dates[i],
+                value: returns[i],
+            });
+        }
+        return Ok(result);
+    }
+
+    let mut bucket_end = PeriodId::from_date(dates[0], frequency, None)?.bounds()?.1;
+    for i in 1..len {
+        if dates[i] >= bucket_end {
             result.push(PeriodicReturn {
                 date: dates[i - 1],
-                value: comp_total(&returns[start..i])?,
+                value: comp_total_prevalidated(&returns[start..i])?,
             });
             start = i;
-            current_pid = pid;
+            bucket_end = PeriodId::from_date(dates[i], frequency, None)?.bounds()?.1;
         }
     }
     result.push(PeriodicReturn {
-        date: dates[dates.len() - 1],
-        value: comp_total(&returns[start..])?,
+        date: dates[len - 1],
+        value: comp_total_prevalidated(&returns[start..])?,
     });
     Ok(result)
+}
+
+/// Fast path returning only bucketed returns from already-validated dates & returns.
+pub(crate) fn group_period_bucket_values_prevalidated(
+    dates: &[Date],
+    returns: &[f64],
+    frequency: PeriodKind,
+    fiscal_config: Option<FiscalConfig>,
+) -> finstack_quant_core::Result<Vec<f64>> {
+    if fiscal_config.is_some() || frequency == PeriodKind::Daily {
+        let grouped = group_period_buckets(dates, returns, frequency, fiscal_config)?;
+        return Ok(grouped.into_iter().map(|p| p.value).collect());
+    }
+    if dates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let len = dates.len();
+    let mut bucket_end = PeriodId::from_date(dates[0], frequency, None)?.bounds()?.1;
+    let mut values = Vec::with_capacity((len / 16).max(8));
+    let mut start = 0;
+    let r0 = returns[0];
+    if r0 <= -1.0 {
+        return Ok(vec![-1.0]);
+    }
+    let mut d = r0;
+    let mut fast_ok = r0.abs() <= 0.5 && (r0 == 0.0 || r0.is_normal());
+
+    for i in 1..len {
+        let date = dates[i];
+        let r = returns[i];
+        if date >= bucket_end {
+            let bucket_val = if fast_ok {
+                d
+            } else {
+                comp_total_prevalidated(&returns[start..i])?
+            };
+            values.push(bucket_val);
+            start = i;
+            bucket_end = PeriodId::from_date(date, frequency, None)?.bounds()?.1;
+            if r <= -1.0 {
+                values.push(-1.0);
+                return Ok(values);
+            }
+            d = r;
+            fast_ok = r.abs() <= 0.5 && (r == 0.0 || r.is_normal());
+            continue;
+        }
+        if r <= -1.0 {
+            values.push(-1.0);
+            return Ok(values);
+        }
+        if fast_ok {
+            if r.abs() > 0.5 {
+                fast_ok = false;
+            } else {
+                let new_d = (d + r) + d * r;
+                let scale = d.abs() + r.abs();
+                if !new_d.is_finite()
+                    || new_d <= -0.5
+                    || (scale > 0.0 && new_d.abs() <= 1e-13 * scale && new_d != 0.0)
+                    || (new_d != 0.0 && !new_d.is_normal())
+                {
+                    fast_ok = false;
+                } else {
+                    d = new_d;
+                }
+            }
+        }
+    }
+    let last_val = if fast_ok {
+        d
+    } else {
+        comp_total_prevalidated(&returns[start..])?
+    };
+    values.push(last_val);
+    Ok(values)
 }
 
 fn checked_positive_exp(log_value: f64, label: &str) -> finstack_quant_core::Result<f64> {
@@ -469,10 +549,7 @@ fn checked_positive_exp(log_value: f64, label: &str) -> finstack_quant_core::Res
     }
 }
 
-pub(crate) fn period_stats_inner(
-    returns: impl Iterator<Item = f64>,
-) -> finstack_quant_core::Result<PeriodStats> {
-    let returns: Vec<f64> = returns.collect();
+pub(crate) fn period_stats_slice(returns: &[f64]) -> finstack_quant_core::Result<PeriodStats> {
     // Bucket reports can round positive wealth to -1 without terminating later source buckets.
     if returns
         .iter()
@@ -485,6 +562,108 @@ pub(crate) fn period_stats_inner(
     if returns.is_empty() {
         return Ok(PeriodStats::empty());
     }
+    let mut stats = PeriodStats::empty();
+    stats.n_obs = returns.len();
+    stats.best = f64::NEG_INFINITY;
+    stats.worst = f64::INFINITY;
+    let mut raw_total = NeumaierAccumulator::new();
+    let mut raw_gains = NeumaierAccumulator::new();
+    let mut raw_losses = NeumaierAccumulator::new();
+    let mut raw_total_ok = true;
+    let mut raw_gains_ok = true;
+    let mut raw_losses_ok = true;
+    let mut win_streak = 0;
+    let mut loss_streak = 0;
+    for &value in returns {
+        if value > stats.best {
+            stats.best = value;
+        }
+        if value < stats.worst {
+            stats.worst = value;
+        }
+        raw_total_ok &= raw_total.add(value).is_ok();
+        if value > 0.0 {
+            stats.wins += 1;
+            win_streak += 1;
+            loss_streak = 0;
+            stats.consecutive_wins = stats.consecutive_wins.max(win_streak);
+            raw_gains_ok &= raw_gains.add(value).is_ok();
+        } else if value < 0.0 {
+            stats.losses += 1;
+            loss_streak += 1;
+            win_streak = 0;
+            stats.consecutive_losses = stats.consecutive_losses.max(loss_streak);
+            raw_losses_ok &= raw_losses.add(-value).is_ok();
+        } else {
+            win_streak = 0;
+            loss_streak = 0;
+        }
+    }
+    if raw_total_ok
+        && raw_gains_ok
+        && raw_losses_ok
+        && let Ok(net) = raw_total.get_total()
+        && net.is_finite()
+        && let Ok(gain_sum) = raw_gains.get_total()
+        && gain_sum.is_finite()
+        && let Ok(loss_sum) = raw_losses.get_total()
+        && loss_sum.is_finite()
+    {
+        let n_f = stats.n_obs as f64;
+        stats.avg_return = net / n_f;
+        stats.win_rate = stats.wins as f64 / n_f;
+        let avg_ok = !(stats.avg_return == 0.0 && net != 0.0);
+        let win_ok = if stats.wins > 0 {
+            stats.avg_win = gain_sum / stats.wins as f64;
+            stats.avg_win != 0.0 && stats.avg_win.is_finite()
+        } else {
+            true
+        };
+        let loss_ok = if stats.losses > 0 {
+            stats.avg_loss = -loss_sum / stats.losses as f64;
+            stats.avg_loss != 0.0 && stats.avg_loss.is_finite()
+        } else {
+            true
+        };
+        if avg_ok && win_ok && loss_ok {
+            if stats.wins > 0 && stats.losses > 0 {
+                let pf = gain_sum / loss_sum;
+                let pr = stats.avg_win / -stats.avg_loss;
+                let cpc = pf * (pf * (stats.losses as f64 / n_f));
+                let p = stats.wins as f64 / (stats.wins + stats.losses) as f64;
+                let kelly = p * (net / gain_sum);
+                if pf.is_finite()
+                    && pf > 0.0
+                    && pr.is_finite()
+                    && pr > 0.0
+                    && cpc.is_finite()
+                    && cpc > 0.0
+                    && kelly.is_finite()
+                    && !(kelly == 0.0 && net != 0.0)
+                {
+                    stats.profit_factor = pf;
+                    stats.payoff_ratio = pr;
+                    stats.cpc_index = cpc;
+                    stats.kelly_risk_fraction = kelly;
+                    stats.validate()?;
+                    return Ok(stats);
+                }
+            } else {
+                if stats.wins > 0 {
+                    stats.profit_factor = f64::INFINITY;
+                } else if stats.losses > 0 {
+                    stats.profit_factor = 0.0;
+                }
+                stats.validate()?;
+                return Ok(stats);
+            }
+        }
+    }
+    period_stats_scaled(returns)
+}
+
+#[cold]
+fn period_stats_scaled(returns: &[f64]) -> finstack_quant_core::Result<PeriodStats> {
     let scale = returns.iter().copied().map(f64::abs).fold(0.0, f64::max);
     let mut stats = PeriodStats::empty();
     stats.n_obs = returns.len();
@@ -503,7 +682,7 @@ pub(crate) fn period_stats_inner(
     let mut raw_losses_ok = true;
     let mut win_streak = 0;
     let mut loss_streak = 0;
-    for &value in &returns {
+    for &value in returns {
         raw_total_ok &= raw_total.add(value).is_ok();
         if scale > 0.0 {
             total_sum.add(value / scale)?;
@@ -710,7 +889,7 @@ mod tests {
 
     #[test]
     fn period_stats_basic() {
-        let stats = period_stats_inner([0.05, -0.02, 0.03, 0.01].into_iter()).unwrap();
+        let stats = period_stats_slice(&[0.05, -0.02, 0.03, 0.01]).unwrap();
         assert!((stats.best - 0.05).abs() < 1e-12);
         assert!((stats.worst - (-0.02)).abs() < 1e-12);
         assert!((stats.win_rate - 0.75).abs() < 1e-12);
@@ -718,13 +897,13 @@ mod tests {
 
     #[test]
     fn period_stats_empty() {
-        let stats = period_stats_inner(std::iter::empty()).unwrap();
+        let stats = period_stats_slice(&[]).unwrap();
         assert!(stats.win_rate.is_nan());
     }
 
     #[test]
     fn period_stats_all_winning_has_only_defined_empirical_profit_factor() {
-        let stats = period_stats_inner([0.02, 0.01, 0.03].into_iter()).unwrap();
+        let stats = period_stats_slice(&[0.02, 0.01, 0.03]).unwrap();
         assert!(stats.payoff_ratio.is_nan());
         assert!(stats.profit_factor.is_infinite());
         assert!(stats.cpc_index.is_nan());
@@ -733,7 +912,7 @@ mod tests {
 
     #[test]
     fn period_stats_without_gains_or_losses_has_undefined_ratios() {
-        let stats = period_stats_inner([0.0, 0.0].into_iter()).unwrap();
+        let stats = period_stats_slice(&[0.0, 0.0]).unwrap();
         assert!(stats.payoff_ratio.is_nan());
         assert!(stats.profit_factor.is_nan());
         assert!(stats.cpc_index.is_nan());
@@ -742,8 +921,8 @@ mod tests {
 
     #[test]
     fn neutral_bucket_changes_cpc_but_not_loss_normalized_kelly() {
-        let three = period_stats_inner([0.02, -0.01, 0.0].into_iter()).unwrap();
-        let two = period_stats_inner([0.02, -0.01].into_iter()).unwrap();
+        let three = period_stats_slice(&[0.02, -0.01, 0.0]).unwrap();
+        let two = period_stats_slice(&[0.02, -0.01]).unwrap();
         assert_eq!((three.n_obs, three.wins, three.losses), (3, 1, 1));
         assert!((three.payoff_ratio - 2.0).abs() < 1e-14);
         assert!((three.profit_factor - 2.0).abs() < 1e-14);
@@ -755,7 +934,7 @@ mod tests {
 
     #[test]
     fn losses_without_gains_preserve_defined_zero_profit_factor() {
-        let stats = period_stats_inner([-0.01, -0.03].into_iter()).unwrap();
+        let stats = period_stats_slice(&[-0.01, -0.03]).unwrap();
         assert_eq!(stats.profit_factor, 0.0);
         assert!(stats.avg_win.is_nan());
         assert!((stats.avg_loss + 0.02).abs() < 1e-16);
@@ -764,7 +943,7 @@ mod tests {
 
     #[test]
     fn period_stat_wire_preserves_all_undefined_fields_and_rejects_bad_counts() {
-        let stats = period_stats_inner(std::iter::empty()).unwrap();
+        let stats = period_stats_slice(&[]).unwrap();
         let json = serde_json::to_value(&stats).unwrap();
         assert_eq!(json["best"], "nan");
         let restored: PeriodStats = serde_json::from_value(json.clone()).unwrap();
@@ -796,12 +975,13 @@ mod tests {
         let buckets = group_period_buckets(&dates, &returns, PeriodKind::Monthly, None).unwrap();
         assert_eq!(buckets[0].value, -1.0);
         assert!((buckets[1].value - 0.02).abs() < 1e-16);
-        assert!(period_stats_inner(buckets.into_iter().map(|bucket| bucket.value)).is_ok());
+        let values: Vec<f64> = buckets.iter().map(|bucket| bucket.value).collect();
+        assert!(period_stats_slice(&values).is_ok());
     }
 
     #[test]
     fn scaled_means_do_not_overflow_defined_one_sided_statistics() {
-        let stats = period_stats_inner([f64::MAX, f64::MAX].into_iter()).unwrap();
+        let stats = period_stats_slice(&[f64::MAX, f64::MAX]).unwrap();
         assert_eq!(stats.avg_return, f64::MAX);
         assert_eq!(stats.avg_win, f64::MAX);
         assert_eq!(stats.profit_factor, f64::INFINITY);
@@ -817,14 +997,15 @@ mod tests {
             None,
         )
         .unwrap();
-        let stats = period_stats_inner(buckets.into_iter().map(|bucket| bucket.value)).unwrap();
+        let values: Vec<f64> = buckets.iter().map(|bucket| bucket.value).collect();
+        let stats = period_stats_slice(&values).unwrap();
         assert_eq!(stats.n_obs, 2);
         assert_eq!(stats.consecutive_wins, 2);
     }
 
     #[test]
     fn unrepresentable_nonzero_bucket_mean_is_a_calculation_failure() {
-        let error = period_stats_inner([f64::from_bits(1), 0.0].into_iter()).unwrap_err();
+        let error = period_stats_slice(&[f64::from_bits(1), 0.0]).unwrap_err();
         assert!(matches!(error, finstack_quant_core::Error::Internal(_)));
     }
 
@@ -832,7 +1013,7 @@ mod tests {
     fn adjacent_gain_loss_ratio_retains_signed_kelly_difference() {
         let loss = 0.01_f64;
         let gain = loss.next_up();
-        let stats = period_stats_inner([gain, -loss].into_iter()).unwrap();
+        let stats = period_stats_slice(&[gain, -loss]).unwrap();
         assert_eq!(stats.profit_factor, gain / loss);
         assert_eq!(stats.payoff_ratio, gain / loss);
         let expected = 0.5 * ((gain - loss) / gain);
@@ -842,7 +1023,7 @@ mod tests {
 
     #[test]
     fn restoration_rejects_impossible_unanimous_streak() {
-        let stats = period_stats_inner([0.02, 0.03].into_iter()).unwrap();
+        let stats = period_stats_slice(&[0.02, 0.03]).unwrap();
         let mut wire = serde_json::to_value(stats).unwrap();
         wire["consecutive_wins"] = serde_json::json!(1);
         assert!(serde_json::from_value::<PeriodStats>(wire).is_err());
@@ -850,7 +1031,7 @@ mod tests {
 
     #[test]
     fn restoration_enforces_streak_count_feasibility_with_mixed_outcomes() {
-        let stats = period_stats_inner([0.02, 0.03, -0.01, 0.04].into_iter()).unwrap();
+        let stats = period_stats_slice(&[0.02, 0.03, -0.01, 0.04]).unwrap();
         let mut wire = serde_json::to_value(stats).unwrap();
         wire["consecutive_wins"] = serde_json::json!(1);
         assert!(serde_json::from_value::<PeriodStats>(wire).is_err());

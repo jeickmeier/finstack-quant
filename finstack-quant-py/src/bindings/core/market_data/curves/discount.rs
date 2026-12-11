@@ -15,6 +15,7 @@ use super::helpers::{
 use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
 use crate::bindings::core::math::compounding::extract_compounding;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::dataframe_utils::extract_real_f64;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, py_to_date};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
@@ -76,13 +77,13 @@ impl PyDiscountCurve {
     fn flat(
         id: &str,
         base_date: &Bound<'_, PyAny>,
-        continuous_rate: f64,
+        continuous_rate: &Bound<'_, PyAny>,
         day_count: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         DiscountCurve::flat(
             id,
             py_to_date(base_date)?,
-            continuous_rate,
+            extract_real_f64(continuous_rate, "continuous_rate")?,
             extract_day_count(day_count)?,
         )
         .map(|curve| Self::from_inner(Arc::new(curve)))

@@ -9,14 +9,6 @@ use finstack_quant_models::credit::pool::PrepaymentState;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
 
-/// Salt for the INDEPENDENT component of the prepayment factor.
-///
-/// XOR-salting keeps this stream disjoint from the credit-factor and
-/// per-name streams, so adding it leaves every existing draw sequence
-/// bit-identical — the credit factors, and therefore all existing default
-/// results, are unchanged.
-pub(super) const PREPAY_FACTOR_SEED_SALT: u64 = 0x5052_4550_4159_5A32; // "PREPAYZ2"
-
 /// Independent stream for initial prepayment regimes and monthly transitions.
 const PREPAY_REGIME_SEED_SALT: u64 = 0x5052_4550_4159_5247; // "PREPAYRG"
 
@@ -102,30 +94,6 @@ impl StochasticPricer {
         }
     }
 
-    /// Configured prepay/default factor correlation.
-    ///
-    /// `Some(rho)` for a two-factor spec, **including `rho == 0`**: zero means
-    /// the prepayment factor is independent of credit, which is a different
-    /// model from sharing one factor. `None` is returned only for
-    /// [`LatentFactorSpec::SingleFactor`], where prepayment and credit are
-    /// driven by the same factor (implied correlation +1).
-    ///
-    /// # Errors
-    ///
-    /// [`LatentFactorSpec::MultiFactor`] is not supported by this lattice.
-    pub(super) fn factor_correlation(&self) -> finstack_quant_core::Result<Option<f64>> {
-        match &self.config.tree_config.factor_spec {
-            LatentFactorSpec::SingleFactor { .. } => Ok(None),
-            LatentFactorSpec::TwoFactor { correlation, .. } => {
-                Ok(Some(correlation.clamp(-1.0, 1.0)))
-            }
-            other => Err(finstack_quant_core::Error::Validation(format!(
-                "structured-credit stochastic pricer supports SingleFactor and TwoFactor \
-                 latent specs; got {other:?}"
-            ))),
-        }
-    }
-
     /// Monthly factor autocorrelation `φ = e^{−κ/12}`.
     #[cfg(test)]
     pub(super) fn factor_phi(&self) -> f64 {
@@ -196,67 +164,6 @@ impl StochasticPricer {
         evolved
     }
 
-    /// Evolved prepayment factor series of one path, correlated with the
-    /// evolved `factor_path` at the configured level; `None` when the
-    /// factor spec is single-factor (prepayment then shares the credit
-    /// factor).
-    ///
-    /// A SECOND factor for prepayment. Handing ONE scalar to both
-    /// `conditional_smm` and `conditional_mdr` would drive prepayment and
-    /// default off the same realization, forcing their implied correlation to
-    /// +1 (or -1 through a negative loading) regardless of the -0.30
-    /// configured in the shipped RMBS/CLO calibrations. Construction is the
-    /// standard two-factor decomposition
-    ///     Z_prepay = rho * Z_credit + sqrt(1 - rho^2) * Z_indep
-    /// which gives `Z_prepay` a unit-variance standard-normal marginal and
-    /// exactly `rho` correlation with the credit factor.
-    ///
-    /// `Z_indep` comes from a SALTED stream so the credit draws are
-    /// untouched. Antithetic pairs `(2k, 2k+1)` share `substream(k)` and the
-    /// odd member negates its draws, mirroring the credit factors (negated by
-    /// `monte_carlo_path_factors`) and the per-name streams, so the pair's
-    /// prepayment factors are exact negatives; independent paths use
-    /// `substream(path_index)`.
-    ///
-    /// # Arguments
-    ///
-    /// * `factor_path` - The path's evolved monthly credit factors.
-    /// * `path_index` - Path number within the run.
-    /// * `antithetic` - Whether paths are drawn as antithetic pairs.
-    /// * `prepared` - Run state carrying the factor correlation and κ.
-    pub(super) fn prepay_factors(
-        &self,
-        factor_path: &[f64],
-        (path_index, antithetic): (usize, bool),
-        prepared: &PreparedRun,
-    ) -> Result<Option<Vec<f64>>> {
-        let Some(rho) = prepared.factor_correlation else {
-            return Ok(None);
-        };
-        let base = PhiloxRng::new(self.config.tree_config.seed ^ PREPAY_FACTOR_SEED_SALT);
-        let (mut rng, negate) = if antithetic {
-            (base.substream((path_index / 2) as u64), path_index % 2 == 1)
-        } else {
-            (base.substream(path_index as u64), false)
-        };
-        let mut independent = vec![0.0; factor_path.len()];
-        rng.fill_std_normals(&mut independent)?;
-        if negate {
-            for draw in &mut independent {
-                *draw = -*draw;
-            }
-        }
-        let evolved_independent = Self::evolved_factors(&independent, prepared.factor_kappa);
-        let scale = (1.0 - rho * rho).max(0.0).sqrt();
-        Ok(Some(
-            factor_path
-                .iter()
-                .zip(evolved_independent.iter())
-                .map(|(zc, zi)| rho * zc + scale * zi)
-                .collect(),
-        ))
-    }
-
     pub(super) fn path_shocks_from_factors(
         &self,
         instrument: &StructuredCredit,
@@ -268,12 +175,8 @@ impl StochasticPricer {
         // unconditionally — persistence is a property of the factor, not of
         // which channels are simulated.
         let evolved_storage = Self::evolved_factors(factors, prepared.factor_kappa);
-        let factor_path: &[f64] = &evolved_storage;
-        let prepay_storage = self.prepay_factors(factor_path, path, prepared)?;
-        // SingleFactor: prepayment shares the credit factor, i.e. implied
-        // correlation +1.
-        let prepay_factors: &[f64] = prepay_storage.as_deref().unwrap_or(factor_path);
-        let factors: &[f64] = factor_path;
+        // Prepayment and default share the one systematic factor.
+        let factors: &[f64] = &evolved_storage;
         let months_per_period = instrument.frequency.months().ok_or_else(|| {
             finstack_quant_core::Error::Validation(
                 "Structured credit stochastic pricing requires month-based payment frequencies"
@@ -294,18 +197,10 @@ impl StochasticPricer {
             } else {
                 &[][..]
             };
-            // Prepayment reads its OWN factor slice, correlated with
-            // the credit one at the configured rho.
-            let prepay_slice = if start < end {
-                &prepay_factors[start..end]
-            } else {
-                &[][..]
-            };
             let mut shock = self.aggregate_monthly_shocks(
                 prepared,
                 start as u32,
                 month_slice,
-                prepay_slice,
                 &mut prepayment,
             )?;
             shock.systematic_z = self.period_systematic_z(prepared, month_slice);
@@ -409,29 +304,20 @@ impl StochasticPricer {
         prepared: &PreparedRun,
         start_month: u32,
         factors: &[f64],
-        prepay_factors: &[f64],
         prepayment: &mut PrepaymentPath,
     ) -> Result<PeriodPoolShock> {
         if factors.is_empty() {
-            return self.monthly_shock(
-                prepared,
-                start_month.saturating_add(1),
-                0.0,
-                0.0,
-                prepayment,
-            );
+            return self.monthly_shock(prepared, start_month.saturating_add(1), 0.0, prepayment);
         }
 
         let mut prepay_survival = 1.0;
         let mut log_default_survival = 0.0;
         let mut recovery_factor_sum = 0.0;
         for (offset, factor) in factors.iter().enumerate() {
-            let prepay_factor = prepay_factors.get(offset).copied().unwrap_or(*factor);
             let (smm, mdr, factor) = self.monthly_rates(
                 prepared,
                 start_month.saturating_add(offset as u32 + 1),
                 *factor,
-                prepay_factor,
                 prepayment,
             )?;
             prepay_survival *= 1.0 - smm;
@@ -457,11 +343,9 @@ impl StochasticPricer {
         prepared: &PreparedRun,
         month_offset: u32,
         z: f64,
-        z_prepay: f64,
         prepayment: &mut PrepaymentPath,
     ) -> Result<PeriodPoolShock> {
-        let (smm, mdr, factor) =
-            self.monthly_rates(prepared, month_offset, z, z_prepay, prepayment)?;
+        let (smm, mdr, factor) = self.monthly_rates(prepared, month_offset, z, prepayment)?;
         let mut shock = PeriodPoolShock::pool_wide(
             smm,
             mdr,
@@ -476,25 +360,18 @@ impl StochasticPricer {
         prepared: &PreparedRun,
         month_offset: u32,
         z: f64,
-        z_prepay: f64,
         prepayment: &mut PrepaymentPath,
     ) -> Result<(f64, f64, f64)> {
-        let stochastic = self.has_stochastic_rates();
-        let factor = if stochastic { z } else { 0.0 };
-        // Prepayment reads its own factor. With no configured
-        // correlation the caller passes the credit factor through, so this is
-        // exact identity with the previous single-factor behaviour.
-        let prepay_factor = if stochastic { z_prepay } else { 0.0 };
+        let factor = if self.has_stochastic_rates() { z } else { 0.0 };
         let seasoning = self
             .config
             .tree_config
             .seasoning_months
             .saturating_add(month_offset);
         let factor_path = [factor];
-        let prepay_factors = [prepay_factor];
 
         Ok((
-            self.conditional_smm(prepared, seasoning, &prepay_factors, prepayment)?,
+            self.conditional_smm(prepared, seasoning, &factor_path, prepayment)?,
             self.conditional_mdr(prepared, seasoning, &factor_path)?,
             factor,
         ))

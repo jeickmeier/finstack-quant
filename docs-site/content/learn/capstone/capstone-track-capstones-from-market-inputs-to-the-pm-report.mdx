@@ -267,7 +267,7 @@ print("Requested metric families:", risk_requests)
 risk = value_portfolio(book, market, strict_risk=True, metrics=risk_requests)
 
 # One row per position and metric. The BBB sleeve adds its two tranche measures.
-native_risk = aggregate_metrics(risk, market).to_position_table().to_pandas()
+native_risk = aggregate_metrics(risk).to_position_table().to_pandas()
 risk_table = pd.concat(
     [
         native_risk[["position_id", "metric_id", "value"]].set_axis(
@@ -805,9 +805,9 @@ financials = statements.to_pandas(orient="wide")
 period = "2025Q4"
 covenant_engine = CovenantEngine([
     CovenantSpec(
-        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "Net leverage"), "net_leverage"
+        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "Net leverage").with_test_frequency("3M"), "net_leverage"
     ),
-    CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "3M", "DSCR"), "dscr"),
+    CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "DSCR").with_test_frequency("3M"), "dscr"),
 ])
 reports = covenant_engine.evaluate(
     {
@@ -921,7 +921,7 @@ stage = classify_stage(
     exposure, current_pd, current_pd, StagingConfig(pd_delta_absolute=0.05, pd_delta_relative=None)
 )
 
-physical_loss = compute_ecl(exposure, physical_curve, stage=stage.stage, bucket_width_years=0.25)
+physical_loss = compute_ecl(exposure, physical_curve, stage=stage.stage)
 integration_grid = np.union1d(times, [t for t, _ in ead_knots])
 pd_at_boundary = np.interp(integration_grid, *zip(*physical_curve))
 bucket_midpoints = (integration_grid[:-1] + integration_grid[1:]) / 2
@@ -1702,7 +1702,7 @@ risk = value_portfolio(book, market, strict_risk=True, metrics=risk_requests)
 
 # One row per position and metric.
 risk_table = (
-    aggregate_metrics(risk, market)
+    aggregate_metrics(risk)
     .to_position_table()
     .to_pandas()[["position_id", "metric_id", "value"]]
     .set_axis(["position", "metric", "value"], axis=1)
@@ -2212,9 +2212,9 @@ financials = statements.to_pandas(orient="wide")
 period = "2025Q4"
 covenant_engine = CovenantEngine([
     CovenantSpec(
-        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "Net leverage"), "net_leverage"
+        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "Net leverage").with_test_frequency("3M"), "net_leverage"
     ),
-    CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "3M", "DSCR"), "dscr"),
+    CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "DSCR").with_test_frequency("3M"), "dscr"),
 ])
 reports = covenant_engine.evaluate(
     {
@@ -2328,7 +2328,7 @@ stage = classify_stage(
     exposure, current_pd, current_pd, StagingConfig(pd_delta_absolute=0.05, pd_delta_relative=None)
 )
 
-physical_loss = compute_ecl(exposure, physical_curve, stage=stage.stage, bucket_width_years=0.25)
+physical_loss = compute_ecl(exposure, physical_curve, stage=stage.stage)
 integration_grid = np.union1d(times, [t for t, _ in ead_knots])
 pd_at_boundary = np.interp(integration_grid, *zip(*physical_curve))
 bucket_midpoints = (integration_grid[:-1] + integration_grid[1:]) / 2

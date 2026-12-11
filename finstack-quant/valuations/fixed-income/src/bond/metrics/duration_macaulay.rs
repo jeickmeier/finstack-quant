@@ -29,14 +29,13 @@ impl MetricCalculator for MacaulayDurationCalculator {
     }
 
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let ytm = context.computed_metric(&MetricId::Ytm)?;
         // YTM dependency ensures cashflows are already built and cached
         let super::YieldRiskBasis {
             yield_rate,
             timed,
             compounding,
             price,
-        } = super::yield_risk_basis(context, ytm)?;
+        } = super::yield_risk_basis(context)?;
         let bond: &Bond = context.instrument_as()?;
         if price.abs() < ZERO_TOLERANCE {
             return Ok(0.0);
@@ -45,7 +44,7 @@ impl MetricCalculator for MacaulayDurationCalculator {
         // Calculate Macaulay duration using quote_date as time origin
         let mut weighted_time = finstack_quant_core::math::summation::NeumaierAccumulator::new();
 
-        for &(_, t, amount) in &timed {
+        for &(_, t, amount) in timed.iter() {
             if t <= 0.0 {
                 continue;
             }

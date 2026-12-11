@@ -5,14 +5,13 @@ use serde::Deserialize;
 use std::cmp::Ordering;
 
 /// One atomic quote binding retained for hazard calibration replay.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HazardCalibrationInput {
     /// Exact serialized typed CDS quote.
     pub quote: serde_json::Value,
     /// Contractual pillar date resolved from the quote and CDS conventions.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub pillar_date: Date,
     /// Frozen year-fraction pillar time used by the original solve.
     pub pillar_time: f64,
@@ -27,11 +26,8 @@ pub struct HazardCalibrationInput {
 /// silently substituting current defaults for the original solver policy.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "RawHazardCalibrationRecipe")]
-#[cfg_attr(
-    feature = "json-schema",
-    derive(schemars::JsonSchema),
-    schemars(!try_from, deny_unknown_fields)
-)]
+#[derive(schemars::JsonSchema)]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct HazardCalibrationRecipe {
     /// Exact serialized `HazardCurveParams` used for the original solve.
     hazard_params: serde_json::Value,

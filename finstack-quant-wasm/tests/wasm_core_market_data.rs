@@ -146,15 +146,7 @@ fn fx_matrix_policy_can_be_reused() {
 }
 
 fn fx_quote_options() -> js_sys::Object {
-    let opts = js_sys::Object::new();
-    for (field, value) in [
-        ("deltaConvention", "forward_unadjusted"),
-        ("atmConvention", "delta_neutral_straddle"),
-        ("butterflyConvention", "smile"),
-    ] {
-        js_sys::Reflect::set(&opts, &field.into(), &value.into()).unwrap();
-    }
-    opts
+    js_sys::Object::new()
 }
 
 #[wasm_bindgen_test]
@@ -175,15 +167,12 @@ fn fx_delta_vol_surface_basic_accessors_and_implied_vol() {
         JsValue::from([0.08, 0.085, 0.09].to_vec()),
         JsValue::from([0.01, 0.012, 0.015].to_vec()),
         JsValue::from([0.005, 0.006, 0.007].to_vec()),
-        opts.into(),
+        Some(opts.into()),
     )
     .unwrap();
 
     assert_eq!(surface.id(), "EURUSD-DELTA-VOL");
     assert_eq!(surface.pair(), "EUR/USD");
-    assert_eq!(surface.delta_convention().unwrap(), "forward_unadjusted");
-    assert_eq!(surface.atm_convention().unwrap(), "delta_neutral_straddle");
-    assert_eq!(surface.butterfly_convention().unwrap(), "smile");
     assert_eq!(surface.quote_type(), "black_lognormal");
     assert_eq!(surface.expiry_clock().unwrap().reference_date(), ref_date);
     assert_eq!(surface.expiries().as_ref(), [0.25, 0.5, 1.0]);
@@ -217,7 +206,7 @@ fn fx_delta_vol_surface_rejects_mixed_10d_arguments() {
         JsValue::from([0.08, 0.085].to_vec()),
         JsValue::from([0.01, 0.012].to_vec()),
         JsValue::from([0.005, 0.006].to_vec()),
-        opts.into(),
+        Some(opts.into()),
     ) {
         Ok(_) => panic!("mixed rr10d/bf10d must error"),
         Err(err) => {

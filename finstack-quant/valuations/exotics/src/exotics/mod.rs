@@ -93,24 +93,17 @@
 //! - [`LookbackOption`](crate::exotics::lookback_option::LookbackOption) for path extremum options
 //! - [`finstack_quant_models::closed_form`] for analytical formulas
 
-/// Asian option module - Average price/strike options.
 pub mod asian_option;
-/// Barrier option module - Knock-in/knock-out options.
 pub mod barrier_option;
 /// Bermudan issuer call provision for callable rate exotics.
 pub(crate) mod bermudan_call;
 pub(crate) mod bs_gbm;
-/// Callable range accrual module - Range accrual with Bermudan call.
 pub mod callable_range_accrual;
 /// Shared Hull-White 1F Monte Carlo pricer for the structured rate notes.
 mod hw1f_note;
-/// Lookback option module - Path-dependent lookback options.
 pub mod lookback_option;
-/// Range accrual module.
 pub mod range_accrual;
-/// Snowball / Inverse Floater structured note module.
 pub mod snowball;
-/// TARN (Target Redemption Note) module.
 pub mod tarn;
 
 pub use bermudan_call::BermudanCallProvision;

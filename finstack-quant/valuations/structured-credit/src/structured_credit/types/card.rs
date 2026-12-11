@@ -30,8 +30,7 @@ use serde::{Deserialize, Serialize};
 /// let spec = CardPortfolioSpec::new(0.15, 0.18, 0.05);
 /// assert!(spec.validate().is_ok());
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CardPortfolioSpec {
     /// Share of the receivables balance paid down each month, as a decimal

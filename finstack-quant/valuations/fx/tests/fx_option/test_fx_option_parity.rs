@@ -22,8 +22,8 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_fx::fx_option::FxDeltaConvention;
 use finstack_quant_valuations_fx::fx_option::FxOption;
-use finstack_quant_valuations_fx::fx_option::{FxDeltaConvention, FxDeltaConventionKind};
 use std::sync::Arc;
 use time::Month;
 
@@ -129,10 +129,7 @@ fn create_fx_option(expiry: Date, option_type: OptionType) -> FxOption {
         .quote_currency(QUOTE)
         .strike(STRIKE)
         .option_type(option_type)
-        .delta_convention(
-            FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test")
-                .expect("valid delta convention"),
-        )
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
         .expiry(expiry)
         .day_count(DayCount::Act365F)
         .notional(Money::new(1.0, BASE).expect("valid money fixture")) // Per-unit notional

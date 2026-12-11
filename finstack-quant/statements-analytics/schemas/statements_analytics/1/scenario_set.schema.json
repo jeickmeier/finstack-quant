@@ -1711,6 +1711,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Registry of named scenarios built on top of a base model.",
+  "examples": [
+    {
+      "scenarios": {
+        "base": {},
+        "downside": {
+          "parent": "base",
+          "period_overrides": {
+            "revenue": {
+              "2025Q1": 90000.0
+            }
+          }
+        }
+      }
+    }
+  ],
   "properties": {
     "scenarios": {
       "additionalProperties": {

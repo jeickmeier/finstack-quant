@@ -916,6 +916,39 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Dated closing cash sources and uses.",
+  "examples": [
+    {
+      "acquisition": {
+        "kind": "cash_free_debt_free"
+      },
+      "closing_credits": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "date": "2025-12-31",
+      "debt": [
+        {
+          "cash_proceeds": {
+            "amount": "500",
+            "currency": "USD"
+          },
+          "name": "term",
+          "opening_face": {
+            "amount": "520",
+            "currency": "USD"
+          }
+        }
+      ],
+      "sponsor_commitment": {
+        "amount": "320",
+        "currency": "USD"
+      },
+      "transaction_fees": {
+        "amount": "20",
+        "currency": "USD"
+      }
+    }
+  ],
   "properties": {
     "acquisition": {
       "$ref": "#/$defs/LboAcquisition",

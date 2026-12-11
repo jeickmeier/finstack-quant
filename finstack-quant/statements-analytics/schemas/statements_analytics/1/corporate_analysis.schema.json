@@ -1405,6 +1405,1428 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Unified analysis result combining statement, equity, and credit perspectives.",
+  "examples": [
+    {
+      "credit": {
+        "SENIOR-BOND": {
+          "borrowing_id": "SENIOR-BOND",
+          "coverage": [
+            {
+              "full_path_minimum": null,
+              "inapplicable": 0,
+              "measure": "loan_to_value",
+              "measured": 1,
+              "observed_minimum": 0.5,
+              "unavailable": 1
+            }
+          ],
+          "currency": "USD",
+          "rows": [
+            {
+              "date": "2025-03-31",
+              "measure": "loan_to_value",
+              "period": "2025Q1",
+              "reference_source_id": "matched-appraisal",
+              "value": {
+                "denominator": {
+                  "amount": "40000000",
+                  "currency": "USD"
+                },
+                "numerator": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "ratio": 0.5,
+                "status": "measured"
+              }
+            },
+            {
+              "date": "2025-06-30",
+              "measure": "loan_to_value",
+              "period": "2025Q2",
+              "reference_source_id": null,
+              "value": {
+                "reason": "required credit ratio operand is unavailable on this close",
+                "status": "unavailable"
+              }
+            }
+          ],
+          "run": {
+            "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
+            "model_content_hash": "sha256:6b9783fdda68afbc72cf08283b362659329e2284de3b2f2a711ac7afdfee1390",
+            "model_id": "corporate-example",
+            "observation_cutoff": {
+              "through": "2025-01-01"
+            },
+            "run_id": "sha256:b0954e69438d94f76b49cac81fb56789680a94d8826129557a69830bde0b6cc0",
+            "source_snapshot": "credit-and-equity-fixture",
+            "valuation_date": "2025-01-01"
+          }
+        }
+      },
+      "equity": {
+        "diluted_shares": null,
+        "enterprise_value": {
+          "amount": "80859691.98580113",
+          "currency": "USD"
+        },
+        "equity_bridge": {
+          "cash": 0.0,
+          "minority_interest": 0.0,
+          "non_operating_assets": 0.0,
+          "preferred_equity": 0.0,
+          "total_debt": 20000000.0
+        },
+        "equity_value": {
+          "amount": "60859691.98580113",
+          "currency": "USD"
+        },
+        "equity_value_per_share": null,
+        "net_debt": {
+          "amount": "20000000",
+          "currency": "USD"
+        },
+        "other_equity_claims": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "periods": [
+          {
+            "date": "2025-03-31",
+            "discount_factor": 0.977043494486,
+            "discount_years": 0.243668720055,
+            "free_cash_flow": 1500000.0,
+            "period_id": "2025Q1",
+            "present_value": 1465565.24173
+          },
+          {
+            "date": "2025-06-30",
+            "discount_factor": 0.954115916506,
+            "discount_years": 0.492813141684,
+            "free_cash_flow": 1575000.0,
+            "period_id": "2025Q2",
+            "present_value": 1502732.5685
+          },
+          {
+            "date": "2025-09-30",
+            "discount_factor": 0.931483265868,
+            "discount_years": 0.7446954141,
+            "free_cash_flow": 1650000.0,
+            "period_id": "2025Q3",
+            "present_value": 1536947.38868
+          },
+          {
+            "date": "2025-12-31",
+            "discount_factor": 0.909387485924,
+            "discount_years": 0.996577686516,
+            "free_cash_flow": 1725000.0,
+            "period_id": "2025Q4",
+            "present_value": 1568693.41322
+          }
+        ],
+        "pv_explicit": {
+          "amount": "6073938.612125605",
+          "currency": "USD"
+        },
+        "terminal_discount_years": 0.996577686516,
+        "terminal_value": {
+          "amount": "82237500",
+          "currency": "USD"
+        },
+        "terminal_value_pv": {
+          "amount": "74785753.37367553",
+          "currency": "USD"
+        },
+        "valuation_discount": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "wacc": 0.1
+      },
+      "statement": {
+        "cells": {
+          "ebitda": {
+            "2025Q1": {
+              "source": "formula",
+              "status": "value",
+              "value": {
+                "amount": "2500000",
+                "currency": "USD"
+              }
+            },
+            "2025Q2": {
+              "source": "formula",
+              "status": "value",
+              "value": {
+                "amount": "2625000",
+                "currency": "USD"
+              }
+            },
+            "2025Q3": {
+              "source": "formula",
+              "status": "value",
+              "value": {
+                "amount": "2750000",
+                "currency": "USD"
+              }
+            },
+            "2025Q4": {
+              "source": "formula",
+              "status": "value",
+              "value": {
+                "amount": "2875000",
+                "currency": "USD"
+              }
+            }
+          },
+          "revenue": {
+            "2025Q1": {
+              "source": "value",
+              "status": "value",
+              "value": {
+                "amount": "10000000",
+                "currency": "USD"
+              }
+            },
+            "2025Q2": {
+              "source": "value",
+              "status": "value",
+              "value": {
+                "amount": "10500000",
+                "currency": "USD"
+              }
+            },
+            "2025Q3": {
+              "source": "value",
+              "status": "value",
+              "value": {
+                "amount": "11000000",
+                "currency": "USD"
+              }
+            },
+            "2025Q4": {
+              "source": "value",
+              "status": "value",
+              "value": {
+                "amount": "11500000",
+                "currency": "USD"
+              }
+            }
+          },
+          "ufcf": {
+            "2025Q1": {
+              "source": "formula",
+              "status": "value",
+              "value": {
+                "amount": "1500000",
+                "currency": "USD"
+              }
+            },
+            "2025Q2": {
+              "source": "formula",
+              "status": "value",
+              "value": {
+                "amount": "1575000",
+                "currency": "USD"
+              }
+            },
+            "2025Q3": {
+              "source": "formula",
+              "status": "value",
+              "value": {
+                "amount": "1650000",
+                "currency": "USD"
+              }
+            },
+            "2025Q4": {
+              "source": "formula",
+              "status": "value",
+              "value": {
+                "amount": "1725000",
+                "currency": "USD"
+              }
+            }
+          }
+        },
+        "check_report": {
+          "outcome": "pass",
+          "results": [
+            {
+              "category": "data_quality",
+              "check_id": "non_finite",
+              "check_name": "Non-Finite Value",
+              "evaluated": 12,
+              "findings": [],
+              "outcome": "pass"
+            }
+          ],
+          "summary": {
+            "errors": 0,
+            "failed": 0,
+            "incomplete": 0,
+            "infos": 0,
+            "passed": 1,
+            "total_checks": 1,
+            "unevaluated": 0,
+            "warnings": 0
+          }
+        },
+        "cs_cashflows": {
+          "by_instrument": {
+            "SENIOR-BOND": {
+              "2025Q1": {
+                "accrued_interest": {
+                  "amount": "300000",
+                  "currency": "USD"
+                },
+                "debt_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "fee_rebates": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "fees": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_proceeds": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "interest_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_pik": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_income_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "mandatory_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "opening_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "principal_advance_reserve": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_payment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_pending": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "repayment_refunds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_cash_interest_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "sweep_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "voluntary_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                }
+              },
+              "2025Q2": {
+                "accrued_interest": {
+                  "amount": "596666.6666666666",
+                  "currency": "USD"
+                },
+                "debt_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "fee_rebates": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "fees": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_proceeds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_pik": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_income_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "mandatory_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "opening_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "principal_advance_reserve": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_payment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_pending": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "repayment_refunds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_cash_interest_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "sweep_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "voluntary_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                }
+              },
+              "2025Q3": {
+                "accrued_interest": {
+                  "amount": "296666.6666666667",
+                  "currency": "USD"
+                },
+                "debt_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "fee_rebates": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "fees": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_proceeds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_cash": {
+                  "amount": "600000",
+                  "currency": "USD"
+                },
+                "interest_expense_pik": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_income_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "mandatory_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "opening_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "principal_advance_reserve": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_payment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_pending": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "repayment_refunds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_cash_interest_due": {
+                  "amount": "600000",
+                  "currency": "USD"
+                },
+                "scheduled_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "sweep_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "voluntary_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                }
+              },
+              "2025Q4": {
+                "accrued_interest": {
+                  "amount": "600000",
+                  "currency": "USD"
+                },
+                "debt_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "fee_rebates": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "fees": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_proceeds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_pik": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_income_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "mandatory_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "opening_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "principal_advance_reserve": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_payment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_pending": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "repayment_refunds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_cash_interest_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "sweep_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "voluntary_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                }
+              }
+            }
+          },
+          "reporting_currency": "USD",
+          "totals": {
+            "2025Q1": {
+              "accrued_interest": {
+                "amount": "300000",
+                "currency": "USD"
+              },
+              "debt_balance": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "fee_rebates": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "fees": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "funding_principal": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "funding_proceeds": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "interest_arrears": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_expense_cash": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_expense_pik": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_income_cash": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "mandatory_prepayment": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "opening_balance": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "principal_advance_reserve": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "principal_arrears": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "principal_payment": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "principal_pending": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "repayment_refunds": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "scheduled_cash_interest_due": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "scheduled_principal": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "scheduled_principal_due": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "sweep_prepayment": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "voluntary_prepayment": {
+                "amount": "0",
+                "currency": "USD"
+              }
+            },
+            "2025Q2": {
+              "accrued_interest": {
+                "amount": "596666.6666666666",
+                "currency": "USD"
+              },
+              "debt_balance": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "fee_rebates": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "fees": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "funding_principal": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "funding_proceeds": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_arrears": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_expense_cash": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_expense_pik": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_income_cash": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "mandatory_prepayment": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "opening_balance": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "principal_advance_reserve": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "principal_arrears": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "principal_payment": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "principal_pending": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "repayment_refunds": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "scheduled_cash_interest_due": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "scheduled_principal": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "scheduled_principal_due": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "sweep_prepayment": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "voluntary_prepayment": {
+                "amount": "0",
+                "currency": "USD"
+              }
+            },
+            "2025Q3": {
+              "accrued_interest": {
+                "amount": "296666.6666666667",
+                "currency": "USD"
+              },
+              "debt_balance": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "fee_rebates": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "fees": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "funding_principal": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "funding_proceeds": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_arrears": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_expense_cash": {
+                "amount": "600000",
+                "currency": "USD"
+              },
+              "interest_expense_pik": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_income_cash": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "mandatory_prepayment": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "opening_balance": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "principal_advance_reserve": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "principal_arrears": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "principal_payment": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "principal_pending": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "repayment_refunds": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "scheduled_cash_interest_due": {
+                "amount": "600000",
+                "currency": "USD"
+              },
+              "scheduled_principal": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "scheduled_principal_due": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "sweep_prepayment": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "voluntary_prepayment": {
+                "amount": "0",
+                "currency": "USD"
+              }
+            },
+            "2025Q4": {
+              "accrued_interest": {
+                "amount": "600000",
+                "currency": "USD"
+              },
+              "debt_balance": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "fee_rebates": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "fees": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "funding_principal": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "funding_proceeds": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_arrears": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_expense_cash": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_expense_pik": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "interest_income_cash": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "mandatory_prepayment": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "opening_balance": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "principal_advance_reserve": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "principal_arrears": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "principal_payment": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "principal_pending": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "repayment_refunds": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "scheduled_cash_interest_due": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "scheduled_principal": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "scheduled_principal_due": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "sweep_prepayment": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "voluntary_prepayment": {
+                "amount": "0",
+                "currency": "USD"
+              }
+            }
+          },
+          "totals_by_currency": {
+            "USD": {
+              "2025Q1": {
+                "accrued_interest": {
+                  "amount": "300000",
+                  "currency": "USD"
+                },
+                "debt_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "fee_rebates": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "fees": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_proceeds": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "interest_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_pik": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_income_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "mandatory_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "opening_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "principal_advance_reserve": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_payment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_pending": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "repayment_refunds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_cash_interest_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "sweep_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "voluntary_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                }
+              },
+              "2025Q2": {
+                "accrued_interest": {
+                  "amount": "596666.6666666666",
+                  "currency": "USD"
+                },
+                "debt_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "fee_rebates": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "fees": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_proceeds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_pik": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_income_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "mandatory_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "opening_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "principal_advance_reserve": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_payment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_pending": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "repayment_refunds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_cash_interest_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "sweep_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "voluntary_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                }
+              },
+              "2025Q3": {
+                "accrued_interest": {
+                  "amount": "296666.6666666667",
+                  "currency": "USD"
+                },
+                "debt_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "fee_rebates": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "fees": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_proceeds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_cash": {
+                  "amount": "600000",
+                  "currency": "USD"
+                },
+                "interest_expense_pik": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_income_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "mandatory_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "opening_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "principal_advance_reserve": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_payment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_pending": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "repayment_refunds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_cash_interest_due": {
+                  "amount": "600000",
+                  "currency": "USD"
+                },
+                "scheduled_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "sweep_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "voluntary_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                }
+              },
+              "2025Q4": {
+                "accrued_interest": {
+                  "amount": "600000",
+                  "currency": "USD"
+                },
+                "debt_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "fee_rebates": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "fees": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "funding_proceeds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_expense_pik": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "interest_income_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "mandatory_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "opening_balance": {
+                  "amount": "20000000",
+                  "currency": "USD"
+                },
+                "principal_advance_reserve": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_arrears": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_payment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "principal_pending": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "repayment_refunds": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_cash_interest_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "scheduled_principal_due": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "sweep_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
+                "voluntary_prepayment": {
+                  "amount": "0",
+                  "currency": "USD"
+                }
+              }
+            }
+          }
+        },
+        "meta": {
+          "num_nodes": 3,
+          "num_periods": 4,
+          "parallel": false
+        },
+        "node_value_types": {
+          "ebitda": {
+            "currency": "USD",
+            "type": "monetary"
+          },
+          "revenue": {
+            "currency": "USD",
+            "type": "monetary"
+          },
+          "ufcf": {
+            "currency": "USD",
+            "type": "monetary"
+          }
+        },
+        "periods": {
+          "calendar": "gregorian",
+          "periods": [
+            {
+              "end": "2025-04-01",
+              "id": "2025Q1",
+              "is_actual": false,
+              "start": "2025-01-01"
+            },
+            {
+              "end": "2025-07-01",
+              "id": "2025Q2",
+              "is_actual": false,
+              "start": "2025-04-01"
+            },
+            {
+              "end": "2025-10-01",
+              "id": "2025Q3",
+              "is_actual": false,
+              "start": "2025-07-01"
+            },
+            {
+              "end": "2026-01-01",
+              "id": "2025Q4",
+              "is_actual": false,
+              "start": "2025-10-01"
+            }
+          ]
+        },
+        "provenance": {
+          "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
+          "model_content_hash": "sha256:6b9783fdda68afbc72cf08283b362659329e2284de3b2f2a711ac7afdfee1390",
+          "model_id": "corporate-example",
+          "observation_cutoff": {
+            "through": "2025-01-01"
+          },
+          "run_id": "sha256:b0954e69438d94f76b49cac81fb56789680a94d8826129557a69830bde0b6cc0",
+          "source_snapshot": "credit-and-equity-fixture",
+          "valuation_date": "2025-01-01"
+        },
+        "schema_version": 1
+      }
+    }
+  ],
   "properties": {
     "credit": {
       "additionalProperties": {

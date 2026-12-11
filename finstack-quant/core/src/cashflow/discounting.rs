@@ -142,9 +142,9 @@ pub fn flat_discount_factor(rate: f64, years: f64) -> crate::Result<f64> {
 /// Every amount must share the first row's currency (checked on every row,
 /// including excluded ones). Payments before `as_of` are excluded; payments on
 /// `as_of` are added at their exact amount when `include_today` is true; later
-/// nonzero payments are multiplied exactly by the admitted Decimal of
-/// [`Discounting::df_between_dates`]`(as_of, date)` (record 012 #4/#7) and
-/// added in input order with exact-or-error addition. When no nonzero cash is
+/// nonzero payments are multiplied by [`Discounting::df_between_dates`]`(as_of, date)`
+/// via direct `BigInt` single-round shortest-text scaling (record 012 #4/#7,
+/// amended 2026-12-09) and added in input order with exact-or-error addition. When no nonzero cash is
 /// selected the result is zero in the flows' currency and the source is not
 /// queried.
 ///
@@ -982,5 +982,74 @@ mod record_016_tests {
             flat_discount_factor(f64::MAX, 0.0).expect("zero horizon"),
             1.0
         );
+    }
+
+    #[test]
+    fn npv_is_monotone_across_deep_discount_factors_and_rejects_true_underflow() {
+        let as_of = day(2025, Month::January, 1);
+        let one_year = day(2026, Month::January, 1);
+
+        // Monotone admissibility across rT in [0.0, 60.0] (including 28.0..30.0
+        // where multi-digit f64 discount factors drop below ~4.19e-13).
+        let mut prev_pv = f64::INFINITY;
+        for step in 0..=120 {
+            let rt = f64::from(step) * 0.5;
+            let df = (-rt).exp();
+            let curve = DiscountCurve::builder("DEEP")
+                .base_date(as_of)
+                .knots([(0.0, 1.0), (1.0, df)])
+                .day_count(crate::dates::DayCount::Act365F)
+                .interp(crate::math::interp::InterpStyle::LogLinear)
+                .extrapolation(crate::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .expect("curve");
+            let amount = Money::from((1_000_000_i64, Currency::USD));
+            let pv_money = npv(&curve, as_of, &[(one_year, amount)], false)
+                .expect("deep discount factor should succeed when product >= 0.5e-28");
+            let pv_scalar =
+                npv_amounts(&curve, as_of, &[(one_year, 1_000_000.0)], false).expect("scalar npv");
+            // Exact half-quantum Decimal bound at scale 28 (<= 1e-14 relative
+            // whenever PV >= 1e-13, and <= 0.5e-28 absolute all the way to rT = 60).
+            let abs_err = (pv_money.amount() - pv_scalar).abs();
+            let bound = 0.5e-28 + 1e-14 * pv_scalar;
+            assert!(
+                abs_err <= bound,
+                "rT={rt}: money={} vs scalar={} (abs_err={abs_err:.2e}, bound={bound:.2e})",
+                pv_money.amount(),
+                pv_scalar
+            );
+            assert!(pv_money.amount() <= prev_pv, "non-monotone PV at rT={rt}");
+            prev_pv = pv_money.amount();
+        }
+
+        // Large-unit currency (VND) discounted by exp(-30.0).
+        let curve_30 = DiscountCurve::builder("VND-30")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (1.0, (-30.0_f64).exp())])
+            .day_count(crate::dates::DayCount::Act365F)
+            .interp(crate::math::interp::InterpStyle::LogLinear)
+            .extrapolation(crate::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("curve");
+        let vnd = Money::from((25_000_000_000_000_i64, Currency::VND));
+        let vnd_pv = npv(&curve_30, as_of, &[(one_year, vnd)], false).expect("VND PV succeeds");
+        assert_eq!(
+            vnd_pv.amount_decimal().normalize().to_string(),
+            "2.33940574221004375"
+        );
+
+        // Genuinely underflowing nonzero product (< 0.5e-28) still fails with DecimalUnderflow.
+        let curve_70 = DiscountCurve::builder("UNDERFLOW")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (1.0, (-70.0_f64).exp())])
+            .day_count(crate::dates::DayCount::Act365F)
+            .interp(crate::math::interp::InterpStyle::LogLinear)
+            .extrapolation(crate::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("curve");
+        assert!(matches!(
+            npv(&curve_70, as_of, &[(one_year, usd(1))], false),
+            Err(crate::Error::Input(crate::InputError::DecimalUnderflow))
+        ));
     }
 }

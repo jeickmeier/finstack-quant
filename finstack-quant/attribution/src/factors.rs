@@ -23,8 +23,10 @@
 //! `restore_market` is **clone-and-overwrite**: the result starts as a full
 //! clone of `current_market`, then each FLAGGED family is dropped and
 //! replaced from the snapshot. Families the snapshot does not model — credit
-//! indices, collateral CSA mappings, hierarchy — always survive the restore
-//! unchanged.
+//! indices (re-bound to the restored hazard curves), collateral CSA mappings,
+//! hierarchy — always survive the restore unchanged. Market-held calibrated
+//! models restore with their economic family: cap/floor Hull–White models
+//! with `VOL`, Student-t tranche fits with `CORRELATION`.
 //!
 //! Every curve is owned by exactly one flag family. Attribution execution uses
 //! the instrument's declared dependencies to assign scalar volatility to
@@ -34,7 +36,8 @@
 //! | `CurveStorage` variant | Flag family | Attribution factor |
 //! |------------------------|-------------|--------------------|
 //! | `Discount`             | `DISCOUNT`  | RatesCurves        |
-//! | `Forward`              | `FORWARD`   | RatesCurves        |
+//! | Derived overnight forward | `DISCOUNT` (with its source) | RatesCurves |
+//! | Independent forward    | `FORWARD`   | RatesCurves        |
 //! | `BasisSpread`          | `FORWARD`   | RatesCurves        |
 //! | `Parametric`           | `FORWARD`   | RatesCurves        |
 //! | `Hazard`               | `HAZARD`    | CreditCurves       |
@@ -65,8 +68,9 @@
 //! - [`crate::waterfall`] - Waterfall attribution using this module
 
 use crate::AttributionFactor;
-use finstack_quant_core::FxHashMap;
-use finstack_quant_core::market_data::context::{CurveStorage, MarketContext, RateFixingSnapshot};
+use finstack_quant_core::market_data::context::{
+    CapFloorHullWhiteModel, CurveStorage, MarketContext, RateFixingSnapshot, StudentTFit,
+};
 use finstack_quant_core::market_data::dividends::DividendSchedule;
 use finstack_quant_core::market_data::scalars::InflationIndex;
 use finstack_quant_core::market_data::scalars::{MarketScalar, ScalarTimeSeries};
@@ -76,12 +80,15 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::term_structures::InflationCurve;
+use finstack_quant_core::market_data::term_structures::OvernightProjection;
 use finstack_quant_core::market_data::term_structures::ParametricCurve;
 use finstack_quant_core::market_data::term_structures::PriceCurve;
 use finstack_quant_core::market_data::term_structures::PriceCurveKind;
 use finstack_quant_core::money::fx::FxMatrix;
 use finstack_quant_core::types::CurveId;
+use finstack_quant_core::{FxHashMap, FxHashSet};
 use finstack_quant_valuations::instruments::MarketDependencies;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Flags indicating which market factor families to restore from snapshot vs. preserve
@@ -125,10 +132,10 @@ impl MarketRestoreFlags {
         | Self::VOL_BIT
         | Self::SCALARS_BIT;
 
-    /// Restore discount curves from snapshot
+    /// Restore discount sources and all of their derived overnight projections.
     pub const DISCOUNT: Self = Self(Self::DISCOUNT_BIT);
 
-    /// Restore forward curves from snapshot.
+    /// Restore independent forward curves and benchmark fixings.
     ///
     /// Basis-spread and parametric (Nelson-Siegel) curves are rate
     /// projection term structures, so they restore with this family too.
@@ -215,7 +222,22 @@ impl std::ops::BitOr for MarketRestoreFlags {
 pub struct MarketSnapshot {
     /// Discount curves indexed by curve ID
     pub discount_curves: FxHashMap<CurveId, Arc<DiscountCurve>>,
-    /// Forward curves indexed by curve ID
+    /// Overnight benchmark roles keyed by discount source, captured for either rates family.
+    ///
+    /// A `DISCOUNT` restore installs exactly these roles on the restored discount
+    /// curves. A snapshot built by hand must copy them from its market
+    /// ([`MarketContext::get_overnight_projections`]): left empty, the restore
+    /// removes every derived projection, and fails for a discount curve whose
+    /// calibration recipe declares one.
+    pub overnight_projections: BTreeMap<CurveId, OvernightProjection>,
+    /// IDs of the independent forward and parametric curves in a `DISCOUNT`-only
+    /// snapshot (their curves are not captured).
+    ///
+    /// Used only to refuse a split restore in which one of these IDs is a
+    /// derived projection in the target market. [`MarketSnapshot::extract`]
+    /// fills it; a hand-built snapshot may leave it empty, which skips that check.
+    pub independent_forward_ids: FxHashSet<CurveId>,
+    /// Independent forward curves indexed by curve ID
     pub forward_curves: FxHashMap<CurveId, Arc<ForwardCurve>>,
     /// Hazard curves indexed by curve ID
     pub hazard_curves: FxHashMap<CurveId, Arc<HazardCurve>>,
@@ -243,6 +265,13 @@ pub struct MarketSnapshot {
     pub vol_cubes: FxHashMap<CurveId, Arc<VolCube>>,
     /// FX delta-quoted volatility surfaces (populated when the `VOL` flag is set).
     pub fx_delta_vol_surfaces: FxHashMap<CurveId, Arc<FxDeltaVolSurface>>,
+    /// Market-held cap/floor Hull–White calibrations (populated when the `VOL`
+    /// flag is set): their volatility is a volatility input.
+    pub cap_floor_hw1f_models: Vec<CapFloorHullWhiteModel>,
+    /// Market-held Student-t tranche fits (populated when the `CORRELATION`
+    /// flag is set): their degrees of freedom and correlation are dependence
+    /// inputs.
+    pub student_t_fits: Vec<StudentTFit>,
     /// Declared volatility IDs that do not also identify their underlying spot.
     /// Retained even when absent from the snapshot to preserve removal semantics.
     pub volatility_scalar_ids: Vec<CurveId>,
@@ -276,13 +305,14 @@ impl MarketSnapshot {
             || (selected(MarketRestoreFlags::INFLATION)
                 && (!self.inflation_curves.is_empty() || !self.inflation_indices.is_empty()))
             || (selected(MarketRestoreFlags::CORRELATION)
-                && !self.base_correlation_curves.is_empty())
+                && (!self.base_correlation_curves.is_empty() || !self.student_t_fits.is_empty()))
             || (selected(MarketRestoreFlags::FX) && self.fx.is_some())
             || (selected(MarketRestoreFlags::VOL)
                 && (!self.surfaces.is_empty()
                     || !self.vol_cubes.is_empty()
                     || !self.fx_delta_vol_surfaces.is_empty()
                     || !self.vol_index_curves.is_empty()
+                    || !self.cap_floor_hw1f_models.is_empty()
                     || !self.volatility_scalars.is_empty()))
             || (selected(MarketRestoreFlags::SCALARS)
                 && (!self.prices.is_empty()
@@ -325,8 +355,13 @@ impl MarketSnapshot {
             ..Self::default()
         };
 
-        let extract_curves = flags.contains(MarketRestoreFlags::DISCOUNT)
-            || flags.contains(MarketRestoreFlags::FORWARD)
+        let discount = flags.contains(MarketRestoreFlags::DISCOUNT);
+        let forward = flags.contains(MarketRestoreFlags::FORWARD);
+        if discount || forward {
+            snapshot.overnight_projections = market.get_overnight_projections().clone();
+        }
+        let extract_curves = discount
+            || forward
             || flags.contains(MarketRestoreFlags::HAZARD)
             || flags.contains(MarketRestoreFlags::INFLATION)
             || flags.contains(MarketRestoreFlags::CORRELATION)
@@ -334,6 +369,19 @@ impl MarketSnapshot {
             || flags.contains(MarketRestoreFlags::SCALARS);
         if extract_curves {
             for (curve_id, storage) in market.iter_curves() {
+                if (discount || forward)
+                    && matches!(
+                        storage,
+                        CurveStorage::Forward(_) | CurveStorage::Parametric(_)
+                    )
+                {
+                    if market.get_overnight_projection_source(curve_id).is_some() {
+                        continue;
+                    }
+                    if discount && !forward {
+                        snapshot.independent_forward_ids.insert(curve_id.clone());
+                    }
+                }
                 match storage {
                     CurveStorage::Discount(curve)
                         if flags.contains(MarketRestoreFlags::DISCOUNT) =>
@@ -448,24 +496,64 @@ impl MarketSnapshot {
                 .map(|(k, v)| (k.clone(), Arc::clone(v)))
                 .collect();
         }
+        if flags.contains(MarketRestoreFlags::VOL) {
+            snapshot.cap_floor_hw1f_models = market.cap_floor_hw1f_models().cloned().collect();
+        }
+        if flags.contains(MarketRestoreFlags::CORRELATION) {
+            snapshot.student_t_fits = market.student_t_fits().cloned().collect();
+        }
 
         snapshot
+    }
+
+    /// The projection ID a split rates restore would move between economic owners.
+    ///
+    /// Returns `None` when `flags` restore both rate families or neither, or when
+    /// no projection is derived from a discount curve in one market and
+    /// independent in the other.
+    pub(crate) fn rate_ownership_conflict(
+        &self,
+        current: &MarketContext,
+        flags: MarketRestoreFlags,
+    ) -> Option<CurveId> {
+        if flags.contains(MarketRestoreFlags::DISCOUNT)
+            == flags.contains(MarketRestoreFlags::FORWARD)
+        {
+            return None;
+        }
+        self.overnight_projections
+            .values()
+            .map(|link| &link.projection_curve_id)
+            .find(|id| {
+                matches!(
+                    current.curve(id),
+                    Some(CurveStorage::Forward(_) | CurveStorage::Parametric(_))
+                ) && current.get_overnight_projection_source(id).is_none()
+            })
+            .or_else(|| {
+                current
+                    .get_overnight_projections()
+                    .values()
+                    .map(|link| &link.projection_curve_id)
+                    .find(|id| {
+                        self.forward_curves.contains_key(*id)
+                            || self.parametric_curves.contains_key(*id)
+                            || self.independent_forward_ids.contains(*id)
+                    })
+            })
+            .cloned()
     }
 
     /// Restore market by applying snapshot factors and preserving non-snapshot factors.
     ///
     /// Clone-and-overwrite: the result starts as a full clone of
     /// `current_market`, so stores the snapshot does not model are preserved.
-    /// Credit indices and collateral mappings are removed only when their
-    /// required curves are absent from the final restored state. For each family:
+    /// Credit-index references must remain valid in the restored market.
     ///
-    /// - **Curves**: each flagged family is replaced from `snapshot`, inserting
-    ///   replacements before removing obsolete IDs; unflagged families are preserved.
-    ///   Every [`CurveStorage`] variant belongs to exactly one flag family
-    ///   (see the module-level table): basis-spread and parametric curves
-    ///   restore with `FORWARD`, vol-index curves with `VOL`, and price
-    ///   curves with `SCALARS`. Credit indices are re-bound after a
-    ///   hazard/correlation restore.
+    /// - Each selected curve family takes its snapshot values. Discount sources own
+    ///   their overnight projections. Independent forwards, parametric curves and fixings
+    ///   restore with `FORWARD`. A change between linked and independent projection
+    ///   requires `RATES` so both families can be replaced together.
     /// - **FX**: if flagged, replaced by `snapshot.fx` (which may be `None`,
     ///   clearing FX); otherwise preserved from `current_market`.
     /// - **Volatility**: if flagged, vol surfaces, SABR cubes, FX-delta
@@ -479,24 +567,51 @@ impl MarketSnapshot {
     ///
     /// * `current_market` - Market whose unflagged economic factors are preserved.
     /// * `snapshot` - Replacement factor values and declared input roles. A
-    ///   missing value removes that input when its family is flagged.
+    ///   missing value removes that input when its family is flagged, except
+    ///   a curve a credit index still references, which keeps its current
+    ///   state.
     /// * `restore_flags` - Economic families to replace from `snapshot`.
     /// # Errors
     ///
     /// Returns an error if inserting or retaining restored curves leaves a credit index with a
-    /// dangling curve reference, or if replacing volatility surfaces fails.
+    /// dangling curve reference, a split rates restore crosses economic owners,
+    /// a discount role conflicts with its calibration recipe, or volatility replacement fails.
     pub fn restore_market(
         current_market: &MarketContext,
         snapshot: &MarketSnapshot,
         restore_flags: MarketRestoreFlags,
     ) -> finstack_quant_core::Result<MarketContext> {
+        if let Some(id) = snapshot.rate_ownership_conflict(current_market, restore_flags) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "projection {id} changed ownership between discount and forward families; restore combined RATES"
+            )));
+        }
         let mut new_market = current_market.clone();
+        let restore_discounts = restore_flags.contains(MarketRestoreFlags::DISCOUNT);
+        let restore_forwards = restore_flags.contains(MarketRestoreFlags::FORWARD);
+        // Free old rate IDs together before installing changed roles. Other families,
+        // including all credit-index dependencies, stay in place.
+        if restore_discounts
+            && current_market.get_overnight_projections() != &snapshot.overnight_projections
+        {
+            new_market.retain_curves_mut(|id, curve| match curve {
+                CurveStorage::Discount(_) => false,
+                CurveStorage::Forward(_) | CurveStorage::Parametric(_) => {
+                    !restore_forwards
+                        && current_market.get_overnight_projection_source(id).is_none()
+                }
+                _ => true,
+            })?;
+        }
 
         // Install replacements before removing obsolete curves: dependent
         // credit indices must never see a temporary hole in the curve map.
         if restore_flags.contains(MarketRestoreFlags::DISCOUNT) {
-            for curve in snapshot.discount_curves.values() {
-                new_market.insert_mut(Arc::clone(curve))?;
+            for (source, curve) in &snapshot.discount_curves {
+                new_market.insert_discount_with_projection(
+                    Arc::clone(curve),
+                    snapshot.overnight_projections.get(source).cloned(),
+                )?;
             }
         }
         if restore_flags.contains(MarketRestoreFlags::FORWARD) {
@@ -535,11 +650,23 @@ impl MarketSnapshot {
 
         // Every variant belongs to exactly one factor family. Retention
         // atomically validates that dependent credit indices remain complete.
+        let alias_ids: FxHashSet<_> = new_market
+            .get_overnight_projections()
+            .values()
+            .map(|link| link.projection_curve_id.clone())
+            .collect();
+        // A member the opening snapshot lacks is removed, restoring the
+        // opening state exactly, unless a credit index still references it:
+        // that member exists only at T₁ and keeps its closing state rather
+        // than failing the restore with a dangling index reference.
+        let index_member = |id: &CurveId| current_market.is_credit_index_curve(id);
         new_market.retain_curves_mut(|id, curve| match curve {
             CurveStorage::Discount(_) => {
                 !restore_flags.contains(MarketRestoreFlags::DISCOUNT)
                     || snapshot.discount_curves.contains_key(id)
+                    || index_member(id)
             }
+            CurveStorage::Forward(_) if alias_ids.contains(id) => true,
             CurveStorage::Forward(_) => {
                 !restore_flags.contains(MarketRestoreFlags::FORWARD)
                     || snapshot.forward_curves.contains_key(id)
@@ -551,6 +678,7 @@ impl MarketSnapshot {
             CurveStorage::Hazard(_) => {
                 !restore_flags.contains(MarketRestoreFlags::HAZARD)
                     || snapshot.hazard_curves.contains_key(id)
+                    || index_member(id)
             }
             CurveStorage::Inflation(_) => {
                 !restore_flags.contains(MarketRestoreFlags::INFLATION)
@@ -559,6 +687,7 @@ impl MarketSnapshot {
             CurveStorage::BaseCorrelation(_) => {
                 !restore_flags.contains(MarketRestoreFlags::CORRELATION)
                     || snapshot.base_correlation_curves.contains_key(id)
+                    || index_member(id)
             }
             CurveStorage::Price(curve) if curve.kind() == PriceCurveKind::VolIndex => {
                 !restore_flags.contains(MarketRestoreFlags::VOL)
@@ -598,6 +727,16 @@ impl MarketSnapshot {
                     .iter()
                     .map(|(k, v)| (k.clone(), Arc::clone(v))),
             )?;
+            new_market.clear_cap_floor_hw1f_models_mut();
+            for model in &snapshot.cap_floor_hw1f_models {
+                new_market.insert_cap_floor_hw1f_mut(model.clone())?;
+            }
+        }
+        if restore_flags.contains(MarketRestoreFlags::CORRELATION) {
+            new_market.clear_student_t_fits_mut();
+            for fit in &snapshot.student_t_fits {
+                new_market.insert_student_t_fit_mut(fit.clone())?;
+            }
         }
 
         // --- Scalar stores: replace only the flagged economic families.

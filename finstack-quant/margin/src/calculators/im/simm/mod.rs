@@ -23,7 +23,7 @@
 //!
 //! Where K_i is the risk-weighted sensitivity for bucket i.
 //!
-//! > **Implementation note:** [`SimmCalculator::calculate_from_sensitivities`] applies intra-bucket
+//! > **Implementation note:** [`SimmCalculator::calculate_from_sensitivities`](crate::calculators::im::SimmCalculator::calculate_from_sensitivities) applies intra-bucket
 //! > tenor correlations for IR delta, vega margin (IR, credit qualifying,
 //! > credit non-qualifying, equity, commodity, FX), curvature
 //! > risk, concentration add-ons, and the SIMM risk-class correlation matrix.
@@ -36,7 +36,7 @@
 //!   currency amounts per 1bp move before they reach this module.
 //! - Tenor keys must match the registry-backed tenor labels exactly.
 //! - The aggregation currency is chosen by the caller to
-//!   [`SimmCalculator::calculate_from_sensitivities`].
+//!   [`SimmCalculator::calculate_from_sensitivities`](crate::calculators::im::SimmCalculator::calculate_from_sensitivities).
 //!
 //! # References
 //!

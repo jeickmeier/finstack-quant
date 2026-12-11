@@ -2,6 +2,16 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/regression_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "OLS regression result for fair-value estimation.",
+  "examples": [
+    {
+      "fitted_value": 341.285714286,
+      "intercept": -0.714285714286,
+      "n": 4,
+      "r_squared": 0.996014714899,
+      "residual": 58.7142857143,
+      "slope": 81.4285714286
+    }
+  ],
   "properties": {
     "fitted_value": {
       "description": "Fitted (fair) value for the subject.",

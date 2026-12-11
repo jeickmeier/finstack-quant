@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 /// that inner Rayon costs more than it saves. `Parallel` opts into Rayon for
 /// independent factor repricings when the caller is not already parallelizing
 /// an outer portfolio or batch loop.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ExecutionPolicy {
     /// Use Rayon for independent attribution repricings.
@@ -32,8 +33,7 @@ pub enum ExecutionPolicy {
 /// - **Waterfall**: Sequential application (guarantees sum = total, order matters)
 /// - **MetricsBased**: Linear approximation using existing metrics (fast but approximate)
 /// - **Taylor**: Sensitivity-based Taylor expansion (first/second order via bump-and-reprice)
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AttributionMethod {
     /// Independent factor isolation (may not sum due to cross-effects).
@@ -59,8 +59,10 @@ pub enum AttributionMethod {
 
     /// Sensitivity-based Taylor expansion (first/second order).
     ///
-    /// Computes sensitivities at T₀ via bump-and-reprice, then multiplies by
-    /// observed market moves to decompose P&L. Optionally includes second-order
+    /// Computes sensitivities via bump-and-reprice, then multiplies by
+    /// observed market moves to decompose P&L. Rate, forward, credit and vol
+    /// sensitivities are measured at the horizon (the opening market rolled to
+    /// T₁, where theta ends). Optionally includes second-order
     /// gamma/convexity terms.
     Taylor(TaylorAttributionConfig),
 }
@@ -75,8 +77,7 @@ pub enum AttributionMethod {
 /// - **Fx**: FxMatrix
 /// - **Volatility**: surfaces and declared scalar volatility quotes
 /// - **MarketScalars**: other prices, non-fixing series and dividends
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AttributionFactor {
     /// Time decay and accruals (Theta).
@@ -127,8 +128,7 @@ impl AttributionFactor {
 
 /// A money bucket of an attribution result, named by the result field holding
 /// it; the instrument and portfolio results use the same fields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PnlBucket {
     /// Time decay and accrual (`carry`).
@@ -183,8 +183,7 @@ impl PnlBucket {
 /// Returned by [`PnlAttribution::pct_of_total_by_bucket`] and by the portfolio
 /// crate's `PortfolioAttribution::pct_of_total_by_bucket`, one record per bucket
 /// in the result struct's field order.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PnlBucketShare {
     /// Result field holding this bucket (`carry`, `rates_curves_pnl`, ...,
@@ -200,24 +199,18 @@ pub struct PnlBucketShare {
 /// Attribution metadata.
 ///
 /// Records methodology, dates, repricing count, and residual statistics.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AttributionMeta {
     /// Attribution method used.
     pub method: AttributionMethod,
 
     /// Start date (T₀).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub t0: Date,
 
     /// End date (T₁).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub t1: Date,
 
     /// Instrument identifier.
@@ -228,14 +221,19 @@ pub struct AttributionMeta {
     /// valuations are not counted separately.
     pub num_repricings: usize,
 
-    /// Absolute tolerance for residual validation.
+    /// Absolute tolerance for residual validation, in the currency of
+    /// `total_pnl`; finite and non-negative.
     pub tolerance_abs: f64,
 
-    /// Percentage tolerance for residual validation.
+    /// Relative tolerance for residual validation in **percent** of
+    /// `|total_pnl|` (`0.1` means 0.1%); finite and non-negative.
     pub tolerance_pct: f64,
 
-    /// Residual as percentage of total P&L.
-    pub residual_pct: f64,
+    /// Residual as a percentage of total P&L (`25.0` = 25%). `None` when
+    /// total P&L is effectively zero under the rounding context, so the
+    /// share is undefined (the absolute residual still applies), or when the
+    /// residual could not be computed.
+    pub residual_pct: Option<f64>,
 
     /// Rounding context used for calculations.
     pub rounding: RoundingContext,
@@ -269,10 +267,12 @@ impl AttributionMethod {
     /// Returns the risk metrics required for this attribution method.
     ///
     /// For `MetricsBased`, returns first-order sensitivities (Theta, aggregate
-    /// and bucketed DV01/CS01, Vega, Delta, FX01, Inflation01, Dividend01) plus
-    /// second-order terms
-    /// (Gamma, Convexity, IrConvexity, Volga, Vanna, CsGamma, InflationConvexity)
-    /// needed by the metrics-based attribution algorithm.
+    /// and bucketed DV01/CS01, Hazard01, Vega, Delta, FX01, Inflation01) plus
+    /// second-order terms (Gamma, Convexity, IrConvexity, Volga, CsGamma,
+    /// InflationConvexity, cross gammas) needed by the metrics-based
+    /// attribution algorithm. Every listed metric is consumed: `Hazard01`
+    /// attributes credit on curves without a par-spread recipe (when no CS01 is
+    /// available).
     ///
     /// All other methods return an empty vec (they reprice directly rather than
     /// using pre-computed metrics).
@@ -294,15 +294,13 @@ impl AttributionMethod {
                 MetricId::Delta,
                 MetricId::Fx01,
                 MetricId::Inflation01,
-                MetricId::Dividend01,
+                MetricId::Hazard01,
                 // Second-order metrics
                 MetricId::Gamma,
                 MetricId::Convexity,
                 MetricId::IrConvexity,
                 MetricId::Volga,
-                MetricId::Vanna,
                 MetricId::CrossGammaRatesCredit,
-                MetricId::CrossGammaRatesVol,
                 MetricId::CrossGammaSpotVol,
                 MetricId::CrossGammaSpotCredit,
                 MetricId::CrossGammaFxVol,

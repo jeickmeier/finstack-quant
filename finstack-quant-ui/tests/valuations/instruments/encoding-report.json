@@ -4634,7 +4634,6 @@
           "#/$defs/CliquetOption/properties/reset_dates",
           "#/$defs/RangeAccrual/properties/observation_dates",
           "#/$defs/Tarn/properties/payment_dates",
-          "#/$defs/BermudanCallProvision/properties/call_dates",
           "#/$defs/Snowball/properties/payment_dates",
           "#/$defs/EquityTotalReturnSwap/properties/discrete_dividends",
           "#/$defs/EquityTotalReturnSwap/properties/past_fixings",
@@ -4644,6 +4643,7 @@
           "#/$defs/EquityBridge/properties/other_adjustments",
           "#/$defs/DiscountedCashFlow/properties/flows",
           "#/$defs/ForecastTiming/oneOf/1/properties/period_starts",
+          "#/$defs/BermudanCallProvision/properties/call_dates",
           "#/$defs/RangeAccrualTerms/properties/observation_dates",
           "#/$defs/CorrelationStructure/oneOf/2/properties/correlations",
           "#/$defs/CorrelationStructure/oneOf/2/properties/labels",
@@ -5102,9 +5102,6 @@
           "#/$defs/CollateralType/oneOf/1/properties/special/properties/rate_adjustment_bp",
           "#/$defs/CollateralSpec/properties/quantity",
           "#/$defs/Repo/properties/haircut",
-          "#/$defs/RepoMarginSpec/properties/margin_call_threshold",
-          "#/$defs/RepoMarginSpec/properties/margin_interest_rate",
-          "#/$defs/RepoMarginSpec/properties/margin_ratio",
           "#/$defs/ProtectionLegSpec/properties/recovery_rate",
           "#/$defs/CreditParams/properties/recovery_rate",
           "#/$defs/CdsIndexConstituent/properties/weight",
@@ -5197,7 +5194,6 @@
           "#/$defs/RangeAccrual/properties/upper_bound",
           "#/$defs/Tarn/properties/coupon_floor",
           "#/$defs/Tarn/properties/target_coupon",
-          "#/$defs/BermudanCallProvision/properties/price_pct_of_par",
           "#/$defs/Snowball/properties/coupon_cap",
           "#/$defs/Snowball/properties/coupon_floor",
           "#/$defs/Snowball/properties/gearing",
@@ -5240,6 +5236,7 @@
           "#/$defs/ValuationDiscounts/properties/dlom",
           "#/$defs/ValuationDiscounts/properties/other_discount",
           "#/$defs/DiscountedCashFlow/properties/wacc",
+          "#/$defs/BermudanCallProvision/properties/price_pct_of_par",
           "#/$defs/RangeAccrualTerms/properties/coupon_rate",
           "#/$defs/RangeAccrualTerms/properties/lower_bound",
           "#/$defs/RangeAccrualTerms/properties/upper_bound",
@@ -5934,7 +5931,6 @@
           "#/$defs/CmsSwap/properties/cms_cap",
           "#/$defs/CmsSwap/properties/cms_floor",
           "#/$defs/CollateralType/oneOf/1/properties/special/properties/rate_adjustment_bp",
-          "#/$defs/RepoMarginSpec/properties/margin_interest_rate",
           "#/$defs/CdsOption/properties/strike_index_factor",
           "#/$defs/Equity/properties/quantity",
           "#/$defs/Equity/properties/quoted_spot",
@@ -6603,14 +6599,6 @@
             "keyword": "anyOf"
           },
           {
-            "pointer": "#/$defs/Repo/properties/margin_spec",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/RepoMarginSpec/properties/eligible_substitutes",
-            "keyword": "anyOf"
-          },
-          {
             "pointer": "#/$defs/CreditDefaultSwap/properties/doc_clause",
             "keyword": "anyOf"
           },
@@ -6867,22 +6855,6 @@
             "keyword": "anyOf"
           },
           {
-            "pointer": "#/$defs/Tarn/properties/vol_surface_id",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/Snowball/properties/call_provision",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/BermudanCallProvision/properties/lockout_end",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/Snowball/properties/vol_surface_id",
-            "keyword": "anyOf"
-          },
-          {
             "pointer": "#/$defs/CmsSpreadOption/properties/index_id",
             "keyword": "anyOf"
           },
@@ -6968,6 +6940,10 @@
           },
           {
             "pointer": "#/$defs/DiscountedCashFlow/properties/valuation_discounts",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/BermudanCallProvision/properties/lockout_end",
             "keyword": "anyOf"
           },
           {
@@ -7572,7 +7548,6 @@
           "#/$defs/CmoTranche/properties/priority",
           "#/$defs/ImParameters/properties/mpor_days",
           "#/$defs/VmParameters/properties/settlement_lag",
-          "#/$defs/RepoMarginSpec/properties/settlement_lag",
           "#/$defs/CdsIndex/properties/num_constituents",
           "#/$defs/FxSpot/properties/settlement_days",
           "#/$defs/CommodityForward/properties/settlement_days",
@@ -7599,10 +7574,6 @@
           "#/$defs/AgencyTba/properties/settlement_month",
           "#/$defs/DollarRoll/properties/back_settlement_month",
           "#/$defs/DollarRoll/properties/front_settlement_month",
-          "#/$defs/MarginCallTiming/properties/delivery_grace_days",
-          "#/$defs/MarginCallTiming/properties/dispute_resolution_days",
-          "#/$defs/MarginCallTiming/properties/notification_deadline_hours",
-          "#/$defs/MarginCallTiming/properties/response_deadline_hours",
           "#/$defs/FutureContractSpecs/properties/delivery_months"
         ],
         "unit-union": [
@@ -7669,7 +7640,6 @@
           { "pointer": "#/$defs/OptionType", "keyword": "oneOf" },
           { "pointer": "#/$defs/SettlementType", "keyword": "oneOf" },
           { "pointer": "#/$defs/VolatilityModel", "keyword": "oneOf" },
-          { "pointer": "#/$defs/BermudanType", "keyword": "oneOf" },
           { "pointer": "#/$defs/Position", "keyword": "oneOf" },
           { "pointer": "#/$defs/ExerciseStyle", "keyword": "oneOf" },
           { "pointer": "#/$defs/FutureOptionModel", "keyword": "oneOf" },
@@ -7679,8 +7649,6 @@
             "keyword": "oneOf"
           },
           { "pointer": "#/$defs/CapFloorVolType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/RepoMarginType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/RepoType", "keyword": "oneOf" },
           { "pointer": "#/$defs/CdsConvention", "keyword": "oneOf" },
           { "pointer": "#/$defs/CdsDocClause", "keyword": "oneOf" },
           { "pointer": "#/$defs/CdsDateRegime", "keyword": "oneOf" },
@@ -7694,12 +7662,10 @@
           { "pointer": "#/$defs/BarrierType", "keyword": "oneOf" },
           { "pointer": "#/$defs/PayoutTiming", "keyword": "oneOf" },
           { "pointer": "#/$defs/LookbackType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/EquityPriceSeriesPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/RealizedVarMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/NdfFixingSource", "keyword": "oneOf" },
           { "pointer": "#/$defs/NdfQuoteConvention", "keyword": "oneOf" },
           { "pointer": "#/$defs/FxOptionPosition", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FxDeltaConventionKind", "keyword": "oneOf" },
           { "pointer": "#/$defs/DigitalPayoutType", "keyword": "oneOf" },
           { "pointer": "#/$defs/BarrierDirection", "keyword": "oneOf" },
           { "pointer": "#/$defs/TouchType", "keyword": "oneOf" },
@@ -8156,7 +8122,6 @@
           "#/$defs/d_c2e67bb3fe26d39944ea/oneOf/4/properties/compounded_with_rate_cutoff/properties/cutoff_days"
         ],
         "unit-union": [
-          { "pointer": "#/$defs/d_d2670e71c53558c576ea", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_948cdc4db846a21357a4", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_4ac4dad3ab3a5d25d3f9", "keyword": "oneOf" },
@@ -10986,7 +10951,6 @@
         "unit-union": [
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_cf642f72f55636508ebf", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_948cdc4db846a21357a4", "keyword": "oneOf" },
@@ -11001,7 +10965,6 @@
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_cf2e89a681e93bf1edfa", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c652f25cb6c4278167c7", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_16968f039ec47ecf42ad", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_1f0938aec5c48e91d171", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_6603e4c082f6540152f1", "keyword": "oneOf" }
         ]
@@ -11615,12 +11578,6 @@
           "#/$defs/d_7dd9bdea4c4382f447f9/properties/count",
           "#/$defs/d_765a4643a287f5eb4b9d/properties/num_constituents",
           "#/$defs/d_47e5e74524615b78a19f/properties/count"
-        ],
-        "uint8": [
-          "#/$defs/d_2dbd6a499d1bbf82155e/properties/delivery_grace_days",
-          "#/$defs/d_2dbd6a499d1bbf82155e/properties/dispute_resolution_days",
-          "#/$defs/d_2dbd6a499d1bbf82155e/properties/notification_deadline_hours",
-          "#/$defs/d_2dbd6a499d1bbf82155e/properties/response_deadline_hours"
         ],
         "unit-union": [
           { "pointer": "#/$defs/d_8204e80b991bc1d1befd", "keyword": "oneOf" },
@@ -17362,7 +17319,6 @@
           "#/$defs/CliquetOption/properties/reset_dates",
           "#/$defs/RangeAccrual/properties/observation_dates",
           "#/$defs/Tarn/properties/payment_dates",
-          "#/$defs/BermudanCallProvision/properties/call_dates",
           "#/$defs/Snowball/properties/payment_dates",
           "#/$defs/EquityTotalReturnSwap/properties/discrete_dividends",
           "#/$defs/EquityTotalReturnSwap/properties/past_fixings",
@@ -17372,6 +17328,7 @@
           "#/$defs/EquityBridge/properties/other_adjustments",
           "#/$defs/DiscountedCashFlow/properties/flows",
           "#/$defs/ForecastTiming/oneOf/1/properties/period_starts",
+          "#/$defs/BermudanCallProvision/properties/call_dates",
           "#/$defs/RangeAccrualTerms/properties/observation_dates",
           "#/$defs/CorrelationStructure/oneOf/2/properties/correlations",
           "#/$defs/CorrelationStructure/oneOf/2/properties/labels",
@@ -17830,9 +17787,6 @@
           "#/$defs/CollateralType/oneOf/1/properties/special/properties/rate_adjustment_bp",
           "#/$defs/CollateralSpec/properties/quantity",
           "#/$defs/Repo/properties/haircut",
-          "#/$defs/RepoMarginSpec/properties/margin_call_threshold",
-          "#/$defs/RepoMarginSpec/properties/margin_interest_rate",
-          "#/$defs/RepoMarginSpec/properties/margin_ratio",
           "#/$defs/ProtectionLegSpec/properties/recovery_rate",
           "#/$defs/CreditParams/properties/recovery_rate",
           "#/$defs/CdsIndexConstituent/properties/weight",
@@ -17925,7 +17879,6 @@
           "#/$defs/RangeAccrual/properties/upper_bound",
           "#/$defs/Tarn/properties/coupon_floor",
           "#/$defs/Tarn/properties/target_coupon",
-          "#/$defs/BermudanCallProvision/properties/price_pct_of_par",
           "#/$defs/Snowball/properties/coupon_cap",
           "#/$defs/Snowball/properties/coupon_floor",
           "#/$defs/Snowball/properties/gearing",
@@ -17971,6 +17924,7 @@
           "#/$defs/ValuationDiscounts/properties/dlom",
           "#/$defs/ValuationDiscounts/properties/other_discount",
           "#/$defs/DiscountedCashFlow/properties/wacc",
+          "#/$defs/BermudanCallProvision/properties/price_pct_of_par",
           "#/$defs/RangeAccrualTerms/properties/coupon_rate",
           "#/$defs/RangeAccrualTerms/properties/lower_bound",
           "#/$defs/RangeAccrualTerms/properties/upper_bound",
@@ -18662,7 +18616,6 @@
           "#/$defs/CmsSwap/properties/cms_cap",
           "#/$defs/CmsSwap/properties/cms_floor",
           "#/$defs/CollateralType/oneOf/1/properties/special/properties/rate_adjustment_bp",
-          "#/$defs/RepoMarginSpec/properties/margin_interest_rate",
           "#/$defs/CdsOption/properties/strike_index_factor",
           "#/$defs/Equity/properties/quantity",
           "#/$defs/Equity/properties/quoted_spot",
@@ -19335,14 +19288,6 @@
             "keyword": "anyOf"
           },
           {
-            "pointer": "#/$defs/Repo/properties/margin_spec",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/RepoMarginSpec/properties/eligible_substitutes",
-            "keyword": "anyOf"
-          },
-          {
             "pointer": "#/$defs/CreditDefaultSwap/properties/doc_clause",
             "keyword": "anyOf"
           },
@@ -19599,22 +19544,6 @@
             "keyword": "anyOf"
           },
           {
-            "pointer": "#/$defs/Tarn/properties/vol_surface_id",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/Snowball/properties/call_provision",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/BermudanCallProvision/properties/lockout_end",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/Snowball/properties/vol_surface_id",
-            "keyword": "anyOf"
-          },
-          {
             "pointer": "#/$defs/CmsSpreadOption/properties/index_id",
             "keyword": "anyOf"
           },
@@ -19700,6 +19629,10 @@
           },
           {
             "pointer": "#/$defs/DiscountedCashFlow/properties/valuation_discounts",
+            "keyword": "anyOf"
+          },
+          {
+            "pointer": "#/$defs/BermudanCallProvision/properties/lockout_end",
             "keyword": "anyOf"
           },
           {
@@ -20300,7 +20233,6 @@
           "#/$defs/CmoTranche/properties/priority",
           "#/$defs/ImParameters/properties/mpor_days",
           "#/$defs/VmParameters/properties/settlement_lag",
-          "#/$defs/RepoMarginSpec/properties/settlement_lag",
           "#/$defs/CdsIndex/properties/num_constituents",
           "#/$defs/FxSpot/properties/settlement_days",
           "#/$defs/CommodityForward/properties/settlement_days",
@@ -20327,10 +20259,6 @@
           "#/$defs/AgencyTba/properties/settlement_month",
           "#/$defs/DollarRoll/properties/back_settlement_month",
           "#/$defs/DollarRoll/properties/front_settlement_month",
-          "#/$defs/MarginCallTiming/properties/delivery_grace_days",
-          "#/$defs/MarginCallTiming/properties/dispute_resolution_days",
-          "#/$defs/MarginCallTiming/properties/notification_deadline_hours",
-          "#/$defs/MarginCallTiming/properties/response_deadline_hours",
           "#/$defs/FutureContractSpecs/properties/delivery_months"
         ],
         "unit-union": [
@@ -20397,7 +20325,6 @@
           { "pointer": "#/$defs/OptionType", "keyword": "oneOf" },
           { "pointer": "#/$defs/SettlementType", "keyword": "oneOf" },
           { "pointer": "#/$defs/VolatilityModel", "keyword": "oneOf" },
-          { "pointer": "#/$defs/BermudanType", "keyword": "oneOf" },
           { "pointer": "#/$defs/Position", "keyword": "oneOf" },
           { "pointer": "#/$defs/ExerciseStyle", "keyword": "oneOf" },
           { "pointer": "#/$defs/FutureOptionModel", "keyword": "oneOf" },
@@ -20407,8 +20334,6 @@
             "keyword": "oneOf"
           },
           { "pointer": "#/$defs/CapFloorVolType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/RepoMarginType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/RepoType", "keyword": "oneOf" },
           { "pointer": "#/$defs/CdsConvention", "keyword": "oneOf" },
           { "pointer": "#/$defs/CdsDocClause", "keyword": "oneOf" },
           { "pointer": "#/$defs/CdsDateRegime", "keyword": "oneOf" },
@@ -20422,12 +20347,10 @@
           { "pointer": "#/$defs/BarrierType", "keyword": "oneOf" },
           { "pointer": "#/$defs/PayoutTiming", "keyword": "oneOf" },
           { "pointer": "#/$defs/LookbackType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/EquityPriceSeriesPolicy", "keyword": "oneOf" },
           { "pointer": "#/$defs/RealizedVarMethod", "keyword": "oneOf" },
           { "pointer": "#/$defs/NdfFixingSource", "keyword": "oneOf" },
           { "pointer": "#/$defs/NdfQuoteConvention", "keyword": "oneOf" },
           { "pointer": "#/$defs/FxOptionPosition", "keyword": "oneOf" },
-          { "pointer": "#/$defs/FxDeltaConventionKind", "keyword": "oneOf" },
           { "pointer": "#/$defs/DigitalPayoutType", "keyword": "oneOf" },
           { "pointer": "#/$defs/BarrierDirection", "keyword": "oneOf" },
           { "pointer": "#/$defs/TouchType", "keyword": "oneOf" },
@@ -21634,12 +21557,6 @@
           "#/$defs/d_346928387a11c641c3eb/properties/settlement_lag",
           "#/$defs/d_7dd9bdea4c4382f447f9/properties/count",
           "#/$defs/d_47e5e74524615b78a19f/properties/count"
-        ],
-        "uint8": [
-          "#/$defs/d_98ba3b47cdc1bf425be4/properties/delivery_grace_days",
-          "#/$defs/d_98ba3b47cdc1bf425be4/properties/dispute_resolution_days",
-          "#/$defs/d_98ba3b47cdc1bf425be4/properties/notification_deadline_hours",
-          "#/$defs/d_98ba3b47cdc1bf425be4/properties/response_deadline_hours"
         ],
         "unit-union": [
           { "pointer": "#/$defs/d_c2858bf6fa776e358e8a", "keyword": "oneOf" },
@@ -28405,7 +28322,6 @@
           { "pointer": "#/$defs/d_be98333e68c25ab5ae57", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_8262d0a7fe31a173e8ec", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_5dc0cd94145cbc704a95", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_948cdc4db846a21357a4", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_4ac4dad3ab3a5d25d3f9", "keyword": "oneOf" },
@@ -33335,12 +33251,6 @@
           "#/$defs/d_3b6c8eaba5e197393c0d/properties/settlement_lag",
           "#/$defs/d_7dd9bdea4c4382f447f9/properties/count"
         ],
-        "uint8": [
-          "#/$defs/d_7e8bc23e1c90f0e6cc3a/properties/delivery_grace_days",
-          "#/$defs/d_7e8bc23e1c90f0e6cc3a/properties/dispute_resolution_days",
-          "#/$defs/d_7e8bc23e1c90f0e6cc3a/properties/notification_deadline_hours",
-          "#/$defs/d_7e8bc23e1c90f0e6cc3a/properties/response_deadline_hours"
-        ],
         "unit-union": [
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
@@ -33744,16 +33654,7 @@
           "#/$defs/RevolvingCredit/properties/recovery_rate",
           "#/$defs/CollateralType/oneOf/1/properties/special/properties/rate_adjustment_bp",
           "#/$defs/CollateralSpec/properties/quantity",
-          "#/$defs/Repo/properties/haircut",
-          "#/$defs/EligibleCollateralSchedule/properties/default_haircut",
-          "#/$defs/CollateralEligibility/properties/concentration_limit",
-          "#/$defs/CollateralEligibility/properties/fx_haircut_addon",
-          "#/$defs/CollateralEligibility/properties/haircut",
-          "#/$defs/MaturityConstraints/properties/max_remaining_years",
-          "#/$defs/MaturityConstraints/properties/min_remaining_years",
-          "#/$defs/RepoMarginSpec/properties/margin_call_threshold",
-          "#/$defs/RepoMarginSpec/properties/margin_interest_rate",
-          "#/$defs/RepoMarginSpec/properties/margin_ratio"
+          "#/$defs/Repo/properties/haircut"
         ],
         "external-union": [
           { "pointer": "#/$defs/CashflowSpec", "keyword": "oneOf" },
@@ -34034,17 +33935,11 @@
           "#/$defs/CreditSpreadProcessSpec/oneOf/2/properties/market_anchored/properties/tenor_years",
           "#/$defs/McConfig/properties/util_credit_corr",
           "#/$defs/LetterOfCreditSpec/properties/fee_bp",
-          "#/$defs/CollateralType/oneOf/1/properties/special/properties/rate_adjustment_bp",
-          "#/$defs/EligibleCollateralSchedule/properties/default_haircut",
-          "#/$defs/CollateralEligibility/properties/concentration_limit",
-          "#/$defs/MaturityConstraints/properties/max_remaining_years",
-          "#/$defs/MaturityConstraints/properties/min_remaining_years",
-          "#/$defs/RepoMarginSpec/properties/margin_interest_rate"
+          "#/$defs/CollateralType/oneOf/1/properties/special/properties/rate_adjustment_bp"
         ],
         "nullable-string": [
           "#/$defs/d_572ad1befb7d94914652/properties/mc_seed_scenario",
-          "#/$defs/DayCountContextState/properties/calendar_id",
-          "#/$defs/CollateralEligibility/properties/min_rating"
+          "#/$defs/DayCountContextState/properties/calendar_id"
         ],
         "nullable-union": [
           {
@@ -34352,18 +34247,6 @@
           {
             "pointer": "#/$defs/Repo/properties/calendar_id",
             "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/Repo/properties/margin_spec",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/RepoMarginSpec/properties/eligible_substitutes",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/CollateralEligibility/properties/maturity_constraints",
-            "keyword": "anyOf"
           }
         ],
         "object-array": [
@@ -34393,8 +34276,7 @@
           "#/$defs/RevolvingCreditFees/properties/usage_fee_tiers",
           "#/$defs/LetterOfCreditSpec/properties/events",
           "#/$defs/RevolvingCredit/properties/margin_steps",
-          "#/$defs/RevolvingCredit/properties/scheduled_fees",
-          "#/$defs/EligibleCollateralSchedule/properties/eligible"
+          "#/$defs/RevolvingCredit/properties/scheduled_fees"
         ],
         "optional-property-record": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02",
@@ -34408,8 +34290,7 @@
           "#/$defs/AmortizationSpec/oneOf/7/properties/level_payment",
           "#/$defs/DayCountContextState",
           "#/$defs/OidEirSpec",
-          "#/$defs/CollateralType/oneOf/1/properties/special",
-          "#/$defs/MaturityConstraints"
+          "#/$defs/CollateralType/oneOf/1/properties/special"
         ],
         "recursive-reference": [
           {
@@ -34467,8 +34348,7 @@
           "#/$defs/ProceedsSweepRule/properties/reinvestment_window_days",
           "#/$defs/TermLoan/properties/settlement_days",
           "#/$defs/RevolvingCredit/properties/payment_lag_days",
-          "#/$defs/RevolvingCredit/properties/settlement_days",
-          "#/$defs/RepoMarginSpec/properties/settlement_lag"
+          "#/$defs/RevolvingCredit/properties/settlement_days"
         ],
         "uint64": ["#/$defs/MertonMcCalibrationSpec/properties/seed"],
         "unit-union": [
@@ -34514,11 +34394,7 @@
           },
           { "pointer": "#/$defs/CommitmentFeeBase", "keyword": "oneOf" },
           { "pointer": "#/$defs/YieldBasis", "keyword": "oneOf" },
-          { "pointer": "#/$defs/OveradvancePolicy", "keyword": "oneOf" },
-          { "pointer": "#/$defs/MarginTenor", "keyword": "oneOf" },
-          { "pointer": "#/$defs/CollateralAssetClass", "keyword": "oneOf" },
-          { "pointer": "#/$defs/RepoMarginType", "keyword": "oneOf" },
-          { "pointer": "#/$defs/RepoType", "keyword": "oneOf" }
+          { "pointer": "#/$defs/OveradvancePolicy", "keyword": "oneOf" }
         ]
       }
     },
@@ -37858,15 +37734,6 @@
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
           "#/$defs/d_98ec6b0c5b5145da8182/properties/price_abs_tol",
           "#/$defs/d_98ec6b0c5b5145da8182/properties/price_rel_tol",
-          "#/$defs/d_b32008096bd7f5db3ef6/properties/default_haircut",
-          "#/$defs/d_c44cc3f74a1b6d1912ff/properties/concentration_limit",
-          "#/$defs/d_c44cc3f74a1b6d1912ff/properties/fx_haircut_addon",
-          "#/$defs/d_c44cc3f74a1b6d1912ff/properties/haircut",
-          "#/$defs/d_769dd4a1b38991719f61/properties/max_remaining_years",
-          "#/$defs/d_769dd4a1b38991719f61/properties/min_remaining_years",
-          "#/$defs/d_deef56e3a9e2f83fbb27/properties/margin_call_threshold",
-          "#/$defs/d_deef56e3a9e2f83fbb27/properties/margin_interest_rate",
-          "#/$defs/d_deef56e3a9e2f83fbb27/properties/margin_ratio",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -38082,11 +37949,6 @@
           "#/$defs/d_572ad1befb7d94914652/properties/lmm_base_vol",
           "#/$defs/d_572ad1befb7d94914652/properties/mc_target_ci_half_width",
           "#/$defs/d_572ad1befb7d94914652/properties/rate_credit_correlation",
-          "#/$defs/d_b32008096bd7f5db3ef6/properties/default_haircut",
-          "#/$defs/d_c44cc3f74a1b6d1912ff/properties/concentration_limit",
-          "#/$defs/d_769dd4a1b38991719f61/properties/max_remaining_years",
-          "#/$defs/d_769dd4a1b38991719f61/properties/min_remaining_years",
-          "#/$defs/d_deef56e3a9e2f83fbb27/properties/margin_interest_rate",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/credit_spread_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/rate_bump_bp",
           "#/$defs/d_1d0c1815f8dd0715bd12/properties/spot_bump_decimal",
@@ -38096,8 +37958,7 @@
           "#/$defs/d_f80c8a31d359e1cb5dd4/properties/scenario_spread_shock_bp"
         ],
         "nullable-string": [
-          "#/$defs/d_572ad1befb7d94914652/properties/mc_seed_scenario",
-          "#/$defs/d_c44cc3f74a1b6d1912ff/properties/min_rating"
+          "#/$defs/d_572ad1befb7d94914652/properties/mc_seed_scenario"
         ],
         "nullable-union": [
           {
@@ -38137,18 +37998,6 @@
             "keyword": "anyOf"
           },
           {
-            "pointer": "#/$defs/d_911098148b688bb268ba/properties/margin_spec",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/d_deef56e3a9e2f83fbb27/properties/eligible_substitutes",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/d_c44cc3f74a1b6d1912ff/properties/maturity_constraints",
-            "keyword": "anyOf"
-          },
-          {
             "pointer": "#/$defs/d_00292b2cd9779815232f/properties/bond_risk_basis",
             "keyword": "anyOf"
           },
@@ -38173,14 +38022,12 @@
             "keyword": "anyOf"
           }
         ],
-        "object-array": ["#/$defs/d_b32008096bd7f5db3ef6/properties/eligible"],
         "optional-property-record": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02",
           "#/$defs/d_a90790311257fe58cf68/oneOf/1/properties/special",
           "#/$defs/d_c08279a20372931820e0",
           "#/$defs/d_b0a5fc543381da6a5722",
           "#/$defs/d_572ad1befb7d94914652",
-          "#/$defs/d_769dd4a1b38991719f61",
           "#/$defs/d_00292b2cd9779815232f",
           "#/$defs/d_1d0c1815f8dd0715bd12",
           "#/$defs/d_e49387f97c0f9d510642",
@@ -38194,7 +38041,6 @@
         ],
         "uint32": [
           "#/$defs/d_5c13df5a55f1da604df2/oneOf/1/properties/periodic",
-          "#/$defs/d_deef56e3a9e2f83fbb27/properties/settlement_lag",
           "#/$defs/d_7dd9bdea4c4382f447f9/properties/count"
         ],
         "unit-union": [
@@ -38204,17 +38050,13 @@
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_948cdc4db846a21357a4", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_4ac4dad3ab3a5d25d3f9", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_f6d18e3949c44944cec9", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_0b497c64b6555b9cec33", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_52f3de7bf3f05f795977", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_fd618cd5743ec18a168f", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_ed218c734e46de57eeb9", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_ae5d75ed4e313ae3bc25", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_d30540ea90ce7eca3dee", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_ec4e993309e09fe83294", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_f80f2b90e7af690c5898", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_b556bbeb1ecf96c44c5a", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_14a62f080bbe0ca4aa87", "keyword": "oneOf" }
+          { "pointer": "#/$defs/d_b556bbeb1ecf96c44c5a", "keyword": "oneOf" }
         ]
       }
     },
@@ -38833,7 +38675,6 @@
       "constructs": {
         "array": [
           "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/tags",
-          "#/$defs/d_97331c606d553b2e79d9/properties/call_dates",
           "#/$defs/d_cdb8fddc0106047270c4/properties/times",
           "#/$defs/d_cdb8fddc0106047270c4/properties/values",
           "#/$defs/d_34c7523897e1e79a3d8c/properties/payment_dates"
@@ -38859,7 +38700,6 @@
         "decimal": ["#/$defs/d_18f3ba1ec18ab2be13b2"],
         "decimal-or-pattern-string": ["#/$defs/d_18f3ba1ec18ab2be13b2"],
         "double": [
-          "#/$defs/d_97331c606d553b2e79d9/properties/price_pct_of_par",
           "#/$defs/d_34c7523897e1e79a3d8c/properties/coupon_cap",
           "#/$defs/d_34c7523897e1e79a3d8c/properties/coupon_floor",
           "#/$defs/d_34c7523897e1e79a3d8c/properties/gearing",
@@ -39119,14 +38959,6 @@
         ],
         "nullable-union": [
           {
-            "pointer": "#/$defs/d_34c7523897e1e79a3d8c/properties/call_provision",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/d_97331c606d553b2e79d9/properties/lockout_end",
-            "keyword": "anyOf"
-          },
-          {
             "pointer": "#/$defs/d_572ad1befb7d94914652/properties/asw_forward_curve_id",
             "keyword": "anyOf"
           },
@@ -39180,10 +39012,6 @@
           },
           {
             "pointer": "#/$defs/d_e49387f97c0f9d510642/properties/reporting_currency",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/d_34c7523897e1e79a3d8c/properties/vol_surface_id",
             "keyword": "anyOf"
           }
         ],
@@ -40984,12 +40812,6 @@
           "#/$defs/ShiftingInterestStep/properties/months_from_closing"
         ],
         "uint64": ["#/$defs/MertonMcCalibrationSpec/properties/seed"],
-        "uint8": [
-          "#/$defs/MarginCallTiming/properties/delivery_grace_days",
-          "#/$defs/MarginCallTiming/properties/dispute_resolution_days",
-          "#/$defs/MarginCallTiming/properties/notification_deadline_hours",
-          "#/$defs/MarginCallTiming/properties/response_deadline_hours"
-        ],
         "unit-union": [
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
@@ -42802,12 +42624,6 @@
           "#/$defs/ShiftingInterestStep/properties/months_from_closing"
         ],
         "uint64": ["#/$defs/MertonMcCalibrationSpec/properties/seed"],
-        "uint8": [
-          "#/$defs/MarginCallTiming/properties/delivery_grace_days",
-          "#/$defs/MarginCallTiming/properties/dispute_resolution_days",
-          "#/$defs/MarginCallTiming/properties/notification_deadline_hours",
-          "#/$defs/MarginCallTiming/properties/response_deadline_hours"
-        ],
         "unit-union": [
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
@@ -43655,10 +43471,6 @@
           },
           {
             "pointer": "#/$defs/d_e49387f97c0f9d510642/properties/reporting_currency",
-            "keyword": "anyOf"
-          },
-          {
-            "pointer": "#/$defs/d_8af284dde09995f0ad8c/properties/vol_surface_id",
             "keyword": "anyOf"
           }
         ],
@@ -45045,12 +44857,6 @@
           "#/$defs/d_7dd9bdea4c4382f447f9/properties/count",
           "#/$defs/d_47e5e74524615b78a19f/properties/count"
         ],
-        "uint8": [
-          "#/$defs/d_d57703e0673eafb40852/properties/delivery_grace_days",
-          "#/$defs/d_d57703e0673eafb40852/properties/dispute_resolution_days",
-          "#/$defs/d_d57703e0673eafb40852/properties/notification_deadline_hours",
-          "#/$defs/d_d57703e0673eafb40852/properties/response_deadline_hours"
-        ],
         "unit-union": [
           { "pointer": "#/$defs/d_65acd1926ea36fff051a", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
@@ -45682,12 +45488,6 @@
           "#/$defs/d_7dd9bdea4c4382f447f9/properties/count",
           "#/$defs/d_47e5e74524615b78a19f/properties/count"
         ],
-        "uint8": [
-          "#/$defs/d_503f723b17f0c04aff30/properties/delivery_grace_days",
-          "#/$defs/d_503f723b17f0c04aff30/properties/dispute_resolution_days",
-          "#/$defs/d_503f723b17f0c04aff30/properties/notification_deadline_hours",
-          "#/$defs/d_503f723b17f0c04aff30/properties/response_deadline_hours"
-        ],
         "unit-union": [
           { "pointer": "#/$defs/d_c0401254ec268b317b65", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_02a11b30ee627630f221", "keyword": "oneOf" },
@@ -46127,7 +45927,6 @@
           { "pointer": "#/$defs/d_9bbbe0cc70b45831cb71", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_01cd6b2e4ad257352fdb", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_69148dfad1155676d8a6", "keyword": "oneOf" },
-          { "pointer": "#/$defs/d_eae442fad5a3065e7085", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_6b2e24c29121cbcd97c0", "keyword": "oneOf" },
           { "pointer": "#/$defs/d_741fed613b4c198e57be", "keyword": "oneOf" }
         ]

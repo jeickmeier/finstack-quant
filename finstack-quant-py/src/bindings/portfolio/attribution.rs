@@ -7,7 +7,7 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::errors::portfolio_to_py;
@@ -85,7 +85,17 @@ py_getters!(PyPortfolioAttribution("PortfolioAttribution", module = "finstack_qu
     market_scalars_pnl -> PyMoney = PyMoney::from_inner(s.inner.market_scalars_pnl);
     residual -> PyMoney = PyMoney::from_inner(s.inner.residual);
     result_invalid -> bool = s.inner.result_invalid;
+    notes -> Vec<String> = s.inner.notes.clone();
 });
+serde_getters!(
+    PyPortfolioAttribution(
+        "PortfolioAttribution",
+        module = "finstack_quant.portfolio._attribution"
+    ) | s
+        | {
+            fx_policy = &s.inner.fx_policy;
+        }
+);
 py_py_getters!(PyPortfolioAttribution("PortfolioAttribution", module = "finstack_quant.portfolio._attribution") |s, py, 'py| {
     by_position -> PyResult<Bound<'py, PyDict>> = {
         let out = PyDict::new(py);

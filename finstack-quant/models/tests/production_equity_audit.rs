@@ -1,6 +1,6 @@
 //! Independent equity-lattice regression evidence for production remediation.
 
-use finstack_quant_models::trees::binomial_tree::BinomialTree;
+use finstack_quant_models::trees::binomial_tree::{BinomialTree, LatticeExercise};
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 
 #[test]
@@ -29,14 +29,17 @@ fn b6_lr_matches_quantlib_for_all_exercise_styles() {
             },
         };
         let steps = case["steps"].as_u64().expect("steps") as usize;
-        let tree = BinomialTree::new(
-            steps,
-            finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer,
-        );
+        let tree = BinomialTree::new(steps);
+        let bermudan_nodes: Vec<usize> = exercise_times
+            .iter()
+            .map(|time| (time * steps as f64).round() as usize)
+            .collect();
         let price = match case["style"].as_str().expect("style") {
-            "european" => tree.price_european(&params),
+            "european" => tree.price_at_nodes(&params, LatticeExercise::Bermudan(&[]), &[]),
             "american" => tree.price_american(&params, &[]),
-            "bermudan" => tree.price_bermudan(&params, &exercise_times, &[]),
+            "bermudan" => {
+                tree.price_at_nodes(&params, LatticeExercise::Bermudan(&bermudan_nodes), &[])
+            }
             style => panic!("unknown fixture style {style}"),
         }
         .expect("LR price");
@@ -50,14 +53,7 @@ fn b6_lr_matches_quantlib_for_all_exercise_styles() {
 
 #[test]
 fn b6_raw_lr_preserves_the_literal_requested_step_count() {
-    assert_eq!(
-        BinomialTree::new(
-            200,
-            finstack_quant_models::trees::binomial_tree::TreeType::LeisenReimer
-        )
-        .steps,
-        200
-    );
+    assert_eq!(BinomialTree::new(200).steps, 200);
 }
 
 #[test]

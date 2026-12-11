@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::closed_form::heston::params::HESTON_TAIL_LOG_TARGET;
-use crate::closed_form::heston_call_price_fourier;
+use crate::closed_form::heston_price;
 use serde_json::{Value, json};
 
 type Probability = (f64, f64, f64);
@@ -593,7 +593,7 @@ fn ccm_heston_probability_panel() -> std::result::Result<(), Box<dyn std::error:
             let mut record = record_probe(case.name, &pricer, strike);
             let actual = {
                 let dynamics = &case.params;
-                heston_call_price_fourier(
+                heston_price(
                     &crate::types::OptionContractParams {
                         spot: 100.0,
                         strike,

@@ -15,7 +15,8 @@ mod credit_peel_parity;
 mod host_bridges;
 #[path = "multi_asset_config.rs"]
 mod multi_asset_config;
-#[cfg(feature = "json-schema")]
+#[path = "risk_tables.rs"]
+mod risk_tables;
 #[path = "schema_contract.rs"]
 mod schema_contract;
 #[path = "strictness.rs"]

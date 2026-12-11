@@ -325,9 +325,10 @@ fn credit_calibration_config_serde_roundtrip() {
 }
 
 #[test]
-fn bucket_size_thresholds_default_for_levels() {
-    let thresholds = BucketSizeThresholds::default_for_levels(3);
-    assert_eq!(thresholds.per_level, vec![5, 5, 5]);
+fn bucket_size_thresholds_default_missing_levels_to_five() {
+    let thresholds = BucketSizeThresholds {
+        per_level: Vec::new(),
+    };
     assert_eq!(thresholds.threshold_for_level(0), 5);
     assert_eq!(thresholds.threshold_for_level(2), 5);
     assert_eq!(thresholds.threshold_for_level(99), 5);

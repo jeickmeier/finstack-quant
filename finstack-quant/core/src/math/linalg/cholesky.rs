@@ -7,6 +7,9 @@ use super::errors::{
 use super::factor::{CorrelationFactor, factor_with_tolerances};
 use crate::Result;
 
+/// Fixed total QR-iteration budget for symmetric eigendecomposition.
+const MAX_EIGEN_ITERATIONS: usize = 1000;
+
 /// Symmetric eigendecomposition of an `n × n` matrix stored row-major.
 ///
 /// Returns `(eigenvalues, eigenvectors)` where `eigenvectors[i * n + k]` is
@@ -27,7 +30,10 @@ use crate::Result;
 /// Returns [`CholeskyError::DimensionMismatch`] if `matrix.len() != n * n`,
 /// [`CholeskyError::NonFiniteInput`] if `matrix` contains NaN or infinity, or
 /// [`CholeskyError::NotSymmetric`] if `matrix` violates symmetry beyond
-/// relative tolerance.
+/// relative tolerance. Returns [`CholeskyError::EigenDecompositionFailed`] if
+/// the decomposition exceeds 1,000 total QR iterations or any eigenvalue or
+/// eigenvector entry is non-finite. Unrepresentable eigenvalues are errors,
+/// even when all matrix entries are finite.
 ///
 /// # Example
 ///
@@ -59,12 +65,29 @@ pub fn symmetric_eigen(
     check_symmetric(matrix, n)?;
 
     let a = nalgebra::DMatrix::from_fn(n, n, |i, j| matrix[i * n + j]);
-    let eig = nalgebra::SymmetricEigen::new(a);
+    let eig = nalgebra::SymmetricEigen::try_new(a, f64::EPSILON, MAX_EIGEN_ITERATIONS).ok_or_else(
+        || CholeskyError::EigenDecompositionFailed {
+            reason: format!("did not converge within {MAX_EIGEN_ITERATIONS} QR iterations"),
+        },
+    )?;
+    for (index, value) in eig.eigenvalues.iter().enumerate() {
+        if !value.is_finite() {
+            return Err(CholeskyError::EigenDecompositionFailed {
+                reason: format!("non-finite eigenvalue at index {index}: {value}"),
+            });
+        }
+    }
     let eigenvalues: Vec<f64> = (0..n).map(|i| eig.eigenvalues[i]).collect();
     let mut eigenvectors = vec![0.0_f64; n * n];
     for i in 0..n {
         for k in 0..n {
-            eigenvectors[i * n + k] = eig.eigenvectors[(i, k)];
+            let value = eig.eigenvectors[(i, k)];
+            if !value.is_finite() {
+                return Err(CholeskyError::EigenDecompositionFailed {
+                    reason: format!("non-finite eigenvector entry at [{i}, {k}]: {value}"),
+                });
+            }
+            eigenvectors[i * n + k] = value;
         }
     }
     Ok((eigenvalues, eigenvectors))
@@ -608,7 +631,7 @@ pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
 ///
 /// Checks matrix size, unit diagonal, coefficient bounds, symmetry, and
 /// positive semidefiniteness in that order. The diagonal check uses `1e-10`
-/// and the symmetry check uses [`SYMMETRY_TOLERANCE`]; positive
+/// and the symmetry check uses `1e-10`; positive
 /// semidefiniteness is tested with [`factor_correlation_matrix`].
 ///
 /// # Arguments
@@ -639,7 +662,7 @@ pub fn validate_correlation_matrix(
 /// # Arguments
 ///
 /// * `matrix` - Row-major correlation coefficients with a unit diagonal,
-///   symmetry within [`SYMMETRY_TOLERANCE`], and off-diagonals in `[-1, 1]`.
+///   symmetry within `1e-10`, and off-diagonals in `[-1, 1]`.
 /// * `n` - Number of correlated variables. Zero accepts the empty matrix.
 ///
 /// # Errors

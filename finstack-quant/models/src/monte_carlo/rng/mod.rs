@@ -47,7 +47,8 @@
 //!
 //! - [`philox::PhiloxRng`]: Counter-based PRNG for parallel pseudo-random simulation
 //! - [`finstack_quant_core::math::random::SobolRng`]: Low-discrepancy sequence for quasi-Monte Carlo
-//! - [`finstack_quant_core::math::random::BrownianBridge`]: Path construction with variance reduction
+//! - Brownian-bridge path construction over Sobol draws: enabled with
+//!   [`crate::monte_carlo::pricer::path_dependent::PathDependentPricerConfig::with_brownian_bridge`]
 //! - [`fbm`]: True fractional-Brownian-motion increment generators
 //!   (exact Cholesky and windowed conditional-Gaussian recursion)
 //! - [`volterra`]: Riemann-Liouville Volterra process increment generator for

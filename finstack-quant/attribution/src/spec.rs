@@ -19,8 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 /// Exact schema marker accepted by attribution envelopes.
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum AttributionSchema {
     /// The sole supported attribution contract.
     #[serde(rename = "finstack_quant.attribution/1")]
@@ -31,8 +30,7 @@ pub enum AttributionSchema {
 ///
 /// Mirrors the calibration and instrument envelope patterns with schema versioning
 /// and strict field validation for long-term JSON stability.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttributionEnvelope {
     /// Schema version identifier (currently "finstack_quant.attribution/1")
@@ -108,12 +106,8 @@ pub fn attribute_pnl_envelope(envelope: &AttributionEnvelope) -> Result<Attribut
 ///
 /// Contains all data needed to perform attribution: instrument, market snapshots,
 /// dates, and methodology.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "json-schema",
-    derive(schemars::JsonSchema),
-    schemars(deny_unknown_fields)
-)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct AttributionSpec {
     /// Instrument payload to attribute, without its instrument envelope.
     pub instrument: InstrumentJson,
@@ -127,8 +121,7 @@ pub struct AttributionSpec {
 ///
 /// Carries the same market, date and method fields as an attribution specification,
 /// without requiring a dummy instrument for a batch.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttributionInputs {
     /// Market context at T₀
@@ -141,21 +134,14 @@ pub struct AttributionInputs {
 }
 
 /// Dates, methodology and execution controls shared by both market representations.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttributionOptions {
     /// Valuation date at T₀
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of_t0: Date,
     /// Valuation date at T₁
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of_t1: Date,
     /// Attribution methodology
     pub method: AttributionMethod,
@@ -172,13 +158,16 @@ pub struct AttributionOptions {
     /// If not provided, a default set will be used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<Vec<String>>,
-    /// Strict validation mode. When omitted, official spec/execution reports
-    /// default to `true` so factor pricing errors fail closed instead of
-    /// being zeroed into residual. Set to `false` only for diagnostic runs
-    /// that must complete with a soft-failed factor.
+    /// Strict validation mode, for every method. When omitted, official
+    /// spec/execution reports default to `true`: an attribution flagged
+    /// invalid (a factor that could not be priced or measured) is returned as
+    /// an error instead of a result whose residual absorbed the failure. Set
+    /// to `false` only for diagnostic runs that must complete with a
+    /// soft-failed factor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strict_validation: Option<bool>,
-    /// Rounding scale override (number of decimal places)
+    /// Rounding scale override (number of decimal places) for the pricing
+    /// currency and, when set, `target_currency`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rounding_scale: Option<u32>,
     /// Rate bump size in basis points for sensitivities
@@ -265,11 +254,13 @@ impl AttributionOptions {
     ) -> Result<FinstackConfig> {
         let mut config = FinstackConfig::default();
 
-        if let Some(scale) = self.rounding_scale
-            && let Some(ccy) = instrument_currency
-        {
-            config.rounding.output_scale.set_scale(ccy, scale)?;
-            config.rounding.ingest_scale.set_scale(ccy, scale)?;
+        // The scale applies to the pricing currency and, when the result is
+        // translated, to the reporting currency it is published in.
+        if let Some(scale) = self.rounding_scale {
+            for ccy in instrument_currency.into_iter().chain(self.target_currency) {
+                config.rounding.output_scale.set_scale(ccy, scale)?;
+                config.rounding.ingest_scale.set_scale(ccy, scale)?;
+            }
         }
         if let Some(rate_bump_bp) = self.rate_bump_bp {
             config.extensions.insert(
@@ -290,8 +281,7 @@ pub fn default_attribution_metrics() -> Vec<MetricId> {
 }
 
 /// Complete attribution result with P&L attribution and metadata.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttributionResult {
     /// P&L attribution with factor decomposition
@@ -301,8 +291,7 @@ pub struct AttributionResult {
 }
 
 /// Top-level envelope for attribution results.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttributionResultEnvelope {
     /// Schema version identifier.

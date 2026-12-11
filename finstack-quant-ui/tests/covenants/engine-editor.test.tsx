@@ -29,6 +29,7 @@ import { serializeHost } from "../../src/codec.mjs";
 import { reportSeries, specJson } from "./observations.mjs";
 import { useWorkerHarness } from "../shared/worker/use-worker-harness";
 import { budget } from "../shared/budget";
+import { clickWhenEnabled } from "../shared/submit";
 import series from "../../src/fixtures/covenants/analyst-covenant-series.json";
 
 const native = createRequire(import.meta.url)(
@@ -332,14 +333,13 @@ function Connected({ defaultJson }: { defaultJson?: string }) {
 }
 async function submit() {
   const button = await screen.findByRole("button", { name: "Use covenants" });
+  await clickWhenEnabled(button);
   await waitFor(
-    async () => {
-      await userEvent.click(button);
+    () =>
       expect(
         screen.queryByRole("region", { name: "Covenant compliance" }) ??
           screen.queryByRole("alert"),
-      ).toBeTruthy();
-    },
+      ).toBeTruthy(),
     { timeout: budget(10000) },
   );
 }

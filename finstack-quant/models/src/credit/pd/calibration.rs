@@ -32,8 +32,7 @@ use finstack_quant_core::{Error, Result};
 ///   *Risk*, 15(12), 160-162. `docs/REFERENCES.md#vasicek-2002-loan-portfolio`
 /// - BCBS (2006). "International Convergence of Capital Measurement and
 ///   Capital Standards: A Revised Framework (Basel II)." Section 272. `docs/REFERENCES.md#basel-ii-2006`
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PdCycleParams {
     /// Asset correlation rho in (0, 1).
     ///

@@ -2,8 +2,8 @@
 //!
 //! [`CovenantEngine`] evaluates [`CovenantSpec`] values from a
 //! [`CovenantMetricSource`]. [`ThresholdSchedule`] supports step-down limits,
-//! [`forecast_covenant_generic`] projects future compliance from any
-//! [`ModelTimeSeries`] ([`forecast_covenant`] from plain dated rows), and
+//! [`forecast_covenant`] projects future compliance from plain dated rows,
+//! [`forecast_breaches_generic`] sweeps an engine over any [`ModelTimeSeries`], and
 //! [`templates::covenant_template`] builds standard packages from a
 //! [`templates::CovenantTemplate`].
 //!
@@ -33,9 +33,9 @@
 //! # fn main() -> finstack_quant_core::Result<()> {
 //! let covenant = Covenant::new(
 //!     CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-//!     Tenor::quarterly(),
 //!     "max_total_leverage", // instance label — also the report key
-//! );
+//! )
+//! .with_test_frequency(Tenor::quarterly());
 //! let mut engine = CovenantEngine::default();
 //! engine.add_spec(CovenantSpec::with_metric(covenant, "debt_to_ebitda"));
 //!
@@ -73,7 +73,6 @@ pub(crate) mod forward;
 pub(crate) mod metric;
 pub(crate) mod report;
 pub(crate) mod schedule;
-#[cfg(feature = "json-schema")]
 pub mod schema;
 pub(crate) mod series;
 pub mod templates;
@@ -85,14 +84,13 @@ pub use engine::types::{
 };
 pub use forward::{
     CovenantForecast, CovenantForecastConfig, FutureBreach, ModelTimeSeries,
-    forecast_breaches_generic, forecast_covenant_generic,
+    forecast_breaches_generic,
 };
 pub use metric::{CovenantMetricId, CovenantMetricSource, HashMapMetricSource};
 pub use report::{CovenantReport, reports_table};
 pub use schedule::ThresholdSchedule;
 pub use series::{
-    DatedCovenantReports, DatedMetricSeries, DatedMetrics, evaluate_series_from_model,
-    forecast_breaches, forecast_covenant,
+    DatedCovenantReports, DatedMetricSeries, DatedMetrics, forecast_breaches, forecast_covenant,
 };
 
 /// Compiles the crate `README.md` Rust samples as doctests.

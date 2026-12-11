@@ -9,6 +9,7 @@ use finstack_quant_valuations::metrics::MetricId;
 pub(super) fn apply(
     inputs: &MetricsContext<'_>,
     attribution: &mut PnlAttribution,
+    period_cash: Money,
     non_finite_detected: &mut bool,
 ) -> Result<()> {
     let time_period_days = inputs.time_period_days;
@@ -46,8 +47,25 @@ pub(super) fn apply(
         .is_some();
     let has_carry = has_carry_total || has_theta || has_coupon;
 
+    // Theta caps its roll at the instrument's last payment or expiry. Inside
+    // the window that cap is the instrument's whole remaining life, so a
+    // horizon equal to the days to that date is the full-window carry.
+    let terminated_horizon = inputs
+        .instrument
+        .last_payment_date(inputs.market_t0, inputs.as_of_t0)?
+        .map(|end| (end - inputs.as_of_t0).whole_days().max(0) as f64)
+        .filter(|days| *days < time_period_days);
     if has_carry {
         match theta_horizon_days {
+            Some(horizon)
+                if terminated_horizon
+                    .is_some_and(|days| horizon.is_finite() && (horizon - days).abs() <= 1e-9) =>
+            {
+                attribution.meta.notes.push(format!(
+                    "carry covers the instrument's remaining {horizon} days; it terminates \
+                     inside the {time_period_days}-day window"
+                ));
+            }
             None if time_period_days > 1.0 => {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "metrics-based carry requires theta_period_days when the attribution \
@@ -123,11 +141,19 @@ pub(super) fn apply(
         });
     } else if let Some(theta) = inputs.val_t0.measures.get(MetricId::Theta.as_str()) {
         attribution.carry = inputs.money(*theta, "carry/theta", attribution, non_finite_detected);
+        // Theta is total-return: it includes the cash the instrument pays in
+        // the window. Report that cash as income and only the price change as
+        // roll-down, as the repricing split does.
+        let paid = (period_cash.amount().abs() > 0.0).then_some(period_cash);
+        let price_change = match paid {
+            Some(cash) => attribution.carry.checked_sub(cash)?,
+            None => attribution.carry,
+        };
         attribution.carry_detail = Some(CarryDetail {
             total: attribution.carry,
-            coupon_income: None,
+            coupon_income: paid.map(SourceLine::scalar),
             pull_to_par: None,
-            roll_down: Some(SourceLine::scalar(attribution.carry)),
+            roll_down: Some(SourceLine::scalar(price_change)),
             funding_cost: None,
         });
     } else {

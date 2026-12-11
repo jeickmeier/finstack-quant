@@ -170,9 +170,9 @@ registry (`all_models`, `all_models_grouped`, `available_models_for_instrument`,
 `register` **rejects** a duplicate key with
 `PricingError::DuplicateRegistration` and leaves the first registration in
 place. `replace` is the explicit overwrite, intended for tests and controlled
-monkey-patching. `Family::build_pricers` and `Family::build_metrics` propagate
-registration errors; the family's lazily initialised registries treat a
-duplicate built-in registration as an invariant violation.
+monkey-patching. `Family::register_pricers` and `Family::register_metrics`
+propagate registration errors; the family's lazily initialised registries treat
+a duplicate built-in registration as an invariant violation.
 
 `STANDARD.pricers()` returns a `&'static PricerRegistry` from a process-wide
 `OnceLock<Arc<PricerRegistry>>`. When metrics are requested, the pricing path

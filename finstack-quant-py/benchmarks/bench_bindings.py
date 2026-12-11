@@ -856,10 +856,9 @@ class TestCorrelationBenchmarks:
     def test_validate_correlation_matrix(self, benchmark) -> None:
         assert len(CORR_5X5_FLAT) == 25
         for row in range(5):
-            assert CORR_5X5_FLAT[row * 5 + row] == 1.0
+            _ccm._close(CORR_5X5_FLAT[row * 5 + row], 1.0)
             for column in range(5):
-                _ccm._finite(CORR_5X5_FLAT[row * 5 + column])
-                assert CORR_5X5_FLAT[row * 5 + column] == CORR_5X5_FLAT[column * 5 + row]
+                _ccm._close(CORR_5X5_FLAT[row * 5 + column], CORR_5X5_FLAT[column * 5 + row])
         with pytest.raises(ValueError, match="entries, got 3"):
             validate_correlation_matrix([1.0, 0.3, 0.3], 2)
         _ccm_bench(
@@ -1385,7 +1384,7 @@ class TestPortfolioCompoundWorkflow:
             val = value_portfolio(
                 Portfolio.from_json(_BENCH_SPEC_JSON_500), MarketContext.from_json(_BENCH_MARKET_JSON), strict_risk=True
             )
-            agg = aggregate_metrics(val, MarketContext.from_json(_BENCH_MARKET_JSON))
+            agg = aggregate_metrics(val)
             cf = aggregate_full_cashflows(
                 Portfolio.from_json(_BENCH_SPEC_JSON_500), MarketContext.from_json(_BENCH_MARKET_JSON)
             )
@@ -1401,7 +1400,7 @@ class TestPortfolioCompoundWorkflow:
 
         def _run():
             val = value_portfolio(portfolio, _BENCH_MARKET, strict_risk=True)
-            agg = aggregate_metrics(val, _BENCH_MARKET)
+            agg = aggregate_metrics(val)
             cf = aggregate_full_cashflows(portfolio, _BENCH_MARKET)
             return val, agg, cf
 

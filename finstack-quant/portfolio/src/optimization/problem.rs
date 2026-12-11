@@ -37,9 +37,11 @@ impl PortfolioOptimizationProblem {
     /// This helper:
     /// - Uses `WeightingScheme::ValueWeight`
     /// - Uses a default `TradeUniverse` (all positions tradeable, no candidates)
-    /// - Starts with no constraints. [`super::optimize`] adds the default
-    ///   `Σw = 1` budget when the problem declares none, except under
-    ///   `WeightingScheme::UnitScaling`, which requires an explicit
+    /// - Starts with no constraints. [`super::optimize`] adds the implicit
+    ///   budget `Σw = Σw₀` when the problem declares none: the starting
+    ///   book's net share `net / gross`, which is 1 for a long-only book and
+    ///   keeps a long-short book feasible as it stands (1 for an empty book).
+    ///   `WeightingScheme::UnitScaling` requires an explicit
     ///   [`Constraint::Budget`] (or other bounding constraints).
     ///
     /// # Arguments

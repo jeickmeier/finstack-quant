@@ -11,8 +11,7 @@ use super::cap_floor::validate_cap_floor_quote;
 ///
 /// Deserialization rejects unknown fields and applies the same validation as
 /// [`SwaptionQuote::new`].
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "SwaptionQuoteRaw")]
 pub struct SwaptionQuote {
     /// Swaption expiry in years (T₀).
@@ -73,8 +72,7 @@ pub(crate) struct SwaptionFloatingPeriod {
 
 /// Wire shape for [`SwaptionQuote`]: rejects unknown fields, then routes
 /// through [`SwaptionQuote::new`] for value validation.
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SwaptionQuoteRaw {
     /// Swaption expiry in years (T₀); finite and positive.
@@ -112,8 +110,7 @@ impl TryFrom<SwaptionQuoteRaw> for SwaptionQuote {
 ///
 /// Deserialization rejects unknown fields and applies the same validation as
 /// [`CapFloorQuote::new`].
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "CapFloorQuoteRaw")]
 pub struct CapFloorQuote {
     /// Cap/floor maturity in years.
@@ -131,8 +128,7 @@ pub struct CapFloorQuote {
 
 /// Wire shape for [`CapFloorQuote`]: rejects unknown fields, then routes
 /// through [`CapFloorQuote::new`] for value validation.
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CapFloorQuoteRaw {
     /// Cap/floor maturity in years from the curve base date; finite and positive.
@@ -197,8 +193,7 @@ impl CapFloorQuote {
 /// On the wire only `fit_tolerance` is required: an omitted `frequency` is
 /// [`SwapFrequency::default`] (semi-annual) and the two optional parameters
 /// default to `null`. Unknown fields are rejected.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CapFloorCalibrationConfig {
     /// Required positive maximum implied-normal-volatility error in decimal rate units.
@@ -268,8 +263,17 @@ impl SwaptionQuote {
 /// Number of coupon payments per year for the underlying swap in HW1F calibration.
 ///
 /// USD swaps are semi-annual (2), EUR swaps are annual (1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    Default,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SwapFrequency {
     /// 1 payment per year (EUR, GBP standard).

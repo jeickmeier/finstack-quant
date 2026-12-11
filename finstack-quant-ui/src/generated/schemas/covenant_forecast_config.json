@@ -2,6 +2,27 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Covenant forecast configuration.",
+  "examples": [
+    {
+      "antithetic": false,
+      "breach_probability_threshold": 0.05,
+      "num_paths": 0,
+      "random_seed": null,
+      "scope": "maintenance",
+      "stochastic": false,
+      "volatility": null
+    },
+    {
+      "antithetic": false,
+      "breach_probability_threshold": 0.05,
+      "num_paths": 0,
+      "random_seed": null,
+      "reference_date": "2026-01-01",
+      "scope": "maintenance",
+      "stochastic": true,
+      "volatility": 0.25
+    }
+  ],
   "properties": {
     "antithetic": {
       "default": false,

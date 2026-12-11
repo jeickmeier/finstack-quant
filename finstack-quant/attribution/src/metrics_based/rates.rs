@@ -328,7 +328,12 @@ pub(super) fn apply(
             avg_shift,
             &inputs.rates_curves,
             |(id, family)| {
-                rate_curve_abs_shift_bp(id.as_str(), *family, inputs.market_t0, inputs.market_t1)
+                rate_curve_abs_shift_bp(
+                    id.as_str(),
+                    *family,
+                    &inputs.market_t0_rolled,
+                    inputs.market_t1,
+                )
             },
         );
     }

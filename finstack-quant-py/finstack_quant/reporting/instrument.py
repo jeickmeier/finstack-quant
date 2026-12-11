@@ -62,6 +62,11 @@ def _bucketed_series(result: Any, prefix: str) -> tuple[list[str], list[float], 
     bars are labelled by the remaining coordinates.
     """
     series = [(list(entry[0]), float(entry[1])) for entry in result.metric_series(prefix) if entry[0]]
+    return _format_buckets(series)
+
+
+def _format_buckets(series: list[tuple[list[str], float]]) -> tuple[list[str], list[float], str]:
+    """Label decoded coordinates and order them by tenor when available."""
     if not series:
         return [], [], ""
     years = [fmt._tenor_years(components[-1]) for components, _ in series]

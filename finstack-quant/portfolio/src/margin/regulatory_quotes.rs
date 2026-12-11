@@ -10,8 +10,7 @@ use finstack_quant_core::money::Money;
 use serde::{Deserialize, Serialize};
 
 /// One signed position-level repricing difference for an exact regulatory quote vertex.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RegulatoryQuoteReprice {
     /// Position whose risk is represented, after applying its signed quantity.
     pub position_id: PositionId,

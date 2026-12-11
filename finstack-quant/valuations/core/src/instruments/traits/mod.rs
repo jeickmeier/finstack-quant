@@ -22,6 +22,10 @@
 //! The [`Instrument`] documentation implements the trait for a one-payment
 //! note and prices it; the instrument families in the umbrella crate are the
 //! full-scale implementations.
+//!
+//! [`Instrument`]: crate::instruments::Instrument
+//! [`Attributes`]: finstack_quant_core::types::Attributes
+//! [`OptionGreeksProvider`]: crate::instruments::OptionGreeksProvider
 
 pub(crate) mod instrument;
 #[macro_use]

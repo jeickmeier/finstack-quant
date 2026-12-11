@@ -1,6 +1,6 @@
 //! Structured warnings emitted during scenario application.
 //!
-//! [`ApplicationReport`] carries a `Vec<Warning>` so callers can match on
+//! [`ApplicationReport`](crate::ApplicationReport) carries a `Vec<Warning>` so callers can match on
 //! warning categories without parsing free-text strings.
 
 use serde::{Deserialize, Serialize};
@@ -13,8 +13,7 @@ use finstack_quant_valuations::pricer::InstrumentType;
 /// New variants will be added over time; pattern matches on `Warning` should
 /// always include a wildcard arm.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Warning {
     /// A discount curve was resolved heuristically (currency-prefix or single-
@@ -28,14 +27,21 @@ pub enum Warning {
         reason: String,
     },
 
-    /// Equity identifier was missing from the market context; no bump applied.
-    EquityNotFound {
-        /// Equity price identifier.
-        id: String,
+    /// A shock named a target that resolved to nothing, so it was not applied
+    /// and is not counted in `operations_applied`: an equity id absent from
+    /// the market, or an instrument filter that matched no instrument.
+    /// Unknown curves, surfaces, statement nodes and rate-binding curves are
+    /// errors instead.
+    UnresolvedTarget {
+        /// What kind of target failed to resolve.
+        target_kind: UnresolvedTargetKind,
+        /// The unresolved identifier or filter, as written in the operation.
+        target: String,
     },
 
     /// Rate binding produced no statement update because the target node has
-    /// no explicit forecast values.
+    /// no forecast period to assign: no explicit forecast value and no
+    /// forecast spec. The binding is not counted as applied.
     RateBindingNoForecastValues {
         /// Statement node identifier.
         node_id: String,
@@ -53,32 +59,12 @@ pub enum Warning {
         reason: String,
     },
 
-    /// Statement node had no forecast values to modify.
-    StatementNodeNoValues {
-        /// Statement node identifier.
-        node_id: String,
-        /// Operation that was attempted (e.g. `"forecast_percent"`).
-        op: String,
-    },
-
     /// Statement operation failed.
     StatementOpFailed {
         /// Statement node identifier.
         node_id: String,
         /// Operation name.
         op: String,
-        /// Underlying error message.
-        reason: String,
-    },
-
-    /// Model evaluator emitted a warning during re-evaluation.
-    ModelEvaluation {
-        /// Free-text detail from the evaluator (already includes context).
-        detail: String,
-    },
-
-    /// Model re-evaluation failed.
-    ModelReevaluationFailed {
         /// Underlying error message.
         reason: String,
     },
@@ -90,21 +76,19 @@ pub enum Warning {
         detail: String,
     },
 
-    /// Instrument shock fell back to attribute metadata because no pricing
-    /// override was exposed by the instrument's pricer.
-    InstrumentShockFallback {
+    /// A matched instrument's pricer cannot honour the shock, so it was left
+    /// unchanged: not counted in `operations_applied` and not listed in
+    /// `changed_instrument_indices`. A price shock needs scenario pricing
+    /// overrides; a spread shock also needs the pricer to read the scenario
+    /// spread (today only bonds with no options, no credit curve and no
+    /// price-pinning quote do).
+    InstrumentShockNotApplied {
         /// Whether the shock is a price (`"price"`) or spread (`"spread"`).
         shock_kind: String,
-        /// Canonical instrument type that could not apply the shock directly.
+        /// Canonical type of the instrument that could not take the shock.
         inst_type: InstrumentType,
-        /// Instrument label (id / name / unidentified).
-        label: String,
-    },
-
-    /// Instrument shock found no instruments matching the filter.
-    InstrumentShockNoMatch {
-        /// Free-text description of the filter (e.g. `IndexMap` debug form).
-        filter_desc: String,
+        /// Identifier of the instrument left unchanged.
+        instrument_id: String,
     },
 
     /// Correlation shock found no `StructuredCredit` instruments with a
@@ -144,6 +128,26 @@ pub enum Warning {
         detail: String,
     },
 
+    /// A shocked strike volatility surface has calendar arbitrage on its
+    /// stored grid: in one strike column, total variance `σ²·t` falls from an
+    /// expiry to the next. The shock still applies. The check is a
+    /// fixed-strike heuristic (see `VolSurface::calendar_violations`), run
+    /// only on unshifted strike surfaces; one warning per adjacent pair.
+    VolSurfaceCalendarArbitrage {
+        /// Volatility-surface identifier.
+        vol_surface_id: String,
+        /// Strike of the column.
+        secondary_value: f64,
+        /// Earlier expiry, in years.
+        earlier_expiry: f64,
+        /// Later expiry, in years.
+        later_expiry: f64,
+        /// Total variance at the earlier expiry.
+        earlier_total_variance: f64,
+        /// Total variance at the later expiry, below the earlier one.
+        later_total_variance: f64,
+    },
+
     /// Vol-surface bucket shock selected zero grid points (no-op).
     VolSurfaceBucketEmptySelection {
         /// Volatility-surface identifier.
@@ -161,6 +165,19 @@ pub enum Warning {
     },
 }
 
+/// Kind of target named by a [`Warning::UnresolvedTarget`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UnresolvedTargetKind {
+    /// An equity price id absent from the market.
+    Equity,
+    /// An instrument-type filter; the target lists the types, comma separated.
+    InstrumentTypes,
+    /// An instrument-attribute filter; the target lists `key=value` pairs.
+    InstrumentAttrs,
+}
+
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -168,43 +185,44 @@ impl fmt::Display for Warning {
             Warning::FxTriangulationInconsistent { detail }
             | Warning::TenorExtrapolated { detail, .. }
             | Warning::InterpolatedNodeBumpFirstOrder { detail, .. } => f.write_str(detail),
-            Warning::EquityNotFound { id } => write!(f, "Equity {id}: not found in market data"),
+            Warning::UnresolvedTarget {
+                target_kind,
+                target,
+            } => match target_kind {
+                UnresolvedTargetKind::Equity => {
+                    write!(f, "Equity '{target}' not found in market data; shock not applied")
+                }
+                UnresolvedTargetKind::InstrumentTypes => {
+                    write!(f, "No instruments matched instrument types [{target}]")
+                }
+                UnresolvedTargetKind::InstrumentAttrs => {
+                    write!(f, "No instruments matched attribute filter {{{target}}}")
+                }
+            },
             Warning::RateBindingNoForecastValues { node_id, curve_id } => write!(
                 f,
-                "Rate binding {node_id}->{curve_id}: node has no forecast values to assign"
+                "Rate binding {node_id}->{curve_id}: node has no forecast period to assign"
             ),
             Warning::RateBindingFailed {
                 node_id,
                 curve_id,
                 reason,
             } => write!(f, "Rate binding {node_id}->{curve_id}: {reason}"),
-            Warning::StatementNodeNoValues { node_id, op } => write!(
-                f,
-                "Statement node '{node_id}' has no forecast values to modify (op: {op})"
-            ),
             Warning::StatementOpFailed {
                 node_id,
                 op,
                 reason,
             } => write!(f, "Statement {op} for node {node_id}: {reason}"),
-            Warning::ModelEvaluation { detail } => write!(f, "Model evaluation: {detail}"),
-            Warning::ModelReevaluationFailed { reason } => {
-                write!(f, "Model re-evaluation: {reason}")
-            }
-            Warning::InstrumentShockFallback {
+            Warning::InstrumentShockNotApplied {
                 shock_kind,
                 inst_type,
-                label,
+                instrument_id,
             } => write!(
                 f,
-                "Instrument {shock_kind} shock fell back to metadata for instrument '{label}' \
-                 (type {inst_type}): the pricer does not expose get_scenario_pricing_overrides_mut(), \
-                 so the shock is recorded under scenario_{shock_kind}_shock_* but will not affect \
-                 valuation unless the downstream consumer reads that metadata."
+                "Instrument {shock_kind} shock not applied to '{instrument_id}' (type \
+                 {inst_type}): its pricer cannot honour a scenario {shock_kind} shock, so the \
+                 instrument is unchanged."
             ),
-            Warning::InstrumentShockNoMatch { filter_desc } => {
-                write!(f, "No instruments matched attribute filter {filter_desc}")
-            }
             Warning::CorrelationShockNoMatch => f.write_str(
                 "Correlation shock: no StructuredCredit instruments with correlation structure found",
             ),
@@ -212,6 +230,19 @@ impl fmt::Display for Warning {
                 instrument_id,
                 detail,
             } => write!(f, "Correlation bump for '{instrument_id}': {detail}"),
+            Warning::VolSurfaceCalendarArbitrage {
+                vol_surface_id,
+                secondary_value,
+                earlier_expiry,
+                later_expiry,
+                earlier_total_variance,
+                later_total_variance,
+            } => write!(
+                f,
+                "Vol surface '{vol_surface_id}': calendar arbitrage at strike \
+                 {secondary_value}: total variance falls from {earlier_total_variance:.6} at \
+                 {earlier_expiry:.4}y to {later_total_variance:.6} at {later_expiry:.4}y"
+            ),
             Warning::VolSurfaceBucketEmptySelection { vol_surface_id } => write!(
                 f,
                 "Vol surface '{vol_surface_id}': bucket shock matched zero grid points (empty selector)"
@@ -233,15 +264,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn instrument_fallback_serializes_canonical_instrument_type() {
-        let warning = Warning::InstrumentShockFallback {
-            shock_kind: "price".to_string(),
+    fn instrument_not_applied_serializes_canonical_instrument_type() {
+        let warning = Warning::InstrumentShockNotApplied {
+            shock_kind: "spread".to_string(),
             inst_type: InstrumentType::Bond,
-            label: "BOND-1".to_string(),
+            instrument_id: "BOND-1".to_string(),
         };
 
         let json = serde_json::to_value(warning).expect("warning should serialize");
-        assert_eq!(json["kind"], "instrument_shock_fallback");
+        assert_eq!(json["kind"], "instrument_shock_not_applied");
         assert_eq!(json["inst_type"], "bond");
     }
 }

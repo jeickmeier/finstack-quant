@@ -147,7 +147,9 @@ fn config_with(
         hierarchy: CreditHierarchySpec {
             levels: levels.clone(),
         },
-        min_bucket_size_per_level: BucketSizeThresholds::default_for_levels(levels.len()),
+        min_bucket_size_per_level: BucketSizeThresholds {
+            per_level: vec![5; levels.len()],
+        },
         vol_model: VolModelChoice::Sample,
         covariance_strategy: CovarianceStrategy::Diagonal,
         beta_shrinkage: BetaShrinkage::None,
@@ -600,10 +602,9 @@ fn ewma_vol_model_calibrates_and_persists_estimator() {
 
     assert!(!model.vol_state.factors.is_empty());
     for (fid, vol_model) in &model.vol_state.factors {
-        let VolModel::Ewma { lambda, variance } = vol_model else {
+        let VolModel::Ewma { variance } = vol_model else {
             panic!("factor {fid} must persist the EWMA estimator, got {vol_model:?}");
         };
-        assert!((lambda - 0.94).abs() < 1e-15);
         assert!(variance.is_finite() && *variance >= 0.0);
     }
 
@@ -613,9 +614,8 @@ fn ewma_vol_model_calibrates_and_persists_estimator() {
     // bit-exact round trip; that guarantee is only available behind the
     // opt-in `float_roundtrip` feature, which this crate deliberately does
     // not enable (see .claude/rules/rust/testing-standards.md on documented
-    // float tolerances). `lambda` is an input value echoed straight through,
-    // so it must match exactly; `variance` is a computed quantity and is
-    // compared with a tight relative tolerance instead.
+    // float tolerances). `variance` is a computed quantity and is compared
+    // with a tight relative tolerance.
     let json = serde_json::to_string(&model).expect("serialize");
     let back: CreditFactorModel = serde_json::from_str(&json).expect("deserialize");
     assert_eq!(
@@ -630,14 +630,12 @@ fn ewma_vol_model_calibrates_and_persists_estimator() {
             .get(fid)
             .unwrap_or_else(|| panic!("round-tripped vol_state missing factor {fid}"));
         let VolModel::Ewma {
-            lambda: orig_lambda,
             variance: orig_variance,
         } = orig_vol_model
         else {
             panic!("factor {fid} must persist the EWMA estimator, got {orig_vol_model:?}");
         };
         let VolModel::Ewma {
-            lambda: back_lambda,
             variance: back_variance,
         } = back_vol_model
         else {
@@ -645,10 +643,6 @@ fn ewma_vol_model_calibrates_and_persists_estimator() {
                 "round-tripped factor {fid} must persist the EWMA estimator, got {back_vol_model:?}"
             );
         };
-        assert_eq!(
-            orig_lambda, back_lambda,
-            "lambda is an echoed input and must round-trip exactly"
-        );
         let rel_diff = (orig_variance - back_variance).abs() / orig_variance.abs().max(1e-300);
         assert!(
             rel_diff < 1e-9,
@@ -673,14 +667,12 @@ fn ewma_vol_model_calibrates_and_persists_estimator() {
                 panic!("round-tripped vol_state missing idiosyncratic for issuer {issuer_id}")
             });
         let VolModel::Ewma {
-            lambda: orig_lambda,
             variance: orig_variance,
         } = orig_vol_model
         else {
             panic!("issuer {issuer_id} must persist the EWMA estimator, got {orig_vol_model:?}");
         };
         let VolModel::Ewma {
-            lambda: back_lambda,
             variance: back_variance,
         } = back_vol_model
         else {
@@ -688,10 +680,6 @@ fn ewma_vol_model_calibrates_and_persists_estimator() {
                 "round-tripped idiosyncratic {issuer_id} must persist the EWMA estimator, got {back_vol_model:?}"
             );
         };
-        assert_eq!(
-            orig_lambda, back_lambda,
-            "lambda is an echoed input and must round-trip exactly"
-        );
         let rel_diff = (orig_variance - back_variance).abs() / orig_variance.abs().max(1e-300);
         assert!(
             rel_diff < 1e-9,
@@ -759,10 +747,9 @@ fn ewma_vol_model_composes_with_ledoit_wolf_covariance() {
 
     assert!(!model.vol_state.factors.is_empty());
     for (fid, vol_model) in &model.vol_state.factors {
-        let VolModel::Ewma { lambda, variance } = vol_model else {
+        let VolModel::Ewma { variance } = vol_model else {
             panic!("factor {fid} must persist the Ewma variant, got {vol_model:?}");
         };
-        assert!((lambda - 0.94).abs() < 1e-15);
         assert!(variance.is_finite() && *variance >= 0.0);
     }
 

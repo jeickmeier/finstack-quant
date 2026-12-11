@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
@@ -239,7 +240,7 @@ def build_single_name_cds() -> dict[str, Any]:
 def build_forward_single_name_cds() -> dict[str, Any]:
     """Build the forward-starting single-name CDS fixture (protection and accrual from 2026-06-22)."""
     cds = _quantlib_cds(forward=True)
-    assert cds.accrualRebateNPV() == 0.0  # noqa: S101 - generator invariant, see _quantlib_cds
+    assert math.isclose(cds.accrualRebateNPV(), 0.0, abs_tol=1e-12)  # noqa: S101 - generator invariant, see _quantlib_cds
     dv01 = (
         _quantlib_cds(rate=FLAT_RATE + BUMP_BP, forward=True).NPV()
         - _quantlib_cds(rate=FLAT_RATE - BUMP_BP, forward=True).NPV()

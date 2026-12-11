@@ -10,7 +10,7 @@
 //! - Root-finding for target metric values ([`goal_seek()`])
 //! - Forecast accuracy metrics ([`backtest_forecast`])
 //! - Domain-level validation checks ([`three_statement_checks`] and the check types)
-//! - Expected credit loss (IFRS 9 staging, CECL, portfolio aggregation)
+//! - Expected credit loss (IFRS 9 staging and CECL, per exposure)
 //!
 //! ## Where To Start
 //!
@@ -143,21 +143,22 @@ pub use checks::suites::{credit_underwriting_checks, lbo_model_checks, three_sta
 pub use ecl::cecl::{CeclConfig, CeclEngine, CeclMethodology, CeclResult, ReversionMethod};
 pub use ecl::engine::{
     EclBucket, EclConfig, EclResult, EclScenarioMeasurement, EclScenarioOutcome, LgdType,
-    MacroScenario, WeightedEclResult, compute_ecl_from_curve, compute_ecl_weighted_from_curves,
+    MacroScenario, WeightedEclResult, compute_ecl_from_curve,
 };
 pub use ecl::recovery::{
     ImpairedEclMeasurement, ImpairedEclOutcome, ImpairedEclResult, ImpairedEclScenario,
     ImpairedExposure, RecoveryEvidence, WeightedImpairedEclResult, compute_impaired_ecl,
     compute_impaired_ecl_weighted,
 };
-pub use ecl::request::{EclScenario, classify_stage, compute_ecl, compute_ecl_weighted};
-pub use ecl::staging::{StageResult, StagingConfig, StagingTrigger, classify_stage_from_curves};
+pub use ecl::request::{
+    EclScenario, classify_stage, compute_cecl, compute_ecl, compute_ecl_weighted,
+};
+pub use ecl::staging::{StageResult, StagingConfig, StagingTrigger};
 pub use ecl::types::{
-    DEFAULT_REVOLVER_CCF, Exposure, PdTermStructure, QualitativeFlags, RatingPdMap, RawPdCurve,
-    Stage,
+    DEFAULT_REVOLVER_CCF, Exposure, PdTermStructure, QualitativeFlags, RawPdCurve, Stage,
 };
 
-pub use comps::multiples::{compute_multiple, compute_peer_multiples};
+pub use comps::multiples::compute_multiple;
 pub use comps::peer_set::{PeerFilter, PeerSet};
 pub use comps::report::{
     CompositeExclusion, RelativeValueCompany, RelativeValueDimension, RelativeValueMultiple,

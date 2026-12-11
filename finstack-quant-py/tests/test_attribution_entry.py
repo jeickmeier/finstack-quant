@@ -231,7 +231,7 @@ def test_empty_detail_dataframes_keep_schema_columns() -> None:
             method="parallel",
         ),
     )
-    expected_columns = ["kind", "factor", "sub", "key_a", "key_b", "amount", "currency"]
+    expected_columns = ["kind", "factor", "sub", "key_a", "key_b", "level", "amount", "currency"]
     for table in (
         attr.to_credit_factor_table(),
         attr.to_carry_detail_table(),
@@ -260,7 +260,7 @@ def test_attribute_pnl_typed_inputs_many_and_bridge() -> None:
     assert attr.required_metrics() == []
     assert "sub" in attr.to_long_table().column_names()
 
-    table_arrow = attribute_pnl_many(
+    batch = attribute_pnl_many(
         AttributionInputs(
             market_t0=market_t0,
             market_t1=market_t1,
@@ -270,10 +270,13 @@ def test_attribute_pnl_typed_inputs_many_and_bridge() -> None:
         ),
         [_bond_json(), _bond_json()],
     )
+    assert len(batch) == 2
+    assert batch[0].total_pnl == pytest.approx(attr.total_pnl)
+    # Full results keep notes and tolerances; the wide table is `compare`.
+    assert batch[0].notes == attr.notes
+    table_arrow = PnlAttribution.compare(batch)
     assert table_arrow.num_rows == 2
-    table = table_arrow.to_pandas()
-    assert table["total_pnl"].iloc[0] == pytest.approx(attr.total_pnl)
-    assert table_arrow.to_polars().height == 2
+    assert table_arrow.to_pandas()["total_pnl"].iloc[0] == pytest.approx(attr.total_pnl)
 
     bridge = pnl_bridge(_bond_json(), market_t0, market_t1, AS_OF_T0, AS_OF_T1, "USD")
     assert str(bridge.currency) == "USD"
@@ -284,7 +287,6 @@ def test_attribute_return_contribution_dict_entrypoint() -> None:
     from finstack_quant.core.table import LabeledSeries
 
     spec = {
-        "as_of": "2026-01-02",
         "weighting": "gross",
         "positions": [
             {
@@ -308,8 +310,8 @@ def test_attribute_return_contribution_dict_entrypoint() -> None:
     }
 
     result = attribute_return_contribution(json.loads(json.dumps(spec)))
-    with pytest.raises(TypeError, match="spec must be a dict"):
-        attribute_return_contribution(json.dumps(spec))
+    # A JSON string spec is accepted like WASM's JsonInput.
+    assert attribute_return_contribution(json.dumps(spec)).to_json() == result.to_json()
     assert attribute_return_contribution(spec).portfolio_return == pytest.approx(result.portfolio_return)
     assert list(result.to_pandas().columns) == ["id", "weight", "return", "contribution", "active_contribution"]
     assert result.to_polars().columns == ["id", "weight", "return", "contribution", "active_contribution"]
@@ -348,7 +350,7 @@ def test_attribute_return_contribution_dict_entrypoint() -> None:
     ],
 )
 def test_return_contribution_rejects_derived_overflow(positions: list[dict], factors: list[dict]) -> None:
-    spec = {"as_of": "2026-09-29", "positions": positions, "factors": factors}
+    spec = {"positions": positions, "factors": factors}
     for supplied in (spec, json.loads(json.dumps(spec))):
         with pytest.raises(ValueError, match="finite"):
             attribute_return_contribution(supplied)
@@ -447,7 +449,6 @@ def test_spec_methods_preserve_configured_rounding(method: object) -> None:
 
 def test_brinson_rejects_offsetting_group() -> None:
     spec = {
-        "as_of": AS_OF_T0,
         "positions": [
             {
                 "id": "L",
@@ -480,35 +481,39 @@ def test_brinson_rejects_offsetting_group() -> None:
 
 
 def test_return_contribution_keywords_apply_to_every_spec_form() -> None:
-    """MSAF-006: ``as_of``/``weighting``/``factors`` keywords are never silently ignored."""
+    """MSAF-006: ``weighting``/``factors`` keywords are never silently ignored."""
     positions = [
         {"id": "A", "market_value": 100.0, "return": 0.02},
         {"id": "B", "market_value": -60.0, "return": 0.01},
     ]
     factors = [{"factor": "mkt", "exposure": 1.0, "factor_return": 0.01}]
-    spec = {"as_of": "2026-01-02", "positions": positions}
+    spec = {"positions": positions}
     gross = attribute_return_contribution(spec).portfolio_return
     assert gross == pytest.approx(0.00875)
 
     net_dict = attribute_return_contribution(spec, weighting="net_market_value", factors=factors)
     net_json = attribute_return_contribution(
         json.loads(json.dumps({"positions": positions})),
-        as_of="2026-01-02",
         weighting="net_market_value",
         factors=factors,
     )
-    with pytest.raises(TypeError, match="spec must be a dict"):
-        attribute_return_contribution(json.dumps({"positions": positions}), as_of="2026-01-02")
-    net_frame = attribute_return_contribution(
-        pd.DataFrame(positions), as_of="2026-01-02", weighting="net_market_value", factors=factors
-    )
+    # A JSON string spec carries its own fields, so keywords are refused.
+    with pytest.raises(ValueError, match="pass no keywords"):
+        attribute_return_contribution(json.dumps({"positions": positions}), weighting="gross")
+    net_frame = attribute_return_contribution(pd.DataFrame(positions), weighting="net_market_value", factors=factors)
     for result in (net_dict, net_json, net_frame):
         assert result.portfolio_return == pytest.approx(0.035)
         assert result.factor_contribution[0]["contribution"] == pytest.approx(0.01)
     assert net_dict.to_json() == net_json.to_json() == net_frame.to_json()
 
-    with pytest.raises(ValueError, match="as_of is given both"):
-        attribute_return_contribution(spec, as_of="2030-01-01")
+    with pytest.raises(TypeError):
+        attribute_return_contribution(spec, as_of="2030-01-01")  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="explicit weights"):
+        attribute_return_contribution({"positions": [{"id": "A", "weight": 1.0, "return": 0.02}]}, weighting="gross")
+    with pytest.raises(ValueError, match="reserved"):
+        attribute_return_contribution({
+            "positions": [{"id": "A", "weight": 1.0, "return": 0.02, "groups": {"sector": "unknown"}}]
+        })
     with pytest.raises(ValueError, match="weighting is given both"):
         attribute_return_contribution(dict(spec, weighting="gross"), weighting="net_market_value")
     with pytest.raises(ValueError, match="unknown variant"):
@@ -529,14 +534,14 @@ def test_return_contribution_dataframe_rejects_infinite_benchmarks(benchmark_val
         },
     ])
     with pytest.raises(ValueError, match=r"benchmark fields.*must be finite"):
-        attribute_return_contribution(frame, as_of="2026-01-02")
+        attribute_return_contribution(frame)
 
 
 def test_return_contribution_dataframe_keeps_missing_benchmarks_absent() -> None:
     frame = pd.DataFrame([
         {"id": "A", "weight": 1.0, "return": 0.02, "benchmark_weight": float("nan"), "benchmark_return": float("nan")},
     ])
-    result = attribute_return_contribution(frame, as_of="2026-01-02")
+    result = attribute_return_contribution(frame)
     assert result.portfolio_return == pytest.approx(0.02)
     assert result.benchmark_relative is None
 
@@ -544,7 +549,7 @@ def test_return_contribution_dataframe_keeps_missing_benchmarks_absent() -> None
 def test_return_contribution_dataframe_rejects_boolean_weight() -> None:
     frame = pd.DataFrame([{"id": "A", "weight": True, "return": 0.02}])
     with pytest.raises(ValueError, match=r"weight.*bool"):
-        attribute_return_contribution(frame, as_of="2026-01-02")
+        attribute_return_contribution(frame)
 
 
 def test_waterfall_steps_chain_from_pv_t0_and_rebuild_buckets() -> None:
@@ -662,13 +667,9 @@ def test_typed_attribution_reuses_snapshots_in_single_and_batch_calls() -> None:
         attribute_pnl(instrument, wire)
     expected = attribute_pnl(instrument, restored)
     assert attribute_pnl(instrument, inputs).to_json() == expected.to_json()
-    assert (
-        attribute_pnl_many(inputs, [instrument]).to_records() == attribute_pnl_many(restored, [instrument]).to_records()
-    )
-    pd.testing.assert_frame_equal(
-        attribute_pnl_many(inputs, [instrument]).to_pandas(),
-        attribute_pnl_many(restored, [instrument]).to_pandas(),
-    )
+    assert [a.to_json() for a in attribute_pnl_many(inputs, [instrument])] == [
+        a.to_json() for a in attribute_pnl_many(restored, [instrument])
+    ]
     closing.insert(DiscountCurve.flat("USD-OIS", AS_OF_T1, 0.08, "act_365f"))
     assert attribute_pnl(instrument, inputs).to_json() == expected.to_json()
 
@@ -714,3 +715,24 @@ def test_attribution_inputs_capture_native_markets_without_json(monkeypatch: pyt
     assert inputs.market_t0.to_json() == opening.to_json()
     assert inputs.market_t1.to_json() == closing.to_json()
     assert inputs.full_cross_attribution
+
+
+def test_return_contribution_accepts_index_keyed_frame_and_json_string() -> None:
+    # Audit 2026-12-06 PB1: positions keyed by the pandas index (no ``id``
+    # column) were rejected by a pandas ``rename_axis(names=...)`` TypeError.
+    frame = pd.DataFrame({"weight": [0.5, 0.5], "return": [0.01, 0.0]}, index=["A", "B"])
+    by_index = attribute_return_contribution(frame)
+    assert by_index.portfolio_return == pytest.approx(0.005)
+
+    # A JSON document is accepted like WASM's JsonInput.
+    spec = {
+        "positions": [
+            {"id": "A", "weight": 0.5, "return": 0.01},
+            {"id": "B", "weight": 0.5, "return": 0.0},
+        ],
+    }
+    assert attribute_return_contribution(json.dumps(spec)).portfolio_return == pytest.approx(0.005)
+    with pytest.raises(ValueError, match="no keywords"):
+        attribute_return_contribution(json.dumps(spec), weighting="gross")
+    with pytest.raises(ValueError, match="invalid return contribution spec JSON"):
+        attribute_return_contribution("{not json")

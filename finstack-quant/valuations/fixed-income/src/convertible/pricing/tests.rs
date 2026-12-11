@@ -324,20 +324,6 @@ fn test_convertible_bond_pricing() {
 }
 
 #[test]
-fn test_convertible_pricing_at_maturity_uses_payoff() {
-    let bond = create_test_bond();
-    let market_context = create_test_market_context();
-    let as_of = bond.maturity;
-
-    let price = price_convertible_bond(&with_tree_steps(&bond, 10), &market_context, as_of)
-        .expect("should price");
-
-    let conversion_value = 150.0 * 10.0;
-    let entitled_coupon = 50.0 * 184.0 / 365.0;
-    assert!((price.amount() - conversion_value - entitled_coupon).abs() < 1e-6);
-}
-
-#[test]
 fn test_convertible_greeks_calculation() {
     let bond = create_test_bond();
     let market_context = create_test_market_context();
@@ -489,18 +475,8 @@ fn test_mandatory_conversion_forced_at_loss() {
             MarketScalar::unitless(0.02).expect("valid scalar"),
         );
 
-    // At maturity: forced conversion at loss
-    let price_at_mat = price_convertible_bond(&with_tree_steps(&bond, 10), &market, maturity)
-        .expect("should price");
-
-    // Forced equity delivery plus the separately entitled final coupon.
-    let entitled_coupon = 50.0 * 184.0 / 365.0;
-    assert!(
-        (price_at_mat.amount() - 500.0 - entitled_coupon).abs() < 1e-8,
-        "Mandatory at maturity should force conversion: got {}",
-        price_at_mat.amount()
-    );
-
+    // The forced conversion at maturity itself is pinned one day before
+    // maturity in `convertible_exact_maturity_matches_terminal_coupon_and_exercise_policy`.
     // Before maturity: should be below straight bond floor due to forced conversion risk
     let price_before =
         price_convertible_bond(&with_tree_steps(&bond, 50), &market, issue).expect("should price");
@@ -1225,8 +1201,13 @@ fn convertible_exact_maturity_matches_terminal_coupon_and_exercise_policy() {
                     make_whole: None,
                 }],
             });
-            let expected = ex_coupon + if pays_coupon { 25.0 } else { 0.0 };
-            for as_of in [maturity - time::Duration::days(1), maturity] {
+            // One day before maturity the lattice prices the terminal payoff;
+            // on maturity day it has settled (holder view), so the value is 0.
+            let payoff = ex_coupon + if pays_coupon { 25.0 } else { 0.0 };
+            for (as_of, expected) in [
+                (maturity - time::Duration::days(1), payoff),
+                (maturity, 0.0),
+            ] {
                 let price = price_convertible_bond(
                     &with_tree_steps(&bond, 20),
                     &lifecycle_market(as_of, spot),
@@ -1241,6 +1222,79 @@ fn convertible_exact_maturity_matches_terminal_coupon_and_exercise_policy() {
             }
         }
     }
+}
+
+/// Holder view at maturity: the redemption and final coupon paid on the
+/// maturity date are settled cash, not PV, so the one-day theta into maturity
+/// counts them once, as period cash.
+///
+/// `lifecycle_bond` pays 25 (5% semi-annual on 1000, 30/360) with the 1000
+/// redemption on 2026-01-01, and conversion is worthless (spot 5, ratio
+/// 10, 30% vol over one day). On a flat 5% continuous curve the PV one day before
+/// maturity is 1025 * exp(-0.05 / 365) = 1024.859606; on maturity day it is
+/// 0 and one day later still 0. Theta from 2025-12-31 is
+/// PV(t1) - PV(t0) + cash in (t0, t1] = 0 - 1024.859606 + 1025 = 0.140394,
+/// the one-day carry on the final payment.
+#[test]
+fn maturity_day_pv_excludes_the_flows_paid_that_day() {
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use time::macros::date;
+
+    let rate: f64 = 0.05;
+    let maturity = date!(2026 - 01 - 01);
+    let market = |as_of: Date| {
+        lifecycle_market(as_of, 5.0)
+            .insert_price("AAPL-VOL", MarketScalar::unitless(0.3).expect("vol"))
+            .insert(
+                DiscountCurve::builder("USD-OIS")
+                    .base_date(as_of)
+                    .knots([(0.0, 1.0), (10.0, (-rate * 10.0).exp())])
+                    .day_count(DayCount::Act365F)
+                    .interp(InterpStyle::LogLinear)
+                    .extrapolation(ExtrapolationPolicy::Extend)
+                    .build()
+                    .expect("flat curve"),
+            )
+            .expect("insert curve")
+    };
+    let mut bond = with_tree_steps(&lifecycle_bond(), 20);
+    bond.metric_pricing_overrides = bond
+        .metric_pricing_overrides
+        .clone()
+        .with_theta_period(Tenor::daily());
+
+    let day_before = maturity - time::Duration::days(1);
+    let opening = price_convertible_bond(&bond, &market(day_before), day_before)
+        .expect("day-before PV")
+        .amount();
+    let expected_opening = 1025.0 * (-rate / 365.0).exp();
+    assert!(
+        (opening - expected_opening).abs() < 1e-6,
+        "{opening} vs {expected_opening}"
+    );
+    for as_of in [maturity, maturity + time::Duration::days(1)] {
+        let pv = price_convertible_bond(&bond, &market(as_of), as_of)
+            .expect("settled PV")
+            .amount();
+        assert_eq!(pv, 0.0, "as_of={as_of}");
+    }
+
+    let theta = bond
+        .price_with_metrics(
+            &market(day_before),
+            day_before,
+            &[MetricId::Theta],
+            PricingOptions::default(),
+        )
+        .expect("theta")
+        .measures["theta"];
+    let expected_theta = 1025.0 - expected_opening;
+    assert!(
+        (theta - expected_theta).abs() < 1e-6,
+        "{theta} vs {expected_theta}"
+    );
 }
 
 #[test]

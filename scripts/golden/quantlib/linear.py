@@ -421,8 +421,6 @@ def build_repo() -> dict[str, Any]:
             "start_date": start,
             "maturity": maturity,
             "haircut": 0.02,
-            "repo_type": "term",
-            "triparty": False,
             "day_count": "act_360",
             "business_day_convention": "following",
             "calendar_id": "usny",

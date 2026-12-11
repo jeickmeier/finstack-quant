@@ -3,6 +3,7 @@
 use finstack_quant_core::{Error, Result, wire::DecimalWire};
 use serde::{Deserialize, Serialize};
 
+use super::cecl::{CeclConfig, CeclEngine, CeclMethodology, CeclResult};
 use super::engine::{EclConfig, MacroScenario, WeightedEclResult, measure_weighted};
 use super::staging::{StageResult, StagingConfig, classify_stage_with_pds};
 use super::types::{Exposure, PdTermStructure, RawPdCurve, Stage};
@@ -59,8 +60,7 @@ pub fn classify_stage(
 }
 
 /// Exact scenario weight, cumulative marginal evidence and scenario-specific LGD.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EclScenario {
     /// Nonempty scenario identifier, distinct within one scenario set.
@@ -78,9 +78,7 @@ pub struct EclScenario {
 /// Compute probability-weighted ECL for an exposure from cumulative-PD schedules.
 ///
 /// This is the canonical measurement entry point for hosts that hold one
-/// cumulative-PD schedule per macro scenario. The rating-keyed term-structure
-/// path with a full [`super::engine::EclConfig`] is
-/// [`super::engine::compute_ecl_weighted_from_curves`].
+/// cumulative-PD schedule per macro scenario.
 ///
 /// The exposure's own `ead`, `undrawn`, `ccf`, `lgd`, `eir`,
 /// `remaining_maturity_years` and `ead_schedule` drive the calculation, so the
@@ -100,8 +98,10 @@ pub struct EclScenario {
 ///   weights summing to one. Positive schedules use strictly ordered
 ///   `(time_years, cumulative_pd)` knots starting at (0, 0) and cover the
 ///   applicable horizon. LGD is an optional scenario loss fraction in [0, 1].
-/// * `bucket_width_years` - Integration bucket width in years (`0.25` =
-///   quarterly); `None` uses the canonical policy default.
+/// * `config` - Integration bucket width (years, `0.25` = quarterly) and LGD
+///   methodology: point-in-time (the exposure or scenario LGD), a
+///   through-the-cycle `ttc_lgd` pin, or a `downturn_lgd` stress layered on
+///   the base LGD. [`EclConfig::default`] is the canonical policy.
 ///
 /// # Returns
 ///
@@ -110,13 +110,14 @@ pub struct EclScenario {
 /// # Errors
 ///
 /// Returns an error when `scenarios` is empty, the weights do not sum to
-/// `1.0`, a schedule violates the cumulative-PD invariants, or the exposure
-/// fails validation.
+/// `1.0`, a schedule violates the cumulative-PD invariants, `config` fails
+/// [`EclConfig::validate`], a through-the-cycle config meets a scenario
+/// `lgd_override`, or the exposure fails validation.
 pub fn compute_ecl_weighted(
     exposure: &Exposure,
     stage: Stage,
     scenarios: &[EclScenario],
-    bucket_width_years: Option<f64>,
+    config: &EclConfig,
 ) -> Result<WeightedEclResult> {
     if scenarios.is_empty() {
         return Err(Error::Validation(
@@ -133,10 +134,6 @@ pub fn compute_ecl_weighted(
         })
         .collect::<Vec<_>>();
     super::engine::validate_scenario_weights(&macro_scenarios)?;
-    let mut config = EclConfig::default();
-    if let Some(years) = bucket_width_years {
-        config.bucket_width_years = years;
-    }
     config.validate()?;
 
     let mut priced = exposure.clone();
@@ -185,7 +182,7 @@ pub fn compute_ecl_weighted(
         .zip(&curves)
         .map(|(scenario, curve)| (scenario, curve.as_ref()))
         .collect::<Vec<_>>();
-    measure_weighted(&priced, stage, &sources, &config)
+    measure_weighted(&priced, stage, &sources, config)
 }
 
 /// Compute ECL for an exposure from a single cumulative-PD schedule.
@@ -201,8 +198,8 @@ pub fn compute_ecl_weighted(
 ///   credit-impaired horizon; classify first with [`classify_stage`].
 /// * `pd_schedule` - `(time_years, cumulative_pd)` knots ascending in time and
 ///   non-decreasing in PD; a `(0, 0)` knot is inserted when absent.
-/// * `bucket_width_years` - Integration bucket width in years (`0.25` =
-///   quarterly); `None` uses the canonical policy default.
+/// * `config` - Integration bucket width and LGD methodology, as for
+///   [`compute_ecl_weighted`]; [`EclConfig::default`] is the canonical policy.
 ///
 /// # Returns
 ///
@@ -210,13 +207,13 @@ pub fn compute_ecl_weighted(
 ///
 /// # Errors
 ///
-/// Returns an error when the schedule violates the cumulative-PD invariants
-/// or the exposure fails validation.
+/// Returns an error when the schedule violates the cumulative-PD invariants,
+/// `config` fails [`EclConfig::validate`], or the exposure fails validation.
 pub fn compute_ecl(
     exposure: &Exposure,
     stage: Stage,
     pd_schedule: Vec<(f64, f64)>,
-    bucket_width_years: Option<f64>,
+    config: &EclConfig,
 ) -> Result<WeightedEclResult> {
     compute_ecl_weighted(
         exposure,
@@ -227,8 +224,112 @@ pub fn compute_ecl(
             pd_schedule: Some(RawPdCurve::anchor_knots(pd_schedule)),
             lgd_override: None,
         }],
-        bucket_width_years,
+        config,
     )
+}
+
+/// Compute US GAAP CECL (ASC 326) lifetime expected credit loss for an exposure.
+///
+/// This is the host entry point to [`CeclEngine`]. Each positive-weight
+/// scenario supplies a cumulative-PD schedule for the reasonable-and-supportable
+/// forecast period; beyond `config.forecast_horizon_years` the engine reverts
+/// to `config.historical_annual_pd` immediately or linearly, as elected.
+/// The `Warm` methodology applies `config.warm_annual_loss_rate` to the
+/// exposure's EAD-years and reads no scenario.
+///
+/// Credit-impaired exposures (days past due at or above
+/// `config.impaired_dpd_threshold`, or default-evidence flags when enabled)
+/// are measured as `EAD - (1 - LGD) * EAD * DF(time_to_recovery)`. A scenario
+/// `lgd_override` replaces the exposure LGD for that scenario.
+///
+/// # Arguments
+///
+/// * `exposure` - Validated credit exposure supplying EAD (the drawn `ead`
+///   or `ead_schedule` balance plus `undrawn * ccf`), LGD, EIR (annual decimal, used to
+///   discount losses when `config.discount_expected_losses`), remaining
+///   maturity (the lifetime horizon in years), days past due and
+///   qualitative flags.
+/// * `scenarios` - Uniquely named macro scenarios with exact decimal weights
+///   summing to one. Every positive-weight scenario must carry a
+///   `(time_years, cumulative_pd)` schedule starting at (0, 0) that covers
+///   `min(remaining_maturity_years, forecast_horizon_years)`; PDs past the
+///   last knot are flat. Zero-weight scenarios are validated for identity
+///   only and their schedules are not read. Ignored, and may be empty, under
+///   the `Warm` methodology.
+/// * `config` - CECL policy: bucket width, forecast horizon, reversion
+///   method, historical annual PD, impairment thresholds, discounting switch
+///   and methodology. [`CeclConfig::default`] is the canonical policy.
+///
+/// # Returns
+///
+/// The probability-weighted lifetime allowance, horizon and methodology.
+///
+/// # Errors
+///
+/// Returns an error when `config` fails [`CeclConfig::validate`], the PD/LGD/EAD
+/// methodology has no scenarios or invalid weights, a positive-weight
+/// scenario lacks a schedule or its schedule is invalid or too short, or the
+/// exposure fails validation.
+pub fn compute_cecl(
+    exposure: &Exposure,
+    scenarios: &[EclScenario],
+    config: &CeclConfig,
+) -> Result<CeclResult> {
+    config.validate()?;
+    let mut priced = exposure.clone();
+    priced.current_rating = Some(SCENARIO_RATING.to_string());
+    priced.origination_rating = Some(SCENARIO_RATING.to_string());
+    if config.methodology == CeclMethodology::Warm {
+        return CeclEngine::new(config.clone(), Vec::new())?.compute_cecl(&priced);
+    }
+
+    let macro_scenarios = scenarios
+        .iter()
+        .map(|scenario| MacroScenario {
+            id: scenario.id.clone(),
+            weight: scenario.weight,
+            lgd_override: scenario.lgd_override,
+        })
+        .collect::<Vec<_>>();
+    super::engine::validate_scenario_weights(&macro_scenarios)?;
+    let required_horizon = exposure
+        .remaining_maturity_years
+        .min(config.forecast_horizon_years);
+    let mut sources = Vec::with_capacity(scenarios.len());
+    for (scenario, macro_scenario) in scenarios.iter().zip(&macro_scenarios) {
+        if scenario.weight.0.is_zero() {
+            continue;
+        }
+        let Some(schedule) = &scenario.pd_schedule else {
+            return Err(Error::Validation(format!(
+                "CECL scenario '{}' has a positive weight but no PD schedule",
+                scenario.id
+            )));
+        };
+        if schedule.first() != Some(&(0.0, 0.0)) {
+            return Err(Error::Validation(format!(
+                "Scenario '{}' PD schedule must start at (0, 0)",
+                scenario.id
+            )));
+        }
+        let curve = RawPdCurve::new(SCENARIO_RATING, schedule.clone())?;
+        if !curve
+            .knots
+            .last()
+            .is_some_and(|(years, _)| *years >= required_horizon)
+        {
+            return Err(Error::Validation(format!(
+                "Scenario '{}' PD schedule must cover {required_horizon} years",
+                scenario.id
+            )));
+        }
+        sources.push((macro_scenario, PdTermStructure::Curve(curve)));
+    }
+    let sources = sources
+        .iter()
+        .map(|(scenario, curve)| (*scenario, curve))
+        .collect::<Vec<_>>();
+    CeclEngine::new(config.clone(), sources)?.compute_cecl(&priced)
 }
 
 #[cfg(test)]
@@ -276,7 +377,9 @@ mod tests {
                 lgd_override: None,
             },
         ];
-        let complete = compute_ecl_weighted(&exposure, Stage::Stage2, &scenarios, None).unwrap();
+        let complete =
+            compute_ecl_weighted(&exposure, Stage::Stage2, &scenarios, &EclConfig::default())
+                .unwrap();
         assert!((complete.ecl.unwrap() - 3.75).abs() < 1.0e-12);
         assert!(matches!(
             complete.scenario_breakdown[2].measurement,
@@ -284,7 +387,9 @@ mod tests {
         ));
 
         scenarios[1].pd_schedule = None;
-        let partial = compute_ecl_weighted(&exposure, Stage::Stage2, &scenarios, None).unwrap();
+        let partial =
+            compute_ecl_weighted(&exposure, Stage::Stage2, &scenarios, &EclConfig::default())
+                .unwrap();
         assert_eq!(partial.ecl, None);
         assert!(matches!(
             partial.scenario_breakdown[0].measurement,
@@ -296,7 +401,10 @@ mod tests {
         ));
 
         scenarios[1].weight = DecimalWire("0.2500000000000000000000000001".parse().unwrap());
-        assert!(compute_ecl_weighted(&exposure, Stage::Stage2, &scenarios, None).is_err());
+        assert!(
+            compute_ecl_weighted(&exposure, Stage::Stage2, &scenarios, &EclConfig::default())
+                .is_err()
+        );
     }
 
     #[test]
@@ -374,14 +482,17 @@ mod tests {
             pd_schedule: Some(vec![(0.0, 0.0), (1.0, 0.1), (2.0, 0.2)]),
             lgd_override: None,
         }];
-        let drawn_only = compute_ecl_weighted(&base, Stage::Stage2, &scenarios, None).unwrap();
+        let drawn_only =
+            compute_ecl_weighted(&base, Stage::Stage2, &scenarios, &EclConfig::default()).unwrap();
 
         let revolver = Exposure {
             undrawn: 100.0,
             ccf: 0.5,
             ..base
         };
-        let priced = compute_ecl_weighted(&revolver, Stage::Stage2, &scenarios, None).unwrap();
+        let priced =
+            compute_ecl_weighted(&revolver, Stage::Stage2, &scenarios, &EclConfig::default())
+                .unwrap();
         assert!((priced.ecl.unwrap() - 1.5 * drawn_only.ecl.unwrap()).abs() < 1e-9);
         assert_eq!(priced.scenario_breakdown.len(), 1);
 
@@ -389,10 +500,131 @@ mod tests {
             &revolver,
             Stage::Stage2,
             scenarios[0].pd_schedule.clone().unwrap(),
-            None,
+            &EclConfig::default(),
         )
         .unwrap();
         assert_eq!(single.ecl, priced.ecl);
         assert_eq!(single.scenario_breakdown.len(), 1);
+    }
+
+    fn host_fixture() -> Exposure {
+        Exposure {
+            id: "host".into(),
+            segments: vec![],
+            ead: 100.0,
+            eir: 0.0,
+            remaining_maturity_years: 2.0,
+            lgd: 0.4,
+            days_past_due: 0,
+            current_rating: None,
+            origination_rating: None,
+            qualitative_flags: QualitativeFlags::default(),
+            consecutive_performing_periods: 0,
+            previous_stage: None,
+            ead_schedule: None,
+            undrawn: 0.0,
+            ccf: 0.0,
+        }
+    }
+
+    /// Golden values pinned identically by the Python and WASM host tests.
+    #[test]
+    fn compute_ecl_applies_the_configured_lgd_methodology() {
+        let exposure = host_fixture();
+        let schedule = vec![(0.0, 0.0), (2.0, 0.2)];
+        let pit = compute_ecl(
+            &exposure,
+            Stage::Stage2,
+            schedule.clone(),
+            &EclConfig::default(),
+        )
+        .unwrap();
+        assert!((pit.ecl.unwrap() - 8.0).abs() < 1e-12);
+
+        let ttc: EclConfig =
+            serde_json::from_str(r#"{"lgd_type": "through_the_cycle", "ttc_lgd": 0.5}"#).unwrap();
+        let pinned = compute_ecl(&exposure, Stage::Stage2, schedule.clone(), &ttc).unwrap();
+        assert!((pinned.ecl.unwrap() - 10.0).abs() < 1e-12);
+
+        let overridden = [EclScenario {
+            id: "base".into(),
+            weight: DecimalWire(rust_decimal::Decimal::ONE),
+            pd_schedule: Some(schedule.clone()),
+            lgd_override: Some(0.3),
+        }];
+        assert!(compute_ecl_weighted(&exposure, Stage::Stage2, &overridden, &ttc).is_err());
+
+        let downturn: EclConfig = serde_json::from_str(
+            r#"{"lgd_type": "downturn", "downturn_lgd": {"method": {"regulatory_floor": {"add_on": 0.1, "floor": 0.0}}}}"#,
+        )
+        .unwrap();
+        let stressed = compute_ecl(&exposure, Stage::Stage2, schedule.clone(), &downturn).unwrap();
+        assert!((stressed.ecl.unwrap() - 10.0).abs() < 1e-12);
+
+        let missing: EclConfig = serde_json::from_str(r#"{"lgd_type": "downturn"}"#).unwrap();
+        assert!(compute_ecl(&exposure, Stage::Stage2, schedule, &missing).is_err());
+    }
+
+    /// Golden values pinned identically by the Python and WASM host tests.
+    #[test]
+    fn compute_cecl_matches_the_engine_and_rejects_missing_evidence() {
+        let exposure = host_fixture();
+        let scenarios = [
+            EclScenario {
+                id: "base".into(),
+                weight: DecimalWire("0.75".parse().unwrap()),
+                pd_schedule: Some(vec![(0.0, 0.0), (2.0, 0.2)]),
+                lgd_override: None,
+            },
+            EclScenario {
+                id: "down".into(),
+                weight: DecimalWire("0.25".parse().unwrap()),
+                pd_schedule: Some(vec![(0.0, 0.0), (2.0, 0.4)]),
+                lgd_override: Some(0.5),
+            },
+        ];
+        let config = CeclConfig::default();
+        let result = compute_cecl(&exposure, &scenarios, &config).unwrap();
+
+        let macro_scenarios = scenarios
+            .iter()
+            .map(|s| MacroScenario {
+                id: s.id.clone(),
+                weight: s.weight,
+                lgd_override: s.lgd_override,
+            })
+            .collect::<Vec<_>>();
+        let curves = scenarios
+            .iter()
+            .map(|s| {
+                PdTermStructure::Curve(
+                    RawPdCurve::new("BBB", s.pd_schedule.clone().unwrap()).unwrap(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut rated = exposure.clone();
+        rated.current_rating = Some("BBB".into());
+        let direct = CeclEngine::new(
+            config.clone(),
+            macro_scenarios.iter().zip(&curves).collect(),
+        )
+        .unwrap()
+        .compute_cecl(&rated)
+        .unwrap();
+        assert_eq!(result.ecl, direct.ecl);
+        assert!((result.ecl - 11.0).abs() < 1e-12, "{}", result.ecl);
+
+        let warm: CeclConfig =
+            serde_json::from_str(r#"{"methodology": "warm", "warm_annual_loss_rate": 0.01}"#)
+                .unwrap();
+        let warm_result = compute_cecl(&exposure, &[], &warm).unwrap();
+        assert!((warm_result.ecl - 2.0).abs() < 1e-12);
+
+        let mut absent = scenarios.clone();
+        absent[1].pd_schedule = None;
+        assert!(compute_cecl(&exposure, &absent, &config).is_err());
+        let mut short = scenarios;
+        short[0].pd_schedule = Some(vec![(0.0, 0.0), (1.0, 0.1)]);
+        assert!(compute_cecl(&exposure, &short, &config).is_err());
     }
 }

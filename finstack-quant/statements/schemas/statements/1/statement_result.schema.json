@@ -1441,7 +1441,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Require additional collateral",
+          "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled.",
           "properties": {
             "require_collateral": {
               "additionalProperties": false,
@@ -2415,7 +2415,7 @@
                   "type": "string"
                 },
                 "value": {
-                  "$ref": "#/$defs/ResultNumber",
+                  "$ref": "#/$defs/NonFiniteF64Wire",
                   "description": "The actual non-finite value, encoded as `\"nan\"`, `\"inf\"`, or `\"-inf\"`."
                 }
               },
@@ -2732,6 +2732,40 @@
         }
       ]
     },
+    "NonFiniteF64Wire": {
+      "anyOf": [
+        {
+          "description": "A finite value, written as a JSON number.",
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/NonFiniteSentinel",
+          "description": "A non-finite value, written as its sentinel string."
+        }
+      ],
+      "description": "An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,\notherwise one of the strings `\"inf\"`, `\"-inf\"` or `\"nan\"`.\n\nContract types store plain `f64` fields with\n`#[serde(with = \"finstack_quant_core::wire::non_finite_f64\")]` and name this\ntype in `#[schemars(with = ...)]`, so the generated schema describes the\nsentinel strings the serializer actually writes."
+    },
+    "NonFiniteSentinel": {
+      "description": "Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.",
+      "oneOf": [
+        {
+          "const": "inf",
+          "description": "`+∞`, written as `\"inf\"`.",
+          "type": "string"
+        },
+        {
+          "const": "-inf",
+          "description": "`-∞`, written as `\"-inf\"`.",
+          "type": "string"
+        },
+        {
+          "const": "nan",
+          "description": "`NaN`, written as `\"nan\"`.",
+          "type": "string"
+        }
+      ]
+    },
     "NormalizationConfig": {
       "additionalProperties": false,
       "description": "An ordered bridge from a reported metric to a separately named adjusted\nmetric (for example reported EBITDA to adjusted EBITDA).",
@@ -2892,7 +2926,7 @@
       "type": "string"
     },
     "PeriodKind": {
-      "description": "Period frequency type.\n\nDefines the frequency of periodic schedules (cashflow rolls, return-series\nresampling, statement reporting). Two different yearly counts exist:\n[`PeriodKind::annualization_factor`] is the conventional statistical\nfactor for explicitly selected observations (daily trading 252), and\n[`PeriodKind::slots_per_year`] is the calendar partition count, defined\nonly for the month-block kinds (record CORE-CONVENTIONS-014 #9).\n\nParses only the canonical snake_case wire values via [`std::str::FromStr`]:\n`daily`, `weekly`, `monthly`, `quarterly`, `semi_annual`, and `annual`.\nAliases, whitespace padding and case variants are rejected.\n\nOrdering follows [`PeriodKind::rank`] (daily through annual). It is a\ndeterministic key order, not a chronology.",
+      "description": "Period frequency type.\n\nDefines the frequency of periodic schedules (cashflow rolls, return-series\nresampling, statement reporting). Two different yearly counts exist:\n[`PeriodKind::annualization_factor`] is the conventional statistical\nfactor for explicitly selected observations (daily trading 252), and\n[`PeriodKind::slots_per_year`] is the calendar partition count, defined\nonly for the month-block kinds (record CORE-CONVENTIONS-014 #9).\n\nParses only the canonical snake_case wire values via [`std::str::FromStr`]:\n`daily`, `weekly`, `monthly`, `quarterly`, `semi_annual`, and `annual`.\nAliases, whitespace padding and case variants are rejected.\n\nOrdering is daily, weekly, monthly, quarterly, semi-annual, annual. It is a\ndeterministic key order, not a chronology.",
       "oneOf": [
         {
           "const": "daily",
@@ -3028,20 +3062,6 @@
         "status"
       ],
       "type": "object"
-    },
-    "ResultNumber": {
-      "oneOf": [
-        {
-          "type": "number"
-        },
-        {
-          "enum": [
-            "nan",
-            "inf",
-            "-inf"
-          ]
-        }
-      ]
     },
     "RollupMethod": {
       "description": "How one node's values combine over the source periods of a target period.",
@@ -3194,11 +3214,6 @@
           "minimum": 0,
           "type": "integer"
         },
-        "numeric_mode": {
-          "$ref": "#/$defs/StatementNumericMode",
-          "default": "float64",
-          "description": "Numeric mode used for evaluation"
-        },
         "parallel": {
           "default": false,
           "description": "Whether parallel evaluation was used",
@@ -3217,11 +3232,6 @@
         "num_periods"
       ],
       "type": "object"
-    },
-    "StatementNumericMode": {
-      "const": "float64",
-      "description": "Numeric mode used for evaluation.",
-      "type": "string"
     },
     "UnavailableReason": {
       "description": "Why a cell has no value although its node and period are valid.\n\nAn unavailable cell is not an error: the model is well formed and the run\ncontinues. Invalid arithmetic, an invalid mask and unrepresentable money\nare errors instead and fail the run.",
@@ -3288,7 +3298,6 @@
       "meta": {
         "num_nodes": 1,
         "num_periods": 2,
-        "numeric_mode": "float64",
         "parallel": false
       },
       "node_value_types": {

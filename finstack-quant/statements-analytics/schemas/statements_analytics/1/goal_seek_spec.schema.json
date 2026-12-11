@@ -1126,6 +1126,32 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Driver (single cell, forecast path, or parallel rate curve shift), target (cell or horizon min/max), tolerances, and search bounds of a `goal_seek` solve.",
+  "examples": [
+    {
+      "as_of": "2024-12-31",
+      "driver": {
+        "kind": "cell",
+        "node": "revenue",
+        "period": "2025Q1"
+      },
+      "driver_tolerance": 1e-10,
+      "max_iterations": 100,
+      "observed_through": "2024-12-31",
+      "search": {
+        "kind": "bracket",
+        "lower": 0.0,
+        "upper": 200000.0
+      },
+      "target": {
+        "kind": "cell",
+        "node": "ebitda",
+        "period": "2025Q1"
+      },
+      "target_tolerance": 1e-7,
+      "target_value": 75000.0,
+      "update_model": false
+    }
+  ],
   "properties": {
     "as_of": {
       "$ref": "#/$defs/DateWire",

@@ -70,8 +70,7 @@ use std::sync::Arc;
 /// The portfolio-level aggregates are reported in portfolio base currency,
 /// while `by_position` remains in each instrument's native currency so callers
 /// can inspect raw instrument attribution before FX translation.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioAttribution {
     /// Total portfolio P&L in base currency.
@@ -154,6 +153,17 @@ pub struct PortfolioAttribution {
     /// trustworthy and must not be relied on for reporting.
     ///
     pub result_invalid: bool,
+
+    /// FX policy applied translating positions into the base currency
+    /// (factors at T1 FX, opening principal's FX move in
+    /// `fx_translation_pnl`). `None` when every position is in the base
+    /// currency.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fx_policy: Option<finstack_quant_core::money::fx::FxPolicyMeta>,
+
+    /// Diagnostic notes merged from the position attributions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// Report from reconciling an attribution's effect buckets against its total.
@@ -162,17 +172,26 @@ pub struct PortfolioAttribution {
 /// buckets plus FX translation against `total_pnl`) and by
 /// [`crate::fi_attribution::FiAttributionResult::reconciliation_check`] (the
 /// five Campisi effect totals against the active return).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ReconciliationReport {
     /// Total minus the sum of its effect buckets: `total_pnl - (factor buckets
     /// + fx_translation_pnl)` for P&L attribution, `active_return - (allocation
     /// + carry + treasury + spread + selection)` for Campisi attribution.
+    ///
+    /// `NaN` when the buckets cannot be summed (an overflowing bucket total);
+    /// non-finite values travel as the string sentinels `"nan"`, `"inf"` and
+    /// `"-inf"` so the report round-trips.
+    #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub total_residual: f64,
     /// Whether the reconciliation passes within tolerance.
     pub is_reconciled: bool,
     /// Tolerance used for the check.
     pub tolerance: f64,
+}
+
+impl finstack_quant_core::wire::NonFiniteFields for ReconciliationReport {
+    const NON_FINITE_FIELDS: &'static [&'static str] = &["total_residual"];
 }
 
 pub(super) struct PositionAttributionData {
@@ -203,6 +222,8 @@ impl PortfolioAttribution {
             residual: aggregate.residual,
             by_position,
             result_invalid: aggregate.result_invalid,
+            fx_policy: aggregate.meta.fx_policy,
+            notes: aggregate.meta.notes,
         }
     }
 }
@@ -365,6 +386,21 @@ pub(super) fn prepared_valuation_result<'a>(
         ));
     }
 
+    if require_complete_metrics
+        && let Some(failure) = position_value
+            .valuation_result
+            .as_ref()
+            .and_then(|result| result.metric_failure.as_ref())
+    {
+        return Err(Error::valuation(
+            position.position_id.clone(),
+            failure.cause,
+            format!(
+                "Attribution {endpoint} valuation is incomplete: {}",
+                failure.message
+            ),
+        ));
+    }
     if require_complete_metrics && !position_value.risk_metrics_complete {
         return Err(Error::valuation(
             position.position_id.clone(),
@@ -578,6 +614,11 @@ pub(super) fn aggregate_position_attributions(
             as_of_t0,
             as_of_t1,
         )?;
+        // `accumulate` sums amounts only; record the FX policy the
+        // translated positions applied.
+        if aggregate.meta.fx_policy.is_none() {
+            aggregate.meta.fx_policy = in_base.meta.fx_policy.clone();
+        }
         aggregate.accumulate(in_base)?;
         by_position.insert(position_id, pos_attr);
     }
@@ -813,6 +854,8 @@ impl PortfolioAttribution {
     ///     residual: usd(0),
     ///     by_position: IndexMap::new(),
     ///     result_invalid: false,
+    ///     fx_policy: None,
+    ///     notes: Vec::new(),
     /// };
     /// let buckets = attribution.pct_of_total_by_bucket();
     /// assert_eq!(buckets[0].field, PnlBucket::Carry);

@@ -18,9 +18,9 @@ pub(crate) fn register_variance_swap_metrics(
         registry: registry,
         instrument: InstrumentType::VarianceSwap,
         metrics: [
-            (Vega, VegaCalculator),
-            (Dv01, Dv01Calculator),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
+            (Vega, VegaCalculator, PositionOnly),
+            (Dv01, Dv01Calculator, NativeMoney),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
             (VarianceVega, VarianceVegaCalculator),
             (ExpectedVariance, ExpectedVarianceCalculator),
             (RealizedVariance, RealizedVarianceCalculator),
@@ -141,8 +141,7 @@ impl MetricCalculator for TimeToMaturityCalculator {
 /// ```
 ///
 /// where `σ` is the current remaining forward volatility used by the PV vega.
-/// Strike volatility remains the basis for quoted-notional conversion
-/// ([`VarianceSwap::vega_to_variance_notional`]).
+/// Strike volatility remains the basis for quoted-notional conversion.
 pub(crate) struct VarianceVegaCalculator;
 
 impl MetricCalculator for VarianceVegaCalculator {
@@ -178,9 +177,8 @@ impl MetricCalculator for VarianceVegaCalculator {
 ///
 /// This calculator uses the current remaining forward volatility for PV
 /// sensitivity; strike volatility remains reserved for notional conversion.
-/// The separate [`VarianceSwap::vega_to_variance_notional`] helpers continue to
-/// use strike volatility because they convert a quoted notional, not a market
-/// PV sensitivity.
+/// Vega-to-variance notional conversion uses strike volatility instead,
+/// because it converts a quoted notional, not a market PV sensitivity.
 ///
 /// The chain-rule identity therefore uses the forward volatility on the PV
 /// axis, while notional conversion uses the strike volatility by design.
@@ -264,7 +262,6 @@ mod expected_variance_tests {
             .observation_frequency(Tenor::daily())
             .observation_calendar_id("USNY".into())
             .realized_var_method(finstack_quant_core::math::stats::RealizedVarMethod::CloseToClose)
-            .price_series_policy(crate::variance_swap::EquityPriceSeriesPolicy::Adjusted)
             .side(PayReceive::Receive)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Act365F)
@@ -315,7 +312,13 @@ mod expected_variance_tests {
 
         // Calendar-time blend, used only to prove the schedule is non-uniform so
         // this test is a real regression guard.
-        let w = swap.time_elapsed_fraction(as_of);
+        let final_observation = swap.final_observation_date().expect("final observation");
+        let year_fraction = |end: finstack_quant_core::dates::Date| {
+            swap.day_count
+                .year_fraction(swap.start_date, end, Default::default())
+                .expect("year fraction")
+        };
+        let w = year_fraction(as_of) / year_fraction(final_observation);
         let count_realized = swap
             .partial_realized_variance(&market, as_of)
             .expect("obs-count realized");

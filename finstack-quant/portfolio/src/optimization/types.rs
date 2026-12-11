@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 /// `ValueWeight` and `NotionalWeight` are normalized portfolio shares, whereas
 /// `UnitScaling` is a direct multiplier on current quantity for existing
 /// positions.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum WeightingScheme {
     /// `w_i` is share of gross portfolio base-currency PV.
@@ -56,14 +57,14 @@ pub enum WeightingScheme {
     /// (required: the optimizer does not synthesize `Σ multipliers = 1`) or
     /// weight bound controls increases above one. Turnover is measured as
     /// the sum of absolute changes in these multipliers.
-    /// For new candidates, `w_i` is interpreted directly as the target quantity
-    /// because there is no live quantity to scale.
+    /// Candidates are rejected under this scheme: they have no live quantity
+    /// to scale, and a raw candidate quantity summed with multipliers in one
+    /// budget or turnover row has no meaning.
     UnitScaling,
 }
 
 /// Where a per‑position scalar metric comes from.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PerPositionMetric {
     /// Directly from `ValuationResult::measures` using a standard `MetricId`.
@@ -73,6 +74,21 @@ pub enum PerPositionMetric {
     /// - `Metric(MetricId::Ytm)` for yield to maturity
     /// - `Metric(MetricId::Dv01)` for DV01
     ///
+    /// # Units
+    ///
+    /// Size-independent measures (`ytm`, `duration_mod`, spreads) enter the
+    /// LP as reported. A currency amount (`dv01`, `cs01`, `pv01`, `theta`,
+    /// bucketed keys, as the metric registry declares them) is converted to
+    /// base currency and expressed per unit of the weighting denominator:
+    /// under `ValueWeight` it is the amount per unit of base PV, under
+    /// `NotionalWeight` per unit of base notional, so `Σ wᵢ mᵢ` is the
+    /// book's amount divided by gross PV (or gross notional). Under
+    /// `UnitScaling` it is the position's amount in base currency, so
+    /// `Σ wᵢ mᵢ` is the book's amount. A held position whose weight cannot
+    /// carry an amount (zero PV under `ValueWeight`) is an error. Measures
+    /// that grow with size but are not currency amounts (unqualified Greeks,
+    /// factor quantities such as `delta::AAPL`) are rejected.
+    ///
     /// Deserialization accepts only standard metric names
     /// ([`MetricId::parse_strict`]): an unknown name would otherwise become a
     /// custom metric that no position reports, and the optimizer would solve
@@ -80,12 +96,14 @@ pub enum PerPositionMetric {
     /// through [`PerPositionMetric::CustomKey`].
     Metric(
         #[serde(deserialize_with = "deserialize_standard_metric")]
-        #[cfg_attr(feature = "json-schema", schemars(with = "MetricId"))]
+        #[schemars(with = "MetricId")]
         MetricId,
     ),
 
     /// From `ValuationResult::measures` using a string key (for custom or
-    /// bucketed metrics stored by name).
+    /// bucketed metrics stored by name). The key is classified like
+    /// [`PerPositionMetric::Metric`], so currency amounts are normalized the
+    /// same way and size-linear non-currency measures are rejected.
     CustomKey(String),
 
     /// Use the base currency PV of the position (after scaling).
@@ -138,8 +156,9 @@ impl PerPositionMetric {
 }
 
 /// How to handle missing metrics for a position.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum MissingMetricPolicy {
     /// Treat missing as 0.0 (default, appropriate for duration‑like metrics).
@@ -164,8 +183,7 @@ pub enum MissingMetricPolicy {
 ///
 /// These expressions are intentionally restricted to linear or linearized forms
 /// so they can be represented by the LP-based optimizer.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum MetricExpr {
     /// `sum_i w_i * m_i`, where `m_i` comes from a `PerPositionMetric`.
@@ -189,8 +207,7 @@ pub enum MetricExpr {
 }
 
 /// Optimization direction and target.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Objective {
     /// Maximize a portfolio‑level metric.

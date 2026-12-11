@@ -11,7 +11,6 @@
         "settings": {
           "compute_diagnostics": false,
           "discount_curve": {
-            "allow_non_monotonic_final": null,
             "bootstrap_seed_global_solve": true,
             "df_hard_max": 1000000,
             "df_hard_min": 1e-12,
@@ -314,15 +313,6 @@
             "kind": {
               "const": "forward",
               "type": "string"
-            },
-            "method": {
-              "$ref": "#/$defs/d_3ae1d648491d93be37b3",
-              "default": {
-                "global_solve": {
-                  "use_analytical_jacobian": false
-                }
-              },
-              "description": "Calibration method to use.\n\nForward curves require [`CalibrationMethod::GlobalSolve`], which is the\ndefault (finite-difference Jacobian). Sequential bootstrap is rejected\nbecause contractual off-grid reset intervals couple adjacent rates\nthrough projection discount factors."
             }
           },
           "required": [
@@ -1178,11 +1168,6 @@
               "const": "xccy_basis",
               "type": "string"
             },
-            "method": {
-              "$ref": "#/$defs/d_3ae1d648491d93be37b3",
-              "default": "bootstrap",
-              "description": "Sequential bootstrap method. `GlobalSolve` is unsupported and rejected."
-            },
             "rate_anchor_collateral": {
               "additionalProperties": {
                 "$ref": "#/$defs/d_be98333e68c25ab5ae57"
@@ -1971,11 +1956,6 @@
             "null"
           ]
         },
-        "quote_side": {
-          "$ref": "#/$defs/d_fc123a39e4a8423ed13b",
-          "default": "mid",
-          "description": "Market side represented by quote values in the envelope."
-        },
         "snapshot_timestamp": {
           "default": null,
           "description": "RFC3339 timestamp at which the quote snapshot was captured.",
@@ -2145,11 +2125,6 @@
           "type": "string"
         }
       ]
-    },
-    "d_5d55319b76954edc7551": {
-      "const": "forward_unadjusted",
-      "description": "Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.",
-      "type": "string"
     },
     "d_5e84cbda52c98fb4f0a1": {
       "description": "Level family a [`PriceCurve`] represents.\n\nThe kind determines level validation and the typed market-context lookup.",
@@ -2372,14 +2347,6 @@
       "additionalProperties": false,
       "description": "Discount-curve specific numerical solver configuration.\n\nControls the search space and numerical stability of the discount curve\nbootstrapping or global solve process.\n\n# Invariants\n- `0 < df_hard_min < df_hard_max`, with finite bounds\n- `scan_grid_points` > 0\n- Scan and finite-difference step sizes are finite and strictly positive\n\n# Examples\n```\nuse finstack_quant_calibration::DiscountCurveSolveConfig;\n\nlet config = DiscountCurveSolveConfig {\n    scan_grid_points: 64,\n    df_hard_min: 1e-10,\n    ..Default::default()\n};\n```",
       "properties": {
-        "allow_non_monotonic_final": {
-          "default": null,
-          "description": "Override final-curve monotonicity enforcement (None = policy-driven).",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "bootstrap_seed_global_solve": {
           "default": true,
           "description": "Whether to use a sequential bootstrap to seed a global solve.",
@@ -2552,11 +2519,6 @@
         }
       },
       "type": "object"
-    },
-    "d_7265379cf1b61d11f1f1": {
-      "const": "delta_neutral_straddle",
-      "description": "At-the-money strike convention on [`FxDeltaVolSurface`].",
-      "type": "string"
     },
     "d_749ad577a783a3d90610": {
       "additionalProperties": false,
@@ -3180,10 +3142,6 @@
                       "$ref": "#/$defs/d_5faecdb7b217a77d4df7",
                       "description": "Unique identifier for the quote."
                     },
-                    "option_type": {
-                      "$ref": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OptionType",
-                      "description": "Option type (Call or Put)."
-                    },
                     "strike": {
                       "description": "Strike",
                       "format": "double",
@@ -3194,7 +3152,7 @@
                       "description": "Underlying identifier"
                     },
                     "vol": {
-                      "description": "Implied volatility in decimal units (for example, `0.20` for 20%).",
+                      "description": "Implied volatility in decimal units (for example, `0.20` for 20%).\n\nCalls and puts at one strike share a Black implied volatility\nunder put-call parity, so the quote carries no payoff direction.",
                       "format": "double",
                       "type": "number"
                     }
@@ -3204,8 +3162,7 @@
                     "underlying",
                     "expiry",
                     "strike",
-                    "vol",
-                    "option_type"
+                    "vol"
                   ],
                   "type": "object"
                 }
@@ -3671,10 +3628,6 @@
           "additionalProperties": false,
           "description": "FX delta-vol surface.",
           "properties": {
-            "atm_convention": {
-              "$ref": "#/$defs/d_7265379cf1b61d11f1f1",
-              "description": "At-the-money strike convention."
-            },
             "atm_vols": {
               "description": "ATM delta-neutral straddle vols per expiry.",
               "items": {
@@ -3701,14 +3654,6 @@
                 "type": "number"
               },
               "type": "array"
-            },
-            "butterfly_convention": {
-              "$ref": "#/$defs/d_86df1cdb74f3d07f7687",
-              "description": "Butterfly quote convention."
-            },
-            "delta_convention": {
-              "$ref": "#/$defs/d_5d55319b76954edc7551",
-              "description": "Delta convention governing wing delta-to-strike conversion."
             },
             "expiries": {
               "description": "Expiry times in years.",
@@ -3766,9 +3711,6 @@
             "kind",
             "id",
             "pair",
-            "delta_convention",
-            "atm_convention",
-            "butterfly_convention",
             "expiries",
             "atm_vols",
             "rr_25d",
@@ -3924,11 +3866,6 @@
     },
     "d_83cf95887f6f43b761b5": {
       "description": "Identifier for cross-currency swap market conventions (e.g., \"EUR/USD-XCCY\").",
-      "type": "string"
-    },
-    "d_86df1cdb74f3d07f7687": {
-      "const": "smile",
-      "description": "Butterfly quote convention on [`FxDeltaVolSurface`].",
       "type": "string"
     },
     "d_90f31cdba2ca2a488317": {
@@ -6159,7 +6096,6 @@
         "discount_curve": {
           "$ref": "#/$defs/d_65447e12defc07e99879",
           "default": {
-            "allow_non_monotonic_final": null,
             "bootstrap_seed_global_solve": true,
             "df_hard_max": 1000000,
             "df_hard_min": 1e-12,
@@ -6329,7 +6265,6 @@
           "default": {
             "compute_diagnostics": false,
             "discount_curve": {
-              "allow_non_monotonic_final": null,
               "bootstrap_seed_global_solve": true,
               "df_hard_max": 1000000,
               "df_hard_min": 1e-12,
@@ -6996,6 +6931,17 @@
           "additionalProperties": false,
           "description": "Pre-built default hazard-rate curve.",
           "properties": {
+            "adjustment": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/d_f1a590578006650bb43d"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Merged continuous piecewise-linear intensity overlay in source-clock coordinates."
+            },
             "base": {
               "$ref": "#/$defs/d_1b2ccb88c9229e7463e8",
               "description": "Base date."
@@ -7694,26 +7640,6 @@
         "adjustment"
       ],
       "type": "object"
-    },
-    "d_fc123a39e4a8423ed13b": {
-      "description": "Selected side of the market snapshot.",
-      "oneOf": [
-        {
-          "const": "mid",
-          "description": "Mid-market observations.",
-          "type": "string"
-        },
-        {
-          "const": "bid",
-          "description": "Executable bid-side observations.",
-          "type": "string"
-        },
-        {
-          "const": "ask",
-          "description": "Executable ask-side observations.",
-          "type": "string"
-        }
-      ]
     }
   }
 }

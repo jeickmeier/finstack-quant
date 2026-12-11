@@ -305,9 +305,6 @@ fn variance_swap(months: i64) -> VarianceSwap {
         .observation_frequency(Tenor::daily())
         .observation_calendar_id("USNY".into())
         .realized_var_method(RealizedVarMethod::CloseToClose)
-        .price_series_policy(
-            finstack_quant_valuations_equity::variance_swap::EquityPriceSeriesPolicy::Adjusted,
-        )
         .side(PayReceive::Pay)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)

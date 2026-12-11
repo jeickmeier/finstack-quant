@@ -477,7 +477,7 @@ fn test_iterative_breakeven_zeroes_the_horizon_pnl() {
     let rolled =
         calculate_theta_date(as_of, Tenor::semi_annual(), bond.expiry()).expect("horizon date");
     let base_pv = bond.value(&market, rolled).expect("base pv").amount();
-    let bumped = finstack_quant_valuations::metrics::bump_discount_curve_parallel(
+    let bumped = finstack_quant_valuations_core::metrics::bump_discount_curve_parallel(
         &market,
         &finstack_quant_core::types::CurveId::new("USD-OIS"),
         be_iter,

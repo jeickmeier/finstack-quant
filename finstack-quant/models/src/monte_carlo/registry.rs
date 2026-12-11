@@ -25,20 +25,18 @@ pub(crate) struct MonteCarloDefaults {
     pub convenience: ConvenienceDefaults,
 }
 
-/// Defaults used by Rust Monte Carlo APIs.
+/// Defaults used by Rust Monte Carlo APIs and read at runtime.
+///
+/// The `rust.european_pricer`, `rust.path_dependent_pricer` and `rust.hw1f`
+/// sections of the same JSON file are not read here: they are compiled into
+/// the constants of `generated_defaults.rs`, and
+/// `scripts/generate_embedded_defaults.py` validates their keys and ranges.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct RustDefaults {
     /// Generic engine defaults.
     pub engine: EngineDefaults,
-    /// European pricer defaults.
-    pub european_pricer: PricerRuntimeDefaults,
-    /// Path-dependent pricer defaults.
-    pub path_dependent_pricer: PathDependentPricerDefaults,
     /// LSMC configuration defaults.
     pub lsmc: LsmcRuntimeDefaults,
-    /// Hull-White one-factor Monte Carlo / LSMC engine defaults.
-    pub hw1f: Hw1fRuntimeDefaults,
 }
 
 /// Defaults shared by the host bindings and the Rust convenience pricers.
@@ -57,9 +55,8 @@ pub(crate) struct ConvenienceDefaults {
     pub greeks: ConvenienceGreekDefaults,
 }
 
-/// Common path-count, seed, and parallel-execution defaults.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// Common path-count, seed, and parallel-execution defaults (generated constants).
+#[derive(Debug, Clone)]
 pub(crate) struct PricerRuntimeDefaults {
     /// Number of Monte Carlo paths.
     pub num_paths: usize,
@@ -80,8 +77,7 @@ pub(crate) struct EngineDefaults {
 }
 
 /// Path-dependent pricer runtime defaults.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct PathDependentPricerDefaults {
     /// Number of Monte Carlo paths.
     pub num_paths: usize,
@@ -117,8 +113,7 @@ pub(crate) struct LsmcRuntimeDefaults {
 
 /// Hull-White one-factor Monte Carlo and LSMC engine defaults
 /// ([`crate::rates::hw1f::Hw1fMcConfig`]).
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct Hw1fRuntimeDefaults {
     /// Number of independent Monte Carlo estimators (RNG streams).
     pub num_paths: usize,
@@ -232,33 +227,6 @@ fn validate_file(file: &DefaultsFile) -> Result<()> {
     MONTE_CARLO_DEFAULTS_CONTRACT
         .resolve(Some(file.version))
         .map_err(|error| Error::Validation(error.to_string()))?;
-    validate_runtime("rust.european_pricer", &file.rust.european_pricer)?;
-    validate_runtime(
-        "rust.path_dependent_pricer",
-        &PricerRuntimeDefaults {
-            num_paths: file.rust.path_dependent_pricer.num_paths,
-            seed: file.rust.path_dependent_pricer.seed,
-            use_parallel: file.rust.path_dependent_pricer.use_parallel,
-        },
-    )?;
-    validate_positive_usize(
-        "rust.path_dependent_pricer.chunk_size",
-        file.rust.path_dependent_pricer.chunk_size,
-    )?;
-    finstack_quant_core::validation::validate_f64_positive(
-        file.rust.path_dependent_pricer.steps_per_year,
-        "rust.path_dependent_pricer.steps_per_year",
-    )?;
-    validate_positive_usize(
-        "rust.path_dependent_pricer.min_steps",
-        file.rust.path_dependent_pricer.min_steps,
-    )?;
-    validate_positive_usize("rust.hw1f.num_paths", file.rust.hw1f.num_paths)?;
-    validate_positive_usize(
-        "rust.hw1f.min_steps_between_events",
-        file.rust.hw1f.min_steps_between_events,
-    )?;
-    validate_positive_usize("rust.hw1f.basis_degree", file.rust.hw1f.basis_degree)?;
     validate_convenience_pricer(
         "convenience.european_pricer",
         &file.convenience.european_pricer,
@@ -273,13 +241,6 @@ fn validate_file(file: &DefaultsFile) -> Result<()> {
     )?;
     validate_python_lsmc("convenience.lsmc", &file.convenience.lsmc)?;
     validate_python_greeks("convenience.greeks", &file.convenience.greeks)?;
-    Ok(())
-}
-
-fn validate_runtime(label: &str, defaults: &PricerRuntimeDefaults) -> Result<()> {
-    validate_positive_usize(&format!("{label}.num_paths"), defaults.num_paths)?;
-    let _seed = defaults.seed;
-    let _parallel = defaults.use_parallel;
     Ok(())
 }
 
@@ -348,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn generated_compile_time_defaults_match_embedded_json() {
+    fn generated_engine_defaults_match_embedded_json() {
         use super::super::generated_defaults;
 
         let parsed = &embedded_defaults().expect("embedded defaults").rust;
@@ -359,71 +320,6 @@ mod tests {
         assert_eq!(
             generated_defaults::ENGINE_DEFAULTS.antithetic,
             parsed.engine.antithetic
-        );
-        assert_eq!(
-            generated_defaults::EUROPEAN_PRICER_DEFAULTS.num_paths,
-            parsed.european_pricer.num_paths
-        );
-        assert_eq!(
-            generated_defaults::EUROPEAN_PRICER_DEFAULTS.seed,
-            parsed.european_pricer.seed
-        );
-        assert_eq!(
-            generated_defaults::EUROPEAN_PRICER_DEFAULTS.use_parallel,
-            parsed.european_pricer.use_parallel
-        );
-        assert_eq!(
-            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.num_paths,
-            parsed.path_dependent_pricer.num_paths
-        );
-        assert_eq!(
-            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.seed,
-            parsed.path_dependent_pricer.seed
-        );
-        assert_eq!(
-            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.use_parallel,
-            parsed.path_dependent_pricer.use_parallel
-        );
-        assert_eq!(
-            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.chunk_size,
-            parsed.path_dependent_pricer.chunk_size
-        );
-        assert_eq!(
-            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.steps_per_year,
-            parsed.path_dependent_pricer.steps_per_year
-        );
-        assert_eq!(
-            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.min_steps,
-            parsed.path_dependent_pricer.min_steps
-        );
-        assert_eq!(
-            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.use_sobol,
-            parsed.path_dependent_pricer.use_sobol
-        );
-        assert_eq!(
-            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.antithetic,
-            parsed.path_dependent_pricer.antithetic
-        );
-        assert_eq!(
-            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.use_brownian_bridge,
-            parsed.path_dependent_pricer.use_brownian_bridge
-        );
-        assert_eq!(
-            generated_defaults::HW1F_DEFAULTS.num_paths,
-            parsed.hw1f.num_paths
-        );
-        assert_eq!(generated_defaults::HW1F_DEFAULTS.seed, parsed.hw1f.seed);
-        assert_eq!(
-            generated_defaults::HW1F_DEFAULTS.antithetic,
-            parsed.hw1f.antithetic
-        );
-        assert_eq!(
-            generated_defaults::HW1F_DEFAULTS.min_steps_between_events,
-            parsed.hw1f.min_steps_between_events
-        );
-        assert_eq!(
-            generated_defaults::HW1F_DEFAULTS.basis_degree,
-            parsed.hw1f.basis_degree
         );
     }
 }

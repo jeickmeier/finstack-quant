@@ -1087,37 +1087,6 @@
       ],
       "description": "Lightweight position referencing a unique instrument artifact."
     },
-    "MaterializerInfo": {
-      "additionalProperties": false,
-      "description": "Producer and compiler version stamps for reproducibility.",
-      "properties": {
-        "compiler_version": {
-          "description": "Optional version of the artifact compiler used by the producer.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "finstack_version": {
-          "description": "Finstack version targeted by the compiled artifacts.",
-          "type": "string"
-        },
-        "producer": {
-          "description": "Stable producer implementation name.",
-          "type": "string"
-        },
-        "producer_version": {
-          "description": "Version of the producer that assembled the bundle.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "producer",
-        "producer_version",
-        "finstack_version"
-      ],
-      "type": "object"
-    },
     "NonPercentageMaterializedPositionWire": {
       "additionalProperties": false,
       "properties": {
@@ -1440,17 +1409,6 @@
         "$ref": "#/$defs/InstrumentArtifact"
       },
       "type": "array"
-    },
-    "materializer": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/MaterializerInfo"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Optional producer and compiler version provenance."
     },
     "portfolio": {
       "$ref": "#/$defs/PortfolioHeader",

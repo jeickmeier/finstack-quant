@@ -3,7 +3,7 @@
 The package is `finstack-quant-models`. Its [manifest](../Cargo.toml) declares eleven
 Criterion targets with `harness = false` and disables automatic benchmark discovery.
 All numerical modules, including Monte Carlo, are available by default. There is no
-models `mc` feature; the optional/default feature is `json-schema`.
+models `mc` feature, and the crate has no Cargo features.
 
 | Target | Cases | Measured work |
 | --- | ---: | --- |

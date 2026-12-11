@@ -1,4 +1,4 @@
-//! Introspection and summary statistics for [`MarketContext`](super::MarketContext).
+//! Introspection and summary statistics for [`MarketContext`].
 //!
 //! This submodule exposes lightweight queries over stored market data, such as
 //! counts, grouped identifiers, and other read-only diagnostics intended for
@@ -69,6 +69,34 @@ fn build_validated_vol_map<V>(
 
 impl MarketContext {
     // Introspection and statistics
+
+    /// Check snapshot inputs outside the ordinary curve, scalar, surface,
+    /// series, credit-index and FX stores. Callers comparing those stores
+    /// separately must still invalidate a result when this returns false.
+    /// Shared immutable stores establish identity without serializing model data.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - Target snapshot to compare with the opening context, including
+    ///   fixing cutoffs, fitted models, inflation indices, dividends, specialist
+    ///   volatility stores and market hierarchy.
+    pub fn has_same_auxiliary_inputs(&self, other: &Self) -> bool {
+        fn shared<T>(a: &Option<Arc<T>>, b: &Option<Arc<T>>) -> bool {
+            match (a, b) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+        self.published_fixings == other.published_fixings
+            && self.cap_floor_hw1f_models == other.cap_floor_hw1f_models
+            && self.student_t_fits == other.student_t_fits
+            && self.hierarchy == other.hierarchy
+            && shared(&self.inflation_indices, &other.inflation_indices)
+            && shared(&self.dividends, &other.dividends)
+            && shared(&self.fx_delta_vol_surfaces, &other.fx_delta_vol_surfaces)
+            && shared(&self.vol_cubes, &other.vol_cubes)
+    }
 
     /// Get curve storage by ID (for generic access)
     pub fn curve(&self, id: impl AsRef<str>) -> Option<&CurveStorage> {
@@ -284,7 +312,8 @@ impl MarketContext {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::Error::Validation`] if retaining removes or breaks a curve
+    /// Returns [`crate::Error::Validation`] if only one member of a linked overnight pair is retained,
+    /// or if retaining removes or breaks a curve
     /// referenced by any registered [`CreditIndexData`](crate::market_data::term_structures::CreditIndexData).
     pub fn retain_curves_mut(
         &mut self,
@@ -298,10 +327,30 @@ impl MarketContext {
         let prior_overlay = self.curve_overlay.clone();
         self.materialize_curves_mut()
             .retain(|id, curve| pred(id, curve));
-        if let Err(err) = self.rebind_all_credit_indices() {
+        let retained = self.curves.as_deref();
+        let contains = |id: &CurveId| retained.is_some_and(|curves| curves.contains_key(id));
+        let split = self
+            .overnight_projections
+            .iter()
+            .find(|(source, link)| contains(source) != contains(&link.projection_curve_id));
+        let result = match split {
+            Some((source, link)) => Err(crate::Error::Validation(format!(
+                "retain or remove overnight source {source} and its projection {} together",
+                link.projection_curve_id
+            ))),
+            None => self.rebind_all_credit_indices(),
+        };
+        if let Err(err) = result {
             self.curves = prior_curves;
             self.curve_overlay = prior_overlay;
             return Err(err);
+        }
+        if !self.overnight_projections.is_empty() {
+            Arc::make_mut(&mut self.overnight_projections).retain(|source, _| {
+                self.curves
+                    .as_deref()
+                    .is_some_and(|curves| curves.contains_key(source))
+            });
         }
         if self.curves.as_ref().is_some_and(|m| m.is_empty()) {
             self.curves = None;
@@ -401,13 +450,6 @@ impl MarketContext {
     /// dividend schedules.
     pub fn clear_prices_mut(&mut self) -> &mut Self {
         self.prices = None;
-        self.invalidate_scratch_tokens();
-        self
-    }
-
-    /// Clear all stored scalar time series, including any `FIXING:*` series (mutable).
-    pub fn clear_series_mut(&mut self) -> &mut Self {
-        self.series = None;
         self.invalidate_scratch_tokens();
         self
     }

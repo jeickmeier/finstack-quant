@@ -57,7 +57,6 @@ def test_parse_native_statement_uses_numeric_cells_without_json(monkeypatch: pyt
     assert view.node_ids() == expected.node_ids()
     assert "unavailable" in view.node_ids()
     assert view.periods() == expected.periods() == ["2025Q1", "2025Q2"]
-    assert view.meta_lines() == expected.meta_lines() == ["Numeric: float64"]
     assert view.get("cash", "2025Q1") == expected.get("cash", "2025Q1") == float(amount)
     assert view.get("cash", "2025Q2") is None
     assert view.get("unavailable", "2025Q1") is None

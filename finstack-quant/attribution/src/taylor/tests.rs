@@ -1003,13 +1003,12 @@ fn directional_gamma_is_stable_for_dv01_neutral_twist() {
         1.0,
     )
     .unwrap();
+    // A same-date move: the horizon is the opening market.
+    let horizon = Horizon::build(&instrument, &opening, start, start).unwrap();
     let factor = compute_curve_factor(CurveFactorInputs {
         kind: CurveKind::Discount,
-        instrument: &instrument,
-        market_t0: &opening,
+        horizon: &horizon,
         market_t1: &closing,
-        as_of_t0: start,
-        pv_t0: instrument.value(&opening, start).unwrap(),
         curve_id: &CurveId::new("HEDGE"),
         config: &TaylorAttributionConfig {
             include_gamma: true,
@@ -1250,8 +1249,9 @@ fn credit_keyrate_path_computes_parallel_gamma() {
     )
     .expect("taylor attribution should succeed");
 
-    // Endpoints, one metric evaluation, two directional gamma prices and theta.
-    assert_eq!(result.num_repricings, 6);
+    // Endpoints, the horizon, the credit horizon centre, one metric
+    // evaluation and two directional gamma prices.
+    assert_eq!(result.num_repricings, 7);
 
     let factor = result
         .factors
@@ -1427,49 +1427,66 @@ fn volatility_expiry_times_follow_each_explicit_clock() {
     assert!((opening - 181.0 / 365.0).abs() < 1e-14);
 }
 
-/// A missing reference prevents attribution and is recorded on the result.
+/// Without a reference expiry/strike there is no move to pair a vega with, so
+/// the surface is restored to T0 and repriced: parallel and twisted moves are
+/// both attributed in full.
 #[test]
-fn vol_without_reference_point_reports_missing_factor() {
+fn vol_without_reference_point_is_repriced() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
+    let run = |closing_short: f64, closing_long: f64| {
+        let market_t0 =
+            MarketContext::new().insert_surface(two_expiry_surface("VOL-X", 0.20, 0.20));
+        let market_t1 = MarketContext::new().insert_surface(two_expiry_surface(
+            "VOL-X",
+            closing_short,
+            closing_long,
+        ));
+        let mut mock = MockInstrument::new(
+            "NO-REF-VOL",
+            MockPayoff::VolSum {
+                reads: vec![("VOL-X", 1.0, 100.0)],
+                scale: 1_000_000.0,
+            },
+        );
+        mock.vol_deps = vec![VolatilityDependency::new("VOL-X", None, None)];
+        let instrument: Arc<dyn Instrument> = Arc::new(mock);
+        crate::attribute_pnl(
+            &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+            &crate::AttributionRequest {
+                execution_policy: ExecutionPolicy::Serial,
+                ..crate::AttributionRequest::new(
+                    &instrument,
+                    &market_t0,
+                    &market_t1,
+                    as_of_t0,
+                    as_of_t1,
+                    &finstack_quant_core::config::FinstackConfig::default(),
+                )
+            },
+        )
+        .expect("taylor attribution should succeed")
+    };
 
-    let market_t0 = MarketContext::new().insert_surface(two_expiry_surface("VOL-X", 0.20, 0.20));
-    let market_t1 = MarketContext::new().insert_surface(two_expiry_surface("VOL-X", 0.22, 0.22));
-
-    let mut mock = MockInstrument::new(
-        "NO-REF-VOL",
-        MockPayoff::VolSum {
-            reads: vec![("VOL-X", 1.0, 100.0)],
-            scale: 1_000_000.0,
-        },
-    );
-    mock.vol_deps = vec![VolatilityDependency::new("VOL-X", None, None)];
-    let instrument: Arc<dyn Instrument> = Arc::new(mock);
-
-    let attribution = crate::attribute_pnl(
-        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-        &crate::AttributionRequest {
-            execution_policy: ExecutionPolicy::Serial,
-            ..crate::AttributionRequest::new(
-                &instrument,
-                &market_t0,
-                &market_t1,
-                as_of_t0,
-                as_of_t1,
-                &finstack_quant_core::config::FinstackConfig::default(),
-            )
-        },
-    )
-    .expect("taylor attribution should succeed");
-
+    // Parallel +2 vol points on a linear payoff (1mm × sigma): 20,000 exactly.
+    let parallel = run(0.22, 0.22);
+    assert!(!parallel.result_invalid, "{:?}", parallel.meta.notes);
     assert!(
-        attribution
-            .meta
-            .notes
-            .iter()
-            .any(|n| n.contains("VOL-X") && n.contains("requires a reference expiry and strike")),
-        "metadata must identify the missing volatility reference, got {:?}",
-        attribution.meta.notes
+        (parallel.vol_pnl.amount() - 20_000.0).abs() < 1e-6,
+        "vol {}",
+        parallel.vol_pnl.amount()
+    );
+
+    // The mock's value depends only on the vol it reads, so a twisted move is
+    // entirely vol P&L.
+    let twisted = run(0.22, 0.25);
+    assert!(!twisted.result_invalid, "{:?}", twisted.meta.notes);
+    assert!(twisted.vol_pnl.amount() > 20_000.0);
+    assert!(
+        (twisted.vol_pnl.amount() - twisted.total_pnl.amount()).abs() < 1e-6,
+        "vol {} vs total {}",
+        twisted.vol_pnl.amount(),
+        twisted.total_pnl.amount()
     );
 }
 
@@ -1506,6 +1523,9 @@ fn failed_factor_is_recorded_in_notes_and_flags_invalid() {
         &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
         &crate::AttributionRequest {
             execution_policy: ExecutionPolicy::Serial,
+            // Diagnostic run: strict validation would turn the invalid
+            // result into an error.
+            strict_validation: false,
             ..crate::AttributionRequest::new(
                 &instrument,
                 &market_t0,
@@ -1660,6 +1680,7 @@ fn theta_cashflow_failures_are_recorded_without_a_successful_theta() {
             &AttributionMethod::Taylor(config.clone()),
             &crate::AttributionRequest {
                 execution_policy: ExecutionPolicy::Serial,
+                strict_validation: false,
                 ..crate::AttributionRequest::new(
                     &instrument,
                     &market,
@@ -1962,4 +1983,51 @@ fn taylor_buckets_model_param_move_into_model_params_pnl() {
         "residual should shrink once the model-param move is attributed, got {}",
         attribution.residual
     );
+}
+
+/// Rate sensitivities are measured on curves conditioned to T₁: a key-rate
+/// bucket there must shift the T₁-clock zero rate at its own tenor only, keep
+/// the T₁ base date, and the buckets together must make a parallel shift.
+#[test]
+fn key_rate_bumps_on_a_rolled_curve_use_the_closing_clock() {
+    use finstack_quant_core::math::Compounding;
+    let start = date!(2025 - 01 - 15);
+    let horizon = date!(2025 - 04 - 15);
+    let id = CurveId::new("USD-OIS");
+    let opening = MarketContext::new()
+        .insert(flat_zero_curve("USD-OIS", start, 0.03))
+        .unwrap();
+    let rolled = opening.condition(horizon).unwrap();
+    assert_eq!(rolled.get_discount("USD-OIS").unwrap().base_date(), horizon);
+    let zero = |market: &MarketContext, t: f64| {
+        market
+            .get_discount("USD-OIS")
+            .unwrap()
+            .zero_rate(t, Compounding::Continuous)
+            .unwrap()
+    };
+    let two_years = STANDARD_BUCKETS_YEARS
+        .iter()
+        .position(|t| *t == 2.0)
+        .unwrap();
+    let target = rolled.curve_target(&id).unwrap();
+    let bumped = rolled
+        .bump([target.into_bump(key_rate_bump_on_grid(
+            &STANDARD_BUCKETS_YEARS,
+            two_years,
+            1.0,
+        ))])
+        .unwrap();
+    assert_eq!(bumped.get_discount("USD-OIS").unwrap().base_date(), horizon);
+    assert!(((zero(&bumped, 2.0) - zero(&rolled, 2.0)) * 1e4 - 1.0).abs() < 1e-9);
+    assert!(((zero(&bumped, 10.0) - zero(&rolled, 10.0)) * 1e4).abs() < 1e-9);
+
+    let ones = vec![1.0; STANDARD_BUCKETS_YEARS.len()];
+    let parallel = bump_curve_direction(&rolled, &id, &STANDARD_BUCKETS_YEARS, &ones, 1.0).unwrap();
+    for t in [0.1, 0.5, 1.7, 4.0, 12.0, 25.0] {
+        assert!(
+            ((zero(&parallel, t) - zero(&rolled, t)) * 1e4 - 1.0).abs() < 1e-9,
+            "tenor {t}"
+        );
+    }
 }

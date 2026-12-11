@@ -77,7 +77,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -266,7 +265,6 @@
                   "calibration_config": {
                     "compute_diagnostics": false,
                     "discount_curve": {
-                      "allow_non_monotonic_final": null,
                       "bootstrap_seed_global_solve": true,
                       "df_hard_max": 1000000,
                       "df_hard_min": 1e-12,
@@ -457,9 +455,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -554,7 +550,7 @@
   },
   {
     "source": "finstack-quant/calibration/examples/market_bootstrap/02_usd_3m_forward_curve.json",
-    "sha256": "7c5c8a6111121d879a1ba43c4df4cebcd1ab17ad8c315ae1bd32f3c90a8ceb60",
+    "sha256": "eccc90fd59ea928583b580f933e8ab96893866df96a0bcb3da406aed272938dd",
     "input": {
       "$schema": "../../schemas/calibration/1/calibration.schema.json",
       "schema": "finstack_quant.calibration/1",
@@ -611,11 +607,6 @@
               "unit": "months"
             },
             "discount_curve_id": "USD-OIS",
-            "method": {
-              "global_solve": {
-                "use_analytical_jacobian": false
-              }
-            },
             "interpolation": "cubic_hermite",
             "extrapolation": "extend",
             "conventions": {
@@ -661,7 +652,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -915,7 +905,6 @@
                   "calibration_config": {
                     "compute_diagnostics": false,
                     "discount_curve": {
-                      "allow_non_monotonic_final": null,
                       "bootstrap_seed_global_solve": true,
                       "df_hard_max": 1000000,
                       "df_hard_min": 1e-12,
@@ -1132,17 +1121,11 @@
                       "unit": "months"
                     },
                     "interpolation": "cubic_hermite",
-                    "kind": "forward",
-                    "method": {
-                      "global_solve": {
-                        "use_analytical_jacobian": false
-                      }
-                    }
+                    "kind": "forward"
                   },
                   "calibration_config": {
                     "compute_diagnostics": false,
                     "discount_curve": {
-                      "allow_non_monotonic_final": null,
                       "bootstrap_seed_global_solve": true,
                       "df_hard_max": 1000000,
                       "df_hard_min": 1e-12,
@@ -1324,9 +1307,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -1576,7 +1557,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -2029,7 +2009,6 @@
                 "calibration_config": {
                   "compute_diagnostics": false,
                   "discount_curve": {
-                    "allow_non_monotonic_final": null,
                     "bootstrap_seed_global_solve": true,
                     "df_hard_max": 1000000,
                     "df_hard_min": 1e-12,
@@ -2163,7 +2142,6 @@
                   "calibration_config": {
                     "compute_diagnostics": false,
                     "discount_curve": {
-                      "allow_non_monotonic_final": null,
                       "bootstrap_seed_global_solve": true,
                       "df_hard_max": 1000000,
                       "df_hard_min": 1e-12,
@@ -2359,9 +2337,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -2600,7 +2576,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -3053,7 +3028,6 @@
                 "calibration_config": {
                   "compute_diagnostics": false,
                   "discount_curve": {
-                    "allow_non_monotonic_final": null,
                     "bootstrap_seed_global_solve": true,
                     "df_hard_max": 1000000,
                     "df_hard_min": 1e-12,
@@ -3187,7 +3161,6 @@
                   "calibration_config": {
                     "compute_diagnostics": false,
                     "discount_curve": {
-                      "allow_non_monotonic_final": null,
                       "bootstrap_seed_global_solve": true,
                       "df_hard_max": 1000000,
                       "df_hard_min": 1e-12,
@@ -3383,9 +3356,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -3654,7 +3625,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -4242,7 +4212,6 @@
                 "calibration_config": {
                   "compute_diagnostics": false,
                   "discount_curve": {
-                    "allow_non_monotonic_final": null,
                     "bootstrap_seed_global_solve": true,
                     "df_hard_max": 1000000,
                     "df_hard_min": 1e-12,
@@ -4310,8 +4279,8 @@
               "id": "CDX-NA-IG-46_CORR",
               "detachment_points": [3, 7.000000000000001, 10, 15, 30],
               "correlations": [
-                0.20065935415653458, 0.21114598045944333, 0.2196739600232604,
-                0.23176095147543135, 0.24888578922990862
+                0.2006593541581876, 0.2111459804456482, 0.21967395999246486,
+                0.23176095139664288, 0.2488857885072075
               ]
             },
             {
@@ -4385,7 +4354,6 @@
                   "calibration_config": {
                     "compute_diagnostics": false,
                     "discount_curve": {
-                      "allow_non_monotonic_final": null,
                       "bootstrap_seed_global_solve": true,
                       "df_hard_max": 1000000,
                       "df_hard_min": 1e-12,
@@ -4580,11 +4548,11 @@
         "report": {
           "success": true,
           "residuals": {
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 3.4694469519666666e-13,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 8.7976501084164e-11,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 2.3129646346666666e-14,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 8.673617379999998e-14,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 7.083454193566667e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 1.1564823173333334e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 8.779869192787602e-11,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 1.0408340855866666e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 1.7347234759749997e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 7.517135062566667e-13,
             "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 5.796144814107507e-8,
             "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 2.699663409488906e-9,
             "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 0.000005784977531730906,
@@ -4597,18 +4565,16 @@
             "USD-OIS:USD-SOFR-DEP-1M:tolerance_ratio": 5.911715561524033e-9,
             "USD-OIS:USD-SOFR-DEP-3M:tolerance_ratio": 2.7284841053187847e-9
           },
-          "iterations": 436,
-          "objective_value": 0.0000014521793352087885,
-          "max_residual": 8.797650108416401e-14,
-          "rmse": 2.6356468180041686e-14,
+          "iterations": 437,
+          "objective_value": 0.0000014521793352081157,
+          "max_residual": 8.779869192787602e-14,
+          "rmse": 2.6319371895720945e-14,
           "max_residual_ratio": 0.000005784977531730906,
-          "rmse_ratio": 0.0000014521793352087885,
+          "rmse_ratio": 0.0000014521793352081157,
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -4686,18 +4652,18 @@
           "CDX-NA-IG-46-BASE-CORR-STEP": {
             "success": true,
             "residuals": {
-              "CDX-IG-46-0-3": 3.469446951966667e-16,
-              "CDX-IG-46-10-15": 8.797650108416401e-14,
-              "CDX-IG-46-15-30": 2.3129646346666666e-17,
-              "CDX-IG-46-3-7": 8.673617379999998e-17,
-              "CDX-IG-46-7-10": 7.083454193566667e-16
+              "CDX-IG-46-0-3": -1.1564823173333334e-16,
+              "CDX-IG-46-10-15": 8.779869192787602e-14,
+              "CDX-IG-46-15-30": -1.0408340855866667e-16,
+              "CDX-IG-46-3-7": 1.7347234759749996e-16,
+              "CDX-IG-46-7-10": 7.517135062566667e-16
             },
-            "iterations": 36,
-            "objective_value": 3.934588904831341e-14,
-            "max_residual": 8.797650108416401e-14,
-            "rmse": 3.934588904831341e-14,
+            "iterations": 37,
+            "objective_value": 3.9266346094248173e-14,
+            "max_residual": 8.779869192787602e-14,
+            "rmse": 3.9266346094248173e-14,
             "validation_passed": true,
-            "convergence_reason": "generic bootstrap calibration converged: max_residual (8.80e-14) within tolerance (1.00e-3)",
+            "convergence_reason": "generic bootstrap calibration converged: max_residual (8.78e-14) within tolerance (1.00e-3)",
             "metadata": {
               "solver_max_iterations": "100",
               "solver_tolerance": "1.00e-12",
@@ -4721,7 +4687,7 @@
               "version": "0.11.0"
             },
             "worst_quote_id": "CDX-IG-46-10-15",
-            "worst_quote_residual": 8.797650108416401e-14,
+            "worst_quote_residual": 8.779869192787602e-14,
             "success_tolerance": 0.001,
             "solver_method": "sequential_bootstrap",
             "residual_units": "discounted_upfront_fraction"
@@ -4793,7 +4759,7 @@
   },
   {
     "source": "finstack-quant/calibration/examples/market_bootstrap/06_cdx_index_vol.json",
-    "sha256": "2b9d131b97ff397bb42c749e41263cbdb45d7ef1822d9be842a760dc0c2a2477",
+    "sha256": "00f3475ccd9f17fd8794d21f960fb3e12603fa93829107749ea9b1eada987e0e",
     "input": {
       "$schema": "../../schemas/calibration/1/calibration.schema.json",
       "schema": "finstack_quant.calibration/1",
@@ -4918,7 +4884,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -5125,8 +5090,7 @@
             "underlying": "CDX-NA-IG-46",
             "expiry": "2026-06-17",
             "strike": 0.004,
-            "vol": 0.3603,
-            "option_type": "call"
+            "vol": 0.3603
           }
         },
         {
@@ -5136,8 +5100,7 @@
             "underlying": "CDX-NA-IG-46",
             "expiry": "2026-06-17",
             "strike": 0.01,
-            "vol": 0.3603,
-            "option_type": "call"
+            "vol": 0.3603
           }
         },
         {
@@ -5147,8 +5110,7 @@
             "underlying": "CDX-NA-IG-46",
             "expiry": "2026-06-17",
             "strike": 0.0125,
-            "vol": 0.3603,
-            "option_type": "call"
+            "vol": 0.3603
           }
         },
         {
@@ -5158,8 +5120,7 @@
             "underlying": "CDX-NA-IG-46",
             "expiry": "2026-09-17",
             "strike": 0.004,
-            "vol": 0.37,
-            "option_type": "call"
+            "vol": 0.37
           }
         },
         {
@@ -5169,8 +5130,7 @@
             "underlying": "CDX-NA-IG-46",
             "expiry": "2026-09-17",
             "strike": 0.01,
-            "vol": 0.37,
-            "option_type": "call"
+            "vol": 0.37
           }
         },
         {
@@ -5180,8 +5140,7 @@
             "underlying": "CDX-NA-IG-46",
             "expiry": "2026-09-17",
             "strike": 0.0125,
-            "vol": 0.37,
-            "option_type": "call"
+            "vol": 0.37
           }
         },
         {
@@ -5191,8 +5150,7 @@
             "underlying": "CDX-NA-IG-46",
             "expiry": "2026-12-17",
             "strike": 0.004,
-            "vol": 0.38,
-            "option_type": "call"
+            "vol": 0.38
           }
         },
         {
@@ -5202,8 +5160,7 @@
             "underlying": "CDX-NA-IG-46",
             "expiry": "2026-12-17",
             "strike": 0.01,
-            "vol": 0.38,
-            "option_type": "call"
+            "vol": 0.38
           }
         },
         {
@@ -5213,8 +5170,7 @@
             "underlying": "CDX-NA-IG-46",
             "expiry": "2026-12-17",
             "strike": 0.0125,
-            "vol": 0.38,
-            "option_type": "call"
+            "vol": 0.38
           }
         }
       ]
@@ -5470,7 +5426,6 @@
                 "calibration_config": {
                   "compute_diagnostics": false,
                   "discount_curve": {
-                    "allow_non_monotonic_final": null,
                     "bootstrap_seed_global_solve": true,
                     "df_hard_max": 1000000,
                     "df_hard_min": 1e-12,
@@ -5604,7 +5559,6 @@
                   "calibration_config": {
                     "compute_diagnostics": false,
                     "discount_curve": {
-                      "allow_non_monotonic_final": null,
                       "bootstrap_seed_global_solve": true,
                       "df_hard_max": 1000000,
                       "df_hard_min": 1e-12,
@@ -5836,9 +5790,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -6075,7 +6027,7 @@
   },
   {
     "source": "finstack-quant/calibration/examples/market_bootstrap/07_swaption_vol_surface.json",
-    "sha256": "0e0dcf7f1e82e4caad66a8062cc91a12b02b44dda7d4e6add9fcee476ee575f2",
+    "sha256": "21f6d2590b8b9e7b6a37c4545466537969ad297d097303d0f511fcf5cc5ed13b",
     "input": {
       "$schema": "../../schemas/calibration/1/calibration.schema.json",
       "schema": "finstack_quant.calibration/1",
@@ -6161,11 +6113,6 @@
               "unit": "months"
             },
             "discount_curve_id": "USD-OIS",
-            "method": {
-              "global_solve": {
-                "use_analytical_jacobian": false
-              }
-            },
             "interpolation": "linear",
             "extrapolation": "extend",
             "conventions": {
@@ -6231,7 +6178,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -6809,7 +6755,6 @@
                   "calibration_config": {
                     "compute_diagnostics": false,
                     "discount_curve": {
-                      "allow_non_monotonic_final": null,
                       "bootstrap_seed_global_solve": true,
                       "df_hard_max": 1000000,
                       "df_hard_min": 1e-12,
@@ -7026,17 +6971,11 @@
                       "unit": "months"
                     },
                     "interpolation": "linear",
-                    "kind": "forward",
-                    "method": {
-                      "global_solve": {
-                        "use_analytical_jacobian": false
-                      }
-                    }
+                    "kind": "forward"
                   },
                   "calibration_config": {
                     "compute_diagnostics": false,
                     "discount_curve": {
-                      "allow_non_monotonic_final": null,
                       "bootstrap_seed_global_solve": true,
                       "df_hard_max": 1000000,
                       "df_hard_min": 1e-12,
@@ -7324,9 +7263,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -7554,7 +7491,7 @@
   },
   {
     "source": "finstack-quant/calibration/examples/market_bootstrap/08_equity_vol_surface.json",
-    "sha256": "f6337d3ce521c92e61208367cb2f01227ae62f0b85f2d847932755b9e940547e",
+    "sha256": "8898c891f818e71ea6c59b3a47a435e4253d897e238b150ce877405b86f9223a",
     "input": {
       "$schema": "../../schemas/calibration/1/calibration.schema.json",
       "schema": "finstack_quant.calibration/1",
@@ -7656,7 +7593,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -7773,8 +7709,7 @@
             "underlying": "AAPL",
             "expiry": "2026-08-08",
             "strike": 155,
-            "vol": 0.28,
-            "option_type": "call"
+            "vol": 0.28
           }
         },
         {
@@ -7784,8 +7719,7 @@
             "underlying": "AAPL",
             "expiry": "2026-08-08",
             "strike": 175,
-            "vol": 0.25,
-            "option_type": "call"
+            "vol": 0.25
           }
         },
         {
@@ -7795,8 +7729,7 @@
             "underlying": "AAPL",
             "expiry": "2026-08-08",
             "strike": 195,
-            "vol": 0.22,
-            "option_type": "call"
+            "vol": 0.22
           }
         },
         {
@@ -7806,8 +7739,7 @@
             "underlying": "AAPL",
             "expiry": "2026-11-08",
             "strike": 155,
-            "vol": 0.27,
-            "option_type": "call"
+            "vol": 0.27
           }
         },
         {
@@ -7817,8 +7749,7 @@
             "underlying": "AAPL",
             "expiry": "2026-11-08",
             "strike": 175,
-            "vol": 0.24,
-            "option_type": "call"
+            "vol": 0.24
           }
         },
         {
@@ -7828,8 +7759,7 @@
             "underlying": "AAPL",
             "expiry": "2026-11-08",
             "strike": 195,
-            "vol": 0.21,
-            "option_type": "call"
+            "vol": 0.21
           }
         },
         {
@@ -7839,8 +7769,7 @@
             "underlying": "AAPL",
             "expiry": "2027-05-08",
             "strike": 155,
-            "vol": 0.26,
-            "option_type": "call"
+            "vol": 0.26
           }
         },
         {
@@ -7850,8 +7779,7 @@
             "underlying": "AAPL",
             "expiry": "2027-05-08",
             "strike": 175,
-            "vol": 0.23,
-            "option_type": "call"
+            "vol": 0.23
           }
         },
         {
@@ -7861,8 +7789,7 @@
             "underlying": "AAPL",
             "expiry": "2027-05-08",
             "strike": 195,
-            "vol": 0.2,
-            "option_type": "call"
+            "vol": 0.2
           }
         },
         {
@@ -7999,7 +7926,6 @@
                   "calibration_config": {
                     "compute_diagnostics": false,
                     "discount_curve": {
-                      "allow_non_monotonic_final": null,
                       "bootstrap_seed_global_solve": true,
                       "df_hard_max": 1000000,
                       "df_hard_min": 1e-12,
@@ -8276,9 +8202,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -8514,7 +8438,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -8611,9 +8534,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -8703,7 +8624,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -8811,9 +8731,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -8903,7 +8821,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -9085,9 +9002,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -9258,7 +9173,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -9871,7 +9785,6 @@
                 "calibration_config": {
                   "compute_diagnostics": false,
                   "discount_curve": {
-                    "allow_non_monotonic_final": null,
                     "bootstrap_seed_global_solve": true,
                     "df_hard_max": 1000000,
                     "df_hard_min": 1e-12,
@@ -9943,8 +9856,8 @@
               "id": "CDX-NA-IG-46_CORR",
               "detachment_points": [3, 7.000000000000001, 10, 15, 30],
               "correlations": [
-                0.20065935415653458, 0.21114598045944333, 0.2196739600232604,
-                0.23176095147543135, 0.24888578922990862
+                0.2006593541581876, 0.2111459804456482, 0.21967395999246486,
+                0.23176095139664288, 0.2488857885072075
               ]
             },
             {
@@ -10018,7 +9931,6 @@
                   "calibration_config": {
                     "compute_diagnostics": false,
                     "discount_curve": {
-                      "allow_non_monotonic_final": null,
                       "bootstrap_seed_global_solve": true,
                       "df_hard_max": 1000000,
                       "df_hard_min": 1e-12,
@@ -10230,11 +10142,11 @@
         "report": {
           "success": true,
           "residuals": {
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 3.4694469519666666e-13,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 8.7976501084164e-11,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 2.3129646346666666e-14,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 8.673617379999998e-14,
-            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 7.083454193566667e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-0-3:tolerance_ratio": 1.1564823173333334e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-10-15:tolerance_ratio": 8.779869192787602e-11,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-15-30:tolerance_ratio": 1.0408340855866666e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-3-7:tolerance_ratio": 1.7347234759749997e-13,
+            "CDX-NA-IG-46-BASE-CORR-STEP:CDX-IG-46-7-10:tolerance_ratio": 7.517135062566667e-13,
             "CDX-NA-IG-46:CDX-IG-46-10Y:tolerance_ratio": 5.796144814107507e-8,
             "CDX-NA-IG-46:CDX-IG-46-1Y:tolerance_ratio": 2.699663409488906e-9,
             "CDX-NA-IG-46:CDX-IG-46-3Y:tolerance_ratio": 0.000005784977531730906,
@@ -10247,18 +10159,16 @@
             "USD-OIS:USD-SOFR-DEP-1M:tolerance_ratio": 5.911715561524033e-9,
             "USD-OIS:USD-SOFR-DEP-3M:tolerance_ratio": 2.7284841053187847e-9
           },
-          "iterations": 436,
-          "objective_value": 0.0000014521793352087885,
-          "max_residual": 8.797650108416401e-14,
-          "rmse": 2.6356468180041686e-14,
+          "iterations": 437,
+          "objective_value": 0.0000014521793352081157,
+          "max_residual": 8.779869192787602e-14,
+          "rmse": 2.6319371895720945e-14,
           "max_residual_ratio": 0.000005784977531730906,
-          "rmse_ratio": 0.0000014521793352087885,
+          "rmse_ratio": 0.0000014521793352081157,
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -10336,18 +10246,18 @@
           "CDX-NA-IG-46-BASE-CORR-STEP": {
             "success": true,
             "residuals": {
-              "CDX-IG-46-0-3": 3.469446951966667e-16,
-              "CDX-IG-46-10-15": 8.797650108416401e-14,
-              "CDX-IG-46-15-30": 2.3129646346666666e-17,
-              "CDX-IG-46-3-7": 8.673617379999998e-17,
-              "CDX-IG-46-7-10": 7.083454193566667e-16
+              "CDX-IG-46-0-3": -1.1564823173333334e-16,
+              "CDX-IG-46-10-15": 8.779869192787602e-14,
+              "CDX-IG-46-15-30": -1.0408340855866667e-16,
+              "CDX-IG-46-3-7": 1.7347234759749996e-16,
+              "CDX-IG-46-7-10": 7.517135062566667e-16
             },
-            "iterations": 36,
-            "objective_value": 3.934588904831341e-14,
-            "max_residual": 8.797650108416401e-14,
-            "rmse": 3.934588904831341e-14,
+            "iterations": 37,
+            "objective_value": 3.9266346094248173e-14,
+            "max_residual": 8.779869192787602e-14,
+            "rmse": 3.9266346094248173e-14,
             "validation_passed": true,
-            "convergence_reason": "generic bootstrap calibration converged: max_residual (8.80e-14) within tolerance (1.00e-3)",
+            "convergence_reason": "generic bootstrap calibration converged: max_residual (8.78e-14) within tolerance (1.00e-3)",
             "metadata": {
               "solver_max_iterations": "100",
               "solver_tolerance": "1.00e-12",
@@ -10371,7 +10281,7 @@
               "version": "0.11.0"
             },
             "worst_quote_id": "CDX-IG-46-10-15",
-            "worst_quote_residual": 8.797650108416401e-14,
+            "worst_quote_residual": 8.779869192787602e-14,
             "success_tolerance": 0.001,
             "solver_method": "sequential_bootstrap",
             "residual_units": "discounted_upfront_fraction"
@@ -10520,7 +10430,6 @@
             "df_hard_min": 1e-12,
             "df_hard_max": 1000000,
             "bootstrap_seed_global_solve": true,
-            "allow_non_monotonic_final": null,
             "weighting_scheme": "sqrt_time",
             "jacobian_step_size": 0.000001,
             "validation_tolerance": 1e-8
@@ -10709,7 +10618,6 @@
                   "calibration_config": {
                     "compute_diagnostics": true,
                     "discount_curve": {
-                      "allow_non_monotonic_final": null,
                       "bootstrap_seed_global_solve": true,
                       "df_hard_max": 1000000,
                       "df_hard_min": 1e-12,
@@ -10900,9 +10808,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"

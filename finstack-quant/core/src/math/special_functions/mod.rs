@@ -1,10 +1,12 @@
 //! Special mathematical functions for financial computation.
 //!
-//! Checked evaluations of the error function, positive-real log-Gamma,
-//! normal probabilities and densities, and Student-t distributions.
-//! Gaussian evaluations use the existing statrs kernels where applicable.
-//! Student-t tails and inverse probabilities use bounded incomplete-beta
-//! calculations.
+//! Checked evaluations of the error function, its inverses, positive-real
+//! log-Gamma, normal probabilities and densities, and Student-t distributions.
+//! Error-function, Gaussian CDF, and log-Gamma evaluations delegate to `libm`;
+//! inverse error and normal quantiles use an owned Acklam rational seed with
+//! Halley / log-asymptotic refinement; Student-t tails and inverse
+//! probabilities use bounded incomplete-beta calculations and large-`df`
+//! asymptotic expansions.
 //!
 //! # Use Cases
 //!
@@ -52,10 +54,8 @@
 //!
 //! # References
 //!
-//! - **statrs crate**: The underlying implementation for erf and Gaussian CDF and inverse CDF.
-//!   See <https://github.com/statrs-dev/statrs> for implementation details and accuracy benchmarks.
-//!
-//! - **Error Function**:
+//! - **Error Function and Log-Gamma**:
+//!   - `libm` (IEEE-754 / fdlibm `erf`, `erfc`, `lgamma`).
 //!   - Abramowitz, M., & Stegun, I. A. (1964). *Handbook of Mathematical Functions*.
 //!     National Bureau of Standards.
 //!
@@ -63,21 +63,20 @@
 //!   - Johnson, N. L., Kotz, S., & Balakrishnan, N. (1995). *Continuous Univariate
 //!     Distributions, Volume 1* (2nd ed.). Wiley. Chapter 13. `docs/REFERENCES.md#press-numerical-recipes`
 //!
-//! - **Inverse Normal CDF**:
-//!   - statrs 0.18 computes `inverse_cdf` via a Boost-Math-derived inverse
-//!     complementary error function (`erfc_inv`) rational approximation, not
-//!     Wichura's AS 241. Observed accuracy: ~5e-12 absolute on round-trips in
-//!     the central region, ~1e-6 *relative* accuracy on the quantile in the
-//!     far tails (p ≲ 1e-10).
-//!   - Boost Math Toolkit, `erf_inv`/`erfc_inv` documentation:
-//!     <https://www.boost.org/doc/libs/release/libs/math/doc/html/math_toolkit/sf_erf/error_inv.html>
+//! - **Inverse Error Function & Inverse Normal CDF**:
+//!   - Acklam, P. J. (2000). *An algorithm for computing the inverse normal
+//!     cumulative distribution function*, refined by one Halley iteration against
+//!     `libm::erf` / `libm::erfc` (and asymptotic log-`erfcx` refinement below
+//!     `1e-290`), achieving `<= 2 ULP` across the full `f64` domain.
 
+mod beta;
 mod normal;
 mod student_t;
 
+pub use beta::beta_quantile;
 pub use normal::{
-    erf, ln_gamma, log_norm_cdf, norm_cdf, norm_cdf_with_params, norm_pdf, norm_pdf_with_params,
-    standard_normal_inv_cdf,
+    erf, erf_inv, erfc_inv, ln_gamma, log_norm_cdf, norm_cdf, norm_cdf_with_params, norm_pdf,
+    norm_pdf_with_params, standard_normal_inv_cdf,
 };
 #[doc(hidden)]
 pub use normal::{norm_cdf_unchecked, norm_pdf_unchecked};

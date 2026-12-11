@@ -1716,7 +1716,14 @@ export interface D_2E07E955E4A0B9F2Dffc {
    * Optional activation condition for springing covenants.
    */
   springing_condition?: DAf4A6Add593F3B934829 | null;
-  test_frequency: DCc937Fbaa12E32D4187E;
+  /**
+   * Nominal test frequency, when the agreement records one.
+   *
+   * Descriptive metadata only: the engine does **not** enforce this
+   * schedule. Callers control test dates by choosing when to invoke
+   * [`super::CovenantEngine::evaluate`].
+   */
+  test_frequency?: DCc937Fbaa12E32D4187E | null;
 }
 /**
  * Optional activation condition for springing covenants.
@@ -1739,11 +1746,28 @@ export interface DAf4A6Add593F3B934829 {
       };
 }
 /**
- * How frequently the covenant is tested.
+ * A parsed tenor representing a time period.
  *
- * Descriptive metadata only: the engine does **not** enforce this
- * schedule. Callers control test dates by choosing when to invoke
- * [`super::CovenantEngine::evaluate`].
+ * Tenors are commonly used in financial markets to specify maturities,
+ * payment frequencies, and rate fixing periods.
+ *
+ * # Examples
+ *
+ * ```rust
+ * use finstack_quant_core::dates::{Tenor, TenorUnit};
+ * # fn main() -> finstack_quant_core::Result<()> {
+ *
+ * let tenor = Tenor::new(3, TenorUnit::Months).expect("valid tenor fixture");
+ * assert_eq!(tenor.count(), 3);
+ * assert_eq!(tenor.unit(), TenorUnit::Months);
+ *
+ * // Parse from string
+ * let parsed = Tenor::parse("6M")?;
+ * assert_eq!(parsed.count(), 6);
+ * assert_eq!(parsed.unit(), TenorUnit::Months);
+ * # Ok(())
+ * # }
+ * ```
  */
 export interface DCc937Fbaa12E32D4187E {
   /**
@@ -2451,7 +2475,28 @@ export interface DCdca3F67B974113083De {
   stub?: "none" | "short_front" | "short_back" | "long_front" | "long_back";
 }
 /**
- * Accrual and payment frequency used to generate the schedule boundaries.
+ * A parsed tenor representing a time period.
+ *
+ * Tenors are commonly used in financial markets to specify maturities,
+ * payment frequencies, and rate fixing periods.
+ *
+ * # Examples
+ *
+ * ```rust
+ * use finstack_quant_core::dates::{Tenor, TenorUnit};
+ * # fn main() -> finstack_quant_core::Result<()> {
+ *
+ * let tenor = Tenor::new(3, TenorUnit::Months).expect("valid tenor fixture");
+ * assert_eq!(tenor.count(), 3);
+ * assert_eq!(tenor.unit(), TenorUnit::Months);
+ *
+ * // Parse from string
+ * let parsed = Tenor::parse("6M")?;
+ * assert_eq!(parsed.count(), 6);
+ * assert_eq!(parsed.unit(), TenorUnit::Months);
+ * # Ok(())
+ * # }
+ * ```
  */
 export interface DCc937Fbaa12E32D4187E1 {
   /**
@@ -2614,7 +2659,28 @@ export interface D_210Ab4B44Ffb533F1266 {
   stub?: "none" | "short_front" | "short_back" | "long_front" | "long_back";
 }
 /**
- * Accrual and payment frequency used to generate the schedule boundaries.
+ * A parsed tenor representing a time period.
+ *
+ * Tenors are commonly used in financial markets to specify maturities,
+ * payment frequencies, and rate fixing periods.
+ *
+ * # Examples
+ *
+ * ```rust
+ * use finstack_quant_core::dates::{Tenor, TenorUnit};
+ * # fn main() -> finstack_quant_core::Result<()> {
+ *
+ * let tenor = Tenor::new(3, TenorUnit::Months).expect("valid tenor fixture");
+ * assert_eq!(tenor.count(), 3);
+ * assert_eq!(tenor.unit(), TenorUnit::Months);
+ *
+ * // Parse from string
+ * let parsed = Tenor::parse("6M")?;
+ * assert_eq!(parsed.count(), 6);
+ * assert_eq!(parsed.unit(), TenorUnit::Months);
+ * # Ok(())
+ * # }
+ * ```
  */
 export interface DCc937Fbaa12E32D4187E2 {
   /**
@@ -2781,7 +2847,7 @@ export interface D_7Af15F20A258D1Def9Dd {
    * and any tenor on the resolved curve. A custom index without a specified
    * tenor uses the contractual accrual interval. Ignored for overnight rates.
    */
-  index_tenor?: DCc937Fbaa12E32D4187E3 | null;
+  index_tenor?: DCc937Fbaa12E32D4187E | null;
   /**
    * Day-count basis for the overnight compounding denominator.
    *
@@ -2805,7 +2871,7 @@ export interface D_7Af15F20A258D1Def9Dd {
    * contractual accrual time; interim cumulative prefixes are not bounded.
    */
   overnight_index_constraints?: "daily" | "period";
-  reset_frequency: DCc937Fbaa12E32D4187E4;
+  reset_frequency: DCc937Fbaa12E32D4187E3;
   /**
    * Reset lag in business days (e.g., 2 for T-2 SOFR convention).
    */
@@ -2846,42 +2912,6 @@ export interface D_7Af15F20A258D1Def9Dd {
  * ```
  */
 export interface DCc937Fbaa12E32D4187E3 {
-  /**
-   * Number of `unit` periods in the tenor. Must be at least 1; `0` is
-   * rejected because a zero-length period makes schedule generation loop.
-   */
-  count: number;
-  /**
-   * Calendar unit the count is expressed in, such as days, weeks, months,
-   * or years.
-   */
-  unit: "days" | "weeks" | "months" | "years";
-}
-/**
- * A parsed tenor representing a time period.
- *
- * Tenors are commonly used in financial markets to specify maturities,
- * payment frequencies, and rate fixing periods.
- *
- * # Examples
- *
- * ```rust
- * use finstack_quant_core::dates::{Tenor, TenorUnit};
- * # fn main() -> finstack_quant_core::Result<()> {
- *
- * let tenor = Tenor::new(3, TenorUnit::Months).expect("valid tenor fixture");
- * assert_eq!(tenor.count(), 3);
- * assert_eq!(tenor.unit(), TenorUnit::Months);
- *
- * // Parse from string
- * let parsed = Tenor::parse("6M")?;
- * assert_eq!(parsed.count(), 6);
- * assert_eq!(parsed.unit(), TenorUnit::Months);
- * # Ok(())
- * # }
- * ```
- */
-export interface DCc937Fbaa12E32D4187E4 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -3240,7 +3270,7 @@ export interface D_78D4B16242Febe84F62B {
    * endpoint remains supported.
    */
   end_of_month?: boolean;
-  frequency: DCc937Fbaa12E32D4187E5;
+  frequency: DCc937Fbaa12E32D4187E4;
   /**
    * Exact decimal encoded only as a JSON string.
    *
@@ -3308,7 +3338,7 @@ export interface D_78D4B16242Febe84F62B {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E5 {
+export interface DCc937Fbaa12E32D4187E4 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -4283,7 +4313,7 @@ export interface D_620Bc345692Daa9479B7 {
   /**
    * Optional coupon frequency, required for ACT/ACT ISMA.
    */
-  frequency?: DCc937Fbaa12E32D4187E3 | null;
+  frequency?: DCc937Fbaa12E32D4187E | null;
 }
 /**
  * Currency-tagged monetary amount with safe arithmetic.
@@ -6216,7 +6246,7 @@ export interface D_3883C45B3701884Ad50B {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E3 | null;
+  theta_period?: DCc937Fbaa12E32D4187E | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -7246,7 +7276,7 @@ export interface D_3883C45B3701884Ad50B1 {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E3 | null;
+  theta_period?: DCc937Fbaa12E32D4187E | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -8206,7 +8236,7 @@ export interface D_756Aabf913F51B821A96 {
       };
   drawn: DD5Bd42D8B6Ec6C31D78613;
   fees: D_12Fd8E2C005F5987500B;
-  frequency: DCc937Fbaa12E32D4187E6;
+  frequency: DCc937Fbaa12E32D4187E5;
   /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
@@ -9992,7 +10022,7 @@ export interface D_8Dcf01A3Ad8Aa00F433B {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E6 {
+export interface DCc937Fbaa12E32D4187E5 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -10695,7 +10725,7 @@ export interface D_3883C45B3701884Ad50B2 {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E3 | null;
+  theta_period?: DCc937Fbaa12E32D4187E | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -10953,7 +10983,7 @@ export interface D_7Af15F20A258D1Def9Dd1 {
    * and any tenor on the resolved curve. A custom index without a specified
    * tenor uses the contractual accrual interval. Ignored for overnight rates.
    */
-  index_tenor?: DCc937Fbaa12E32D4187E3 | null;
+  index_tenor?: DCc937Fbaa12E32D4187E | null;
   /**
    * Day-count basis for the overnight compounding denominator.
    *
@@ -10977,7 +11007,7 @@ export interface D_7Af15F20A258D1Def9Dd1 {
    * contractual accrual time; interim cumulative prefixes are not bounded.
    */
   overnight_index_constraints?: "daily" | "period";
-  reset_frequency: DCc937Fbaa12E32D4187E4;
+  reset_frequency: DCc937Fbaa12E32D4187E3;
   /**
    * Reset lag in business days (e.g., 2 for T-2 SOFR convention).
    */
@@ -12010,7 +12040,7 @@ export interface D_8Dd62D29564577Ef6F97 {
    * safely share and clone IDs with minimal synchronization overhead.
    */
   discount_curve_id: string;
-  frequency: DCc937Fbaa12E32D4187E7;
+  frequency: DCc937Fbaa12E32D4187E6;
   /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
@@ -13270,7 +13300,7 @@ export interface DD5Bd42D8B6Ec6C31D78621 {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E7 {
+export interface DCc937Fbaa12E32D4187E6 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -13313,7 +13343,7 @@ export interface D_3883C45B3701884Ad50B3 {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E3 | null;
+  theta_period?: DCc937Fbaa12E32D4187E | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -13952,7 +13982,7 @@ export interface DF6Da7F7Ae3129Fc74F07 {
    * End-of-month roll convention (default: false).
    */
   end_of_month?: boolean;
-  frequency: DCc937Fbaa12E32D4187E8;
+  frequency: DCc937Fbaa12E32D4187E7;
   /**
    * Payment lag in business days after period end (default: 0).
    */
@@ -14000,7 +14030,7 @@ export interface DF6Da7F7Ae3129Fc74F07 {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E8 {
+export interface DCc937Fbaa12E32D4187E7 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -14393,7 +14423,7 @@ export interface D_450829Dac3A74A5C8761 {
    * safely share and clone IDs with minimal synchronization overhead.
    */
   forward_curve_id: string;
-  frequency: DCc937Fbaa12E32D4187E9;
+  frequency: DCc937Fbaa12E32D4187E8;
   /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
@@ -14486,7 +14516,7 @@ export interface D_450829Dac3A74A5C8761 {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E9 {
+export interface DCc937Fbaa12E32D4187E8 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -14738,7 +14768,6 @@ export interface DFedf13C6253774F430Cb {
    * Contractual business-day calendar for calls and settlements.
    */
   calendar_id: string;
-  call_timing: DAcc9D81464188Cf6Dba2;
   /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
@@ -14795,27 +14824,6 @@ export interface DFedf13C6253774F430Cb {
   vm_params: D_9B513F9D33905Fc46547;
 }
 /**
- * Margin call timing parameters.
- */
-export interface DAcc9D81464188Cf6Dba2 {
-  /**
-   * Grace period for collateral delivery (business days)
-   */
-  delivery_grace_days: number;
-  /**
-   * Dispute resolution window (business days)
-   */
-  dispute_resolution_days: number;
-  /**
-   * Notification deadline (hours after valuation, e.g., 13:00 local time)
-   */
-  notification_deadline_hours: number;
-  /**
-   * Response deadline (hours after notification)
-   */
-  response_deadline_hours: number;
-}
-/**
  * Eligible collateral schedule.
  *
  * Defines what collateral types are acceptable and associated haircuts.
@@ -14831,13 +14839,6 @@ export interface D_48F4B86E28C13Dd60C6D {
    * List of eligible collateral types with haircuts
    */
   eligible: D_429Fef81151Ab26B4B73[];
-  /**
-   * Whether rehypothecation of posted collateral is permitted
-   *
-   * For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-   * For VM, rehypothecation may be permitted by bilateral agreement.
-   */
-  rehypothecation_allowed?: boolean;
 }
 /**
  * Single collateral eligibility entry.
@@ -14935,7 +14936,7 @@ export interface DD935E8Af56B4A92Db192 {
    *
    * Options include SIMM, regulatory schedule, or CCP methodology.
    */
-  methodology: "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+  methodology: "haircut" | "simm" | "schedule" | "clearing_house";
   /**
    * Margin Period of Risk in business days.
    *
@@ -16175,7 +16176,7 @@ export interface D_3883C45B3701884Ad50B4 {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E3 | null;
+  theta_period?: DCc937Fbaa12E32D4187E | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -16407,6 +16408,9 @@ export interface DB559Ae4814037C7E11Ce4 {
 }
 /**
  * Interest rate option instrument.
+ *
+ * Every caplet and floorlet is European and cash-settled; the contract has no
+ * exercise-style or settlement election.
  *
  * # Pre-1.0 API evolution
  *
@@ -16678,10 +16682,6 @@ export interface DB925Ced0Cbd67041A76F {
    */
   discount_curve_id: string;
   /**
-   * Exercise style (defaults to European; caps/floors are virtually always European)
-   */
-  exercise_style?: "european" | "american" | "bermudan";
-  /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
    * This type wraps a string identifier with a phantom type parameter to ensure
@@ -16722,7 +16722,7 @@ export interface DB925Ced0Cbd67041A76F {
    * safely share and clone IDs with minimal synchronization overhead.
    */
   forward_curve_id: string;
-  frequency: DCc937Fbaa12E32D4187E10;
+  frequency: DCc937Fbaa12E32D4187E9;
   /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
@@ -16800,10 +16800,6 @@ export interface DB925Ced0Cbd67041A76F {
    */
   rate_option_type: "cap" | "floor" | "caplet" | "floorlet";
   scenario_pricing_overrides?: DB559Ae4814037C7E11Ce5;
-  /**
-   * Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)
-   */
-  settlement?: "physical" | "cash";
   /**
    * Exact decimal encoded only as a JSON string.
    *
@@ -16940,7 +16936,7 @@ export interface D_87642A02554Ab08B56E35 {
  * # }
  * ```
  */
-export interface DCc937Fbaa12E32D4187E10 {
+export interface DCc937Fbaa12E32D4187E9 {
   /**
    * Number of `unit` periods in the tenor. Must be at least 1; `0` is
    * rejected because a zero-length period makes schedule generation loop.
@@ -16983,7 +16979,7 @@ export interface D_3883C45B3701884Ad50B5 {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E3 | null;
+  theta_period?: DCc937Fbaa12E32D4187E | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -17482,7 +17478,7 @@ export interface D_3883C45B3701884Ad50B6 {
    * week tenors roll a fixed number of days, month and year tenors roll
    * calendar months (EOM-aware). `None` uses one day.
    */
-  theta_period?: DCc937Fbaa12E32D4187E3 | null;
+  theta_period?: DCc937Fbaa12E32D4187E | null;
   /**
    * Historical VaR / Expected Shortfall configuration override.
    */
@@ -18008,7 +18004,7 @@ export interface DF6Da7F7Ae3129Fc74F071 {
    * End-of-month roll convention (default: false).
    */
   end_of_month?: boolean;
-  frequency: DCc937Fbaa12E32D4187E8;
+  frequency: DCc937Fbaa12E32D4187E7;
   /**
    * Payment lag in business days after period end (default: 0).
    */
@@ -18413,7 +18409,7 @@ export interface D_450829Dac3A74A5C87611 {
    * safely share and clone IDs with minimal synchronization overhead.
    */
   forward_curve_id: string;
-  frequency: DCc937Fbaa12E32D4187E9;
+  frequency: DCc937Fbaa12E32D4187E8;
   /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *

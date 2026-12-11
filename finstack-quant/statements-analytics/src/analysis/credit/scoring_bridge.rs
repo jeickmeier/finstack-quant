@@ -11,8 +11,7 @@ use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::{Error, Result};
 
 /// Reporting model and any observation required beyond the statements.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "model", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CreditScoringModel {
     /// Original Altman Z-score for public manufacturing companies.
@@ -20,10 +19,7 @@ pub enum CreditScoringModel {
         /// Dated equity market capitalization in the statement currency.
         market_equity: Money,
         /// Date of market capitalization, matching the selected financial close.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         as_of: Date,
     },
     /// Altman Z-prime for privately held manufacturing companies.
@@ -37,8 +33,7 @@ pub enum CreditScoringModel {
 }
 
 /// Exact statement node IDs supporting the selected statistical score.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatementScoringMapping {
     /// Closing total assets, a positive same-currency monetary observation.

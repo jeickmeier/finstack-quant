@@ -7,14 +7,12 @@ use finstack_quant_core::{Error, Result, math::interp::LinearStrategy};
 /// A level of 0.005 is a 50 basis point rate amplitude. The process samples
 /// the amplitude at the left endpoint of each step and squares it for the
 /// variance-state drift.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "AmplitudeData")]
 pub struct BaseVolatility(AmplitudeData);
 
 /// Ordered point samples or right-continuous intervals ending at the given times.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(
     rename_all = "snake_case",
     tag = "interpolation",

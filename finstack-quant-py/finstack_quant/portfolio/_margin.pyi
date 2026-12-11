@@ -245,6 +245,41 @@ class NettingSetMargin(_FactoryOnly):
         ...
 
     @property
+    def is_partial(self) -> bool:
+        """
+        Whether any position of this netting set failed.
+
+        A partial set's IM and VM cover only its remaining positions, which
+        can raise or lower IM (a failed hedge removes its offset).
+
+        Returns
+        -------
+        bool
+            ``True`` when :attr:`degraded_position_ids` is non-empty.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def degraded_position_ids(self) -> list[str]:
+        """
+        Positions of this netting set whose sensitivities, VM or IM failed.
+
+        Returns
+        -------
+        list[str]
+            Position ids in portfolio order; empty for a complete set.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def sensitivities(self) -> SimmSensitivities | None:
         """
         Netted SIMM sensitivities the initial margin was computed from.
@@ -628,12 +663,14 @@ class PortfolioMarginResult(_FactoryOnly):
     @property
     def positions_without_margin(self) -> int:
         """
-        Number of distinct positions not registered for margin or degraded.
+        Number of distinct positions that are not marginable or are degraded.
 
         Returns
         -------
         int
-            Count including every entry of :attr:`degraded_positions`; subtract its length for the unregistered positions.
+            Distinct positions without a margin figure: not marginable, or
+            listed in :attr:`degraded_positions` (counted once each). Positions
+            with only a :attr:`notes` entry are margined and not counted.
 
         Notes
         -----
@@ -644,12 +681,32 @@ class PortfolioMarginResult(_FactoryOnly):
     @property
     def degraded_positions(self) -> list[tuple[str, str]]:
         """
-        Positions whose sensitivity or VM valuation failed during aggregation.
+        Positions whose sensitivity, VM valuation or IM model failed.
 
         Returns
         -------
         list[tuple[str, str]]
             ``(position_id, message)`` pairs in the order the failures were recorded.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def notes(self) -> list[tuple[str, str]]:
+        """
+        Informational notes on positions whose margin is included.
+
+        For example ``MO-16``: a netting set with no margin spec reports its VM
+        as the unadjusted gross MTM. Unlike :attr:`degraded_positions`, a note
+        does not mean the position is missing from the totals.
+
+        Returns
+        -------
+        list[tuple[str, str]]
+            ``(position_id, message)`` pairs.
 
         Notes
         -----
@@ -665,7 +722,8 @@ class PortfolioMarginResult(_FactoryOnly):
         ``is_cleared`` (bool), ``initial_margin``, ``variation_margin``,
         ``total_margin`` (float64, in ``currency``), ``currency`` (str, the
         base currency), ``position_count`` (int64), ``im_methodology`` (str
-        wire label) and ``is_approximate`` (bool).
+        wire label), ``is_approximate`` (bool) and ``is_partial`` (bool; a
+        position of the set failed, so its figures cover the rest only).
 
         Returns
         -------
@@ -804,9 +862,12 @@ def portfolio_margin(
     Raises
     ------
     PortfolioError
-        If positions in one netting set carry conflicting margin
-        specifications, ``current_im_collateral`` names an unknown CSA id, or a
-        required FX rate is unavailable.
+        A ``ValueError`` subclass raised when positions in one netting set
+        carry conflicting margin specifications or ``current_im_collateral``
+        names an unknown CSA id.
+    KeyError
+        If an FX rate needed to convert a netting set into the base currency,
+        or a curve a position prices from, is unavailable.
     TypeError
         If ``as_of`` is neither a string nor date-like.
     ValueError
@@ -1052,7 +1113,9 @@ def girr_quote_delta(
     Raises
     ------
     PortfolioError
-        If a required regulatory mapping is missing, unsupported, or ambiguous.
+        If a required regulatory mapping is missing, unsupported, or ambiguous,
+        or a quote of a source's calibration maps to no regulated vertex (its
+        risk would be held fixed in every bump).
     ValueError
         If an executed calibration quote or its on-market replay is invalid.
     KeyError
@@ -1395,7 +1458,8 @@ def csr_quote_delta(
     Raises
     ------
     PortfolioError
-        If a credit exposure or mapping is unsupported or inconsistent.
+        If a credit exposure or mapping is unsupported or inconsistent, or the
+        issuer curve was calibrated with a quote on no CSR vertex.
     KeyError
         If a required market observation or held FX rate is missing.
     ValueError
@@ -1489,7 +1553,7 @@ class PortfolioFrtbConfig:
 
 class _FrtbUnmappedPosition(TypedDict):
     position_id: str
-    reason: Literal["unsupported_instrument", "zero_quantity"]
+    reason: Literal["unsupported_instrument", "zero_quantity", "missing_csr_bridge"]
 
 class PortfolioFrtbSensitivitiesResult(_FactoryOnly):
     """Ordinary GIRR and single-name CDS CSR results from one portfolio.
@@ -1564,7 +1628,12 @@ class PortfolioFrtbSensitivitiesResult(_FactoryOnly):
 
     @property
     def positions_unmapped(self) -> list[_FrtbUnmappedPosition]:
-        """Get the positions outside the two-grid workflow.
+        """Get the positions with a delta family missing from this result.
+
+        These are positions outside the two-grid workflow (``"unsupported_instrument"``,
+        ``"zero_quantity"``) and admitted bonds whose non-securitisation CSR delta
+        has no source (``"missing_csr_bridge"``). Such a bond still contributes
+        GIRR and is counted in :attr:`positions_mapped`.
 
         Returns
         -------
@@ -1655,7 +1724,8 @@ def portfolio_frtb_sensitivities(
     Raises
     ------
     PortfolioError
-        If a required factor mapping is incomplete or inconsistent.
+        If a required factor mapping is incomplete or inconsistent, or a GIRR
+        or CSR source was calibrated with an off-vertex quote.
     KeyError
         If a required market input or FX rate is missing.
     ValueError

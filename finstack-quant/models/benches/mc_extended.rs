@@ -18,7 +18,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_models::closed_form::{
     BarrierParams, BsGreeks, arithmetic_asian_tw_price, barrier_price, bs_greeks, bs_price,
-    fixed_strike_lookback_call, heston_call_price_fourier,
+    fixed_strike_lookback_call, heston_price,
 };
 use finstack_quant_models::monte_carlo::discretization::cheyette_rough::CheyetteRoughEuler;
 use finstack_quant_models::monte_carlo::discretization::credit_line::CreditLineDiscretization;
@@ -294,7 +294,7 @@ fn bench_mc_parallel_scaling(c: &mut Criterion) {
             let other = run(&counterpart);
             check_estimate(&primary, 20_000, 20_000);
             check_repeat(&primary, &other);
-            let heston_ref = heston_call_price_fourier(
+            let heston_ref = heston_price(
                 &OptionContractParams {
                     spot: SPOT,
                     strike: STRIKE,

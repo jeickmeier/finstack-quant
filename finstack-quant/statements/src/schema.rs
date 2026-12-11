@@ -11,8 +11,30 @@ use crate::evaluator::{
 use crate::registry::MetricRegistry;
 use crate::types::{FinancialModelSpec, ForecastMethod, ForecastSpec, ModelEdit};
 
+/// Canonical `$id` of a statements-owned schema file, as a `&'static str`
+/// usable in `const` contexts.
+///
+/// # Arguments
+///
+/// * `$file` - Schema file name literal, e.g. `"statement_result.schema.json"`.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(
+///     finstack_quant_statements::statements_schema_id!("statement_result.schema.json"),
+///     "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json"
+/// );
+/// ```
+#[macro_export]
+macro_rules! statements_schema_id {
+    ($file:literal) => {
+        concat!("https://finstack_quant.dev/schemas/statements/1/", $file)
+    };
+}
+
 /// Stable base URI for statements-owned schemas.
-pub const STATEMENTS_SCHEMA_BASE: &str = "https://finstack_quant.dev/schemas/statements/1/";
+pub const STATEMENTS_SCHEMA_BASE: &str = statements_schema_id!("");
 
 /// A runnable two-quarter model with one value node and one formula node.
 ///

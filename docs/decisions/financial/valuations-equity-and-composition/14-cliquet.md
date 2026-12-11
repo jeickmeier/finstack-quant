@@ -113,7 +113,7 @@ If no resets remain, use locked sum or locked growth−1, apply global floor/cap
 
 ### Selection, controls and conventions
 
-Default `MonteCarloGBM`; explicit `AtmTermGbm`, additive/multiplicative payoff variant. Delta/gamma/vanna use pinned initial spot or same-day fixing. Rho is one-sided discount-curve bump `(PVup−PV)/bump_bp`; fully observed unpaid payoffs retain discount sensitivity. Theta constructs missing fixings for reset dates in `[as_of,rolled_date)` from scenario spot.
+Default `MonteCarloGBM` on the ATM-term GBM adapter (no `path_model` selector), additive/multiplicative payoff variant. Delta/gamma/vanna use pinned initial spot or same-day fixing. Rho is one-sided discount-curve bump `(PVup−PV)/bump_bp`; fully observed unpaid payoffs retain discount sensitivity. Theta constructs missing fixings for reset dates in `[as_of,rolled_date)` from scenario spot.
 
 ### Limitations, failures and alternatives
 

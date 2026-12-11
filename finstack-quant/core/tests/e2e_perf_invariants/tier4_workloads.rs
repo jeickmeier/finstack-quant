@@ -2,10 +2,11 @@
 //!
 //! 9 end-to-end financial and quantitative pipelines exercising public `finstack_quant_core` APIs.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 use std::sync::Arc;
 
+use crate::market_data::hierarchy_json::HierarchyJson;
 use finstack_quant_core::canonical::{content_hash, to_canonical_bytes};
 use finstack_quant_core::cashflow::{npv, xirr};
 use finstack_quant_core::config::RoundingMode;
@@ -20,9 +21,7 @@ use finstack_quant_core::dates::{
 use finstack_quant_core::expr::{BinOp, CompiledExpr, Expr, Function, SimpleContext};
 use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump, MarketDataTarget};
 use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
-use finstack_quant_core::market_data::hierarchy::{
-    HierarchyTarget, MarketDataHierarchy, TagFilter, TagPredicate,
-};
+use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, TagFilter, TagPredicate};
 use finstack_quant_core::market_data::scalars::{
     MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
 };
@@ -41,7 +40,7 @@ use finstack_quant_core::math::linalg::{
     NearestCorrelationOpts, cholesky_correlation, factor_correlation_matrix, ledoit_wolf_shrinkage,
     nearest_correlation, symmetric_eigen, validate_correlation_matrix, validate_covariance_matrix,
 };
-use finstack_quant_core::math::random::{BrownianBridge, Pcg64Rng, SobolRng};
+use finstack_quant_core::math::random::{Pcg64Rng, SobolRng};
 use finstack_quant_core::math::solver_multi::{LevenbergMarquardtSolver, LmTerminationReason};
 use finstack_quant_core::math::stats::{
     OnlineStats, correlation, empirical_tail_mean, expected_shortfall, mean, quantile, variance,
@@ -62,6 +61,35 @@ fn assert_close(actual: f64, expected: f64, tol: f64, label: &str) {
         diff <= tol,
         "{label}: actual={actual:.16e}, expected={expected:.16e}, diff={diff:.3e} > tol={tol:.3e}"
     );
+}
+
+/// Midpoint-order Brownian bridge path `W(ts[0..=n])` from `n` standard normals.
+fn bridge_path(z: &[f64], ts: &[f64]) -> Vec<f64> {
+    fn visit(l: usize, r: usize, order: &mut Vec<usize>) {
+        if r - l > 1 {
+            let m = (l + r) / 2;
+            order.push(m);
+            visit(l, m, order);
+            visit(m, r, order);
+        }
+    }
+    let (n, mut w) = (z.len(), vec![0.0; z.len() + 1]);
+    if n == 0 {
+        return w;
+    }
+    w[n] = z[0] * ts[n].sqrt();
+    let mut order = Vec::with_capacity(n - 1);
+    visit(0, n, &mut order);
+    let mut placed = BTreeSet::from([0_usize, n]);
+    for (k, i) in order.into_iter().enumerate() {
+        let l = *placed.range(..i).next_back().expect("left neighbour");
+        let r = *placed.range(i + 1..).next().expect("right neighbour");
+        let (a, b, span) = (ts[i] - ts[l], ts[r] - ts[i], ts[r] - ts[l]);
+        w[i] = (a.min(b).sqrt() * (a.max(b) / span).sqrt())
+            .mul_add(z[k + 1], (b / span) * w[l] + (a / span) * w[r]);
+        placed.insert(i);
+    }
+    w
 }
 
 #[test]
@@ -475,7 +503,7 @@ fn t4_cross_asset_credit_vol_horizon_conditioning_and_snapshot_audit() {
     let prov = Arc::new(SimpleFxProvider::new());
     prov.set_quotes(&[(Currency::EUR, Currency::USD, 1.08)])
         .expect("fx");
-    let hier = MarketDataHierarchy::builder()
+    let hier = HierarchyJson::default()
         .add_node("Credit/IG")
         .tag("shock_group", "ig_credit")
         .targets([
@@ -618,7 +646,6 @@ fn t4_qmc_32d_correlated_portfolio_mc_risk_pipeline() {
         ];
         let factor = cholesky_correlation(&corr, n_assets, 1e-12).expect("fac");
         let grid = TimeGrid::uniform(1.0, steps).expect("grid");
-        let bb = BrownianBridge::new(steps).expect("bb");
         let mut sobol = SobolRng::new(dim, Some(2026)).expect("sobol");
         let mut z_all = vec![0.0; paths * dim];
         sobol.fill_std_normals(&mut z_all).expect("fill");
@@ -630,13 +657,11 @@ fn t4_qmc_32d_correlated_portfolio_mc_risk_pipeline() {
 
         for p in 0..paths {
             let base = p * dim;
-            for a in 0..n_assets {
-                bb.construct_path(
+            for (a, w) in w_asset.iter_mut().enumerate() {
+                *w = bridge_path(
                     &z_all[base + a * steps..base + (a + 1) * steps],
-                    &mut w_asset[a],
                     grid.times(),
-                )
-                .expect("bb");
+                );
             }
             let mut log_s = [0.0; 4];
             for s in 0..steps {
@@ -1071,14 +1096,14 @@ fn t4_market_context_state_contract_limits_and_canonical_sha256_pipeline() {
         .expect("ins");
         c.insert_mut(HazardCurve::flat("HZD-IG", base, 0.015, 0.4, DayCount::Act365F).expect("h"))
             .expect("ins");
-        let hb = MarketDataHierarchy::builder().add_node("Desk/Rates");
+        let hb = HierarchyJson::default().add_node("Desk/Rates");
         let hb = if flip_tags {
             hb.tag("region", "us").tag("desk", "rates")
         } else {
             hb.tag("desk", "rates").tag("region", "us")
         };
         c.set_hierarchy(
-            hb.target(MarketDataTarget::DiscountCurve(CurveId::new("DISC-00")))
+            hb.targets([MarketDataTarget::DiscountCurve(CurveId::new("DISC-00"))])
                 .build()
                 .expect("h"),
         );

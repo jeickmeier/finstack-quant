@@ -40,7 +40,7 @@ save and diff a `main` baseline, failing above a 10% median regression.
 | `complex_multi_operation` | `10_operations` mixed scenario |
 | `comprehensive_credit_scenario` | `credit_stress` multi-leg |
 | `serde_roundtrip` | `serialize`, `deserialize`, `roundtrip` |
-| `rate_bindings` | `with_rate_bindings` curve-to-statement sync after shocks |
+| `rate_bindings` | `with_rate_bindings` curve shock followed by a `RateBinding` statement sync |
 
 ### `scenarios_scaling`
 

@@ -5,7 +5,6 @@
 
 use super::collateral::EligibleCollateralSchedule;
 use super::enums::ImMethodology;
-use super::serde_validation;
 use super::thresholds::{ImParameters, VmParameters};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
@@ -14,44 +13,6 @@ use finstack_quant_core::types::CurveId;
 
 use crate::registry::{embedded_registry, margin_registry_from_config};
 use finstack_quant_core::config::FinstackConfig;
-
-/// Margin call timing parameters.
-///
-/// Specifies the operational timing for margin calls including
-/// notification and dispute resolution windows.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct MarginCallTiming {
-    /// Notification deadline (hours after valuation, e.g., 13:00 local time)
-    #[serde(
-        deserialize_with = "serde_validation::notification_deadline_hours::deserialize",
-        serialize_with = "serde_validation::notification_deadline_hours::serialize"
-    )]
-    #[cfg_attr(feature = "json-schema", schemars(range(max = 23)))]
-    pub notification_deadline_hours: u8,
-
-    /// Response deadline (hours after notification)
-    pub response_deadline_hours: u8,
-
-    /// Dispute resolution window (business days)
-    pub dispute_resolution_days: u8,
-
-    /// Grace period for collateral delivery (business days)
-    pub delivery_grace_days: u8,
-}
-
-impl MarginCallTiming {
-    /// Standard timing for regulatory VM CSA.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the embedded margin registry cannot be loaded.
-    pub fn regulatory_standard() -> Result<Self> {
-        let registry = embedded_registry()?;
-        Ok(registry.defaults.timing.regulatory_vm.clone())
-    }
-}
 
 /// Credit Support Annex specification (ISDA standard).
 ///
@@ -74,7 +35,7 @@ impl MarginCallTiming {
 /// # Example
 ///
 /// ```
-/// use finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, MarginCallTiming, ImMethodology, MarginTenor};
+/// use finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, ImMethodology, MarginTenor};
 /// use finstack_quant_core::currency::Currency;
 /// use finstack_quant_core::money::Money;
 ///
@@ -85,15 +46,13 @@ impl MarginCallTiming {
 ///     vm_params: VmParameters::regulatory_standard(Currency::USD)?,
 ///     im_params: Some(ImParameters::for_methodology(finstack_quant_margin::types::ImMethodology::Simm, Currency::USD)?),
 ///     eligible_collateral: EligibleCollateralSchedule::bcbs_standard()?,
-///     call_timing: MarginCallTiming::regulatory_standard()?,
 ///     collateral_curve_id: "USD-OIS".into(),
 ///     calendar_id: "usny".into(),
 /// };
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CsaSpec {
     /// CSA identifier (e.g., "USD-CSA-STANDARD", "COUNTERPARTY-XYZ-CSA")
@@ -124,9 +83,6 @@ pub struct CsaSpec {
     ///
     /// Defines what collateral types are acceptable and associated haircuts.
     pub eligible_collateral: EligibleCollateralSchedule,
-
-    /// Margin call timing parameters.
-    pub call_timing: MarginCallTiming,
 
     /// Discount curve ID for collateral valuation.
     ///
@@ -241,7 +197,6 @@ impl CsaSpec {
                     "collateral schedule 'bcbs_standard' not found".into(),
                 )
             })?;
-        let call_timing = registry.defaults.timing.regulatory_vm.clone();
         let spec = Self {
             id: id.to_string(),
             base_currency: currency,
@@ -249,7 +204,6 @@ impl CsaSpec {
             vm_params,
             im_params: Some(im_params),
             eligible_collateral,
-            call_timing,
             collateral_curve_id: CurveId::new(collateral_curve),
         };
         spec.validate()?;
@@ -326,7 +280,6 @@ pub struct CsaSpecBuilder {
     vm_params: Option<VmParameters>,
     im_params: Option<ImParameters>,
     eligible_collateral: Option<EligibleCollateralSchedule>,
-    call_timing: Option<MarginCallTiming>,
 }
 
 impl CsaSpecBuilder {
@@ -394,19 +347,10 @@ impl CsaSpecBuilder {
         self
     }
 
-    /// Establish the operational timing of calls and settlement.
-    ///
-    /// # Arguments
-    /// * `timing` - Elected margin-call and settlement times and dispute window.
-    pub fn call_timing(mut self, timing: MarginCallTiming) -> Self {
-        self.call_timing = Some(timing);
-        self
-    }
-
     /// Validate and assemble the agreement.
     ///
     /// # Errors
-    /// Rejects missing variation-margin, collateral, timing or calendar terms
+    /// Rejects missing variation-margin, collateral or calendar terms
     /// and invalid agreement identifiers, money currencies or thresholds.
     pub fn build(self) -> Result<CsaSpec> {
         let required = |field| {
@@ -422,7 +366,6 @@ impl CsaSpecBuilder {
             eligible_collateral: self
                 .eligible_collateral
                 .ok_or_else(|| required("eligible_collateral"))?,
-            call_timing: self.call_timing.ok_or_else(|| required("call_timing"))?,
         };
         spec.validate()?;
         Ok(spec)
@@ -449,7 +392,6 @@ impl CsaSpec {
             vm_params: None,
             im_params: None,
             eligible_collateral: None,
-            call_timing: None,
         }
     }
 
@@ -464,7 +406,6 @@ impl CsaSpec {
         .vm_params(self.vm_params.clone())
         .im_params(self.im_params.clone())
         .eligible_collateral(self.eligible_collateral.clone())
-        .call_timing(self.call_timing.clone())
     }
 }
 
@@ -498,18 +439,6 @@ mod tests {
         let csa = CsaSpec::eur_regulatory().expect("registry should load");
         assert_eq!(csa.base_currency, Currency::EUR);
         assert_eq!(csa.collateral_curve_id.as_str(), "EUR-ESTR");
-    }
-
-    #[test]
-    fn margin_call_timing_defaults() {
-        let timing = crate::registry::embedded_registry()
-            .expect("registry should load")
-            .defaults
-            .timing
-            ._standard
-            .clone();
-        assert_eq!(timing.notification_deadline_hours, 13);
-        assert_eq!(timing.dispute_resolution_days, 2);
     }
 
     #[test]

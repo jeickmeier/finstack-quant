@@ -22,8 +22,7 @@ use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations_equity::real_estate::RealEstateAsset;
 
 /// Financing instruments supported by levered real-estate valuation and metrics.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(
     rename_all = "snake_case",
     tag = "type",
@@ -68,8 +67,8 @@ impl RealEstateFinancing {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct LeveredRealEstateEquity {
     /// Unique instrument identifier.

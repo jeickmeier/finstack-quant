@@ -4,8 +4,7 @@ use finstack_quant_core::currency::Currency;
 use serde::{Deserialize, Serialize};
 
 /// Commodity underlying parameters for forwards, swaps, and options.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CommodityUnderlyingParams {
     /// Commodity type (e.g., "Energy", "Metal", "Agricultural")

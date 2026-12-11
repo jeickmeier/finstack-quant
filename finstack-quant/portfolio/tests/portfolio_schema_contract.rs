@@ -208,6 +208,7 @@ fn margin_results_validate_against_their_wire_schemas() {
         total_positions: 4,
         positions_without_margin: 0,
         degraded_positions: vec![("POS-9".into(), "no CSA".to_string())],
+        notes: Vec::new(),
     };
     assert_wire_matches_schema("PortfolioMarginResult", &result);
 }

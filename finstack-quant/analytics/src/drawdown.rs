@@ -5,28 +5,18 @@ use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::{Error, Result};
 
 /// An observed drawdown episode measured from the most recent local peak.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, try_from = "EpisodeWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct DrawdownEpisode {
     /// Actual valuation date of the peak immediately preceding the decline.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
     /// First actual observation attaining the deepest loss in the episode.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub valley: Date,
     /// First observed recovery to zero drawdown; absent for an open episode.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub end: Option<Date>,
     /// Calendar days from peak to recovery, or last observation when open.
     pub duration_days: i64,
@@ -71,18 +61,8 @@ impl TryFrom<EpisodeWire> for DrawdownEpisode {
     }
 }
 
-/// Construct one peak-relative drawdown per observed investment return.
-///
-/// # Arguments
-///
-/// * `returns` - Finite simple investment returns no smaller than `-1`;
-///   exact `-1` is permitted only as the final observation.
-///
-/// # Errors
-///
-/// Rejects invalid return histories and unrepresentable log-wealth arithmetic.
-pub(crate) fn to_drawdown_series(returns: &[f64]) -> Result<Vec<f64>> {
-    crate::returns::validate_history(returns)?;
+#[cold]
+fn to_drawdown_series_log(returns: &[f64]) -> Result<Vec<f64>> {
     // Accumulate relative to the latest peak, so a tiny loss following a
     // large absolute wealth level is not cancelled by subtracting log peaks.
     let mut relative_log_wealth = NeumaierAccumulator::new();
@@ -109,6 +89,98 @@ pub(crate) fn to_drawdown_series(returns: &[f64]) -> Result<Vec<f64>> {
             return Err(Error::Internal("drawdown loss is not representable".into()));
         }
         path.push(loss);
+    }
+    Ok(path)
+}
+
+/// Construct one peak-relative drawdown per observed investment return.
+///
+/// # Arguments
+///
+/// * `returns` - Finite simple investment returns no smaller than `-1`;
+///   exact `-1` is permitted only as the final observation.
+///
+/// # Errors
+///
+/// Rejects invalid return histories and unrepresentable log-wealth arithmetic.
+pub(crate) fn to_drawdown_series(returns: &[f64]) -> Result<Vec<f64>> {
+    crate::returns::validate_history(returns)?;
+    to_drawdown_series_validated(returns)
+}
+
+/// Construct one peak-relative drawdown for an already-validated return slice.
+pub(crate) fn to_drawdown_series_validated(returns: &[f64]) -> Result<Vec<f64>> {
+    let mut path = Vec::with_capacity(returns.len());
+    let mut d = 0.0_f64;
+    let mut w_rel = 1.0_f64;
+    let mut deep = false;
+    for &value in returns {
+        if value <= -1.0 {
+            d = 0.0;
+            w_rel = 1.0;
+            deep = false;
+            path.push(-1.0);
+            continue;
+        }
+        if deep {
+            if value.abs() > 0.5 || (value != 0.0 && value.abs() < 1e-12) {
+                return to_drawdown_series_log(returns);
+            }
+            let new_w = w_rel * (1.0 + value);
+            if !new_w.is_normal() || new_w <= 1e-200 {
+                return to_drawdown_series_log(returns);
+            }
+            if (new_w - 1.0).abs() <= 1e-13 {
+                return to_drawdown_series_log(returns);
+            }
+            if new_w > 1.0 {
+                deep = false;
+                d = 0.0;
+                w_rel = 1.0;
+                path.push(0.0);
+            } else {
+                w_rel = new_w;
+                path.push(new_w - 1.0);
+            }
+            continue;
+        }
+        if d == 0.0 {
+            if value >= 0.0 {
+                path.push(0.0);
+                continue;
+            }
+            if value > -0.5 && value.is_normal() {
+                d = value;
+                path.push(value);
+                continue;
+            }
+            return to_drawdown_series_log(returns);
+        }
+        if value.abs() > 0.5 {
+            return to_drawdown_series_log(returns);
+        }
+        let new_d = (d + value) + d * value;
+        if !new_d.is_finite() {
+            return to_drawdown_series_log(returns);
+        }
+        let scale = d.abs() + value.abs();
+        if new_d.abs() <= 1e-13 * scale && new_d != 0.0 {
+            return to_drawdown_series_log(returns);
+        }
+        if new_d >= 0.0 {
+            d = 0.0;
+            path.push(0.0);
+        } else if !new_d.is_normal() {
+            return to_drawdown_series_log(returns);
+        } else if new_d <= -0.5 {
+            deep = true;
+            w_rel = 1.0 + new_d;
+            d = new_d;
+            path.push(new_d);
+        } else {
+            d = new_d;
+            path.push(new_d);
+        }
     }
     Ok(path)
 }
@@ -203,6 +275,107 @@ pub(crate) fn drawdown_details(
     });
     episodes.truncate(n);
     Ok(episodes)
+}
+
+#[derive(Clone, Copy)]
+struct RawEpisode {
+    start: usize,
+    valley: usize,
+    end: Option<usize>,
+    max_drawdown: f64,
+}
+
+impl PartialEq for RawEpisode {
+    fn eq(&self, other: &Self) -> bool {
+        self.max_drawdown.to_bits() == other.max_drawdown.to_bits()
+            && self.start == other.start
+            && self.valley == other.valley
+    }
+}
+
+impl Eq for RawEpisode {}
+
+impl PartialOrd for RawEpisode {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for RawEpisode {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.max_drawdown
+            .total_cmp(&other.max_drawdown)
+            .then(self.start.cmp(&other.start))
+            .then(self.valley.cmp(&other.valley))
+    }
+}
+
+/// Top-N deepest episodes from validated drawdown endpoints (without the opening zero).
+///
+/// `dates` must have length `endpoints.len() + 1` in strictly increasing order,
+/// where `dates[0]` is the opening baseline valuation date.
+pub(crate) fn drawdown_details_endpoints_validated(
+    endpoints: &[f64],
+    dates: &[Date],
+    n: usize,
+) -> Result<Vec<DrawdownEpisode>> {
+    if endpoints.is_empty() || n == 0 {
+        return Ok(Vec::new());
+    }
+    if endpoints.len() + 1 != dates.len() {
+        return Err(Error::Validation(
+            "drawdown dates must exactly align and strictly increase".into(),
+        ));
+    }
+    let mut episodes = Vec::with_capacity((endpoints.len() / 8).clamp(16, 1024));
+    let mut state: Option<(usize, usize, f64)> = None;
+    for (idx, &value) in endpoints.iter().enumerate() {
+        let i = idx + 1;
+        if value < 0.0 {
+            match state.as_mut() {
+                Some((_, valley, depth)) if value < *depth => {
+                    *valley = i;
+                    *depth = value;
+                }
+                None => state = Some((idx, i, value)),
+                _ => {}
+            }
+        } else if let Some((start, valley, max_drawdown)) = state.take() {
+            episodes.push(RawEpisode {
+                start,
+                valley,
+                end: Some(i),
+                max_drawdown,
+            });
+        }
+    }
+    if let Some((start, valley, max_drawdown)) = state {
+        episodes.push(RawEpisode {
+            start,
+            valley,
+            end: None,
+            max_drawdown,
+        });
+    }
+    if episodes.len() > n {
+        episodes.select_nth_unstable(n);
+        episodes.truncate(n);
+    }
+    episodes.sort_unstable();
+    let last_date = dates[dates.len() - 1];
+    Ok(episodes
+        .into_iter()
+        .map(|ep| {
+            let end_date = ep.end.map_or(last_date, |ei| dates[ei]);
+            DrawdownEpisode {
+                start: dates[ep.start],
+                valley: dates[ep.valley],
+                end: ep.end.map(|ei| dates[ei]),
+                duration_days: (end_date - dates[ep.start]).whole_days(),
+                max_drawdown: ep.max_drawdown,
+            }
+        })
+        .collect())
 }
 
 /// Select deepest episode valleys from an internally validated path.

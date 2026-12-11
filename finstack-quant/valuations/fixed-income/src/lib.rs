@@ -89,28 +89,20 @@ pub mod cs01_z_spread;
 pub(crate) mod floating_reset_descriptors;
 pub(crate) mod rates_credit;
 
-/// Bond module - Fixed and floating rate bonds.
 pub mod bond;
 /// Bond future module - Bond futures contracts.
 pub mod bond_future;
-/// Convertible bond module.
 pub mod convertible;
-/// Dollar roll module - MBS dollar rolls.
 pub mod dollar_roll;
-/// Fixed income TRS module - Fixed income index total return swaps.
 pub mod fi_trs;
-/// Inflation-linked bond module.
 pub mod inflation_linked_bond;
 /// Quote arithmetic shared by term loans and revolving credit facilities.
 pub mod loan_quotes;
 /// Dated loan terms shared by term loans and revolving credit facilities.
 pub mod loan_terms;
-/// MBS passthrough module - Agency MBS pass-throughs.
 pub mod mbs_passthrough;
 pub mod revolving_credit;
-/// TBA module - To Be Announced trades.
 pub mod tba;
-/// Term loan module.
 pub mod term_loan;
 
 pub use bond::bond_quote::BondQuoteInput;

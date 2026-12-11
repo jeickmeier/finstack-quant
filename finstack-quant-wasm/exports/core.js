@@ -55,6 +55,8 @@ wasm.Tenor.prototype.toYearsWithContext = function toYearsWithContext(
  * The class of the handle selects the store: discount, forward, hazard,
  * inflation, price and base-correlation curves; volatility surfaces; FX
  * delta-quoted surfaces; and SABR cubes. The context is changed in place.
+ * A `DiscountCurve` without a calibration recipe keeps the overnight projection
+ * already registered for its id; `insertDiscountWithProjection` sets or clears it.
  *
  * @param curve - A `DiscountCurve`, `ForwardCurve`, `HazardCurve`, `InflationCurve`, `PriceCurve`, `BaseCorrelationCurve`, `VolSurface`, `FxDeltaVolSurface` or `VolCube` handle; its data is shared with the context, not copied.
  * @returns This context, updated in place, so calls can be chained.
@@ -124,6 +126,7 @@ wasm.MarketContext.prototype.insertPrice = function insertPrice(id, value, curre
 };
 
 chain(wasm.MarketContext, [
+  'insertDiscountWithProjection',
   'insertFx',
   'insertCreditIndex',
   'insertSeries',

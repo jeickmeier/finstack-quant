@@ -97,7 +97,7 @@ pub struct OvernightRateReplay {
 /// The accumulator lets path-dependent pricers checkpoint a partially accrued
 /// coupon and resume it without replaying earlier observations. It preserves
 /// the exact simple-versus-compounded and daily-versus-period constraint
-/// semantics of [`OvernightObservationSchedule::replay`].
+/// semantics of [`OvernightObservationSchedule::advance`].
 #[derive(Debug, Clone)]
 pub struct OvernightRateAccumulator {
     observations: Arc<[OvernightObservationSlice]>,
@@ -354,52 +354,6 @@ impl OvernightObservationSchedule {
         Ok(result)
     }
 
-    /// Replay observation rates through a full or partial accrual end date.
-    ///
-    /// The callback is invoked once for every included slice and may source a
-    /// historical fixing, a forward projection, or a simulated path rate. For
-    /// a partial ending inside a weekend or holiday carry interval, the
-    /// callback receives a clipped `weight_end` and `weight_days`; the fixing
-    /// date remains unchanged.
-    ///
-    /// # Arguments
-    ///
-    /// * `accrual_end` - Exercise or payment date ending the replayed accrual;
-    ///   it must lie in the inclusive range from the compiled accrual start to
-    ///   the compiled contractual end.
-    /// * `day_count_basis` - Annual overnight basis in days, normally `360.0`
-    ///   for SOFR or €STR and `365.0` for SONIA.
-    /// * `constraints` - Index floor/cap bounds and their daily-versus-period
-    ///   application convention; values are in basis points.
-    /// * `observation_rate` - Callback returning the decimal annual rate for a
-    ///   supplied dated observation slice.
-    ///
-    /// # Returns
-    ///
-    /// The annualized projected and constrained index rates plus the calendar
-    /// weight used to annualize them. A zero-length replay returns zero rates
-    /// and zero weight without invoking `observation_rate`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] when the partial end lies outside the
-    /// compiled period, the basis or bounds are non-finite, or a non-empty
-    /// replay has no compiled observations or a zero-length shifted observation
-    /// window. Callback errors propagate unchanged.
-    pub fn replay<F>(
-        &self,
-        accrual_end: Date,
-        day_count_basis: f64,
-        constraints: OvernightRateConstraints,
-        mut observation_rate: F,
-    ) -> Result<OvernightRateReplay>
-    where
-        F: FnMut(&OvernightObservationSlice) -> Result<f64>,
-    {
-        let mut accumulator = self.accumulator(day_count_basis, constraints)?;
-        self.advance(&mut accumulator, accrual_end, &mut observation_rate)
-    }
-
     fn advance_inner<F>(
         &self,
         accumulator: &mut OvernightRateAccumulator,
@@ -572,7 +526,7 @@ impl OvernightRateAccumulator {
     ///
     /// Returns [`Error::Validation`] if a non-empty accrued interval contains
     /// no compiled business-day observation.
-    pub fn result(&self) -> Result<OvernightRateReplay> {
+    pub(crate) fn result(&self) -> Result<OvernightRateReplay> {
         let weight_days = non_negative_days(
             self.observation_start,
             self.weight_end,

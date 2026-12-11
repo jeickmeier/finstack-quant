@@ -85,3 +85,51 @@ test('rolled OIS pricing still requires the SOFR fixing', () => {
   published.free();
   market.free();
 });
+
+test('replacing an overnight source preserves and refreshes its projection', () => {
+  const curve = core.DiscountCurve.flat('OIS', AS_OF, 0.04, 'act_365f');
+  const seed = new core.MarketContext();
+  seed.insert(curve);
+  const state = JSON.parse(seed.toJson());
+  state.overnight_projections = { OIS: { index_id: 'SOFR', projection_curve_id: 'PROJ' } };
+  const market = core.MarketContext.fromJson(JSON.stringify(state));
+  for (const [replacement, rate] of [
+    [market.getDiscount('OIS'), 0.04],
+    [core.DiscountCurve.flat('OIS', AS_OF, 0.07, 'act_365f'), 0.07],
+  ]) {
+    market.insert(replacement);
+    assert.deepEqual(market.curveIds().sort(), ['OIS', 'PROJ']);
+    const forward = market.getForward('PROJ');
+    assert.ok(Math.abs(forward.df(1) - Math.exp(-rate)) < 1e-14);
+    assert.deepEqual(
+      JSON.parse(market.toJson()).overnight_projections,
+      state.overnight_projections
+    );
+    forward.free();
+    replacement.free();
+  }
+  market.free();
+  seed.free();
+  curve.free();
+});
+
+test('insertDiscountWithProjection sets and clears the overnight role', () => {
+  const curve = core.DiscountCurve.flat('OIS', AS_OF, 0.04, 'act_365f');
+  const link = { index_id: 'SOFR', projection_curve_id: 'PROJ' };
+  const market = new core.MarketContext();
+  assert.equal(market.insertDiscountWithProjection(curve, link), market);
+  assert.deepEqual(market.curveIds().sort(), ['OIS', 'PROJ']);
+  assert.deepEqual(JSON.parse(market.toJson()).overnight_projections, { OIS: link });
+  market.insertDiscountWithProjection(curve, null);
+  assert.deepEqual(market.curveIds(), ['OIS']);
+  assert.ok(!JSON.parse(market.toJson()).overnight_projections);
+  for (const invalid of [
+    { index_id: 'FIXING:SOFR', projection_curve_id: 'PROJ' },
+    { index_id: 'SOFR' },
+  ]) {
+    assert.throws(() => market.insertDiscountWithProjection(curve, invalid));
+    assert.deepEqual(market.curveIds(), ['OIS']);
+  }
+  market.free();
+  curve.free();
+});

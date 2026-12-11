@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use pyo3::prelude::*;
 
-use super::helpers::{CurveOptions, extract_expiry_clock, parse_option};
+use super::helpers::{CurveOptions, extract_expiry_clock};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::extract_real_f64;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
@@ -45,7 +45,7 @@ impl PyFxDeltaVolSurface {
     #[new]
     #[pyo3(
         signature = (id, pair, expiries, atm_vols, rr_25d, bf_25d, **options),
-        text_signature = "(id, pair, expiries, atm_vols, rr_25d, bf_25d, *, delta_convention, atm_convention, butterfly_convention, rr_10d=None, bf_10d=None, expiry_clock=None)"
+        text_signature = "(id, pair, expiries, atm_vols, rr_25d, bf_25d, *, rr_10d=None, bf_10d=None, expiry_clock=None)"
     )]
     fn new(
         id: &str,
@@ -78,9 +78,6 @@ impl PyFxDeltaVolSurface {
         };
 
         let options = CurveOptions::new("FxDeltaVolSurface", options)?;
-        let delta_convention = options.required("delta_convention", parse_option)?;
-        let atm_convention = options.required("atm_convention", parse_option)?;
-        let butterfly_convention = options.required("butterfly_convention", parse_option)?;
         let rr_10d = options.optional("rr_10d", |obj| extract_quotes(obj.extract()?, "rr_10d"))?;
         let bf_10d = options.optional("bf_10d", |obj| extract_quotes(obj.extract()?, "bf_10d"))?;
         let expiry_clock = options.optional("expiry_clock", extract_expiry_clock)?;
@@ -88,9 +85,6 @@ impl PyFxDeltaVolSurface {
         let surface = FxDeltaVolSurface::from_params(FxDeltaVolSurfaceParams {
             id: CurveId::from(id),
             pair: parsed_pair,
-            delta_convention,
-            atm_convention,
-            butterfly_convention,
             expiries: extract_quotes(expiries, "expiries")?,
             atm_vols: extract_quotes(atm_vols, "atm_vols")?,
             rr_25d: extract_quotes(rr_25d, "rr_25d")?,
@@ -117,9 +111,6 @@ py_getters!(PyFxDeltaVolSurface("FxDeltaVolSurface", module = "finstack_quant.co
     rr_10d -> Option<Vec<f64>> = s.inner.rr_10d().map(<[f64]>::to_vec);
     bf_10d -> Option<Vec<f64>> = s.inner.bf_10d().map(<[f64]>::to_vec);
     pair -> String = s.inner.pair().to_string();
-    delta_convention -> String = s.inner.delta_convention().to_string();
-    atm_convention -> String = s.inner.atm_convention().to_string();
-    butterfly_convention -> String = s.inner.butterfly_convention().to_string();
     quote_type -> String = s.inner.quote_type().to_string();
     expiry_clock -> Option<crate::bindings::core::dates::daycount::PyVolatilityClock> = s
         .inner

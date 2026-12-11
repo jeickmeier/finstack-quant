@@ -128,7 +128,7 @@ pub(crate) fn pv_mtm_reset_raw(
 
 /// Enumerate the complete MtM-resetting cashflow stream for `cashflow_schedule`.
 ///
-/// Projects the native dated events consumed by both [`pv_mtm_reset`] and the reporting schedule as
+/// Projects the native dated events consumed by both [`pv_mtm_reset_raw`] and the reporting schedule as
 /// `CashFlow` records in each leg's native currency (no FX conversion, no
 /// discounting — `cashflow_schedule` is the pre-PV reporting view). Both legs
 /// use their own schedule conventions and exact historical fixings.
@@ -498,7 +498,7 @@ pub(crate) fn mtm_cashflow_schedule(
 /// Per-period resetting-leg notional under CIP no-FX-vol: `N_C / X_t^FRA`.
 ///
 /// Uses *relative* discount factors from `as_of` via
-/// [`Discounting::df_between_dates`](finstack_quant_core::market_data::traits::Discounting::df_between_dates) so the CIP forward FX
+/// [`Discounting::df_between_dates`] so the CIP forward FX
 /// `X_t^FRA = spot_x_at_as_of · P_R(as_of, t) / P_C(as_of, t)` is consistent
 /// with the spot rate observed at `as_of`. Using absolute DFs from each curve's
 /// base date would only agree when `as_of == curve.base_date` — i.e., the same

@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use finstack_quant_core::canonical::{content_hash, to_canonical_bytes};
-use finstack_quant_core::contract::LoadLimits;
 use finstack_quant_core::dates::{Date, DateExt, create_date};
 use finstack_quant_core::types::IssuerId;
 use finstack_quant_factor::FactorModelConfigEnvelope;
@@ -31,14 +30,18 @@ fn config_bytes(overrides: &str) -> Vec<u8> {
 fn factor_model_envelope_has_golden_canonical_bytes_hash_and_order_invariance() {
     let first_bytes = config_bytes(r#"{"rates:usd":2.0,"credit:acme":1.0}"#);
     let second_bytes = config_bytes(r#"{"credit:acme":1.0,"rates:usd":2.0}"#);
-    FactorModelConfigEnvelope::from_slice_strict(&first_bytes, &LoadLimits::default())
-        .expect("first factor model is strictly valid");
-    FactorModelConfigEnvelope::from_slice_strict(&second_bytes, &LoadLimits::default())
-        .expect("second factor model is strictly valid");
     let first: FactorModelConfigEnvelope =
         serde_json::from_slice(&first_bytes).expect("first envelope parses");
     let second: FactorModelConfigEnvelope =
         serde_json::from_slice(&second_bytes).expect("second envelope parses");
+    first
+        .config
+        .validate()
+        .expect("first factor model is valid");
+    second
+        .config
+        .validate()
+        .expect("second factor model is valid");
 
     let canonical = to_canonical_bytes(&first).expect("factor model canonicalizes");
     assert_eq!(
@@ -46,7 +49,7 @@ fn factor_model_envelope_has_golden_canonical_bytes_hash_and_order_invariance() 
         include_bytes!("data/canonical/factor_model_config.json")
     );
     assert_eq!(
-        first.content_hash().expect("factor model hashes"),
+        content_hash(&first).expect("factor model hashes"),
         include_str!("data/canonical/factor_model_config.sha256").trim()
     );
     assert_eq!(
@@ -60,7 +63,7 @@ fn eom_months_before(end: Date, steps: i32) -> Date {
     stepped.end_of_month()
 }
 
-/// Reload until `to_canonical_bytes(from_slice_strict(bytes)) == bytes`.
+/// Reload until `to_canonical_bytes(from_json(bytes)) == bytes`.
 ///
 /// Some f64 values are not a fixed point of JSON parse → Ryu shortest
 /// emit. The checked-in golden must be that fixed point so the load path
@@ -68,7 +71,7 @@ fn eom_months_before(end: Date, steps: i32) -> Date {
 fn stabilize_canonical_bytes(model: &CreditFactorModel) -> Vec<u8> {
     let mut bytes = to_canonical_bytes(model).expect("credit factor model canonicalizes");
     for _ in 0..8 {
-        let (reloaded, _) = CreditFactorModel::from_slice_strict(&bytes, &LoadLimits::default())
+        let reloaded = CreditFactorModel::from_json(std::str::from_utf8(&bytes).expect("UTF-8"))
             .expect("reload while stabilizing canonical bytes");
         let next = to_canonical_bytes(&reloaded).expect("reloaded model canonicalizes");
         if next == bytes {
@@ -173,8 +176,8 @@ fn credit_factor_model_has_exact_canonical_bytes_and_hash() {
     if std::env::var_os("FQ_UPDATE_CANONICAL_GOLDENS").is_some() {
         let model = build_canonical_credit_model();
         let canonical = stabilize_canonical_bytes(&model);
-        let (reloaded, _) =
-            CreditFactorModel::from_slice_strict(&canonical, &LoadLimits::default())
+        let reloaded =
+            CreditFactorModel::from_json(std::str::from_utf8(&canonical).expect("UTF-8"))
                 .expect("reload stabilized model");
         let hash = content_hash(&reloaded).expect("credit factor model hashes");
         std::fs::create_dir_all(&directory).expect("create canonical fixture directory");
@@ -190,9 +193,8 @@ fn credit_factor_model_has_exact_canonical_bytes_and_hash() {
         live, source,
         "checked-in credit factor model must match a fresh calibration"
     );
-    let (model, report) = CreditFactorModel::from_slice_strict(&source, &LoadLimits::default())
-        .expect("strict credit factor model");
-    assert!(!report.has_errors());
+    let model = CreditFactorModel::from_json(std::str::from_utf8(&source).expect("UTF-8"))
+        .expect("valid credit factor model");
     let canonical = to_canonical_bytes(&model).expect("credit factor model canonicalizes");
     let hash = content_hash(&model).expect("credit factor model hashes");
 

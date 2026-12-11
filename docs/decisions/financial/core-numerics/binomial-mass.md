@@ -7,7 +7,7 @@
 
 ## Scope and input domain
 
-`math/distributions.rs::binomial_pmf_all[_into]`: all count probabilities k=0..n for homogeneous independent Bernoulli trials. This function does not supply heterogeneous default probabilities or dependence.
+`math/distributions.rs::binomial_pmf_all_into`: all count probabilities k=0..n for homogeneous independent Bernoulli trials. This function does not supply heterogeneous default probabilities or dependence.
 
 ## Accepted decision: checked full binomial probability mass
 
@@ -19,7 +19,7 @@ remain pending; source-observed behavior is retained below.
    P(K=k)=choose(n,k)*p^k*(1-p)^(n-k), k=0..n, for n common-probability independent
    Bernoulli trials. The supplied p may itself be conditional on an owner's
    factor state; core does not assume the resulting unconditional credit pool is
-   independent. Retain `binomial_pmf_all(n,p)->Result<Vec<f64>>` and
+   independent. Retain
    `binomial_pmf_all_into(out,n,p)->Result<()>`, one canonical kernel and ascending
    count order, always exactly n+1 entries. No Option, result/report class,
    individual-cell/log/sparse API, alternate-method selector or distribution state.

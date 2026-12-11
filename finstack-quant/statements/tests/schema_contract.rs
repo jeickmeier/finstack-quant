@@ -260,7 +260,6 @@ fn representative_statement_result() -> StatementResult {
             node_id: "interest_coverage".to_string(),
             period,
         }],
-        ..EvalStats::default()
     };
     result
 }

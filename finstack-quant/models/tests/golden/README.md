@@ -47,9 +47,9 @@ Convention mapping, because a mismatch here looks like a pricing bug:
   50-digit precision.
 
 The 5e-9 closed-form tolerance is not slack. Adjudicated against 50-digit mpmath,
-finstack's `norm_cdf` (statrs `erfc`) carries up to ~1e-9 relative price error at
-moderate moneyness, while QuantLib's CDF carries up to ~2.5e-9 on far-OTM tail
-prices — where finstack is the more accurate side.
+finstack's `norm_cdf` (`libm::erfc`) matches to near double precision, while
+QuantLib's CDF carries up to ~2.5e-9 on far-OTM tail prices — where finstack is
+the more accurate side.
 
 Every case variant accepts an optional `skip: bool` (`#[serde(default)]`, so
 absent means `false`) as an escape hatch for a known-divergent case that is worth

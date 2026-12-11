@@ -1,12 +1,13 @@
-//! Python bindings for portfolio valuation: `value_portfolio`, `PortfolioValuation`
-//! and `PositionValue`.
+//! Python bindings for portfolio valuation: `value_portfolio`,
+//! `revalue_affected` (selective revaluation), `aggregate_by_book` (book
+//! hierarchy rollup), `PortfolioValuation` and `PositionValue`.
 
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::valuations::PyValuationResult;
@@ -54,10 +55,21 @@ py_getters!(PyPositionValue("PositionValue", module = "finstack_quant.portfolio.
     valuation_result -> Option<PyValuationResult> = s
         .inner
         .valuation_result
-        .clone()
+        .as_deref()
+        .cloned()
         .map(|inner| PyValuationResult { inner });
 });
 serde_repr!(PyPositionValue, "PositionValue");
+
+serde_getters!(
+    PyPositionValue(
+        "PositionValue",
+        module = "finstack_quant.portfolio._valuation"
+    ) | s
+        | {
+            metric_bases = &s.inner.metric_bases;
+        }
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation")]
 #[pyclass(
@@ -125,22 +137,20 @@ serde_repr!(PyPortfolioValuation, "PortfolioValuation");
 impl PyPortfolioValuation {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.get_position_value")]
     #[pyo3(text_signature = "($self, position_id)")]
-    fn get_position_value(&self, position_id: &str) -> PyResult<PyPositionValue> {
+    fn get_position_value(&self, position_id: &str) -> Option<PyPositionValue> {
         self.inner
             .get_position_value(position_id)
             .map(|value| PyPositionValue {
                 inner: value.clone(),
             })
-            .ok_or_else(|| crate::errors::key_error(format!("position '{position_id}' not valued")))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.get_entity_value")]
     #[pyo3(text_signature = "($self, entity_id)")]
-    fn get_entity_value(&self, entity_id: &str) -> PyResult<PyMoney> {
+    fn get_entity_value(&self, entity_id: &str) -> Option<PyMoney> {
         self.inner
             .get_entity_value(entity_id)
             .map(|money| PyMoney::from_inner(*money))
-            .ok_or_else(|| crate::errors::key_error(format!("entity '{entity_id}' not valued")))
     }
 
     fn __len__(&self) -> usize {
@@ -175,6 +185,21 @@ fn value_portfolio(
     let portfolio = &portfolio.inner;
     let market = &market.inner;
     let config = finstack_quant_core::config::FinstackConfig::default();
+    let options = valuation_options(strict_risk, metrics)?;
+    let valuation = py
+        .detach(|| {
+            finstack_quant_portfolio::valuation::value_portfolio(
+                portfolio, market, &config, &options,
+            )
+        })
+        .map_err(portfolio_to_py)?;
+    Ok(PyPortfolioValuation::from_inner(valuation))
+}
+
+fn valuation_options(
+    strict_risk: Option<bool>,
+    metrics: Option<Vec<String>>,
+) -> PyResult<finstack_quant_portfolio::valuation::PortfolioValuationOptions> {
     let mut options = finstack_quant_portfolio::valuation::PortfolioValuationOptions {
         // Strict parse shared with WASM: an unknown metric name is a ValueError
         // naming the closest standard identifiers, not a silent PV-only run.
@@ -187,14 +212,57 @@ fn value_portfolio(
     if let Some(strict_risk) = strict_risk {
         options.strict_risk = strict_risk;
     }
+    Ok(options)
+}
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "revalue_affected")]
+#[pyfunction]
+#[pyo3(signature = (portfolio, market, prior, changed, strict_risk=None, metrics=None))]
+fn revalue_affected(
+    py: Python<'_>,
+    portfolio: PyRef<'_, PyPortfolio>,
+    market: PyRef<'_, PyMarketContext>,
+    prior: PyRef<'_, PyPortfolioValuation>,
+    changed: &Bound<'_, PyAny>,
+    strict_risk: Option<bool>,
+    metrics: Option<Vec<String>>,
+) -> PyResult<PyPortfolioValuation> {
+    let changed: Vec<finstack_quant_portfolio::dependencies::MarketFactorKey> =
+        crate::bindings::json_bridge::py_to_serde(py, changed, "changed")?;
+    let options = valuation_options(strict_risk, metrics)?;
+    let portfolio = &portfolio.inner;
+    let market = &market.inner;
+    let prior = &prior.inner;
+    let config = finstack_quant_core::config::FinstackConfig::default();
     let valuation = py
         .detach(|| {
-            finstack_quant_portfolio::valuation::value_portfolio(
-                portfolio, market, &config, &options,
+            finstack_quant_portfolio::valuation::revalue_affected(
+                portfolio, market, &config, &options, prior, &changed,
             )
         })
         .map_err(portfolio_to_py)?;
     Ok(PyPortfolioValuation::from_inner(valuation))
+}
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "aggregate_by_book")]
+#[pyfunction]
+#[pyo3(signature = (valuation, portfolio))]
+fn aggregate_by_book<'py>(
+    py: Python<'py>,
+    valuation: PyRef<'_, PyPortfolioValuation>,
+    portfolio: PyRef<'_, PyPortfolio>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let totals = finstack_quant_portfolio::grouping::aggregate_by_book(
+        &valuation.inner,
+        &portfolio.inner.books,
+        portfolio.inner.base_currency,
+    )
+    .map_err(portfolio_to_py)?;
+    let out = PyDict::new(py);
+    for (book_id, money) in totals {
+        out.set_item(book_id.as_str(), PyMoney::from_inner(money))?;
+    }
+    Ok(out)
 }
 
 /// Register the valuation bindings on the portfolio submodule.
@@ -202,5 +270,7 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPositionValue>()?;
     m.add_class::<PyPortfolioValuation>()?;
     m.add_function(pyo3::wrap_pyfunction!(value_portfolio, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(revalue_affected, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(aggregate_by_book, m)?)?;
     Ok(())
 }

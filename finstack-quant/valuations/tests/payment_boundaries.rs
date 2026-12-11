@@ -1,3 +1,4 @@
+use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -615,7 +616,10 @@ fn commodity_forward_and_swap_keep_cash_due_today() {
         .expect("commodity curve");
     let cases: [(&dyn Instrument, Date); 2] = [
         (&forward, forward.payment_date().expect("forward payment")),
-        (&swap, swap.payment_schedule().expect("swap schedule")[0]),
+        (
+            &swap,
+            swap.dated_cashflows(&market, base).expect("swap schedule")[0].0,
+        ),
     ];
     for (instrument, payment) in cases {
         assert_payment_boundary(instrument, &market, payment);

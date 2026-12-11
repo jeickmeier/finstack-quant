@@ -33,8 +33,7 @@ const SCENARIO_BATCH_MAX_ACTIVE_STATES: usize = 8;
 /// ```compile_fail
 /// use finstack_quant_portfolio::scenarios::ScenarioRevalueEnvelope;
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ScenarioRevalueView {
     /// Stressed portfolio valuation.
     pub valuation: crate::valuation::PortfolioValuation,
@@ -52,10 +51,10 @@ struct AppliedScenarioState<'a> {
 fn selective_invalidation(
     portfolio: &Portfolio,
     changes: &ScenarioChangeManifest,
+    opening: &MarketContext,
     market: &MarketContext,
-) -> Result<Option<PositionInvalidation>> {
+) -> Option<PositionInvalidation> {
     if changes.as_of_changed
-        || changes.portfolio_shape_changed
         || changes.all_dirty
         || portfolio.dependency_index().indexed_position_count() != portfolio.positions.len()
         || changes
@@ -63,7 +62,7 @@ fn selective_invalidation(
             .iter()
             .any(|index| *index >= portfolio.positions.len())
     {
-        return Ok(None);
+        return None;
     }
 
     let mut changed_factors = Vec::with_capacity(changes.market_targets.len());
@@ -95,27 +94,28 @@ fn selective_invalidation(
             // targets have no exact normalized dependency key. Selective reuse
             // cannot conservatively express those changes, so reprice the full book.
             ScenarioMarketTarget::Fx { .. } | ScenarioMarketTarget::VolatilityIndex { .. } => {
-                return Ok(None);
+                return None;
             }
         };
         changed_factors.push(key);
     }
 
-    let mut reprice_indices = if changed_factors.is_empty() {
-        Vec::new()
-    } else {
+    let Ok(mut reprice_indices) =
         portfolio
             .dependency_index()
-            .affected_positions(&changed_factors, market)?
+            .affected_between(&changed_factors, opening, market)
+    else {
+        // Let canonical pricing report the first missing input in holding order.
+        return None;
     };
     reprice_indices.extend(changes.changed_instrument_indices.iter().copied());
 
     let invalidation = PositionInvalidation::new(reprice_indices, false);
-    Ok(Some(if changes.changed_instrument_indices.is_empty() {
+    Some(if changes.changed_instrument_indices.is_empty() {
         invalidation
     } else {
         invalidation.with_authoritative_portfolio_change()
-    }))
+    })
 }
 
 /// Apply a scenario to a portfolio.
@@ -165,7 +165,6 @@ fn apply_scenario<'a>(
         market: &mut market_copy,
         model: None,
         instruments: instruments.as_mut(),
-        rate_bindings: None,
         calendar: None,
         as_of: portfolio.as_of,
     };
@@ -180,7 +179,6 @@ fn apply_scenario<'a>(
         .apply(scenario, &mut ctx)
         .map_err(|e| Error::scenario(e.kind(), e.to_string()))?;
     let as_of = ctx.as_of;
-    drop(ctx);
 
     let portfolio = if scenario.mutates_instruments() {
         let mut portfolio_copy = portfolio.clone();
@@ -318,8 +316,7 @@ pub fn apply_scenario_and_revalue(
 /// `by_position` is deterministically ordered: positions present in the
 /// stressed valuation come first, in stressed-valuation order, followed by any
 /// position that only exists in the base valuation, in base-valuation order.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ScenarioPnl {
     /// Total scenario P&L in the portfolio base currency
     /// (`stressed.total_base_currency - base.total_base_currency`).
@@ -331,8 +328,7 @@ pub struct ScenarioPnl {
 
 /// One scenario's P&L with its provenance: each ordered entry of
 /// [`scenario_pnl`].
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ScenarioPnlBatchItem {
     /// Identifier copied from the input scenario.
     pub scenario_id: String,
@@ -385,8 +381,7 @@ fn diff_valuations(
 }
 
 /// Attribution of a stressed portfolio under a market-then-contract sequence.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ScenarioAttributionView {
     /// Stressed portfolio valuation and complete scenario application report.
     pub revaluation: ScenarioRevalueView,
@@ -628,8 +623,9 @@ pub fn scenario_pnl(
             let invalidation = selective_invalidation(
                 stressed_portfolio.as_ref(),
                 &report.changes,
+                market,
                 &stressed_market,
-            )?;
+            );
             let market_state = plan.register_market(Cow::Owned(stressed_market), as_of);
             let portfolio_state = match stressed_portfolio {
                 Cow::Borrowed(_) => shared_portfolio,
@@ -1194,6 +1190,7 @@ mod tests {
             risk_metrics_complete: true,
             risk_error: None,
             inapplicable_metrics: Vec::new(),
+            metric_bases: Default::default(),
             valuation_result: None,
         };
         let mut position_values = IndexMap::new();
@@ -1249,9 +1246,13 @@ mod tests {
         };
 
         assert!(
-            selective_invalidation(&portfolio, &changes, &MarketContext::new())
-                .expect("invalidation")
-                .is_none(),
+            selective_invalidation(
+                &portfolio,
+                &changes,
+                &MarketContext::new(),
+                &MarketContext::new()
+            )
+            .is_none(),
             "an FX quote can feed triangulated native-PV crosses, so the full book must reprice"
         );
     }

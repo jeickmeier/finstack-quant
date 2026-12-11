@@ -3,25 +3,28 @@
 use crate::Portfolio;
 use crate::error::{Error, Result};
 use crate::evaluation::try_map_positions;
-use crate::fx::{convert_to_base, spot_rate_to_base};
+use crate::fx::spot_rate_to_base;
+use crate::metrics::checked_contribution;
 use crate::position::Position;
 use crate::types::PositionId;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::InstrumentId;
-use finstack_quant_valuations::instruments::PricingOptions;
 use finstack_quant_valuations::instruments::composite::CompositeInstrument;
 use finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope;
 use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
-use finstack_quant_valuations::metrics::{MetricId, is_additive_metric};
+use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations::metrics::{MetricAggregation, MetricBasis, MetricId};
+use finstack_quant_valuations::results::ValuationDetails;
+use finstack_quant_valuations::results::composite::{PrimitiveAggregate, PrimitiveExposure};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
+use std::sync::Arc;
 
 /// One primitive exposure path traced back to its owning portfolio position.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioPrimitivePath {
     /// Portfolio position containing the direct instrument or root composite.
@@ -36,13 +39,12 @@ pub struct PortfolioPrimitivePath {
     pub quantity: f64,
     /// Signed primitive value in portfolio base currency.
     pub value: Money,
-    /// Additive primitive risk measures in portfolio base currency.
+    /// Additive measures, with money in base currency and quantities in factor units.
     pub measures: IndexMap<MetricId, f64>,
 }
 
 /// Net and gross portfolio exposure for one primitive instrument identifier.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioPrimitiveAggregate {
     /// Primitive instrument identifier.
@@ -64,11 +66,10 @@ pub struct PortfolioPrimitiveAggregate {
 }
 
 /// Portfolio primitive decomposition retaining both path and concentration views.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioPrimitiveExposureReport {
-    /// Portfolio reporting currency used for every value and risk amount.
+    /// Reporting currency for PV and monetary risk. Quantities retain their factor units.
     pub base_currency: Currency,
     /// Position-aware primitive paths before overlap netting.
     pub paths: Vec<PortfolioPrimitivePath>,
@@ -99,42 +100,28 @@ pub fn primitive_exposures(
     market: &MarketContext,
     metrics: &[MetricId],
 ) -> Result<PortfolioPrimitiveExposureReport> {
-    if let Some(metric) = metrics.iter().find(|metric| !is_additive_metric(metric)) {
-        return Err(Error::invalid_input(format!(
-            "metric '{metric}' is non-additive and cannot be aggregated as a primitive portfolio exposure"
-        )));
-    }
-
     // One provider for the whole decomposition, as portfolio valuation does,
     // so quote-recalibrated metrics (cs01, bucketed DV01) are available.
     let options = finstack_quant_calibration::recalibration::pricing_options();
-    let report_position = |position: &Position| -> Result<PositionPrimitiveReport> {
+    let rows = try_map_positions(portfolio.positions(), |position| {
         position_primitive_report(portfolio, position, market, metrics, &options)
-    };
-    let per_position = try_map_positions(portfolio.positions(), report_position)?;
-
-    let mut paths = Vec::new();
-    let mut definitions = BTreeMap::<String, String>::new();
-    for report in per_position {
-        for (instrument_id, definition) in report.definitions {
-            register_definition(&mut definitions, &instrument_id, &definition)?;
-        }
-        paths.extend(report.paths);
-    }
-
+    })?;
+    let paths: Vec<_> = rows.into_iter().flatten().collect();
+    let aggregates = aggregate_paths(portfolio.base_currency, &paths)?;
     Ok(PortfolioPrimitiveExposureReport {
         base_currency: portfolio.base_currency,
-        aggregates: aggregate_paths(portfolio.base_currency, &paths)?,
-        paths,
+        aggregates,
+        paths: paths.into_iter().map(|path| path.row).collect(),
     })
 }
 
-struct PositionPrimitiveReport {
-    paths: Vec<PortfolioPrimitivePath>,
-    definitions: Vec<(
-        InstrumentId,
-        finstack_quant_valuations::instruments::json_loader::InstrumentJson,
-    )>,
+// Runtime evidence lives only through reduction. The owner is the actual
+// priced child, including metric defaults inherited from nested composites.
+struct PricedPath {
+    row: PortfolioPrimitivePath,
+    owner: Arc<dyn Instrument>,
+    bases: Arc<IndexMap<MetricId, MetricBasis>>,
+    theta_days: Option<f64>,
 }
 
 fn position_primitive_report(
@@ -143,150 +130,208 @@ fn position_primitive_report(
     market: &MarketContext,
     metrics: &[MetricId],
     options: &PricingOptions,
-) -> Result<PositionPrimitiveReport> {
-    let position_scale = position.scale_factor();
-    if let Some(composite) = position
-        .instrument
-        .as_any()
-        .downcast_ref::<CompositeInstrument>()
-    {
-        let report = composite
-            .primitive_exposures(market, portfolio.as_of, metrics, options.clone())
-            .map_err(|err| {
-                Error::valuation(position.position_id.clone(), err.kind(), err.to_string())
-            })?;
-        let mut paths = Vec::with_capacity(report.paths.len());
-        let mut definitions = Vec::with_capacity(report.paths.len());
-        for exposure in report.paths {
-            if let Some(definition) = exposure.instrument().and_then(instrument_json_of) {
-                definitions.push((exposure.instrument_id.clone(), definition));
+) -> Result<Vec<PricedPath>> {
+    let instrument = position.instrument.as_ref();
+    let composite = instrument.as_any().is::<CompositeInstrument>();
+    let registry = options
+        .metric_registry
+        .as_deref()
+        .unwrap_or_else(|| instrument.family().metrics());
+    if !composite {
+        for id in metrics {
+            if registry
+                .metric_basis(id, instrument)
+                .is_none_or(|basis| basis.aggregation == MetricAggregation::PositionOnly)
+            {
+                return Err(Error::invalid_input(format!(
+                    "metric '{id}' is non-additive on primitive '{}'",
+                    instrument.id()
+                )));
             }
-            let value = convert_to_base(
-                exposure.value,
-                portfolio.as_of,
-                market,
-                portfolio.base_currency,
-            )?;
-            let fx_rate = spot_rate_to_base(
-                exposure.value.currency(),
-                portfolio.as_of,
-                market,
-                portfolio.base_currency,
-            )?;
-            paths.push(PortfolioPrimitivePath {
-                position_id: position.position_id.clone(),
-                path: exposure.path,
-                instrument_id: exposure.instrument_id,
-                instrument_type: exposure.instrument_type,
-                quantity: exposure.quantity * position_scale,
-                value: Money::new(value.amount() * position_scale, portfolio.base_currency)?,
-                measures: exposure
-                    .measures
-                    .into_iter()
-                    .map(|(metric, amount)| (metric, amount * fx_rate * position_scale))
-                    .collect(),
-            });
         }
-        return Ok(PositionPrimitiveReport { paths, definitions });
     }
 
-    let definition = instrument_json_of(position.instrument.as_ref()).ok_or_else(|| {
-        Error::valuation(
-            position.position_id.clone(),
-            finstack_quant_core::ErrorKind::Validation,
-            "instrument is not registered for canonical serialization",
-        )
-    })?;
-    let instrument_id = InstrumentId::new(position.instrument.id());
-    let result = position
-        .instrument
-        .price_with_metrics(market, portfolio.as_of, metrics, options.clone())
+    let mut pricing = options.clone();
+    if !metrics.is_empty() {
+        pricing.instrument_owner = Some(Arc::clone(&position.instrument));
+    }
+    let result = instrument
+        .price_with_metrics(market, portfolio.as_of, metrics, pricing)
         .map_err(|err| {
             Error::valuation(position.position_id.clone(), err.kind(), err.to_string())
         })?;
-    let value = convert_to_base(
-        result.value,
-        portfolio.as_of,
-        market,
-        portfolio.base_currency,
-    )?;
-    let fx_rate = spot_rate_to_base(
+    let theta_days = result.measures.get(&MetricId::ThetaPeriodDays).copied();
+    let (exposures, bases) = match result.details {
+        Some(ValuationDetails::Composite(details)) => {
+            (details.exposures.paths, details.metric_bases)
+        }
+        _ if composite => {
+            return Err(Error::invalid_input(
+                "missing composite primitive exposures",
+            ));
+        }
+        _ => {
+            let bases = registry.metric_bases_in_market(result.measures.keys(), instrument, market);
+            let direct = PrimitiveExposure {
+                path: vec![instrument.id().to_owned()],
+                instrument_id: InstrumentId::new(instrument.id()),
+                instrument_type: instrument.key().as_str().to_owned(),
+                quantity: 1.0,
+                value: result.value,
+                measures: result.measures,
+                instrument: Some(Arc::clone(&position.instrument)),
+                metric_defaults: Default::default(),
+            };
+            (vec![direct], bases)
+        }
+    };
+    let bases = Arc::new(bases);
+    let scale = position.scale_factor();
+    // Nested leg quantities and internal FX are included in the canonical
+    // exposure. Resolve one reporting spot for this position's PV and risk.
+    let fx = spot_rate_to_base(
         result.value.currency(),
         portfolio.as_of,
         market,
         portfolio.base_currency,
     )?;
-    Ok(PositionPrimitiveReport {
-        definitions: vec![(instrument_id.clone(), definition.clone())],
-        paths: vec![PortfolioPrimitivePath {
-            position_id: position.position_id.clone(),
-            path: vec![position.instrument.id().to_string()],
-            instrument_id,
-            instrument_type: definition.type_tag().to_string(),
-            quantity: position_scale,
-            value: Money::new(value.amount() * position_scale, portfolio.base_currency)?,
-            measures: result
-                .measures
-                .into_iter()
-                .filter(|(metric, _)| is_additive_metric(metric))
-                .map(|(metric, amount)| (metric, amount * fx_rate * position_scale))
-                .collect(),
-        }],
-    })
+    let mut paths = Vec::with_capacity(exposures.len());
+    for exposure in exposures {
+        let owner = exposure
+            .instrument
+            .ok_or_else(|| Error::invalid_input("missing priced primitive owner"))?;
+        if exposure.value.currency() != result.value.currency() {
+            return Err(Error::invalid_input(
+                "primitive exposure has inconsistent reporting currency",
+            ));
+        }
+        let mut measures = IndexMap::with_capacity(exposure.measures.len());
+        let mut horizon = None;
+        for (id, amount) in exposure.measures {
+            let Some(basis) = bases.get(&id).filter(|basis| basis.is_additive(&id)) else {
+                continue;
+            };
+            if basis.aggregation == MetricAggregation::ThetaPeriodMoney {
+                horizon = Some(crate::metrics::theta_horizon(
+                    theta_days,
+                    amount,
+                    &id,
+                    &position.position_id,
+                )?);
+            }
+            let rate = if basis.aggregation == MetricAggregation::FactorQuantity {
+                1.0
+            } else {
+                fx
+            };
+            measures.insert(id, checked_contribution(amount, scale, rate)?);
+        }
+        paths.push(PricedPath {
+            owner,
+            bases: Arc::clone(&bases),
+            theta_days: horizon,
+            row: PortfolioPrimitivePath {
+                position_id: position.position_id.clone(),
+                path: exposure.path,
+                instrument_id: exposure.instrument_id,
+                instrument_type: exposure.instrument_type,
+                quantity: checked_contribution(exposure.quantity, scale, 1.0)?,
+                value: Money::from_model_value(
+                    checked_contribution(exposure.value.amount(), scale, fx)?,
+                    portfolio.base_currency,
+                )?,
+                measures,
+            },
+        });
+    }
+    Ok(paths)
 }
 
-fn register_definition(
-    definitions: &mut BTreeMap<String, String>,
-    instrument_id: &InstrumentId,
-    definition: &finstack_quant_valuations::instruments::json_loader::InstrumentJson,
-) -> Result<()> {
-    let hash = InstrumentEnvelope::new(definition.clone()).content_hash()?;
-    match definitions.get(instrument_id.as_str()) {
-        Some(existing) if existing != &hash => Err(Error::invalid_input(format!(
-            "primitive instrument id '{instrument_id}' has conflicting definitions across portfolio positions"
-        ))),
-        Some(_) => Ok(()),
-        None => {
-            definitions.insert(instrument_id.to_string(), hash);
-            Ok(())
+fn definition_hash(instrument: &dyn Instrument) -> Result<String> {
+    let definition = instrument_json_of(instrument)
+        .ok_or_else(|| Error::invalid_input("repeated primitive lacks a canonical definition"))?;
+    Ok(InstrumentEnvelope::new(definition).content_hash()?)
+}
+
+struct PrimitiveGroup<'a> {
+    first: &'a PricedPath,
+    hash: Option<String>,
+    rows: Vec<&'a PortfolioPrimitivePath>,
+}
+
+impl<'a> PrimitiveGroup<'a> {
+    fn add(&mut self, path: &'a PricedPath) -> Result<()> {
+        let first = self.first;
+        let id = &path.row.instrument_id;
+        if first.theta_days != path.theta_days
+            || first.row.measures.len() != path.row.measures.len()
+            || first.row.measures.keys().any(|key| {
+                !path.row.measures.contains_key(key) || first.bases.get(key) != path.bases.get(key)
+            })
+        {
+            return Err(Error::invalid_input(format!(
+                "primitive instrument id '{id}' has incompatible metric bases across portfolio positions"
+            )));
         }
+        // Arc identity proves matching terms. Different owners require a
+        // canonical comparison only when their identifiers collide.
+        if !Arc::ptr_eq(&first.owner, &path.owner) {
+            if self.hash.is_none() {
+                self.hash = Some(definition_hash(first.owner.as_ref())?);
+            }
+            if self.hash.as_ref() != Some(&definition_hash(path.owner.as_ref())?) {
+                return Err(Error::invalid_input(format!(
+                    "primitive instrument id '{id}' has conflicting definitions across portfolio positions"
+                )));
+            }
+        }
+        self.rows.push(&path.row);
+        Ok(())
     }
 }
 
 fn aggregate_paths(
     base_currency: Currency,
-    paths: &[PortfolioPrimitivePath],
-) -> finstack_quant_core::Result<Vec<PortfolioPrimitiveAggregate>> {
-    let mut aggregates = BTreeMap::<String, PortfolioPrimitiveAggregate>::new();
+    paths: &[PricedPath],
+) -> Result<Vec<PortfolioPrimitiveAggregate>> {
+    let mut groups = BTreeMap::<&str, PrimitiveGroup<'_>>::new();
     for path in paths {
-        let aggregate = aggregates
-            .entry(path.instrument_id.to_string())
-            .or_insert_with(|| PortfolioPrimitiveAggregate {
-                instrument_id: path.instrument_id.clone(),
-                instrument_type: path.instrument_type.clone(),
-                net_quantity: 0.0,
-                gross_quantity: 0.0,
-                net_value: Money::from((0_i64, base_currency)),
-                gross_value: Money::from((0_i64, base_currency)),
-                net_measures: IndexMap::new(),
-                gross_measures: IndexMap::new(),
-            });
-        aggregate.net_quantity += path.quantity;
-        aggregate.gross_quantity += path.quantity.abs();
-        aggregate.net_value = Money::new(
-            aggregate.net_value.amount() + path.value.amount(),
-            base_currency,
-        )?;
-        aggregate.gross_value = Money::new(
-            aggregate.gross_value.amount() + path.value.amount().abs(),
-            base_currency,
-        )?;
-        for (metric, amount) in &path.measures {
-            *aggregate.net_measures.entry(metric.clone()).or_default() += *amount;
-            *aggregate.gross_measures.entry(metric.clone()).or_default() += amount.abs();
+        match groups.entry(path.row.instrument_id.as_str()) {
+            Entry::Vacant(entry) => {
+                entry.insert(PrimitiveGroup {
+                    first: path,
+                    hash: None,
+                    rows: vec![&path.row],
+                });
+            }
+            Entry::Occupied(mut entry) => entry.get_mut().add(path)?,
         }
     }
-    Ok(aggregates.into_values().collect())
+    groups
+        .into_values()
+        .map(|group| {
+            let first = &group.first.row;
+            let total = PrimitiveAggregate::from_paths(
+                first.instrument_id.clone(),
+                first.instrument_type.clone(),
+                base_currency,
+                group
+                    .rows
+                    .into_iter()
+                    .map(|row| (row.quantity, row.value, &row.measures)),
+            )?;
+            Ok(PortfolioPrimitiveAggregate {
+                instrument_id: total.instrument_id,
+                instrument_type: total.instrument_type,
+                net_quantity: total.net_quantity,
+                gross_quantity: total.gross_quantity,
+                net_value: total.net_value,
+                gross_value: total.gross_value,
+                net_measures: total.net_measures,
+                gross_measures: total.gross_measures,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -295,8 +340,80 @@ mod tests {
     use crate::position::{Position, PositionUnit};
     use crate::types::Entity;
     use finstack_quant_valuations::instruments::composite::CompositeInstrument;
-    use std::sync::Arc;
     use time::macros::date;
+
+    #[test]
+    fn same_owner_still_requires_compatible_risk_and_checked_sums() -> Result<()> {
+        use finstack_quant_valuations::instruments::equity::spot::Equity;
+        use finstack_quant_valuations::metrics::ShockBasis;
+        let owner: Arc<dyn Instrument> =
+            Arc::new(Equity::new("SHARED", "EQ", Currency::USD).with_quoted_spot(100.0));
+        let path = |quantity: f64, shock| PricedPath {
+            owner: Arc::clone(&owner),
+            bases: Arc::new(
+                [(
+                    MetricId::Dv01,
+                    MetricBasis::new(MetricAggregation::NativeMoney, shock),
+                )]
+                .into(),
+            ),
+            theta_days: None,
+            row: PortfolioPrimitivePath {
+                position_id: PositionId::new("P"),
+                path: vec!["SHARED".into()],
+                instrument_id: InstrumentId::new("SHARED"),
+                instrument_type: "equity".into(),
+                quantity,
+                value: Money::from((0_i64, Currency::USD)),
+                measures: [(MetricId::Dv01, quantity)].into(),
+            },
+        };
+        let direct = ShockBasis::DirectRate;
+        let paths = [1e16, 1.0, -1e16].map(|amount| path(amount, direct));
+        let aggregate = aggregate_paths(Currency::USD, &paths)?;
+        assert_eq!(aggregate[0].net_quantity, 1.0);
+        assert_eq!(aggregate[0].net_measures["dv01"], 1.0);
+        let conflict = [path(1.0, direct), path(-1.0, ShockBasis::RateQuote)];
+        assert!(
+            aggregate_paths(Currency::USD, &conflict)
+                .unwrap_err()
+                .to_string()
+                .contains("incompatible metric bases")
+        );
+        let overflow = [path(f64::MAX, direct), path(-f64::MAX, direct)];
+        assert!(aggregate_paths(Currency::USD, &overflow).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn conflicting_definitions_across_position_workers_are_rejected() -> Result<()> {
+        use finstack_quant_valuations::instruments::equity::spot::Equity;
+
+        let mut builder = Portfolio::builder("PORTFOLIO")
+            .base_currency(Currency::USD)
+            .as_of(date!(2025 - 01 - 01))
+            .entity(Entity::new("ENTITY"));
+        for i in 0..64 {
+            let spot = if i == 63 { 101.0 } else { 100.0 };
+            let equity = Equity::new("SHARED", "EQ", Currency::USD).with_quoted_spot(spot);
+            builder = builder.position(Position::new(
+                format!("P{i}"),
+                "ENTITY",
+                "SHARED",
+                Arc::new(equity),
+                1.0,
+                PositionUnit::Units,
+            )?);
+        }
+        let error = primitive_exposures(&builder.build()?, &MarketContext::new(), &[])
+            .expect_err("the final position conflicts with the first");
+        assert!(
+            error
+                .to_string()
+                .contains("'SHARED' has conflicting definitions")
+        );
+        Ok(())
+    }
 
     #[test]
     fn overlapping_composite_and_direct_positions_report_net_and_gross() -> Result<()> {

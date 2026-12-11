@@ -34,6 +34,63 @@ pub(super) fn tail_scenario_count(confidence: f64, n_scenarios: usize) -> usize 
     snapped as usize
 }
 
+/// Empirical tail weights over ascending-sorted scenario P&Ls: exactly
+/// `(1 − confidence)·n` of probability mass, with every scenario tied at the
+/// boundary P&L sharing the fractional remainder equally.
+///
+/// Historical expected shortfall and stress attribution both average the
+/// tail through these weights, so their tail means agree.
+pub(super) struct TailWeights {
+    /// Total tail mass `(1 − confidence)·n`, snapped to an integer when within
+    /// [`TAIL_COUNT_SNAP_TOLERANCE`].
+    pub(super) tail_mass: f64,
+    /// Sorted ranks below this index lie strictly inside the tail (weight 1).
+    pub(super) before_boundary: usize,
+    /// Sorted ranks below this index carry weight; ranks in
+    /// `before_boundary..after_boundary` share `boundary_weight`.
+    pub(super) after_boundary: usize,
+    /// Weight of each scenario tied at the boundary P&L.
+    pub(super) boundary_weight: f64,
+}
+
+impl TailWeights {
+    /// Tail weights for `sorted_pnls` (ascending P&L) at `confidence`; the
+    /// boundary is the scenario at `tail_scenario_count − 1`.
+    pub(super) fn new(confidence: f64, sorted_pnls: &[(usize, f64)]) -> Self {
+        let n_scenarios = sorted_pnls.len();
+        let n_tail = tail_scenario_count(confidence, n_scenarios);
+        let raw_tail_mass = (1.0 - confidence) * n_scenarios as f64;
+        let tail_mass = if (raw_tail_mass - raw_tail_mass.round()).abs() < TAIL_COUNT_SNAP_TOLERANCE
+        {
+            raw_tail_mass.round()
+        } else {
+            raw_tail_mass
+        };
+        let boundary_pnl = sorted_pnls[(n_tail.max(1) - 1).min(n_scenarios - 1)].1;
+        let before_boundary = sorted_pnls.partition_point(|(_, pnl)| *pnl < boundary_pnl);
+        let after_boundary = sorted_pnls.partition_point(|(_, pnl)| *pnl <= boundary_pnl);
+        let boundary_weight =
+            (tail_mass - before_boundary as f64) / (after_boundary - before_boundary) as f64;
+        Self {
+            tail_mass,
+            before_boundary,
+            after_boundary,
+            boundary_weight,
+        }
+    }
+
+    /// Weight of the scenario at sorted `rank`; zero outside the tail.
+    pub(super) fn weight(&self, rank: usize) -> f64 {
+        if rank < self.before_boundary {
+            1.0
+        } else if rank < self.after_boundary {
+            self.boundary_weight
+        } else {
+            0.0
+        }
+    }
+}
+
 /// Matrix-vector product `M * v` for row-major square `n x n` matrix `M`.
 pub(super) fn matvec_square(matrix: &[f64], vector: &[f64]) -> Vec<f64> {
     let n = vector.len();

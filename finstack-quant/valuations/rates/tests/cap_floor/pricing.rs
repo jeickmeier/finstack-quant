@@ -12,9 +12,7 @@ use finstack_quant_core::market_data::surfaces::{
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::SettlementType;
 use finstack_quant_valuations_rates::cap_floor::{CapFloor, CapFloorVolType, RateOptionType};
 use rust_decimal::Decimal;
 use time::macros::date;
@@ -67,8 +65,6 @@ fn create_standard_cap(as_of: Date, end: Date, strike: f64) -> CapFloor {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -98,8 +94,6 @@ fn create_standard_floor(as_of: Date, end: Date, strike: f64) -> CapFloor {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -316,8 +310,6 @@ fn test_caplet_single_period_pricing() {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -470,8 +462,6 @@ fn test_fixing_vs_payment_date_timing() {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -558,8 +548,6 @@ fn test_seasoned_caplet_uses_historical_fixing_after_reset() {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -687,8 +675,6 @@ fn test_caplet_after_payment_date_is_zero() {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),

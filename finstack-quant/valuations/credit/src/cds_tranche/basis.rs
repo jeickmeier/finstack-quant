@@ -5,15 +5,11 @@ use finstack_quant_core::{Error, Result};
 use finstack_quant_models::correlation::CopulaSpec;
 
 /// Recognized principal loss and recovery at the close of one credit event date.
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrancheCreditEvent {
     /// Recognition date. The change affects opening outstanding the following day.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.
     pub exited_issuers: Vec<String>,
@@ -24,8 +20,7 @@ pub struct TrancheCreditEvent {
 }
 
 /// Explicit source of the copula used by a tranche and its risk calculations.
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TrancheCopula {
     /// Use the authored copula with the market's qualified base correlation.

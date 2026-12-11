@@ -1,6 +1,7 @@
 //! Integration tests for the dependency index and selective repricing API.
 
 use crate::common::*;
+use crate::linked;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
@@ -157,22 +158,18 @@ fn build_two_curve_portfolio() -> Portfolio {
 
 // Dependency Index Tests
 
-#[test]
-fn dependency_index_built_by_builder() {
-    let portfolio = build_two_curve_portfolio();
-    let index = portfolio.dependency_index();
-
-    assert!(!index.is_empty(), "index should contain factor keys");
-    assert!(
-        index.factor_count() >= 2,
-        "at least USD + EUR discount curves"
-    );
+fn affected(portfolio: &Portfolio, key: MarketFactorKey) -> Vec<usize> {
+    portfolio
+        .dependency_index()
+        .affected_positions(&[key], &MarketContext::new())
+        .expect("dependency routing")
 }
 
 #[test]
 fn dependency_index_rebuilt_after_mutation() {
     let mut portfolio = build_two_curve_portfolio();
-    let count_before = portfolio.dependency_index().factor_count();
+    let gbp_key = MarketFactorKey::curve("GBP".into(), RatesCurveKind::Discount);
+    assert!(affected(&portfolio, gbp_key.clone()).is_empty());
 
     let dep3 = make_deposit("DEP_GBP", "GBP", 250_000.0);
     let pos3 = Position::new(
@@ -187,18 +184,18 @@ fn dependency_index_rebuilt_after_mutation() {
 
     portfolio.add_position(pos3).unwrap();
 
-    assert!(
-        portfolio.dependency_index().factor_count() > count_before,
+    assert_eq!(
+        affected(&portfolio, gbp_key).len(),
+        1,
         "new GBP curve should appear in the index"
     );
 }
 
 #[test]
-fn positions_for_key_returns_correct_indices() {
+fn affected_positions_route_each_curve_to_its_position() {
     let portfolio = build_two_curve_portfolio();
-    let index = portfolio.dependency_index();
 
-    let usd_indices = index.positions_for_key(&usd_discount_key());
+    let usd_indices = affected(&portfolio, usd_discount_key());
     assert_eq!(usd_indices.len(), 1);
     assert_eq!(
         portfolio.positions()[usd_indices[0]].position_id.as_str(),
@@ -206,7 +203,7 @@ fn positions_for_key_returns_correct_indices() {
     );
 
     let eur_key = MarketFactorKey::curve("EUR".into(), RatesCurveKind::Discount);
-    let eur_indices = index.positions_for_key(&eur_key);
+    let eur_indices = affected(&portfolio, eur_key);
     assert_eq!(eur_indices.len(), 1);
     assert_eq!(
         portfolio.positions()[eur_indices[0]].position_id.as_str(),
@@ -233,8 +230,8 @@ fn empty_portfolio_has_empty_index() {
         .as_of(base_date())
         .build()
         .unwrap();
-    assert!(portfolio.dependency_index().is_empty());
-    assert_eq!(portfolio.dependency_index().factor_count(), 0);
+    assert_eq!(portfolio.dependency_index().indexed_position_count(), 0);
+    assert!(affected(&portfolio, usd_discount_key()).is_empty());
 }
 
 // Selective Repricing Parity Tests
@@ -306,6 +303,21 @@ fn selective_reprice_no_changes_returns_prior() {
         (result.total_base_currency.amount() - base_val.total_base_currency.amount()).abs() < 1e-14,
         "no-change reprice should return identical total"
     );
+}
+
+#[test]
+fn independently_rebuilt_curves_are_unverified_even_when_their_knots_match() {
+    let portfolio = build_two_curve_portfolio();
+    let config = FinstackConfig::default();
+    let options = selective_pv_options();
+    let prior = value_portfolio(&portfolio, &two_curve_market(), &config, &options).expect("prior");
+    for target in [two_curve_market(), bumped_usd_market()] {
+        let fresh = value_portfolio(&portfolio, &target, &config, &options).expect("fresh");
+        let selective = revalue_affected(&portfolio, &target, &config, &options, &prior, &[])
+            .expect("independent snapshot");
+        assert_same_valuation(&fresh, &selective);
+        assert_eq!(linked::repriced(&prior, &selective), ["POS_USD", "POS_EUR"]);
+    }
 }
 
 #[test]
@@ -565,12 +577,6 @@ fn unresolved_positions_always_included_in_affected() {
         .unwrap();
 
     let index = portfolio.dependency_index();
-    assert_eq!(
-        index.unresolved().len(),
-        1,
-        "one position should be unresolved"
-    );
-
     let unrelated_key = MarketFactorKey::curve("JPY".into(), RatesCurveKind::Discount);
     let affected = index
         .affected_positions(&[unrelated_key], &MarketContext::new())
@@ -604,10 +610,6 @@ fn empty_dependencies_are_resolved_and_never_affected() {
         .unwrap();
 
     let index = portfolio.dependency_index();
-    assert!(
-        index.unresolved().is_empty(),
-        "an explicit empty dependency set is resolved, not unresolved"
-    );
     assert!(
         index
             .affected_positions(
@@ -862,6 +864,8 @@ fn assert_same_valuation(
     actual: &finstack_quant_portfolio::valuation::PortfolioValuation,
 ) {
     assert_eq!(actual.as_of, expected.as_of);
+    assert_eq!(actual.degraded_positions, expected.degraded_positions);
+    assert_eq!(actual.fx_collapse_policy, expected.fx_collapse_policy);
     assert_eq!(actual.total_base_currency, expected.total_base_currency);
     assert_eq!(actual.by_entity, expected.by_entity);
     assert_eq!(
@@ -870,6 +874,27 @@ fn assert_same_valuation(
     );
     for (position_id, expected_value) in &expected.position_values {
         let actual_value = &actual.position_values[position_id];
+        assert_eq!(actual_value.position_id, expected_value.position_id);
+        assert_eq!(actual_value.entity_id, expected_value.entity_id);
+        assert_eq!(actual_value.fx_rate, expected_value.fx_rate);
+        assert_eq!(actual_value.fx_triangulated, expected_value.fx_triangulated);
+        assert_eq!(actual_value.metric_scale, expected_value.metric_scale);
+        assert_eq!(
+            actual_value.inapplicable_metrics,
+            expected_value.inapplicable_metrics
+        );
+        assert_eq!(actual_value.metric_bases, expected_value.metric_bases);
+        assert_eq!(actual_value.risk_error, expected_value.risk_error);
+        let actual_mark = actual_value
+            .valuation_result
+            .as_ref()
+            .expect("actual result");
+        let expected_mark = expected_value
+            .valuation_result
+            .as_ref()
+            .expect("expected result");
+        assert_eq!(actual_mark.instrument_id, expected_mark.instrument_id);
+        assert_eq!(actual_mark.measures, expected_mark.measures);
         assert_eq!(actual_value.value_native, expected_value.value_native);
         assert_eq!(actual_value.value_base, expected_value.value_base);
         assert_eq!(
@@ -877,6 +902,110 @@ fn assert_same_valuation(
             expected_value.risk_metrics_complete
         );
     }
+}
+
+#[test]
+fn shared_lots_price_once_per_market_and_keep_their_own_scale_and_entity() {
+    let (shared, calls) = dependency_probe_instrument(
+        "SAME_ID",
+        Money::from((100_i64, Currency::EUR)),
+        Some("USD".into()),
+        None,
+        None,
+    );
+    // A matching instrument name is not evidence of shared terms.
+    let (other, other_calls) = dependency_probe_instrument(
+        "SAME_ID",
+        Money::from((70_i64, Currency::EUR)),
+        Some("EUR".into()),
+        None,
+        None,
+    );
+    let portfolio = Portfolio::builder("LOTS")
+        .base_currency(Currency::USD)
+        .as_of(base_date())
+        .entity(Entity::new("A"))
+        .entity(Entity::new("B"))
+        .position(
+            Position::new(
+                "long",
+                "A",
+                "SAME_ID",
+                Arc::clone(&shared),
+                2.0,
+                PositionUnit::Units,
+            )
+            .unwrap(),
+        )
+        .position(Position::new("other", "B", "SAME_ID", other, 1.0, PositionUnit::Units).unwrap())
+        .position(
+            Position::new(
+                "short",
+                "B",
+                "SAME_ID",
+                shared,
+                -50.0,
+                PositionUnit::Percentage,
+            )
+            .unwrap(),
+        )
+        .build()
+        .unwrap();
+    let config = FinstackConfig::default();
+    let options = selective_pv_options();
+    let opening = market_with_fx(&USD_KNOTS, &EUR_KNOTS, 1.1);
+    let prior = value_portfolio(&portfolio, &opening, &config, &options).unwrap();
+    let prior_totals = prior.by_entity.clone();
+    assert_eq!(calls.pv_only_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(other_calls.pv_only_calls.load(Ordering::SeqCst), 1);
+    // Preserve immutable EUR evidence across the USD and reporting FX shocks.
+    let market = opening
+        .insert(make_curve("USD", &USD_BUMPED_KNOTS))
+        .expect("replace USD")
+        .insert_fx(fx_matrix(1.2));
+    let result = revalue_affected(
+        &portfolio,
+        &market,
+        &config,
+        &options,
+        &prior,
+        &[
+            usd_discount_key(),
+            MarketFactorKey::fx(Currency::EUR, Currency::USD),
+        ],
+    )
+    .unwrap();
+    assert_eq!(calls.pv_only_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(other_calls.pv_only_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(result.by_entity["A"], Money::from((240_i64, Currency::USD)));
+    assert_eq!(result.by_entity["B"], Money::from((24_i64, Currency::USD)));
+    assert_eq!(
+        result.position_values["short"].value_native,
+        Money::from((-50_i64, Currency::EUR))
+    );
+    assert_eq!(prior.by_entity, prior_totals);
+    assert!(Arc::ptr_eq(
+        prior.position_values["other"]
+            .valuation_result
+            .as_ref()
+            .unwrap(),
+        result.position_values["other"]
+            .valuation_result
+            .as_ref()
+            .unwrap(),
+    ));
+    assert!(Arc::ptr_eq(
+        result.position_values["short"]
+            .valuation_result
+            .as_ref()
+            .unwrap(),
+        result.position_values["long"]
+            .valuation_result
+            .as_ref()
+            .unwrap(),
+    ));
+    let full = value_portfolio(&portfolio, &market, &config, &options).unwrap();
+    assert_same_valuation(&full, &result);
 }
 
 #[test]
@@ -1221,4 +1350,225 @@ fn selective_fx_change_reprices_only_fx_dependent_instrument_and_refreshes_all_c
     let full = value_portfolio(&portfolio, &stressed_market, &config, &options)
         .expect("full FX comparison");
     assert_same_valuation(&full, &selective);
+
+    // Make a direct quote eligible on the same matrix. The prior EUR/JPY
+    // observation used the USD pivot, and the caller has no change list.
+    stressed_market
+        .fx_required()
+        .expect("matrix")
+        .set_quotes(&[(Currency::EUR, Currency::JPY, 181.0)])
+        .expect("direct cross");
+    let rerouted = revalue_affected(
+        &portfolio,
+        &stressed_market,
+        &config,
+        &options,
+        &selective,
+        &[],
+    )
+    .expect("newly eligible direct quote");
+    let fresh = value_portfolio(&portfolio, &stressed_market, &config, &options)
+        .expect("fresh direct cross");
+    assert_same_valuation(&fresh, &rerouted);
+    assert_ne!(
+        rerouted.position_values["TRIANGULATED_CROSS_POSITION"].value_native,
+        selective.position_values["TRIANGULATED_CROSS_POSITION"].value_native,
+    );
+}
+
+#[test]
+fn linked_overnight_source_shock_matches_full_valuation() {
+    let linked::LinkedBook {
+        portfolio,
+        opening,
+        bumped,
+        source,
+        options,
+        ..
+    } = linked::fixture();
+    let cfg = FinstackConfig::default();
+    let prior = value_portfolio(&portfolio, &opening, &cfg, &options).expect("opening");
+    let fresh = value_portfolio(&portfolio, &bumped, &cfg, &options).expect("fresh");
+    let before = prior.position_values["P"].value_native.amount();
+    let after = fresh.position_values["P"].value_native.amount();
+    assert!((before + 207_489.240_504).abs() < 1e-6, "{before}");
+    assert!((after + 162_015.752_774).abs() < 1e-6, "{after}");
+    let alias = MarketFactorKey::curve("SOFR-PROJECTION".into(), RatesCurveKind::Forward);
+    for keys in [
+        vec![source.clone()],
+        vec![source.clone(), alias],
+        vec![source.clone(), source],
+        vec![],
+    ] {
+        let selective = revalue_affected(&portfolio, &bumped, &cfg, &options, &prior, &keys)
+            .expect("selective");
+        assert_same_valuation(&fresh, &selective);
+        assert_eq!(linked::repriced(&prior, &selective), ["P"]);
+    }
+}
+
+#[test]
+fn changing_grid_bump_or_policy_invalidates_even_an_empty_manifest() {
+    let linked::LinkedBook {
+        portfolio,
+        opening,
+        options,
+        custom,
+        ..
+    } = linked::fixture();
+    let cfg = FinstackConfig::default();
+    let prior = value_portfolio(&portfolio, &opening, &cfg, &options).expect("opening");
+    let mut bump = cfg.clone();
+    bump.extensions
+        .insert(
+            "valuations.sensitivities.v1",
+            serde_json::json!({"rate_bump_bp": 4.0}),
+        )
+        .expect("bump config");
+    let mut relaxed = options.clone();
+    relaxed.strict_risk = false;
+    for (config, request) in [(&custom, &options), (&bump, &options), (&cfg, &relaxed)] {
+        let next = revalue_affected(&portfolio, &opening, config, request, &prior, &[])
+            .expect("selective");
+        let fresh = value_portfolio(&portfolio, &opening, config, request).expect("fresh");
+        assert_same_valuation(&fresh, &next);
+        assert_eq!(linked::repriced(&prior, &next), ["P", "CASH"]);
+        if config == &custom {
+            assert_eq!(linked::buckets(&next), ["4y", "6y"]);
+            assert_ne!(linked::buckets(&prior), linked::buckets(&next));
+        }
+    }
+}
+
+#[test]
+fn detached_or_altered_prior_rows_cannot_prove_reuse() {
+    use finstack_quant_valuations::metrics::{MetricAggregation, MetricBasis, ShockBasis};
+
+    let (portfolio, probes) = build_dependency_probe_portfolio(3);
+    let cfg = FinstackConfig::default();
+    let market = MarketContext::new();
+    let options = selective_pv_options();
+    let fresh = value_portfolio(&portfolio, &market, &cfg, &options).expect("fresh");
+    for alteration in 0..11 {
+        let mut stale = fresh.clone();
+        let row = &mut stale.position_values["POSITION_0001"];
+        match alteration {
+            0 => row.value_base = Money::from((999_i64, Currency::USD)),
+            1 => {
+                Arc::make_mut(row.valuation_result.as_mut().expect("mark"))
+                    .measures
+                    .insert(MetricId::Dv01, 100.0);
+            }
+            2 => row.risk_metrics_complete = false,
+            3 => stale.as_of += time::Duration::days(1),
+            4 => stale.fx_collapse_policy = FxConversionPolicy::PeriodEnd,
+            5 => row.inapplicable_metrics.push(MetricId::Dv01),
+            6 => row.value_native = Money::from((999_i64, Currency::USD)),
+            7 => row.fx_rate = Some(1.0),
+            8 => row.fx_triangulated = Some(false),
+            9 => {
+                Arc::make_mut(&mut row.metric_bases).insert(
+                    MetricId::Dv01,
+                    MetricBasis::new(MetricAggregation::NativeMoney, ShockBasis::DirectRate),
+                );
+            }
+            _ => {
+                stale = serde_json::from_value(serde_json::to_value(&fresh).expect("json"))
+                    .expect("restored")
+            }
+        }
+        reset_probes(&probes);
+        let next =
+            revalue_affected(&portfolio, &market, &cfg, &options, &stale, &[]).expect("reprice");
+        assert_same_valuation(&fresh, &next);
+        assert!(total_pv_only_calls(&probes) > 0);
+    }
+}
+
+#[test]
+fn provider_mutation_reprices_internal_composite_fx_but_only_retranslates_cash() {
+    use finstack_quant_valuations::instruments::composite::{
+        CompositeLegSpec, CompositeSpec, RebalanceRule, WeightingMethod,
+    };
+    use finstack_quant_valuations::instruments::equity::spot::Equity;
+    use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
+    let as_of = base_date();
+    let leg = |id: &str, currency| {
+        CompositeLegSpec::new(
+            id,
+            InstrumentJson::Equity(
+                Equity::new(id, id, currency)
+                    .with_quantity(1.0)
+                    .with_quoted_spot(100.0),
+            ),
+            1.0,
+        )
+    };
+    let spec = CompositeSpec::new(
+        "USD-EUR",
+        Currency::USD,
+        Money::from((100_i64, Currency::USD)),
+        vec![leg("USD-LEG", Currency::USD), leg("EUR-LEG", Currency::EUR)],
+        WeightingMethod::FixedQuantity,
+        RebalanceRule::Manual,
+    );
+
+    let instrument = spec.initialize_fixed(as_of).expect("composite").instrument;
+    let (cash, calls) = dependency_probe_instrument(
+        "EUR-CASH",
+        Money::from((100_i64, Currency::EUR)),
+        None,
+        None,
+        None,
+    );
+    let portfolio = Portfolio::builder("FX")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("E"))
+        .position(
+            Position::new(
+                "P",
+                "E",
+                "USD-EUR",
+                Arc::new(instrument),
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("composite position"),
+        )
+        .position(
+            Position::new("CASH", "E", "EUR-CASH", cash, 1.0, PositionUnit::Units)
+                .expect("cash position"),
+        )
+        .build()
+        .expect("portfolio");
+    let provider = Arc::new(SimpleFxProvider::new());
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
+        .expect("opening quotes");
+    let market = MarketContext::new().insert_fx(FxMatrix::new(
+        Arc::<SimpleFxProvider>::clone(&provider),
+        None,
+    ));
+    let cfg = FinstackConfig::default();
+    let options = selective_pv_options();
+    let prior = value_portfolio(&portfolio, &market, &cfg, &options).expect("opening");
+    assert!((prior.position_values["P"].value_native.amount() - 210.0).abs() < 1e-8);
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, 1.20)])
+        .expect("new quotes");
+    let fresh = value_portfolio(&portfolio, &market, &cfg, &options).expect("fresh");
+    assert!((fresh.position_values["P"].value_native.amount() - 220.0).abs() < 1e-8);
+    assert!((fresh.position_values["CASH"].value_base.amount() - 120.0).abs() < 1e-8);
+    for hints in [
+        vec![],
+        vec![MarketFactorKey::fx(Currency::USD, Currency::EUR)],
+    ] {
+        calls.pv_only_calls.store(0, Ordering::SeqCst);
+        let next = revalue_affected(&portfolio, &market, &cfg, &options, &prior, &hints)
+            .expect("selective");
+        assert_same_valuation(&fresh, &next);
+        assert_eq!(linked::repriced(&prior, &next), ["P"]);
+        assert_eq!(calls.pv_only_calls.load(Ordering::SeqCst), 0);
+    }
 }

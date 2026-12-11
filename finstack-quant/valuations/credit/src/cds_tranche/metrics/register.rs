@@ -24,8 +24,8 @@ pub(crate) fn register_cds_tranche_metrics(
             (ParSpread, ParSpreadCalculator),
             (ExpectedLoss, ExpectedLossCalculator),
             (JumpToDefault, JumpToDefaultCalculator),
-            (Dv01, super::dv01::CdsTrancheDv01Calculator(false)),
-            (BucketedDv01, super::dv01::CdsTrancheDv01Calculator(true)),
+            (Dv01, super::dv01::CdsTrancheDv01Calculator(false), NativeMoney),
+            (BucketedDv01, super::dv01::CdsTrancheDv01Calculator(true), NativeMoney),
         ]
     }
     Ok(())

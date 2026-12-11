@@ -7,6 +7,8 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from collections.abc import Sequence
+from finstack_quant._wire.portfolio import MarketFactorKey, MetricBasis
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
@@ -202,7 +204,7 @@ class PositionValue(_FactoryOnly):
         Returns
         -------
         bool
-            ``True`` when no requested metric fell back to PV-only valuation.
+            ``True`` when all applicable requests completed, including PV-only requests.
 
         Notes
         -----
@@ -213,7 +215,7 @@ class PositionValue(_FactoryOnly):
     @property
     def risk_error(self) -> str | None:
         """
-        Original metric-failure message when valuation fell back to PV-only.
+        Original failure message for a withheld metric batch.
 
         Returns
         -------
@@ -255,6 +257,24 @@ class PositionValue(_FactoryOnly):
         >>> doc = '{"position_id":"p1","entity_id":"e1","value_native":{"amount":"1","currency":"USD"},"value_base":{"amount":"1","currency":"USD"},"metric_scale":1.0,"risk_metrics_complete":true,"inapplicable_metrics":["delta"]}'
         >>> PositionValue.from_json(doc).inapplicable_metrics
         ['delta']
+        """
+        ...
+
+    @property
+    def metric_bases(self) -> dict[str, MetricBasis]:
+        """Read the financial basis the owner stamped on each measure.
+
+        Returns
+        -------
+        dict[str, MetricBasis]
+            Full identifiers mapped to ``aggregation`` (money, factor quantity
+            or position only) and ``shock`` (for example direct rates or workout
+            yield). Undeclared measures have no entry.
+
+        Raises
+        ------
+        ValueError
+            If the metric metadata cannot be converted to a dictionary.
         """
         ...
 
@@ -473,7 +493,7 @@ class PortfolioValuation(_FactoryOnly):
     @property
     def degraded_positions(self) -> list[str]:
         """
-        Positions that fell back to PV-only valuation.
+        Positions retaining their admitted PV after an isolated risk failure.
 
         Returns
         -------
@@ -503,7 +523,7 @@ class PortfolioValuation(_FactoryOnly):
         """
         ...
 
-    def get_position_value(self, position_id: str) -> PositionValue:
+    def get_position_value(self, position_id: str) -> PositionValue | None:
         """
         Look up one position's valuation.
 
@@ -514,17 +534,18 @@ class PortfolioValuation(_FactoryOnly):
 
         Returns
         -------
-        PositionValue
-            Typed valuation for the position.
+        PositionValue or None
+            Typed valuation for the position, or ``None`` when
+            ``position_id`` was not valued (as ``PortfolioMetrics.get_metric``
+            returns ``None`` for an unknown metric).
 
-        Raises
-        ------
-        KeyError
-            If ``position_id`` was not valued.
+        Notes
+        -----
+        This lookup does not raise.
         """
         ...
 
-    def get_entity_value(self, entity_id: str) -> Money:
+    def get_entity_value(self, entity_id: str) -> Money | None:
         """
         Look up one entity's base-currency total.
 
@@ -535,13 +556,13 @@ class PortfolioValuation(_FactoryOnly):
 
         Returns
         -------
-        Money
-            Base-currency rollup for the entity.
+        Money or None
+            Base-currency rollup for the entity, or ``None`` when
+            ``entity_id`` has no valued positions.
 
-        Raises
-        ------
-        KeyError
-            If ``entity_id`` has no valued positions.
+        Notes
+        -----
+        This lookup does not raise.
         """
         ...
 
@@ -555,8 +576,10 @@ class PortfolioValuation(_FactoryOnly):
         ``value_base``, ``currency_native``, ``currency_base``, ``fx_rate``
         (float64: base-currency units per native unit applied to the row, null
         when the native currency is the base currency), ``fx_triangulated``
-        (bool or null), ``risk_metrics_complete`` (bool), and ``risk_error``
-        (string, null unless the position degraded to PV-only).
+        (bool or null), ``risk_metrics_complete`` (bool), ``risk_error``,
+        ``risk_error_kind`` and ``failed_metric`` (nullable diagnostic strings),
+        and ``withheld_metrics`` and ``inapplicable_metrics`` (JSON arrays
+        of metric identifiers).
 
         Returns
         -------
@@ -666,11 +689,11 @@ def value_portfolio(
     market : MarketContext
         Market context supplying curves, quotes, and FX data.
     strict_risk : bool or None, default None
-        Whether absent or failed risk calculations abort the valuation rather
-        than being recorded as diagnostics. ``None`` uses the Rust
-        ``PortfolioValuationOptions`` default, ``True``: a standard-metric
-        risk run fails closed. Set ``False`` only for an intentional
-        PV-preserving fallback.
+        Defaults to ``True``, which aborts on a required risk failure.
+        With ``False``, an isolated metric error retains the admitted PV and
+        withholds the failed batch. Inspect ``valuation_result.metric_failure``
+        for the cause and withheld keys. Base validation, pricing and
+        required FX errors always abort the valuation.
     metrics : list[str] or None, default None
         Metric identifiers to offer every position. ``None`` requests the
         standard portfolio risk set; an empty list performs PV-only
@@ -703,9 +726,15 @@ def value_portfolio(
     ValueError
         If a requested metric name is neither a standard metric identifier
         nor registered in the standard metric registry.
+    KeyError
+        If a curve or other market datum a position prices from is missing,
+        or an FX rate needed to convert a position into the base currency is
+        unavailable.
+    RuntimeError
+        If pricing or strict risk evaluation fails in computation.
     PortfolioError
-        If market lookup, FX conversion, pricing, or strict risk evaluation
-        fails.
+        A ``ValueError`` subclass raised when a position or the portfolio
+        fails validation.
 
     Examples
     --------
@@ -713,6 +742,132 @@ def value_portfolio(
     >>> from finstack_quant.portfolio import Portfolio, value_portfolio
     >>> spec = '{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'
     >>> value_portfolio(Portfolio.from_json(spec), MarketContext()).total_value
+    0.0
+    """
+    ...
+
+def revalue_affected(
+    portfolio: Portfolio,
+    market: MarketContext,
+    prior: PortfolioValuation,
+    changed: Sequence[MarketFactorKey],
+    strict_risk: bool | None = None,
+    metrics: list[str] | None = None,
+) -> PortfolioValuation:
+    """
+    Revalue only the positions affected by changed market inputs.
+
+    Consults the portfolio's dependency index, reprices the positions that
+    depend on ``changed`` (or on any declared input that differs between the
+    market ``prior`` was valued against and ``market``) and reuses ``prior``
+    for every other position. Totals and entity rollups are recomputed, so
+    the result equals a full :func:`value_portfolio` on ``market``.
+
+    Reuse requires ``prior`` to be the in-memory result of
+    :func:`value_portfolio` or :func:`revalue_affected` on this same
+    ``portfolio`` with the same ``strict_risk`` and ``metrics``, and an
+    unchanged input to be the same object in both markets: derive ``market``
+    from the prior market (for example with ``MarketContext.insert``) rather
+    than rebuilding it, since an equal but reconstructed curve counts as
+    changed. A valuation rebuilt with :meth:`PortfolioValuation.from_json`,
+    a different portfolio or different options, or a position whose
+    dependencies could not be resolved, is priced afresh with the same
+    result.
+
+    Parameters
+    ----------
+    portfolio : Portfolio
+        Portfolio whose positions are selectively repriced.
+    market : MarketContext
+        Market context after the factor change has been applied.
+    prior : PortfolioValuation
+        Previous valuation whose unaffected positions are reused.
+    changed : Sequence[MarketFactorKey]
+        Market factors known to have moved, in wire form, e.g.
+        ``{"curve": {"id": "USD-OIS", "kind": "discount"}}``,
+        ``{"spot": "AAPL"}``, ``{"vol_surface": "SPX"}`` or
+        ``{"fx": {"base": "EUR", "quote": "USD"}}``. An FX key also refreshes
+        every base-currency conversion. May be empty: declared dependencies
+        are still verified against the prior market.
+    strict_risk : bool or None, default None
+        As in :func:`value_portfolio`; defaults to ``True``.
+    metrics : list[str] or None, default None
+        Metric menu, as in :func:`value_portfolio`.
+
+    Returns
+    -------
+    PortfolioValuation
+        The patched valuation, identical to a full revaluation on ``market``.
+
+    Raises
+    ------
+    ValueError
+        If ``changed`` is not a sequence of market factor keys, or a metric
+        name is unknown.
+    KeyError
+        If a curve, other market datum or FX rate a repriced position needs
+        is missing.
+    RuntimeError
+        If pricing or strict risk evaluation fails in computation.
+    PortfolioError
+        A ``ValueError`` subclass raised when a position or the portfolio
+        fails validation.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> from finstack_quant.portfolio import Portfolio, revalue_affected, value_portfolio
+    >>> spec = '{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'
+    >>> portfolio = Portfolio.from_json(spec)
+    >>> prior = value_portfolio(portfolio, MarketContext())
+    >>> changed = [{"curve": {"id": "USD-OIS", "kind": "discount"}}]
+    >>> revalue_affected(portfolio, MarketContext(), prior, changed).total_value
+    0.0
+    """
+    ...
+
+def aggregate_by_book(valuation: PortfolioValuation, portfolio: Portfolio) -> dict[str, Money]:
+    """
+    Roll position values up the portfolio's book hierarchy.
+
+    Each book's total is the sum of its own positions' base-currency values
+    plus the totals of every book in its ``child_book_ids``, recursively, so
+    a parent such as ``Americas`` includes ``Credit`` and ``Credit > IG``.
+    Traversal follows ``child_book_ids`` only, not ``parent_id``.
+
+    Parameters
+    ----------
+    valuation : PortfolioValuation
+        Valuation of ``portfolio`` supplying each position's ``value_base``.
+    portfolio : Portfolio
+        Portfolio supplying the book tree and the base currency of the sums.
+
+    Returns
+    -------
+    dict[str, Money]
+        Book ID to its rolled-up total in the portfolio base currency, for
+        every book, in book order.
+
+    Raises
+    ------
+    PortfolioError
+        A ``ValueError`` subclass raised when ``valuation`` lacks a position
+        that a book holds, a book references an unknown child, the child
+        links form a cycle or nest too deeply.
+    ValueError
+        If a monetary addition mixes currencies or overflows.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> from finstack_quant.portfolio import Portfolio, aggregate_by_book, value_portfolio
+    >>> spec = (
+    ...     '{"id":"books","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[],'
+    ...     '"books":{"ROOT":{"id":"ROOT","child_book_ids":[],"position_ids":[]}}}'
+    ... )
+    >>> portfolio = Portfolio.from_json(spec)
+    >>> totals = aggregate_by_book(value_portfolio(portfolio, MarketContext()), portfolio)
+    >>> totals["ROOT"].amount
     0.0
     """
     ...

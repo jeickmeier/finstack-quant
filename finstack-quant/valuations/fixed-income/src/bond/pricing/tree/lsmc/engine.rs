@@ -132,13 +132,21 @@ pub(crate) struct BondLsmcResult {
 
 /// Fit an exercise policy and value it on an independent factor-path stream.
 ///
-/// The `tree` must already be calibrated.
+/// # Arguments
+///
+/// * `tree` - Rates-credit lattice calibrated for the scenario.
+/// * `bond` - Contract whose coupon resets and exercise rights are replayed.
+/// * `market` - Scenario curves and fixing histories used by the replay.
+/// * `as_of` - Valuation date at the root of the lattice.
+/// * `config` - Pricing path budget, sampling controls and OAS in basis points.
+/// * `schedule` - Scenario schedule used to determine the lattice horizon.
 pub(crate) fn price_bond_lsmc(
     tree: &RatesCreditTree,
     bond: &Bond,
     market: &MarketContext,
     as_of: Date,
     config: &BondLsmcConfig,
+    schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
 ) -> Result<BondLsmcResult> {
     config.validate()?;
     if bond.has_exercise_rights() && bond.custom_cashflows.is_some() {
@@ -147,7 +155,7 @@ pub(crate) fn price_bond_lsmc(
             bond.id.as_str()
         )));
     }
-    let template = ReplayTemplate::new(tree, bond, market, as_of)?;
+    let template = ReplayTemplate::new(tree, bond, market, as_of, schedule)?;
     let train_seed = mix_seed(config.seed, derive_seed(&bond.id, TRAINING_DOMAIN));
     let make_whole_seed = mix_seed(
         config.seed,

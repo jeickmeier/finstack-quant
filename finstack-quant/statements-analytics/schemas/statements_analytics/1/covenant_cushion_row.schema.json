@@ -848,6 +848,29 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Per-period covenant headroom, EBITDA cushion, equity cure required, and debt paydown required.",
+  "examples": [
+    {
+      "actual_value": 3.0,
+      "covenant_id": "max_lev",
+      "date": "2025-03-31",
+      "debt_paydown_required": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "denominator_cushion_amount": {
+        "amount": "25",
+        "currency": "USD"
+      },
+      "ebitda_cushion_pct": 0.25,
+      "equity_cure_required": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "passed": true,
+      "period": "2025Q1",
+      "threshold": 4.0
+    }
+  ],
   "properties": {
     "actual_value": {
       "description": "Observed covenant metric value (`None` if unassessed).",

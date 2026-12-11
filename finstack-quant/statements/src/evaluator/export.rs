@@ -50,29 +50,31 @@ impl StatementResult {
     /// are valid and produce an empty table with the full schema.
     pub fn to_table_long(&self) -> Result<TableEnvelope> {
         let periods = self.table_periods();
-        let mut node_ids = Vec::new();
-        let mut period_ids = Vec::new();
-        let mut statuses = Vec::new();
-        let mut values = Vec::new();
-        let mut amounts = Vec::new();
-        let mut currencies = Vec::new();
-        let mut value_types = Vec::new();
-        let mut reasons = Vec::new();
-        let mut sources = Vec::new();
+        let rows = self.cells.len() * periods.len();
+        let period_labels: Vec<_> = periods.iter().map(ToString::to_string).collect();
+        let mut node_ids = Vec::with_capacity(rows);
+        let mut period_ids = Vec::with_capacity(rows);
+        let mut statuses = Vec::with_capacity(rows);
+        let mut values = Vec::with_capacity(rows);
+        let mut amounts = Vec::with_capacity(rows);
+        let mut currencies = Vec::with_capacity(rows);
+        let mut value_types = Vec::with_capacity(rows);
+        let mut reasons = Vec::with_capacity(rows);
+        let mut sources = Vec::with_capacity(rows);
 
         for (node_id, cells) in &self.cells {
             let monetary = matches!(
                 self.node_value_types.get(node_id),
                 Some(NodeValueType::Monetary { .. })
             );
-            for period_id in &periods {
+            for (period_id, label) in periods.iter().zip(&period_labels) {
                 let cell = cells
                     .get(period_id)
                     .copied()
                     .unwrap_or_else(|| ResultCell::without_value(CellStatus::Missing));
                 let money = cell.value.and_then(|value| value.as_money());
                 node_ids.push(node_id.clone());
-                period_ids.push(period_id.to_string());
+                period_ids.push(label.clone());
                 statuses.push(cell.status.as_str().to_string());
                 values.push(cell.numeric());
                 amounts.push(money.map(|money| money.amount_decimal().normalize().to_string()));
@@ -236,7 +238,7 @@ mod tests {
                 currency: Currency::USD,
             },
         );
-        results.set_scalar("margin", month(3), 0.0).expect("finite");
+        results.set_cell("margin", month(3), ResultCell::scalar(0.0).expect("finite"));
         results.set_cell(
             "margin",
             month(4),
@@ -392,9 +394,11 @@ mod tests {
         results.periods =
             Some(finstack_quant_core::dates::build_periods("2025M03..M05", None).expect("plan"));
         for index in [5, 3, 4] {
-            results
-                .set_scalar("x", month(index), f64::from(index))
-                .expect("finite");
+            results.set_cell(
+                "x",
+                month(index),
+                ResultCell::scalar(f64::from(index)).expect("finite"),
+            );
         }
         assert_eq!(
             floats(&results.to_table_wide().expect("wide"), "x"),

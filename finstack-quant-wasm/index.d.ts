@@ -6,7 +6,7 @@
 
 import type * as wasm from './pkg/finstack_quant_wasm.js';
 import type * as generated from './types/generated/index.js';
-import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarketContext, MarketContextCurve, Money, MoneyValue, MvaResult, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, start } from './pkg/finstack_quant_wasm.js';
+import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarketContext, MarketContextCurve, Money, MoneyValue, MvaResult, OvernightProjection, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, start } from './pkg/finstack_quant_wasm.js';
 
 export { default } from './pkg/finstack_quant_wasm.js';
 export type * from './pkg/finstack_quant_wasm.js';
@@ -188,6 +188,8 @@ declare module './pkg/finstack_quant_wasm.js' {
      * The class of the handle selects the store: discount, forward, hazard,
      * inflation, price and base-correlation curves; volatility surfaces; FX
      * delta-quoted surfaces; and SABR cubes. The context is changed in place.
+     * A `DiscountCurve` without a calibration recipe keeps the overnight projection
+     * already registered for its id; `insertDiscountWithProjection` sets or clears it.
      *
      * @param curve - A `DiscountCurve`, `ForwardCurve`, `HazardCurve`, `InflationCurve`, `PriceCurve`, `BaseCorrelationCurve`, `VolSurface`, `FxDeltaVolSurface` or `VolCube` handle; its data is shared with the context, not copied.
      * @returns This context, updated in place, so calls can be chained.
@@ -222,6 +224,41 @@ declare module './pkg/finstack_quant_wasm.js' {
      * @param data - Constituent count, recovery, index hazard curve and base-correlation curve of the index.
      */
     insertCreditIndex(id: string, data: CreditIndexData): this;
+    /**
+     * Store a discount curve and set or clear its overnight projection
+     * (Rust `MarketContext::insert_discount_with_projection`).
+     *
+     * `insert` keeps a discount curve's existing overnight projection when the
+     * new curve carries no calibration recipe; this method chooses the
+     * projection explicitly, including removing it.
+     *
+     * # Arguments
+     *
+     * * `curve` - Discount curve stored under its own id, replacing any
+     *   discount curve with that id.
+     * * `projection` - `{ index_id, projection_curve_id }`: the exact overnight
+     *   fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:`
+     *   prefix) and the forward-curve id under which the projection derived
+     *   from `curve` is published; `null` or omitted removes the curve's
+     *   projection and its derived forward curve. Unknown keys are rejected.
+     *
+     * @param curve - Discount curve stored under its own id, replacing any discount curve with that id.
+     * @param projection - `{ index_id, projection_curve_id }`: the exact overnight fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:` prefix) and the forward-curve id under which the projection derived from `curve` is published; `null` or omitted removes the projection and its derived forward curve. Unknown keys are rejected.
+     * @returns This context, updated in place, so calls can be chained.
+     * @throws `TypeError` (kind `invalid_type`) if `projection` is not a plain object or JSON string; `FinstackError` (kind `validation`) if `projection` is malformed, its `index_id` is empty or carries the `FIXING:` prefix, its `projection_curve_id` names another existing curve, it disagrees with the overnight role in `curve`'s calibration recipe, or the insert invalidates a bound credit index. The context is unchanged on error.
+     * @example
+     * ```typescript
+     * import init, { core } from "finstack-quant-wasm";
+     * await init();
+     * const curve = core.DiscountCurve.flat("OIS", "2025-01-01", 0.04, "act_365f");
+     * const market = new core.MarketContext();
+     * market.insertDiscountWithProjection(curve, { index_id: "USD-SOFR-OIS", projection_curve_id: "SOFR" });
+     * console.log(market.curveIds()); // ["OIS", "SOFR"]
+     * market.insertDiscountWithProjection(curve, null);
+     * console.log(market.curveIds()); // ["OIS"]
+     * ```
+     */
+    insertDiscountWithProjection(curve: DiscountCurve, projection?: OvernightProjection | string | null): this;
     /**
      * Store historical observations under a contractual fixing identifier.
      *
@@ -288,16 +325,17 @@ declare module './pkg/finstack_quant_wasm.js' {
      */
     adjustWith(convention: string, calendar: string): this;
     /**
-     * Set the fixing lag in business days before each period's accrual start.
+     * Set the fixing lag in business days before each period's adjusted reset date.
      *
      * # Arguments
      *
-     * * `lag` - Number of business days the fixing precedes the accrual
-     *   start; it needs a calendar (`adjustWith`), or `build` fails.
+     * * `lag` - Number of business days the fixing precedes the adjusted period
+     *   start (contractual reset date); a positive lag or non-`Unadjusted`
+     *   convention needs a calendar (`adjustWith`), or `build` fails.
      *
      * @returns This builder, updated in place.
      * @throws `TypeError` if `lag` is not an integer.
-     * @param lag - Number of business days the fixing precedes the accrual start; it needs a calendar (`adjustWith`), or `build` fails.
+     * @param lag - Number of business days the fixing precedes the adjusted period start (contractual reset date); a positive lag or non-`Unadjusted` convention needs a calendar (`adjustWith`), or `build` fails.
      */
     fixingLagBusinessDays(lag: number): this;
     /**
@@ -1209,7 +1247,9 @@ export interface CoreNamespace {
    * which `eigenvectors[i * n + k]` is component `i` of eigenvector `k`.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
    * `validation`) if `matrix` does not hold exactly `n * n` entries, is not
-   * symmetric, or contains a non-finite value.
+   * symmetric, or contains a non-finite value; kind `computation` if the
+   * decomposition exceeds 1,000 total QR iterations or any eigenvalue or
+   * eigenvector entry is non-finite, including overflow from finite input.
    * @param matrix - Flat row-major `n * n` entries of a symmetric matrix; it need not be positive definite.
    * @param n - Positive matrix dimension; `matrix` must contain exactly `n * n` entries.
    */
@@ -1983,21 +2023,13 @@ export interface AttributionNamespace {
   readonly attributePnlEnvelopeJson: typeof wasm.attributePnlEnvelopeJson;
   /**
    * Return the default waterfall factor ordering as canonical snake-case values.
-   *
-   * # Errors
-   *
-   * Rejects if the default factor identifiers cannot be serialized to
-   * JavaScript.
+   * @throws FinstackError if the default factor identifiers cannot be serialized to JavaScript.
    * @returns Default waterfall factor names in execution order.
    */
   readonly defaultWaterfallOrder: typeof wasm.defaultWaterfallOrder;
   /**
    * Return the default metric IDs used by metrics-based attribution.
-   *
-   * # Errors
-   *
-   * Rejects if the default metric identifiers cannot be serialized to
-   * JavaScript.
+   * @throws FinstackError if the default metric identifiers cannot be serialized to JavaScript.
    * @returns Default metric identifiers used by metrics-based attribution.
    */
   readonly defaultAttributionMetrics: typeof wasm.defaultAttributionMetrics;
@@ -2015,12 +2047,7 @@ export interface AttributionNamespace {
    * @param asOfT1 - Closing valuation date as an ISO-8601 string.
    * @param targetCurrency - ISO-4217 currency of the returned P&L.
    * @returns The P&L as a `Money` handle in `targetCurrency`.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if an input is malformed, kind `not_found`
-   * if a curve, market item or FX leg is missing, and kind `computation` if
-   * pricing fails.
+   * @throws FinstackError with kind `validation` if an input is malformed, kind `not_found` if a curve, market item or FX leg is missing, and kind `computation` if pricing fails.
    */
   readonly pnlBridge: typeof wasm.pnlBridge;
   /**
@@ -2035,11 +2062,7 @@ export interface AttributionNamespace {
    * # Returns
    *
    * One `PnlAttribution` object per instrument, in input order.
-   *
-   * # Errors
-   *
-   * Throws a classified `FinstackError` for malformed inputs or envelopes,
-   * or the first instrument's pricing, market-data, currency or validation error.
+   * @throws FinstackError for malformed inputs or envelopes, or the first instrument's pricing, market-data, currency or validation error.
    * @param inputs - Shared opening and closing market states, ISO dates, method and optional execution controls.
    * @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.
    * @returns One `PnlAttribution` object per instrument, in input order.
@@ -2059,12 +2082,6 @@ export interface AttributionNamespace {
    * * `market_t1` - Closing market handle supplying T₁ prices, curves, fixings and FX.
    * * `instruments` - Ordered array of versioned instrument envelopes, each
    *   an object or a JSON string.
-   *
-   * # Errors
-   *
-   * Returns a classified error if input decoding, serialization or an
-   * instrument's attribution fails.
-   *
    * @param options - Shared ISO valuation dates, attribution method and optional execution controls.
    * @param marketT0 - Native handle supplying opening market prices, curves, fixings and FX.
    * @param marketT1 - Native handle supplying closing market prices, curves, fixings and FX.
@@ -2082,12 +2099,7 @@ export interface AttributionNamespace {
    * selection effects.
    * @param spec - `ReturnContributionSpec` (object or JSON): positions with weights and returns, weighting scheme and optional benchmark.
    * @returns Plain `ReturnContributionResult` object.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if the spec is malformed or violates the
-   * weighting/benchmark invariants (including a Brinson group with zero net
-   * weight but nonzero contribution).
+   * @throws FinstackError with kind `validation` if the spec is malformed or violates the weighting/benchmark invariants (including a Brinson group with zero net weight but nonzero contribution).
    */
   readonly attributeReturnContribution: typeof wasm.attributeReturnContribution;
   /**
@@ -2099,11 +2111,7 @@ export interface AttributionNamespace {
    * @param showZeros - Optional boolean; `true` lists every factor including
    *   zero-valued ones, while omitted or `false` hides zero-valued factors.
    * @returns Multi-line tree text.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `pnl` is not a `PnlAttribution`, and
-   * kind `invalid_type` if `showZeros` is not a boolean.
+   * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`, and kind `invalid_type` if `showZeros` is not a boolean.
    */
   readonly pnlAttributionExplainText: typeof wasm.pnlAttributionExplainText;
   /**
@@ -2115,11 +2123,7 @@ export interface AttributionNamespace {
    * @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
    * @param amount - P&L amount in `total_pnl` currency units, normally one factor field (`carry`, `rates_curves_pnl`, `residual`, ...) or `total_pnl` itself.
    * @returns Signed percentage points (`25` = 25% of total P&L), or `undefined` when `total_pnl` is effectively zero and the share is undefined.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `pnl` is not a `PnlAttribution`, and kind
-   * `invalid_type` if `amount` is not a number.
+   * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`, and kind `invalid_type` if `amount` is not a number.
    */
   readonly pnlAttributionPctOfTotal: typeof wasm.pnlAttributionPctOfTotal;
   /**
@@ -2130,10 +2134,7 @@ export interface AttributionNamespace {
    * `residual`, so a report reads the buckets from Rust instead of naming them.
    * @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
    * @returns One `PnlBucketShare` per bucket: the attribute's wire `field`, its `amount` in the `total_pnl` currency and `pct_of_total` in signed percentage points, `null` when `total_pnl` is effectively zero.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `pnl` is not a `PnlAttribution`.
+   * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`.
    */
   readonly pnlAttributionPctOfTotalByBucket: typeof wasm.pnlAttributionPctOfTotalByBucket;
   /**
@@ -2147,11 +2148,7 @@ export interface AttributionNamespace {
    * @param pctTolerance - Optional percentage tolerance (`0.1` = 0.1%); omitted uses the run's `meta.tolerance_pct`.
    * @param absTolerance - Optional absolute tolerance in `total_pnl` currency units; omitted uses `meta.tolerance_abs`.
    * @returns `true` when the residual is within tolerance.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `pnl` is not a `PnlAttribution`, and kind
-   * `invalid_type` if a tolerance is not a number.
+   * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`, and kind `invalid_type` if a tolerance is not a number.
    */
   readonly pnlAttributionResidualWithinTolerance: typeof wasm.pnlAttributionResidualWithinTolerance;
   /**
@@ -2160,11 +2157,7 @@ export interface AttributionNamespace {
    * Free-function twin of Python `PnlAttribution.validate_currencies` (Rust
    * `PnlAttribution::validate_currencies`); run it before summing factors.
    * @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `pnl` is not a `PnlAttribution` or a
-   * factor is denominated in another currency.
+   * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution` or a factor is denominated in another currency.
    */
   readonly pnlAttributionValidateCurrencies: typeof wasm.pnlAttributionValidateCurrencies;
   /**
@@ -2175,10 +2168,7 @@ export interface AttributionNamespace {
    * method lists its sensitivities; repricing methods return an empty array.
    * @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
    * @returns Canonical metric identifiers.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `pnl` is not a `PnlAttribution`.
+   * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`.
    */
   readonly pnlAttributionRequiredMetrics: typeof wasm.pnlAttributionRequiredMetrics;
   readonly schema: AttributionSchemaNamespace;
@@ -2560,13 +2550,12 @@ export interface CalibrationNamespace {
    * @param expiry - ISO-8601 option expiry date.
    * @param strike - Absolute strike in underlying price units.
    * @param vol - Black implied volatility as an annualized decimal (`0.28` is 28%).
-   * @param optionType - `"call"` or `"put"`; defaults to `"call"`.
    * @returns A validated `VolQuote` object tagged `option_vol`.
    *
    * # Errors
    *
    * Throws a `TypeError` (`kind: "invalid_type"`) for a wrong argument type and
-   * a `FinstackError` (`kind: "validation"`) if the expiry is not an ISO-8601 date, the option type is unknown or a numeric input is invalid.
+   * a `FinstackError` (`kind: "validation"`) if the expiry is not an ISO-8601 date or a numeric input is invalid.
    */
   readonly volQuoteOptionVol: typeof wasm.volQuoteOptionVol;
   /**
@@ -3304,7 +3293,6 @@ export interface CovenantsNamespace {
    * springing condition.
    *
    * @param covenantType - `CovenantType` wire value, for example `{ max_debt_to_ebitda: { threshold: 4.5 } }`.
-   * @param testFrequency - `Tenor` wire object (`{ count, unit }`) recording how often the covenant is tested; it is metadata, the caller chooses each test date.
    * @param label - Instance label; it is the report key and must be unique within an engine on a test date.
    * @returns `Covenant` wire object.
    * @throws If an argument does not match its wire type (kind `invalid_type` or `validation`).
@@ -4828,7 +4816,7 @@ export interface ModelsLiquidityNamespace {
    *
    * Twin of the Rust `LiquidityProfile::spread` and the Python property
    * `LiquidityProfile.spread`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
    * @returns `ask - bid`, in price units.
    *
    * @example
@@ -4841,10 +4829,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * console.log(models.liquidity.liquidityProfileSpread(profile)); // 1
    * ```
@@ -4861,7 +4847,7 @@ export interface ModelsLiquidityNamespace {
    *
    * Twin of the Rust `LiquidityProfile::relative_spread` and the Python
    * property `LiquidityProfile.relative_spread`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
    * @returns `(ask - bid) / mid`, as a decimal fraction of the mid price.
    *
    * @example
@@ -4874,10 +4860,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * console.log(models.liquidity.liquidityProfileRelativeSpread(profile)); // 0.01
    * ```
@@ -4895,7 +4879,7 @@ export interface ModelsLiquidityNamespace {
    *
    * Twin of the Rust `LiquidityProfile::half_spread` and the Python property
    * `LiquidityProfile.half_spread`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
    * @returns `0.5 * (ask - bid)`, in price units.
    *
    * @example
@@ -4908,10 +4892,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * console.log(models.liquidity.liquidityProfileHalfSpread(profile)); // 0.5
    * ```
@@ -4931,7 +4913,7 @@ export interface ModelsLiquidityNamespace {
    * `"absolute"` one divides it by `mid`. Twin of the Rust
    * `LiquidityProfile::relative_spread_volatility` and the Python property
    * `LiquidityProfile.relative_spread_volatility`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
    * @returns The spread standard deviation as a decimal fraction of the mid price.
    *
    * @example
@@ -4944,10 +4926,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * console.log(models.liquidity.liquidityProfileRelativeSpreadVolatility(profile)); // 0.0005
    * ```
@@ -4978,10 +4958,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * const params = { quantity: 10_000, horizon_days: 2, daily_volatility: 0.02, profile };
    * console.log(models.liquidity.tradeParamsEffectiveReferencePrice(params)); // 100
@@ -6456,6 +6434,51 @@ export interface MarginNamespace {
    * ```
    */
   readonly computeBilateralXva: typeof wasm.computeBilateralXva;
+  /**
+   * Compute unilateral Credit Valuation Adjustment (CVA).
+   *
+   * Twin of Python and Rust `compute_cva`. The unilateral form assumes the
+   * institution itself does not default, so it is not the `cva` leg of
+   * `computeBilateralXva` (which applies first-to-default weighting):
+   * `CVA = (1 - R) * sum EPE_mid * [S_c(t_{i-1}) - S_c(t_i)] * DF_mid`.
+   * @param exposureProfile - Strict `ExposureProfile` (object or JSON); only EPE is read.
+   * @param counterpartyHazardCurve - Hazard curve for the counterparty's credit, sampled at the profile dates.
+   * @param discountCurve - Risk-free discount curve for present-valuing.
+   * @param recoveryRate - Recovery on counterparty default, as a decimal in `[0, 1]`.
+   * @returns `XvaResult` with `cva`, its per-interval rows and the exposure metrics; `dva`, `fva` and `mva` are absent and `total_xva` equals `cva`.
+   * @throws Error if the profile is malformed, empty or inconsistent, `recoveryRate` is not a number in `[0, 1]`, or a curve evaluation fails.
+   */
+  readonly computeCva: typeof wasm.computeCva;
+  /**
+   * Compute unilateral Debit Valuation Adjustment (DVA).
+   *
+   * Twin of Python and Rust `compute_dva`. The unilateral form assumes the
+   * counterparty does not default, so the own-default gain on ENE is not
+   * weighted by counterparty survival:
+   * `DVA = (1 - R_own) * sum ENE_mid * [S_own(t_{i-1}) - S_own(t_i)] * DF_mid`.
+   * @param exposureProfile - Strict `ExposureProfile` (object or JSON); only the non-negative ENE is read.
+   * @param ownHazardCurve - Hazard curve for the institution's own credit.
+   * @param discountCurve - Risk-free discount curve for present-valuing.
+   * @param ownRecoveryRate - Recovery on own default, as a decimal in `[0, 1]`.
+   * @returns DVA in the profile currency (positive = benefit to the desk).
+   * @throws Error if the profile is malformed, empty or inconsistent, `ownRecoveryRate` is not a number in `[0, 1]`, or a curve evaluation fails.
+   */
+  readonly computeDva: typeof wasm.computeDva;
+  /**
+   * Compute Funding Valuation Adjustment (FVA) without default weighting.
+   *
+   * Twin of Python and Rust `compute_fva`:
+   * `FVA = sum [EPE_mid * s+ - ENE_mid * s-] * DF_mid * dt`, with both spreads
+   * converted from basis points to decimals. Unlike the FVA leg of
+   * `computeBilateralXva`, no survival weighting applies.
+   * @param exposureProfile - Strict `ExposureProfile` (object or JSON).
+   * @param discountCurve - Risk-free discount curve for present-valuing.
+   * @param fundingSpreadBp - Funding cost spread in basis points (`50` = 0.50%) applied to EPE; finite and non-negative.
+   * @param fundingBenefitBp - Funding benefit spread in basis points applied to ENE; finite, non-negative and at most `fundingSpreadBp`.
+   * @returns FVA in the profile currency (positive = net funding cost, negative = net benefit).
+   * @throws Error if the profile is malformed, empty or inconsistent, a spread is not a finite non-negative number, the benefit spread exceeds the cost spread, or a discount evaluation fails.
+   */
+  readonly computeFva: typeof wasm.computeFva;
   readonly FrtbSbaEngine: typeof wasm.FrtbSbaEngine;
   readonly FrtbSensitivities: typeof wasm.FrtbSensitivities;
   readonly HaircutImCalculator: typeof wasm.HaircutImCalculator;
@@ -10214,6 +10237,22 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly impairedEclResultTable: typeof wasm.impairedEclResultTable;
   /**
+   * Compute US GAAP CECL (ASC 326) lifetime expected credit loss for one exposure.
+   *
+   * Twin of Python and Rust `compute_cecl`. Each positive-weight scenario's
+   * cumulative-PD schedule drives the forecast period; past
+   * `forecast_horizon_years` conditional PDs revert to `historical_annual_pd`
+   * (immediately or linearly). Credit-impaired exposures are measured as
+   * `EAD - (1 - LGD) * EAD * DF(time_to_recovery)`; the `"warm"` methodology
+   * applies `warm_annual_loss_rate` to the EAD-years and reads no scenario.
+   * @param exposure - `Exposure` supplying EAD (drawn plus `undrawn * ccf`), LGD, EIR, remaining maturity (the lifetime horizon), days past due and flags (object or JSON).
+   * @param scenarios - Uniquely named `EclScenario`s with exact decimal weights summing to one; every positive-weight scenario needs a `[timeYears, cumulativePd]` schedule from `(0, 0)` covering `min(maturity, forecast_horizon_years)`. May be empty under `"warm"`.
+   * @param config - Optional `CeclConfig` policy; omitted fields, or an omitted config, take the Rust policy defaults (object or JSON).
+   * @returns `CeclResult`: the lifetime allowance in the exposure's currency units, the horizon in years and the methodology.
+   * @throws Error with kind `validation` if an input is malformed, the config is invalid, the weights do not sum to one, a positive-weight scenario lacks a valid covering schedule, or the exposure fails validation.
+   */
+  readonly computeCecl: typeof wasm.computeCecl;
+  /**
    * Expected credit loss of one exposure under a single cumulative-PD schedule.
    *
    * Twin of Python and Rust `compute_ecl` (one scenario of weight `1.0`). The
@@ -10223,14 +10262,14 @@ export interface StatementsAnalyticsNamespace {
    * @param exposure - `Exposure` supplying EAD, undrawn amount and CCF, LGD, EIR, remaining maturity and any EAD schedule (object or JSON).
    * @param pdSchedule - Cumulative PD knots as `[timeYears, cumulativePd]` pairs, ascending in time and non-decreasing in PD (decimals).
    * @param stage - `"stage1"` (12-month horizon), `"stage2"` (lifetime).
-   * @param bucketWidthYears - Integration bucket width in years (`0.25` = quarterly); omitted uses the Rust policy default.
+   * @param config - Optional `EclConfig`: integration `bucket_width_years` and the LGD methodology (`lgd_type` `"point_in_time"`, `"through_the_cycle"` with `ttc_lgd`, or `"downturn"` with `downturn_lgd`). Omitted fields, or an omitted config, take the Rust policy defaults (quarterly, point-in-time) (object or JSON).
    * @returns `WeightedEclResult`: the ECL in the exposure's currency units, the stage and the per-scenario bucket audit trail.
    *
    * # Errors
    *
    * Throws with kind `validation` if an input is malformed, `stage` is not a
-   * stage name, the schedule violates the cumulative-PD invariants, or the
-   * exposure fails validation.
+   * stage name, the schedule violates the cumulative-PD invariants, the
+   * config is invalid, or the exposure fails validation.
    */
   readonly computeEcl: typeof wasm.computeEcl;
   /**
@@ -10239,9 +10278,9 @@ export interface StatementsAnalyticsNamespace {
    * @param scenarios - Unique scenario identifiers, exact decimal weights summing to one,
    *   optional cumulative-PD schedules anchored at (0,0), and optional LGD fractions.
    * @param stage - Already resolved IFRS 9 impairment stage.
-   * @param bucketWidthYears - Integration width in years, defaulting to the Rust policy.
+   * @param config - Optional `EclConfig` with the integration width and LGD methodology; a `"through_the_cycle"` config pins every scenario to `ttc_lgd`, a `"downturn"` config stresses each scenario's base LGD. Omitted uses the Rust policy defaults (object or JSON).
    * @returns Scenario evidence and total allowance. The total is null if required evidence is unavailable.
-   * @throws Validation error for invalid exposure, stage, scenario weights, or supplied PD or LGD data.
+   * @throws Validation error for invalid exposure, stage, config, scenario weights, or supplied PD or LGD data, or a `"through_the_cycle"` config combined with a scenario `lgd_override`.
    */
   readonly computeEclWeighted: typeof wasm.computeEclWeighted;
   /**
@@ -10892,7 +10931,7 @@ export interface PortfolioNamespace {
    * @param pricing - Common pricing and rounding configuration for the center and all reprices.
    * @param targets - Exact quote identifiers and executed pillars for each tenored curve. Every dependent curve must cover the complete ten-vertex grid.
    * @returns Position reprice evidence, source fingerprints and the ordinary FRTB GIRR aggregation inputs.
-   * @throws FinstackError if bindings, curves, pricing or FX inputs are missing, unsupported or inconsistent.
+   * @throws FinstackError if bindings, curves, pricing or FX inputs are missing, unsupported or inconsistent, or a calibrated quote maps to no regulated vertex (its risk would be held fixed).
    * @throws TypeError if `targets` does not match the schema.
    *
    * @example
@@ -10917,7 +10956,7 @@ export interface PortfolioNamespace {
    * @param pricing - Common pricing and conversion settings for held and shocked marks.
    * @param sources - Dated issuer classification and all five exact quote coordinates for each live issuer CDS curve.
    * @returns Source fingerprints, signed position changes per basis point, and CSR deltas scaled to a percentage point.
-   * @throws TypeError if sources contain a non-JSON value. FinstackError for unsupported exposures, invalid mappings, missing inputs or failed replay and pricing.
+   * @throws TypeError if sources contain a non-JSON value. FinstackError for unsupported exposures, invalid mappings, missing inputs, a calibrated quote on no CSR vertex, or failed replay and pricing.
    * @example
    * ```typescript
    * import init, { core, portfolio } from "finstack-quant-wasm";
@@ -10960,7 +10999,7 @@ export interface PortfolioNamespace {
    * @param pricing - Shared pricing configuration for each valuation on the grids.
    * @param config - Exact rate quote and single-name credit spread mappings.
    * @returns Ordinary GIRR and single-name CDS CSR inputs, repricing evidence and positions outside these grids.
-   * @throws FinstackError when required finance inputs, calibration evidence or repricing fail on admitted positions.
+   * @throws FinstackError when required finance inputs, calibration evidence or repricing fail on admitted positions, including a GIRR or CSR source calibrated with an off-vertex quote.
    * @example
    * ```typescript
    * import init, { core, portfolio } from "finstack-quant-wasm";
@@ -11061,7 +11100,7 @@ export interface PortfolioNamespace {
    * sector (`linked_sectors`) and by effect (`linked_allocation`,
    * `linked_selection`, `linked_interaction`), and the compounded portfolio and
    * benchmark returns; the linked effects sum to the compounded active return.
-   * @param periods - Chronological array of periods (or its JSON text), each an array of `SectorPeriod` objects (`sector`, `portfolio_weight`, `benchmark_weight`, `portfolio_return`, `benchmark_return`). Weights are decimal fractions summing to one on each side; returns are decimal period returns (`0.015` is +1.5 %). Every period lists the same sectors in the same order; a sector absent on one side keeps a zero weight.
+   * @param periods - Chronological array of periods (or its JSON text), each an array of `SectorPeriod` objects (`sector`, `portfolio_weight`, `benchmark_weight`, `portfolio_return`, `benchmark_return`). Weights are decimal fractions summing to one on each side; returns are decimal period returns (`0.015` is +1.5 %). Every period lists the same sectors in the same order; a sector absent on one side keeps a zero weight, and its return on that side is ignored (an unheld sector has no selection or interaction effect).
    *
    * # Errors
    *
@@ -11306,19 +11345,35 @@ export interface PortfolioNamespace {
   /**
    * Aggregate portfolio metrics from a valuation.
    *
-   * Metrics are aggregated in the valuation's base currency, with FX spots
-   * read at the valuation's `as_of`.
+   * Money uses the FX stamped by pricing. Named quantities retain their
+   * factor units. Only complete, unambiguous measures enter `aggregated`.
+   * See `subtotals` for separate bases or incomplete coverage.
    * @param valuationJson - `PortfolioValuation` object or JSON, for example the result of `valuePortfolio`.
-   * @param market - `core.MarketContext` handle supplying the FX spots that convert out-of-base metrics.
    *
    * # Errors
    *
-   * Throws a JavaScript exception if the valuation input is malformed, a
-   * required FX conversion is unavailable or invalid, or the metrics cannot be
+   * Throws a JavaScript exception if the valuation input is malformed, an
+   * out-of-base position carries no stamped FX rate, or the metrics cannot be
    * converted to a JavaScript value.
    * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
    */
   readonly aggregateMetrics: typeof wasm.aggregateMetrics;
+  /**
+   * Build a reporting envelope with totals derived from the valuation's own FX and risk bases.
+   *
+   * # Arguments
+   *
+   * * `valuation` - Portfolio valuation object or canonical JSON, including the conversion rates used for pricing.
+   * * `config` - Optional configuration for the rounding metadata. Omit for the default configuration.
+   * * `timestamp` - Optional RFC 3339 timestamp with an explicit offset. Omit for deterministic metadata.
+   *
+   * @param valuation - Portfolio valuation returned by `valuePortfolio`, or its canonical JSON.
+   * @param config - Optional `FinstackConfig` for the rounding stamp. Omit for default rounding.
+   * @param timestamp - Optional RFC 3339 timestamp with a UTC offset, such as `2025-01-15T17:30:00Z`. Omit to leave the stamp undated.
+   * @returns A portfolio result with the original valuation, derived metrics and calculation metadata.
+   * @throws A `TypeError` for a mistyped argument or a `FinstackError` if the valuation, timestamp, theta horizon or amount is invalid, or required FX is unavailable.
+   */
+  readonly portfolioResultNew: typeof wasm.portfolioResultNew;
   /**
    * Decoded series of one base metric from aggregated portfolio metrics.
    *
@@ -11328,7 +11383,7 @@ export interface PortfolioNamespace {
    * components.
    * @param metricsJson - `PortfolioMetrics` from `aggregateMetrics` (object or JSON).
    * @param base - Canonical base metric identifier (e.g. `"bucketed_dv01"`).
-   * @returns `{ components, total, by_entity }` entries in aggregation order.
+   * @returns Decoded coordinates, basis, currency, theta period, completeness flag, missing holdings and amounts for each aggregate or subtotal, in Rust order.
    *
    * # Errors
    *
@@ -11337,13 +11392,28 @@ export interface PortfolioNamespace {
    */
   readonly portfolioMetricsSeries: typeof wasm.portfolioMetricsSeries;
   /**
+   * Roll position values up the portfolio's book hierarchy.
+   *
+   * Twin of Python `aggregate_by_book` (Rust
+   * `grouping::aggregate_by_book` over the portfolio's books and base
+   * currency). Each book's total is its own positions' base-currency values
+   * plus the totals of every book in its `child_book_ids`, recursively;
+   * traversal follows `child_book_ids` only, not `parent_id`.
+   * @param valuation - `PortfolioValuation` of `portfolio` (object or JSON from `valuePortfolio`), supplying each position's `value_base`.
+   * @param portfolio - Built portfolio supplying the book tree and the base currency of the sums.
+   * @returns Plain object keyed by book id with each rolled-up total as `MoneyValue` in the base currency (integer-like ids enumerate in numeric order).
+   * @throws Error if `valuation` does not match the `PortfolioValuation` schema or lacks a position a book holds, a book references an unknown child, the child links form a cycle or nest too deeply, or a monetary addition fails.
+   */
+  readonly aggregateByBook: typeof wasm.aggregateByBook;
+  /**
    * Value a portfolio using constructed portfolio and market handles.
    * @param portfolio - Built portfolio object whose positions and weights are used by the calculation.
    * @param market - Constructed `core.MarketContext` handle supplying curves, quotes, and FX data.
    * @param strictRisk - Optional; when omitted or `undefined`, uses the Rust
    *   `PortfolioValuationOptions` default, `true` (fail closed when a requested
-   *   risk metric fails to compute). Pass `false` only for an intentional
-   *   PV-preserving fallback.
+   *   risk metric fails to compute). Pass `false` to retain the admitted PV on an
+   *   isolated risk error. Inspect `valuation_result.metric_failure` for the
+   *   cause and withheld keys. Base pricing and required FX errors always abort.
    * @param metrics - Optional risk-metric ids to offer every position. Omit for
    *   the standard set (PV plus `dv01`; pricer-specific metrics such as `theta`
    *   or `cs01` must be listed explicitly); an empty array performs PV-only
@@ -11382,9 +11452,9 @@ export interface PortfolioNamespace {
    * # Arguments
    *
    * * `portfolio` - Built portfolio whose positions and weights are valued.
-   * * `market` - Curves, quotes and FX spots used by both pricing and aggregation.
+   * * `market` - Curves and quotes for pricing, including FX spots recorded in the valuation.
    * * `strict_risk` - Fail closed when requested risk metrics cannot be computed.
-   *   Omission defaults to `true`; `false` permits a PV-only fallback.
+   *   Omission defaults to `true`; `false` withholds the failed risk batch and retains the admitted PV.
    * * `metrics` - Menu of standard metric IDs, with the same per-position
    *   applicability and omission behavior as `value_portfolio`.
    *
@@ -11395,9 +11465,9 @@ export interface PortfolioNamespace {
    *
    * @param portfolio - Built portfolio whose positions and weights are valued.
    * @param market - Native market handle supplying curves, quotes and FX spots.
-   * @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false for PV-only fallback.
+   * @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false to retain the admitted PV on an isolated risk error.
    * @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.
-   * @returns Portfolio valuation with exact BigInt fields, and aggregated metrics in the portfolio's base currency.
+   * @returns Portfolio valuation with exact BigInt fields, and financial totals and subtotals with coverage and units.
    * @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.
    */
   readonly valuePortfolioWithMetrics: typeof wasm.valuePortfolioWithMetrics;
@@ -11459,7 +11529,7 @@ export interface PortfolioNamespace {
    * @param portfolio - Built portfolio object whose positions and weights are used by the calculation.
    * @param scenarioJson - Scenario specification JSON.
    * @param market - Constructed `core.MarketContext` handle supplying curves, quotes, and FX data.
-   * @param options - Optional portfolio valuation options as an object or JSON. Omit for strict risk with standard metrics.
+   * @param options - Optional portfolio valuation options as an object or JSON. Omit for strict risk with standard metrics. Passing `strict_risk: false` keeps the admitted PV after an isolated risk failure and records the cause and withheld keys in `valuation_result.metric_failure`.
    *
    * Each position's `valuation_result` matches what `priceInstrument` returns:
    * the 64-bit Monte Carlo `seed` is a `BigInt` and path counts are plain
@@ -11525,8 +11595,16 @@ export interface PortfolioNamespace {
    *
    * Throws a JavaScript exception if either JSON input is malformed, the
    * portfolio, objective, constraints, weighting, or missing-metric policy is
-   * invalid, a required market-dependent valuation fails, the solver cannot
-   * produce a result, or the result cannot be converted to a JavaScript value.
+   * invalid, a required market-dependent valuation fails, an expression sums a
+   * measure that grows with size but is not a currency amount (`delta`,
+   * `delta::AAPL`), a currency measure sits on a position whose weight cannot
+   * carry it (zero PV under `value_weight`), `value_weight` or
+   * `notional_weight` has positions to trade but the starting book's gross PV
+   * or notional is zero (an empty book of candidates), the `strict` policy
+   * meets a missing input, `unit_scaling` meets a trade-universe candidate, a
+   * candidate's weight bounds are not finite with `min_weight <= max_weight`,
+   * two constraints report under one name, the solver cannot produce a result,
+   * or the result cannot be converted to a JavaScript value.
    * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
    */
   readonly optimizePortfolio: typeof wasm.optimizePortfolio;
@@ -11617,8 +11695,9 @@ export interface PortfolioNamespace {
    * Throws a `TypeError` (kind `invalid_type`) if `asOf` is not a string,
    * `nPoints` is not a whole number, or a JSON argument is neither text nor a
    * plain object/array, and a `FinstackError` if `asOf` is not an ISO date, the
-   * factors or bump config do not match their schema, the grid size is invalid
-   * or a factor is a credit hierarchy factor (kind `validation`), or bumping,
+   * factors or bump config do not match their schema, the grid size is invalid,
+   * the grid's largest move reaches 100% of an equity spot or FX rate, or a
+   * factor is a credit hierarchy factor (kind `validation`), or bumping,
    * repricing or FX conversion fails.
    */
   readonly computePnlProfiles: typeof wasm.computePnlProfiles;
@@ -11710,11 +11789,13 @@ export interface PortfolioNamespace {
    */
   readonly attributePortfolioPnl: typeof wasm.attributePortfolioPnl;
   /**
-   * Attribute portfolio P&L and project its report using the default configuration.
+   * Attribute portfolio P&L and project its report.
    *
-   * The explanation, reconciliation and bucket shares come from the native result.
-   * Position details contain the explanation, residual verdict and bucket shares
-   * for each position, keyed by its identifier in the attribution.
+   * The attribution is the one `attributePortfolioPnl` returns for the same
+   * arguments and `options.config`. The explanation, reconciliation and bucket
+   * shares come from that native result. Position details contain the
+   * explanation, residual verdict and bucket shares for each position, keyed by
+   * its identifier in the attribution.
    *
    * @param portfolio - Built portfolio whose positions are attributed.
    * @param marketT0 - Market handle supplying opening prices, curves, fixings and FX.
@@ -11722,9 +11803,9 @@ export interface PortfolioNamespace {
    * @param asOfT0 - ISO-8601 date of the opening snapshot.
    * @param asOfT1 - ISO-8601 date of the closing snapshot.
    * @param method - Attribution method wire value, such as `"parallel"` or `{ waterfall: ["carry", "rates_curves"] }`, or the equivalent JSON text.
-   * @param reconciliationTolerance - Maximum absolute reconciliation gap in base-currency units.
+   * @param options - Report options: `reconciliationTolerance`, the maximum absolute reconciliation gap in base-currency units (required, finite), and an optional `config`, a `FinstackConfig` as a plain object or JSON text (omit for the Rust default configuration).
    * @returns The attribution, explanation, reconciliation, bucket shares and reporting details keyed by position.
-   * @throws TypeError for a mistyped argument, or FinstackError for an invalid date or method, missing pricing or FX inputs, calculation failure, or an unserializable result.
+   * @throws TypeError for a mistyped argument (including `options` that is not an object or a missing `reconciliationTolerance`), or FinstackError for an invalid date, method or config, missing pricing or FX inputs, calculation failure, or an unserializable result.
    */
   readonly attributePortfolioPnlWithReport: typeof wasm.attributePortfolioPnlWithReport;
   /**
@@ -11842,7 +11923,7 @@ export interface PortfolioNamespace {
    * `PortfolioMetrics::get_metric`).
    * @param metrics - `PortfolioMetrics` object or JSON from `aggregateMetrics`.
    * @param metricId - Fully qualified metric key.
-   * @returns The `AggregatedMetric` (`total` plus `by_entity`), or `undefined` when the metric was not aggregated.
+   * @returns The complete aggregate with basis and entity amounts, or `undefined` for absent, ambiguous or incomplete keys.
    *
    * # Errors
    *
@@ -11853,13 +11934,13 @@ export interface PortfolioNamespace {
    */
   readonly portfolioMetricsGetMetric: typeof wasm.portfolioMetricsGetMetric;
   /**
-   * Look up one position's raw metric values in portfolio metrics.
+   * Look up one position's signed sensitivities and per-unit levels.
    *
    * Twin of Python `PortfolioMetrics.get_position_metrics` (Rust
    * `PortfolioMetrics::get_position_metrics`).
    * @param metrics - `PortfolioMetrics` object or JSON from `aggregateMetrics`.
    * @param positionId - Position identifier to look up.
-   * @returns The position's `{ metricId: value }` map, or `undefined` when the position has no metrics.
+   * @returns The position's signed measures, native currency and declared bases, or `undefined` when the position has no metrics.
    *
    * # Errors
    *
@@ -11876,7 +11957,7 @@ export interface PortfolioNamespace {
    * `PortfolioMetrics::get_total`).
    * @param metrics - `PortfolioMetrics` object or JSON from `aggregateMetrics`.
    * @param metricId - Fully qualified metric key.
-   * @returns The total, or `undefined` when the metric was not aggregated.
+   * @returns The complete total, or `undefined` for absent, ambiguous or incomplete keys.
    *
    * # Errors
    *
@@ -11965,15 +12046,15 @@ export interface PortfolioNamespace {
    * method is a free function taking the object.
    * @param metrics - `PortfolioMetrics` object or JSON from `aggregateMetrics`.
    * @param metricId - Fully qualified metric key (for example `dv01` or `bucketed_dv01::USD-OIS::10y`).
-   * @returns The aggregated total in base-currency metric units.
+   * @returns The complete total in reporting currency for monetary measures or in original factor units.
    *
    * # Errors
    *
    * Throws a `TypeError` (kind `invalid_type`) if `metrics` is not a JSON
    * string or plain object or `metricId` is not a string, a `FinstackError`
-   * (kind `validation`) if `metrics` does not match the `PortfolioMetrics`
-   * schema, and a `FinstackError` (kind `not_found`) naming the metric when it
-   * was not aggregated.
+   * (kind `validation`) for a malformed result or an ambiguous, incomplete
+   * or unavailable total, and a `FinstackError` (kind `not_found`) for an
+   * unknown key.
    */
   readonly portfolioMetricsRequireTotal: typeof wasm.portfolioMetricsRequireTotal;
   /**
@@ -12180,9 +12261,12 @@ export interface ScenariosNamespace {
    * semantic validation (the same `FinancialModelSpec::from_json` check the
    * statements exports and Python `apply_scenario` apply), an invalid ISO
    * `as_of` date, an invalid scenario operation, missing market objects or
-   * hierarchy context, statement-model execution failures, failure to encode
-   * the mutated contexts, or failure to serialize the application envelope to
-   * JavaScript.
+   * hierarchy context, a statement operation or rate binding without a model
+   * or naming a missing node or curve, a forecast shock with no forecast
+   * period to change, failure to encode the mutated contexts, or failure to
+   * serialize the application envelope to JavaScript. An equity id or
+   * instrument filter that resolves to nothing is an `unresolved_target`
+   * warning, not an error.
    * @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.
    * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
    * @param modelJson - Optional FinancialModelSpec object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text. Omit for market-only scenarios.
@@ -12211,7 +12295,7 @@ export interface ScenariosNamespace {
    * @param asOf - ISO-8601 opening valuation date used for pricing and time rolls.
    * @param instrumentJson - Canonical v1 instrument JSON. Rust loads it only when the scenario needs instruments.
    * @returns The application report, canonical shocked market JSON, effective date and instrument JSON. Market and time-roll-only applications preserve the supplied instrument text.
-   * @throws Error when the scenario, market, date or required instrument is invalid, an operation fails or shocked contexts cannot be serialized.
+   * @throws Error when the scenario, market, date or required instrument is invalid, an operation fails, a statement node or rate-binding curve is missing, or shocked contexts cannot be serialized. An equity id or instrument filter that resolves to nothing is an `unresolved_target` warning, not an error.
    */
   readonly applyMarketScenario: typeof wasm.applyMarketScenario;
   /**
@@ -12277,12 +12361,15 @@ export interface ScenariosNamespace {
    * @param curveKind - Canonical discount, forward, par_cds or inflation family label.
    * @param curveIds - Ordered array of curve identifiers; empty input returns an empty array.
    * @param bp - Additive rate basis points.
-   * @param discountCurveId - Optional ParCDS discount curve copied onto every operation.
+   * @param discountCurveId - Optional ParCDS discount curve copied onto every operation; only
+   * valid with the par_cds family.
    * @returns An array of operations preserving identifier order.
    *
    * # Errors
    *
-   * Throws TypeError for malformed identifiers or non-numeric bp, and a validation error for an unknown curve family.
+   * Throws TypeError for malformed identifiers or non-numeric bp, and a validation error for an
+   * unknown curve family, the commodity family (commodity curves take percentage shocks), a
+   * discount curve with a family other than par_cds, or a non-finite bp.
    */
   readonly parallelBpMany: typeof wasm.parallelBpMany;
   /**

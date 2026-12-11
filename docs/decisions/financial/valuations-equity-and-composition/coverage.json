@@ -536,7 +536,7 @@
         "VALUATIONS-EQUITY-AND-COMPOSITION-01",
         "VALUATIONS-EQUITY-AND-COMPOSITION-12"
       ],
-      "reason": "Defines the sole AtmTermGbm path-model choice and declares spot/discount/volatility/dividend market dependencies used by equity risk and pricing.",
+      "reason": "Declares spot/discount/volatility/dividend market dependencies used by equity risk and pricing.",
       "sha256": "b1ec4f20723be0a44b232311bbfb8695d172bf4e33cc52cf45e4a3a8b100478f"
     },
     {

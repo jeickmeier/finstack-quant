@@ -1,17 +1,17 @@
 //! Full-repricing engine for per-factor scenario P&L profiles.
 //!
-use super::delta_engine::{mapping_to_market_bumps, validate_position_weights};
+use super::delta_engine::{bump_factor_market, validate_position_weights};
 use super::traits::{FactorRepricingPlan, factor_bump, mapping_bumps_fx};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::bumps::{BumpMode, BumpSpec, BumpType, BumpUnits};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, FactorId};
+use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, FactorId, MarketMapping};
 use finstack_quant_valuations::instruments::Instrument;
 
 /// P&L profile for one factor across a scenario grid.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorPnlProfile {
     /// Reporting currency of all per-position P&L amounts.
@@ -73,6 +73,51 @@ impl<'de> serde::Deserialize<'de> for FactorPnlProfile {
         };
         profile.validate().map_err(serde::de::Error::custom)?;
         Ok(profile)
+    }
+}
+
+impl FullRepricingEngine {
+    /// Reject a grid whose largest move takes a multiplicative mapping (an
+    /// equity spot multiplier `1 + k·bump`, an FX rate move) to −100% or
+    /// beyond: the shocked price would be zero or negative, a meaningless
+    /// P&L row rather than an error.
+    fn reject_full_multiplicative_moves(
+        &self,
+        factor: &FactorDefinition,
+        bump_size: f64,
+        bump_units: BumpUnits,
+    ) -> Result<()> {
+        if !matches!(
+            factor.market_mapping,
+            MarketMapping::EquitySpot { .. } | MarketMapping::FxRate { .. }
+        ) {
+            return Ok(());
+        }
+        let Some((unit_fraction, _)) = (BumpSpec {
+            mode: BumpMode::Additive,
+            units: bump_units,
+            value: bump_size,
+            bump_type: BumpType::Parallel,
+        })
+        .resolve_standard_values() else {
+            return Ok(());
+        };
+        let max_shift = self
+            .scenario_grid
+            .shifts()
+            .iter()
+            .fold(0.0_f64, |max, shift| max.max(shift.abs()));
+        let largest_move = (unit_fraction * max_shift).abs();
+        if largest_move >= 1.0 {
+            return Err(Error::Validation(format!(
+                "factor '{}': the P&L-profile grid reaches a {:.0}% move (shift {max_shift} × \
+                 bump {bump_size} {bump_units:?}); a multiplicative spot or FX move of 100% or \
+                 more leaves no positive price. Use fewer grid points or a smaller bump.",
+                factor.id,
+                largest_move * 100.0
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -225,6 +270,7 @@ impl FullRepricingEngine {
 
         let compute_profile = |(factor_index, factor): (usize, &FactorDefinition)| {
             let (bump_size, bump_units) = factor_bump(&self.bump_config, factor)?;
+            self.reject_full_multiplicative_moves(factor, bump_size, bump_units)?;
             let affected_positions = repricing_plan.affected(factor_index);
             let reconvert_all = mapping_bumps_fx(&factor.market_mapping);
             let mut position_pnls = Vec::with_capacity(self.scenario_grid.shifts().len());
@@ -234,13 +280,13 @@ impl FullRepricingEngine {
                     position_pnls.push(vec![0.0; positions.len()]);
                     continue;
                 }
-                let bumped_market = market.bump(mapping_to_market_bumps(
+                let bumped_market = bump_factor_market(
                     market,
                     &factor.market_mapping,
                     bump_size * shift,
                     bump_units,
                     as_of,
-                )?)?;
+                )?;
 
                 let pnl_row: Vec<f64> = positions
                         .iter()

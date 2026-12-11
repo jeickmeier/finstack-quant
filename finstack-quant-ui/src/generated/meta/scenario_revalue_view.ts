@@ -11,8 +11,7 @@ export default [
             "all_dirty": true,
             "as_of_changed": false,
             "changed_instrument_indices": [],
-            "market_targets": [],
-            "portfolio_shape_changed": false
+            "market_targets": []
           },
           "expanded_operations": 1,
           "operations_applied": 1,
@@ -122,6 +121,29 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#"
   },
   {
+    "path": "#/$defs/d_091edff05ec6a63638c3",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/UnresolvedTargetKind",
+    "description": "Kind of target named by a [`Warning::UnresolvedTarget`]."
+  },
+  {
+    "path": "#/$defs/d_091edff05ec6a63638c3/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/UnresolvedTargetKind/oneOf/0",
+    "const": "equity",
+    "description": "An equity price id absent from the market."
+  },
+  {
+    "path": "#/$defs/d_091edff05ec6a63638c3/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/UnresolvedTargetKind/oneOf/1",
+    "const": "instrument_types",
+    "description": "An instrument-type filter; the target lists the types, comma separated."
+  },
+  {
+    "path": "#/$defs/d_091edff05ec6a63638c3/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/UnresolvedTargetKind/oneOf/2",
+    "const": "instrument_attrs",
+    "description": "An instrument-attribute filter; the target lists `key=value` pairs."
+  },
+  {
     "path": "#/$defs/d_0a43177fe4b231ba916e",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/RollForwardReport",
     "description": "Report from time roll-forward operation.\n\n# Examples\n```rust\nuse finstack_quant_scenarios::RollForwardReport;\nuse indexmap::IndexMap;\nuse time::macros::date;\n\nlet report = RollForwardReport {\n    old_date: date!(2025 - 01 - 01),\n    new_date: date!(2025 - 02 - 01),\n    days: 31,\n    instrument_carry: vec![],\n    total_carry: IndexMap::new(),\n    failed_instruments: vec![],\n};\nassert_eq!(report.days, 31);\n```"
@@ -152,7 +174,7 @@ export default [
   {
     "path": "#/$defs/d_0a43177fe4b231ba916e/properties/instrument_carry",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/RollForwardReport/properties/instrument_carry",
-    "description": "Per-instrument carry accrual (if instruments provided), grouped by currency."
+    "description": "Carry of each instrument over the roll, as `(instrument id, amount)`\nin input order, when instruments were supplied.\n\nOne amount per instrument, in that instrument's PV currency:\n`PV(new_date) - PV(old_date) + period cash`, the valuations theta over\nthe same window. Cash paid in another currency is converted at its\npayment-date FX rate. An instrument whose last payment falls inside\nthe roll is valued at that date. The roll records crossed coupon\nfixings with existing observations taking priority, where theta keeps\nthe opening projection; that is the one input in which the two differ."
   },
   {
     "path": "#/$defs/d_0a43177fe4b231ba916e/properties/instrument_carry/items",
@@ -164,11 +186,7 @@ export default [
   },
   {
     "path": "#/$defs/d_0a43177fe4b231ba916e/properties/instrument_carry/items/prefixItems/1",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/RollForwardReport/properties/instrument_carry/items/prefixItems/1"
-  },
-  {
-    "path": "#/$defs/d_0a43177fe4b231ba916e/properties/instrument_carry/items/prefixItems/1/additionalProperties",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/RollForwardReport/properties/instrument_carry/items/prefixItems/1/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/RollForwardReport/properties/instrument_carry/items/prefixItems/1",
     "ref": "#/$defs/Money",
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Money"
   },
@@ -189,7 +207,7 @@ export default [
   {
     "path": "#/$defs/d_0a43177fe4b231ba916e/properties/total_carry",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/RollForwardReport/properties/total_carry",
-    "description": "Total P&L from carry, grouped by currency."
+    "description": "Sum of `instrument_carry` per PV currency, with no cross-currency\nconversion."
   },
   {
     "path": "#/$defs/d_0a43177fe4b231ba916e/properties/total_carry/additionalProperties",
@@ -429,6 +447,17 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/CompositeLegValuation"
   },
   {
+    "path": "#/$defs/d_11c88c8641cb7ae81898/properties/metric_bases",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/CompositeValuationDetails/properties/metric_bases",
+    "description": "Sizing, units and shock convention of each additive output. Preserve\nthe bases chosen by the contributing legs when exporting a valuation."
+  },
+  {
+    "path": "#/$defs/d_11c88c8641cb7ae81898/properties/metric_bases/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/CompositeValuationDetails/properties/metric_bases/additionalProperties",
+    "ref": "#/$defs/MetricBasis",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricBasis"
+  },
+  {
     "path": "#/$defs/d_11c88c8641cb7ae81898/properties/reporting_currency",
     "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/CompositeValuationDetails/properties/reporting_currency",
     "description": "Currency of all reported values and additive risk measures.",
@@ -464,6 +493,35 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/$defs/d_127037842581160e344d",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricAggregation",
+    "description": "Linear measure basis declared by the instrument's metric owner."
+  },
+  {
+    "path": "#/$defs/d_127037842581160e344d/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricAggregation/oneOf/0",
+    "const": "native_money",
+    "description": "Monetary value or P&L in the producing instrument's value currency."
+  },
+  {
+    "path": "#/$defs/d_127037842581160e344d/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricAggregation/oneOf/1",
+    "const": "theta_period_money",
+    "description": "Monetary period total with the companion realized theta horizon."
+  },
+  {
+    "path": "#/$defs/d_127037842581160e344d/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricAggregation/oneOf/2",
+    "const": "factor_quantity",
+    "description": "Quantity of the underlying identified by the qualified metric key."
+  },
+  {
+    "path": "#/$defs/d_127037842581160e344d/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricAggregation/oneOf/3",
+    "const": "position_only",
+    "description": "Scales with the position, but lacks a common factor or summable unit."
+  },
+  {
     "path": "#/$defs/d_148bbe419288e7b68d26",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockUnit",
     "description": "Unit in which an applied shock's size is expressed."
@@ -485,6 +543,35 @@ export default [
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockUnit/oneOf/2",
     "const": "absolute",
     "description": "Additive change in the target's own quote units: volatility-index\npoints for a volatility-index curve, decimal correlation for base\ncorrelation and structured-credit correlations (`0.02` = +0.02)."
+  },
+  {
+    "path": "#/$defs/d_19670390a4891b6d5710",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricAggregation",
+    "description": "Linear measure basis declared by the instrument's metric owner."
+  },
+  {
+    "path": "#/$defs/d_19670390a4891b6d5710/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricAggregation/oneOf/0",
+    "const": "native_money",
+    "description": "Monetary value or P&L in the producing instrument's value currency."
+  },
+  {
+    "path": "#/$defs/d_19670390a4891b6d5710/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricAggregation/oneOf/1",
+    "const": "theta_period_money",
+    "description": "Monetary period total with the companion realized theta horizon."
+  },
+  {
+    "path": "#/$defs/d_19670390a4891b6d5710/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricAggregation/oneOf/2",
+    "const": "factor_quantity",
+    "description": "Quantity of the underlying identified by the qualified metric key."
+  },
+  {
+    "path": "#/$defs/d_19670390a4891b6d5710/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricAggregation/oneOf/3",
+    "const": "position_only",
+    "description": "Scales with the position, but lacks a common factor or summable unit."
   },
   {
     "path": "#/$defs/d_1a872a78f6334f77801f",
@@ -571,6 +658,11 @@ export default [
     "format": "double"
   },
   {
+    "path": "#/$defs/d_2985aa96d0b8ba7c699b",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricId",
+    "description": "Strongly-typed metric identifier.\n\nProvides compile-time validation, autocomplete support, and safe refactoring\nwhen metric names change. Covers bond, IRS, deposit, and risk metrics.\n\nSee unit tests and `examples/` for usage."
+  },
+  {
     "path": "#/$defs/d_2a8dbd04e24bb7848662",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockNode",
     "description": "One requested curve-node shock, as written on the operation."
@@ -647,7 +739,7 @@ export default [
   {
     "path": "#/$defs/d_344a092481142c1669cc/properties/degraded_positions",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/PortfolioValuation/properties/degraded_positions",
-    "description": "Positions whose valuation fell back to PV-only because requested risk\nmetrics could not be computed."
+    "description": "Positions with an admitted PV but an incomplete risk batch."
   },
   {
     "path": "#/$defs/d_344a092481142c1669cc/properties/degraded_positions/items",
@@ -985,6 +1077,29 @@ export default [
     "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion.",
     "ref": "#/$defs/Currency",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/money.schema.json#/$defs/Currency"
+  },
+  {
+    "path": "#/$defs/d_4c9f70df3fae292254b9",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ErrorKind",
+    "description": "Coarse classification of an [`Error`] for host-language exception mapping.\n\nLanguage bindings map this three-way split onto their native exception\ntypes (Python `KeyError` / `ValueError` / `RuntimeError`; JS error\n`kind` of `\"not_found\"` / `\"validation\"` / `\"computation\"`), so the\npartition is defined once here, by variant, never by message text."
+  },
+  {
+    "path": "#/$defs/d_4c9f70df3fae292254b9/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ErrorKind/oneOf/0",
+    "const": "not_found",
+    "description": "A lookup by identifier failed (curve, calendar, FX pair, generic id)."
+  },
+  {
+    "path": "#/$defs/d_4c9f70df3fae292254b9/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ErrorKind/oneOf/1",
+    "const": "validation",
+    "description": "The inputs were rejected before or during computation."
+  },
+  {
+    "path": "#/$defs/d_4c9f70df3fae292254b9/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ErrorKind/oneOf/2",
+    "const": "computation",
+    "description": "The computation itself failed operationally (solver non-convergence,\ncalibration, internal invariant, dependency cycle, allocation limit)."
   },
   {
     "path": "#/$defs/d_4f9196221f8fbfd9bfe1",
@@ -1344,9 +1459,23 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ScenarioMarketTarget"
   },
   {
-    "path": "#/$defs/d_85fe99734ff4d8a1aea4/properties/portfolio_shape_changed",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ScenarioChangeManifest/properties/portfolio_shape_changed",
-    "description": "Whether instruments were inserted, removed, or reordered.\n\nScenario operations do not change portfolio shape, so this stays `false`."
+    "path": "#/$defs/d_8b02356f1846651f8145",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricBasis",
+    "description": "Unit and shock declaration for one emitted metric key. The key carries\nthe factor coordinates, and theta's companion supplies its horizon."
+  },
+  {
+    "path": "#/$defs/d_8b02356f1846651f8145/properties/aggregation",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricBasis/properties/aggregation",
+    "description": "How signed holding size and reporting FX apply to this output.",
+    "ref": "#/$defs/MetricAggregation",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricAggregation"
+  },
+  {
+    "path": "#/$defs/d_8b02356f1846651f8145/properties/shock",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricBasis/properties/shock",
+    "description": "Financial experiment that must agree before amounts can be combined.",
+    "ref": "#/$defs/ShockBasis",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis"
   },
   {
     "path": "#/$defs/d_979a918a504fe5c6f8f7",
@@ -2526,6 +2655,49 @@ export default [
     "minimum": 1
   },
   {
+    "path": "#/$defs/d_a23c61d175910f732d20",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure",
+    "description": "An isolated risk calculation failed after the canonical model admitted PV.\n\nThe failed batch publishes none of its measures. Values already supplied\nby the base pricer remain in [`ValuationResult::measures`]."
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/cause",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/cause",
+    "description": "Typed error category, including the cause of a failed dependency.",
+    "ref": "#/$defs/ErrorKind",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ErrorKind"
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/message",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/message",
+    "description": "Diagnostic from the selected pricer and the failing calculation."
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/metric_id",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/metric_id",
+    "description": "Calculator or dependency that failed, absent for a batch-wide failure."
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/metric_id/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/metric_id/anyOf/0",
+    "ref": "#/$defs/MetricId",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricId"
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/metric_id/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/metric_id/anyOf/1"
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/withheld_metrics",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/withheld_metrics",
+    "description": "Other requested keys withheld atomically, in original request order."
+  },
+  {
+    "path": "#/$defs/d_a23c61d175910f732d20/properties/withheld_metrics/items",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure/properties/withheld_metrics/items",
+    "ref": "#/$defs/MetricId",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricId"
+  },
+  {
     "path": "#/$defs/d_a6f21a39d7967d35897d",
     "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/PositiveF64Wire",
     "description": "Finite JSON number that is strictly greater than zero.\n\nThis type is used by serde field adapters so runtime deserialization and\ngenerated schemas enforce the same positive-number contract.",
@@ -3196,142 +3368,129 @@ export default [
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/1",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/1",
-    "description": "Equity identifier was missing from the market context; no bump applied."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/1/properties/id",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/1/properties/id",
-    "description": "Equity price identifier."
+    "description": "A shock named a target that resolved to nothing, so it was not applied\nand is not counted in `operations_applied`: an equity id absent from\nthe market, or an instrument filter that matched no instrument.\nUnknown curves, surfaces, statement nodes and rate-binding curves are\nerrors instead."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/1/properties/kind",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/1/properties/kind",
-    "const": "equity_not_found"
+    "const": "unresolved_target"
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/1/properties/target",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/1/properties/target",
+    "description": "The unresolved identifier or filter, as written in the operation."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/1/properties/target_kind",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/1/properties/target_kind",
+    "description": "What kind of target failed to resolve.",
+    "ref": "#/$defs/UnresolvedTargetKind",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/UnresolvedTargetKind"
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/10",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/10",
-    "description": "Instrument shock found no instruments matching the filter."
+    "description": "An interpolated node bump split its shock across two pillars of a\npar-CDS curve that is rebuilt by solve-to-par recalibration. On that\npath the 1/Σw² delivery correction is only first-order — the weighted\ntargets are snapped to the nearest calibration quotes before\nre-solving, so the realized shock at the requested tenor may differ\nfrom the requested size. Direct-shift curves (discount, inflation,\nforward, commodity) calibrate onto the native interpolant and do not\nemit this warning. Use `TenorMatchMode::Exact` at pillar tenors for\npillar-accurate par-CDS bucket risk."
   },
   {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/10/properties/filter_desc",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/10/properties/filter_desc",
-    "description": "Free-text description of the filter (e.g. `IndexMap` debug form)."
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/10/properties/curve_id",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/10/properties/curve_id",
+    "description": "Curve identifier."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/10/properties/detail",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/10/properties/detail",
+    "description": "Free-text describing the tenor and adjacent pillars."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/10/properties/kind",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/10/properties/kind",
-    "const": "instrument_shock_no_match"
+    "const": "interpolated_node_bump_first_order"
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/11",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/11",
-    "description": "Correlation shock found no `StructuredCredit` instruments with a\ncorrelation structure."
+    "description": "A shocked strike volatility surface has calendar arbitrage on its\nstored grid: in one strike column, total variance `σ²·t` falls from an\nexpiry to the next. The shock still applies. The check is a\nfixed-strike heuristic (see `VolSurface::calendar_violations`), run\nonly on unshifted strike surfaces; one warning per adjacent pair."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/11/properties/earlier_expiry",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/11/properties/earlier_expiry",
+    "description": "Earlier expiry, in years.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/11/properties/earlier_total_variance",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/11/properties/earlier_total_variance",
+    "description": "Total variance at the earlier expiry.",
+    "format": "double"
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/11/properties/kind",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/11/properties/kind",
-    "const": "correlation_shock_no_match"
+    "const": "vol_surface_calendar_arbitrage"
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/11/properties/later_expiry",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/11/properties/later_expiry",
+    "description": "Later expiry, in years.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/11/properties/later_total_variance",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/11/properties/later_total_variance",
+    "description": "Total variance at the later expiry, below the earlier one.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/11/properties/secondary_value",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/11/properties/secondary_value",
+    "description": "Strike of the column.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/11/properties/vol_surface_id",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/11/properties/vol_surface_id",
+    "description": "Volatility-surface identifier."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/12",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/12",
-    "description": "Correlation bump clamped one or more correlation parameters."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/12/properties/detail",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/12/properties/detail",
-    "description": "Detail string describing what was clamped."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/12/properties/instrument_id",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/12/properties/instrument_id",
-    "description": "Instrument identifier."
+    "description": "Vol-surface bucket shock selected zero grid points (no-op)."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/12/properties/kind",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/12/properties/kind",
-    "const": "correlation_clamped"
+    "const": "vol_surface_bucket_empty_selection"
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/12/properties/vol_surface_id",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/12/properties/vol_surface_id",
+    "description": "Volatility-surface identifier."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/13",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/13",
-    "description": "A shock targeting a curve node by tenor had to extrapolate beyond the\ncurve's pillar range."
+    "description": "An instrument's valuation failed while computing carry during a\n`TimeRollForward` operation. The instrument is excluded from the\nroll-forward carry aggregation but the roll itself proceeds."
   },
   {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/13/properties/curve_id",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/13/properties/curve_id",
-    "description": "Curve identifier."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/13/properties/detail",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/13/properties/detail",
-    "description": "Free-text describing the tenor and the gap."
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/13/properties/instrument_id",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/13/properties/instrument_id",
+    "description": "Instrument identifier."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/13/properties/kind",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/13/properties/kind",
-    "const": "tenor_extrapolated"
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/14",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/14",
-    "description": "An interpolated node bump split its shock across two pillars of a\npar-CDS curve that is rebuilt by solve-to-par recalibration. On that\npath the 1/Σw² delivery correction is only first-order — the weighted\ntargets are snapped to the nearest calibration quotes before\nre-solving, so the realized shock at the requested tenor may differ\nfrom the requested size. Direct-shift curves (discount, inflation,\nforward, commodity) calibrate onto the native interpolant and do not\nemit this warning. Use `TenorMatchMode::Exact` at pillar tenors for\npillar-accurate par-CDS bucket risk."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/14/properties/curve_id",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/14/properties/curve_id",
-    "description": "Curve identifier."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/14/properties/detail",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/14/properties/detail",
-    "description": "Free-text describing the tenor and adjacent pillars."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/14/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/14/properties/kind",
-    "const": "interpolated_node_bump_first_order"
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/15",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/15",
-    "description": "Vol-surface bucket shock selected zero grid points (no-op)."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/15/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/15/properties/kind",
-    "const": "vol_surface_bucket_empty_selection"
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/15/properties/vol_surface_id",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/15/properties/vol_surface_id",
-    "description": "Volatility-surface identifier."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/16",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/16",
-    "description": "An instrument's valuation failed while computing carry during a\n`TimeRollForward` operation. The instrument is excluded from the\nroll-forward carry aggregation but the roll itself proceeds."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/16/properties/instrument_id",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/16/properties/instrument_id",
-    "description": "Instrument identifier."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/16/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/16/properties/kind",
     "const": "time_roll_instrument_failed"
   },
   {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/16/properties/reason",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/16/properties/reason",
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/13/properties/reason",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/13/properties/reason",
     "description": "Underlying valuation error message."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/2",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/2",
-    "description": "Rate binding produced no statement update because the target node has\nno explicit forecast values."
+    "description": "Rate binding produced no statement update because the target node has\nno forecast period to assign: no explicit forecast value and no\nforecast spec. The binding is not counted as applied."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/2/properties/curve_id",
@@ -3376,12 +3535,12 @@ export default [
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/4",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/4",
-    "description": "Statement node had no forecast values to modify."
+    "description": "Statement operation failed."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/4/properties/kind",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/4/properties/kind",
-    "const": "statement_node_no_values"
+    "const": "statement_op_failed"
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/4/properties/node_id",
@@ -3391,104 +3550,104 @@ export default [
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/4/properties/op",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/4/properties/op",
-    "description": "Operation that was attempted (e.g. `\"forecast_percent\"`)."
+    "description": "Operation name."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/4/properties/reason",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/4/properties/reason",
+    "description": "Underlying error message."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/5",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/5",
-    "description": "Statement operation failed."
+    "description": "FX shock left a non-pivot direct quote inconsistent with the pivot-\ntriangulated cross."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/5/properties/detail",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/5/properties/detail",
+    "description": "Free-text detail naming the inconsistent pair and computed values."
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/5/properties/kind",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/5/properties/kind",
-    "const": "statement_op_failed"
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/5/properties/node_id",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/5/properties/node_id",
-    "description": "Statement node identifier."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/5/properties/op",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/5/properties/op",
-    "description": "Operation name."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/5/properties/reason",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/5/properties/reason",
-    "description": "Underlying error message."
+    "const": "fx_triangulation_inconsistent"
   },
   {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/6",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/6",
-    "description": "Model evaluator emitted a warning during re-evaluation."
+    "description": "A matched instrument's pricer cannot honour the shock, so it was left\nunchanged: not counted in `operations_applied` and not listed in\n`changed_instrument_indices`. A price shock needs scenario pricing\noverrides; a spread shock also needs the pricer to read the scenario\nspread (today only bonds with no options, no credit curve and no\nprice-pinning quote do)."
   },
   {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/6/properties/detail",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/6/properties/detail",
-    "description": "Free-text detail from the evaluator (already includes context)."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/6/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/6/properties/kind",
-    "const": "model_evaluation"
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/7",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/7",
-    "description": "Model re-evaluation failed."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/7/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/7/properties/kind",
-    "const": "model_reevaluation_failed"
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/7/properties/reason",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/7/properties/reason",
-    "description": "Underlying error message."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/8",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/8",
-    "description": "FX shock left a non-pivot direct quote inconsistent with the pivot-\ntriangulated cross."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/8/properties/detail",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/8/properties/detail",
-    "description": "Free-text detail naming the inconsistent pair and computed values."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/8/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/8/properties/kind",
-    "const": "fx_triangulation_inconsistent"
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/9",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/9",
-    "description": "Instrument shock fell back to attribute metadata because no pricing\noverride was exposed by the instrument's pricer."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/9/properties/inst_type",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/9/properties/inst_type",
-    "description": "Canonical instrument type that could not apply the shock directly.",
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/6/properties/inst_type",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/6/properties/inst_type",
+    "description": "Canonical type of the instrument that could not take the shock.",
     "ref": "#/$defs/InstrumentType",
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/InstrumentType"
   },
   {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/6/properties/instrument_id",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/6/properties/instrument_id",
+    "description": "Identifier of the instrument left unchanged."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/6/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/6/properties/kind",
+    "const": "instrument_shock_not_applied"
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/6/properties/shock_kind",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/6/properties/shock_kind",
+    "description": "Whether the shock is a price (`\"price\"`) or spread (`\"spread\"`)."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/7",
+    "description": "Correlation shock found no `StructuredCredit` instruments with a\ncorrelation structure."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/7/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/7/properties/kind",
+    "const": "correlation_shock_no_match"
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/8",
+    "description": "Correlation bump clamped one or more correlation parameters."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/8/properties/detail",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/8/properties/detail",
+    "description": "Detail string describing what was clamped."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/8/properties/instrument_id",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/8/properties/instrument_id",
+    "description": "Instrument identifier."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/8/properties/kind",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/8/properties/kind",
+    "const": "correlation_clamped"
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/9",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/9",
+    "description": "A shock targeting a curve node by tenor had to extrapolate beyond the\ncurve's pillar range."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/9/properties/curve_id",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/9/properties/curve_id",
+    "description": "Curve identifier."
+  },
+  {
+    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/9/properties/detail",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/9/properties/detail",
+    "description": "Free-text describing the tenor and the gap."
+  },
+  {
     "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/9/properties/kind",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/9/properties/kind",
-    "const": "instrument_shock_fallback"
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/9/properties/label",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/9/properties/label",
-    "description": "Instrument label (id / name / unidentified)."
-  },
-  {
-    "path": "#/$defs/d_b3a70f30000c75370aed/oneOf/9/properties/shock_kind",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Warning/oneOf/9/properties/shock_kind",
-    "description": "Whether the shock is a price (`\"price\"`) or spread (`\"spread\"`)."
+    "const": "tenor_extrapolated"
   },
   {
     "path": "#/$defs/d_b613c7ee220c23ada4e9",
@@ -4618,6 +4777,83 @@ export default [
     "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion.",
     "ref": "#/$defs/Currency",
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/Currency"
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis",
+    "description": "Financial experiment underlying a sensitivity in its published unit."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/0",
+    "const": "none",
+    "description": "The metric key and unit already identify the experiment."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/1",
+    "const": "direct_rate",
+    "description": "One basis point on all selected curves, with no rate quote replay."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/10",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/10",
+    "const": "option_adjusted_spread",
+    "description": "One basis point on the option-adjusted spread itself."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/11",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/11",
+    "const": "hazard_rate",
+    "description": "One basis point on the hazard intensity."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/2",
+    "const": "discount_rate",
+    "description": "One basis point on discount curves with projection rates held fixed."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/3",
+    "const": "forward_rate",
+    "description": "One basis point on projection curves with discount rates held fixed."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/4",
+    "const": "per_curve_rate",
+    "description": "Each selected curve moves by one basis point in a separate reprice."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/5",
+    "const": "rate_quote",
+    "description": "One basis point on input rate quotes, with a rebuilt curve."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/6",
+    "const": "workout_yield",
+    "description": "One basis point on the yield to the selected workout."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/7",
+    "const": "callable_oas",
+    "description": "One basis point on rates with the bond's option-adjusted spread fixed."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/8",
+    "const": "par_spread",
+    "description": "One basis point on par CDS quotes with hazard recalibration."
+  },
+  {
+    "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/9",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/9",
+    "const": "z_spread",
+    "description": "One basis point on the bond's discount spread."
   },
   {
     "path": "#/$defs/d_ccd53ca701e8c5bb4008",
@@ -5958,6 +6194,83 @@ export default [
     "description": "Round toward positive infinity."
   },
   {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis",
+    "description": "Financial experiment underlying a sensitivity in its published unit."
+  },
+  {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis/oneOf/0",
+    "const": "none",
+    "description": "The metric key and unit already identify the experiment."
+  },
+  {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis/oneOf/1",
+    "const": "direct_rate",
+    "description": "One basis point on all selected curves, with no rate quote replay."
+  },
+  {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a/oneOf/10",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis/oneOf/10",
+    "const": "option_adjusted_spread",
+    "description": "One basis point on the option-adjusted spread itself."
+  },
+  {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a/oneOf/11",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis/oneOf/11",
+    "const": "hazard_rate",
+    "description": "One basis point on the hazard intensity."
+  },
+  {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis/oneOf/2",
+    "const": "discount_rate",
+    "description": "One basis point on discount curves with projection rates held fixed."
+  },
+  {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis/oneOf/3",
+    "const": "forward_rate",
+    "description": "One basis point on projection curves with discount rates held fixed."
+  },
+  {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis/oneOf/4",
+    "const": "per_curve_rate",
+    "description": "Each selected curve moves by one basis point in a separate reprice."
+  },
+  {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a/oneOf/5",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis/oneOf/5",
+    "const": "rate_quote",
+    "description": "One basis point on input rate quotes, with a rebuilt curve."
+  },
+  {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis/oneOf/6",
+    "const": "workout_yield",
+    "description": "One basis point on the yield to the selected workout."
+  },
+  {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis/oneOf/7",
+    "const": "callable_oas",
+    "description": "One basis point on rates with the bond's option-adjusted spread fixed."
+  },
+  {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis/oneOf/8",
+    "const": "par_spread",
+    "description": "One basis point on par CDS quotes with hazard recalibration."
+  },
+  {
+    "path": "#/$defs/d_da97f0aefa7ee674bf2a/oneOf/9",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ShockBasis/oneOf/9",
+    "const": "z_spread",
+    "description": "One basis point on the bond's discount spread."
+  },
+  {
     "path": "#/$defs/d_de294f58547915c4199f",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/ApplicationReport",
     "description": "Report describing what happened during [`crate::ScenarioEngine::apply`].\n\n# Examples\n```rust\nuse finstack_quant_scenarios::ApplicationReport;\n\nlet report = ApplicationReport {\n    operations_applied: 3,\n    user_operations: 1,\n    expanded_operations: 3,\n    changes: Default::default(),\n    applied_shocks: vec![],\n    warnings: vec![],\n    meta: None,\n    time_roll: None,\n};\n\nassert_eq!(report.operations_applied, 3);\nassert_eq!(report.user_operations, 1);\nassert_eq!(report.expanded_operations, 3);\n```"
@@ -6077,9 +6390,20 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricId"
   },
   {
+    "path": "#/$defs/d_e33f6bff4d9598cfee56/properties/metric_bases",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/PositionValue/properties/metric_bases",
+    "description": "Owner-declared scaling, units and shock basis for each emitted measure.\nMonetary contributions use the valuation's frozen FX rate, while factor\nquantities retain their units. Undeclared values stay per holding."
+  },
+  {
+    "path": "#/$defs/d_e33f6bff4d9598cfee56/properties/metric_bases/additionalProperties",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/PositionValue/properties/metric_bases/additionalProperties",
+    "ref": "#/$defs/MetricBasis",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/MetricBasis"
+  },
+  {
     "path": "#/$defs/d_e33f6bff4d9598cfee56/properties/metric_scale",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/PositionValue/properties/metric_scale",
-    "description": "Linear scaling factor to apply to summable risk measures.\n\nThis mirrors the economic position size and sign used for PV scaling,\nbut is kept separate so non-summable metrics such as YTM remain\nunscaled at the position drill-down level.",
+    "description": "Linear scaling factor to apply to summable risk measures.\n\nThis mirrors the economic position size and sign used for PV scaling,\nbut is kept separate so ratios and levels such as YTM remain unscaled\nat the position drill-down level. Size-linear measures, including the\nunqualified Greeks, are multiplied by it.",
     "format": "double"
   },
   {
@@ -6092,12 +6416,12 @@ export default [
   {
     "path": "#/$defs/d_e33f6bff4d9598cfee56/properties/risk_error",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/PositionValue/properties/risk_error",
-    "description": "Original metrics failure message when the valuation fell back to PV-only."
+    "description": "Original failure message for an incomplete risk batch."
   },
   {
     "path": "#/$defs/d_e33f6bff4d9598cfee56/properties/risk_metrics_complete",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/PositionValue/properties/risk_metrics_complete",
-    "description": "Whether every risk metric requested *of this position* was computed\nsuccessfully.\n\nThe requested set is the portfolio metric menu narrowed to what this\nposition's instrument type supports, so structural narrowing does not\nclear this flag; the narrowed-away entries are listed on\n[`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a\nsupported metric failed to compute and the position fell back to\nPV-only."
+    "description": "Whether every risk metric requested *of this position* was computed\nsuccessfully.\n\nThe requested set is the portfolio metric menu narrowed to what this\nposition's instrument type supports, so structural narrowing does not\nclear this flag; the narrowed-away entries are listed on\n[`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a\nsupported metric failed and the canonical PV was retained."
   },
   {
     "path": "#/$defs/d_e33f6bff4d9598cfee56/properties/valuation_result",
@@ -6317,6 +6641,21 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ResultsMeta"
   },
   {
+    "path": "#/$defs/d_efef57815a2be6cc006b/properties/metric_failure",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/properties/metric_failure",
+    "description": "Failure of a requested risk batch when best effort retained the admitted\nbase valuation. Absent for successful batches and PV-only requests."
+  },
+  {
+    "path": "#/$defs/d_efef57815a2be6cc006b/properties/metric_failure/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/properties/metric_failure/anyOf/0",
+    "ref": "#/$defs/MetricFailure",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricFailure"
+  },
+  {
+    "path": "#/$defs/d_efef57815a2be6cc006b/properties/metric_failure/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/properties/metric_failure/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_efef57815a2be6cc006b/properties/provenance",
     "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/properties/provenance",
     "description": "How the result was produced: model, requested date, declared market\ndependencies, scenario adjustment and sensitivity bump sizes.\n\nStamped by the pricer registry. Absent on results constructed directly."
@@ -6387,6 +6726,25 @@ export default [
     "path": "#/$defs/d_f1eec8c72cbed58783bc/oneOf/1/properties/scope",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json#/$defs/AppliedShockTarget/oneOf/1/properties/scope",
     "const": "instruments"
+  },
+  {
+    "path": "#/$defs/d_f671d74fdb3e074eeccc",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricBasis",
+    "description": "Unit and shock declaration for one emitted metric key. The key carries\nthe factor coordinates, and theta's companion supplies its horizon."
+  },
+  {
+    "path": "#/$defs/d_f671d74fdb3e074eeccc/properties/aggregation",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricBasis/properties/aggregation",
+    "description": "How signed holding size and reporting FX apply to this output.",
+    "ref": "#/$defs/MetricAggregation",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricAggregation"
+  },
+  {
+    "path": "#/$defs/d_f671d74fdb3e074eeccc/properties/shock",
+    "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/MetricBasis/properties/shock",
+    "description": "Financial experiment that must agree before amounts can be combined.",
+    "ref": "#/$defs/ShockBasis",
+    "resolvedRef": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis"
   },
   {
     "path": "#/$defs/d_fcd765f028a63b1f206f",

@@ -243,7 +243,7 @@ pub(crate) fn bond_model_schedule(bond: &Bond, as_of: Date) -> Result<BondModelS
 
 /// Constant continuously-compounded rate implied by the curve DF from `as_of` to `maturity`.
 ///
-/// Uses [`Discounting::df_between_dates`](finstack_quant_core::market_data::traits::Discounting::df_between_dates) and `mat_years` on the bond model clock:
+/// Uses [`Discounting::df_between_dates`] and `mat_years` on the bond model clock:
 /// `r = -ln(DF) / mat_years`.
 pub(crate) fn implied_flat_discount_rate_from_curve(
     disc: &DiscountCurve,

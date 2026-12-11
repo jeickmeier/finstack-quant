@@ -32,8 +32,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// let method = CalibrationMethod::GlobalSolve { use_analytical_jacobian: true };
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CalibrationMethod {
     /// Traditional sequential bootstrap (default).
@@ -65,8 +64,7 @@ impl std::fmt::Display for CalibrationMethod {
 /// - `LinearTime`: Weights increase linearly with time to maturity.
 /// - `SqrtTime`: Weights increase with the square root of time (market-standard).
 /// - `InverseDuration`: Weights based on inverse DV01 approximation.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ResidualWeightingScheme {
     /// Equal weighting (1.0 for all quotes).
@@ -110,8 +108,7 @@ impl std::fmt::Display for ResidualWeightingScheme {
 ///     ..Default::default()
 /// };
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct HazardCurveSolveConfig {
     /// Minimum allowed hazard rate (must be non-negative for survival monotonicity).
@@ -162,8 +159,7 @@ impl Default for HazardCurveSolveConfig {
 ///     ..Default::default()
 /// };
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct InflationCurveSolveConfig {
     /// Weighting scheme for global solve residuals.
@@ -217,8 +213,7 @@ impl Default for InflationCurveSolveConfig {
 ///     validation_tolerance: 2e-3, // 0.20 vol points
 /// };
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct VolSurfaceSolveConfig {
     /// Tolerance for determining calibration *success* (applied to vol residuals).
@@ -264,8 +259,7 @@ impl Default for VolSurfaceSolveConfig {
 ///     ..Default::default()
 /// };
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct DiscountCurveSolveConfig {
     /// Number of points in the initial geometric scan grid.
@@ -280,9 +274,6 @@ pub struct DiscountCurveSolveConfig {
     pub df_hard_max: f64,
     /// Whether to use a sequential bootstrap to seed a global solve.
     pub bootstrap_seed_global_solve: bool,
-    /// Override final-curve monotonicity enforcement (None = policy-driven).
-    #[serde(default)]
-    pub allow_non_monotonic_final: Option<bool>,
     /// Weighting scheme for global solve residuals.
     #[serde(default)]
     pub weighting_scheme: ResidualWeightingScheme,
@@ -311,7 +302,6 @@ impl Default for DiscountCurveSolveConfig {
             df_hard_min: 1e-12,
             df_hard_max: 1e6,
             bootstrap_seed_global_solve: true,
-            allow_non_monotonic_final: None,
             weighting_scheme: ResidualWeightingScheme::default(),
             // `jacobian_step_size` is used as a *relative* bump size (h = max(eps, |p|*eps)).
             // For typical discount-curve zero rates (~1-5%), `1e-8` can make PV differences
@@ -338,8 +328,7 @@ impl Default for DiscountCurveSolveConfig {
 ///     ..Default::default()
 /// };
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ForwardCurveSolveConfig {
     /// Weighting scheme for global solve residuals.
@@ -367,27 +356,12 @@ impl Default for ForwardCurveSolveConfig {
     }
 }
 
-/// Selected side of the market snapshot.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum MarketQuoteSide {
-    /// Mid-market observations.
-    #[default]
-    Mid,
-    /// Executable bid-side observations.
-    Bid,
-    /// Executable ask-side observations.
-    Ask,
-}
-
 /// Audit metadata and freshness policy for calibration inputs.
 ///
 /// The snapshot age is `as_of_timestamp - snapshot_timestamp`. Both instants
 /// are caller inputs, so validation never reads the wall clock and the same
 /// envelope always validates the same way.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct MarketFreshnessPolicy {
     /// RFC3339 timestamp at which the quote snapshot was captured.
@@ -398,8 +372,6 @@ pub struct MarketFreshnessPolicy {
     /// clock when it submits the envelope). Required with `snapshot_timestamp`
     /// and `max_age_seconds`.
     pub as_of_timestamp: Option<String>,
-    /// Market side represented by quote values in the envelope.
-    pub quote_side: MarketQuoteSide,
 }
 
 fn parse_rfc3339(
@@ -463,7 +435,6 @@ fn market_freshness_is_default(policy: &MarketFreshnessPolicy) -> bool {
     policy.snapshot_timestamp.is_none()
         && policy.max_age_seconds.is_none()
         && policy.as_of_timestamp.is_none()
-        && policy.quote_side == MarketQuoteSide::Mid
 }
 
 /// Global configuration for the calibration subsystem.
@@ -528,8 +499,7 @@ fn market_freshness_is_default(policy: &MarketFreshnessPolicy) -> bool {
 ///
 /// - Multi-curve construction context: `docs/REFERENCES.md#andersen-piterbarg-interest-rate-modeling`
 /// - Curve interpolation context: `docs/REFERENCES.md#hagan-west-monotone-convex`
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct CalibrationConfig {
     /// Solver configuration including numerical method (e.g., Brent) and parameters (tolerance, iterations).
@@ -871,8 +841,7 @@ impl CalibrationConfig {
 ///
 /// This is a Bloomberg/FinCad-style design: curve construction uses a small set of
 /// *step-level* conventions (e.g., curve time-axis day count).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RatesStepConventions {
     /// Day count used to map dates to year fractions for curve knot times.
@@ -930,7 +899,6 @@ mod tests {
             snapshot_timestamp: Some("2020-01-01T00:00:00Z".to_string()),
             max_age_seconds: Some(3600),
             as_of_timestamp: as_of.map(str::to_string),
-            quote_side: MarketQuoteSide::Mid,
         };
 
         let fresh = policy(Some("2020-01-01T01:00:00Z"));

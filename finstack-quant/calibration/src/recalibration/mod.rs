@@ -4,7 +4,7 @@
 //!
 //! | Asset class       | Functions                                                   |
 //! |-------------------|-------------------------------------------------------------|
-//! | Discount rates    | `bump_discount_curve_from_rate_calibration` |
+//! | Discount rates    | `bump_discount_rate_quote`, `CachedRecalibrationProvider` |
 //! | Credit hazard     | `bump_hazard_spreads`                                        |
 //!
 //! # Convention
@@ -16,8 +16,7 @@
 //! # Calibration policy
 //!
 //! Stored rate-calibration recipes retain the quote set, method, curve role,
-//! day count, and OIS convention needed by the
-//! `*_from_rate_calibration` entry points. Synthetic bump helpers operate
+//! day count, and OIS convention needed by quote replay. Synthetic bump helpers operate
 //! directly on curve knots and do not recalibrate.
 //!
 //! ## Induced-error bound
@@ -34,11 +33,9 @@ mod provider;
 pub(crate) mod rates;
 mod replay_fit;
 
-pub use hazard::bump_hazard_spreads;
+pub use hazard::{bump_hazard_spreads, hazard_pillar_par_spreads, hazard_tenor_pillar_time};
 pub use provider::{CachedRecalibrationProvider, pricing_options};
-pub use rates::discount::{
-    CalibrationQuoteCoordinate, bump_discount_curve_from_rate_calibration, bump_discount_rate_quote,
-};
+pub use rates::discount::{CalibrationQuoteCoordinate, bump_discount_rate_quote};
 pub use rates::forward_ois::{bump_forward_rate_quote, bump_linked_ois_rate_quote};
 
 use replay_fit::ensure_replay_fit_accepted;

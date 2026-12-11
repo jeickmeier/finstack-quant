@@ -75,7 +75,6 @@ fn currency_scale_boundaries_roundtrip_and_keep_money_epsilon_finite_positive() 
     }
 }
 
-#[cfg(feature = "json-schema")]
 #[test]
 fn currency_scale_schema_bounds_policy_and_snapshot_values() {
     let policy = serde_json::to_value(schemars::schema_for!(CurrencyScalePolicy)).unwrap();

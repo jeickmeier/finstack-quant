@@ -5,6 +5,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
+use crate::bindings::models::credit::lgd::PyDownturnLgd;
 use crate::errors::core_to_py;
 use finstack_quant_statements_analytics::analysis as rust_ecl;
 use pyo3::prelude::*;
@@ -176,7 +177,7 @@ tabular_methods!(
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenario")]
 #[derive(Clone)]
 pub(super) struct PyEclScenario {
-    inner: rust_ecl::EclScenario,
+    pub(super) inner: rust_ecl::EclScenario,
 }
 
 serde_repr!(PyEclScenario, "EclScenario");
@@ -327,44 +328,91 @@ tabular_methods!(
     module = "finstack_quant.statements_analytics._ecl.model"
 );
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclConfig")]
+#[pyclass(
+    name = "EclConfig",
+    module = "finstack_quant.statements_analytics",
+    from_py_object,
+    frozen
+)]
+#[derive(Clone)]
+pub(super) struct PyEclConfig {
+    inner: rust_ecl::EclConfig,
+}
+
+#[pymethods]
+impl PyEclConfig {
+    #[new]
+    #[pyo3(
+        signature = (**fields),
+        text_signature = "(*, bucket_width_years=0.25, lgd_type='point_in_time', ttc_lgd=None, downturn_lgd=None)"
+    )]
+    fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+        let inner: rust_ecl::EclConfig =
+            crate::bindings::json_bridge::fields_from_py(py, fields, "EclConfig")?;
+        inner.validate().map_err(core_to_py)?;
+        Ok(Self { inner })
+    }
+}
+
+py_getters!(PyEclConfig("EclConfig", module = "finstack_quant.statements_analytics._ecl.model") |s| {
+    bucket_width_years -> f64 = s.inner.bucket_width_years;
+    lgd_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.lgd_type);
+    ttc_lgd -> Option<f64> = s.inner.ttc_lgd;
+    downturn_lgd -> Option<PyDownturnLgd> = s.inner.downturn_lgd.map(|inner| PyDownturnLgd { inner });
+});
+
+serde_repr!(PyEclConfig, "EclConfig", field_order);
+wire_methods!(
+    PyEclConfig,
+    rust_ecl::EclConfig,
+    "EclConfig",
+    module = "finstack_quant.statements_analytics._ecl.model",
+    validate
+);
+
+fn ecl_config(config: Option<&PyEclConfig>) -> rust_ecl::EclConfig {
+    config.map_or_else(rust_ecl::EclConfig::default, |c| c.inner.clone())
+}
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "compute_ecl")]
 #[pyfunction]
-#[pyo3(signature = (exposure, pd_schedule, stage, bucket_width_years=None))]
+#[pyo3(signature = (exposure, pd_schedule, stage, config=None))]
 pub(super) fn compute_ecl(
     py: Python<'_>,
     exposure: &PyExposure,
     pd_schedule: Vec<(f64, f64)>,
     stage: &Bound<'_, PyAny>,
-    bucket_width_years: Option<f64>,
+    config: Option<&PyEclConfig>,
 ) -> PyResult<PyWeightedEclResult> {
     let stage = extract_stage(stage)?;
     let exposure = &exposure.inner;
+    let config = ecl_config(config);
     let inner = py
-        .detach(move || rust_ecl::compute_ecl(exposure, stage, pd_schedule, bucket_width_years))
+        .detach(move || rust_ecl::compute_ecl(exposure, stage, pd_schedule, &config))
         .map_err(core_to_py)?;
     Ok(PyWeightedEclResult { inner })
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "compute_ecl_weighted")]
 #[pyfunction]
-#[pyo3(signature = (exposure, scenarios, stage, bucket_width_years=None))]
+#[pyo3(signature = (exposure, scenarios, stage, config=None))]
 pub(super) fn compute_ecl_weighted(
     py: Python<'_>,
     exposure: &PyExposure,
     scenarios: Vec<PyEclScenario>,
     stage: &Bound<'_, PyAny>,
-    bucket_width_years: Option<f64>,
+    config: Option<&PyEclConfig>,
 ) -> PyResult<PyWeightedEclResult> {
     let stage = extract_stage(stage)?;
     let exposure = &exposure.inner;
+    let config = ecl_config(config);
     let scenarios = scenarios
         .into_iter()
         .map(|scenario| scenario.inner)
         .collect::<Vec<_>>();
     let inner = py
-        .detach(move || {
-            rust_ecl::compute_ecl_weighted(exposure, stage, &scenarios, bucket_width_years)
-        })
+        .detach(move || rust_ecl::compute_ecl_weighted(exposure, stage, &scenarios, &config))
         .map_err(core_to_py)?;
     Ok(PyWeightedEclResult { inner })
 }

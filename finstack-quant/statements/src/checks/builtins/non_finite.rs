@@ -11,8 +11,7 @@ use crate::types::NodeId;
 /// explicitly, or a named list.
 ///
 /// The JSON form is the string `"all"` or an array of node identifiers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum NodeSelection {
     /// Every node of the evaluated results.
@@ -22,8 +21,7 @@ pub enum NodeSelection {
 }
 
 /// The explicit selection of every modeled node (`"all"`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AllNodes {
     /// Every modeled node.
@@ -60,8 +58,7 @@ impl NodeSelection {
 /// list in which an unknown or repeated identifier is a configuration
 /// error. A cell in a period the model's plan does not have, and a node
 /// whose result units contradict the model's, are errors.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct NonFiniteCheck {
     /// The nodes to check: `"all"` or a list of node identifiers.
     pub nodes: NodeSelection,

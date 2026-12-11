@@ -29,21 +29,25 @@ fn leading_weekend_carry_reuses_one_day_fixing_as_weight_grows() {
         .accumulator(360.0, OvernightRateConstraints::default())
         .expect("accumulator");
     let mut seen = Vec::new();
+    let mut replay = None;
     for cutoff in [january(5), january(6), january(7)] {
-        schedule
-            .advance(&mut accumulator, cutoff, |slice| {
-                seen.push(slice.observation_date);
-                Ok(if slice.observation_date == january(3) {
-                    0.03
-                } else {
-                    0.04
+        replay = Some(
+            schedule
+                .advance(&mut accumulator, cutoff, |slice| {
+                    seen.push(slice.observation_date);
+                    Ok(if slice.observation_date == january(3) {
+                        0.03
+                    } else {
+                        0.04
+                    })
                 })
-            })
-            .expect("incremental carry replay");
+                .expect("incremental carry replay"),
+        );
     }
     assert_eq!(seen, vec![january(3), january(6)]);
     let expected = ((1.0 + 0.03 * 2.0 / 360.0) * (1.0 + 0.04 / 360.0) - 1.0) * 360.0 / 3.0;
-    assert!((accumulator.result().expect("replay rate").projected_rate - expected).abs() < 1e-12);
+    let replay = replay.expect("replayed through the final cutoff");
+    assert!((replay.projected_rate - expected).abs() < 1e-12);
 }
 
 #[test]
@@ -76,12 +80,8 @@ fn in_arrears_compiles_business_observations_with_weekend_weight() {
     );
 
     let replay = schedule
-        .replay(
-            end,
-            360.0,
-            OvernightRateConstraints::default(),
-            constant_rate,
-        )
+        .accumulator(360.0, OvernightRateConstraints::default())
+        .and_then(|mut acc| schedule.advance(&mut acc, end, constant_rate))
         .expect("full replay");
     let expected =
         ((1.0_f64 + 0.05 / 360.0).powi(4) * (1.0 + 0.05 * 3.0 / 360.0) - 1.0) * 360.0 / 7.0;
@@ -143,15 +143,13 @@ fn lockout_freezes_only_from_the_contractual_cutoff() {
 
     let mut seen = Vec::new();
     schedule
-        .replay(
-            january(9),
-            360.0,
-            OvernightRateConstraints::default(),
-            |slice| {
+        .accumulator(360.0, OvernightRateConstraints::default())
+        .and_then(|mut acc| {
+            schedule.advance(&mut acc, january(9), |slice| {
                 seen.push(slice.observation_date.day());
                 Ok(0.05)
-            },
-        )
+            })
+        })
         .expect("pre-cutoff partial replay");
     assert_eq!(seen, vec![6, 7, 8]);
 }
@@ -186,15 +184,13 @@ fn observation_shift_moves_rates_weights_and_partial_cutoff() {
 
     let mut seen = Vec::new();
     let partial = schedule
-        .replay(
-            january(15),
-            360.0,
-            OvernightRateConstraints::default(),
-            |slice| {
+        .accumulator(360.0, OvernightRateConstraints::default())
+        .and_then(|mut acc| {
+            schedule.advance(&mut acc, january(15), |slice| {
                 seen.push((slice.observation_date.day(), slice.weight_days));
                 Ok(0.05)
-            },
-        )
+            })
+        })
         .expect("shifted partial replay");
     assert_eq!(seen, vec![(9, 1), (10, 3)]);
     assert_eq!(partial.weight_days, 4);
@@ -220,12 +216,8 @@ fn observation_shift_rejects_a_positive_period_with_an_empty_observation_window(
         OvernightObservationSchedule::compile(january(11), january(11), method, &WEEKENDS_ONLY)
             .expect("a genuinely empty contractual period remains valid");
     let result = empty
-        .replay(
-            january(11),
-            360.0,
-            OvernightRateConstraints::default(),
-            constant_rate,
-        )
+        .accumulator(360.0, OvernightRateConstraints::default())
+        .and_then(|mut acc| empty.advance(&mut acc, january(11), constant_rate))
         .expect("empty replay");
     assert_eq!(result.weight_days, 0);
     assert_eq!(result.projected_rate, 0.0);
@@ -243,7 +235,7 @@ fn observation_shift_rejects_an_empty_partial_window_without_advancing_state() {
     let mut state = schedule
         .accumulator(360.0, OvernightRateConstraints::default())
         .expect("empty accumulator");
-    let before = state.result().expect("initial state");
+    let before = format!("{state:?}");
     let error = schedule
         .advance(&mut state, january(12), constant_rate)
         .expect_err("positive contractual accrual cannot report a zero-weight rate");
@@ -252,7 +244,11 @@ fn observation_shift_rejects_an_empty_partial_window_without_advancing_state() {
             .to_string()
             .contains("empty shifted observation window")
     );
-    assert_eq!(state.result().expect("preserved state"), before);
+    assert_eq!(
+        format!("{state:?}"),
+        before,
+        "failed advance must preserve state"
+    );
     let result = schedule
         .advance(&mut state, january(14), constant_rate)
         .expect("complete replay remains possible after validation failure");
@@ -285,20 +281,12 @@ fn daily_and_period_index_bounds_apply_at_different_levels() {
     };
 
     let daily = schedule
-        .replay(
-            end,
-            360.0,
-            bounds(OvernightIndexConstraintApplication::Daily),
-            observed_rate,
-        )
+        .accumulator(360.0, bounds(OvernightIndexConstraintApplication::Daily))
+        .and_then(|mut acc| schedule.advance(&mut acc, end, observed_rate))
         .expect("daily constrained replay");
     let period = schedule
-        .replay(
-            end,
-            360.0,
-            bounds(OvernightIndexConstraintApplication::Period),
-            observed_rate,
-        )
+        .accumulator(360.0, bounds(OvernightIndexConstraintApplication::Period))
+        .and_then(|mut acc| schedule.advance(&mut acc, end, observed_rate))
         .expect("period constrained replay");
 
     assert!((daily.projected_rate - 0.08).abs() < 1e-12);
@@ -322,15 +310,17 @@ fn partial_replay_clips_weekend_weight_without_changing_fixing_tenor() {
 
     let mut seen = Vec::new();
     let replay = schedule
-        .replay(
-            january(12), // Sunday exercise
+        .accumulator(
+            // Sunday exercise
             360.0,
             OvernightRateConstraints::default(),
-            |slice| {
+        )
+        .and_then(|mut acc| {
+            schedule.advance(&mut acc, january(12), |slice| {
                 seen.push((slice.observation_date, slice.weight_days));
                 Ok(0.05)
-            },
-        )
+            })
+        })
         .expect("partial weekend replay");
 
     assert_eq!(seen, vec![(january(10), 2)]);
@@ -364,20 +354,12 @@ fn weekend_only_window_preserves_the_same_fixing_as_a_longer_prefix() {
             }
         );
         let direct = short
-            .replay(
-                january(6),
-                360.0,
-                OvernightRateConstraints::default(),
-                constant_rate,
-            )
+            .accumulator(360.0, OvernightRateConstraints::default())
+            .and_then(|mut acc| short.advance(&mut acc, january(6), constant_rate))
             .expect("weekend replay");
         let prefix = long
-            .replay(
-                january(6),
-                360.0,
-                OvernightRateConstraints::default(),
-                constant_rate,
-            )
+            .accumulator(360.0, OvernightRateConstraints::default())
+            .and_then(|mut acc| long.advance(&mut acc, january(6), constant_rate))
             .expect("prefix replay");
         assert_eq!(direct, prefix);
         assert_eq!(direct.weight_days, 2);
@@ -400,12 +382,17 @@ fn overflow_and_wrong_schedule_fail_without_changing_accumulated_state() {
         let mut state = schedule
             .accumulator(360.0, OvernightRateConstraints::default())
             .expect("accumulator");
+        let initial = format!("{state:?}");
         assert!(
             schedule
                 .advance(&mut state, january(13), |_| Ok(rate))
                 .is_err()
         );
-        assert_eq!(state.result().expect("unchanged state").weight_days, 0);
+        assert_eq!(
+            format!("{state:?}"),
+            initial,
+            "failed advance must preserve state"
+        );
         let different = OvernightObservationSchedule::compile(
             january(6),
             january(13),
@@ -418,7 +405,11 @@ fn overflow_and_wrong_schedule_fail_without_changing_accumulated_state() {
                 .advance(&mut state, january(13), constant_rate)
                 .is_err()
         );
-        assert_eq!(state.result().expect("unchanged state").weight_days, 0);
+        assert_eq!(
+            format!("{state:?}"),
+            initial,
+            "rejected schedule must preserve state"
+        );
         schedule
             .clone()
             .advance(&mut state, january(13), constant_rate)

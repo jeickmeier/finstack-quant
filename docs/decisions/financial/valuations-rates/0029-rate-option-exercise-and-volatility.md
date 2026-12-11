@@ -63,8 +63,8 @@ resolver and let European/Bermudan swaptions share the HW exercise model. Explic
 
 HW swaption paths are single-curve. Future-exercise LMM simulation has the
 narrower physical/co-terminal/matching-schedule gate in its detailed owner;
-its exercise-today-only branch can return before that full gate. HW tree and
-HW LSMC also differ in their NonCoTerminal handling. These are unresolved
+its exercise-today-only branch can return before that full gate. Every
+Bermudan is co-terminal by construction. These are unresolved
 observed differences, not accepted equivalent contract support.
 
 Analytic pricing avoids exercise-grid and regression error but does not solve

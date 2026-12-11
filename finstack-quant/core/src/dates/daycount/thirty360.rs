@@ -1,11 +1,11 @@
-//! 30/360 synthetic-day kernels behind [`super::DayCount`].
+//! 30/360 synthetic-day kernels behind [`DayCount`](crate::dates::DayCount).
 //!
 //! Every variant counts `N = 360(Y₂-Y₁) + 30(M₂-M₁) + D₂' - D₁'` exactly in
 //! `i64` (it cannot overflow over the supported `Date` range) and differs only
 //! in the day adjustments. These are implementation details: the public
 //! interval semantics (validation, equal dates, reversal) belong to
-//! [`super::DayCount::year_fraction`] and
-//! [`super::DayCount::signed_year_fraction`].
+//! [`DayCount::year_fraction`](crate::dates::DayCount::year_fraction) and
+//! [`DayCount::signed_year_fraction`](crate::dates::DayCount::signed_year_fraction).
 
 use time::{Date, Month};
 

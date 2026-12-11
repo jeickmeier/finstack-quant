@@ -11,9 +11,7 @@ use finstack_quant_core::{
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_fx::FxSpotBasis;
-use finstack_quant_valuations_fx::fx_option::{
-    FxDeltaConvention, FxDeltaConventionKind, FxOption, FxOptionDelivery,
-};
+use finstack_quant_valuations_fx::fx_option::{FxDeltaConvention, FxOption, FxOptionDelivery};
 
 /// Create an FX European call option using the builder pattern.
 pub fn fx_option_european_call(
@@ -36,10 +34,7 @@ pub fn fx_option_european_call(
         .quote_currency(quote_currency)
         .strike(strike)
         .option_type(OptionType::Call)
-        .delta_convention(
-            FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test")
-                .expect("valid delta convention"),
-        )
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
         .expiry(expiry)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .notional(notional)
@@ -72,10 +67,7 @@ pub fn fx_option_european_put(
         .quote_currency(quote_currency)
         .strike(strike)
         .option_type(OptionType::Put)
-        .delta_convention(
-            FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test")
-                .expect("valid delta convention"),
-        )
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
         .expiry(expiry)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .notional(notional)

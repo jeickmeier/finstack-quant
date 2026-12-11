@@ -196,45 +196,7 @@ fn test_swaption_example_defaults() {
 }
 
 #[test]
-fn test_bermudan_swaption_schedule_and_conversion() {
-    let swap_start = date!(2025 - 01 - 01);
-    let swap_end = date!(2030 - 01 - 01);
-    let first_ex = date!(2026 - 01 - 01);
-
-    let swaption = BermudanSwaption::new(
-        finstack_quant_valuations_rates::swaption::BermudanSwaptionParams {
-            id: "BERM-TEST".into(),
-            option_type: OptionType::Call,
-            notional: finstack_quant_core::money::Money::new(
-                1_000_000.0,
-                finstack_quant_core::currency::Currency::USD,
-            )
-            .expect("valid money fixture"),
-            strike: 0.03,
-            underlying_start_date: swap_start,
-            underlying_maturity: swap_end,
-            exercise_schedule: BermudanSchedule::co_terminal(
-                first_ex,
-                swap_end,
-                Tenor::semi_annual(),
-            )
-            .expect("valid Bermudan schedule"),
-            discount_curve_id: "USD-OIS".into(),
-            forward_curve_id: "USD-SOFR-3M".into(),
-            vol_surface_id: "USD-SWPNVOL".into(),
-        },
-    )
-    .expect("valid literal strike");
-
-    let euro = swaption.to_european().unwrap();
-    assert_eq!(euro.expiry, first_ex);
-    assert_eq!(euro.get_underlying_start_date(), first_ex);
-    assert_eq!(euro.get_underlying_maturity(), swap_end);
-    assert_eq!(euro.vol_model, VolatilityModel::Black);
-}
-
-#[test]
-fn test_bermudan_builder_helpers_and_time_accessors() {
+fn test_bermudan_time_accessors() {
     let as_of = date!(2024 - 01 - 01);
     let swap_start = date!(2025 - 01 - 01);
     let swap_end = date!(2030 - 01 - 01);
@@ -259,19 +221,11 @@ fn test_bermudan_builder_helpers_and_time_accessors() {
             vol_surface_id: "USD-SWPNVOL".into(),
         },
     )
-    .unwrap()
-    .with_fixed_frequency(Tenor::annual())
-    .with_float_frequency(Tenor::semi_annual())
-    .with_fixed_day_count(finstack_quant_core::dates::DayCount::Act365F)
-    .with_float_day_count(finstack_quant_core::dates::DayCount::Act365F)
-    .with_settlement(SettlementType::Cash)
-    .with_calendar("nyse");
+    .unwrap();
 
     assert_eq!(
         berm.first_exercise(),
         schedule.exercise_dates.first().copied()
     );
     assert!(berm.time_to_maturity(as_of).unwrap() > 0.0);
-    assert_eq!(berm.settlement, SettlementType::Cash);
-    assert_eq!(berm.get_fixed_frequency(), Tenor::annual());
 }

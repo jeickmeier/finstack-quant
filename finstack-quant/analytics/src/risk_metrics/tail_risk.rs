@@ -6,11 +6,14 @@
 
 use crate::returns::validate_history;
 use finstack_quant_core::math::stats::exact::{rational, rational_to_f64 as rational_output};
-use finstack_quant_core::math::stats::{empirical_tail_mean, quantile_ratio, quantile_sorted};
+use finstack_quant_core::math::stats::{
+    empirical_tail_mean, expected_shortfall as core_expected_shortfall, quantile_ratio,
+    quantile_sorted,
+};
 use finstack_quant_core::validation::validate_tail_confidence;
 use finstack_quant_core::{Error, Result};
 use num_rational::BigRational;
-use num_traits::{Signed, Zero};
+use num_traits::{Float, Signed, Zero};
 
 const MAX_HORIZON: u64 = (1_u64 << 53) - 1;
 
@@ -36,38 +39,323 @@ fn historical_sample(returns: &[f64], confidence: f64) -> Result<Vec<f64>> {
     Ok(data)
 }
 
-/// Signed native-period R-7 historical lower quantile.
+#[inline(always)]
+fn cmp_finite_f64(a: &f64, b: &f64) -> core::cmp::Ordering {
+    if a < b {
+        core::cmp::Ordering::Less
+    } else if a > b {
+        core::cmp::Ordering::Greater
+    } else {
+        core::cmp::Ordering::Equal
+    }
+}
+
+#[inline(always)]
+fn normalize_zero(v: f64) -> f64 {
+    if v == 0.0 { 0.0 } else { v }
+}
+
+#[inline(always)]
+fn two_sum(a: f64, b: f64) -> (f64, f64) {
+    let s = a + b;
+    let bb = s - a;
+    let err = (a - (s - bb)) + (b - bb);
+    (s, err)
+}
+
+#[inline(always)]
+fn two_prod(a: f64, b: f64) -> (f64, f64) {
+    let p = a * b;
+    let err = a.mul_add(b, -p);
+    (p, err)
+}
+
+#[inline]
+fn split_mass_dyadic(count: usize, p: f64) -> (usize, u128, u32) {
+    if count == 0 || p == 0.0 {
+        return (0, 0, 0);
+    }
+    let (sig, exp, _) = Float::integer_decode(p);
+    let prod = (count as u128) * u128::from(sig);
+    let shift = u32::from(exp.unsigned_abs());
+    if shift >= 128 {
+        let tz = prod.trailing_zeros();
+        return (0, prod >> tz, shift - tz);
+    }
+    let whole = (prod >> shift) as usize;
+    let rem = prod & ((1_u128 << shift) - 1);
+    if rem == 0 {
+        (whole, 0, 0)
+    } else {
+        let tz = rem.trailing_zeros();
+        (whole, rem >> tz, shift - tz)
+    }
+}
+
+#[inline]
+fn pow2_neg(shift: u32) -> Option<f64> {
+    if shift > 1022 {
+        None
+    } else {
+        Some(f64::from_bits(((1023 - shift as i32) as u64) << 52))
+    }
+}
+
+#[inline]
+fn try_certified_interpolate_r7(
+    v_lo: f64,
+    v_hi: f64,
+    frac_num: u128,
+    frac_shift: u32,
+) -> Option<f64> {
+    if frac_num == 0 {
+        return Some(v_lo);
+    }
+    if frac_num >= (1_u128 << 53) {
+        return None;
+    }
+    let scale = pow2_neg(frac_shift)?;
+    let f = (frac_num as f64) * scale;
+    let (omf_hi, omf_lo) = two_sum(1.0, -f);
+    let (p1_hi, p1_lo) = two_prod(v_lo, omf_hi);
+    let (p2_hi, p2_lo) = two_prod(v_hi, f);
+    let (s_hi, s_e) = two_sum(p1_hi, p2_hi);
+    let s_lo = s_e + p1_lo + p2_lo + v_lo * omf_lo;
+    let (s_hi, s_lo) = two_sum(s_hi, s_lo);
+    if !s_hi.is_normal() || !s_lo.is_finite() || s_hi.abs() < 1e-290 || s_hi.abs() > 1e290 {
+        return None;
+    }
+    let err = 64.0 * (f64::EPSILON * f64::EPSILON) * (p1_hi.abs() + p2_hi.abs())
+        + 4.0 * f64::EPSILON * s_lo.abs();
+    if !err.is_finite() {
+        return None;
+    }
+    let lo_cand = s_hi + (s_lo - err);
+    let hi_cand = s_hi + (s_lo + err);
+    if lo_cand.is_normal() && lo_cand.to_bits() == hi_cand.to_bits() {
+        Some(lo_cand)
+    } else {
+        None
+    }
+}
+
+#[cold]
+fn exact_interpolate_r7(v_lo: f64, v_hi: f64, frac_num: u128, frac_shift: u32) -> Result<f64> {
+    let mut denom = BigRational::from_integer(2.into()).pow(frac_shift as i32);
+    if frac_num == 0 {
+        return Ok(v_lo);
+    }
+    let num_hi = (frac_num >> 64) as u64;
+    let num_lo = frac_num as u64;
+    let frac_int = if num_hi == 0 {
+        BigRational::from_integer(num_lo.into())
+    } else {
+        let hi_val =
+            BigRational::from_integer(num_hi.into()) * BigRational::from_integer(2.into()).pow(64);
+        hi_val + BigRational::from_integer(num_lo.into())
+    };
+    let frac = frac_int / core::mem::replace(&mut denom, BigRational::zero());
+    let one = BigRational::from_integer(1.into());
+    let r_lo = rational(v_lo)?;
+    let r_hi = rational(v_hi)?;
+    let interp = (&one - &frac) * r_lo + frac * r_hi;
+    rational_output(&interp)
+}
+
+fn try_certified_tail_mean(
+    whole_vals: &[f64],
+    extra: Option<f64>,
+    whole: usize,
+    frac_num: u128,
+    frac_shift: u32,
+) -> Option<f64> {
+    let f = if frac_num == 0 {
+        0.0
+    } else {
+        if frac_num >= (1_u128 << 53) {
+            return None;
+        }
+        (frac_num as f64) * pow2_neg(frac_shift)?
+    };
+    let (mass_hi, mass_lo) = two_sum(whole as f64, f);
+    let mut s0 = 0.0_f64;
+    let mut e0 = 0.0_f64;
+    let mut s1 = 0.0_f64;
+    let mut e1 = 0.0_f64;
+    let mut abs_sum = 0.0_f64;
+    let mut chunks = whole_vals.chunks_exact(2);
+    for pair in &mut chunks {
+        let a = pair[0];
+        let b = pair[1];
+        abs_sum += a.abs() + b.abs();
+        let (ns0, ne0) = two_sum(s0, a);
+        s0 = ns0;
+        e0 += ne0;
+        let (ns1, ne1) = two_sum(s1, b);
+        s1 = ns1;
+        e1 += ne1;
+    }
+    for &v in chunks.remainder() {
+        abs_sum += v.abs();
+        let (ns0, ne0) = two_sum(s0, v);
+        s0 = ns0;
+        e0 += ne0;
+    }
+    let (sum_hi, sum_e) = two_sum(s0, s1);
+    let sum_lo = e0 + e1 + sum_e;
+    if let Some(ex) = extra
+        && f != 0.0
+    {
+        let (p_hi, p_lo) = two_prod(ex, f);
+        abs_sum += p_hi.abs();
+        let (s, e) = two_sum(sum_hi, p_hi);
+        let (sh, sl) = two_sum(s, sum_lo + e + p_lo);
+        return finish_certified_tail_mean(sh, sl, abs_sum, mass_hi, mass_lo, whole_vals.len());
+    }
+    let (sum_hi, sum_lo) = two_sum(sum_hi, sum_lo);
+    finish_certified_tail_mean(sum_hi, sum_lo, abs_sum, mass_hi, mass_lo, whole_vals.len())
+}
+
+#[inline]
+fn finish_certified_tail_mean(
+    sum_hi: f64,
+    sum_lo: f64,
+    abs_sum: f64,
+    mass_hi: f64,
+    mass_lo: f64,
+    len: usize,
+) -> Option<f64> {
+    if !sum_hi.is_finite() || !sum_lo.is_finite() || !abs_sum.is_finite() || sum_hi == 0.0 {
+        return None;
+    }
+    let q_hi = sum_hi / mass_hi;
+    if !q_hi.is_normal() || q_hi.abs() < 1e-290 || q_hi.abs() > 1e290 {
+        return None;
+    }
+    let (p_hi, p_lo) = two_prod(q_hi, mass_hi);
+    let rem = ((sum_hi - p_hi) - p_lo) + sum_lo - q_hi * mass_lo;
+    let q_lo = rem / mass_hi;
+    if !q_lo.is_finite() {
+        return None;
+    }
+    let n_f = (len as f64) + 16.0;
+    let err = n_f * (f64::EPSILON * f64::EPSILON) * (abs_sum / mass_hi + q_hi.abs()) * 8.0
+        + 4.0 * f64::EPSILON * q_lo.abs();
+    if !err.is_finite() {
+        return None;
+    }
+    let lo_cand = q_hi + (q_lo - err);
+    let hi_cand = q_hi + (q_lo + err);
+    if lo_cand.is_normal() && lo_cand.to_bits() == hi_cand.to_bits() {
+        Some(lo_cand)
+    } else {
+        None
+    }
+}
+
+fn sample_tail_pivot(returns: &[f64], target_k: usize) -> f64 {
+    const SAMPLE_LEN: usize = 256;
+    let n = returns.len();
+    let step = n / SAMPLE_LEN;
+    let mut sample = [0.0_f64; SAMPLE_LEN];
+    let mut idx = 0usize;
+    for slot in &mut sample {
+        *slot = returns[idx];
+        idx += step;
+    }
+    let rank = ((target_k * SAMPLE_LEN) / n + 8).min(SAMPLE_LEN - 1);
+    sample.select_nth_unstable_by(rank, cmp_finite_f64);
+    sample[rank]
+}
+
+fn collect_tail_prefix(returns: &[f64], need_index: usize) -> Vec<f64> {
+    let n = returns.len();
+    if n >= 512 && need_index.saturating_mul(5) <= n {
+        let pivot = sample_tail_pivot(returns, need_index);
+        let cap = (need_index + (n >> 5) + 32).min(n);
+        let mut buf = Vec::with_capacity(cap);
+        for &v in returns {
+            if v <= pivot {
+                buf.push(v);
+            }
+        }
+        if buf.len() > need_index {
+            return buf;
+        }
+    }
+    returns.to_vec()
+}
+
+/// Signed native-period R-7 historical lower quantile on a validated history.
 ///
 /// # Arguments
-/// * `returns` - Chronological investment simple decimal returns, with -1 only terminal.
-/// * `confidence` - Explicit finite tail confidence strictly between 0.5 and 1.
+/// * `returns` - Chronological investment simple decimal returns, with -1 only terminal,
+///   already checked by `validate_history`.
+/// * `confidence` - Finite tail confidence strictly between 0.5 and 1, already validated.
 ///
 /// # Returns
 /// Undefined for empty history; otherwise the signed interpolated observation.
-/// Invalid inputs or unrepresentable requested estimates return an error.
-pub(crate) fn value_at_risk(returns: &[f64], confidence: f64) -> Result<f64> {
-    let data = historical_sample(returns, confidence)?;
-    if data.is_empty() {
+/// Unrepresentable requested estimates return an error.
+pub(crate) fn value_at_risk_validated(returns: &[f64], confidence: f64) -> Result<f64> {
+    if returns.is_empty() {
         return Ok(f64::NAN);
     }
-    quantile_sorted(&data, 1.0 - confidence)?
-        .ok_or_else(|| calculation("empty sample after emptiness check"))
+    if returns.len() == 1 {
+        return Ok(normalize_zero(returns[0]));
+    }
+    let (lo, frac_num, frac_shift) = split_mass_dyadic(returns.len() - 1, 1.0 - confidence);
+    let hi = if frac_num == 0 { lo } else { lo + 1 };
+    let mut data = collect_tail_prefix(returns, hi);
+    data.select_nth_unstable_by(lo, cmp_finite_f64);
+    let v_lo = data[lo];
+    if frac_num == 0 {
+        return Ok(normalize_zero(v_lo));
+    }
+    let v_hi = data[lo + 1..].iter().copied().fold(f64::INFINITY, f64::min);
+    if (v_lo == 0.0 && v_hi == 0.0) || v_lo.to_bits() == v_hi.to_bits() {
+        return Ok(normalize_zero(v_lo));
+    }
+    let val = match try_certified_interpolate_r7(v_lo, v_hi, frac_num, frac_shift) {
+        Some(v) => v,
+        None => exact_interpolate_r7(v_lo, v_hi, frac_num, frac_shift)?,
+    };
+    Ok(normalize_zero(val))
 }
 
-/// Signed mean of exactly the worst empirical tail mass, including its boundary fraction.
+/// Signed mean of exactly the worst empirical tail mass on a validated history.
 ///
 /// # Arguments
-/// * `returns` - Chronological investment simple decimal returns, with -1 only terminal.
-/// * `confidence` - Explicit finite tail confidence strictly between 0.5 and 1.
+/// * `returns` - Chronological investment simple decimal returns, with -1 only terminal,
+///   already checked by `validate_history`.
+/// * `confidence` - Finite tail confidence strictly between 0.5 and 1, already validated.
 ///
 /// # Returns
-/// Undefined for empty history; invalid requests or numerical failures return an error.
-pub(crate) fn expected_shortfall(returns: &[f64], confidence: f64) -> Result<f64> {
-    let data = historical_sample(returns, confidence)?;
-    if data.is_empty() {
+/// Undefined for empty history; numerical failures return an error.
+pub(crate) fn expected_shortfall_validated(returns: &[f64], confidence: f64) -> Result<f64> {
+    if returns.is_empty() {
         return Ok(f64::NAN);
     }
-    empirical_tail_mean(&data, 1.0 - confidence)
+    let p = 1.0 - confidence;
+    let (whole, frac_num, frac_shift) = split_mass_dyadic(returns.len(), p);
+    if whole == 0 {
+        let min_val = returns.iter().copied().fold(f64::INFINITY, f64::min);
+        return Ok(min_val);
+    }
+    let need_index = if frac_num != 0 { whole } else { whole - 1 };
+    let mut data = collect_tail_prefix(returns, need_index);
+    let extra = if frac_num != 0 {
+        data.select_nth_unstable_by(whole, cmp_finite_f64);
+        Some(data[whole])
+    } else if whole < data.len() {
+        data.select_nth_unstable_by(whole - 1, cmp_finite_f64);
+        None
+    } else {
+        None
+    };
+    if let Some(val) = try_certified_tail_mean(&data[..whole], extra, whole, frac_num, frac_shift) {
+        return Ok(val);
+    }
+    core_expected_shortfall(returns, confidence)
 }
 
 /// Evaluate both selected historical estimators on one sorted active sample.
@@ -349,13 +637,15 @@ mod tests {
         assert!((var + 0.055).abs() < 1e-14);
         assert!((es + 1.0 / 6.0).abs() < 1e-14);
         assert!(es <= var);
-        assert_eq!(value_at_risk(&[0.01], 0.95).expect("singleton"), 0.01);
+        assert_eq!(
+            value_at_risk_validated(&[0.01], 0.95).expect("singleton"),
+            0.01
+        );
     }
 
     #[test]
     fn requests_are_validated_before_availability() {
         for confidence in [f64::NAN, 0.5, 0.1, 1.0] {
-            assert!(value_at_risk(&[], confidence).is_err());
             assert!(parametric_var(&[], confidence, None).is_err());
             assert!(cornish_fisher_var(&[], confidence, None).is_err());
         }
@@ -407,11 +697,14 @@ mod tests {
     #[test]
     fn subnormal_joint_ratio_avoids_component_rounding() {
         let u = f64::from_bits(1);
-        assert!(value_at_risk(&[0.0, u], 0.75).is_err());
-        assert_eq!(expected_shortfall(&[0.0, u], 0.75).expect("zero ES"), 0.0);
+        assert!(value_at_risk_validated(&[0.0, u], 0.75).is_err());
+        assert_eq!(
+            expected_shortfall_validated(&[0.0, u], 0.75).expect("zero ES"),
+            0.0
+        );
         assert_eq!(tail_ratio(&[0.0, u], 0.75).expect("joint ratio"), 3.0);
         assert_eq!(
-            expected_shortfall(&[u; 5], 0.6).expect("constant subnormal"),
+            expected_shortfall_validated(&[u; 5], 0.6).expect("constant subnormal"),
             u
         );
     }
@@ -452,8 +745,34 @@ mod tests {
 
     #[test]
     fn terminal_history_is_checked_before_tail_sorting() {
-        assert!(value_at_risk(&[-1.0, 0.01], 0.95).is_err());
-        assert!(value_at_risk(&[0.01, -1.0], 0.95).is_ok());
+        assert!(validate_history(&[-1.0, 0.01]).is_err());
+        assert!(validate_history(&[0.01, -1.0]).is_ok());
+        assert!(value_at_risk_validated(&[0.01, -1.0], 0.95).is_ok());
         assert!(skewness(&[f64::INFINITY; 4]).is_err());
+    }
+
+    #[test]
+    fn validated_tail_risk_matches_joint_estimator_across_lengths() {
+        for len in [30_usize, 600, 1000] {
+            let sample: Vec<f64> = (0..len)
+                .map(|i| ((i * 37 % 200) as f64 - 100.0) * 0.0015)
+                .collect();
+            for confidence in [0.90, 0.95, 0.99] {
+                let (expected_var, expected_es) =
+                    value_at_risk_and_es(&sample, confidence).expect("joint estimator");
+                let actual_var =
+                    value_at_risk_validated(&sample, confidence).expect("validated VaR");
+                let actual_es =
+                    expected_shortfall_validated(&sample, confidence).expect("validated ES");
+                assert!(
+                    (actual_var - expected_var).abs() < 1e-14,
+                    "VaR mismatch at len={len}, conf={confidence}: {actual_var} vs {expected_var}"
+                );
+                assert!(
+                    (actual_es - expected_es).abs() < 1e-14,
+                    "ES mismatch at len={len}, conf={confidence}: {actual_es} vs {expected_es}"
+                );
+            }
+        }
     }
 }

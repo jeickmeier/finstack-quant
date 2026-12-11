@@ -15,15 +15,19 @@ import json
 import pytest
 
 from finstack_quant.core.dates import Schedule
-from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.market_data import DiscountCurve, FxMatrix, MarketContext
 from finstack_quant.core.math import Compounding
 from finstack_quant.models.factor import SensitivityMatrix
 from finstack_quant.portfolio import (
     Constraint,
     Portfolio,
     PortfolioMetrics,
+    Position,
     PositionFilter,
+    aggregate_metrics,
+    value_portfolio,
 )
+from finstack_quant.valuations.instruments import Equity
 
 # Shared with host_behaviour_parity.test.mjs.
 MATRIX = {
@@ -118,7 +122,15 @@ def test_constraint_constructors_serialize_to_the_wire_object() -> None:
 def test_portfolio_metrics_total_lookup_matches_the_wasm_twin() -> None:
     metrics = PortfolioMetrics.from_json(
         json.dumps({
-            "aggregated": {"dv01": {"metric_id": "dv01", "total": 12.5, "by_entity": {}}},
+            "aggregated": {
+                "dv01": {
+                    "metric_id": "dv01",
+                    "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+                    "currency": "USD",
+                    "total": 12.5,
+                    "by_entity": {},
+                }
+            },
             "by_position": {},
         })
     )
@@ -133,3 +145,78 @@ def test_portfolio_to_json_round_trips_as_canonical_spec() -> None:
     assert Portfolio.from_json(portfolio.to_json()) == portfolio
     assert not hasattr(portfolio, "to_spec")
     assert not hasattr(portfolio, "to_spec_json")
+
+
+def test_quantity_and_withheld_risk_match_the_wasm_twin() -> None:
+    # The example holds 100 shares. One hundredth of the position holds one share.
+    book = (
+        Portfolio
+        .builder("book", "EUR", dt.date(2025, 1, 15))
+        .position(Position("holding", Equity.example(), 0.01))
+        .build()
+    )
+    market = MarketContext().insert_price("AAPL-SPOT", 100, "USD")
+    fx = FxMatrix(None)
+    fx.set_quotes([("USD", "EUR", 0.92)])
+    market.insert_fx(fx)
+    priced = value_portfolio(book, market, metrics=["delta"])
+    row = priced.position_values["holding"]
+    assert row.fx_rate == pytest.approx(0.92)
+    assert row.metric_bases["delta::AAPL"] == {"aggregation": "factor_quantity", "shock": "none"}
+    totals = aggregate_metrics(priced)
+    assert totals.require_total("delta::AAPL") == 1.0
+    assert totals.aggregated["delta::AAPL"]["currency"] is None
+    assert not totals.subtotals
+
+    # Forward time must be unitless. The existing spot still admits the same PV.
+    market.insert_price("AAPL-FWD_T", 1.0, "USD")
+    menu = ["delta", "equity_forward_price"]
+    with pytest.raises(ValueError, match="unitless"):
+        value_portfolio(book, market, metrics=menu)
+    degraded = value_portfolio(book, market, strict_risk=False, metrics=menu)
+    assert degraded.total_value == priced.total_value
+    assert degraded.degraded_positions == ["holding"]
+    failed = degraded.position_values["holding"].valuation_result
+    assert failed is not None
+    assert "delta" not in failed.metrics
+    diagnostic = failed.metric_failure
+    assert diagnostic is not None
+    result = aggregate_metrics(degraded)
+    assert result.by_position["holding"]["metric_failure"] == diagnostic
+    for key in ("delta", "equity_forward_price"):
+        with pytest.raises(ValueError, match="unavailable"):
+            result.require_total(key)
+    (record,) = degraded.to_arrow().to_records()
+    assert record["failed_metric"] == "equity_forward_price"
+    assert record["risk_error_kind"] == "validation"
+    assert json.loads(record["withheld_metrics"]) == ["delta"]
+    assert json.loads(record["inapplicable_metrics"]) == []
+    assert diagnostic["cause"] == "validation"
+    assert diagnostic["metric_id"] == "equity_forward_price"
+    assert diagnostic["withheld_metrics"] == ["delta"]
+
+
+def test_partial_and_ambiguous_metrics_do_not_return_key_only_totals() -> None:
+    def group(shock: str, value: float) -> dict[str, object]:
+        return {
+            "metric_id": "dv01",
+            "basis": {"aggregation": "native_money", "shock": shock},
+            "currency": "USD",
+            "total": value,
+            "by_entity": {"desk": value},
+        }
+
+    curve = group("callable_oas", 346.027595)
+    workout = group("workout_yield", -432.662567)
+    for groups, reason in [
+        ([curve, workout], "ambiguous"),
+        ([{**curve, "missing_positions": ["P2"]}], "incomplete"),
+    ]:
+        metrics = PortfolioMetrics.from_json(
+            json.dumps({"aggregated": {}, "by_position": {}, "subtotals": {"dv01": groups}})
+        )
+        assert metrics.get_total("dv01") is None
+        assert metrics.get_metric("dv01") is None
+        assert metrics.subtotals["dv01"][0]["total"] == 346.027595
+        with pytest.raises(ValueError, match=reason):
+            metrics.require_total("dv01")

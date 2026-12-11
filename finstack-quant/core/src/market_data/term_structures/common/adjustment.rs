@@ -6,8 +6,7 @@ use crate::math::summation::NeumaierAccumulator;
 
 /// A flat function representation: repeated shocks merge on a breakpoint union
 /// rather than forming a recursively nested transformation history.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PiecewiseLinearAdjustment {
     /// Constant value before the first breakpoint.
@@ -16,9 +15,8 @@ pub(crate) struct PiecewiseLinearAdjustment {
     segments: Vec<Segment>,
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "CurveAdjustmentSegment"))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "CurveAdjustmentSegment")]
 #[serde(deny_unknown_fields)]
 struct Segment {
     /// Segment origin in the source curve's time coordinates.
@@ -45,6 +43,36 @@ impl PiecewiseLinearAdjustment {
                 segment.slope,
             )
         }
+    }
+
+    /// Right-hand limit of the adjustment function at `x`.
+    #[inline]
+    pub(crate) fn value_right(&self, x: f64) -> f64 {
+        self.coefficients(x).0
+    }
+
+    /// Left-hand limit of the adjustment function at `x`.
+    #[inline]
+    pub(crate) fn value_left(&self, x: f64) -> f64 {
+        let index = self.segments.partition_point(|segment| segment.start < x);
+        if index == 0 {
+            self.initial_value
+        } else {
+            let segment = &self.segments[index - 1];
+            segment.value + segment.slope * (x - segment.start)
+        }
+    }
+
+    /// Breakpoint coordinates in source-clock years.
+    #[inline]
+    pub(crate) fn breakpoints(&self) -> impl Iterator<Item = f64> + '_ {
+        self.segments.iter().map(|segment| segment.start)
+    }
+
+    /// Slope on the unbounded right tail beyond the last breakpoint.
+    #[inline]
+    pub(crate) fn tail_slope(&self) -> f64 {
+        self.segments.last().map_or(0.0, |segment| segment.slope)
     }
 
     pub(crate) fn value_with_left_interior(&self, x: f64, source_first_knot: f64) -> f64 {
@@ -187,6 +215,74 @@ impl PiecewiseLinearAdjustment {
                 .map(|t| offset + t),
             coefficients,
         )
+    }
+
+    /// Add `shift * w(u - offset)` as a continuous piecewise-linear intensity
+    /// overlay on `u >= offset` (leaving expired history `u < offset` untouched).
+    pub(crate) fn add_intensity_bump(
+        &mut self,
+        offset: f64,
+        shift: f64,
+        shape: BumpType,
+    ) -> crate::Result<()> {
+        match shape {
+            BumpType::Parallel => {
+                if exact_f64_eq(offset, 0.0) {
+                    return self.add_constant(shift);
+                }
+                self.merge(0.0, [offset].into_iter(), |x| {
+                    if x < offset { (0.0, 0.0) } else { (shift, 0.0) }
+                })
+            }
+            BumpType::TriangularKeyRate {
+                prev_bucket: prev,
+                target_bucket: target,
+                next_bucket: next,
+            } => {
+                let initial = if prev.is_none() && exact_f64_eq(offset, 0.0) {
+                    shift
+                } else {
+                    0.0
+                };
+                let offset_break = (prev.is_none() && offset > 0.0).then_some(offset);
+                let coefficients = |x: f64| {
+                    if x < offset {
+                        return (0.0, 0.0);
+                    }
+                    let t = x - offset;
+                    if let Some(p) = prev {
+                        if x < offset + p {
+                            return (0.0, 0.0);
+                        }
+                        if x < offset + target {
+                            let slope = shift / (target - p);
+                            return (slope * (t - p), slope);
+                        }
+                    } else if x < offset + target {
+                        return (shift, 0.0);
+                    }
+                    if let Some(n) = next {
+                        if x < offset + n {
+                            let slope = -shift / (n - target);
+                            (shift + slope * (t - target), slope)
+                        } else {
+                            (0.0, 0.0)
+                        }
+                    } else {
+                        (shift, 0.0)
+                    }
+                };
+                self.merge(
+                    initial,
+                    offset_break
+                        .into_iter()
+                        .chain(prev.map(|t| offset + t))
+                        .chain([offset + target])
+                        .chain(next.map(|t| offset + t)),
+                    coefficients,
+                )
+            }
+        }
     }
 
     fn merge(

@@ -18,6 +18,171 @@
  */
 export type D_279719D4De7B926C2C13 = "bankers" | "midpoint_away_from_zero" | "toward_zero" | "floor" | "ceil";
 /**
+ * ISO 4217 currency enumeration
+ */
+export type D_5C8E135914600155E3D1 =
+  | "AED"
+  | "AFN"
+  | "ALL"
+  | "AMD"
+  | "ANG"
+  | "AOA"
+  | "ARS"
+  | "AUD"
+  | "AWG"
+  | "AZN"
+  | "BAM"
+  | "BBD"
+  | "BDT"
+  | "BGN"
+  | "BHD"
+  | "BIF"
+  | "BMD"
+  | "BND"
+  | "BOB"
+  | "BRL"
+  | "BSD"
+  | "BTN"
+  | "BWP"
+  | "BYN"
+  | "BZD"
+  | "CAD"
+  | "CDF"
+  | "CHF"
+  | "CLF"
+  | "CLP"
+  | "CNY"
+  | "COP"
+  | "CRC"
+  | "CUC"
+  | "CUP"
+  | "CVE"
+  | "CZK"
+  | "DJF"
+  | "DKK"
+  | "DOP"
+  | "DZD"
+  | "EGP"
+  | "ERN"
+  | "ETB"
+  | "EUR"
+  | "FJD"
+  | "FKP"
+  | "GBP"
+  | "GEL"
+  | "GHS"
+  | "GIP"
+  | "GMD"
+  | "GNF"
+  | "GTQ"
+  | "GYD"
+  | "HKD"
+  | "HNL"
+  | "HRK"
+  | "HTG"
+  | "HUF"
+  | "IDR"
+  | "ILS"
+  | "INR"
+  | "IQD"
+  | "IRR"
+  | "ISK"
+  | "JMD"
+  | "JOD"
+  | "JPY"
+  | "KES"
+  | "KGS"
+  | "KHR"
+  | "KMF"
+  | "KPW"
+  | "KRW"
+  | "KWD"
+  | "KYD"
+  | "KZT"
+  | "LAK"
+  | "LBP"
+  | "LKR"
+  | "LRD"
+  | "LSL"
+  | "LYD"
+  | "MAD"
+  | "MDL"
+  | "MGA"
+  | "MKD"
+  | "MMK"
+  | "MNT"
+  | "MOP"
+  | "MRU"
+  | "MUR"
+  | "MVR"
+  | "MWK"
+  | "MXN"
+  | "MYR"
+  | "MZN"
+  | "NAD"
+  | "NGN"
+  | "NIO"
+  | "NOK"
+  | "NPR"
+  | "NZD"
+  | "OMR"
+  | "PAB"
+  | "PEN"
+  | "PGK"
+  | "PHP"
+  | "PKR"
+  | "PLN"
+  | "PYG"
+  | "QAR"
+  | "RON"
+  | "RSD"
+  | "RUB"
+  | "RWF"
+  | "SAR"
+  | "SBD"
+  | "SCR"
+  | "SDG"
+  | "SEK"
+  | "SGD"
+  | "SHP"
+  | "SLE"
+  | "SLL"
+  | "SOS"
+  | "SRD"
+  | "SSP"
+  | "STN"
+  | "SYP"
+  | "SZL"
+  | "THB"
+  | "TJS"
+  | "TMT"
+  | "TND"
+  | "TOP"
+  | "TRY"
+  | "TTD"
+  | "TWD"
+  | "TZS"
+  | "UAH"
+  | "UGX"
+  | "USD"
+  | "UYU"
+  | "UZS"
+  | "VED"
+  | "VES"
+  | "VND"
+  | "VUV"
+  | "WST"
+  | "XAF"
+  | "XCD"
+  | "XCG"
+  | "XOF"
+  | "XPF"
+  | "YER"
+  | "ZAR"
+  | "ZMW"
+  | "ZWG"
+  | "ZWL";
+/**
  * A phantom-typed identifier that prevents mixing different kinds of IDs.
  *
  * This type wraps a string identifier with a phantom type parameter to ensure
@@ -356,6 +521,15 @@ export type Date1 = string;
  * ```
  */
 export type DD59860C6D29E319A5B5C = "bankers" | "midpoint_away_from_zero" | "toward_zero" | "floor" | "ceil";
+/**
+ * Strongly-typed metric identifier.
+ *
+ * Provides compile-time validation, autocomplete support, and safe refactoring
+ * when metric names change. Covers bond, IRS, deposit, and risk metrics.
+ *
+ * See unit tests and `examples/` for usage.
+ */
+export type D_2985Aa96D0B8Ba7C699B = string;
 /**
  * Opaque string identifier.
  */
@@ -972,23 +1146,35 @@ export interface D_4387Faa8406186F84585 {
     [k: string]: D_97356Da37E043F45Cd2F;
   };
   /**
-   * Raw metrics by position (all metrics), with explicit native currency context.
+   * Metrics by position with signed sizing and native currency context.
+   *
+   * Size-linear measures (sensitivities and the unqualified Greeks
+   * `delta`, `gamma`, `vega`, ...) are position-sized: multiplied by the
+   * position's signed quantity scale. Ratios and levels (`ytm`,
+   * `duration`, prices) stay per unit.
    */
   by_position: {
     [k: string]: D_9B659Acc39Ed3D59936D;
   };
   /**
-   * Positions that carried no risk measures at all because their valuation
-   * fell back to PV-only.
-   *
-   * Mirrored from
-   * [`PortfolioValuation::degraded_positions`](crate::valuation::PortfolioValuation::degraded_positions)
-   * (positions with `risk_metrics_complete == false`). Such positions
-   * contribute zero to every total without producing a
-   * [`SkippedMetric`] entry — that field only records non-finite values —
-   * so this list is the only signal that the aggregate is partial.
+   * Positions with an admitted PV but a failed risk batch. Affected
+   * sums are labeled with the actual missing positions in [`Self::subtotals`].
    */
   degraded_positions?: DB16B97F8B5Fc4Df27F1E[];
+  /**
+   * Positions each requested metric was not computed for, because their
+   * instrument type has no calculator for it, keyed by metric.
+   *
+   * Mirrored from every
+   * [`PositionValue::inapplicable_metrics`](crate::valuation::PositionValue::inapplicable_metrics).
+   * Such a position contributes nothing to that metric's total. That is
+   * complete when the instrument truly has no such exposure, but not when it
+   * does and simply lacks a calculator (a basket of bonds asked for `dv01`),
+   * so a total should be read together with this list.
+   */
+  inapplicable_positions?: {
+    [k: string]: DB16B97F8B5Fc4Df27F1E[];
+  };
   /**
    * Positions whose non-finite metric values were excluded from aggregation.
    *
@@ -998,10 +1184,18 @@ export interface D_4387Faa8406186F84585 {
    */
   skipped_metrics?: DB0D7641F1637Cdf418B1[];
   /**
+   * Distinct financial bases or incomplete sums grouped by the original key.
+   * A key appears here or in [`Self::aggregated`], never both. A group
+   * requires at least one successful contribution, including an actual zero.
+   */
+  subtotals?: {
+    [k: string]: D_97356Da37E043F45Cd2F[];
+  };
+  /**
    * Metric identifiers present in [`by_position`](Self::by_position) that
    * were not aggregated into a portfolio total because they are not
    * summable across positions (for example `ytm`, `duration`, or any
-   * metric outside the additive allowlist).
+   * measure lacking a compatible owner declaration).
    *
    * Sorted and de-duplicated. The per-position values remain available in
    * `by_position` in their native currency.
@@ -1010,28 +1204,13 @@ export interface D_4387Faa8406186F84585 {
   [k: string]: unknown;
 }
 /**
- * Aggregated metric across the portfolio.
- *
- * Contains portfolio-wide totals as well as breakdowns by entity.
- *
- * # Additive versus non-additive metrics
- *
- * Summing currency-denominated rate and credit sensitivities across
- * positions is standard desk practice: `dv01`, `cs01`, `pv01` and their
- * bucketed series all measure a change per basis point of the *same* kind of
- * risk factor, and their sum is a portfolio-level number a risk manager can
- * hedge with (Tuckman & Serrat, *Fixed Income Securities*). `fx01` and
- * `index_delta` are likewise currency-denominated and linear in size.
- *
- * Unqualified scalar Greeks (`delta`, `gamma`, `vega`, `vanna`, `volga`)
- * are not additive because their risk factors may differ across positions.
- * Portfolio totals require qualified keys such as `delta::<underlying>` or
- * `bucketed_vega::<surface>::<expiry>::<strike>`.
- * Instrument-specific measures such as yield and duration remain in
- * [`PortfolioMetrics::by_position`] and are listed on
- * [`PortfolioMetrics::unaggregated_metrics`].
+ * One ordered sum of compatible contributions to a named metric.
+ * Native money is translated at valuation FX. Named factor quantities
+ * retain their original units. Incompatible risk experiments and horizons
+ * are reported separately in [`PortfolioMetrics::subtotals`].
  */
 export interface D_97356Da37E043F45Cd2F {
+  basis: D_2Fe67C835C230Bcf7831;
   /**
    * Aggregated values by entity
    */
@@ -1039,21 +1218,58 @@ export interface D_97356Da37E043F45Cd2F {
     [k: string]: number;
   };
   /**
+   * Reporting currency for money measures. Factor quantities have no currency.
+   */
+  currency?: D_5C8E135914600155E3D1 | null;
+  /**
    * Metric identifier
    */
   metric_id: string;
   /**
-   * Total value across all positions (for summable metrics)
+   * Applicable holdings without qualified contributions. Empty for a complete group.
+   */
+  missing_positions?: DB16B97F8B5Fc4Df27F1E[];
+  /**
+   * Realized calendar-day horizon for a theta total.
+   */
+  theta_period_days?: number | null;
+  /**
+   * Signed sum for this basis and horizon, subject to the stated coverage.
    */
   total: number;
   [k: string]: unknown;
+}
+/**
+ * Owner-declared unit family and economic shock for this group.
+ */
+export interface D_2Fe67C835C230Bcf7831 {
+  /**
+   * How signed holding size and reporting FX apply to this output.
+   */
+  aggregation: "native_money" | "theta_period_money" | "factor_quantity" | "position_only";
+  /**
+   * Financial experiment that must agree before amounts can be combined.
+   */
+  shock:
+    | "none"
+    | "direct_rate"
+    | "discount_rate"
+    | "forward_rate"
+    | "per_curve_rate"
+    | "rate_quote"
+    | "workout_yield"
+    | "callable_oas"
+    | "par_spread"
+    | "z_spread"
+    | "option_adjusted_spread"
+    | "hazard_rate";
 }
 /**
  * Position-level metrics with explicit native currency context.
  */
 export interface D_9B659Acc39Ed3D59936D {
   /**
-   * Native currency for this position's valuation and non-summable metrics.
+   * ISO 4217 currency enumeration
    */
   currency:
     | "AED"
@@ -1218,12 +1434,79 @@ export interface D_9B659Acc39Ed3D59936D {
     | "ZWG"
     | "ZWL";
   /**
-   * Raw metric values for the position.
+   * Producer metadata keyed by the complete factor coordinate.
+   */
+  metric_bases?: {
+    [k: string]: D_2Fe67C835C230Bcf78311;
+  };
+  /**
+   * Failed calculator or dependency and the requested keys withheld with it.
+   * Present even if this position published no measures.
+   */
+  metric_failure?: DA66Ab32A04Ebec481D35 | null;
+  /**
+   * Metric values for the position: size-linear measures position-sized,
+   * ratios and levels per unit.
    */
   metrics: {
     [k: string]: number;
   };
+  /**
+   * Measures whose signed native value is outside binary64 range.
+   * Their converted value may still be representable in a monetary total.
+   */
+  unrepresentable_metrics?: D_7B23565757B9Df02Bdae[];
   [k: string]: unknown;
+}
+/**
+ * Unit and shock declaration for one emitted metric key. The key carries
+ * the factor coordinates, and theta's companion supplies its horizon.
+ */
+export interface D_2Fe67C835C230Bcf78311 {
+  /**
+   * How signed holding size and reporting FX apply to this output.
+   */
+  aggregation: "native_money" | "theta_period_money" | "factor_quantity" | "position_only";
+  /**
+   * Financial experiment that must agree before amounts can be combined.
+   */
+  shock:
+    | "none"
+    | "direct_rate"
+    | "discount_rate"
+    | "forward_rate"
+    | "per_curve_rate"
+    | "rate_quote"
+    | "workout_yield"
+    | "callable_oas"
+    | "par_spread"
+    | "z_spread"
+    | "option_adjusted_spread"
+    | "hazard_rate";
+}
+/**
+ * An isolated risk calculation failed after the canonical model admitted PV.
+ *
+ * The failed batch publishes none of its measures. Values already supplied
+ * by the base pricer remain in [`ValuationResult::measures`].
+ */
+export interface DA66Ab32A04Ebec481D35 {
+  /**
+   * Typed error category, including the cause of a failed dependency.
+   */
+  cause: "not_found" | "validation" | "computation";
+  /**
+   * Diagnostic from the selected pricer and the failing calculation.
+   */
+  message: string;
+  /**
+   * Calculator or dependency that failed, absent for a batch-wide failure.
+   */
+  metric_id?: D_7B23565757B9Df02Bdae | null;
+  /**
+   * Other requested keys withheld atomically, in original request order.
+   */
+  withheld_metrics: D_7B23565757B9Df02Bdae[];
 }
 /**
  * A metric value that was excluded from portfolio aggregation because it was
@@ -1276,9 +1559,9 @@ export interface DB0D7641F1637Cdf418B1 {
    */
   position_id: string;
   /**
-   * The non-finite value that was encountered.
+   * Non-finite value spelled `NaN`, `inf` or `-inf` so JSON preserves the diagnostic.
    */
-  value: number;
+  value: string;
   [k: string]: unknown;
 }
 /**
@@ -1296,8 +1579,7 @@ export interface D_5F9B0Fddaa5554Bb881F {
     [k: string]: D_9E7Bc0255876Eb2Cb69D;
   };
   /**
-   * Positions whose valuation fell back to PV-only because requested risk
-   * metrics could not be computed.
+   * Positions with an admitted PV but an incomplete risk batch.
    */
   degraded_positions?: DB16B97F8B5Fc4Df27F1E[];
   /**
@@ -1344,8 +1626,7 @@ export interface D_9E7Bc0255876Eb2Cb69D {
    */
   amount: string;
   /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
+   * ISO 4217 currency enumeration
    */
   currency:
     | "AED"
@@ -1594,11 +1875,20 @@ export interface D_9Dd4A741B7Fdcbfadbb3 {
    */
   inapplicable_metrics?: D_7B23565757B9Df02Bdae[];
   /**
+   * Owner-declared scaling, units and shock basis for each emitted measure.
+   * Monetary contributions use the valuation's frozen FX rate, while factor
+   * quantities retain their units. Undeclared values stay per holding.
+   */
+  metric_bases?: {
+    [k: string]: D_2Fe67C835C230Bcf78311;
+  };
+  /**
    * Linear scaling factor to apply to summable risk measures.
    *
    * This mirrors the economic position size and sign used for PV scaling,
-   * but is kept separate so non-summable metrics such as YTM remain
-   * unscaled at the position drill-down level.
+   * but is kept separate so ratios and levels such as YTM remain unscaled
+   * at the position drill-down level. Size-linear measures, including the
+   * unqualified Greeks, are multiplied by it.
    */
   metric_scale: number;
   /**
@@ -1643,7 +1933,7 @@ export interface D_9Dd4A741B7Fdcbfadbb3 {
    */
   position_id: string;
   /**
-   * Original metrics failure message when the valuation fell back to PV-only.
+   * Original failure message for an incomplete risk batch.
    */
   risk_error?: string | null;
   /**
@@ -1654,8 +1944,7 @@ export interface D_9Dd4A741B7Fdcbfadbb3 {
    * position's instrument type supports, so structural narrowing does not
    * clear this flag; the narrowed-away entries are listed on
    * [`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a
-   * supported metric failed to compute and the position fell back to
-   * PV-only.
+   * supported metric failed and the canonical PV was retained.
    */
   risk_metrics_complete: boolean;
   /**
@@ -1713,6 +2002,11 @@ export interface ValuationResult {
   };
   meta: DBbbaabd9311C14F65E9B;
   /**
+   * Failure of a requested risk batch when best effort retained the admitted
+   * base valuation. Absent for successful batches and PV-only requests.
+   */
+  metric_failure?: DA23C61D175910F732D20 | null;
+  /**
    * How the result was produced: model, requested date, declared market
    * dependencies, scenario adjustment and sensitivity bump sizes.
    *
@@ -1734,6 +2028,13 @@ export interface D_11C88C8641Cb7Ae81898 {
    * Native and reporting-currency results for every top-level leg.
    */
   leg_results: D_9Dbe9A40Fccc63C10676[];
+  /**
+   * Sizing, units and shock convention of each additive output. Preserve
+   * the bases chosen by the contributing legs when exporting a valuation.
+   */
+  metric_bases: {
+    [k: string]: DF671D74Fdb3E074Eeccc;
+  };
   reporting_currency: Currency3;
   /**
    * Frozen top-level quantities used for this valuation.
@@ -2763,6 +3064,11 @@ export interface ValuationResult1 {
   };
   meta: DBbbaabd9311C14F65E9B;
   /**
+   * Failure of a requested risk batch when best effort retained the admitted
+   * base valuation. Absent for successful batches and PV-only requests.
+   */
+  metric_failure?: DA23C61D175910F732D20 | null;
+  /**
    * How the result was produced: model, requested date, declared market
    * dependencies, scenario adjustment and sensitivity bump sizes.
    *
@@ -2878,6 +3184,30 @@ export interface D_719F3377340F012E0Eb2 {
    * Used for general numerical comparisons where higher tolerance is acceptable.
    */
   generic_epsilon?: number;
+}
+/**
+ * An isolated risk calculation failed after the canonical model admitted PV.
+ *
+ * The failed batch publishes none of its measures. Values already supplied
+ * by the base pricer remain in [`ValuationResult::measures`].
+ */
+export interface DA23C61D175910F732D20 {
+  /**
+   * Typed error category, including the cause of a failed dependency.
+   */
+  cause: "not_found" | "validation" | "computation";
+  /**
+   * Diagnostic from the selected pricer and the failing calculation.
+   */
+  message: string;
+  /**
+   * Calculator or dependency that failed, absent for a batch-wide failure.
+   */
+  metric_id?: D_2985Aa96D0B8Ba7C699B | null;
+  /**
+   * Other requested keys withheld atomically, in original request order.
+   */
+  withheld_metrics: D_2985Aa96D0B8Ba7C699B[];
 }
 /**
  * How a valuation result was produced.
@@ -3258,6 +3588,32 @@ export interface Money5 {
     | "ZMW"
     | "ZWG"
     | "ZWL";
+}
+/**
+ * Unit and shock declaration for one emitted metric key. The key carries
+ * the factor coordinates, and theta's companion supplies its horizon.
+ */
+export interface DF671D74Fdb3E074Eeccc {
+  /**
+   * How signed holding size and reporting FX apply to this output.
+   */
+  aggregation: "native_money" | "theta_period_money" | "factor_quantity" | "position_only";
+  /**
+   * Financial experiment that must agree before amounts can be combined.
+   */
+  shock:
+    | "none"
+    | "direct_rate"
+    | "discount_rate"
+    | "forward_rate"
+    | "per_curve_rate"
+    | "rate_quote"
+    | "workout_yield"
+    | "callable_oas"
+    | "par_spread"
+    | "z_spread"
+    | "option_adjusted_spread"
+    | "hazard_rate";
 }
 /**
  * Immutable resolved quantity for one top-level composite leg.
@@ -5555,8 +5911,7 @@ export interface D_9E7Bc0255876Eb2Cb69D1 {
    */
   amount: string;
   /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
+   * ISO 4217 currency enumeration
    */
   currency:
     | "AED"
@@ -5747,8 +6102,7 @@ export interface D_9E7Bc0255876Eb2Cb69D2 {
    */
   amount: string;
   /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
+   * ISO 4217 currency enumeration
    */
   currency:
     | "AED"
@@ -5939,8 +6293,7 @@ export interface D_9E7Bc0255876Eb2Cb69D3 {
    */
   amount: string;
   /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
+   * ISO 4217 currency enumeration
    */
   currency:
     | "AED"

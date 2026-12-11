@@ -15,6 +15,33 @@ use finstack_quant_valuations_core::impl_instrument_base;
 use super::CashflowSpec;
 use super::definitions::Bond;
 
+impl Bond {
+    pub(crate) fn uses_oas_risk_view(
+        &self,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> bool {
+        use finstack_quant_valuations_core::pricer::ModelKey;
+
+        self.has_exercise_rights()
+            || (self.credit_curve_id.is_some()
+                && matches!(model, ModelKey::HazardRate | ModelKey::RatesCredit))
+    }
+
+    pub(crate) fn uses_workout_dv01(
+        &self,
+        basis: finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis,
+    ) -> bool {
+        use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
+
+        basis != BondRiskBasis::CallableOas
+            && (self.has_exercise_rights()
+                || self
+                    .instrument_pricing_overrides
+                    .market_quotes
+                    .has_price_driver())
+    }
+}
+
 // Explicit Instrument trait implementation (replaces macro for better IDE visibility)
 impl finstack_quant_valuations_core::instruments::Instrument for Bond {
     fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
@@ -37,6 +64,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
 
     fn notional_draw_date(&self) -> Option<finstack_quant_core::dates::Date> {
         Some(self.issue_date)
+    }
+
+    /// A coupon under an ex-coupon rule leaves PV on its ex-date (see
+    /// `Bond::entitled_cashflow`); every other flow on its payment date.
+    fn cash_entitlement_date(
+        &self,
+        flow: &finstack_quant_core::cashflow::CashFlow,
+    ) -> finstack_quant_core::Result<Date> {
+        match self.accrual_config().ex_coupon {
+            Some(rule) if flow.get_kind().is_coupon() => rule.ex_date(flow.get_date()),
+            _ => Ok(flow.get_date()),
+        }
     }
 
     fn cashflow_export_terms(
@@ -164,6 +203,52 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         self.default_pricing_model()
     }
 
+    fn metric_basis(
+        &self,
+        registry: &finstack_quant_valuations_core::metrics::MetricRegistry,
+        id: &finstack_quant_valuations_core::metrics::MetricId,
+    ) -> Option<finstack_quant_valuations_core::metrics::MetricBasis> {
+        use finstack_quant_valuations_core::metrics::{MetricId, ShockBasis};
+
+        let mut basis = registry.declared_basis(id, self.key())?;
+        let risk = self.metric_pricing_overrides.bond_risk_basis_or_default();
+        let base = id.base_str();
+        if base == MetricId::Dv01.as_str() && self.uses_workout_dv01(risk) {
+            basis.shock = ShockBasis::WorkoutYield;
+        } else if basis.shock == ShockBasis::DirectRate
+            && (self.has_exercise_rights()
+                || (self
+                    .instrument_pricing_overrides
+                    .market_quotes
+                    .has_price_driver()
+                    && self.uses_oas_risk_view(self.default_model())))
+        {
+            basis.shock = ShockBasis::CallableOas;
+        } else if basis.shock == ShockBasis::ParSpread {
+            basis.shock = self.credit_spread_basis(id);
+        }
+        Some(basis)
+    }
+
+    fn credit_spread_basis(
+        &self,
+        _id: &finstack_quant_valuations_core::metrics::MetricId,
+    ) -> finstack_quant_valuations_core::metrics::ShockBasis {
+        use finstack_quant_valuations_core::metrics::ShockBasis;
+        use finstack_quant_valuations_core::pricer::ModelKey;
+
+        if matches!(
+            self.default_model(),
+            ModelKey::HazardRate | ModelKey::RatesCredit
+        ) {
+            ShockBasis::ParSpread
+        } else if self.has_exercise_rights() {
+            ShockBasis::OptionAdjustedSpread
+        } else {
+            ShockBasis::ZSpread
+        }
+    }
+
     fn applicable_metrics(
         &self,
         menu: &[finstack_quant_valuations_core::metrics::MetricId],
@@ -173,6 +258,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         use finstack_quant_valuations_core::pricer::ModelKey;
 
         let mut metrics = registry.applicable_subset(menu, self.key());
+        if !self.has_floating_coupons() {
+            metrics.retain(|metric| *metric != MetricId::DiscountMargin);
+        }
         if !matches!(
             self.default_model(),
             ModelKey::HazardRate | ModelKey::RatesCredit
@@ -319,6 +407,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
     fn metrics_equivalent(
         &self,
     ) -> Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>> {
+        // An unchanged equivalent would split spread and risk metrics into two
+        // contexts, losing the OAS pin and settlement cashflows they share.
+        if self.merton_mc_config.is_none()
+            && self.cashflow_spec.coupon_type()
+                == finstack_quant_cashflows::builder::CouponType::Cash
+        {
+            return None;
+        }
         let mut clone = self.clone();
         clone.cashflow_spec.make_cash_pay();
         clone.merton_mc_config = None;
@@ -555,25 +651,29 @@ mod metrics_equivalent_tests {
         spec
     }
 
-    fn coupon_type_of(spec: &CashflowSpec) -> CouponType {
-        match spec {
-            CashflowSpec::Fixed(s) => s.coupon_type,
-            CashflowSpec::Floating(s) => s.coupon_type,
-            CashflowSpec::StepUp(s) => s.coupon_type,
-            CashflowSpec::Amortizing { base, .. } => coupon_type_of(base),
-        }
+    #[test]
+    fn cash_pay_bond_keeps_the_native_metric_context() {
+        let bond = Bond::example().unwrap();
+        assert_eq!(bond.cashflow_spec.coupon_type(), CouponType::Cash);
+        assert!(bond.metrics_equivalent().is_none());
+        assert!(
+            Bond::example_floating()
+                .unwrap()
+                .metrics_equivalent()
+                .is_none()
+        );
     }
 
     fn metrics_equivalent_coupon_type(spec: CashflowSpec) -> CouponType {
         let mut bond = Bond::example().expect("bond example");
         bond.cashflow_spec = spec;
-        assert_eq!(coupon_type_of(&bond.cashflow_spec), CouponType::Pik);
+        assert_eq!(bond.cashflow_spec.coupon_type(), CouponType::Pik);
         let equivalent = bond.metrics_equivalent().expect("bond equivalent");
         let equivalent = equivalent
             .as_any()
             .downcast_ref::<Bond>()
             .expect("metrics equivalent of a bond is a bond");
-        coupon_type_of(&equivalent.cashflow_spec)
+        equivalent.cashflow_spec.coupon_type()
     }
 
     #[test]
@@ -600,10 +700,13 @@ mod metrics_equivalent_tests {
         bond.instrument_pricing_overrides.model_config.tree_steps = Some(71);
         bond.metric_pricing_overrides.theta_period = Some(Tenor::semi_annual());
         bond.scenario_pricing_overrides.scenario_price_shock_decimal = Some(0.1);
+        let mut cash_with_merton = bond.clone();
+        cash_with_merton.cashflow_spec.make_cash_pay();
+        assert!(cash_with_merton.metrics_equivalent().is_some());
         let original = serde_json::to_value(&bond).expect("original bond");
         let equivalent = bond.metrics_equivalent().expect("bond equivalent");
         let equivalent = equivalent.as_any().downcast_ref::<Bond>().expect("bond");
-        assert_eq!(coupon_type_of(&equivalent.cashflow_spec), CouponType::Cash);
+        assert_eq!(equivalent.cashflow_spec.coupon_type(), CouponType::Cash);
         assert!(equivalent.merton_mc_config.is_none());
         assert_eq!(
             serde_json::to_value(&bond).expect("original unchanged"),

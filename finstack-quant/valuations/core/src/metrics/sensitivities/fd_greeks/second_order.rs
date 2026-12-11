@@ -1,8 +1,9 @@
 //! Second-order generic finite-difference Greek calculators (`Gamma`, `Volga`, `Vanna`).
 
 use super::bump::{
-    bumped_vol_surface_ids, clone_with_crn_seed, current_spot, effective_spot_bump, ensure_finite,
-    eval_raw_with_scratch_bumps, is_expired, spot_id, symmetric_volatility_step,
+    Axis, bumped_vol_surface_ids, central_prices, clone_with_crn_seed, current_spot,
+    effective_spot_bump, ensure_finite, eval_raw_with_scratch_bumps, is_expired, seeded_base,
+    spot_id, symmetric_volatility_step,
 };
 use crate::metrics::finite_difference::VOL_POINTS_PER_ABSOLUTE_VOL;
 use crate::metrics::sensitivities::bump_config;
@@ -18,12 +19,11 @@ pub struct GenericFdGamma;
 
 impl MetricCalculator for GenericFdGamma {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let as_of = context.as_of;
         let defaults = bump_config::resolve(context)?;
 
         let dependencies = context.instrument.market_dependencies()?;
-        let spot_id = spot_id(&dependencies, "gamma")?.clone();
-        let current_spot = current_spot(&context.curves, &spot_id, "gamma")?;
+        let spot_id = spot_id(&dependencies, "gamma")?;
+        let current_spot = current_spot(&context.curves, spot_id, "gamma")?;
 
         // Fixed bump size from `FinstackConfig` (user-facing, reproducible).
         let bump_pct = defaults.spot_bump_decimal;
@@ -40,27 +40,13 @@ impl MetricCalculator for GenericFdGamma {
 
         // Common Random Numbers: same seed for all scenarios ensures variance reduction.
         let seeded_instrument = clone_with_crn_seed(context.instrument.as_ref())?;
-        let (base_pv, pv_up, pv_down) = context.with_market_scratch(|context, scratch| {
-            let base_pv =
-                context.reprice_instrument_raw(seeded_instrument.as_ref(), scratch, as_of)?;
-            let pv_up = eval_raw_with_scratch_bumps(
-                context,
-                scratch,
-                seeded_instrument.as_ref(),
-                as_of,
-                Some((&spot_id, bump.relative)),
-                None,
-            )?;
-            let pv_down = eval_raw_with_scratch_bumps(
-                context,
-                scratch,
-                seeded_instrument.as_ref(),
-                as_of,
-                Some((&spot_id, -bump.relative)),
-                None,
-            )?;
-            Ok((base_pv, pv_up, pv_down))
-        })?;
+        let base_pv = seeded_base(context, seeded_instrument.as_ref())?;
+        let (pv_up, pv_down) = central_prices(
+            context,
+            seeded_instrument.as_ref(),
+            Axis::Spot(spot_id),
+            bump.relative,
+        )?;
 
         let gamma = (pv_up - 2.0 * base_pv + pv_down) / (bump.absolute * bump.absolute);
 
@@ -103,27 +89,13 @@ impl MetricCalculator for GenericFdVolga {
             defaults.vol_bump_decimal,
         )?;
 
-        let (base_pv, pv_up, pv_down) = context.with_market_scratch(|context, scratch| {
-            let base_pv =
-                context.reprice_instrument_raw(seeded_instrument.as_ref(), scratch, as_of)?;
-            let pv_up = eval_raw_with_scratch_bumps(
-                context,
-                scratch,
-                seeded_instrument.as_ref(),
-                as_of,
-                None,
-                Some((&vol_surface_ids, bump_abs)),
-            )?;
-            let pv_down = eval_raw_with_scratch_bumps(
-                context,
-                scratch,
-                seeded_instrument.as_ref(),
-                as_of,
-                None,
-                Some((&vol_surface_ids, -bump_abs)),
-            )?;
-            Ok((base_pv, pv_up, pv_down))
-        })?;
+        let base_pv = seeded_base(context, seeded_instrument.as_ref())?;
+        let (pv_up, pv_down) = central_prices(
+            context,
+            seeded_instrument.as_ref(),
+            Axis::Vol(&vol_surface_ids),
+            bump_abs,
+        )?;
 
         // Report volga per **vol point squared** (consistent with vega, which
         // is per vol point — see the vega path above and `MetricId::Volga`).

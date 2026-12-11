@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json",
-      "bytes": 18748,
+      "bytes": 16381,
       "kind": "input",
       "path": "schemas/margin/1/csa_spec.schema.json",
       "summary": "Credit Support Annex specification (ISDA standard).",
@@ -128,7 +128,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/im_result.schema.json",
-      "bytes": 13094,
+      "bytes": 12813,
       "kind": "output",
       "path": "schemas/margin/1/im_result.schema.json",
       "summary": "Initial margin calculation result.",
@@ -137,7 +137,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/margin.schema.json",
-      "bytes": 32809,
+      "bytes": 29709,
       "kind": "input",
       "path": "schemas/margin/1/margin.schema.json",
       "summary": "One of three closed root shapes: an OTC margin spec, a CSA spec, or a margin call.",
@@ -146,7 +146,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/margin_constants.schema.json",
-      "bytes": 4824,
+      "bytes": 2733,
       "kind": "output",
       "path": "schemas/margin/1/margin_constants.schema.json",
       "summary": "Margin constants a host needs to interpret inputs and results.",
@@ -188,15 +188,6 @@
       "summary": "Result of an MVA computation.",
       "title": "MvaResult",
       "type_name": "MvaResult"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/margin/1/repo_margin_spec.schema.json",
-      "bytes": 10954,
-      "kind": "input",
-      "path": "schemas/margin/1/repo_margin_spec.schema.json",
-      "summary": "GMRA 2011 compliant repo margin specification.",
-      "title": "RepoMarginSpec",
-      "type_name": "RepoMarginSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/sa_ccr_netting_set_config.schema.json",

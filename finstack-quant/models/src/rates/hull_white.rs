@@ -30,8 +30,9 @@ pub fn hw1f_scalar_keys(curve_id: &str) -> (String, String) {
 /// let params = HullWhiteCalibrationParams::new(0.05, 0.01).unwrap();
 /// assert_eq!(params.sigma, 0.01);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "RawHullWhiteCalibrationParams")]
 pub struct HullWhiteCalibrationParams {
     /// Mean-reversion speed κ in inverse years; strictly positive and finite.
@@ -41,8 +42,7 @@ pub struct HullWhiteCalibrationParams {
     pub sigma: f64,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawHullWhiteCalibrationParams {
     kappa: f64,
@@ -101,8 +101,7 @@ impl HullWhiteCalibrationParams {
 }
 
 /// Hull-White parameters with piecewise-constant short-rate volatility.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawHullWhiteParams")]
 pub struct HullWhiteParams {
     /// Mean-reversion speed κ in inverse years; non-negative and finite.
@@ -112,8 +111,7 @@ pub struct HullWhiteParams {
     volatility: PiecewiseConstantCurve,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawHullWhiteParams {
     kappa: f64,

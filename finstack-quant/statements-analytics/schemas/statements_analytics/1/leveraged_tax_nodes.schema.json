@@ -3,6 +3,23 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Generated node identifiers for a leveraged cash-tax schedule.",
+  "examples": [
+    {
+      "cash_taxes": "cash_taxes",
+      "deductible_interest": "deductible_interest",
+      "disallowed_interest_added": "disallowed_interest_added",
+      "disallowed_interest_beg": "disallowed_interest_beg",
+      "disallowed_interest_end": "disallowed_interest_end",
+      "disallowed_interest_utilized": "disallowed_interest_utilized",
+      "ebt_before_nol": "ebt_before_nol",
+      "interest_deduction_cap": "interest_deduction_cap",
+      "nol_beg": "nol_beg",
+      "nol_end": "nol_end",
+      "nol_generated": "nol_generated",
+      "nol_utilized": "nol_utilized",
+      "taxable_income": "taxable_income"
+    }
+  ],
   "properties": {
     "cash_taxes": {
       "description": "Cash income taxes payable (`taxable_income * statutory_tax_rate`).",

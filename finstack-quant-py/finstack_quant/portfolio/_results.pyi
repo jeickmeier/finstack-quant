@@ -37,7 +37,7 @@ class PortfolioResult:
     ...     "schema_version": 1,
     ...     "valuation": valuation,
     ...     "metrics": {"aggregated": {}, "by_position": {}},
-    ...     "meta": {"numeric_mode": "f64", "rounding": rounding},
+    ...     "meta": {"numeric_mode": "f64", "rounding": rounding, "fx_policy_applied": "cashflow_date"},
     ... }
     >>> PortfolioResult.from_json(json.dumps(doc)).valuation.total_value
     0.0
@@ -46,12 +46,11 @@ class PortfolioResult:
     def __init__(
         self,
         valuation: PortfolioValuation,
-        metrics: PortfolioMetrics,
         config: FinstackConfig | None = None,
         timestamp: datetime.datetime | None = None,
     ) -> None:
         """
-        Assemble a result envelope from a valuation and its aggregated metrics.
+        Build a result envelope and derive totals from the valuation’s frozen FX and risk bases.
 
         The ``meta`` stamp is built in Rust: the numeric mode, rounding context
         and library version come from ``config``, and
@@ -62,8 +61,6 @@ class PortfolioResult:
         ----------
         valuation : PortfolioValuation
             Output of :func:`value_portfolio`.
-        metrics : PortfolioMetrics
-            Output of :func:`aggregate_metrics` for the same valuation.
         config : FinstackConfig, optional
             Configuration whose rounding context is stamped into ``meta``.
             ``None`` uses the default ``FinstackConfig``.
@@ -75,11 +72,15 @@ class PortfolioResult:
         ------
         TypeError
             If ``timestamp`` is not a timezone-aware ``datetime.datetime``.
+        KeyError
+            If monetary risk lacks a required FX conversion.
+        ValueError
+            If a theta horizon or aggregate amount is invalid.
 
         Examples
         --------
         >>> import json
-        >>> from finstack_quant.portfolio import PortfolioMetrics, PortfolioResult, PortfolioValuation
+        >>> from finstack_quant.portfolio import PortfolioResult, PortfolioValuation
         >>> valuation = PortfolioValuation.from_json(
         ...     json.dumps({
         ...         "as_of": "2025-01-01",
@@ -89,15 +90,14 @@ class PortfolioResult:
         ...         "fx_collapse_policy": "cashflow_date",
         ...     })
         ... )
-        >>> metrics = PortfolioMetrics.from_json('{"aggregated": {}, "by_position": {}}')
-        >>> result = PortfolioResult(valuation, metrics)
+        >>> result = PortfolioResult(valuation)
         >>> (result.valuation.total_value, result.meta["fx_policy_applied"], "timestamp" in result.meta)
         (0.0, 'cashflow_date', False)
-        >>> result.to_json() == PortfolioResult(valuation, metrics).to_json()
+        >>> result.to_json() == PortfolioResult(valuation).to_json()
         True
         >>> import datetime
         >>> stamp = datetime.datetime(2025, 1, 1, 12, tzinfo=datetime.timezone.utc)
-        >>> PortfolioResult(valuation, metrics, timestamp=stamp).meta["timestamp"]
+        >>> PortfolioResult(valuation, timestamp=stamp).meta["timestamp"]
         '+002025-01-01T12:00:00.000000000Z'
         """
         ...
@@ -168,7 +168,8 @@ class PortfolioResult:
         Raises
         ------
         ValueError
-            If the payload is malformed or cannot be deserialized into the documented portfolio type.
+            If the payload is malformed, its FX policy differs from the valuation, or
+            its metrics disagree with the valuation’s contributions.
 
         Examples
         --------
@@ -192,7 +193,7 @@ class PortfolioResult:
         ...     "schema_version": 1,
         ...     "valuation": valuation,
         ...     "metrics": {"aggregated": {}, "by_position": {}},
-        ...     "meta": {"numeric_mode": "f64", "rounding": rounding},
+        ...     "meta": {"numeric_mode": "f64", "rounding": rounding, "fx_policy_applied": "cashflow_date"},
         ... }
         >>> PortfolioResult.from_json(json.dumps(doc)).valuation.total_value
         0.0

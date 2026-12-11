@@ -25,8 +25,7 @@ use finstack_quant_statements::capital_structure::{
 };
 
 /// Authoritative scope, cutoff and statement node bindings for covenant tests.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatementCovenantSpec {
     /// Analysis scope applied to all selected contracts.
@@ -36,27 +35,20 @@ pub struct StatementCovenantSpec {
     /// Existing period IDs, unique and in model timeline order.
     pub periods: Vec<PeriodId>,
     /// Inclusive publication cutoff agreed with the evaluated statement run.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub observed_through: Date,
     /// Named metric aliases and their admitted native units.
     pub bindings: BTreeMap<String, CovenantObservationBinding>,
 }
 
 /// Covenant results over one verified statement reporting interval.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatementCovenantPeriod {
     /// Stored reporting period selected by the caller.
     pub period: PeriodId,
     /// Last included day of the stored fiscal or calendar interval.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Whether observations in this period are historical actuals.
     pub is_actual: bool,
@@ -67,8 +59,7 @@ pub struct StatementCovenantPeriod {
 }
 
 /// Scoped compliance and evidence retained for every requested date.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatementCovenantAssessment {
     /// Run identity of the admitted statement.
@@ -172,15 +163,11 @@ impl StatementCovenantAssessment {
 }
 
 /// Scoped breach forecast and coverage on the approved information cut.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatementCovenantForecast {
     /// Elected stochastic reference date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub reference_date: Date,
     /// Evidence and availability for every elected projected period.
     pub assessment: StatementCovenantAssessment,
@@ -483,8 +470,7 @@ pub fn forecast_statement_covenants(
 /// Optional component-node binding mapping one ratio covenant to its numerator
 /// and/or denominator monetary statement nodes so dollar EBITDA cushion, equity
 /// cure, and debt paydown amounts can be derived from a [`StatementCovenantAssessment`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantCushionBinding {
     /// Covenant instance identifier matching `CovenantAssessment::covenant_id`.
@@ -501,17 +487,13 @@ pub struct CovenantCushionBinding {
 
 /// Per-period, per-covenant EBITDA cushion and cure sizing row returned by
 /// [`compute_covenant_cushions`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantCushionRow {
     /// Assessment period identifier.
     pub period: PeriodId,
     /// Inclusive period-end observation date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Covenant instance identifier.
     pub covenant_id: String,
@@ -859,11 +841,8 @@ mod tests {
 
         let mut engine = CovenantEngine::default();
         let ordinary = |label| {
-            Covenant::new(
-                CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-                Tenor::quarterly(),
-                label,
-            )
+            Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.0 }, label)
+                .with_test_frequency(Tenor::quarterly())
         };
         engine.add_spec(CovenantSpec::with_metric(ordinary("leverage"), "leverage"));
         let mut inactive = ordinary("inactive");
@@ -989,19 +968,13 @@ mod tests {
 
         let mut engine = CovenantEngine::default();
         engine.add_spec(CovenantSpec::with_metric(
-            Covenant::new(
-                CovenantType::MaxTotalLeverage { threshold: 4.0 },
-                Tenor::quarterly(),
-                "max_lev",
-            ),
+            Covenant::new(CovenantType::MaxTotalLeverage { threshold: 4.0 }, "max_lev")
+                .with_test_frequency(Tenor::quarterly()),
             "lev_metric",
         ));
         engine.add_spec(CovenantSpec::with_metric(
-            Covenant::new(
-                CovenantType::MinDscr { threshold: 2.0 },
-                Tenor::quarterly(),
-                "min_dscr",
-            ),
+            Covenant::new(CovenantType::MinDscr { threshold: 2.0 }, "min_dscr")
+                .with_test_frequency(Tenor::quarterly()),
             "dscr_metric",
         ));
         let spec = StatementCovenantSpec {

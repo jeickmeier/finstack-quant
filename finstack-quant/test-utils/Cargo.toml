@@ -18,13 +18,12 @@ thiserror = { workspace = true }
 # and `python-build`.
 num-integer = "0.1"
 num-traits = { version = "0.2", features = ["libm"] }
-strum = { workspace = true, features = ["derive"] }
 memchr = "2"
 num-complex = "0.4"
 matrixmultiply = { version = "0.3", features = ["cgemm"] }
 half = { version = "2", default-features = false, features = ["num-traits"] }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
-rand = { version = "0.9.3", default-features = false, features = ["std", "os_rng"] }
+getrandom = { version = "0.3", features = ["std"] }
 either = { version = "1", default-features = false, features = ["use_std"] }
 fastrand = "2"
 bit-set = "0.8"

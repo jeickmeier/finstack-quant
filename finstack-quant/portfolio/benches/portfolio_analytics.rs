@@ -80,6 +80,16 @@ fn bench_book_rollup(c: &mut Criterion) {
         };
         let valuation = value_portfolio(&portfolio, &market, &config, &pv_only)
             .expect("bench: booked valuation");
+        let totals = aggregate_by_book(&valuation, &portfolio.books, Currency::USD)
+            .expect("bench: book rollup");
+        let expected = valuation
+            .position_values
+            .values()
+            .try_fold(Money::from((0_i64, Currency::USD)), |sum, position| {
+                sum.checked_add(position.value_base)
+            })
+            .expect("bench: sum of position values");
+        assert_eq!(totals["ROOT"], expected);
 
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{num_positions}pos")),
@@ -95,6 +105,19 @@ fn bench_book_rollup(c: &mut Criterion) {
                 });
             },
         );
+        if num_positions == 3_000 {
+            let mut desk = portfolio.books.clone();
+            desk.retain(|id, _| id.as_str() == "DESK_0");
+            let subset =
+                aggregate_by_book(&valuation, &desk, Currency::USD).expect("bench: single desk");
+            assert_eq!(subset["DESK_0"], totals["DESK_0"]);
+            group.bench_function("single_desk_3000pos", |b| {
+                b.iter(|| {
+                    aggregate_by_book(black_box(&valuation), black_box(&desk), Currency::USD)
+                        .expect("bench: single desk")
+                });
+            });
+        }
     }
     group.finish();
 }
@@ -227,13 +250,25 @@ fn grid_side(n_positions: usize, n_cells: usize, n_sectors: usize, tilt: f64) ->
 
 fn bench_grid_attribution(c: &mut Criterion) {
     let mut group = c.benchmark_group("portfolio_grid_attribution");
-    let portfolio = grid_side(2_000, 10, 20, 1.0);
-    let benchmark = grid_side(2_000, 10, 20, 0.0);
-    group.bench_function("grid_2000pos_10x20", |b| {
-        b.iter(|| {
-            grid_attribution(black_box(&portfolio), black_box(&benchmark)).expect("bench: grid")
+    // The original modulo pattern visits just 20 pairs. The coprime
+    // dimensions in the second case visit every cell/sector combination.
+    for (name, cells, pairs) in [
+        ("grid_2000pos_10x20", 10, 20),
+        ("dense_grid_2000pos_11x20", 11, 220),
+    ] {
+        let portfolio = grid_side(2_000, cells, 20, 1.0);
+        let benchmark = grid_side(2_000, cells, 20, 0.0);
+        let result = grid_attribution(&portfolio, &benchmark).expect("bench: grid");
+        assert_eq!(result.curve_effects.len(), cells);
+        assert_eq!(result.sector_effects.len(), pairs);
+        let effects = result.total_curve + result.total_sector + result.total_selection;
+        assert!((result.active_return - effects).abs() < 1e-12);
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                grid_attribution(black_box(&portfolio), black_box(&benchmark)).expect("bench: grid")
+            });
         });
-    });
+    }
     group.finish();
 }
 

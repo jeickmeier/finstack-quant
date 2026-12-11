@@ -33,9 +33,7 @@
         "id": "USD-TERM-REPO-4W-QUANTLIB",
         "maturity": "2026-05-21",
         "repo_rate": "0.0525",
-        "repo_type": "term",
-        "start_date": "2026-04-23",
-        "triparty": false
+        "start_date": "2026-04-23"
       },
       "type": "repo"
     },

@@ -81,7 +81,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities at T₀ via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Optionally includes second-order\ngamma/convexity terms.",
+          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Rate, forward, credit and vol\nsensitivities are measured at the horizon (the opening market rolled to\nT₁, where theta ends). Optionally includes second-order\ngamma/convexity terms.",
           "properties": {
             "taylor": {
               "$ref": "#/$defs/TaylorAttributionConfig"
@@ -100,7 +100,7 @@
     },
     "PortfolioValuationOptions": {
       "additionalProperties": false,
-      "description": "Options controlling portfolio valuation behaviour.\n\nThe default is a risk run: [`strict_risk`](Self::strict_risk) is `true`\nand [`metrics`](Self::metrics) is [`RequestedMetrics::Standard`]. A\nfailed requested risk metric aborts the valuation. Set `strict_risk` to\n`false` only when a PV-preserving best-effort fallback is intentional.",
+      "description": "Options controlling portfolio valuation behaviour.\n\nThe default is a risk run: [`strict_risk`](Self::strict_risk) is `true`\nand [`metrics`](Self::metrics) is [`RequestedMetrics::Standard`]. A\nfailed requested risk metric aborts the valuation. Set `strict_risk` to\n`false` to retain admitted base results after isolated metric failures.",
       "properties": {
         "metrics": {
           "$ref": "#/$defs/RequestedMetrics",
@@ -111,7 +111,7 @@
         },
         "strict_risk": {
           "default": true,
-          "description": "When `true` (default), any failure to compute the risk metrics\nrequested of a position causes the entire portfolio valuation to fail.\n\nWhen `false`, the engine falls back to PV-only valuation for that\nposition if metrics fail, preserving aggregate PV but leaving those\nrisk metrics missing (see [`PortfolioValuation::degraded_positions`]).\n\nThis governs computation failures only. A metric the position's\ninstrument type has no calculator for is never requested of it in the\nfirst place (see [`RequestedMetrics`]) and so fails neither mode; it is\nreported on [`PositionValue::inapplicable_metrics`].",
+          "description": "When `true` (default), any failure to compute the risk metrics\nrequested of a position causes the entire portfolio valuation to fail.\n\nWhen `false`, an isolated metric failure retains the admitted base PV\nand model details and withholds the failed enrichment batch. Inspect\n[`ValuationResult::metric_failure`] on the affected positions listed in\n[`PortfolioValuation::degraded_positions`]. Either policy aborts on\nfailures in base pricing, required details, sizing or FX conversion.\n\nThis governs computation failures only. A metric the position's\ninstrument type has no calculator for is never requested of it in the\nfirst place (see [`RequestedMetrics`]) and so fails neither mode; it is\nreported on [`PositionValue::inapplicable_metrics`].",
           "type": "boolean"
         }
       },
@@ -127,7 +127,7 @@
         },
         {
           "const": "best_effort",
-          "description": "Skip snapshots that fail to revalue and continue. Failed dates are\nreported on `ReplayResult::skipped_dates` so callers can surface them\nto ops without losing the rest of the timeline. Use this when\nrunning ad-hoc backfills where a single bad day shouldn't discard\nweeks of computed steps.",
+          "description": "Skip snapshots that fail to revalue and continue. Failed dates are\nreported on `ReplayResult::skipped_dates` so callers can surface them\nto ops without losing the rest of the timeline. A date that values but\nwhose attribution fails keeps its step without attribution and is\nreported on `ReplayResult::skipped_attributions`. Use this when\nrunning ad-hoc backfills where a single bad day shouldn't discard\nweeks of computed steps.",
           "type": "string"
         }
       ]
@@ -153,7 +153,7 @@
       ]
     },
     "RequestedMetrics": {
-      "description": "Which metric set to offer every position in the portfolio.\n\n# A portfolio metric list is a menu\n\nWhichever variant is used, the resulting list is a **menu**, not a request\nmade of each position individually. It is chosen once for a book whose\npositions have different instrument types, and there is no way to say\n\"`delta` for the options, `cs01` for the credit\" — so a mixed book is only\nvaluable at all if each position takes the part of the list that applies to\nit. Each position is therefore asked for exactly the entries its own\ninstrument type has a calculator for.\n\nNarrowing is confined to structural inapplicability, and it is reported,\nnot silent:\n\n- The entries skipped for a position are listed on\n  [`PositionValue::inapplicable_metrics`].\n- An identifier the standard metric registry does not know is still\n  rejected when the request is parsed, by [`Self::try_from_metric_names`],\n  so a typo fails loudly instead of narrowing away everywhere.\n- A composite position is asked for the additive entries at least one of\n  its legs supports (see `Instrument::applicable_metrics`).\n- A metric an instrument type *does* support but fails to compute is\n  governed by\n  [`PortfolioValuationOptions::strict_risk`](PortfolioValuationOptions::strict_risk),\n  which is unchanged: the valuation aborts, or the position degrades to\n  PV-only and is listed on [`PortfolioValuation::degraded_positions`].\n\nSingle-instrument pricing keeps the opposite contract: it rejects any\nrequested metric its instrument type has no calculator for, because there\nthe caller chose the list against that one instrument.",
+      "description": "Which metric set to offer every position in the portfolio.\n\n# A portfolio metric list is a menu\n\nWhichever variant is used, the resulting list is a **menu**, not a request\nmade of each position individually. It is chosen once for a book whose\npositions have different instrument types, and there is no way to say\n\"`delta` for the options, `cs01` for the credit\" — so a mixed book is only\nvaluable at all if each position takes the part of the list that applies to\nit. Each position is therefore asked for exactly the entries its own\ninstrument type has a calculator for.\n\nNarrowing is confined to structural inapplicability, and it is reported,\nnot silent:\n\n- The entries skipped for a position are listed on\n  [`PositionValue::inapplicable_metrics`].\n- An identifier the standard metric registry does not know is still\n  rejected when the request is parsed, by [`Self::try_from_metric_names`],\n  so a typo fails loudly instead of narrowing away everywhere.\n- A composite position is asked for the additive entries at least one of\n  its legs supports (see `Instrument::applicable_metrics`).\n- A metric an instrument type *does* support but fails to compute is\n  governed by\n  [`PortfolioValuationOptions::strict_risk`](PortfolioValuationOptions::strict_risk),\n  which determines whether the valuation aborts or retains the admitted\n  mark and model measures. [`PortfolioValuation::degraded_positions`]\n  lists positions whose enrichment batch was withheld.\n\nSingle-instrument pricing keeps the opposite contract: it rejects any\nrequested metric its instrument type has no calculator for, because there\nthe caller chose the list against that one instrument.\n\nDeserialization resolves every listed name against the standard metric\nregistry, exactly as [`Self::try_from_metric_names`] does, so a misspelled\nmetric in serialized options fails to parse instead of becoming a custom\nmetric that no instrument computes.",
       "oneOf": [
         {
           "description": "Standard portfolio metric set only: PV plus `dv01`.\n\nKept intentionally small so a plain book values with nothing narrowed\naway; pricer-specific metrics (`theta`, `cs01`, Greeks, bucketed\nladders) are offered explicitly through\n[`RequestedMetrics::StandardPlus`] or [`RequestedMetrics::Only`].",

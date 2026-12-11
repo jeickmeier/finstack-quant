@@ -197,9 +197,9 @@ def test_dcf_sensitivity_keeps_rust_swing_order() -> None:
     assert body.index("margin") < body.index("capex")
 
 
-def test_dcf_tearsheet_provenance_comes_from_the_statement_result() -> None:
-    """PYPY-008: the numeric-mode line is the result's own stamp, or absent."""
-    assert dcf_tearsheet(_VAL, results=_results(), sections=[]).meta_lines == ["Numeric: float64"]
+def test_dcf_tearsheet_asserts_no_numeric_provenance() -> None:
+    """PYPY-008: statement results carry no numeric-mode stamp, so none is printed."""
+    assert dcf_tearsheet(_VAL, results=_results(), sections=[]).meta_lines == []
     assert dcf_tearsheet(_VAL, sections=[]).meta_lines == []
 
 

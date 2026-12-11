@@ -5,7 +5,6 @@ import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   cleanup,
-  fireEvent,
   render,
   screen,
   waitFor,
@@ -29,6 +28,7 @@ import type { FinstackClient } from "@/hooks/shared/use-finstack/client";
 import { groupDecimal } from "@/lib/finstack/format/format";
 import { useWorkerHarness } from "../../shared/worker/use-worker-harness";
 import { budget } from "../../shared/budget";
+import { clickWhenEnabled } from "../../shared/submit";
 import fixture from "./cases.json";
 
 // Figures are drawn by the shared chart in the browser gates; here each one
@@ -314,13 +314,8 @@ it(
     // the click repeats only until the form's pass-through validation settles.
     submitted = 0;
     const submit = screen.getByRole("button", { name: "Summarize" });
-    await waitFor(
-      () => {
-        fireEvent.click(submit);
-        expect(submitted).toBeGreaterThan(0);
-      },
-      { timeout: budget(10000) },
-    );
+    await clickWhenEnabled(submit);
+    await waitFor(() => expect(submitted).toBeGreaterThan(0));
     const table = await screen.findByRole(
       "table",
       { name: `Debt stack at ${full.as_of} (${full.currency})` },

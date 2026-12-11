@@ -25,8 +25,7 @@ use serde::{Deserialize, Serialize};
 /// let em_bounds = RateBounds::emerging_markets();
 /// assert!(em_bounds.max_rate > 1.0);
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RateBounds {
     /// Minimum allowed rate (decimal, e.g., -0.02 for -2%)
@@ -120,8 +119,7 @@ impl RateBounds {
 ///
 /// Market-standard bounds depend on currency/market regime. `AutoCurrency` makes this choice
 /// explicit and avoids relying on `RateBounds::default()` as an implicit assumption.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RateBoundsPolicy {
     /// Pick currency-specific bounds via `RateBounds::for_currency(currency)`.
@@ -141,8 +139,7 @@ impl std::fmt::Display for RateBoundsPolicy {
 }
 
 /// Runtime validation behavior for arbitrage/consistency checks.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ValidationMode {
     /// Emit warnings (non-fatal) when validations fail.
@@ -175,8 +172,7 @@ impl std::fmt::Display for ValidationMode {
 /// This structure defines the limits for various financial metrics
 /// (forward rates, hazard rates, inflation growth) and toggles
 /// for specific arbitrage and monotonicity checks.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ValidationConfig {
     /// Enable forward rate positivity check

@@ -4,8 +4,7 @@
 //! Each function returns `None` when required inputs are missing or the
 //! denominator is non-positive.
 
-use super::peer_set::PeerSet;
-use super::types::{CompanyId, CompanyMetrics, Multiple};
+use super::types::{CompanyMetrics, Multiple};
 
 /// Compute the value of a multiple for a single company.
 ///
@@ -34,23 +33,6 @@ pub fn compute_multiple(metrics: &CompanyMetrics, multiple: Multiple) -> Option<
         Multiple::SpreadPerTurn => div_positive(metrics.oas_bp?, metrics.leverage?),
         Multiple::YieldPerCoverage => div_positive(metrics.yield_pct?, metrics.interest_coverage?),
     }
-}
-
-/// Compute a multiple for every peer in the set.
-///
-/// Returns `(company_id, multiple_value)` pairs for peers where the
-/// multiple is computable. Peers with missing data are silently skipped.
-///
-/// # Arguments
-///
-/// * `peer_set` - Peer universe whose companies are considered in stored order.
-/// * `multiple` - Multiple definition to calculate for each eligible peer.
-pub fn compute_peer_multiples(peer_set: &PeerSet, multiple: Multiple) -> Vec<(CompanyId, f64)> {
-    peer_set
-        .peers
-        .iter()
-        .filter_map(|c| compute_multiple(c, multiple).map(|v| (c.id.clone(), v)))
-        .collect()
 }
 
 /// Safe division returning `None` when the denominator is non-positive.

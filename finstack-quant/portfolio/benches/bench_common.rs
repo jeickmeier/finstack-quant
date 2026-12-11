@@ -58,9 +58,7 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
 use finstack_quant_valuations::instruments::fixed_income::{
     AntiDilutionPolicy, ConversionPolicy, ConversionSpec, DividendAdjustment,
 };
-use finstack_quant_valuations::instruments::fx::fx_option::{
-    FxDeltaConvention, FxDeltaConventionKind, FxOption,
-};
+use finstack_quant_valuations::instruments::fx::fx_option::{FxDeltaConvention, FxOption};
 use finstack_quant_valuations::instruments::fx::fx_spot::FxSpot;
 use finstack_quant_valuations::instruments::rates::deposit::Deposit;
 use finstack_quant_valuations::instruments::rates::inflation_swap::InflationSwap;
@@ -154,6 +152,8 @@ pub fn create_t1_market_context() -> MarketContext {
 }
 
 fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
+    // Key-rate bumps check the full triangle through the last standard
+    // breakpoint, even when the instrument matures before that tenor.
     let usd_disc = DiscountCurve::builder("USD-OIS")
         .base_date(base)
         .knots([
@@ -161,6 +161,7 @@ fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
             (1.0, 0.96 - rate_shift),
             (5.0, 0.78 - rate_shift),
             (10.0, 0.60 - rate_shift),
+            (30.0, 0.22 - rate_shift),
         ])
         .interp(InterpStyle::Linear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -191,6 +192,7 @@ fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
             (1.0, 0.97 - rate_shift),
             (5.0, 0.82 - rate_shift),
             (10.0, 0.65 - rate_shift),
+            (30.0, 0.27 - rate_shift),
         ])
         .interp(InterpStyle::Linear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -205,6 +207,7 @@ fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
             (1.0, 0.95 - rate_shift),
             (5.0, 0.77 - rate_shift),
             (10.0, 0.59 - rate_shift),
+            (30.0, 0.21 - rate_shift),
         ])
         .interp(InterpStyle::Linear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -219,6 +222,7 @@ fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
             (1.0, 0.99 - rate_shift),
             (5.0, 0.95 - rate_shift),
             (10.0, 0.90 - rate_shift),
+            (30.0, 0.73 - rate_shift),
         ])
         .interp(InterpStyle::Linear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -949,8 +953,7 @@ pub fn create_institutional_portfolio(num_positions: usize) -> Portfolio {
             .strike(1.15)
             .option_type(OptionType::Call)
             .delta_convention(
-                FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "benchmark")
-                    .expect("valid benchmark FX delta convention"),
+                FxDeltaConvention::new(Currency::USD),
             )
             .expiry(maturity_2y())
             .day_count(DayCount::Act365F)
@@ -1028,9 +1031,6 @@ pub fn create_institutional_portfolio(num_positions: usize) -> Portfolio {
             .observation_frequency(Tenor::daily())
             .observation_calendar_id("USNY".into())
             .realized_var_method(RealizedVarMethod::CloseToClose)
-            .price_series_policy(
-                finstack_quant_valuations::instruments::equity::variance_swap::EquityPriceSeriesPolicy::Adjusted,
-            )
             .side(finstack_quant_valuations::instruments::PayReceive::Receive)
             .discount_curve_id("USD-OIS".into())
             .day_count(DayCount::Act365F)

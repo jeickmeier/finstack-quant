@@ -471,15 +471,6 @@
       "sha256": "d63d48a3df0706638733534664b6b67e7e38e6dac6e5a75424b8d9d4c362c82c"
     },
     {
-      "path": "finstack-quant/core/src/math/random/brownian_bridge.rs",
-      "classification": "algorithm",
-      "records": [
-        "CORE-NUMERICS-17"
-      ],
-      "reason": "Recursive midpoint plan and conditional Brownian-level construction on explicit nonuniform times; runtime after test helper inspected.",
-      "sha256": "8e72b85694fe738252468e9c75712f1886964a1f4ee204afdb4fcf9508a8e586"
-    },
-    {
       "path": "finstack-quant/core/src/math/random/poisson.rs",
       "classification": "algorithm",
       "records": [

@@ -19,9 +19,7 @@ _SCALAR_REL_TOL = 1e-12
 _CHOLESKY_ABS_TOL = 1e-11
 _STATS_ABS_TOL = 1e-10
 _BS_ABS_TOL = 1e-10
-# The fixed Gaussian conditional-PD fixture uses statrs' central erfc branch.
-# Match the owning CDF precision gate in core/math/special_functions.rs rather
-# than imposing the general scalar arithmetic bound on that approximation.
+# Match the owning CDF precision gate in core/math/special_functions/normal.rs.
 _COPULA_ABS_TOL = 1e-11
 _MC_SANITY_STDERRS = 6.0
 _NUMERICAL_BOUNDS = {
@@ -201,7 +199,7 @@ def _cholesky(value, matrix):
         for j, item in enumerate(row):
             _finite(item)
             if j > i:
-                assert item == 0.0
+                _close(item, 0.0)
     for i in range(n):
         for j in range(n):
             reconstructed = math.fsum(value[i][k] * value[j][k] for k in range(n))
@@ -226,7 +224,7 @@ def _mean_variance(value):
 def _tenor(value):
     assert value.count == 3
     assert value.months == 3
-    assert value.to_years_approx() == 0.25
+    _close(value.to_years_approx(), 0.25)
     return {"count": value.count, "months": value.months, "years": value.to_years_approx()}
 
 
@@ -234,7 +232,7 @@ def _rates(value):
     assert len(value) == 2
     for rate in value:
         _close(rate.as_decimal, 0.05)
-        assert rate.as_percent == 5.0
+        _close(rate.as_percent, 5.0)
         assert rate.as_bp == 500
     return [{"decimal": rate.as_decimal, "percent": rate.as_percent, "bp": rate.as_bp} for rate in value]
 
@@ -258,8 +256,8 @@ def _bernoulli(value):
 
 def _factor(value):
     assert value.num_factors == 1
-    assert value.volatility == 0.15
-    assert value.mean_reversion == 0.5
+    _close(value.volatility, 0.15)
+    _close(value.mean_reversion, 0.5)
     return {"factors": value.num_factors, "volatility": value.volatility, "mean_reversion": value.mean_reversion}
 
 

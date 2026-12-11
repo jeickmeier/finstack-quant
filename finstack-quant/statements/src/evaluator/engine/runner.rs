@@ -225,7 +225,6 @@ impl Evaluator {
                 eval_time_ms: None,
                 num_nodes: model.nodes.len(),
                 num_periods: model.periods.len(),
-                numeric_mode: crate::evaluator::NumericMode::Float64,
                 parallel: false,
                 warnings: all_warnings,
             },
@@ -353,58 +352,58 @@ impl Evaluator {
         > = std::sync::Arc::new(IndexMap::new());
         let mut all_warnings = Vec::new();
         let mut results = StatementResult::new();
+        // The context and result series share the prepared plan's column order.
+        // Allocate node names and series once, then publish each row by column.
+        results.cells = prepared
+            .eval_order
+            .iter()
+            .map(|id| (id.to_string(), IndexMap::with_capacity(model.periods.len())))
+            .collect();
 
         // Accumulator for capital structure cashflows across all periods
         let mut cs_cashflows_accum = crate::capital_structure::CapitalStructureCashflows::new();
         let mut has_cs = false;
 
         for period in &model.periods {
-            let (period_results, period_row, period_warnings) =
-                if let (Some(((market_ctx, as_of), capital)), Some(state)) =
-                    (capital, cs_state.as_mut())
-                {
-                    let (vals, row, warns, period_cs) = self.evaluate_period_dynamic(
-                        PeriodEval {
-                            model,
-                            period,
-                            is_actual: period.is_actual,
-                            eval_order: &prepared.eval_order,
-                        },
-                        &historical,
-                        &historical_cs,
-                        capital_structure_runtime::CapitalStructureRun {
-                            market_ctx,
-                            as_of,
-                            instruments: &capital.instruments,
-                            state,
-                            affected_nodes: &capital.affected_nodes,
-                        },
-                        mc_path.map(|path| (path, &mut mc_z_cache)),
-                    )?;
-
-                    cs_cashflows_accum.set_period(period_cs)?;
-                    has_cs = true;
-
-                    (vals, row, warns)
-                } else {
-                    self.evaluate_period(
-                        PeriodEval {
-                            model,
-                            period,
-                            is_actual: period.is_actual,
-                            eval_order: &prepared.eval_order,
-                        },
-                        &historical,
-                        &historical_cs,
-                        mc_path.map(|path| (path, &mut mc_z_cache)),
-                    )?
-                };
-
-            all_warnings.extend(period_warnings);
-
-            for (node_id, cell) in period_results {
-                results.set_cell(&node_id, period.id, cell);
+            let eval = PeriodEval {
+                model,
+                period,
+                eval_order: &prepared.eval_order,
+            };
+            let mut context = EvaluationContext::new_with_history(
+                period.id,
+                std::sync::Arc::clone(&historical),
+                std::sync::Arc::clone(&historical_cs),
+            );
+            if let (Some(((market_ctx, as_of), capital)), Some(state)) =
+                (capital, cs_state.as_mut())
+            {
+                let period_cs = self.evaluate_period_dynamic(
+                    eval,
+                    &mut context,
+                    capital_structure_runtime::CapitalStructureRun {
+                        market_ctx,
+                        as_of,
+                        instruments: &capital.instruments,
+                        state,
+                        affected_nodes: &capital.affected_nodes,
+                    },
+                    mc_path.map(|path| (path, &mut mc_z_cache)),
+                )?;
+                cs_cashflows_accum.set_period(period_cs)?;
+                has_cs = true;
+            } else {
+                self.evaluate_nodes_in_order(
+                    eval,
+                    &mut context,
+                    mc_path,
+                    None,
+                    mc_path.map(|_| &mut mc_z_cache),
+                )?;
             }
+
+            let (period_row, period_warnings) = context.publish_into(&mut results);
+            all_warnings.extend(period_warnings);
 
             // Add to historical context for next period (move, not clone)
             std::sync::Arc::make_mut(&mut historical).push_typed_row(
@@ -641,18 +640,12 @@ impl Evaluator {
                         Ok(acc)
                     },
                 )
-                .reduce(
-                    || Ok(accumulator_seed.empty_like()),
-                    |left, right| match (left, right) {
-                        (Ok(left), Ok(right)) => {
-                            left.merge(right).map_err(|error| (usize::MAX, error))
-                        }
-                        (Err(left), Err(right)) => {
-                            Err(if left.0 <= right.0 { left } else { right })
-                        }
-                        (Err(error), Ok(_)) | (Ok(_), Err(error)) => Err(error),
-                    },
-                )
+                .reduce_with(|left, right| match (left, right) {
+                    (Ok(left), Ok(right)) => left.merge(right).map_err(|error| (usize::MAX, error)),
+                    (Err(left), Err(right)) => Err(if left.0 <= right.0 { left } else { right }),
+                    (Err(error), Ok(_)) | (Ok(_), Err(error)) => Err(error),
+                })
+                .unwrap_or(Ok(accumulator_seed))
                 .map_err(|(_, error)| error)?
         };
 
@@ -735,18 +728,12 @@ impl Evaluator {
     ) -> Result<()> {
         let PeriodEval {
             model,
-            period: eval_period,
-            is_actual,
+            period,
             eval_order,
         } = eval;
-        let period_id = &eval_period.id;
+        let period_id = &period.id;
         let visibility_cutoff = self.visibility_cutoff;
-        let period = model
-            .periods
-            .iter()
-            .find(|period| period.id == *period_id)
-            .ok_or_else(|| Error::eval(format!("Period '{period_id}' not found in model")))?;
-        for node_id in eval_order {
+        for (column, node_id) in eval_order.iter().enumerate() {
             if let Some(filter) = node_filter
                 && !filter.contains(node_id.as_str())
             {
@@ -774,7 +761,7 @@ impl Evaluator {
                         None => Some(Cell::Unavailable(UnavailableReason::MissingMask)),
                     };
                     if let Some(cell) = masked {
-                        context.set_cell(node_id.as_str(), cell)?;
+                        context.set_cell_at(column, cell);
                         continue;
                     }
                 }
@@ -786,7 +773,7 @@ impl Evaluator {
             });
             // A forecast is eligible only in a forecast period: an actual
             // hidden by the cutoff is not forecast.
-            let source = resolve_node_value(node_spec, period_id, is_actual, hidden)?;
+            let source = resolve_node_value(node_spec, period_id, period.is_actual, hidden)?;
             let cell_source = match source {
                 NodeValueSource::Value(_) => Some(CellSource::Value),
                 NodeValueSource::Forecast => Some(CellSource::Forecast),
@@ -862,41 +849,13 @@ impl Evaluator {
                     value: f64::NAN,
                 });
             }
-            context.set_cell(node_id.as_str(), cell)?;
+            context.set_cell_at(column, cell);
             if let Some(cell_source) = cell_source {
-                context.set_source(node_id.as_str(), cell_source);
+                context.current_sources[column] = Some(cell_source);
             }
         }
 
         Ok(())
-    }
-
-    /// Evaluate a single period.
-    ///
-    /// `mc` carries the Monte Carlo path identity and per-path z-score cache;
-    /// `None` is the single-run path.
-    pub(super) fn evaluate_period(
-        &mut self,
-        eval: PeriodEval<'_>,
-        historical: &std::sync::Arc<PeriodHistory>,
-        historical_cs: &std::sync::Arc<
-            IndexMap<PeriodId, crate::capital_structure::CapitalStructureCashflows>,
-        >,
-        mc: Option<(PathId, &mut McZCache)>,
-    ) -> Result<PeriodEvaluation> {
-        let mut context = EvaluationContext::new_with_history(
-            eval.period.id,
-            std::sync::Arc::clone(historical),
-            std::sync::Arc::clone(historical_cs),
-        );
-
-        let (mc_path, mc_z_cache) = match mc {
-            Some((path, cache)) => (Some(path), Some(cache)),
-            None => (None, None),
-        };
-        self.evaluate_nodes_in_order(eval, &mut context, mc_path, None, mc_z_cache)?;
-
-        Ok(context.into_results())
     }
 }
 
@@ -961,8 +920,9 @@ impl Default for Evaluator {
 /// Which explicit observations an evaluation may read.
 ///
 /// On the wire: `"full_snapshot"`, or `{"through": "2025-04-25"}`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ObservationCutoff {
     /// Read every observation in the model's snapshot, with no publication
@@ -971,10 +931,6 @@ pub enum ObservationCutoff {
     /// Read an observation only when its availability date is on or before
     /// this date, inclusive through the end of the day.
     Through(
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
-        finstack_quant_core::dates::Date,
+        #[schemars(with = "finstack_quant_core::wire::DateWire")] finstack_quant_core::dates::Date,
     ),
 }

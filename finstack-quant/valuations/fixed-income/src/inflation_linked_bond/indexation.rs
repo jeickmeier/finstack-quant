@@ -2,39 +2,14 @@
 
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::{
-    InflationIndex, InflationLag, SeriesInterpolation,
-};
+use finstack_quant_core::market_data::scalars::{InflationLag, SeriesInterpolation};
 use finstack_quant_core::{Error, Result};
 
 use super::types::{IndexationMethod, InflationLinkedBond};
 
 impl InflationLinkedBond {
-    /// Calculate the unfloored contractual index ratio from observed monthly fixings.
-    ///
-    /// # Arguments
-    ///
-    /// * `date` - Contractual reference date; the bond applies its lag and monthly
-    ///   interpolation once.
-    /// * `inflation_index` - Matching immutable fixing snapshot, including actual
-    ///   availability and its explicit knowledge cutoff. Every required anchor
-    ///   must be observed; this method supplies no projection source.
-    ///
-    /// # Errors
-    ///
-    /// Errors on unsupported issue conventions, missing required fixings,
-    /// mismatched index identity or an invalid/unrepresentable index ratio.
-    pub fn index_ratio(&self, date: Date, inflation_index: &InflationIndex) -> Result<f64> {
-        let market = MarketContext::new().insert_inflation_index(inflation_index.clone());
-        self.index_ratio_from_market(date, &market, inflation_index.knowledge_date())
-    }
-
     fn reference_interpolation(&self) -> Result<SeriesInterpolation> {
         match self.indexation_method {
-            IndexationMethod::Japanese => Err(Error::Validation(
-                "Japanese tenth-day indexation requires a qualified issue-specific reference rule"
-                    .into(),
-            )),
             IndexationMethod::Uk => match self.lag {
                 InflationLag::Months(months) if months.get() == 3 => {
                     Ok(SeriesInterpolation::Linear)
@@ -67,27 +42,21 @@ impl InflationLinkedBond {
     ///
     /// * `date` - Contractual indexation date; the bond applies its lag once.
     /// * `market` - Matching index snapshot and projection source. Missing anchors
-    ///   require explicit expected releases strictly after the snapshot cutoff.
-    /// * `as_of` - Valuation date; it does not advance the supplied knowledge snapshot.
+    ///   require explicit expected releases strictly after the snapshot cutoff;
+    ///   the index's own knowledge date is the snapshot cutoff.
     ///
     /// # Errors
     ///
     /// Errors for unsupported conventions, unavailable reference inputs, or an
     /// invalid/unrepresentable contractual ratio.
-    pub fn index_ratio_from_market(
-        &self,
-        date: Date,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> Result<f64> {
-        self.checked_index_ratio(self.reference_inflation(date, market, as_of)?.value)
+    pub fn index_ratio_from_market(&self, date: Date, market: &MarketContext) -> Result<f64> {
+        self.checked_index_ratio(self.reference_inflation(date, market)?.value)
     }
 
     pub(super) fn reference_inflation(
         &self,
         date: Date,
         market: &MarketContext,
-        _as_of: Date,
     ) -> Result<
         finstack_quant_valuations_core::instruments::pricing::inflation::InflationReferenceValue,
     > {
@@ -116,7 +85,7 @@ impl InflationLinkedBond {
         as_of: Date,
         protected: bool,
     ) -> Result<f64> {
-        let reference = self.reference_inflation(date, market, as_of)?;
+        let reference = self.reference_inflation(date, market)?;
         let forward = self.checked_index_ratio(reference.value)?;
         if !protected {
             return Ok(forward);

@@ -90,8 +90,9 @@ fn cloned_standard_registry_is_independently_mutable() {
 fn families_own_disjoint_instrument_types_that_cover_the_standard_registry() {
     let mut owner: BTreeMap<InstrumentType, &str> = BTreeMap::new();
     for family in FAMILIES {
-        let pricers = family
-            .build_pricers()
+        let mut pricers = PricerRegistry::new();
+        family
+            .register_pricers(&mut pricers)
             .unwrap_or_else(|error| panic!("{} pricer table: {error}", family.name()));
         for instrument_type in pricers.all_models_grouped().keys() {
             if let Some(previous) = owner.insert(*instrument_type, family.name()) {
@@ -173,7 +174,10 @@ fn family_registries_match_the_umbrella_for_owned_types() {
 
 #[test]
 fn built_in_metric_owners_are_unique() {
+    let mut metrics = crate::metrics::MetricRegistry::new();
+    finstack_quant_valuations_core::metrics::register_universal_metrics(&mut metrics)
+        .expect("universal metric slots must have one owner");
     STANDARD
-        .build_metrics()
+        .register_metrics(&mut metrics)
         .expect("each built-in metric slot must have one owner");
 }

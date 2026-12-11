@@ -119,35 +119,26 @@
 //! - [`CapFloor`](crate::cap_floor::CapFloor) for caps and floors
 //! - the calibration crate for curve construction
 
-/// Basis swap module - Floating vs floating swaps.
 pub mod basis_swap;
-/// Cap/floor module - Interest rate caps and floors.
 pub mod cap_floor;
 /// Reference-swap resolution shared by the CMS instruments.
 pub(crate) mod cms_common;
-/// Historical CMS (par swap rate) fixing lookups for seasoned CMS trades.
-/// CMS option module - Constant maturity swap options.
 pub mod cms_option;
-/// CMS spread option module - Option on spread between two CMS rates.
 pub mod cms_spread_option;
 /// CMS swap module - Constant maturity swaps.
 pub mod cms_swap;
 pub mod deposit;
 /// Forward swap rate and annuity helpers shared by the CMS instruments.
 pub(crate) mod forward_swap_rate;
-/// FRA module - Forward rate agreements.
 pub mod fra;
 /// Inflation cap/floor module.
 pub mod inflation_cap_floor;
 /// Finite-difference inflation-curve sensitivities shared by the inflation instruments.
 pub(crate) mod inflation_fd;
-/// Inflation swap module.
 pub mod inflation_swap;
-/// IR future module - Interest rate futures.
 pub mod ir_future;
 /// Exchange-listed options on interest-rate futures.
 pub mod ir_future_option;
-/// IRS module - Interest rate swaps.
 pub mod irs;
 /// Interest-rate-specific overnight arithmetic averaging and final-fixing helpers.
 pub(crate) mod overnight;
@@ -155,11 +146,9 @@ mod rate_bucketed_dv01;
 mod rate_recalibration;
 /// Rate-magnitude checks shared by the rates instruments.
 pub(crate) mod rate_validation;
-/// Repo module - Repurchase agreements.
 pub mod repo;
 /// Swap fixed and floating leg specifications.
 pub(crate) mod swap_legs;
-/// Swaption module - Options on interest rate swaps.
 pub mod swaption;
 mod vol_model;
 /// Interest-rate option volatility models and quote resolution.
@@ -172,7 +161,7 @@ mod schedule_pv;
 pub use family::RATES;
 
 pub use schedule_pv::schedule_pv_raw;
-pub use swap_legs::{FixedLegSpec, FloatLegSpec, add_payment_delay, simple_average_unsupported};
+pub use swap_legs::{FixedLegSpec, FloatLegSpec, add_payment_delay};
 pub(crate) use vol_model::HW_SIGMA_BUMP;
 pub use vol_model::VolatilityModel;
 

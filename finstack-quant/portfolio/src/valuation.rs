@@ -8,17 +8,17 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::FxConversionPolicy;
-use finstack_quant_valuations::metrics::MetricId;
+use finstack_quant_valuations::metrics::{MetricBasis, MetricId};
 use finstack_quant_valuations::results::ValuationResult;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Result of valuing a single position.
 ///
 /// Holds both native-currency and base-currency valuations along with
 /// the underlying [`ValuationResult`].
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PositionValue {
     /// Position identifier
     pub position_id: PositionId,
@@ -54,8 +54,9 @@ pub struct PositionValue {
     /// Linear scaling factor to apply to summable risk measures.
     ///
     /// This mirrors the economic position size and sign used for PV scaling,
-    /// but is kept separate so non-summable metrics such as YTM remain
-    /// unscaled at the position drill-down level.
+    /// but is kept separate so ratios and levels such as YTM remain unscaled
+    /// at the position drill-down level. Size-linear measures, including the
+    /// unqualified Greeks, are multiplied by it.
     pub metric_scale: f64,
 
     /// Whether every risk metric requested *of this position* was computed
@@ -65,11 +66,10 @@ pub struct PositionValue {
     /// position's instrument type supports, so structural narrowing does not
     /// clear this flag; the narrowed-away entries are listed on
     /// [`inapplicable_metrics`](Self::inapplicable_metrics). `false` means a
-    /// supported metric failed to compute and the position fell back to
-    /// PV-only.
+    /// supported metric failed and the canonical PV was retained.
     pub risk_metrics_complete: bool,
 
-    /// Original metrics failure message when the valuation fell back to PV-only.
+    /// Original failure message for an incomplete risk batch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk_error: Option<String>,
 
@@ -89,22 +89,24 @@ pub struct PositionValue {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inapplicable_metrics: Vec<MetricId>,
 
+    /// Owner-declared scaling, units and shock basis for each emitted measure.
+    /// Monetary contributions use the valuation's frozen FX rate, while factor
+    /// quantities retain their units. Undeclared values stay per holding.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub metric_bases: Arc<IndexMap<MetricId, MetricBasis>>,
+
     /// Full valuation result with metrics (including computed risk measures).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub valuation_result: Option<ValuationResult>,
+    pub valuation_result: Option<Arc<ValuationResult>>,
 }
 
 /// Complete portfolio valuation results.
 ///
 /// Provides per-position valuations, totals by entity, and the grand total.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PortfolioValuation {
     /// Valuation date carried through from the portfolio.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: finstack_quant_core::dates::Date,
 
     /// Values for each position
@@ -116,8 +118,7 @@ pub struct PortfolioValuation {
     /// Aggregated values by entity
     pub by_entity: IndexMap<EntityId, Money>,
 
-    /// Positions whose valuation fell back to PV-only because requested risk
-    /// metrics could not be computed.
+    /// Positions with an admitted PV but an incomplete risk batch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub degraded_positions: Vec<PositionId>,
 
@@ -196,15 +197,25 @@ impl PortfolioValuation {
 /// - A metric an instrument type *does* support but fails to compute is
 ///   governed by
 ///   [`PortfolioValuationOptions::strict_risk`](PortfolioValuationOptions::strict_risk),
-///   which is unchanged: the valuation aborts, or the position degrades to
-///   PV-only and is listed on [`PortfolioValuation::degraded_positions`].
+///   which determines whether the valuation aborts or retains the admitted
+///   mark and model measures. [`PortfolioValuation::degraded_positions`]
+///   lists positions whose enrichment batch was withheld.
 ///
 /// Single-instrument pricing keeps the opposite contract: it rejects any
 /// requested metric its instrument type has no calculator for, because there
 /// the caller chose the list against that one instrument.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(tag = "mode", content = "metrics", rename_all = "snake_case")]
+///
+/// Deserialization resolves every listed name against the standard metric
+/// registry, exactly as [`Self::try_from_metric_names`] does, so a misspelled
+/// metric in serialized options fails to parse instead of becoming a custom
+/// metric that no instrument computes.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(
+    tag = "mode",
+    content = "metrics",
+    rename_all = "snake_case",
+    try_from = "RequestedMetricsWire"
+)]
 pub enum RequestedMetrics {
     /// Standard portfolio metric set only: PV plus `dv01`.
     ///
@@ -218,6 +229,42 @@ pub enum RequestedMetrics {
     StandardPlus(Vec<MetricId>),
     /// Only the listed metrics; the standard menu is not included.
     Only(Vec<MetricId>),
+}
+
+/// Which risk metrics a portfolio valuation requests of its positions; every
+/// listed name must be a standard metric identifier.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(tag = "mode", content = "metrics", rename_all = "snake_case")]
+enum RequestedMetricsWire {
+    /// Standard portfolio metric set only: PV plus `dv01`.
+    ///
+    /// Kept intentionally small so a plain book values with nothing narrowed
+    /// away; pricer-specific metrics (`theta`, `cs01`, Greeks, bucketed
+    /// ladders) are offered explicitly through
+    /// [`RequestedMetrics::StandardPlus`] or [`RequestedMetrics::Only`].
+    Standard,
+    /// Standard menu plus the listed extra metrics (de-duplicated).
+    StandardPlus(Vec<MetricId>),
+    /// Only the listed metrics; the standard menu is not included.
+    Only(Vec<MetricId>),
+}
+
+impl TryFrom<RequestedMetricsWire> for RequestedMetrics {
+    type Error = finstack_quant_core::Error;
+
+    fn try_from(wire: RequestedMetricsWire) -> finstack_quant_core::Result<Self> {
+        let resolve = |ids: Vec<MetricId>| {
+            let names: Vec<String> = ids.iter().map(|id| id.as_str().to_owned()).collect();
+            finstack_quant_valuations::pricer::STANDARD
+                .metrics()
+                .resolve_metric_ids(&names)
+        };
+        Ok(match wire {
+            RequestedMetricsWire::Standard => Self::Standard,
+            RequestedMetricsWire::StandardPlus(names) => Self::StandardPlus(resolve(names)?),
+            RequestedMetricsWire::Only(names) => Self::Only(resolve(names)?),
+        })
+    }
 }
 
 impl RequestedMetrics {
@@ -268,17 +315,18 @@ impl RequestedMetrics {
 /// The default is a risk run: [`strict_risk`](Self::strict_risk) is `true`
 /// and [`metrics`](Self::metrics) is [`RequestedMetrics::Standard`]. A
 /// failed requested risk metric aborts the valuation. Set `strict_risk` to
-/// `false` only when a PV-preserving best-effort fallback is intentional.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+/// `false` to retain admitted base results after isolated metric failures.
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct PortfolioValuationOptions {
     /// When `true` (default), any failure to compute the risk metrics
     /// requested of a position causes the entire portfolio valuation to fail.
     ///
-    /// When `false`, the engine falls back to PV-only valuation for that
-    /// position if metrics fail, preserving aggregate PV but leaving those
-    /// risk metrics missing (see [`PortfolioValuation::degraded_positions`]).
+    /// When `false`, an isolated metric failure retains the admitted base PV
+    /// and model details and withholds the failed enrichment batch. Inspect
+    /// [`ValuationResult::metric_failure`] on the affected positions listed in
+    /// [`PortfolioValuation::degraded_positions`]. Either policy aborts on
+    /// failures in base pricing, required details, sizing or FX conversion.
     ///
     /// This governs computation failures only. A metric the position's
     /// instrument type has no calculator for is never requested of it in the
@@ -313,8 +361,8 @@ impl Default for PortfolioValuationOptions {
 /// * `options` - Valuation and risk-metric selection. The default
 ///   ([`PortfolioValuationOptions::default`]) requests the standard risk
 ///   set with `strict_risk = true`, so an unavailable requested metric
-///   fails the run. Set `strict_risk` to `false` only for an intentional
-///   PV-only fallback.
+///   fails the run. Set `strict_risk` to `false` to retain the canonical
+///   base result when an isolated risk batch fails.
 ///
 /// # Returns
 ///
@@ -382,8 +430,8 @@ pub fn value_portfolio(
 ///
 /// The result is stamped with `as_of`. The default options treat this as a
 /// risk run (`strict_risk = true`): a failed requested metric aborts the
-/// valuation. `strict_risk = false` records the failure and retains a
-/// PV-only position value.
+/// valuation. `strict_risk = false` records the failed batch and retains
+/// the canonical mark and model details without a second valuation.
 ///
 /// # Arguments
 ///
@@ -445,8 +493,9 @@ pub fn value_portfolio_at(
 /// * `config` - Runtime configuration forwarded to the pricing engine.
 /// * `options` - Valuation options (strict_risk, metrics, etc.).
 /// * `prior` - Previous full valuation whose unaffected positions are reused.
-/// * `changed` - Market factor keys that moved; only positions depending on
-///   at least one of these keys will be repriced.
+/// * `changed` - Market inputs known to have moved. The executor also verifies
+///   declared dependencies against the opening snapshot. Missing evidence or
+///   incompatible settings require fresh pricing even when this list is empty.
 ///
 /// # Returns
 ///
@@ -469,18 +518,22 @@ pub fn revalue_affected(
     prior: &PortfolioValuation,
     changed: &[crate::dependencies::MarketFactorKey],
 ) -> Result<PortfolioValuation> {
-    debug_assert_eq!(
-        portfolio.dependency_index().indexed_position_count(),
-        portfolio.positions.len(),
-        "dependency index is stale: positions were mutated without updating \
-         the index — call Portfolio::rebuild_index after direct mutation"
-    );
-    let affected_indices = portfolio
-        .dependency_index()
-        .affected_positions(changed, market)?;
-    let refresh_base_currency = changed
-        .iter()
-        .any(|key| matches!(key, crate::dependencies::MarketFactorKey::Fx { .. }));
+    let Some(opening) = prior.provenance.as_ref() else {
+        return value_portfolio(portfolio, market, config, options);
+    };
+    let index = portfolio.dependency_index();
+    if index.indexed_position_count() != portfolio.positions.len() {
+        return value_portfolio(portfolio, market, config, options);
+    }
+    let refresh_base_currency = opening.fx_changed(market)
+        || changed
+            .iter()
+            .any(|key| matches!(key, crate::dependencies::MarketFactorKey::Fx { .. }));
+    let Some(affected_indices) =
+        index.verified_positions(changed, &opening.market, market, refresh_base_currency)
+    else {
+        return value_portfolio(portfolio, market, config, options);
+    };
     let profile = crate::evaluation::EvaluationProfile::from_options(options);
     let mut plan = crate::evaluation::PortfolioEvaluationPlan::new(config);
     let market_state = plan.register_market(std::borrow::Cow::Borrowed(market), portfolio.as_of);
@@ -675,7 +728,13 @@ mod tests {
             .expect("test should succeed");
 
         assert_eq!(valuation.position_values.len(), 1);
-        assert!(valuation.total_base_currency.amount().abs() >= 0.0);
+        // One base-currency position: the total is exactly its value.
+        let only = valuation
+            .position_values
+            .values()
+            .next()
+            .expect("one position");
+        assert_eq!(valuation.total_base_currency, only.value_base);
         assert_eq!(valuation.by_entity.len(), 1);
     }
 

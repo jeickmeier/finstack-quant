@@ -11,8 +11,34 @@ use finstack_quant_core::schema::SchemaArtifact;
 
 use crate::{
     AttributionEnvelope, AttributionInputs, AttributionOptions, AttributionResultEnvelope,
-    PnlBucketShare,
+    PnlBucketShare, ReturnContributionResult, ReturnContributionSpec,
 };
+
+/// A three-position book by market value with one sector dimension and one
+/// factor exposure: the smallest spec that exercises every section.
+fn return_contribution_spec_example() -> finstack_quant_core::Result<ReturnContributionSpec> {
+    serde_json::from_value(serde_json::json!({
+        "positions": [
+            {"id": "AAPL", "market_value": 6000.0, "return": 0.012, "groups": {"sector": "tech"}},
+            {"id": "XOM", "market_value": 3000.0, "return": -0.004, "groups": {"sector": "energy"}},
+            {"id": "CASH", "market_value": 1000.0, "return": 0.0003, "groups": {"sector": "cash"}}
+        ],
+        "factors": [{"factor": "equity_beta", "exposure": 0.9, "factor_return": 0.01}],
+        "weighting": "gross"
+    }))
+    .map_err(|error| {
+        finstack_quant_core::Error::Internal(format!("build return contribution example: {error}"))
+    })
+}
+
+fn return_contribution_spec_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
+    finstack_quant_core::schema::example(&return_contribution_spec_example()?)
+}
+
+fn return_contribution_result_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
+    let result = crate::attribute_return_contribution(&return_contribution_spec_example()?)?;
+    finstack_quant_core::schema::example(&result)
+}
 
 /// A canonical attribution result: a small carry-only P&L decomposition.
 ///
@@ -44,7 +70,7 @@ fn attribution_result_examples() -> finstack_quant_core::Result<Vec<serde_json::
     attribution.meta.num_repricings = 1;
     attribution.meta.tolerance_abs = 1e-6;
     attribution.meta.tolerance_pct = 1e-6;
-    attribution.meta.residual_pct = 0.0;
+    attribution.meta.residual_pct = Some(0.0);
     let results_meta = finstack_quant_core::config::results_meta(
         &finstack_quant_core::config::FinstackConfig::default(),
     );
@@ -195,4 +221,24 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_summary("A P&L bucket's field name, amount and share of total.")
     .with_examples(pnl_bucket_share_examples),
+    finstack_quant_core::schema_artifact!(
+        ReturnContributionSpec,
+        "attribution",
+        "return_contribution",
+        Input,
+        "Single-period return contribution: positions with weights or market values, groups, factors and an optional benchmark",
+        title = "Finstack Quant Return Contribution Specification"
+    )
+    .with_summary("One period's position returns to decompose by instrument, group and factor.")
+    .with_examples(return_contribution_spec_examples),
+    finstack_quant_core::schema_artifact!(
+        ReturnContributionResult,
+        "attribution",
+        "return_contribution_result",
+        Output,
+        "Return contribution by instrument, group and factor, with the benchmark-relative Brinson split when a benchmark is supplied",
+        title = "Finstack Quant Return Contribution Result"
+    )
+    .with_summary("Contributions to one period's portfolio return.")
+    .with_examples(return_contribution_result_examples),
 ];

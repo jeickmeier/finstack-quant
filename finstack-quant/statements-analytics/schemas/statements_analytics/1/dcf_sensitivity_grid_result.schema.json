@@ -926,6 +926,89 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Rectangular enterprise-value results and unavailable endpoints.",
+  "examples": [
+    {
+      "axes": {
+        "terminal_values": [
+          0.01,
+          0.02,
+          0.03
+        ],
+        "wacc_values": [
+          0.09,
+          0.11
+        ]
+      },
+      "baseline_enterprise_value": {
+        "amount": "1249.779108681931",
+        "currency": "USD"
+      },
+      "cells": [
+        [
+          {
+            "change": {
+              "amount": "0.0213603173469",
+              "currency": "USD"
+            },
+            "enterprise_value": {
+              "amount": "1249.8004689992779",
+              "currency": "USD"
+            },
+            "level": 0.01,
+            "status": "priced"
+          },
+          {
+            "change": {
+              "amount": "178.56119235319",
+              "currency": "USD"
+            },
+            "enterprise_value": {
+              "amount": "1428.340301035121",
+              "currency": "USD"
+            },
+            "level": 0.02,
+            "status": "priced"
+          },
+          {
+            "level": 0.03,
+            "reason": "Stable growth exceeds the elected ceiling",
+            "status": "unavailable"
+          }
+        ],
+        [
+          {
+            "change": {
+              "amount": "-249.9676384399769",
+              "currency": "USD"
+            },
+            "enterprise_value": {
+              "amount": "999.8114702419541",
+              "currency": "USD"
+            },
+            "level": 0.01,
+            "status": "priced"
+          },
+          {
+            "change": {
+              "amount": "-138.8803349570622",
+              "currency": "USD"
+            },
+            "enterprise_value": {
+              "amount": "1110.8987737248688",
+              "currency": "USD"
+            },
+            "level": 0.02,
+            "status": "priced"
+          },
+          {
+            "level": 0.03,
+            "reason": "Stable growth exceeds the elected ceiling",
+            "status": "unavailable"
+          }
+        ]
+      ]
+    }
+  ],
   "properties": {
     "axes": {
       "$ref": "#/$defs/DcfSensitivityGridSpec",

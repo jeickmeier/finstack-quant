@@ -11,7 +11,8 @@
 //! - The dominance of US credit markets in global CDS trading volume
 //!
 //! For European or Asian CDS, explicitly specify `CdsConvention::IsdaEu` or
-//! `CdsConvention::IsdaAs` respectively. Use [`CdsConvention::detect_from_currency`]
+//! `CdsConvention::IsdaAs` respectively. Use
+//! [`ConventionRegistry::primary_cds_family`](finstack_quant_valuations_core::market::conventions::ConventionRegistry::primary_cds_family)
 //! for automatic detection based on currency.
 //!
 //! ## Regional Convention Summary
@@ -29,21 +30,24 @@
 //!
 //! ```
 //! use finstack_quant_core::currency::Currency;
-//! use finstack_quant_valuations_core::market::conventions::CdsConvention;
+//! use finstack_quant_valuations_core::market::conventions::{CdsConvention, ConventionRegistry};
+//!
+//! let registry = ConventionRegistry::try_global().expect("CDS registry");
+//! let detect = |ccy| registry.primary_cds_family(ccy).unwrap_or(CdsConvention::IsdaNa);
 //!
 //! // Detect from currency (recommended for cross-regional portfolios).
 //! assert_eq!(
-//!     CdsConvention::detect_from_currency(Currency::EUR).expect("CDS registry"),
+//!     detect(Currency::EUR),
 //!     CdsConvention::IsdaEu
 //! );
 //! assert_eq!(
-//!     CdsConvention::detect_from_currency(Currency::JPY).expect("CDS registry"),
+//!     detect(Currency::JPY),
 //!     CdsConvention::IsdaAs
 //! );
 //!
 //! // Anything else falls back to the most liquid market, North America.
 //! assert_eq!(
-//!     CdsConvention::detect_from_currency(Currency::USD).expect("CDS registry"),
+//!     detect(Currency::USD),
 //!     CdsConvention::IsdaNa
 //! );
 //! ```
@@ -65,8 +69,7 @@ use rust_decimal::prelude::ToPrimitive;
 use time::macros::date;
 
 use crate::cds::pricing::{
-    clean_quote_accrual_fraction, generate_isda_schedule, npv_full, par_spread,
-    premium_cashflow_accruals,
+    clean_quote_accrual_fraction, npv_full, par_spread, premium_cashflow_accruals,
 };
 use finstack_quant_valuations_core::impl_instrument_base;
 
@@ -117,11 +120,9 @@ use finstack_quant_valuations_core::instruments::PayReceive;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
-// Note: JsonSchema derive requires finstack-quant-core types to implement JsonSchema
-// #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CreditDefaultSwap {
     /// Whether scheduled premium and actual upfront payable on the valuation date
     /// are still due. A booked trade must explicitly elect this boundary.
@@ -175,10 +176,7 @@ pub struct CreditDefaultSwap {
     /// - If positive: Buyer pays Seller.
     /// - If negative: Seller pays Buyer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")]
     pub upfront: Option<(Date, Money)>,
     /// ISDA documentation clause for restructuring credit events.
     ///
@@ -207,10 +205,7 @@ pub struct CreditDefaultSwap {
     ///
     /// When `None`, protection starts on the premium leg start date (standard CDS).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub protection_effective_date: Option<Date>,
     /// Optional OTC margin specification for VM/IM.
     ///
@@ -260,8 +255,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(CreditDefaultSwap);
 /// };
 /// assert_eq!(params.recovery_rate, 0.40);
 /// ```
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CdsTradeParams {
     /// Whether scheduled premium and actual upfront dated as of valuation are still due.
@@ -273,16 +267,10 @@ pub struct CdsTradeParams {
     /// Protection direction: `pay` buys protection (pays premium), `receive` sells it.
     pub side: PayReceive,
     /// Premium accrual start (effective) date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
     /// Scheduled maturity date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end: Date,
     /// Assumed recovery as a decimal fraction of par in `[0, 1]` (0.40 = 40%).
     pub recovery_rate: f64,
@@ -717,22 +705,6 @@ impl CreditDefaultSwap {
                 ..Default::default()
             },
         )
-    }
-
-    /// ISDA-standard coupon date schedule (IMM 20th dates).
-    ///
-    /// This is **not** a pricing entry point; it is a schedule helper that
-    /// exposes the convention-driven coupon dates used by the CDS pricer.
-    ///
-    /// - With `premium.date_regime = standard`, dates use the quarterly CDS
-    ///   20th grid. Bespoke legs use `premium.frequency` and `premium.stub`.
-    /// - Payments use the instrument calendar and business-day convention;
-    ///   absent calendars leave payment dates unadjusted.
-    /// - The returned schedule includes the start date and the (possibly adjusted)
-    ///   maturity date.
-    pub fn isda_coupon_schedule(&self) -> finstack_quant_core::Result<Vec<Date>> {
-        self.validate()?;
-        generate_isda_schedule(self)
     }
 
     fn npv_raw_internal(

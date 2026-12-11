@@ -550,7 +550,10 @@ def brinson_fachler(
         DataFrame or Arrow table with ``sector``, ``portfolio_weight``,
         ``benchmark_weight``, ``portfolio_return``, and ``benchmark_return``
         columns. Returns are simple decimal returns for the period (e.g.
-        ``0.02`` for +2%).
+        ``0.02`` for +2%). A sector absent on one side keeps a zero weight;
+        its return on that side is ignored (an unheld sector takes its
+        benchmark return, so it has no selection or interaction effect; an
+        off-benchmark sector takes the benchmark total).
 
     Returns
     -------
@@ -671,7 +674,8 @@ def brinson_linked(
         Weights are decimal fractions summing to one on each side; returns are
         decimal period returns (``0.015`` is +1.5 %). Every period lists the
         same sectors in the same order; a sector absent on one side keeps a
-        zero weight.
+        zero weight, and its return on that side is ignored (an unheld sector
+        has no selection or interaction effect).
 
     Returns
     -------

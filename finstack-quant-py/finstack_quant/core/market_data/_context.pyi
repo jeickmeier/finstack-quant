@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Optional, Union
+from typing import Any, Optional, SupportsIndex, Union
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.core import OvernightProjection
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
@@ -389,7 +390,10 @@ class MarketContext:
         ----------
         curve : DiscountCurve, ForwardCurve, HazardCurve, InflationCurve, PriceCurve, BaseCorrelationCurve, VolSurface, FxDeltaVolSurface or VolCube
             Object to store. A ``PriceCurve`` with ``kind="vol_index"`` is
-            stored as a vol-index curve.
+            stored as a vol-index curve. A ``DiscountCurve`` without a
+            calibration recipe keeps the overnight projection already
+            registered for its id; use ``insert_discount_with_projection`` to
+            set or clear it.
 
         Returns
         -------
@@ -404,6 +408,59 @@ class MarketContext:
             If a curve or surface ``id`` is empty or blank, replacing a curve
             changes its curve family, or replacing a curve invalidates a bound
             credit index.
+        """
+        ...
+
+    def insert_discount_with_projection(
+        self,
+        curve: DiscountCurve,
+        projection: Optional[OvernightProjection],
+    ) -> MarketContext:
+        """
+        Insert a discount curve and set or clear its overnight projection (fluent).
+
+        ``insert`` keeps a discount curve's existing overnight projection when
+        the new curve carries no calibration recipe. Use this method to choose
+        the projection explicitly, including to remove it.
+
+        Parameters
+        ----------
+        curve : DiscountCurve
+            Discount curve stored under its own id, replacing any discount
+            curve with that id.
+        projection : OvernightProjection or None
+            ``{"index_id": ..., "projection_curve_id": ...}``: the exact
+            overnight fixing benchmark (for example ``"USD-SOFR-OIS"``, without
+            the ``FIXING:`` prefix) and the forward-curve id under which the
+            projection derived from ``curve`` is published. ``None`` removes
+            the curve's projection and its derived forward curve. Unknown keys
+            are rejected.
+
+        Returns
+        -------
+        MarketContext
+            ``self``.
+
+        Raises
+        ------
+        ValueError
+            If ``projection`` is malformed, its ``index_id`` is empty or
+            carries the ``FIXING:`` prefix, its ``projection_curve_id`` names
+            another existing curve, it disagrees with the overnight role in
+            ``curve``'s calibration recipe, or inserting the curve invalidates
+            a bound credit index. The context is unchanged on error.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> curve = DiscountCurve.flat("OIS", "2025-01-01", 0.04, "act_365f")
+        >>> market = MarketContext().insert_discount_with_projection(
+        ...     curve, {"index_id": "USD-SOFR-OIS", "projection_curve_id": "SOFR"}
+        ... )
+        >>> sorted(market.curve_ids())
+        ['OIS', 'SOFR']
+        >>> sorted(market.insert_discount_with_projection(curve, None).curve_ids())
+        ['OIS']
         """
         ...
 
@@ -430,7 +487,7 @@ class MarketContext:
     def insert_price(
         self,
         id: str,
-        value: Union[float, int, str, Decimal, Money],
+        value: Union[float, SupportsIndex, str, Decimal, Money],
         currency: Optional[Union[Currency, str]] = None,
     ) -> MarketContext:
         """
@@ -443,8 +500,10 @@ class MarketContext:
         value : float, int, str, Decimal or Money
             Price or unitless value. A ``Money`` value carries its own currency
             and exact ``Decimal`` amount; monetary ``int``, ``str`` and
-            ``Decimal`` values keep full precision; unitless scalars convert to
-            ``float`` (``bool`` is rejected).
+            ``Decimal`` values keep full precision. Integer-like monetary inputs
+            implementing ``__index__`` (including NumPy signed and unsigned
+            integers) are also converted exactly, without a float round-trip.
+            Unitless scalars convert to ``float`` (``bool`` is rejected).
         currency : Currency or str, optional
             When given, the scalar is a monetary price in this currency (if
             ``value`` is ``Money``, ``currency`` must match its currency);

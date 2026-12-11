@@ -5,6 +5,8 @@
 
 #[path = "credit.rs"]
 mod credit;
+#[path = "credit_tables.rs"]
+mod credit_tables;
 #[path = "dtsm_serde.rs"]
 mod dtsm_serde;
 #[path = "fx_delta_vol_tests.rs"]
@@ -23,7 +25,6 @@ mod market_data_diff_tests;
 mod merton_reference_tests;
 #[path = "model_audit_regressions.rs"]
 mod model_audit_regressions;
-#[cfg(feature = "json-schema")]
 #[path = "model_schema_contract.rs"]
 mod model_schema_contract;
 #[path = "performance/brownian_bridge.rs"]

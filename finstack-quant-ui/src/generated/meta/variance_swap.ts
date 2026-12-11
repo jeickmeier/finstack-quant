@@ -29,7 +29,6 @@ export default [
               "unit": "days"
             },
             "open_series_id": null,
-            "price_series_policy": "adjusted",
             "realized_var_method": "close_to_close",
             "settlement_date": null,
             "side": "receive",
@@ -911,13 +910,6 @@ export default [
   {
     "path": "#/$defs/d_85bc3ccea16ecaa23151/properties/previous_close_date/anyOf/1",
     "source": "https://finstack_quant.dev/schemas/instrument/1/equity/variance_swap.schema.json#/$defs/VarianceSwap/properties/previous_close_date/anyOf/1"
-  },
-  {
-    "path": "#/$defs/d_85bc3ccea16ecaa23151/properties/price_series_policy",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/equity/variance_swap.schema.json#/$defs/VarianceSwap/properties/price_series_policy",
-    "description": "Corporate-action policy applied to all historical price series.\n\nThe selected policy is declarative: input series must already conform to\nit. `Adjusted` is appropriate for single-stock variance where splits\nmust not create artificial returns; `Raw` is explicit for official index\nlevels or contracts whose calculation agent retains raw observations.",
-    "ref": "#/$defs/EquityPriceSeriesPolicy",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/equity/variance_swap.schema.json#/$defs/EquityPriceSeriesPolicy"
   },
   {
     "path": "#/$defs/d_85bc3ccea16ecaa23151/properties/realized_var_method",
@@ -3335,23 +3327,6 @@ export default [
   {
     "path": "#/$defs/d_e49387f97c0f9d510642/properties/reporting_currency/anyOf/1",
     "source": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json#/$defs/VarConfig/properties/reporting_currency/anyOf/1"
-  },
-  {
-    "path": "#/$defs/d_eae442fad5a3065e7085",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/equity/variance_swap.schema.json#/$defs/EquityPriceSeriesPolicy",
-    "description": "Corporate-action treatment of historical equity price observations."
-  },
-  {
-    "path": "#/$defs/d_eae442fad5a3065e7085/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/equity/variance_swap.schema.json#/$defs/EquityPriceSeriesPolicy/oneOf/0",
-    "const": "adjusted",
-    "description": "Input series is adjusted for splits and contractually relevant distributions."
-  },
-  {
-    "path": "#/$defs/d_eae442fad5a3065e7085/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/equity/variance_swap.schema.json#/$defs/EquityPriceSeriesPolicy/oneOf/1",
-    "const": "raw",
-    "description": "Input series contains raw official levels; corporate actions are intentionally retained."
   },
   {
     "path": "#/$defs/d_ec4e993309e09fe83294",

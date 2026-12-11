@@ -136,6 +136,62 @@ fn icma_bond_flow_times(
         .collect()
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static SLOT_WORK: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// One contractual slot per payment date. A second coupon on the same
+/// adjusted date makes the slot ambiguous, even if the cash was aggregated.
+///
+/// # Arguments
+///
+/// * `payment_dates` - Adjusted payment dates in contractual coupon order.
+/// * `flows` - Signed native-currency cash on each actual payment date.
+/// * `as_of` - Settlement date. Cash already paid receives zero time.
+/// * `first` - Index of the interval containing settlement.
+/// * `fraction` - Remaining fraction of that interval under the coupon day count.
+/// * `frequency` - Number of regular coupons per year.
+pub(super) fn street_payment_times(
+    payment_dates: impl ExactSizeIterator<Item = Date>,
+    flows: &[(Date, Money)],
+    as_of: Date,
+    first: usize,
+    fraction: f64,
+    frequency: f64,
+) -> finstack_quant_core::Result<TimedCashflows> {
+    let mut slots = finstack_quant_core::FxHashMap::with_capacity_and_hasher(
+        payment_dates.len(),
+        Default::default(),
+    );
+    for (slot, date) in payment_dates.enumerate() {
+        #[cfg(test)]
+        SLOT_WORK.with(|work| work.set((work.get().0 + 1, work.get().1)));
+        slots
+            .entry(date)
+            .and_modify(|entry| *entry = None)
+            .or_insert(Some(slot));
+    }
+    flows
+        .iter()
+        .map(|&(date, amount)| {
+            if date <= as_of {
+                return Ok((date, 0.0, amount));
+            }
+            #[cfg(test)]
+            SLOT_WORK.with(|work| work.set((work.get().0, work.get().1 + 1)));
+            match slots.get(&date) {
+                Some(&Some(slot)) if slot >= first => {
+                    Ok((date, (fraction + (slot - first) as f64) / frequency, amount))
+                }
+                _ => Err(finstack_quant_core::Error::Validation(format!(
+                    "Street yield cannot resolve the contractual coupon slot for cash on {date}"
+                ))),
+            }
+        })
+        .collect()
+}
+
 /// Prepare Street yield cash on the regular fixed-coupon bullet grid.
 ///
 /// # Arguments
@@ -227,27 +283,14 @@ pub(crate) fn street_flow_times(
     }
     let fraction = remaining / full;
     let frequency = f64::from(12 / months);
-    let timed = flows
-        .iter()
-        .map(|&(date, amount)| {
-            if date <= as_of {
-                return Ok((date, 0.0, amount));
-            }
-            let mut slots = periods
-                .iter()
-                .enumerate()
-                .filter(|(_, period)| period.payment_date == date);
-            let slot = slots.next().map(|(slot, _)| slot);
-            match slot {
-                Some(slot) if slot >= first && slots.next().is_none() => {
-                    Ok((date, (fraction + (slot - first) as f64) / frequency, amount))
-                }
-                _ => Err(finstack_quant_core::Error::Validation(format!(
-                    "Street yield cannot resolve the contractual coupon slot for cash on {date}"
-                ))),
-            }
-        })
-        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+    let timed = street_payment_times(
+        periods.iter().map(|period| period.payment_date),
+        flows,
+        as_of,
+        first,
+        fraction,
+        frequency,
+    )?;
     let compounding = if first + 1 == periods.len() {
         YieldCompounding::Rate(finstack_quant_core::math::Compounding::Simple)
     } else {
@@ -385,7 +428,7 @@ pub(crate) fn japanese_simple_yield(
 /// ```
 ///
 /// This is not a discount-factor convention and must not be used as
-/// [`super::df_from_yield`] compounding.
+/// [`df_from_yield`](super::discounting::df_from_yield) compounding.
 ///
 /// # Arguments
 ///

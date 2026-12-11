@@ -21,8 +21,7 @@ pub use budget::{
 pub use parametric::decompose_factors;
 pub use position::engine::{
     DecompositionMethod, PositionEsContribution, PositionRiskDecomposition,
-    PositionVarContribution, flatten_position_pnls, historical_var_decomposition,
-    parametric_var_decomposition,
+    PositionVarContribution, flatten_position_pnls, parametric_var_decomposition,
 };
 pub use report::{
     PositionRiskBudget, PositionRiskReport, PositionRiskRequest, PositionRiskSource,
@@ -34,13 +33,12 @@ pub use stress::{
 };
 pub use types::{
     FactorContribution, PositionFactorContribution, PositionResidualContribution,
-    ResidualContributionSource, RiskDecomposition,
+    ResidualContributionSource, RiskDecomposition, UnmodelledReason, UnmodelledRisk,
 };
 
 #[cfg(test)]
 pub(super) use kernel::historical_sample_pnls;
 use kernel::{
-    MinTail, PreparedHistoricalScenarios, TAIL_COUNT_SNAP_TOLERANCE, VARIANCE_TOLERANCE,
-    matvec_square, signed_sigma_multiplier, tail_multipliers, tail_scenario_count,
-    validated_variance,
+    MinTail, PreparedHistoricalScenarios, VARIANCE_TOLERANCE, matvec_square,
+    signed_sigma_multiplier, tail_multipliers, tail_scenario_count, validated_variance,
 };

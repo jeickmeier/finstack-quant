@@ -24,7 +24,7 @@
       "type": "number"
     },
     "portfolio_return": {
-      "description": "Portfolio return for the sector over the period.",
+      "description": "Portfolio return for the sector over the period.\n\nIgnored when [`portfolio_weight`](Self::portfolio_weight) is zero:\n[`brinson_fachler`] substitutes the sector's benchmark return, so an\nunheld sector has no selection or interaction effect and any\nplaceholder value is harmless.",
       "format": "double",
       "type": "number"
     },

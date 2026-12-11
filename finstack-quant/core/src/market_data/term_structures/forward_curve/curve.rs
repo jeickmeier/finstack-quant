@@ -20,8 +20,7 @@ use crate::types::CurveId;
 /// `(0.0, 1.0)` on an explicit [`DayCount`] clock (plus resolved holiday calendar
 /// when using `Bus/252`), optional index tenor metadata ([`Tenor`]), an explicit
 /// interpolation style, and an explicit extrapolation policy.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawForwardCurve", into = "RawForwardCurve")]
 pub struct ForwardCurve {
     pub(crate) id: CurveId,

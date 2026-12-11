@@ -27,18 +27,21 @@ struct CashflowEnvelope<T> {
 }
 
 #[test]
-fn every_registered_cashflow_schema_is_a_resolvable_resource() {
-    let resources = finstack_quant_cashflows::schema::resources()
-        .expect("registered cashflow schemas render as valid resources");
-    assert_eq!(
-        resources.len(),
-        finstack_quant_cashflows::schema::ARTIFACTS.len()
-    );
-    assert!(
-        resources
-            .iter()
-            .all(|(uri, _)| uri.starts_with("https://finstack_quant.dev/schemas/cashflow/1/"))
-    );
+fn every_registered_cashflow_schema_renders_with_its_published_id() {
+    for artifact in finstack_quant_cashflows::schema::ARTIFACTS {
+        let schema = artifact
+            .generate()
+            .expect("registered cashflow schema renders");
+        assert!(
+            artifact
+                .id
+                .starts_with("https://finstack_quant.dev/schemas/cashflow/1/")
+        );
+        assert_eq!(
+            schema.get("$id").and_then(serde_json::Value::as_str),
+            Some(artifact.id)
+        );
+    }
 }
 
 // Payload wrapper types for each spec

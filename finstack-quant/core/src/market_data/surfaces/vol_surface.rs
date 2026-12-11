@@ -67,8 +67,9 @@ use crate::{
 /// workflows materialize ATM matrices on `expiry × tenor`. Keeping the axis type
 /// explicit prevents consumers from accidentally interpreting tenor buckets as
 /// strikes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum VolSurfaceAxis {
     /// The secondary axis is literal absolute strike in underlying units.
@@ -96,8 +97,9 @@ impl std::fmt::Display for VolSurfaceAxis {
 /// Black), so misreading one as the other silently mis-prices. Tagging the
 /// quote type lets consumers enforce their convention via
 /// [`VolSurface::require_quote_type`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum VolQuoteType {
     /// Black (lognormal) implied volatility in relative units per square-root source year.
@@ -134,8 +136,9 @@ impl std::str::FromStr for VolQuoteType {
 }
 
 /// Interpolation contract for vol surfaces.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum VolInterpolationMode {
     /// Interpolate implied volatility directly.
@@ -169,13 +172,29 @@ const FLAT_NODE_EXPIRY: f64 = 1.0;
 /// Secondary coordinate of the single node a flat surface stores.
 const FLAT_NODE_SECONDARY: f64 = 1.0;
 
+/// One calendar-arbitrage violation found by [`VolSurface::calendar_violations`]:
+/// total variance falls between two adjacent stored expiries of one strike
+/// column.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CalendarViolation {
+    /// Strike of the column.
+    pub secondary_value: f64,
+    /// Earlier expiry, in years.
+    pub earlier_expiry: f64,
+    /// Later expiry, in years.
+    pub later_expiry: f64,
+    /// Total variance `σ²·t` at the earlier expiry.
+    pub earlier_total_variance: f64,
+    /// Total variance `σ²·t` at the later expiry, strictly below the earlier one.
+    pub later_total_variance: f64,
+}
+
 /// Volatility surface defined on an expiry × secondary-coordinate grid.
 ///
 /// Internally stores annual volatilities in row-major order as a boxed slice.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "VolSurfaceWire", into = "VolSurfaceWire")]
-#[cfg_attr(feature = "json-schema", schemars(try_from = "VolSurfaceWire"))]
+#[schemars(try_from = "VolSurfaceWire")]
 pub struct VolSurface {
     id: CurveId,
     expiries: Box<[f64]>,
@@ -192,8 +211,7 @@ pub struct VolSurface {
 }
 
 /// Raw serializable state of a VolSurface.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct VolSurfaceWire {
     /// Surface identifier.
@@ -427,6 +445,58 @@ impl VolSurface {
                 vol,
             )
         })
+    }
+
+    /// Calendar-arbitrage check on the stored grid of a strike surface: in
+    /// each strike column, total variance `σ²·t` must not decrease from one
+    /// expiry to the next.
+    ///
+    /// This is a heuristic in fixed strike: the no-arbitrage condition holds
+    /// in forward moneyness, so with a drifting forward a fixed-strike
+    /// decrease is a strong signal, not a proof, and a flat sticky-strike
+    /// shock can create or remove one. Only stored nodes are compared;
+    /// interpolated reads are not checked. For a normal surface the variance
+    /// is in underlying units squared. A decrease within a relative `1e-12`
+    /// of the earlier variance is rounding and is not reported.
+    ///
+    /// Surfaces with no fixed-strike calendar condition return no violations:
+    /// a tenor-axis surface (a column is a fixed underlying tenor, where
+    /// falling `σ²·t` at long expiries is normal), a shifted Black surface
+    /// (each expiry has its own displacement, so columns are not one strike in
+    /// shifted space) and a flat surface (one node).
+    ///
+    /// # Returns
+    ///
+    /// Every adjacent expiry pair whose later total variance is below the
+    /// earlier one, in column order then expiry order. Empty when the grid is
+    /// calendar-consistent or the check does not apply.
+    #[must_use]
+    pub fn calendar_violations(&self) -> Vec<CalendarViolation> {
+        let mut violations = Vec::new();
+        if self.secondary_axis != VolSurfaceAxis::Strike
+            || self.quote_type == VolQuoteType::ShiftedBlackLognormal
+        {
+            return violations;
+        }
+        let n_secondary = self.secondary_values.len();
+        for (column, &secondary_value) in self.secondary_values.iter().enumerate() {
+            for row in 1..self.expiries.len() {
+                let (t0, t1) = (self.expiries[row - 1], self.expiries[row]);
+                let v0 = self.vols[(row - 1) * n_secondary + column];
+                let v1 = self.vols[row * n_secondary + column];
+                let (w0, w1) = (v0 * v0 * t0, v1 * v1 * t1);
+                if w1 < w0 - 1e-12 * w0 {
+                    violations.push(CalendarViolation {
+                        secondary_value,
+                        earlier_expiry: t0,
+                        later_expiry: t1,
+                        earlier_total_variance: w0,
+                        later_total_variance: w1,
+                    });
+                }
+            }
+        }
+        violations
     }
 
     /// Semantic meaning of the secondary axis.
@@ -1592,5 +1662,56 @@ mod displacement_tests {
                 .bump_point_absolute_in_place(2.0, 100.0, 0.01)
                 .is_err()
         );
+    }
+
+    /// Column 100: 20% at 0.5y then 22% at 1y is consistent (0.02 < 0.0484).
+    /// Column 110: 32% at 0.5y (0.0512) then 22% at 1y (0.0484) falls.
+    #[test]
+    fn calendar_violations_flag_falling_total_variance_per_column() {
+        let surface = VolSurface::builder("CAL")
+            .expiries(&[0.5, 1.0])
+            .secondary_values(&[100.0, 110.0])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[0.20, 0.32])
+            .row(&[0.22, 0.22])
+            .build()
+            .expect("valid surface");
+        let violations = surface.calendar_violations();
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        let v = &violations[0];
+        assert_eq!(
+            (v.secondary_value, v.earlier_expiry, v.later_expiry),
+            (110.0, 0.5, 1.0)
+        );
+        assert!((v.earlier_total_variance - 0.0512).abs() < 1e-15);
+        assert!((v.later_total_variance - 0.0484).abs() < 1e-15);
+
+        let flat = VolSurface::flat(
+            "FLAT",
+            0.2,
+            VolSurfaceAxis::Strike,
+            VolQuoteType::BlackLognormal,
+        )
+        .expect("flat");
+        assert!(flat.calendar_violations().is_empty());
+    }
+
+    /// A tenor-axis surface with σ²t falling at long expiries (60bp at 20Y,
+    /// 45bp at 30Y: 7.2e-4 > 6.075e-4) has no fixed-strike calendar condition.
+    #[test]
+    fn calendar_violations_skip_tenor_axis_surfaces() {
+        let surface = VolSurface::builder("SWPN")
+            .expiries(&[20.0, 30.0])
+            .secondary_values(&[10.0])
+            .secondary_axis(VolSurfaceAxis::Tenor)
+            .quote_type(VolQuoteType::Normal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[0.0060])
+            .row(&[0.0045])
+            .build()
+            .expect("valid surface");
+        assert!(surface.calendar_violations().is_empty());
     }
 }

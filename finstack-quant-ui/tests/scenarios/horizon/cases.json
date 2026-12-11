@@ -118,15 +118,7 @@
               }
             }
           },
-          "rates_detail": null,
-          "credit_detail": null,
-          "inflation_detail": null,
-          "correlations_detail": null,
-          "fx_detail": null,
-          "vol_detail": null,
           "cross_factor_detail": null,
-          "model_params_detail": null,
-          "scalars_detail": null,
           "meta": {
             "method": "parallel",
             "t0": "2025-01-01",
@@ -172,7 +164,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": true,
-            "portfolio_shape_changed": false,
             "all_dirty": true
           },
           "applied_shocks": [
@@ -436,15 +427,7 @@
               }
             }
           },
-          "rates_detail": null,
-          "credit_detail": null,
-          "inflation_detail": null,
-          "correlations_detail": null,
-          "fx_detail": null,
-          "vol_detail": null,
           "cross_factor_detail": null,
-          "model_params_detail": null,
-          "scalars_detail": null,
           "meta": {
             "method": "parallel",
             "t0": "2025-01-01",
@@ -490,7 +473,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": false,
-            "portfolio_shape_changed": false,
             "all_dirty": false
           },
           "applied_shocks": [
@@ -687,7 +669,7 @@
             "currency": "USD"
           },
           "rates_curves_pnl": {
-            "amount": "-3818.581617150934",
+            "amount": "-3737.7657389675796",
             "currency": "USD"
           },
           "credit_curves_pnl": {
@@ -727,7 +709,7 @@
             "currency": "USD"
           },
           "residual": {
-            "amount": "87.834920212557",
+            "amount": "7.0190420292026",
             "currency": "USD"
           },
           "carry_detail": {
@@ -737,26 +719,22 @@
             },
             "coupon_income": {
               "total": {
-                "amount": "0",
+                "amount": "10566.298342541439",
                 "currency": "USD"
               }
             },
+            "pull_to_par": {
+              "amount": "3715.510902318059",
+              "currency": "USD"
+            },
             "roll_down": {
               "total": {
-                "amount": "12654.157529934077",
+                "amount": "-1627.651714925421",
                 "currency": "USD"
               }
             }
           },
-          "rates_detail": null,
-          "credit_detail": null,
-          "inflation_detail": null,
-          "correlations_detail": null,
-          "fx_detail": null,
-          "vol_detail": null,
           "cross_factor_detail": null,
-          "model_params_detail": null,
-          "scalars_detail": null,
           "sensitivity_steps": [
             {
               "factor": "Rates:USD-OIS",
@@ -765,34 +743,34 @@
                 {
                   "tenor_years": 0.25,
                   "sensitivity": {
-                    "amount": "-0.05703946598805487",
+                    "amount": "-0.5626547426800244",
                     "currency": "USD"
                   },
-                  "market_move": 40.137022962277655
+                  "market_move": 49.99999999999824
                 },
                 {
                   "tenor_years": 0.5,
                   "sensitivity": {
-                    "amount": "-1.1262897454435006",
+                    "amount": "-36.21706642396748",
                     "currency": "USD"
                   },
-                  "market_move": 37.67123696157303
+                  "market_move": 50.0000000000006
                 },
                 {
                   "tenor_years": 1,
                   "sensitivity": {
-                    "amount": "-96.70858132350259",
+                    "amount": "-37.97559361270396",
                     "currency": "USD"
                   },
-                  "market_move": 38.90411217898342
+                  "market_move": 49.99999999999963
                 },
                 {
                   "tenor_years": 2,
                   "sensitivity": {
-                    "amount": "-0.26537480019032955",
+                    "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 43.34246664976893
+                  "market_move": 49.99999999999949
                 },
                 {
                   "tenor_years": 3,
@@ -800,7 +778,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 45.438357012340255
+                  "market_move": 49.99999999999997
                 },
                 {
                   "tenor_years": 5,
@@ -808,7 +786,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 48.29863048245675
+                  "market_move": 50.000000000000185
                 },
                 {
                   "tenor_years": 7,
@@ -816,7 +794,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 48.990215643583
+                  "market_move": 49.99999999999997
                 },
                 {
                   "tenor_years": 10,
@@ -824,7 +802,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 49.45753449793061
+                  "market_move": 50.00000000000004
                 },
                 {
                   "tenor_years": 15,
@@ -832,7 +810,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 49.63835633195371
+                  "market_move": 50.00000000000004
                 },
                 {
                   "tenor_years": 20,
@@ -840,7 +818,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 49.815068623895314
+                  "market_move": 50.00000000000004
                 },
                 {
                   "tenor_years": 30,
@@ -848,11 +826,11 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 49.95890419493096
+                  "market_move": 49.99999999999997
                 }
               ],
               "explained_pnl": {
-                "amount": "-3818.581617150934",
+                "amount": "-3737.7657389675796",
                 "currency": "USD"
               }
             },
@@ -880,10 +858,10 @@
             "t0": "2025-01-01",
             "t1": "2025-04-01",
             "instrument_id": "US912828XG33",
-            "num_repricings": 26,
+            "num_repricings": 31,
             "tolerance_abs": 10,
             "tolerance_pct": 5,
-            "residual_pct": 0.9843200302710899,
+            "residual_pct": 0.07865873442976087,
             "rounding": {
               "ingest_scale_by_currency": {},
               "output_scale_by_currency": {},
@@ -896,8 +874,8 @@
             "notes": [
               "Taylor bucketed credit sensitivities failed: Model failure: Metric 'bucketed_cs01' calculation failed: Calibration error: quote-space bucketed CS01 requires a lossless calibration recipe for hazard curve 'HZ' (a curve produced by the calibration pipeline, not one built directly from hazard rates) [instrument=US912828XG33, type=bond, model=rates_credit]",
               "Taylor credit factor 'HZ' failed: Validation error: credit risk unavailable after bucket validation failed",
-              "Taylor attribution: 0.98% residual (2 factors, 26 repricings)",
-              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters) isolate the full family P&L; curve and surface contributions use sensitivity × observed move."
+              "Taylor attribution: 0.08% residual (2 factors, 31 repricings)",
+              "Taylor coverage: rates/credit/vol/FX-exposure/inflation/correlations/market-scalars/model-parameters/theta. Restore-and-reprice families (rate fixings, FX, inflation, correlations, scalars, model parameters, vol cubes, FX delta-quoted vol surfaces) isolate the full family P&L; curve and strike-surface contributions use sensitivity × observed move. Rate, forward, credit and vol sensitivities are measured at the horizon (opening market rolled to T1)."
             ]
           },
           "result_invalid": true
@@ -925,7 +903,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": true,
-            "portfolio_shape_changed": false,
             "all_dirty": true
           },
           "applied_shocks": [
@@ -974,7 +951,7 @@
           "currency": "USD",
           "factor_contributions": {
             "carry": 0.012755029788665023,
-            "rates_curves": -0.0038490213324744787,
+            "rates_curves": -0.0037675612328046766,
             "credit_curves": 0,
             "inflation_curves": 0,
             "correlations": 0,
@@ -985,7 +962,7 @@
           }
         }
       },
-      "explain": "Horizon Total Return: 0.8995%\nAnnualized: 3.6982%\nHorizon: 90 days\nInitial Value: USD 992091.57\nTerminal Value: USD 1001014.98\nTotal P&L: USD 8923.41\n  Carry: USD 12654.16\n  Rates: USD -3818.58\n  Credit: USD 0.00\n  Residual: USD 87.83\n",
+      "explain": "Horizon Total Return: 0.8995%\nAnnualized: 3.6982%\nHorizon: 90 days\nInitial Value: USD 992091.57\nTerminal Value: USD 1001014.98\nTotal P&L: USD 8923.41\n  Carry: USD 12654.16\n  Rates: USD -3737.77\n  Credit: USD 0.00\n  Residual: USD 7.02\n",
       "attributionBuckets": [
         {
           "field": "carry",
@@ -998,10 +975,10 @@
         {
           "field": "rates_curves_pnl",
           "amount": {
-            "amount": "-3818.581617150934",
+            "amount": "-3737.7657389675796",
             "currency": "USD"
           },
-          "pct_of_total": -42.79284780917107
+          "pct_of_total": -41.88718651332974
         },
         {
           "field": "credit_curves_pnl",
@@ -1078,10 +1055,10 @@
         {
           "field": "residual",
           "amount": {
-            "amount": "87.834920212557",
+            "amount": "7.0190420292026",
             "currency": "USD"
           },
-          "pct_of_total": 0.9843200302710899
+          "pct_of_total": 0.07865873442976087
         }
       ]
     },
@@ -1128,7 +1105,7 @@
             "currency": "USD"
           },
           "rates_curves_pnl": {
-            "amount": "-3808.069011747559",
+            "amount": "-4890.498606718558",
             "currency": "USD"
           },
           "credit_curves_pnl": {
@@ -1168,7 +1145,7 @@
             "currency": "USD"
           },
           "residual": {
-            "amount": "77.322314809182",
+            "amount": "1159.751909780181",
             "currency": "USD"
           },
           "carry_detail": {
@@ -1183,15 +1160,7 @@
               }
             }
           },
-          "rates_detail": null,
-          "credit_detail": null,
-          "inflation_detail": null,
-          "correlations_detail": null,
-          "fx_detail": null,
-          "vol_detail": null,
           "cross_factor_detail": null,
-          "model_params_detail": null,
-          "scalars_detail": null,
           "sensitivity_steps": [
             {
               "factor": "Rates:USD-OIS",
@@ -1203,7 +1172,7 @@
                     "amount": "-0.05703946598805487",
                     "currency": "USD"
                   },
-                  "market_move": 40.137022962277605
+                  "market_move": 49.99999999999825
                 },
                 {
                   "tenor_years": 0.5,
@@ -1211,7 +1180,7 @@
                     "amount": "-1.1262897454435006",
                     "currency": "USD"
                   },
-                  "market_move": 37.67123696157305
+                  "market_move": 50.00000000000059
                 },
                 {
                   "tenor_years": 1,
@@ -1219,7 +1188,7 @@
                     "amount": "-96.70858132350259",
                     "currency": "USD"
                   },
-                  "market_move": 38.90411217898342
+                  "market_move": 49.99999999999964
                 },
                 {
                   "tenor_years": 2,
@@ -1227,7 +1196,7 @@
                     "amount": "-0.26537480019032955",
                     "currency": "USD"
                   },
-                  "market_move": 43.3424666497689
+                  "market_move": 49.999999999999496
                 },
                 {
                   "tenor_years": 3,
@@ -1235,7 +1204,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 45.43835701234022
+                  "market_move": 49.999999999999986
                 },
                 {
                   "tenor_years": 5,
@@ -1243,7 +1212,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 48.298630482456744
+                  "market_move": 50.00000000000014
                 },
                 {
                   "tenor_years": 7,
@@ -1251,7 +1220,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 48.99021564358306
+                  "market_move": 50.00000000000002
                 },
                 {
                   "tenor_years": 10,
@@ -1259,7 +1228,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 49.457534497930666
+                  "market_move": 50.00000000000003
                 },
                 {
                   "tenor_years": 15,
@@ -1267,7 +1236,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 49.63835633195371
+                  "market_move": 50.000000000000064
                 },
                 {
                   "tenor_years": 20,
@@ -1275,7 +1244,7 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 49.8150686238953
+                  "market_move": 50.00000000000003
                 },
                 {
                   "tenor_years": 30,
@@ -1283,24 +1252,24 @@
                     "amount": "0",
                     "currency": "USD"
                   },
-                  "market_move": 49.95890419493101
+                  "market_move": 49.999999999999964
                 }
               ],
               "explained_pnl": {
-                "amount": "-3818.581617150934",
+                "amount": "-4907.864266756188",
                 "currency": "USD"
               }
             },
             {
               "factor": "RatesConvexity",
               "move_unit": "basis_point",
-              "market_move": 38.90268159020182,
+              "market_move": 49.99999999999964,
               "explained_pnl": {
                 "amount": "0",
                 "currency": "USD"
               },
               "gamma_pnl": {
-                "amount": "10.512605403374936",
+                "amount": "17.365660037629773",
                 "currency": "USD"
               }
             }
@@ -1313,7 +1282,7 @@
             "num_repricings": 2,
             "tolerance_abs": 10,
             "tolerance_pct": 1,
-            "residual_pct": 0.8665107575599984,
+            "residual_pct": 12.996733328603652,
             "rounding": {
               "ingest_scale_by_currency": {},
               "output_scale_by_currency": {},
@@ -1353,7 +1322,6 @@
             ],
             "changed_instrument_indices": [],
             "as_of_changed": true,
-            "portfolio_shape_changed": false,
             "all_dirty": true
           },
           "applied_shocks": [
@@ -1402,7 +1370,7 @@
           "currency": "USD",
           "factor_contributions": {
             "carry": 0.012755029788665023,
-            "rates_curves": -0.0038384249261345597,
+            "rates_curves": -0.004929483077997131,
             "credit_curves": 0,
             "inflation_curves": 0,
             "correlations": 0,
@@ -1413,7 +1381,7 @@
           }
         }
       },
-      "explain": "Horizon Total Return: 0.8995%\nAnnualized: 3.6982%\nHorizon: 90 days\nInitial Value: USD 992091.57\nTerminal Value: USD 1001014.98\nTotal P&L: USD 8923.41\n  Carry: USD 12654.16\n  Rates: USD -3808.07\n  Credit: USD 0.00\n  Residual: USD 77.32\n",
+      "explain": "Horizon Total Return: 0.8995%\nAnnualized: 3.6982%\nHorizon: 90 days\nInitial Value: USD 992091.57\nTerminal Value: USD 1001014.98\nTotal P&L: USD 8923.41\n  Carry: USD 12654.16\n  Rates: USD -4890.50\n  Credit: USD 0.00\n  Residual: USD 1159.75\n",
       "attributionBuckets": [
         {
           "field": "carry",
@@ -1426,10 +1394,10 @@
         {
           "field": "rates_curves_pnl",
           "amount": {
-            "amount": "-3808.069011747559",
+            "amount": "-4890.498606718558",
             "currency": "USD"
           },
-          "pct_of_total": -42.67503853645998
+          "pct_of_total": -54.80526110750363
         },
         {
           "field": "credit_curves_pnl",
@@ -1506,10 +1474,10 @@
         {
           "field": "residual",
           "amount": {
-            "amount": "77.322314809182",
+            "amount": "1159.751909780181",
             "currency": "USD"
           },
-          "pct_of_total": 0.8665107575599984
+          "pct_of_total": 12.996733328603652
         }
       ]
     }

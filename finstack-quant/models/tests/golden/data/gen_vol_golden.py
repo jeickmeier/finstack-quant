@@ -65,14 +65,12 @@ def case(model: str, cid: str, **kw) -> None:
 
 
 # Documented closed-form tolerance (Black-76 / BSM / Bachelier), adjudicated
-# against 50-digit mpmath on 2026-06-11:
-# - finstack norm_cdf (statrs erfc) carries up to ~1e-9 relative price error
-#   at moderate moneyness (e.g. Black-76 F=100 K=120 sigma=0.1 T=5: Rust rel
-#   err 6.6e-10 vs mpmath, QuantLib 9.4e-16).
+# against 50-digit mpmath:
+# - finstack norm_cdf uses libm::erfc at full IEEE-754 double precision.
 # - QuantLib's CDF carries up to ~2.5e-9 relative error on far-OTM tail prices
 #   (e.g. K=60 put sigma=0.2 T=0.25, price 2.3e-7: QuantLib rel err 2.4e-9 vs
-#   mpmath, Rust 2.6e-11).
-# 5e-9 covers both with ~2x headroom; tightening requires upgrading norm_cdf.
+#   mpmath).
+# 5e-9 covers QuantLib's far-OTM tail error with ~2x headroom.
 CLOSED_FORM_TOL = 5e-9
 
 # Black-76 (undiscounted, unit annuity). Also used for implied-vol round-trip.

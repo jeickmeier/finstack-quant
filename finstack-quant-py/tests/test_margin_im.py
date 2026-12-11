@@ -219,7 +219,6 @@ def test_margin_constructors_apply_a_finstack_config_registry_overlay() -> None:
                     "record": {
                         "eligible": [{"asset_class": "cash", "haircut": 0.01, "fx_haircut_addon": 0.0}],
                         "default_haircut": None,
-                        "rehypothecation_allowed": True,
                     },
                 }
             ]

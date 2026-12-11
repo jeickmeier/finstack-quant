@@ -2,7 +2,7 @@
 use finstack_quant_core::{currency::Currency, dates::PeriodId};
 use finstack_quant_statements::{
     builder::ModelBuilder,
-    evaluator::{Evaluator, StatementResult},
+    evaluator::{Evaluator, ResultCell, StatementResult},
     types::{AmountOrScalar, FinancialModelSpec},
 };
 use finstack_quant_statements_analytics::analysis::*;
@@ -123,13 +123,17 @@ fn trailing_year_requires_consecutive_calendar_periods() {
         ..StatementResult::default()
     };
     for p in ["2024Q1", "2024Q2", "2024Q3", "2025Q4"] {
-        results
-            .set_scalar("ebitda", p.parse().unwrap(), 100.0)
-            .expect("finite");
+        results.set_cell(
+            "ebitda",
+            p.parse().unwrap(),
+            ResultCell::scalar(100.0).expect("finite"),
+        );
     }
-    results
-        .set_scalar("total_debt", "2025Q4".parse().unwrap(), 800.0)
-        .expect("finite");
+    results.set_cell(
+        "total_debt",
+        "2025Q4".parse().unwrap(),
+        ResultCell::scalar(800.0).expect("finite"),
+    );
     let cfg = finstack_quant_statements_analytics::analysis::CreditAssessmentConfig::standard();
     assert!(
         credit_assessment(&results, "2025Q4".parse().unwrap(), &cfg)
@@ -138,9 +142,11 @@ fn trailing_year_requires_consecutive_calendar_periods() {
             .is_none()
     );
     for p in ["2025Q1", "2025Q2", "2025Q3"] {
-        results
-            .set_scalar("ebitda", p.parse().unwrap(), 100.0)
-            .expect("finite");
+        results.set_cell(
+            "ebitda",
+            p.parse().unwrap(),
+            ResultCell::scalar(100.0).expect("finite"),
+        );
     }
     assert_eq!(
         credit_assessment(&results, "2025Q4".parse().unwrap(), &cfg)

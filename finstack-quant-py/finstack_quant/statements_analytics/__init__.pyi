@@ -197,6 +197,11 @@ from finstack_quant.statements_analytics._checks import (
     run_credit_underwriting_checks as run_credit_underwriting_checks,
     run_three_statement_checks as run_three_statement_checks,
 )
+from finstack_quant.statements_analytics._ecl.cecl import (
+    CeclConfig as CeclConfig,
+    CeclResult as CeclResult,
+    compute_cecl as compute_cecl,
+)
 from finstack_quant.statements_analytics._ecl.impaired import (
     ImpairedEclScenario as ImpairedEclScenario,
     WeightedImpairedEclResult as WeightedImpairedEclResult,
@@ -208,6 +213,7 @@ from finstack_quant.statements_analytics._ecl.impaired import (
 )
 from finstack_quant.statements_analytics._ecl.model import (
     EclBucket as EclBucket,
+    EclConfig as EclConfig,
     EclResult as EclResult,
     Exposure as Exposure,
     EclScenario as EclScenario,
@@ -317,6 +323,9 @@ __all__ = [
     "RecoveryEvidence",
     "ImpairedEclResult",
     "compute_impaired_ecl",
+    "CeclConfig",
+    "CeclResult",
+    "EclConfig",
     "EclScenario",
     "EclScenarioOutcome",
     "WeightedEclResult",
@@ -333,6 +342,7 @@ __all__ = [
     "capital_structure_summary",
     "classify_stage",
     "compute_covenant_cushions",
+    "compute_cecl",
     "compute_ecl",
     "compute_ecl_weighted",
     "compute_multiple",

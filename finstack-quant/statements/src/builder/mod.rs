@@ -9,4 +9,4 @@ mod validation;
 
 pub use mixed::MixedNodeBuilder;
 pub use model_builder::ModelBuilder;
-pub use validation::validate_node_id;
+pub(crate) use validation::validate_node_id;

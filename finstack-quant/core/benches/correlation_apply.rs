@@ -30,19 +30,15 @@ fn scaled_equicovariance(n: usize, rho: f64) -> Vec<f64> {
         .collect()
 }
 
-/// Lower-triangular covariance factor with decreasing diagonals.
-fn lower_triangular_factor(n: usize) -> Vec<f64> {
-    let mut factor = vec![0.0; n * n];
-    for i in 0..n {
-        for j in 0..=i {
-            factor[i * n + j] = if i == j {
-                (n - i) as f64
-            } else {
-                0.1 * ((i - j) as f64)
-            };
-        }
-    }
-    factor
+/// Equicorrelation matrix with off-diagonal correlation `rho`.
+///
+/// Every residual diagonal ties during complete pivoting, and ties break
+/// toward the smallest index, so `cholesky_correlation` returns an exactly
+/// lower-triangular factor that takes the half-matrix apply path.
+fn equicorrelation(n: usize, rho: f64) -> Vec<f64> {
+    (0..n * n)
+        .map(|k| if k / n == k % n { 1.0 } else { rho })
+        .collect()
 }
 
 /// Check every output against an ordered dense scalar multiplication.
@@ -69,8 +65,8 @@ fn bench_correlation_apply(c: &mut Criterion) {
     for &n in &[2usize, 8, 32, 64] {
         group.bench_with_input(BenchmarkId::new("triangular", n), &n, |b, _| {
             let z: Vec<f64> = (0..n).map(|i| ((i % 13) as f64 * 0.07) - 0.4).collect();
-            let triangular = CorrelationFactor::from_parts(lower_triangular_factor(n), n)
-                .expect("finite square benchmark factor");
+            let triangular = cholesky_correlation(&equicorrelation(n, 0.5), n, 1e-10)
+                .expect("valid equicorrelation matrix");
             assert!(
                 (0..n)
                     .all(|i| (i + 1..n).all(|j| { triangular.factor_matrix()[i * n + j] == 0.0 }))

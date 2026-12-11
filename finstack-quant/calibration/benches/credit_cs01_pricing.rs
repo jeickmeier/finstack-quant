@@ -8,6 +8,7 @@
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_cashflows::builder::ScheduleParams;
+use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -176,6 +177,84 @@ fn bench_cds_cs01_metrics(c: &mut Criterion) {
                     .expect("CDS requested spread risk")
                 },
                 |result| validate_cds_metrics(result, &metrics),
+            );
+        });
+    }
+    group.finish();
+}
+
+/// Two maturities consume the same calibrated hazard under 24 discount shocks.
+/// Each iteration starts a new request, so a warm provider never crosses samples.
+fn bench_cds_dependency_replay(c: &mut Criterion) {
+    let mut group = c.benchmark_group("cds_dependency_replay");
+    for (case, calibrated, shared) in [
+        ("shared_recipe", true, true),
+        ("separate_providers", true, false),
+        ("direct_hazard", false, true),
+    ] {
+        group.bench_function(case, |b| {
+            let mut market = create_cds_market();
+            let hazard = market.get_hazard("ACME-HAZARD").expect("calibrated hazard");
+            assert!(hazard.hazard_calibration().is_some());
+            if !calibrated {
+                let direct = hazard
+                    .to_builder_with_id(hazard.id().clone())
+                    .hazard_calibration_opt(None)
+                    .build()
+                    .expect("same knots without a calibration recipe");
+                market = market.insert(direct).expect("direct hazard control");
+            }
+            assert_eq!(
+                market
+                    .get_hazard("ACME-HAZARD")
+                    .expect("hazard")
+                    .hazard_calibration()
+                    .is_some(),
+                calibrated
+            );
+            let mut config = FinstackConfig::default();
+            config
+                .extensions
+                .insert(
+                    "valuations.sensitivities.v1",
+                    json!({"dv01_buckets_years": [0.25, 0.5, 1., 2., 3., 4., 5., 6., 7., 8., 10.]}),
+                )
+                .expect("discount grid");
+            let trades = [create_cds(5), create_cds(10)];
+            let metrics = [MetricId::Dv01, MetricId::BucketedDv01];
+            let price = |shared: bool| {
+                let first = credit_support::pricing_options().with_config(&config);
+                let second = if shared {
+                    first.clone()
+                } else {
+                    credit_support::pricing_options().with_config(&config)
+                };
+                let reprice = |trade: &CreditDefaultSwap, options| {
+                    trade
+                        .price_with_metrics(&market, hazard.base_date(), &metrics, options)
+                        .expect("CDS parallel and bucketed discount risk")
+                };
+                [reprice(&trades[0], first), reprice(&trades[1], second)]
+            };
+            support::bench(
+                b,
+                || price(shared),
+                |results| {
+                    for (result, standalone) in results.iter().zip(price(false)) {
+                        validate_cds_metrics(result, &metrics);
+                        assert_eq!(result.value, standalone.value);
+                        assert_eq!(result.measures, standalone.measures);
+                        assert_ne!(result.measures[&MetricId::Dv01], 0.0);
+                        assert_eq!(
+                            result
+                                .measures
+                                .keys()
+                                .filter(|key| key.as_str().starts_with("bucketed_dv01::USD-OIS::"))
+                                .count(),
+                            11
+                        );
+                    }
+                },
             );
         });
     }
@@ -536,7 +615,7 @@ fn bench_cds_tranche_all_metrics(c: &mut Criterion) {
                     &tranche,
                     &market,
                     as_of,
-                    pricer.get_copula_spec(),
+                    &CopulaSpec::Gaussian,
                     || {
                         json!({
                             "value": cs01.value,
@@ -559,6 +638,7 @@ criterion_group!(
     benches,
     bench_cds_cs01,
     bench_cds_cs01_metrics,
+    bench_cds_dependency_replay,
     bench_cds_index_cs01,
     bench_cds_index_metrics,
     bench_cds_tranche_cs01,

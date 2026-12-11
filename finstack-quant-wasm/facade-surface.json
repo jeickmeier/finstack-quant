@@ -1515,12 +1515,9 @@
     "statics": ["fromJson"],
     "methods": ["free", "toJson"],
     "getters": [
-      "atmConvention",
       "atmVols",
       "bf10d",
       "bf25d",
-      "butterflyConvention",
-      "deltaConvention",
       "expiries",
       "expiryClock",
       "id",
@@ -1591,6 +1588,7 @@
       "getVolIndexCurve",
       "insert",
       "insertCreditIndex",
+      "insertDiscountWithProjection",
       "insertFixing",
       "insertFx",
       "insertInflationIndex",
@@ -1956,6 +1954,9 @@
       "collateralAssetClassFxAddon",
       "collateralAssetClassStandardHaircut",
       "computeBilateralXva",
+      "computeCva",
+      "computeDva",
+      "computeFva",
       "computeMva",
       "constants",
       "csaSpecApplyImTerms",
@@ -2024,6 +2025,15 @@
     "kind": "function"
   },
   "margin.computeBilateralXva": {
+    "kind": "function"
+  },
+  "margin.computeCva": {
+    "kind": "function"
+  },
+  "margin.computeDva": {
+    "kind": "function"
+  },
+  "margin.computeFva": {
     "kind": "function"
   },
   "margin.FrtbSbaEngine": {
@@ -2154,7 +2164,6 @@
     "methods": [
       "build",
       "calendarId",
-      "callTiming",
       "eligibleCollateral",
       "free",
       "imParams",
@@ -2940,7 +2949,7 @@
   "models.factor.credit.VolHorizon": {
     "kind": "class",
     "constructor": false,
-    "statics": ["nSteps", "oneStep", "parse", "unconditional", "years"],
+    "statics": ["nSteps", "oneStep", "parse", "years"],
     "methods": ["free", "toString"],
     "getters": ["kind", "n", "yearsValue"]
   },
@@ -3474,6 +3483,7 @@
       "Portfolio",
       "PortfolioBuilder",
       "Position",
+      "aggregateByBook",
       "aggregateFullCashflows",
       "aggregateMetrics",
       "allocateWeights",
@@ -3524,6 +3534,7 @@
       "portfolioOptimizationResultIsFeasible",
       "portfolioOptimizationResultNewPositionTrades",
       "portfolioOptimizationResultToTradeList",
+      "portfolioResultNew",
       "portfolioValuationGetEntityValue",
       "portfolioValuationGetPositionValue",
       "primitiveExposures",
@@ -3658,7 +3669,13 @@
   "portfolio.aggregateMetrics": {
     "kind": "function"
   },
+  "portfolio.portfolioResultNew": {
+    "kind": "function"
+  },
   "portfolio.portfolioMetricsSeries": {
+    "kind": "function"
+  },
+  "portfolio.aggregateByBook": {
     "kind": "function"
   },
   "portfolio.valuePortfolio": {
@@ -4275,6 +4292,7 @@
       "capitalStructureSummaryTable",
       "classifyStage",
       "companyMetricsGet",
+      "computeCecl",
       "computeCovenantCushions",
       "computeEcl",
       "computeEclWeighted",
@@ -4525,6 +4543,9 @@
     "kind": "function"
   },
   "statements_analytics.impairedEclResultTable": {
+    "kind": "function"
+  },
+  "statements_analytics.computeCecl": {
     "kind": "function"
   },
   "statements_analytics.computeEcl": {
@@ -5894,7 +5915,6 @@
       "dayCount",
       "defaultModel",
       "discountCurveId",
-      "exerciseStyle",
       "expiry",
       "forwardCurveId",
       "frequency",
@@ -5908,7 +5928,6 @@
       "premium",
       "rateOptionType",
       "scenarioPricingOverrides",
-      "settlement",
       "spreadBp",
       "startDate",
       "strike",
@@ -6199,7 +6218,6 @@
       "notional",
       "observationDates",
       "pastFixings",
-      "pathModel",
       "paymentDates",
       "scenarioPricingOverrides",
       "spotId",
@@ -6233,7 +6251,6 @@
       "notional",
       "observationDates",
       "pastFixings",
-      "pathModel",
       "paymentDates",
       "scenarioPricingOverrides",
       "spotId",
@@ -6264,7 +6281,6 @@
       "metricPricingOverrides",
       "notional",
       "pastFixings",
-      "pathModel",
       "payoffType",
       "resetDates",
       "scenarioPricingOverrides",
@@ -6295,7 +6311,6 @@
       "metricPricingOverrides",
       "notional",
       "pastFixings",
-      "pathModel",
       "payoffType",
       "resetDates",
       "scenarioPricingOverrides",
@@ -6582,8 +6597,7 @@
       "paymentDates",
       "scenarioPricingOverrides",
       "startDate",
-      "targetCoupon",
-      "volSurfaceId"
+      "targetCoupon"
     ]
   },
   "valuations.instruments.TarnBuilder": {
@@ -6607,8 +6621,7 @@
       "paymentDates",
       "scenarioPricingOverrides",
       "startDate",
-      "targetCoupon",
-      "volSurfaceId"
+      "targetCoupon"
     ],
     "getters": []
   },
@@ -6619,7 +6632,6 @@
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
-      "callProvision",
       "couponCap",
       "couponFloor",
       "dayCount",
@@ -6638,8 +6650,7 @@
       "paymentDates",
       "scenarioPricingOverrides",
       "startDate",
-      "variant",
-      "volSurfaceId"
+      "variant"
     ]
   },
   "valuations.instruments.SnowballBuilder": {
@@ -6649,7 +6660,6 @@
     "methods": [
       "attributes",
       "build",
-      "callProvision",
       "couponCap",
       "couponFloor",
       "dayCount",
@@ -6667,8 +6677,7 @@
       "paymentDates",
       "scenarioPricingOverrides",
       "startDate",
-      "variant",
-      "volSurfaceId"
+      "variant"
     ],
     "getters": []
   },
@@ -7552,7 +7561,6 @@
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
-      "bermudanType",
       "defaultModel",
       "exerciseSchedule",
       "expiry",
@@ -7574,7 +7582,6 @@
     "statics": [],
     "methods": [
       "attributes",
-      "bermudanType",
       "build",
       "exerciseSchedule",
       "free",
@@ -8095,7 +8102,6 @@
       "observationFrequency",
       "openSeriesId",
       "previousCloseDate",
-      "priceSeriesPolicy",
       "realizedVarMethod",
       "scenarioPricingOverrides",
       "settlementDate",
@@ -8133,7 +8139,6 @@
       "observationFrequency",
       "openSeriesId",
       "previousCloseDate",
-      "priceSeriesPolicy",
       "realizedVarMethod",
       "scenarioPricingOverrides",
       "settlementDate",
@@ -8307,14 +8312,11 @@
       "haircut",
       "id",
       "instrumentPricingOverrides",
-      "marginSpec",
       "maturity",
       "metricPricingOverrides",
       "repoRate",
-      "repoType",
       "scenarioPricingOverrides",
-      "startDate",
-      "triparty"
+      "startDate"
     ]
   },
   "valuations.instruments.RepoBuilder": {
@@ -8334,14 +8336,11 @@
       "haircut",
       "id",
       "instrumentPricingOverrides",
-      "marginSpec",
       "maturity",
       "metricPricingOverrides",
       "repoRate",
-      "repoType",
       "scenarioPricingOverrides",
-      "startDate",
-      "triparty"
+      "startDate"
     ],
     "getters": []
   },
@@ -9114,7 +9113,6 @@
       "calendarId",
       "dayCount",
       "discountCurveId",
-      "exerciseStyle",
       "forwardCurveId",
       "free",
       "frequency",
@@ -9128,7 +9126,6 @@
       "premium",
       "rateOptionType",
       "scenarioPricingOverrides",
-      "settlement",
       "spreadBp",
       "startDate",
       "strike",

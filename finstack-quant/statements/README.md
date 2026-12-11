@@ -59,7 +59,7 @@ node.
 
 | Module | What you reach for |
 |--------|--------------------|
-| `builder` | `ModelBuilder`, `MixedNodeBuilder`, `validate_node_id` |
+| `builder` | `ModelBuilder`, `MixedNodeBuilder` |
 | `types` | `FinancialModelSpec`, `NodeSpec`, `NodeId`, `NodeType`, `NodeValueType`, `AmountOrScalar`, `ForecastSpec`, `ForecastMethod`, `CapitalStructureSpec` |
 | `evaluator` | `Evaluator`, `StatementResult`, `PreparedEvaluation`, `EvaluationContext`, `DependencyGraph`, `MonteCarloConfig`/`MonteCarloResults` |
 | `dsl` | `parse_formula`, `compile`, `parse_and_compile`, `extract_all_identifiers`, `StmtExpr` |
@@ -69,7 +69,7 @@ node.
 | `adjustments` | `normalize`, `merge_into_results`, `NormalizationConfig`, `Adjustment`, `AdjustmentValue`, `AdjustmentCap` |
 | `schema` | `ARTIFACTS` schema registry |
 | Crate root | `Error`, `Result` |
-| `prelude` | The `builder`, `checks`, `error`, and `types` surfaces, the headline `evaluator` items (`Evaluator`, `NumericMode`, `PreparedEvaluation`, `StatementResult`), `registry::Registry`, and core `Money`, `Currency`, `Date`, `PeriodId`, `Tenor` |
+| `prelude` | The `builder`, `checks`, `error`, and `types` surfaces, the headline `evaluator` items (`Evaluator`, `PreparedEvaluation`, `StatementResult`), `registry::Registry`, and core `Money`, `Currency`, `Date`, `PeriodId`, `Tenor` |
 
 The prelude deliberately stops short of `dsl`, `capital_structure`, `adjustments`,
 `formula`, and `schema`; import those from their own modules.
@@ -491,7 +491,7 @@ policy.
 - **Python** — `finstack_quant.statements`: `FinancialModelSpec`, `ModelBuilder`,
   `MixedNodeBuilder`, `Evaluator`, `StatementResult`, `MetricRegistry`,
   `MonteCarloConfig`/`MonteCarloResults`/`run_monte_carlo`, `NodeType`,
-  `NodeId`, `ForecastSpec`/`ForecastMethod`, `NumericMode`, `WaterfallSpec`/
+  `NodeId`, `ForecastSpec`/`ForecastMethod`, `WaterfallSpec`/
   `EcfSweepSpec`/`PikToggleSpec`, `parse_formula`, `validate_formula`,
   `NormalizationConfig`/`normalize`, `CheckSuiteSpec`/`CheckReport`, `schema`.
 - **WASM** — `statements` namespace in `finstack-quant-wasm/exports/statements.js`:

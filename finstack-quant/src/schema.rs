@@ -35,7 +35,7 @@ use std::sync::OnceLock;
 /// The label is what makes a merged index navigable: two crates may both
 /// publish a `schema.json` basename, and the domain is how a caller tells them
 /// apart without parsing paths.
-fn domain_registries() -> [(&'static str, &'static [SchemaArtifact]); 11] {
+fn domain_registries() -> [(&'static str, &'static [SchemaArtifact]); 14] {
     [
         ("analytics", finstack_quant_analytics::schema::ARTIFACTS),
         ("core", finstack_quant_core::schema::ARTIFACTS),
@@ -45,11 +45,17 @@ fn domain_registries() -> [(&'static str, &'static [SchemaArtifact]); 11] {
             finstack_quant_calibration::schema::artifacts(),
         ),
         ("cashflows", finstack_quant_cashflows::schema::ARTIFACTS),
+        ("covenants", finstack_quant_covenants::schema::ARTIFACTS),
         ("factor_model", finstack_quant_factor::schema::ARTIFACTS),
+        ("features", finstack_quant_features::schema::ARTIFACTS),
         ("margin", finstack_quant_margin::schema::ARTIFACTS),
         ("portfolio", finstack_quant_portfolio::schema::ARTIFACTS),
         ("scenarios", finstack_quant_scenarios::schema::ARTIFACTS),
         ("statements", finstack_quant_statements::schema::ARTIFACTS),
+        (
+            "statements_analytics",
+            finstack_quant_statements_analytics::schema::ARTIFACTS,
+        ),
         (
             "valuations",
             finstack_quant_valuations::schema::artifacts_slice(),
@@ -139,7 +145,7 @@ pub fn domains() -> Vec<&'static str> {
 }
 
 /// Process-wide lazy cache of rendered schemas, compiled `$ref` resources, and
-/// trimmed per-`$id` validators across all eleven domains.
+/// trimmed per-`$id` validators across all fourteen domains.
 fn validator_cache() -> &'static ValidatorCache {
     static CACHE: OnceLock<ValidatorCache> = OnceLock::new();
     CACHE.get_or_init(|| ValidatorCache::new(artifacts()))
@@ -175,7 +181,7 @@ pub fn find(selector: &str) -> Result<&'static SchemaArtifact> {
     finstack_quant_core::schema::find_schema_artifact(artifacts(), selector)
 }
 
-/// List every schema the workspace publishes, across all eleven domains.
+/// List every schema the workspace publishes, across all fourteen domains.
 ///
 /// One call replaces per-crate `index()` calls, which is what a service
 /// wrapping this library needs in order to advertise its contracts without
@@ -232,24 +238,11 @@ fn domain_index_cache() -> &'static BTreeMap<&'static str, OnceLock<Result<Value
 
 /// Build one domain's schema index document from the cached rendered corpus.
 fn build_domain_index_from_corpus(registry: &'static [SchemaArtifact]) -> Result<Value> {
-    let mut rows = BTreeMap::new();
-    for artifact in registry {
-        let rendered = cached_document(artifact)?;
-        let row = finstack_quant_core::schema::schema_index_row(artifact, rendered)?;
-        if rows
-            .insert(artifact.relative_path, Value::Object(row))
-            .is_some()
-        {
-            return Err(Error::Validation(format!(
-                "duplicate schema path in index: {}",
-                artifact.relative_path
-            )));
-        }
-    }
-    Ok(serde_json::json!({
-        "artifacts": rows.into_values().collect::<Vec<_>>(),
-        "schema_index_version": finstack_quant_core::schema::SCHEMA_INDEX_VERSION,
-    }))
+    let rendered = registry
+        .iter()
+        .map(|artifact| Ok((artifact, cached_document(artifact)?)))
+        .collect::<Result<Vec<_>>>()?;
+    finstack_quant_core::schema::build_schema_index(rendered)
 }
 
 /// List every schema published by a single domain crate, cached per domain.
@@ -475,7 +468,7 @@ mod tests {
 
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn index_covers_all_eleven_domains() {
+    fn index_covers_all_fourteen_domains() {
         let index = index().expect("index");
         let rows = index["artifacts"].as_array().expect("rows");
         let domains: std::collections::BTreeSet<&str> = rows
@@ -491,11 +484,14 @@ mod tests {
                 "calibration",
                 "cashflows",
                 "core",
+                "covenants",
                 "factor_model",
+                "features",
                 "margin",
                 "portfolio",
                 "scenarios",
                 "statements",
+                "statements_analytics",
                 "valuations",
             ]
             .into_iter()
@@ -513,11 +509,14 @@ mod tests {
                 "calibration",
                 "cashflows",
                 "core",
+                "covenants",
                 "factor_model",
+                "features",
                 "margin",
                 "portfolio",
                 "scenarios",
                 "statements",
+                "statements_analytics",
                 "valuations",
             ]
         );
@@ -654,10 +653,16 @@ mod tests {
     }
 
     #[test]
-    fn index_for_domain_matches_build_schema_index_and_caches() {
+    fn index_for_domain_matches_freshly_rendered_index_and_caches() {
         let cached = index_for_domain("core").expect("core index");
+        let artifacts = finstack_quant_core::schema::ARTIFACTS;
+        let fresh = artifacts
+            .iter()
+            .map(SchemaArtifact::generate)
+            .collect::<Result<Vec<_>>>()
+            .expect("render core schemas");
         let expected =
-            finstack_quant_core::schema::build_schema_index(finstack_quant_core::schema::ARTIFACTS)
+            finstack_quant_core::schema::build_schema_index(artifacts.iter().zip(&fresh))
                 .expect("build core index");
         assert_eq!(cached, expected);
         assert_eq!(index_for_domain("core").expect("core index repeat"), cached);

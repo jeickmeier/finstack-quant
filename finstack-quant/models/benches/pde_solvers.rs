@@ -10,12 +10,12 @@
 //! Criterion cases, outside `b.iter`.
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use finstack_quant_models::closed_form::{bs_price, heston_call_price_fourier};
+use finstack_quant_models::closed_form::{bs_price, heston_price};
 use finstack_quant_models::pde::{
     BlackScholesPde, BoundaryCondition, Grid1D, Grid2D, HestonPde, McsStepper, PdeProblem1D,
     Solver1D, Solver2D, ThetaStepper,
 };
-use finstack_quant_models::trees::binomial_tree::{BinomialTree, TreeType};
+use finstack_quant_models::trees::binomial_tree::BinomialTree;
 use finstack_quant_models::types::{OptionContractParams, OptionMarketParams, OptionType};
 use finstack_quant_models::volatility::heston::HestonParams;
 use std::hint::black_box;
@@ -186,9 +186,9 @@ fn bench_pde_1d_bs_american(c: &mut Criterion) {
                     option_type: OptionType::Put,
                 };
                 let euro_bs = bs_price(&put_market).expect("BS European put");
-                let crr_ref = BinomialTree::new(1200, TreeType::CRR)
+                let crr_ref = BinomialTree::new(1201)
                     .price_american(&put_market, &[])
-                    .expect("CRR-1200 reference");
+                    .expect("LR-1201 reference");
                 assert!(price.is_finite() && price > euro_bs && price >= (strike - spot).max(0.0));
                 assert!(
                     (price - ATM_AMERICAN_PUT_REF).abs() < 3e-3,
@@ -196,9 +196,8 @@ fn bench_pde_1d_bs_american(c: &mut Criterion) {
                 );
                 assert!(
                     (price - crr_ref).abs() < 5e-3,
-                    "1D BS American disagrees with CRR-1200: {price} vs {crr_ref}"
+                    "1D BS American disagrees with LR-1201: {price} vs {crr_ref}"
                 );
-                assert!(sol1.exercise_boundary.is_some());
                 assert_eq!(price.to_bits(), sol2.interpolate(spot.ln()).to_bits());
                 assert!(
                     sol1.values
@@ -281,8 +280,8 @@ fn bench_pde_2d_heston_adi(c: &mut Criterion) {
                 };
                 let heston = HestonParams::new(v0, kappa, theta_v, vol_of_vol, rho)
                     .expect("valid Heston params");
-                let exact = heston_call_price_fourier(&contract, &heston, None)
-                    .expect("Heston Fourier reference");
+                let exact =
+                    heston_price(&contract, &heston, None).expect("Heston Fourier reference");
                 let disc_spot = spot * (-q * maturity).exp();
                 let lower = (disc_spot - strike * (-r * maturity).exp()).max(0.0);
                 assert!(price.is_finite() && price >= lower - 1e-9 && price <= disc_spot + 1e-9);

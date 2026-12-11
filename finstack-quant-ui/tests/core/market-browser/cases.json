@@ -249,7 +249,6 @@
           "calibration_config": {
             "compute_diagnostics": false,
             "discount_curve": {
-              "allow_non_monotonic_final": null,
               "bootstrap_seed_global_solve": true,
               "df_hard_max": 1000000,
               "df_hard_min": 1e-12,
@@ -317,8 +316,8 @@
         "id": "CDX-NA-IG-46_CORR",
         "detachment_points": [3, 7.000000000000001, 10, 15, 30],
         "correlations": [
-          0.20065935415653458, 0.21114598045944333, 0.2196739600232604,
-          0.23176095147543135, 0.24888578922990862
+          0.2006593541581876, 0.2111459804456482, 0.21967395999246486,
+          0.23176095139664288, 0.2488857885072075
         ]
       },
       {
@@ -392,7 +391,6 @@
             "calibration_config": {
               "compute_diagnostics": false,
               "discount_curve": {
-                "allow_non_monotonic_final": null,
                 "bootstrap_seed_global_solve": true,
                 "df_hard_max": 1000000,
                 "df_hard_min": 1e-12,
@@ -835,7 +833,6 @@
           "calibration_config": {
             "compute_diagnostics": false,
             "discount_curve": {
-              "allow_non_monotonic_final": null,
               "bootstrap_seed_global_solve": true,
               "df_hard_max": 1000000,
               "df_hard_min": 1e-12,
@@ -903,8 +900,8 @@
         "id": "CDX-NA-IG-46_CORR",
         "detachment_points": [3, 7.000000000000001, 10, 15, 30],
         "correlations": [
-          0.20065935415653458, 0.21114598045944333, 0.2196739600232604,
-          0.23176095147543135, 0.24888578922990862
+          0.2006593541581876, 0.2111459804456482, 0.21967395999246486,
+          0.23176095139664288, 0.2488857885072075
         ]
       },
       {
@@ -1093,7 +1090,6 @@
             "calibration_config": {
               "compute_diagnostics": false,
               "discount_curve": {
-                "allow_non_monotonic_final": null,
                 "bootstrap_seed_global_solve": true,
                 "df_hard_max": 1000000,
                 "df_hard_min": 1e-12,

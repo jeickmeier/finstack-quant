@@ -95,7 +95,7 @@
       "properties": {
         "credit_bp": {
           "default": 1.0,
-          "description": "Default credit bump in basis points.",
+          "description": "Default credit bump in CDS par-spread basis points: the issuer's stored\npar spreads move by this amount and the hazard curve is re-solved, for\ncurve-mapped and hierarchy credit factors alike (never a\nhazard-intensity bp, which is about `(1 − R)` of a spread bp).",
           "format": "double",
           "type": "number"
         },
@@ -2258,16 +2258,11 @@
         },
         {
           "additionalProperties": false,
-          "description": "RiskMetrics exponentially weighted moving-average estimate.\n\nPersists both the smoothing parameter and the calibrated annualized\nvariance. `lambda` is retained as calibration provenance: no consumer\nreads it back today (the martingale forecast in\n`FactorCovarianceForecast` matches on the `Ewma { variance, .. }`\nshape and ignores λ, since horizon scaling doesn't depend on it), but\nkeeping it on the wire preserves the option for a future\nterm-structure-aware forecaster to recompute or extend the estimate\nwithout re-reading the calibration config.\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
+          "description": "RiskMetrics exponentially weighted moving-average estimate.\n\nPersists the calibrated annualized variance; the smoothing parameter λ\nis recorded once, in the calibration config\n(`VolModelChoice::Ewma { lambda }`).\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
           "properties": {
             "ewma": {
               "additionalProperties": false,
               "properties": {
-                "lambda": {
-                  "description": "Smoothing parameter λ ∈ (0, 1) used at calibration time.",
-                  "format": "double",
-                  "type": "number"
-                },
                 "variance": {
                   "description": "Annualized one-step-ahead variance forecast.",
                   "format": "double",
@@ -2275,7 +2270,6 @@
                 }
               },
               "required": [
-                "lambda",
                 "variance"
               ],
               "type": "object"

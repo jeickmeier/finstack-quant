@@ -1,14 +1,14 @@
 //! Economic boundary regressions from the margin pipeline audit.
 
 use finstack_quant_core::{
-    cashflow::CFKind, currency::Currency, market_data::term_structures::DiscountCurve,
-    money::Money, types::CreditRating,
+    currency::Currency, market_data::term_structures::DiscountCurve, money::Money,
+    types::CreditRating,
 };
 use finstack_quant_margin::calculators::VmCalculator;
 use finstack_quant_margin::calculators::im::schedule::{ScheduleAssetClass, ScheduleImCalculator};
 use finstack_quant_margin::calculators::im::{HaircutImCalculator, SimmCalculator};
 use finstack_quant_margin::types::{
-    CollateralAssetClass, CsaSpec, EligibleCollateralSchedule, NettingSetId, RepoMarginSpec,
+    CollateralAssetClass, CsaSpec, EligibleCollateralSchedule, MarginCallType, NettingSetId,
     SimmSensitivities,
 };
 use finstack_quant_margin::{
@@ -24,7 +24,6 @@ use finstack_quant_margin::{
             SaCcrTrade,
         },
     },
-    types::generate_margin_cashflows,
     xva::{cva::compute_fva, types::ExposureProfile},
 };
 
@@ -39,17 +38,15 @@ fn vm_cashflows_follow_desk_direction_on_both_sides() {
     let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
         .expect("date");
     for (exposure, expected) in [
-        (1_000_000.0, CFKind::VariationMarginReceive),
-        (-1_000_000.0, CFKind::VariationMarginPay),
+        (1_000_000.0, MarginCallType::VariationMarginCollect),
+        (-1_000_000.0, MarginCallType::VariationMarginPost),
     ] {
         let calls = calc
             .generate_margin_calls(&[(date, usd(exposure))], usd(0.0))
             .expect("calls");
-        let flows =
-            finstack_quant_margin::types::margin_calls_to_cashflows(&calls).expect("valid rows");
-        assert_eq!(flows.len(), 1);
-        assert_eq!(flows[0].get_kind(), expected);
-        assert!(flows[0].get_date() > date);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].call_type, expected);
+        assert!(calls[0].settlement_date > date);
     }
 }
 
@@ -58,11 +55,13 @@ fn negative_exposure_excess_is_returned_with_rounding_down() {
     let mut csa = CsaSpec::usd_regulatory().expect("registry");
     csa.vm_params.mta = usd(0.0);
     csa.vm_params.rounding = usd(10_000.0);
-    let amount = csa
-        .vm_params
-        .calculate_margin_call(usd(-1_000_000.0), usd(-1_155_000.0))
+    let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
+        .expect("date");
+    let result = VmCalculator::new(csa)
+        .calculate(usd(-1_000_000.0), usd(-1_155_000.0), date)
         .expect("call");
-    assert_eq!(amount, usd(150_000.0));
+    assert_eq!(result.collect_amount, usd(150_000.0));
+    assert_eq!(result.post_amount, usd(0.0));
 }
 
 #[test]
@@ -70,9 +69,11 @@ fn csa_rejects_cross_currency_independent_amount_at_calculation() {
     let mut csa = CsaSpec::usd_regulatory().expect("registry");
     csa.vm_params.independent_amount = Money::new(1_000_000.0, Currency::EUR).expect("money");
     assert!(csa.validate().is_err());
+    let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
+        .expect("date");
     assert!(
-        csa.vm_params
-            .calculate_margin_call(usd(0.0), usd(0.0))
+        VmCalculator::new(csa)
+            .calculate(usd(0.0), usd(0.0), date)
             .is_err()
     );
 }
@@ -328,22 +329,6 @@ fn frtb_basis_and_equity_repo_keep_distinct_risk_factors() {
     sens.add_equity_repo_delta("BANK", 1, 100.0);
     let repo = delta_charge(FrtbRiskClass::Equity, &sens, CorrelationScenario::Medium);
     assert!((repo - 55.0).abs() < 1e-8);
-}
-
-#[test]
-fn repo_margin_call_settles_after_weekend_and_preserves_call_date() {
-    let call_date =
-        finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
-            .expect("date");
-    let settlement =
-        finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 13)
-            .expect("date");
-    let mut spec = RepoMarginSpec::mark_to_market(1.02, 0.0).expect("terms");
-    spec.settlement_lag = 1;
-    let calendar = finstack_quant_core::dates::calendar_by_id_strict("usny").expect("calendar");
-    let flows = generate_margin_cashflows(&spec, usd(1e6), &[(call_date, 900_000.0)], calendar)
-        .expect("flows");
-    assert_eq!(flows[0].get_date(), settlement);
 }
 
 #[test]

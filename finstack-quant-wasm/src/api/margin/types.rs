@@ -234,20 +234,6 @@ impl JsCsaSpecBuilder {
                 .eligible_collateral(from_js_json(&value, "value")?),
         })
     }
-
-    /// Set the agreement's call timing.
-    /// @param value - Notification deadline, delivery grace and dispute timing.
-    /// @returns Builder carrying the supplied agreement term.
-    /// @throws FinstackError when the value does not match the required type.
-    #[wasm_bindgen(js_name = callTiming)]
-    pub fn call_timing(
-        self,
-        #[wasm_bindgen(unchecked_param_type = "generated.margin.MarginCallTiming")] value: JsValue,
-    ) -> Result<JsCsaSpecBuilder, JsValue> {
-        Ok(Self {
-            inner: self.inner.call_timing(from_js_json(&value, "value")?),
-        })
-    }
 }
 
 /// Regulatory CSA specification for any supported base currency using embedded defaults.

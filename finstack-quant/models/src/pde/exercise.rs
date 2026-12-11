@@ -173,38 +173,6 @@ impl EarlyExercise {
         Ok(())
     }
 
-    /// Every transition between exercise (`u <= payoff`) and continuation
-    /// (`u > payoff`). Each index is the higher-coordinate node of the adjacent
-    /// pair straddling a transition; a grid entirely in one region has none.
-    #[cfg(test)]
-    pub(crate) fn boundaries(&self, u: &[f64]) -> Vec<usize> {
-        (1..u.len())
-            .filter(|&i| (u[i - 1] > self.payoff_values[i - 1]) != (u[i] > self.payoff_values[i]))
-            .collect()
-    }
-
-    /// Record every transition between exercise (`u <= payoff`) and continuation
-    /// (`u > payoff`) directly into `out` without allocating an intermediate `Vec`.
-    pub(crate) fn record_boundaries(
-        &self,
-        u: &[f64],
-        grid_points: &[f64],
-        t: f64,
-        out: &mut Vec<(f64, f64)>,
-    ) {
-        if u.len() < 2 {
-            return;
-        }
-        let mut prev_cont = u[0] > self.payoff_values[0];
-        for i in 1..u.len() {
-            let curr_cont = u[i] > self.payoff_values[i];
-            if prev_cont != curr_cont {
-                out.push((t, grid_points[i + 1]));
-            }
-            prev_cont = curr_cont;
-        }
-    }
-
     /// Solve one implicit step under the American constraint using pre-validated
     /// obstacle inputs and caller-owned [`PenaltyScratch`].
     pub(crate) fn penalized_solve_with_scratch(
@@ -288,8 +256,25 @@ impl EarlyExercise {
         )))
     }
 
-    /// Solve one implicit step under the American constraint (standalone helper
-    /// performing full input validation).
+    /// Solve one implicit step under the American constraint.
+    ///
+    /// Solves `(I - alpha*A + P) u = rhs + P*payoff`, with `P` the penalty on
+    /// the nodes below the payoff, and repeats from the new solution until
+    /// the penalized set is unchanged or the solution stops moving.
+    ///
+    /// # Arguments
+    ///
+    /// * `op` - Operator at the new time level.
+    /// * `alpha` - Implicit weight `theta * dt`.
+    /// * `rhs` - Right-hand side of the unconstrained implicit system.
+    /// * `u` - Values at the previous time level on entry, which seed the
+    ///   penalized set; the constrained solution on return.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] for a length mismatch or non-finite
+    /// values, and [`Error::Internal`] for a degenerate pivot or a penalized
+    /// set that does not settle within the iteration cap.
     #[cfg(test)]
     pub(crate) fn penalized_solve(
         &self,
@@ -328,22 +313,6 @@ mod tests {
         let mut u = vec![4.0, 3.5, 0.5, 1.0];
         exercise.project(&mut u).expect("valid values");
         assert_eq!(u, vec![5.0, 3.5, 1.0, 1.0]);
-    }
-
-    #[test]
-    fn exercise_boundaries_cover_puts_calls_and_multiple_regions() {
-        let put = EarlyExercise::american(vec![5.0, 4.0, 3.0, 2.0, 1.0, 0.0]);
-        assert_eq!(put.boundaries(&[5.0, 4.0, 3.0, 2.5, 1.5, 0.5]), vec![3]);
-
-        let call = EarlyExercise::american(vec![0.0, 0.0, 1.0, 2.0]);
-        assert_eq!(call.boundaries(&[0.2, 0.5, 0.9, 1.8]), vec![2]);
-
-        let multiple = EarlyExercise::american(vec![2.0; 5]);
-        assert_eq!(multiple.boundaries(&[1.0, 3.0, 4.0, 1.0, 0.0]), vec![1, 3]);
-
-        let payoff = EarlyExercise::american(vec![3.0, 2.0, 1.0]);
-        assert!(payoff.boundaries(&[10.0, 9.0, 8.0]).is_empty());
-        assert!(payoff.boundaries(&[0.1, 0.1, 0.1]).is_empty());
     }
 
     #[test]

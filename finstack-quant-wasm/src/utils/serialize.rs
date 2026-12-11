@@ -134,6 +134,96 @@ fn restore_non_finite<T: NonFiniteFields>(object: &JsValue) -> Result<(), JsValu
     Ok(())
 }
 
+/// Decode the `T::NON_FINITE_FIELDS` sentinels of the `T` object nested under
+/// `key` on an already serialized result.
+///
+/// # Errors
+///
+/// Returns the `Reflect` failure if a property cannot be read or written.
+pub(crate) fn restore_non_finite_at<T: NonFiniteFields>(
+    object: &JsValue,
+    key: &str,
+) -> Result<(), JsValue> {
+    restore_non_finite::<T>(&js_sys::Reflect::get(object, &JsValue::from_str(key))?)
+}
+
+/// Decode the sentinel strings among the values of the map stored under
+/// `key` on an already serialized object (a map whose values use
+/// `core::wire::non_finite_f64`, such as optimization constraint slacks).
+///
+/// # Errors
+///
+/// Returns the `Reflect` failure if a property cannot be read or written.
+pub(crate) fn restore_non_finite_map(object: &JsValue, key: &str) -> Result<(), JsValue> {
+    let map = js_sys::Reflect::get(object, &JsValue::from_str(key))?;
+    if !map.is_object() {
+        return Ok(());
+    }
+    for entry in js_sys::Object::keys(&js_sys::Object::from(map.clone())).iter() {
+        let value = js_sys::Reflect::get(&map, &entry)?;
+        if let Some(number) = value
+            .as_string()
+            .and_then(|text| non_finite_f64::parse_sentinel(&text))
+        {
+            js_sys::Reflect::set(&map, &entry, &JsValue::from_f64(number))?;
+        }
+    }
+    Ok(())
+}
+
+/// The inverse of [`to_js_value_numeric`] for a result passed back in: a
+/// shallow copy of `object` whose `T::NON_FINITE_FIELDS`, and the values of
+/// each map named in `maps`, carry non-finite numbers as the Rust-owned
+/// sentinel strings, so the copy serializes to JSON the Rust type reads.
+///
+/// A non-object `object` (JSON text) is returned unchanged.
+///
+/// # Errors
+///
+/// Returns the `Reflect` failure if a property cannot be read or written.
+pub(crate) fn encode_non_finite<T: NonFiniteFields>(
+    object: &JsValue,
+    maps: &[&str],
+) -> Result<JsValue, JsValue> {
+    fn sentinel(value: &JsValue) -> Result<Option<JsValue>, JsValue> {
+        #[derive(serde::Serialize)]
+        struct Wire(#[serde(with = "finstack_quant_core::wire::non_finite_f64")] f64);
+        match value.as_f64() {
+            Some(number) if !number.is_finite() => to_js_value(&Wire(number)).map(Some),
+            _ => Ok(None),
+        }
+    }
+    fn shallow_copy(value: &JsValue) -> JsValue {
+        js_sys::Object::assign(&js_sys::Object::new(), &js_sys::Object::from(value.clone())).into()
+    }
+
+    if !object.is_object() || js_sys::Array::is_array(object) {
+        return Ok(object.clone());
+    }
+    let copy = shallow_copy(object);
+    for &field in T::NON_FINITE_FIELDS {
+        let key = JsValue::from_str(field);
+        if let Some(text) = sentinel(&js_sys::Reflect::get(&copy, &key)?)? {
+            js_sys::Reflect::set(&copy, &key, &text)?;
+        }
+    }
+    for &field in maps {
+        let key = JsValue::from_str(field);
+        let map = js_sys::Reflect::get(&copy, &key)?;
+        if !map.is_object() {
+            continue;
+        }
+        let map = shallow_copy(&map);
+        for entry in js_sys::Object::keys(&js_sys::Object::from(map.clone())).iter() {
+            if let Some(text) = sentinel(&js_sys::Reflect::get(&map, &entry)?)? {
+                js_sys::Reflect::set(&map, &entry, &text)?;
+            }
+        }
+        js_sys::Reflect::set(&copy, &key, &map)?;
+    }
+    Ok(copy)
+}
+
 /// Serialize a value to a JSON-compatible `JsValue` while preserving Rust
 /// 64-bit integers as JavaScript `BigInt` values.
 ///

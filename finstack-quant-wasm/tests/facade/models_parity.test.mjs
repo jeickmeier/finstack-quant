@@ -291,10 +291,8 @@ const PROFILE = {
   bid: 99.95,
   ask: 100.05,
   avg_daily_volume: 1_000_000.0,
-  avg_trade_size: 500.0,
   spread_volatility: 0.0002,
   spread_volatility_kind: 'relative',
-  observation_days: 20,
 };
 const TRADE = {
   quantity: 50_000.0,
@@ -668,7 +666,6 @@ const CASES = {
     factorCredit.VolHorizon.nSteps(5).n,
     factorCredit.VolHorizon.parse('{"n_steps": 3}').kind,
     factorCredit.VolHorizon.oneStep().kind,
-    factorCredit.VolHorizon.unconditional().kind,
   ],
   'factor.covariance_matrix': () => {
     const matrix = { factor_ids: ['rates', 'credit'], n: 2, data: [0.04, 0.01, 0.01, 0.09] };
@@ -933,11 +930,7 @@ const CASES = {
           [0.1, 0.11],
           [0.01, 0.012],
           [0.002, 0.003],
-          {
-            deltaConvention: 'forward_unadjusted',
-            atmConvention: 'delta_neutral_straddle',
-            butterflyConvention: 'smile',
-          }
+          {}
         ),
         [1.1 * Math.exp(0.01 * 0.5), 1.1 * Math.exp(0.01 * 1.0)],
         'vol'

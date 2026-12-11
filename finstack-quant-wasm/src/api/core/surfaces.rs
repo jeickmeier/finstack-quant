@@ -12,7 +12,6 @@ use crate::utils::wire::{label, parse_label};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::currency::Currency as RustCurrency;
 use finstack_quant_core::market_data::surfaces::{
-    FxAtmConvention, FxButterflyConvention, FxDeltaConvention,
     FxDeltaVolSurface as RustFxDeltaVolSurface, FxDeltaVolSurfaceParams, SabrParameterData,
     VolCube as RustVolCube, VolCubeExpirySlice as RustVolCubeExpirySlice, VolGridOpts,
     VolInterpolationMode, VolQuoteType, VolSurface as RustVolSurface, VolSurfaceAxis,
@@ -346,9 +345,6 @@ fn parse_currency_pair(value: &JsValue) -> Result<CurrencyPair, JsValue> {
 struct ParsedFxSurfaceOptions {
     rr10d: Option<Vec<f64>>,
     bf10d: Option<Vec<f64>>,
-    delta_convention: FxDeltaConvention,
-    atm_convention: FxAtmConvention,
-    butterfly_convention: FxButterflyConvention,
     expiry_clock: Option<finstack_quant_core::dates::VolatilityClock>,
 }
 
@@ -384,26 +380,22 @@ fn option_field(obj: &js_sys::Object, name: &str) -> Result<JsValue, JsValue> {
         .map_err(|_| invalid_type(&format!("options.{name}"), "could not read property"))
 }
 
-fn parse_fx_surface_options(opts_val: &JsValue) -> Result<ParsedFxSurfaceOptions, JsValue> {
-    const ALLOWED_KEYS: [&str; 6] = [
-        "rr10d",
-        "bf10d",
-        "deltaConvention",
-        "atmConvention",
-        "butterflyConvention",
-        "expiryClock",
-    ];
+fn parse_fx_surface_options(opts_val: Option<&JsValue>) -> Result<ParsedFxSurfaceOptions, JsValue> {
+    const ALLOWED_KEYS: [&str; 3] = ["rr10d", "bf10d", "expiryClock"];
+    let Some(opts_val) = opts_val.filter(|value| !value.is_undefined() && !value.is_null()) else {
+        return Ok(ParsedFxSurfaceOptions {
+            rr10d: None,
+            bf10d: None,
+            expiry_clock: None,
+        });
+    };
     let obj = parse_option_bag(
         opts_val,
         "FxDeltaVolSurface",
         "FxDeltaVolSurfaceOptions",
         &ALLOWED_KEYS,
     )?;
-    let label = |name: &str| js_string(&option_field(&obj, name)?, &format!("options.{name}"));
     Ok(ParsedFxSurfaceOptions {
-        delta_convention: parse_label(&label("deltaConvention")?)?,
-        atm_convention: parse_label(&label("atmConvention")?)?,
-        butterfly_convention: parse_label(&label("butterflyConvention")?)?,
         rr10d: js_opt_f64_seq(Some(&option_field(&obj, "rr10d")?), "options.rr10d")?,
         bf10d: js_opt_f64_seq(Some(&option_field(&obj, "bf10d")?), "options.bf10d")?,
         expiry_clock: js_opt_volatility_clock(
@@ -417,8 +409,9 @@ fn parse_fx_surface_options(opts_val: &JsValue) -> Result<ParsedFxSurfaceOptions
 /// 10-delta wings).
 ///
 /// Stores market-standard FX delta quotes (Wystup 2006, Clark 2011) on an
-/// explicit `BASE/QUOTE` currency pair under the closed profile
-/// (`forward_unadjusted`, `delta_neutral_straddle`, `smile`). Use
+/// explicit `BASE/QUOTE` currency pair under one fixed quote profile:
+/// premium-unadjusted forward deltas, forward delta-neutral-straddle ATM and
+/// arithmetic smile butterflies. Use
 /// `models.volatility` (`getFxDeltaVol`, `getFxDeltaPillarVols`,
 /// `materializeFxDeltaSurface`) for evaluation; this type does not convert
 /// quotes to strikes itself.
@@ -433,8 +426,7 @@ fn parse_fx_surface_options(opts_val: &JsValue) -> Result<ParsedFxSurfaceOptions
 ///   [1],
 ///   [0.12],
 ///   [0.01],
-///   [0.002],
-///   { deltaConvention: "forward_unadjusted", atmConvention: "delta_neutral_straddle", butterflyConvention: "smile" }
+///   [0.002]
 /// );
 /// console.log(surface.id, surface.pair, surface.quoteType, surface.expiries.length);
 /// surface.free();
@@ -446,12 +438,11 @@ pub struct JsFxDeltaVolSurface {
 
 #[wasm_bindgen(js_class = FxDeltaVolSurface)]
 impl JsFxDeltaVolSurface {
-    /// Construct an FX delta-quoted vol surface with 25-delta wings and
-    /// explicit pair and convention options (Rust `FxDeltaVolSurface::from_params`).
+    /// Construct an FX delta-quoted vol surface with 25-delta wings on an
+    /// explicit pair (Rust `FxDeltaVolSurface::from_params`).
     ///
-    /// The required `options` object supplies all three convention labels.
-    /// It also accepts paired 10-delta wings (`rr10d` and `bf10d`) and an
-    /// optional `expiryClock`. Unknown option keys are rejected.
+    /// The optional `options` object accepts paired 10-delta wings (`rr10d`
+    /// and `bf10d`) and an `expiryClock`. Unknown option keys are rejected.
     ///
     /// # Arguments
     /// * `id`       - Non-empty stable surface identifier.
@@ -460,7 +451,7 @@ impl JsFxDeltaVolSurface {
     /// * `atm_vols` - Positive ATM delta-neutral straddle vols per expiry (decimal).
     /// * `rr25d`    - 25-delta risk reversal per expiry (call vol − put vol, decimal).
     /// * `bf25d`    - 25-delta butterfly per expiry (wing avg − ATM, decimal).
-    /// * `options`  - Required `FxDeltaVolSurfaceOptions` bag (`rr10d`, `bf10d`, `deltaConvention`, `atmConvention`, `butterflyConvention`, `expiryClock`).
+    /// * `options`  - Optional `FxDeltaVolSurfaceOptions` bag (`rr10d`, `bf10d`, `expiryClock`).
     ///
     /// # Errors
     ///
@@ -475,7 +466,7 @@ impl JsFxDeltaVolSurface {
     /// @param atmVols - ATM delta-neutral straddle vols per expiry (decimal).
     /// @param rr25d - 25-delta risk reversal per expiry (call vol − put vol, decimal).
     /// @param bf25d - 25-delta butterfly per expiry (wing avg − ATM, decimal).
-    /// @param options - Three required FX convention labels, optional paired 10-delta wings, and an optional expiry clock.
+    /// @param options - Optional paired 10-delta wings and expiry clock; omitted means 25-delta wings only and no clock.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -485,7 +476,8 @@ impl JsFxDeltaVolSurface {
         atm_vols: JsValue,
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] rr25d: JsValue,
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] bf25d: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "FxDeltaVolSurfaceOptions")] options: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "FxDeltaVolSurfaceOptions | null")]
+        options: Option<JsValue>,
     ) -> Result<JsFxDeltaVolSurface, JsValue> {
         let id = js_string(&id, "id")?;
         let pair = parse_currency_pair(&pair)?;
@@ -493,13 +485,10 @@ impl JsFxDeltaVolSurface {
         let atm_vols = js_f64_seq(&atm_vols, "atmVols")?;
         let rr25d = js_f64_seq(&rr25d, "rr25d")?;
         let bf25d = js_f64_seq(&bf25d, "bf25d")?;
-        let opts = parse_fx_surface_options(&options)?;
+        let opts = parse_fx_surface_options(options.as_ref())?;
         let surface = RustFxDeltaVolSurface::from_params(FxDeltaVolSurfaceParams {
             id: CurveId::new(id),
             pair,
-            delta_convention: opts.delta_convention,
-            atm_convention: opts.atm_convention,
-            butterfly_convention: opts.butterfly_convention,
             expiries,
             atm_vols,
             rr_25d: rr25d,
@@ -560,24 +549,6 @@ impl JsFxDeltaVolSurface {
     #[wasm_bindgen(getter, js_name = bf10d)]
     pub fn bf_10d(&self) -> Option<Box<[f64]>> {
         self.inner.bf_10d().map(Into::into)
-    }
-
-    /// Forward delta convention (`"forward_unadjusted"`).
-    #[wasm_bindgen(getter, js_name = deltaConvention)]
-    pub fn delta_convention(&self) -> Result<String, JsValue> {
-        label(&self.inner.delta_convention())
-    }
-
-    /// ATM strike convention (`"delta_neutral_straddle"`).
-    #[wasm_bindgen(getter, js_name = atmConvention)]
-    pub fn atm_convention(&self) -> Result<String, JsValue> {
-        label(&self.inner.atm_convention())
-    }
-
-    /// Butterfly quote convention (`"smile"`).
-    #[wasm_bindgen(getter, js_name = butterflyConvention)]
-    pub fn butterfly_convention(&self) -> Result<String, JsValue> {
-        label(&self.inner.butterfly_convention())
     }
 
     /// Output volatility quote type (`"black_lognormal"`).

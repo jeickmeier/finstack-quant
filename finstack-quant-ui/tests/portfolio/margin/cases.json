@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "finstack-quant/valuations/tests/instruments/pricing-cases.json",
-      "sha256": "39ff29066b555fbd26ee5fb37e582eb5687386079049145d811e7cc1960c6c88"
+      "sha256": "5a27aa59c95729ca3e4d48d10dc7eeeeb6145b271e77aa4c6a5a688b3f273fee"
     },
     {
       "path": "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",
@@ -19,7 +19,7 @@
     }
   ],
   "asOf": "2023-12-28",
-  "specJson": "{\"id\":\"MARGIN-BOOK\",\"name\":\"Margined rates book\",\"base_currency\":\"USD\",\"as_of\":\"2023-12-28\",\"entities\":{\"RATES\":{\"id\":\"RATES\",\"name\":\"Rates\"}},\"positions\":[{\"position_id\":\"IRS-A\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-A\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-A\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"USD-REGULATORY-CSA\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}],\"rehypothecation_allowed\":false},\"call_timing\":{\"notification_deadline_hours\":13,\"response_deadline_hours\":2,\"dispute_resolution_days\":1,\"delivery_grace_days\":0},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":1,\"unit\":\"units\"},{\"position_id\":\"IRS-B\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-B\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-B\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"CSA-B\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}],\"rehypothecation_allowed\":false},\"call_timing\":{\"notification_deadline_hours\":13,\"response_deadline_hours\":2,\"dispute_resolution_days\":1,\"delivery_grace_days\":0},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":2,\"unit\":\"units\"},{\"position_id\":\"DEP-1\",\"entity_id\":\"RATES\",\"instrument_id\":\"DEP-USD-6M\",\"instrument_spec\":{\"spec\":{\"attributes\":{},\"business_day_convention\":\"modified_following\",\"calendar_id\":null,\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"fixed_rate\":\"0.045\",\"id\":\"DEP-USD-6M\",\"maturity\":\"2024-07-01\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"start_date\":\"2024-01-03\"},\"type\":\"deposit\"},\"quantity\":1,\"unit\":\"units\"}]}",
+  "specJson": "{\"id\":\"MARGIN-BOOK\",\"name\":\"Margined rates book\",\"base_currency\":\"USD\",\"as_of\":\"2023-12-28\",\"entities\":{\"RATES\":{\"id\":\"RATES\",\"name\":\"Rates\"}},\"positions\":[{\"position_id\":\"IRS-A\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-A\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-A\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"USD-REGULATORY-CSA\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}]},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":1,\"unit\":\"units\"},{\"position_id\":\"IRS-B\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-B\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-B\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"CSA-B\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}]},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":2,\"unit\":\"units\"},{\"position_id\":\"DEP-1\",\"entity_id\":\"RATES\",\"instrument_id\":\"DEP-USD-6M\",\"instrument_spec\":{\"spec\":{\"attributes\":{},\"business_day_convention\":\"modified_following\",\"calendar_id\":null,\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"fixed_rate\":\"0.045\",\"id\":\"DEP-USD-6M\",\"maturity\":\"2024-07-01\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"start_date\":\"2024-01-03\"},\"type\":\"deposit\"},\"quantity\":1,\"unit\":\"units\"}]}",
   "cases": [
     {
       "name": "no-collateral",
@@ -29,13 +29,13 @@
         "as_of": "2023-12-28",
         "base_currency": "USD",
         "total_initial_margin": {
-          "amount": "844853.0047169991",
+          "amount": "845280.7991100145",
           "currency": "USD"
         },
         "by_csa": {
           "CSA-B": {
             "gross_initial_margin": {
-              "amount": "563235.3364779995",
+              "amount": "563520.5327400096",
               "currency": "USD"
             },
             "required_collateral": {
@@ -54,7 +54,7 @@
           },
           "USD-REGULATORY-CSA": {
             "gross_initial_margin": {
-              "amount": "281617.66823899973",
+              "amount": "281760.2663700048",
               "currency": "USD"
             },
             "required_collateral": {
@@ -89,7 +89,7 @@
           "currency": "USD"
         },
         "total_margin": {
-          "amount": "844853.0047169991",
+          "amount": "845280.7991100145",
           "currency": "USD"
         },
         "netting_sets": [
@@ -102,7 +102,7 @@
             "csa_id": "CSA-B",
             "as_of": "2023-12-28",
             "initial_margin": {
-              "amount": "563235.3364779995",
+              "amount": "563520.5327400096",
               "currency": "USD"
             },
             "variation_margin": {
@@ -110,7 +110,7 @@
               "currency": "USD"
             },
             "total_margin": {
-              "amount": "563235.3364779995",
+              "amount": "563520.5327400096",
               "currency": "USD"
             },
             "position_count": 1,
@@ -119,15 +119,16 @@
             "sensitivities": {
               "base_currency": "USD",
               "ir_delta": [
-                ["USD", "10Y", 84.38926881272346],
+                ["USD", "10Y", 33.755707525089385],
                 ["USD", "15Y", 0],
                 ["USD", "1Y", 51.145708265015855],
                 ["USD", "20Y", 0],
                 ["USD", "2Y", 139.28053029929288],
                 ["USD", "30Y", 0],
+                ["USD", "3M", -28.603175882715732],
                 ["USD", "3Y", 222.8798899485264],
-                ["USD", "5Y", 8900.545168205863],
-                ["USD", "6M", -12.971304635284469]
+                ["USD", "5Y", 8951.178729493498],
+                ["USD", "6M", 15.631871247431263]
               ],
               "ir_vega": [],
               "credit_qualifying_delta": [],
@@ -144,7 +145,7 @@
             },
             "im_breakdown": {
               "IR_Delta": {
-                "amount": "563235.3364779995",
+                "amount": "563520.5327400096",
                 "currency": "USD"
               }
             }
@@ -158,7 +159,7 @@
             "csa_id": "USD-REGULATORY-CSA",
             "as_of": "2023-12-28",
             "initial_margin": {
-              "amount": "281617.66823899973",
+              "amount": "281760.2663700048",
               "currency": "USD"
             },
             "variation_margin": {
@@ -166,7 +167,7 @@
               "currency": "USD"
             },
             "total_margin": {
-              "amount": "281617.66823899973",
+              "amount": "281760.2663700048",
               "currency": "USD"
             },
             "position_count": 1,
@@ -175,15 +176,16 @@
             "sensitivities": {
               "base_currency": "USD",
               "ir_delta": [
-                ["USD", "10Y", 42.19463440636173],
+                ["USD", "10Y", 16.877853762544692],
                 ["USD", "15Y", 0],
                 ["USD", "1Y", 25.572854132507928],
                 ["USD", "20Y", 0],
                 ["USD", "2Y", 69.64026514964644],
                 ["USD", "30Y", 0],
+                ["USD", "3M", -14.301587941357866],
                 ["USD", "3Y", 111.4399449742632],
-                ["USD", "5Y", 4450.272584102931],
-                ["USD", "6M", -6.485652317642234]
+                ["USD", "5Y", 4475.589364746749],
+                ["USD", "6M", 7.815935623715632]
               ],
               "ir_vega": [],
               "credit_qualifying_delta": [],
@@ -200,7 +202,7 @@
             },
             "im_breakdown": {
               "IR_Delta": {
-                "amount": "281617.66823899973",
+                "amount": "281760.2663700048",
                 "currency": "USD"
               }
             }
@@ -224,13 +226,13 @@
         "as_of": "2023-12-28",
         "base_currency": "USD",
         "total_initial_margin": {
-          "amount": "844853.0047169991",
+          "amount": "845280.7991100145",
           "currency": "USD"
         },
         "by_csa": {
           "CSA-B": {
             "gross_initial_margin": {
-              "amount": "563235.3364779995",
+              "amount": "563520.5327400096",
               "currency": "USD"
             },
             "required_collateral": {
@@ -249,7 +251,7 @@
           },
           "USD-REGULATORY-CSA": {
             "gross_initial_margin": {
-              "amount": "281617.66823899973",
+              "amount": "281760.2663700048",
               "currency": "USD"
             },
             "required_collateral": {
@@ -284,7 +286,7 @@
           "currency": "USD"
         },
         "total_margin": {
-          "amount": "844853.0047169991",
+          "amount": "845280.7991100145",
           "currency": "USD"
         },
         "netting_sets": [
@@ -297,7 +299,7 @@
             "csa_id": "CSA-B",
             "as_of": "2023-12-28",
             "initial_margin": {
-              "amount": "563235.3364779995",
+              "amount": "563520.5327400096",
               "currency": "USD"
             },
             "variation_margin": {
@@ -305,7 +307,7 @@
               "currency": "USD"
             },
             "total_margin": {
-              "amount": "563235.3364779995",
+              "amount": "563520.5327400096",
               "currency": "USD"
             },
             "position_count": 1,
@@ -314,15 +316,16 @@
             "sensitivities": {
               "base_currency": "USD",
               "ir_delta": [
-                ["USD", "10Y", 84.38926881272346],
+                ["USD", "10Y", 33.755707525089385],
                 ["USD", "15Y", 0],
                 ["USD", "1Y", 51.145708265015855],
                 ["USD", "20Y", 0],
                 ["USD", "2Y", 139.28053029929288],
                 ["USD", "30Y", 0],
+                ["USD", "3M", -28.603175882715732],
                 ["USD", "3Y", 222.8798899485264],
-                ["USD", "5Y", 8900.545168205863],
-                ["USD", "6M", -12.971304635284469]
+                ["USD", "5Y", 8951.178729493498],
+                ["USD", "6M", 15.631871247431263]
               ],
               "ir_vega": [],
               "credit_qualifying_delta": [],
@@ -339,7 +342,7 @@
             },
             "im_breakdown": {
               "IR_Delta": {
-                "amount": "563235.3364779995",
+                "amount": "563520.5327400096",
                 "currency": "USD"
               }
             }
@@ -353,7 +356,7 @@
             "csa_id": "USD-REGULATORY-CSA",
             "as_of": "2023-12-28",
             "initial_margin": {
-              "amount": "281617.66823899973",
+              "amount": "281760.2663700048",
               "currency": "USD"
             },
             "variation_margin": {
@@ -361,7 +364,7 @@
               "currency": "USD"
             },
             "total_margin": {
-              "amount": "281617.66823899973",
+              "amount": "281760.2663700048",
               "currency": "USD"
             },
             "position_count": 1,
@@ -370,15 +373,16 @@
             "sensitivities": {
               "base_currency": "USD",
               "ir_delta": [
-                ["USD", "10Y", 42.19463440636173],
+                ["USD", "10Y", 16.877853762544692],
                 ["USD", "15Y", 0],
                 ["USD", "1Y", 25.572854132507928],
                 ["USD", "20Y", 0],
                 ["USD", "2Y", 69.64026514964644],
                 ["USD", "30Y", 0],
+                ["USD", "3M", -14.301587941357866],
                 ["USD", "3Y", 111.4399449742632],
-                ["USD", "5Y", 4450.272584102931],
-                ["USD", "6M", -6.485652317642234]
+                ["USD", "5Y", 4475.589364746749],
+                ["USD", "6M", 7.815935623715632]
               ],
               "ir_vega": [],
               "credit_qualifying_delta": [],
@@ -395,7 +399,7 @@
             },
             "im_breakdown": {
               "IR_Delta": {
-                "amount": "281617.66823899973",
+                "amount": "281760.2663700048",
                 "currency": "USD"
               }
             }

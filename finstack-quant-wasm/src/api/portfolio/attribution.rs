@@ -3,7 +3,9 @@
 use super::JsPortfolio;
 use crate::api::attribution::PnlReportDetails;
 use crate::api::core::market_context::JsMarketContext;
-use crate::utils::input::{js_f64, js_string, opt_json_text};
+use crate::utils::input::{
+    invalid_type, is_plain_object, js_f64, js_object_prop, js_string, opt_json_text,
+};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_attribution::PnlBucketShare;
 use finstack_quant_portfolio::attribution::{PortfolioAttribution, ReconciliationReport};
@@ -64,11 +66,13 @@ struct PortfolioPnlReport<'a> {
     position_details: IndexMap<&'a PositionId, PnlReportDetails>,
 }
 
-/// Attribute portfolio P&L and project its report using the default configuration.
+/// Attribute portfolio P&L and project its report.
 ///
-/// The explanation, reconciliation and bucket shares come from the native result.
-/// Position details contain the explanation, residual verdict and bucket shares
-/// for each position, keyed by its identifier in the attribution.
+/// The attribution is the one `attributePortfolioPnl` returns for the same
+/// arguments and `options.config`. The explanation, reconciliation and bucket
+/// shares come from that native result. Position details contain the
+/// explanation, residual verdict and bucket shares for each position, keyed by
+/// its identifier in the attribution.
 ///
 /// @param portfolio - Built portfolio whose positions are attributed.
 /// @param marketT0 - Market handle supplying opening prices, curves, fixings and FX.
@@ -76,9 +80,9 @@ struct PortfolioPnlReport<'a> {
 /// @param asOfT0 - ISO-8601 date of the opening snapshot.
 /// @param asOfT1 - ISO-8601 date of the closing snapshot.
 /// @param method - Attribution method wire value, such as `"parallel"` or `{ waterfall: ["carry", "rates_curves"] }`, or the equivalent JSON text.
-/// @param reconciliationTolerance - Maximum absolute reconciliation gap in base-currency units.
+/// @param options - Report options: `reconciliationTolerance`, the maximum absolute reconciliation gap in base-currency units (required, finite), and an optional `config`, a `FinstackConfig` as a plain object or JSON text (omit for the Rust default configuration).
 /// @returns The attribution, explanation, reconciliation, bucket shares and reporting details keyed by position.
-/// @throws TypeError for a mistyped argument, or FinstackError for an invalid date or method, missing pricing or FX inputs, calculation failure, or an unserializable result.
+/// @throws TypeError for a mistyped argument (including `options` that is not an object or a missing `reconciliationTolerance`), or FinstackError for an invalid date, method or config, missing pricing or FX inputs, calculation failure, or an unserializable result.
 #[wasm_bindgen(
     js_name = attributePortfolioPnlWithReport,
     unchecked_return_type = "{ attribution: PortfolioAttribution; explain: string; reconciliation: ReconciliationReport; buckets: PnlBucketShare[]; positionDetails: Record<string, { explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }> }"
@@ -90,14 +94,33 @@ pub fn attribute_portfolio_pnl_with_report(
     #[wasm_bindgen(js_name = "asOfT0", unchecked_param_type = "string")] as_of_t0: JsValue,
     #[wasm_bindgen(js_name = "asOfT1", unchecked_param_type = "string")] as_of_t1: JsValue,
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] method: JsValue,
-    #[wasm_bindgen(js_name = "reconciliationTolerance", unchecked_param_type = "number")]
-    reconciliation_tolerance: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "{ reconciliationTolerance: number; config?: generated.core.FinstackConfig | JsonInput }"
+    )]
+    options: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let attribution = portfolio_pnl(
-        portfolio, market_t0, market_t1, as_of_t0, as_of_t1, method, None,
+    if !is_plain_object(&options) {
+        return Err(invalid_type(
+            "options",
+            "expected an object with reconciliationTolerance",
+        ));
+    }
+    let options = js_sys::Object::from(options);
+    let tolerance = js_f64(
+        &js_object_prop(&options, "reconciliationTolerance")?,
+        "reconciliationTolerance",
     )?;
-    let tolerance = js_f64(&reconciliation_tolerance, "tolerance")?;
-    to_js_value(&PortfolioPnlReport {
+    let config = js_object_prop(&options, "config")?;
+    let attribution = portfolio_pnl(
+        portfolio,
+        market_t0,
+        market_t1,
+        as_of_t0,
+        as_of_t1,
+        method,
+        (!config.is_undefined()).then_some(&config),
+    )?;
+    let js = to_js_value(&PortfolioPnlReport {
         attribution: &attribution,
         explain: attribution.explain(),
         reconciliation: attribution.reconciliation_check(tolerance),
@@ -107,7 +130,10 @@ pub fn attribute_portfolio_pnl_with_report(
             .iter()
             .map(|(id, pnl)| (id, pnl.into()))
             .collect(),
-    })
+    })?;
+    // A residual NaN (buckets that cannot be summed) stays a number.
+    crate::utils::restore_non_finite_at::<ReconciliationReport>(&js, "reconciliation")?;
+    Ok(js)
 }
 
 fn portfolio_pnl(

@@ -96,9 +96,6 @@ fn forward_only_envelope(
                     base_date,
                     index_tenor,
                     discount_curve_id: "USD-OIS".into(),
-                    method: CalibrationMethod::GlobalSolve {
-                        use_analytical_jacobian: false,
-                    },
                     interpolation: Default::default(),
                     extrapolation: ExtrapolationPolicy::Extend,
                     conventions: Default::default(),
@@ -432,9 +429,6 @@ fn forward_curve_fra_repricing() {
                     base_date,
                     index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
                     discount_curve_id: CurveId::from("USD-OIS"),
-                    method: CalibrationMethod::GlobalSolve {
-                        use_analytical_jacobian: false,
-                    },
                     interpolation: Default::default(),
                     extrapolation: ExtrapolationPolicy::Extend,
                     conventions: Default::default(),

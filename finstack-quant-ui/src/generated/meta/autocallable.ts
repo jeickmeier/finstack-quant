@@ -52,7 +52,6 @@ export default [
               "2024-12-31"
             ],
             "past_fixings": [],
-            "path_model": "atm_term_gbm",
             "payment_dates": [
               "2024-03-29",
               "2024-06-28",
@@ -347,13 +346,6 @@ export default [
     "path": "#/$defs/d_090a2e8da3e1c2418317/properties/past_fixings/items/prefixItems/1",
     "source": "https://finstack_quant.dev/schemas/instrument/1/equity/autocallable.schema.json#/$defs/Autocallable/properties/past_fixings/items/prefixItems/1",
     "format": "double"
-  },
-  {
-    "path": "#/$defs/d_090a2e8da3e1c2418317/properties/path_model",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/equity/autocallable.schema.json#/$defs/Autocallable/properties/path_model",
-    "description": "Explicit path model selection.\n\n`AtmTermGbm` is an ATM-term-structure approximation and does not model\nequity strike skew; callers must opt into that limitation.",
-    "ref": "#/$defs/EquityPathModel",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/equity/autocallable.schema.json#/$defs/EquityPathModel"
   },
   {
     "path": "#/$defs/d_090a2e8da3e1c2418317/properties/payment_dates",
@@ -3170,12 +3162,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/instrument/1/equity/autocallable.schema.json#/$defs/InstrumentSchema",
     "const": "finstack_quant.instrument/1",
     "description": "Canonical schema marker for persisted instrument envelopes."
-  },
-  {
-    "path": "#/$defs/d_d0f5a4349d07a8bf07eb",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/equity/autocallable.schema.json#/$defs/EquityPathModel",
-    "const": "atm_term_gbm",
-    "description": "Explicit stochastic model policy for path-dependent equity structures."
   },
   {
     "path": "#/$defs/d_d30540ea90ce7eca3dee",

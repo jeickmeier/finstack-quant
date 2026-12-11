@@ -335,20 +335,20 @@
         "position_contributions": [
           {
             "position_id": "Credit",
-            "avg_tail_pnl": -0.037181923076923085,
-            "pct_of_tail_loss": 0.8261463311251034,
+            "avg_tail_pnl": -0.038738919999999975,
+            "pct_of_tail_loss": 0.843910906316742,
             "worst_scenario_pnl": -0.08
           },
           {
             "position_id": "Equity",
-            "avg_tail_pnl": -0.007755923076923077,
-            "pct_of_tail_loss": 0.17232910146235408,
+            "avg_tail_pnl": -0.007233280000000011,
+            "pct_of_tail_loss": 0.15757393031201639,
             "worst_scenario_pnl": -0.020999
           },
           {
             "position_id": "Rates",
-            "avg_tail_pnl": -0.00006861538461538482,
-            "pct_of_tail_loss": 0.0015245674125424766,
+            "avg_tail_pnl": 0.00006815999999999677,
+            "pct_of_tail_loss": -0.0014848366287585316,
             "worst_scenario_pnl": -0.00484
           }
         ],

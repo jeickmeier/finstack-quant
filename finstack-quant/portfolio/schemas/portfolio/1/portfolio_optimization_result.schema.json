@@ -398,7 +398,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/NonFiniteF64Wire"
       },
-      "description": "Constraint slack values (positive = slack, zero ≈ binding); undefined\naverages use the `\"nan\"` sentinel.",
+      "description": "Constraint slack values (positive = slack, zero ≈ binding); undefined\naverages use the `\"nan\"` sentinel.\n\nKeyed by the constraint's label; an unlabeled metric bound reports as\n`metric_bound[<index>]` (its index in the problem's constraint list),\nthe budget as `budget` and an unlabeled turnover cap as `turnover`.",
       "type": "object"
     },
     "current_weights": {
@@ -409,12 +409,19 @@
       "description": "Pre‑trade weights (current portfolio state).",
       "type": "object"
     },
+    "degraded_positions": {
+      "description": "Positions whose pricing failed, so that their PV came from the PV-only\nfallback and they reported no metrics: any metric the problem reads\nentered as missing (see [`Self::missing_metric_positions`]). Only under\nthe `Zero` and `Exclude` policies; `Strict` fails instead.",
+      "items": {
+        "$ref": "#/$defs/Id"
+      },
+      "type": "array"
+    },
     "implied_quantities": {
       "additionalProperties": {
         "format": "double",
         "type": "number"
       },
-      "description": "Implied target quantities for each position (units / face / notional).\n\nReconstruction depends on the weighting scheme and is always written\nin `Position::quantity` units (lots, shares, face multiplier, or\npercentage points):\n- `ValueWeight`: convert the target PV share through `pv_per_unit`\n  (base PV per 1.0 of `scale_factor()`) and map scale back to quantity\n- `NotionalWeight`: convert the target notional share through\n  `|instrument.notional().amount()|` and map scale back to quantity\n- `UnitScaling`: treat the optimized weight as a quantity multiplier for\n  existing positions, or as the direct target quantity for new candidates\n\nHeld existing positions retain their exact current quantity under every\nscheme, including positions with zero or negligible present value.",
+      "description": "Implied target quantities for each position (units / face / notional).\n\nReconstruction depends on the weighting scheme and is always written\nin `Position::quantity` units (lots, shares, face multiplier, or\npercentage points):\n- `ValueWeight`: convert the target PV share through `pv_per_unit`\n  (base PV per 1.0 of `scale_factor()`) and map scale back to quantity\n- `NotionalWeight`: convert the target notional share through\n  `|instrument.notional().amount()|` and map scale back to quantity\n- `UnitScaling`: treat the optimized weight as a quantity multiplier of\n  the existing position (the scheme admits no candidates)\n\nHeld existing positions retain their exact current quantity under every\nscheme, including positions with zero or negligible present value.",
       "type": "object"
     },
     "label": {
@@ -427,6 +434,13 @@
     "meta": {
       "$ref": "#/$defs/ResultsMeta",
       "description": "Configuration and numerical provenance from the solve."
+    },
+    "missing_metric_positions": {
+      "description": "Positions missing an input the objective or a metric bound reads, in\ndecision order: under `Zero` the coefficient was filled with 0, under\n`Exclude` the position was frozen at its current weight. A position on\n[`Self::degraded_positions`] is listed here when it lacks such an input.",
+      "items": {
+        "$ref": "#/$defs/Id"
+      },
+      "type": "array"
     },
     "objective_value": {
       "$ref": "#/$defs/NonFiniteF64Wire",

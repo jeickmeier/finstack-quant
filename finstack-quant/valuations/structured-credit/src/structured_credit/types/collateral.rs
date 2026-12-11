@@ -37,8 +37,7 @@ use finstack_quant_valuations_fixed_income::term_loan::TermLoan;
 ///
 /// Set at the deal level on [`InstrumentCollateral::call_exercise`] and
 /// overridable per instrument through [`InstrumentExerciseOverride`].
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "policy", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CallExercisePolicy {
     /// Never exercise: the instrument runs to its contractual schedule.
@@ -78,8 +77,7 @@ impl FromStr for CallExercisePolicy {
 }
 
 /// Rule the pool engine applies to holder put options on the collateral.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "policy", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PutExercisePolicy {
     /// Never exercise.
@@ -117,8 +115,7 @@ impl FromStr for PutExercisePolicy {
 }
 
 /// Per-instrument override of the deal-level exercise policies.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InstrumentExerciseOverride {
     /// Identifier of the bond or term loan the override applies to.
@@ -132,8 +129,7 @@ pub struct InstrumentExerciseOverride {
 }
 
 /// Where the interest earned on the deal reserve account is paid.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ReserveInterestDestination {
     /// Interest proceeds available to the waterfall (default).
@@ -187,8 +183,7 @@ fn parse_pool_option<T: serde::de::DeserializeOwned>(
 ///
 /// Exactly one collateral representation may be populated on an
 /// [`super::AssetPool`]: `assets`, `rep_lines` or `instruments`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InstrumentCollateral {
     /// Bonds in any form: fixed, floating, step-up, amortizing, custom

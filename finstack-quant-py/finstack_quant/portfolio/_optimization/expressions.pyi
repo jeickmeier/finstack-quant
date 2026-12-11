@@ -34,6 +34,20 @@ class PerPositionMetric(_FactoryOnly):
         PerPositionMetric
             Metric source reading ``metric_id`` from each position valuation.
 
+        Notes
+        -----
+        Size-independent measures (``"ytm"``, ``"duration_mod"``) enter the
+        optimizer as reported. Currency amounts (``"dv01"``, ``"cs01"``,
+        ``"pv01"``, ``"theta"``) are converted to base currency and expressed
+        per unit of the weighting denominator: per unit of base PV under
+        ``value_weight``, per unit of base notional under ``notional_weight``,
+        so a weighted sum is the book's amount divided by gross PV or
+        notional. Under ``unit_scaling`` the coefficient is the position's
+        base-currency amount. ``optimize`` raises ``PortfolioError`` for a
+        held position whose weight cannot carry an amount (zero PV under
+        ``value_weight``), and for measures that grow with size but are not
+        currency amounts (``"delta"``, ``"gamma"``, ``"vega"``).
+
         Raises
         ------
         ValueError
@@ -65,7 +79,11 @@ class PerPositionMetric(_FactoryOnly):
 
         Notes
         -----
-        This method does not raise; it returns a fixed instance.
+        This method does not raise; it returns a fixed instance. The key is
+        classified as :meth:`metric` is: currency amounts such as
+        ``"bucketed_dv01::USD-OIS::10y"`` are normalized the same way, and
+        size-linear measures that are not currency amounts (``"delta::AAPL"``)
+        make ``optimize`` raise ``PortfolioError``.
 
         Examples
         --------
@@ -909,7 +927,11 @@ class Constraint(_FactoryOnly):
         rhs : float
             Numeric right-hand-side bound in the metric expression's units.
         label : str or None
-            Optional stable label for diagnostics, reporting, and dual values.
+            Name the bound's slack is reported under. Without one the bound
+            reports as ``metric_bound[<index>]`` (its index in the constraint
+            list); :func:`optimize_portfolio` raises ``PortfolioError`` when two
+            constraints report under one name (including ``"budget"`` and the
+            turnover cap's name).
 
         Returns
         -------
@@ -961,6 +983,11 @@ class Constraint(_FactoryOnly):
         This method does not raise; it builds the constraint as given.
         The interval is checked when the problem is optimized:
         :func:`optimize_portfolio` raises ``PortfolioError`` for a non-finite bound or ``min > max``.
+        For an existing position the first matching bound replaces the default
+        box (long ``[0, 1]``, short or negative-PV ``[-1, 0]``), so it may
+        widen it: ``[-0.3, 1.3]`` allows 130/30 leverage and a sign flip.
+        Further matching bounds, and a candidate's own bounds, intersect;
+        an empty intersection raises ``PortfolioError`` naming the position.
 
         Examples
         --------
@@ -1014,7 +1041,9 @@ class Constraint(_FactoryOnly):
         ----------
         rhs : float
             Required total portfolio weight, normally ``1.0`` for a fully
-            invested long-only budget.
+            invested long-only budget. Without a budget the optimizer keeps
+            the starting book's net share, ``net / gross`` of present value
+            (or notional).
 
         Returns
         -------

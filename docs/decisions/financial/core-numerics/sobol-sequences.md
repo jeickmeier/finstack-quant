@@ -133,8 +133,8 @@ remain pending; source-observed behavior is retained below.
 13. **Remove the incompatible generic stream adapter and reconcile real users.**
     Core Sobol stays a vector-point API outside `RandomNumberGenerator`. Remove
     the obsolete core-Sobol `RandomStream` implementation, its private model
-    module and stale references. The generic engine already rejects quasi-random
-    streams; do not add scalar buffering or compatibility. Preserve the dedicated
+    module and stale references. No quasi-random `RandomStream` exists for the
+    generic engine; do not add scalar buffering or compatibility. Preserve the dedicated
     path-dependent whole-point driver, propagating `Result` with up-front
     per-replicate dimension/period/resource checks. Retain its distinct private
     precomputed `SobolPathStream`, but check normal-budget/cursor bounds and
@@ -221,7 +221,7 @@ Unscrambled and seeded-scrambled modes are implemented. [PCG](pseudorandom-and-b
   identifies author file `new-joe-kuo-6.21201`, retrieval 2026-06-11, full-file
   SHA-256 `68eedd2a4e3b659b9695e7aff0f8ac68718bcf620730fc3d3a8c65df2a067441`
   and the [39-row dimensions 2..40 subset](../../../../finstack-quant/core/tests/data/sobol_joe_kuo_d2_40.txt).
-  [Located golden tests](../../../../finstack-quant/core/tests/sobol_golden.rs)
+  [Located golden tests](../../../../finstack-quant/core/src/math/random/sobol.rs)
   compare all 40 x 32 expanded directions and 16-point prefixes in dimensions
   1, 2, 5, 21, 30 and 40. They were not run. Current zero-seed/Owen descriptions
   in those runtime fixtures/docs require reconciliation when the API changes.

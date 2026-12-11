@@ -642,6 +642,9 @@ class CovenantConsequence(_FactoryOnly):
         """
         Require additional collateral.
 
+        Record-only: an applied consequence is recorded with its
+        description, but the capital-structure runtime makes no mechanical
+        change (no collateral balance, haircut or cash movement is modelled).
         Inputs are stored verbatim, so this constructor does not raise.
 
         Parameters
@@ -949,7 +952,8 @@ class Covenant:
     --------
     >>> from finstack_quant.covenants import Covenant, CovenantConsequence, CovenantType
     >>> cov = (
-    ...     Covenant(CovenantType.max_debt_to_ebitda(4.5), "3M", "max_total_leverage")
+    ...     Covenant(CovenantType.max_debt_to_ebitda(4.5), "max_total_leverage")
+    ...     .with_test_frequency("3M")
     ...     .with_cure_period(60)
     ...     .with_consequence(CovenantConsequence.rate_increase(200.0))
     ...     .with_scope("maintenance")
@@ -960,7 +964,7 @@ class Covenant:
     ['rate_increase']
     """
 
-    def __init__(self, covenant_type: CovenantType, test_frequency: Tenor | str, label: str) -> None:
+    def __init__(self, covenant_type: CovenantType, label: str) -> None:
         """
         Create a covenant.
 
@@ -968,11 +972,29 @@ class Covenant:
         ----------
         covenant_type : CovenantType
             Covenant type carrying the static threshold.
+        label : str
+            Instance label used as the report / breach / waiver key.
+
+        Notes
+        -----
+        This constructor does not raise; the type is validated by the
+        ``CovenantType`` argument and the label is accepted as given.
+        """
+
+    def with_test_frequency(self, test_frequency: Tenor | str) -> Covenant:
+        """
+        Return a copy recording the agreement's nominal test frequency.
+
+        Parameters
+        ----------
         test_frequency : Tenor | str
             Descriptive test frequency, a ``Tenor`` or tenor string such as
             ``"3M"`` / ``"1Y"``; the engine does not enforce it.
-        label : str
-            Instance label used as the report / breach / waiver key.
+
+        Returns
+        -------
+        Covenant
+            Copy with ``test_frequency`` set.
 
         Raises
         ------
@@ -980,6 +1002,13 @@ class Covenant:
             If the tenor string cannot be parsed.
         TypeError
             If ``test_frequency`` is neither a ``Tenor`` nor a string.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import Covenant, CovenantType
+        >>> cov = Covenant(CovenantType.min_dscr(1.2), "min_dscr").with_test_frequency("3M")
+        >>> str(cov.test_frequency)
+        '3M'
         """
 
     def with_cure_period(self, days: int | None) -> Covenant:
@@ -1079,7 +1108,7 @@ class Covenant:
         Examples
         --------
         >>> from finstack_quant.covenants import Covenant, CovenantType
-        >>> cov = Covenant(CovenantType.min_dscr(1.2), "3M", "min_dscr")
+        >>> cov = Covenant(CovenantType.min_dscr(1.2), "min_dscr").with_test_frequency("3M")
         >>> Covenant.from_json(cov.to_json()) == cov
         True
         """
@@ -1113,16 +1142,17 @@ class Covenant:
         """
 
     @property
-    def test_frequency(self) -> Tenor:
+    def test_frequency(self) -> Tenor | None:
         """
-        Descriptive test frequency.
+        Descriptive test frequency, when recorded.
 
         This property does not raise.
 
         Returns
         -------
-        Tenor
-            Tenor such as ``3M``; metadata only.
+        Tenor | None
+            Tenor such as ``3M``, or ``None`` when the agreement records none;
+            metadata only.
         """
 
     @property
@@ -1536,7 +1566,7 @@ class CovenantSpec:
     Examples
     --------
     >>> from finstack_quant.covenants import Covenant, CovenantEngine, CovenantSpec, CovenantType, ThresholdSchedule
-    >>> cov = Covenant(CovenantType.max_debt_to_ebitda(7.0), "3M", "max_leverage")
+    >>> cov = Covenant(CovenantType.max_debt_to_ebitda(7.0), "max_leverage").with_test_frequency("3M")
     >>> spec = CovenantSpec(cov, "debt_to_ebitda").with_threshold_schedule(
     ...     ThresholdSchedule([("2026-01-01", 6.5), ("2027-01-01", 6.0)])
     ... )

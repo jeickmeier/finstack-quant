@@ -13,9 +13,7 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
-use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::SettlementType;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_rates::cap_floor::{CapFloor, CapFloorVolType, RateOptionType};
 use rust_decimal::Decimal;
@@ -74,8 +72,6 @@ fn create_standard_cap(as_of: Date, end: Date, strike: f64) -> CapFloor {
         stub: StubKind::ShortFront,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -145,8 +141,6 @@ fn test_floor_theta() {
         stub: StubKind::ShortFront,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),

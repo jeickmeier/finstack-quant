@@ -11,7 +11,6 @@
           "calendar_id": null,
           "day_count": "act_360",
           "discount_curve_id": "USD-OIS",
-          "exercise_style": "european",
           "forward_curve_id": "USD-SOFR-3M",
           "frequency": {
             "count": 3,
@@ -24,7 +23,6 @@
             "currency": "USD"
           },
           "rate_option_type": "cap",
-          "settlement": "cash",
           "start_date": "2024-01-03",
           "strike": "0.03",
           "stub": "short_front",
@@ -182,7 +180,7 @@
     },
     "d_0f0bc7eb50b67f9d73d0": {
       "additionalProperties": false,
-      "description": "Interest rate option instrument.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
+      "description": "Interest rate option instrument.\n\nEvery caplet and floorlet is European and cash-settled; the contract has no\nexercise-style or settlement election.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/d_2c88e4d1e2e4f7c22e02",
@@ -211,11 +209,6 @@
         "discount_curve_id": {
           "$ref": "#/$defs/d_9c3fc047c6fea21344ad",
           "description": "Discount curve identifier"
-        },
-        "exercise_style": {
-          "$ref": "#/$defs/d_cf642f72f55636508ebf",
-          "default": "european",
-          "description": "Exercise style (defaults to European; caps/floors are virtually always European)"
         },
         "forward_curve_id": {
           "$ref": "#/$defs/d_9c3fc047c6fea21344ad",
@@ -292,11 +285,6 @@
           "$ref": "#/$defs/d_f80c8a31d359e1cb5dd4",
           "description": "Scenario-only pricing adjustments."
         },
-        "settlement": {
-          "$ref": "#/$defs/d_16968f039ec47ecf42ad",
-          "default": "cash",
-          "description": "Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)"
-        },
         "spread_bp": {
           "$ref": "#/$defs/d_18f3ba1ec18ab2be13b2",
           "description": "Contractual margin added to the referenced rate, in basis points (10 = 10bp).\n\nTerm-index coupons add this spread after projecting the index. For\novernight coupons, [`OvernightSpreadCompounding`] determines whether it\nis added after compounding or included in every daily factor."
@@ -345,21 +333,6 @@
         "attributes"
       ],
       "type": "object"
-    },
-    "d_16968f039ec47ecf42ad": {
-      "description": "Settlement type for options",
-      "oneOf": [
-        {
-          "const": "physical",
-          "description": "Physical delivery",
-          "type": "string"
-        },
-        {
-          "const": "cash",
-          "description": "Cash settlement",
-          "type": "string"
-        }
-      ]
     },
     "d_18f3ba1ec18ab2be13b2": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2994,26 +2967,6 @@
         {
           "const": "include",
           "description": "Include the spread in every daily overnight compound factor.",
-          "type": "string"
-        }
-      ]
-    },
-    "d_cf642f72f55636508ebf": {
-      "description": "Exercise schedule convention for option models.",
-      "oneOf": [
-        {
-          "const": "european",
-          "description": "Exercise only at expiry.",
-          "type": "string"
-        },
-        {
-          "const": "american",
-          "description": "Exercise at any eligible time through expiry.",
-          "type": "string"
-        },
-        {
-          "const": "bermudan",
-          "description": "Exercise on a finite schedule of eligible dates.",
           "type": "string"
         }
       ]

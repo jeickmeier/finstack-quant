@@ -91,9 +91,6 @@ py_builder_setters!(PyAutocallableBuilder("AutocallableBuilder", module = "finst
     vol_surface_id(value: &str) {
         let value = value.into();
     } => |b| b.vol_surface_id(value);
-    path_model(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "path_model")?;
-    } => |b| b.path_model(value);
     div_yield_id(value: Option<&str>) {
         let value = value.map(Into::into);
     } => |b| b.div_yield_id_opt(value);
@@ -111,6 +108,5 @@ py_py_getters!(PyAutocallable("Autocallable", module = "finstack_quant.valuation
     payment_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.payment_dates);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     final_payoff_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.final_payoff_type);
-    path_model -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.path_model);
     past_fixings -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = crate::bindings::date_utils::dated_values_to_py(py, &s.inner.past_fixings);
 });

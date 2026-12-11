@@ -153,8 +153,7 @@ impl RecoveryModel {
 /// Recovery model specification for configuration and serialization.
 ///
 /// Allows recovery model selection without constructing the full model.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", try_from = "RawRecoverySpec")]
 pub enum RecoverySpec {
     /// Constant recovery rate (current default behavior).
@@ -179,31 +178,21 @@ pub enum RecoverySpec {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum RawRecoverySpec {
     Constant {
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::ClosedUnitIntervalF64Wire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::ClosedUnitIntervalF64Wire")]
         rate: f64,
     },
     MarketCorrelated {
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::ClosedUnitIntervalF64Wire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::ClosedUnitIntervalF64Wire")]
         /// Zero-total-shock recovery location in [0, 1], not the unconditional mean.
         mean_recovery: f64,
-        #[cfg_attr(feature = "json-schema", schemars(range(min = 0.0, max = 0.5)))]
+        #[schemars(range(min = 0.0, max = 0.5))]
         /// Local shock scale in [0, 0.5], not realized recovery standard deviation.
         recovery_volatility: f64,
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::CorrelationWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::CorrelationWire")]
         /// Systematic standard-normal loading in [-1, 1]; positive means low recovery in stress.
         factor_correlation: f64,
     },

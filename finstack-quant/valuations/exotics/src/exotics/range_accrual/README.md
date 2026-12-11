@@ -15,7 +15,7 @@ Import path: `finstack_quant_valuations::instruments::exotics::range_accrual`
 
 | Item | Purpose |
 |------|---------|
-| `RangeAccrual` | The instrument: `id`, `terms`, the three pricing-override containers and `attributes`. `RangeAccrual::builder()`, `example()` (relative bounds), `example_absolute_bounds()`. |
+| `RangeAccrual` | The instrument: `id`, `terms`, the three pricing-override containers and `attributes`. `RangeAccrual::builder()`, `example()` (relative bounds). |
 | `RangeAccrualTerms` | The contract terms (underlying, observation dates, bounds, coupon, notional, market ids, past fixings). `RangeAccrual.terms` holds them and serializes them flat into the `RangeAccrual` payload; `CallableRangeAccrual.range_accrual` holds the same type nested under the `range_accrual` key. Built with `RangeAccrualTerms::builder()`. |
 | `BoundsType` | `Absolute` (default) or `RelativeToInitialSpot`. |
 | `monte_carlo::RangeAccrualPayoff` | The MC payoff, for direct use with the Monte Carlo engine. |
@@ -97,9 +97,6 @@ use finstack_quant_valuations::instruments::exotics::range_accrual::{BoundsType,
 
 // Equity-linked, 95%–105% of initial spot, monthly observations.
 let equity_range = RangeAccrual::example().expect("example");
-
-// Rate-linked bounds (4%–6%), absolute.
-let rate_range = RangeAccrual::example_absolute_bounds().expect("example");
 ```
 
 Building one explicitly — the entry points are `RangeAccrual::builder()` for the

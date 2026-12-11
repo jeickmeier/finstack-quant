@@ -2,12 +2,14 @@
 
 use crate::instruments::pricing::default_rate_calendar_id;
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
+use finstack_quant_cashflows::fixings::ProjectedFixing;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, HolidayCalendar, Tenor,
     adjust, calendar_by_id_strict,
 };
+use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
@@ -94,9 +96,9 @@ pub struct OvernightCouponProjectionInput<'a> {
     pub compounded_spread: f64,
     /// When true, emit per-observation product-rule exposures.
     ///
-    /// Cap/floor and listed-rate futures need the daily loadings. IRS, XCCY,
-    /// TRS, basis, and revolver PV can leave this false so fully future
-    /// discount-curve coupons use the closed-form DF identity.
+    /// With no loadings, eligible coupons may use the discount identity.
+    /// Use [`project_overnight_coupon_daily`] for daily arithmetic with or
+    /// without the corresponding observation data.
     pub need_observation_exposures: bool,
 }
 
@@ -140,6 +142,14 @@ pub struct OvernightCouponProjection {
     pub observation_exposures: Vec<OvernightObservationExposure>,
 }
 
+fn projected_fixing(series_id: &str, date: Date, rate: f64) -> ProjectedFixing {
+    ProjectedFixing {
+        series_id: series_id.to_owned(),
+        date,
+        value: Some(rate),
+    }
+}
+
 impl OvernightCouponProjection {
     /// Iterator of raw daily/observation [`ProjectedFixing`] records for `index_id`.
     ///
@@ -152,14 +162,14 @@ impl OvernightCouponProjection {
     pub fn projected_fixings<'a>(
         &'a self,
         index_id: &str,
-    ) -> impl Iterator<Item = finstack_quant_cashflows::fixings::ProjectedFixing> + 'a {
-        let series_id = finstack_quant_core::market_data::fixings::fixing_series_id(index_id);
+    ) -> impl Iterator<Item = ProjectedFixing> + 'a {
+        let series_id = fixing_series_id(index_id);
         self.observation_exposures.iter().map(move |observation| {
-            finstack_quant_cashflows::fixings::ProjectedFixing {
-                series_id: series_id.clone(),
-                date: observation.observation_start,
-                value: Some(observation.projected_rate),
-            }
+            projected_fixing(
+                &series_id,
+                observation.observation_start,
+                observation.projected_rate,
+            )
         })
     }
 
@@ -367,8 +377,51 @@ pub fn interval_context<'a>(
 /// The sensitivity differentiates the complete product, not a simple endpoint
 /// forward. Realized fixing factors have zero forward sensitivity; every future
 /// factor contributes through the product rule.
+///
+/// # Arguments
+///
+/// * `input` - Coupon dates, conventions, fixing state, curve and exposure
+///   request. Fully projected discount coupons without loadings can telescope.
 pub fn project_overnight_coupon(
     input: OvernightCouponProjectionInput<'_>,
+) -> Result<OvernightCouponProjection> {
+    project_coupon(input, true, None)
+}
+
+/// Compound in observation order, preserving daily rounding even for coupons
+/// whose discount factors would telescope. Use this for PVs that must match
+/// exported daily cashflows without retaining their observation-level data.
+///
+/// # Arguments
+///
+/// * `input` - Coupon dates, day count, curve and fixing state. Set
+///   `need_observation_exposures` only for individual risk loadings.
+/// * `projected_fixings` - Optional schedule buffer. Appends the raw annualized
+///   decimal rate for each observation of `input.fixing_id` in accrual order,
+///   including realized rates and repeated cutoff dates. Unchanged on error.
+pub fn project_overnight_coupon_daily(
+    input: OvernightCouponProjectionInput<'_>,
+    mut projected_fixings: Option<&mut Vec<ProjectedFixing>>,
+) -> Result<OvernightCouponProjection> {
+    let start = projected_fixings.as_ref().map_or(0, |rows| rows.len());
+    let result = project_coupon(input, false, projected_fixings.as_deref_mut());
+    if result.is_err()
+        && let Some(rows) = projected_fixings
+    {
+        rows.truncate(start);
+    }
+    result
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static EXPOSURE_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn project_coupon(
+    input: OvernightCouponProjectionInput<'_>,
+    allow_discount_identity: bool,
+    projected_fixings: Option<&mut Vec<ProjectedFixing>>,
 ) -> Result<OvernightCouponProjection> {
     let day_count_context = DayCountContext {
         calendar: Some(input.fixing_calendar),
@@ -396,7 +449,7 @@ pub fn project_overnight_coupon(
         ));
     }
 
-    if discount_identity_eligible(&input)? {
+    if allow_discount_identity && discount_identity_eligible(&input)? {
         return project_overnight_coupon_discount_identity(input, accrual_year_fraction);
     }
 
@@ -429,18 +482,27 @@ pub fn project_overnight_coupon(
     let mut factor_second_derivative = 0.0_f64;
     let mut fixing_date = None;
     let mut observation_factors = input.need_observation_exposures.then(Vec::new);
+    let mut export = projected_fixings.map(|rows| (rows, fixing_series_id(input.fixing_id)));
     let mut date = window_start;
     while date < window_end {
-        let step_end = date
-            .add_business_days(1, input.fixing_calendar)?
-            .min(window_end);
-        let fixing_day = adjust(
-            date,
-            BusinessDayConvention::Preceding,
-            input.fixing_calendar,
-        )?;
-        let mut obs_start = fixing_day.add_business_days(-lookback_days, input.fixing_calendar)?;
-        let mut obs_end = obs_start.add_business_days(1, input.fixing_calendar)?;
+        let next_business_day = date.add_business_days(1, input.fixing_calendar)?;
+        let step_end = next_business_day.min(window_end);
+        // Only the first step can start on a holiday. The quoted overnight
+        // interval stays whole even when the coupon ends partway through it.
+        let mut obs_start = if date == window_start {
+            adjust(
+                date,
+                BusinessDayConvention::Preceding,
+                input.fixing_calendar,
+            )?
+        } else {
+            date
+        };
+        let mut obs_end = next_business_day;
+        if lookback_days > 0 {
+            obs_start = obs_start.add_business_days(-lookback_days, input.fixing_calendar)?;
+            obs_end = obs_start.add_business_days(1, input.fixing_calendar)?;
+        }
         if let Some((lockout_start, reference_start, reference_end)) = cutoff
             && date >= lockout_start
         {
@@ -529,6 +591,9 @@ pub fn project_overnight_coupon(
                  {compound_factor}"
             )));
         }
+        if let Some((rows, series_id)) = &mut export {
+            rows.push(projected_fixing(series_id, obs_start, rate));
+        }
         if let Some(ref mut factors) = observation_factors {
             factors.push((
                 obs_start,
@@ -545,6 +610,8 @@ pub fn project_overnight_coupon(
     }
 
     let observation_exposures = if let Some(observation_factors) = observation_factors {
+        #[cfg(test)]
+        EXPOSURE_BUILDS.set(EXPOSURE_BUILDS.get() + 1);
         let mut prefixes = Vec::with_capacity(observation_factors.len() + 1);
         prefixes.push(1.0);
         for observation in &observation_factors {

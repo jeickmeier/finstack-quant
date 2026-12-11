@@ -2,10 +2,6 @@
 // JSON wire shape only; runtime constraints remain in the schema.
 
 /**
- * ISO 8601 calendar date string.
- */
-export type Date = string;
-/**
  * Day count convention.
  */
 export type DayCount =
@@ -278,11 +274,11 @@ export type DB556Bbeb1Ecf96C44C5A =
 /**
  * ISO 8601 calendar date string.
  */
-export type Date1 = string;
+export type Date = string;
 /**
- * Opaque string identifier.
+ * ISO 8601 calendar date string.
  */
-export type Id3 = string;
+export type Date1 = string;
 /**
  * Canonical schema marker for persisted instrument envelopes.
  */
@@ -327,10 +323,6 @@ export interface DE71A70936D11Bb04Ba43 {
 export interface D_34C7523897E1E79A3D8C {
   attributes: Attributes;
   /**
-   * Optional Bermudan call provision.
-   */
-  call_provision?: D_97331C606D553B2E79D9 | null;
-  /**
    * Optional cap on each period coupon.
    */
   coupon_cap?: number | null;
@@ -367,10 +359,6 @@ export interface D_34C7523897E1E79A3D8C {
    * Snowball or inverse floater variant.
    */
   variant: "snowball" | "inverse_floater";
-  /**
-   * Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-   */
-  vol_surface_id?: Id3 | null;
 }
 /**
  * Attributes.
@@ -386,28 +374,6 @@ export interface Attributes {
    * User-defined tags for categorization.
    */
   tags?: string[];
-}
-/**
- * Bermudan call provision for callable exotics.
- *
- * Allows the issuer to terminate the note on specified call dates
- * at a specified call price (typically par).
- */
-export interface D_97331C606D553B2E79D9 {
-  /**
-   * Dates on which the issuer can call (must be sorted ascending).
-   */
-  call_dates: Date[];
-  /**
-   * End of the no-call (lockout) period. Call dates on or before this
-   * date are dropped (exclusive bound); `None` means no lockout.
-   */
-  lockout_end?: Date | null;
-  /**
-   * Redemption price in percent of par (`100.0` = par). The pricer pays
-   * `notional * price_pct_of_par / 100` at exercise.
-   */
-  price_pct_of_par: number;
 }
 /**
  * Contractual tenor of the observed floating index (must match the forward curve tenor).

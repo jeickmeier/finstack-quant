@@ -1,6 +1,333 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Results of sensitivity analysis.",
+  "examples": [
+    {
+      "baseline": {
+        "cells": {
+          "cumulative_revenue": {
+            "2025Q1": {
+              "source": "formula",
+              "status": "value",
+              "value": 100
+            },
+            "2025Q2": {
+              "source": "formula",
+              "status": "value",
+              "value": 205
+            },
+            "2025Q3": {
+              "source": "formula",
+              "status": "value",
+              "value": 315.25
+            },
+            "2025Q4": {
+              "source": "formula",
+              "status": "value",
+              "value": 431.0125
+            }
+          },
+          "revenue": {
+            "2025Q1": {
+              "source": "value",
+              "status": "value",
+              "value": 100
+            },
+            "2025Q2": {
+              "source": "forecast",
+              "status": "value",
+              "value": 105
+            },
+            "2025Q3": {
+              "source": "forecast",
+              "status": "value",
+              "value": 110.25
+            },
+            "2025Q4": {
+              "source": "forecast",
+              "status": "value",
+              "value": 115.7625
+            }
+          }
+        },
+        "meta": {
+          "num_nodes": 2,
+          "num_periods": 4,
+          "parallel": false
+        },
+        "node_value_types": {
+          "cumulative_revenue": {
+            "type": "scalar"
+          },
+          "revenue": {
+            "type": "scalar"
+          }
+        },
+        "periods": {
+          "calendar": "gregorian",
+          "periods": [
+            {
+              "end": "2025-04-01",
+              "id": "2025Q1",
+              "is_actual": true,
+              "start": "2025-01-01"
+            },
+            {
+              "end": "2025-07-01",
+              "id": "2025Q2",
+              "is_actual": false,
+              "start": "2025-04-01"
+            },
+            {
+              "end": "2025-10-01",
+              "id": "2025Q3",
+              "is_actual": false,
+              "start": "2025-07-01"
+            },
+            {
+              "end": "2026-01-01",
+              "id": "2025Q4",
+              "is_actual": false,
+              "start": "2025-10-01"
+            }
+          ]
+        },
+        "provenance": {
+          "model_content_hash": "sha256:4bfd361f7737445513d3a1f8347da8f86811ef4e9d2b7719ffc94351ca7a11b3",
+          "model_id": "growth-example",
+          "observation_cutoff": "full_snapshot",
+          "run_id": "sha256:9e0d05e0401de3658d58af6266d05fae99accf689c745475102503aad2e4e230"
+        },
+        "schema_version": 1
+      },
+      "config": {
+        "mode": "diagonal",
+        "parameters": [
+          {
+            "base_value": 105,
+            "perturbations": [
+              94.5,
+              115.5
+            ],
+            "target": {
+              "kind": "cell",
+              "node_id": "revenue",
+              "period_id": "2025Q2"
+            }
+          }
+        ],
+        "target_metrics": [
+          "cumulative_revenue"
+        ]
+      },
+      "scenarios": [
+        {
+          "parameter_values": {
+            "revenue@2025Q2": 94.5
+          },
+          "results": {
+            "cells": {
+              "cumulative_revenue": {
+                "2025Q1": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 100
+                },
+                "2025Q2": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 194.5
+                },
+                "2025Q3": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 304.75
+                },
+                "2025Q4": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 420.5125
+                }
+              },
+              "revenue": {
+                "2025Q1": {
+                  "source": "value",
+                  "status": "value",
+                  "value": 100
+                },
+                "2025Q2": {
+                  "source": "value",
+                  "status": "value",
+                  "value": 94.5
+                },
+                "2025Q3": {
+                  "source": "forecast",
+                  "status": "value",
+                  "value": 110.25
+                },
+                "2025Q4": {
+                  "source": "forecast",
+                  "status": "value",
+                  "value": 115.7625
+                }
+              }
+            },
+            "meta": {
+              "num_nodes": 2,
+              "num_periods": 4,
+              "parallel": false
+            },
+            "node_value_types": {
+              "cumulative_revenue": {
+                "type": "scalar"
+              },
+              "revenue": {
+                "type": "scalar"
+              }
+            },
+            "periods": {
+              "calendar": "gregorian",
+              "periods": [
+                {
+                  "end": "2025-04-01",
+                  "id": "2025Q1",
+                  "is_actual": true,
+                  "start": "2025-01-01"
+                },
+                {
+                  "end": "2025-07-01",
+                  "id": "2025Q2",
+                  "is_actual": false,
+                  "start": "2025-04-01"
+                },
+                {
+                  "end": "2025-10-01",
+                  "id": "2025Q3",
+                  "is_actual": false,
+                  "start": "2025-07-01"
+                },
+                {
+                  "end": "2026-01-01",
+                  "id": "2025Q4",
+                  "is_actual": false,
+                  "start": "2025-10-01"
+                }
+              ]
+            },
+            "provenance": {
+              "model_content_hash": "sha256:344c2f3675b2f3e68489763c0c88a7e084b76ae308418903c620663e675aa47a",
+              "model_id": "growth-example",
+              "observation_cutoff": "full_snapshot",
+              "run_id": "sha256:946f0c565a1be59f61a761e20440b8e2606bbad2c01a576272ed6f98a4e9eeeb"
+            },
+            "schema_version": 1
+          }
+        },
+        {
+          "parameter_values": {
+            "revenue@2025Q2": 115.5
+          },
+          "results": {
+            "cells": {
+              "cumulative_revenue": {
+                "2025Q1": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 100
+                },
+                "2025Q2": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 215.5
+                },
+                "2025Q3": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 325.75
+                },
+                "2025Q4": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 441.5125
+                }
+              },
+              "revenue": {
+                "2025Q1": {
+                  "source": "value",
+                  "status": "value",
+                  "value": 100
+                },
+                "2025Q2": {
+                  "source": "value",
+                  "status": "value",
+                  "value": 115.5
+                },
+                "2025Q3": {
+                  "source": "forecast",
+                  "status": "value",
+                  "value": 110.25
+                },
+                "2025Q4": {
+                  "source": "forecast",
+                  "status": "value",
+                  "value": 115.7625
+                }
+              }
+            },
+            "meta": {
+              "num_nodes": 2,
+              "num_periods": 4,
+              "parallel": false
+            },
+            "node_value_types": {
+              "cumulative_revenue": {
+                "type": "scalar"
+              },
+              "revenue": {
+                "type": "scalar"
+              }
+            },
+            "periods": {
+              "calendar": "gregorian",
+              "periods": [
+                {
+                  "end": "2025-04-01",
+                  "id": "2025Q1",
+                  "is_actual": true,
+                  "start": "2025-01-01"
+                },
+                {
+                  "end": "2025-07-01",
+                  "id": "2025Q2",
+                  "is_actual": false,
+                  "start": "2025-04-01"
+                },
+                {
+                  "end": "2025-10-01",
+                  "id": "2025Q3",
+                  "is_actual": false,
+                  "start": "2025-07-01"
+                },
+                {
+                  "end": "2026-01-01",
+                  "id": "2025Q4",
+                  "is_actual": false,
+                  "start": "2025-10-01"
+                }
+              ]
+            },
+            "provenance": {
+              "model_content_hash": "sha256:ec8b5a60e06e677c20ff3e61e789d13d1b4dc7fc8161eea5f5c4e5b3a8624044",
+              "model_id": "growth-example",
+              "observation_cutoff": "full_snapshot",
+              "run_id": "sha256:c963169cc4d2ff2cddf1d7284e6d6cf677b2c9421c8c5135989c7f245ba8ec12"
+            },
+            "schema_version": 1
+          }
+        }
+      ]
+    }
+  ],
   "properties": {
     "baseline": {
       "anyOf": [
@@ -131,11 +458,6 @@
       ],
       "type": "object"
     },
-    "d_07ccd5501efef381b26a": {
-      "const": "float64",
-      "description": "Numeric mode used for evaluation.",
-      "type": "string"
-    },
     "d_0a5999cddcebb0071355": {
       "description": "Severity level for a check finding, ordered from least to most severe.",
       "oneOf": [
@@ -189,7 +511,7 @@
       ]
     },
     "d_19e8b43df597ad5d55a2": {
-      "description": "Period frequency type.\n\nDefines the frequency of periodic schedules (cashflow rolls, return-series\nresampling, statement reporting). Two different yearly counts exist:\n[`PeriodKind::annualization_factor`] is the conventional statistical\nfactor for explicitly selected observations (daily trading 252), and\n[`PeriodKind::slots_per_year`] is the calendar partition count, defined\nonly for the month-block kinds (record CORE-CONVENTIONS-014 #9).\n\nParses only the canonical snake_case wire values via [`std::str::FromStr`]:\n`daily`, `weekly`, `monthly`, `quarterly`, `semi_annual`, and `annual`.\nAliases, whitespace padding and case variants are rejected.\n\nOrdering follows [`PeriodKind::rank`] (daily through annual). It is a\ndeterministic key order, not a chronology.",
+      "description": "Period frequency type.\n\nDefines the frequency of periodic schedules (cashflow rolls, return-series\nresampling, statement reporting). Two different yearly counts exist:\n[`PeriodKind::annualization_factor`] is the conventional statistical\nfactor for explicitly selected observations (daily trading 252), and\n[`PeriodKind::slots_per_year`] is the calendar partition count, defined\nonly for the month-block kinds (record CORE-CONVENTIONS-014 #9).\n\nParses only the canonical snake_case wire values via [`std::str::FromStr`]:\n`daily`, `weekly`, `monthly`, `quarterly`, `semi_annual`, and `annual`.\nAliases, whitespace padding and case variants are rejected.\n\nOrdering is daily, weekly, monthly, quarterly, semi-annual, annual. It is a\ndeterministic key order, not a chronology.",
       "oneOf": [
         {
           "const": "daily",
@@ -488,6 +810,20 @@
           "type": "object"
         }
       ]
+    },
+    "d_40b661bd2fee249d9b29": {
+      "anyOf": [
+        {
+          "description": "A finite value, written as a JSON number.",
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/d_6c41a2aef9dc591aa89d",
+          "description": "A non-finite value, written as its sentinel string."
+        }
+      ],
+      "description": "An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,\notherwise one of the strings `\"inf\"`, `\"-inf\"` or `\"nan\"`.\n\nContract types store plain `f64` fields with\n`#[serde(with = \"finstack_quant_core::wire::non_finite_f64\")]` and name this\ntype in `#[schemars(with = ...)]`, so the generated schema describes the\nsentinel strings the serializer actually writes."
     },
     "d_41c015bc9e84634e3d38": {
       "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
@@ -955,6 +1291,26 @@
         }
       ]
     },
+    "d_6c41a2aef9dc591aa89d": {
+      "description": "Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.",
+      "oneOf": [
+        {
+          "const": "inf",
+          "description": "`+∞`, written as `\"inf\"`.",
+          "type": "string"
+        },
+        {
+          "const": "-inf",
+          "description": "`-∞`, written as `\"-inf\"`.",
+          "type": "string"
+        },
+        {
+          "const": "nan",
+          "description": "`NaN`, written as `\"nan\"`.",
+          "type": "string"
+        }
+      ]
+    },
     "d_6d88c3cd9765d62eaff0": {
       "additionalProperties": false,
       "description": "An ordered bridge from a reported metric to a separately named adjusted\nmetric (for example reported EBITDA to adjusted EBITDA).",
@@ -1194,7 +1550,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Require additional collateral",
+          "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled.",
           "properties": {
             "require_collateral": {
               "additionalProperties": false,
@@ -1319,7 +1675,7 @@
                   "type": "string"
                 },
                 "value": {
-                  "$ref": "#/$defs/d_d2458ef8e558d1360642",
+                  "$ref": "#/$defs/d_40b661bd2fee249d9b29",
                   "description": "The actual non-finite value, encoded as `\"nan\"`, `\"inf\"`, or `\"-inf\"`."
                 }
               },
@@ -2913,20 +3269,6 @@
         }
       ]
     },
-    "d_d2458ef8e558d1360642": {
-      "oneOf": [
-        {
-          "type": "number"
-        },
-        {
-          "enum": [
-            "nan",
-            "inf",
-            "-inf"
-          ]
-        }
-      ]
-    },
     "d_d812cec4e88e45c1b673": {
       "additionalProperties": false,
       "description": "Execution statistics for a statement-model evaluation.\n\nDistinct from [`finstack_quant_core::config::ResultsMeta`], which is the\nworkspace-wide *audit* stamp (numeric mode, rounding context, FX policy).\nThis type records how the evaluation *ran* — timing, graph size, warnings.",
@@ -2951,11 +3293,6 @@
           "format": "uint",
           "minimum": 0,
           "type": "integer"
-        },
-        "numeric_mode": {
-          "$ref": "#/$defs/d_07ccd5501efef381b26a",
-          "default": "float64",
-          "description": "Numeric mode used for evaluation"
         },
         "parallel": {
           "default": false,
@@ -3139,7 +3476,6 @@
           "meta": {
             "num_nodes": 1,
             "num_periods": 2,
-            "numeric_mode": "float64",
             "parallel": false
           },
           "node_value_types": {

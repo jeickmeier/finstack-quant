@@ -92,17 +92,13 @@
 //! ```
 
 // The framework crate's exported macros keep their `finstack_quant_valuations::` paths.
-pub use finstack_quant_valuations_core::{
-    impl_empty_cashflow_provider, impl_focused_pricing_overrides, impl_future_option_instrument,
-    impl_instrument_base, register_generic, register_metrics, validate_on_deserialize,
-};
-
-#[doc(hidden)]
-pub use finstack_quant_valuations_core::serde_defaults;
 pub use finstack_quant_valuations_core::{constants, margin, market, recalibration};
+pub use finstack_quant_valuations_core::{
+    impl_empty_cashflow_provider, impl_focused_pricing_overrides, impl_instrument_base,
+    register_generic, register_metrics,
+};
 /// Metrics framework, registry, aggregation, and Historical VaR.
 pub mod metrics;
-/// Pricing dispatch and registry infrastructure.
 pub mod pricer;
 /// Valuation results, DataFrame export, and display field-unit metadata.
 pub mod results;

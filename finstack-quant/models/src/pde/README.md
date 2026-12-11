@@ -40,7 +40,7 @@ pricers supply instrument terms and market data.
 | [`problem.rs`](problem.rs) | `PdeProblem1D` — `diffusion`/`convection`/`reaction`/`source`, terminal condition, two boundaries, `is_time_homogeneous` |
 | [`problem2d.rs`](problem2d.rs) | `PdeProblem2D` — `diffusion_xx`/`_yy`, `mixed_diffusion`, `convection_x`/`_y`, `reaction`, `source`, terminal condition, four edge boundaries |
 | [`boundary.rs`](boundary.rs) | `BoundaryCondition::{Dirichlet, Neumann, Linear, LinearInExp, Degenerate}` |
-| [`grid.rs`](grid.rs) | `Grid1D` (uniform / sinh-concentrated / user points), `PdeGridError`, `pub(crate)` `find_interval` and `find_nearest` |
+| [`grid.rs`](grid.rs) | `Grid1D` (uniform / sinh-concentrated / user points), `PdeGridError`, `pub(crate)` `find_interval` |
 | [`grid2d.rs`](grid2d.rs) | `Grid2D` tensor product, row-major indexing, bilinear interpolation |
 | [`operator.rs`](operator.rs) | `TridiagOperator` assembly, boundary elimination, Thomas solve, `ThomasError` |
 | [`operator2d.rs`](operator2d.rs) | `Operators2D` (per-line directional tridiagonals + cross-derivative coefficients), the monotone upwind switch, `apply_cross_derivative` |
@@ -249,42 +249,27 @@ grid, halving with each doubling.
 Bermudan exercise takes `max(u, payoff)` on each exercise date, which is the
 contract rather than an approximation of it.
 
-`boundaries` returns every transition between exercise (`u ≤ payoff`) and
-continuation (`u > payoff`) in the solution at a time level. Each index is the
-higher-coordinate node of the adjacent pair crossing a boundary. This handles
-calls, puts, and multiple exercise regions; an entirely continuing or exercised
-grid has no interior transition. Payoff dimensions and finite values are
-validated before mutation, and the solver builder rejects malformed payoff
-vectors before pricing starts.
+Payoff dimensions and finite values are validated before mutation, and the
+solver builder rejects malformed payoff vectors before pricing starts.
 
 Bermudan exercise times are matched against the step's `t_to` with a `1e-10`
 absolute tolerance, so they must land on the time grid. `Solver1D` generates a
 uniform grid (`ThetaStepper::time_levels`), so schedule them accordingly.
 
-### Solution and Greeks
+### Solution
 
-`PdeSolution` carries `grid`, `values` (all nodes, boundaries included),
-`exercise_boundary: Option<Vec<(time, spot_level)>>`, and `n_time_steps`.
-`interpolate(x)` is linear. `delta(x)` and `gamma(x)` use the non-uniform
-stencils **centered on the node nearest `x`**, not on the left node of the
-containing interval: a left-anchored difference evaluates the slope at the cell
-midpoint, up to a full cell away on a concentrated grid, which misstates a
-fast-varying delta or a peaked gamma. At the first/last node `delta` falls back
-to a one-sided difference.
+`PdeSolution` carries `grid` and `values` (all nodes, boundaries included).
+`interpolate(x)` is linear. Coordinates are the problem's, not the
+instrument's: under the log-spot bridges `x = ln S`.
 
-Coordinates are the problem's, not the instrument's. Under the log-spot bridges
-`delta` returns `∂V/∂x = S·∂V/∂S`; **divide by `S`** for spot delta.
-
-No production pricer reads these accessors. All three PDE pricers return PV only
-and let the metric layer produce Greeks by bump-and-revalue, so `delta`, `gamma`,
-`delta_x`, `gamma_x`, and `exercise_boundary` are currently exercised by tests
-alone.
+The solution exposes no Greeks. All three PDE pricers return PV only and let
+the metric layer produce Greeks by bump-and-revalue.
 
 ## 2D solver (Modified Craig-Sneyd ADI)
 
 `Operators2D::assemble` builds one `TridiagOperator` per interior y-level along
 x (`op_x[j]`, size `nx_interior`) and one per interior x-level along y
-(`op_y[i]`, size `ny_interior`), plus a flat vector of cross-derivative
+(`op_y[i]`, one entry per interior y-node), plus a flat vector of cross-derivative
 coefficients. **The reaction term `c·u` is split 50/50** between the two
 directional operators so the ADI splitting does not double-count it.
 
@@ -367,8 +352,8 @@ boundary-inclusive `Y₂` for its four-point stencil — and again at `t = 0`.
 
 **`Solver2D` has no early exercise.** `Solver2D::new` takes only a grid and a
 `McsStepper` (plain or `with_damping`), and the `Solver2D` struct has
-no exercise field. `PdeSolution2D` likewise exposes only `interpolate`,
-`delta_x`, and `gamma_x` — there is no variance-direction sensitivity.
+no exercise field. `PdeSolution2D` likewise exposes only `grid`, `values` and
+`interpolate`.
 
 `PdeSolver2DError` mirrors the 1D error set minus the grid variant:
 `MissingGrid`, `MissingStepper`, `NonPositiveMaturity`, `ZeroTimeSteps`, and

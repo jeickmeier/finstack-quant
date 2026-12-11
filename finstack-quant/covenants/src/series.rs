@@ -18,20 +18,15 @@ use crate::forward::{
     CovenantForecast, CovenantForecastConfig, FutureBreach, ModelTimeSeries,
     forecast_breaches_generic, forecast_covenant_generic,
 };
-use crate::metric::{CovenantMetricId, CovenantMetricSource, HashMapMetricSource};
+use crate::metric::{CovenantMetricSource, HashMapMetricSource};
 use crate::report::{CovenantReport, CovenantReportColumns};
-use finstack_quant_core::InputError;
 
 /// Covenant metric values observed (or projected) on one date.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DatedMetrics {
     /// Covenant test date the metric values belong to.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Metric values keyed by covenant metric identifier (for example
     /// `debt_to_ebitda`), in the units the covenant tests expect: ratios in
@@ -40,15 +35,11 @@ pub struct DatedMetrics {
 }
 
 /// Covenant reports produced for one test date of a series evaluation.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DatedCovenantReports {
     /// Test date the covenants were evaluated on.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Reports keyed by stable covenant instance key, in engine order.
     pub reports: IndexMap<String, CovenantReport>,
@@ -157,8 +148,34 @@ impl ModelTimeSeries for DatedMetricSeries {
 
 /// Forecast one numeric covenant over every date of a dated metric series.
 ///
-/// This is [`forecast_covenant_generic`] over all of the series' dates; see it
-/// for the deterministic and stochastic conventions.
+/// The forecast uses the explicit covenant `metric_id` when provided; missing
+/// data for that identifier is an error. Without an explicit identifier it uses
+/// the conventional metric name for the covenant type, or its custom metric
+/// name. A threshold schedule overrides the covenant's static threshold from
+/// its effective date onward. A covenant with an unmet springing
+/// condition is inactive for that period and receives no headroom or breach
+/// probability.
+///
+/// With `config.stochastic == false`, probabilities are deterministic: `0.0`
+/// for pass and `1.0` for breach. With stochastic mode enabled, the function
+/// applies a lognormal GBM overlay using `volatility` and calendar time from
+/// the reference date, in one of two sub-modes selected by `config.num_paths`:
+///
+/// - `num_paths == 0`: closed-form analytic probabilities via [`norm_cdf`](finstack_quant_core::math::special_functions::norm_cdf).
+///   `breach_probability_stderr` is `0.0` (no estimator error).
+/// - `num_paths > 0`: path-consistent Monte Carlo simulation. Each simulated
+///   path draws from an independent [`Pcg64Rng`](finstack_quant_core::math::random::Pcg64Rng) stream keyed by
+///   `(random_seed.unwrap_or(0), path_index)`, so results are
+///   deterministic and independent of evaluation order. With
+///   `config.antithetic` enabled, paths are simulated in `(Z, -Z)` pairs,
+///   which cannot increase variance for a payoff monotone in `Z` (Glasserman
+///   2003, *Monte Carlo Methods in Financial Engineering*, §4.1).
+///   `breach_probability_stderr` carries the Monte Carlo standard error.
+///
+/// Both sub-modes use deterministic decisions for finite non-positive metrics,
+/// where a multiplicative shock is not meaningful. Supplied non-finite data is
+/// rejected. A non-positive earnings denominator is an indeterminate ratio breach
+/// with no projected value or headroom. Inactive tests require no observations.
 ///
 /// # Arguments
 ///
@@ -173,7 +190,7 @@ impl ModelTimeSeries for DatedMetricSeries {
 ///
 /// Returns a validation error for a stochastic `config` without
 /// `reference_date` (a dated row does not say where its reporting period
-/// starts), and otherwise the errors of [`forecast_covenant_generic`]: a
+/// starts), and otherwise a
 /// validation error for invalid configuration or terms, dates before the
 /// reference date or non-finite observations, and `NotFound` for a missing
 /// required metric.
@@ -190,11 +207,8 @@ impl ModelTimeSeries for DatedMetricSeries {
 ///
 /// # fn main() -> finstack_quant_core::Result<()> {
 /// let spec = CovenantSpec::with_metric(
-///     Covenant::new(
-///         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-///         Tenor::quarterly(),
-///         "max_leverage",
-///     ),
+///     Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.5 }, "max_leverage")
+///         .with_test_frequency(Tenor::quarterly()),
 ///     "debt_to_ebitda",
 /// );
 /// let row = |month, day, leverage: f64| -> finstack_quant_core::Result<DatedMetrics> {
@@ -269,84 +283,6 @@ pub fn forecast_breaches(
     forecast_breaches_generic(engine, series, series.periods(), config)
 }
 
-/// Evaluate an engine at the end of each period of a model time series.
-///
-/// This is the point-in-time counterpart of [`forecast_breaches_generic`]:
-/// each period is tested on its inclusive end date with the specifications
-/// applicable on that date (a matching covenant window replaces the top-level
-/// set), exactly as [`CovenantEngine::evaluate`] would. Metrics are read from
-/// `model` only when an applicable specification needs them, so a metric that
-/// is absent or non-finite in a period where no applicable covenant reads it
-/// does not fail the evaluation. Breach history is not updated.
-///
-/// # Arguments
-///
-/// * `engine` - Valid engine whose specifications, windows, waivers and
-///   threshold schedules are evaluated.
-/// * `model` - Time series supplying each period's end date and the metric
-///   values (ratios in turns, amounts in the reporting currency) read by the
-///   applicable covenants.
-/// * `periods` - Periods to evaluate, in output order. An empty slice yields
-///   an empty result without validating the engine.
-///
-/// # Returns
-///
-/// One [`DatedCovenantReports`] per period, in `periods` order, stamped with
-/// the period's end date.
-///
-/// # Errors
-///
-/// Returns the first error: a validation error for an invalid engine, an
-/// unknown period, or a non-finite value of a metric an applicable covenant
-/// reads, and `NotFound` when such a metric has no value in the period. No
-/// partial result is returned.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_core::dates::{create_date, Tenor};
-/// use time::Month;
-/// use finstack_quant_covenants::{
-///     evaluate_series_from_model, Covenant, CovenantEngine, CovenantSpec, CovenantType,
-///     DatedMetricSeries, DatedMetrics,
-/// };
-///
-/// # fn main() -> finstack_quant_core::Result<()> {
-/// let mut engine = CovenantEngine::default();
-/// engine.add_spec(CovenantSpec::with_metric(
-///     Covenant::new(
-///         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-///         Tenor::quarterly(),
-///         "max_leverage",
-///     ),
-///     "debt_to_ebitda",
-/// ));
-/// let series = DatedMetricSeries::new(vec![DatedMetrics {
-///     date: create_date(2026, Month::June, 30)?,
-///     metrics: [("debt_to_ebitda".to_string(), 4.8)].into_iter().collect(),
-/// }])?;
-///
-/// let evaluated = evaluate_series_from_model(&engine, &series, series.periods())?;
-/// assert!(!evaluated[0].reports["max_leverage"].passed);
-/// # Ok(())
-/// # }
-/// ```
-pub fn evaluate_series_from_model<MTS: ModelTimeSeries>(
-    engine: &CovenantEngine,
-    model: &MTS,
-    periods: &[PeriodId],
-) -> Result<Vec<DatedCovenantReports>> {
-    evaluate_dated(
-        engine,
-        periods.iter().map(|period| {
-            Ok((
-                model.period_end_date(period)?,
-                PeriodMetricSource { model, period },
-            ))
-        }),
-    )
-}
-
 /// Evaluate the engine on each `(test date, metric source)` row, in order.
 ///
 /// The engine is validated only when there is at least one row; breach
@@ -367,30 +303,6 @@ where
         })
     })
     .collect()
-}
-
-/// Metric values of one model period, read on demand.
-struct PeriodMetricSource<'a, MTS> {
-    model: &'a MTS,
-    period: &'a PeriodId,
-}
-
-impl<MTS: ModelTimeSeries> CovenantMetricSource for PeriodMetricSource<'_, MTS> {
-    fn get_metric(&self, metric: &CovenantMetricId) -> Result<f64> {
-        let name = metric.as_str();
-        let value = self.model.get_scalar(name, self.period).ok_or_else(|| {
-            Error::from(InputError::NotFound {
-                id: format!("metric '{name}' in period {}", self.period),
-            })
-        })?;
-        if !value.is_finite() {
-            return Err(Error::Validation(format!(
-                "metric '{name}' must be finite in period {}",
-                self.period
-            )));
-        }
-        Ok(value)
-    }
 }
 
 impl CovenantEngine {
@@ -453,9 +365,9 @@ mod tests {
         CovenantSpec::with_metric(
             Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-                Tenor::quarterly(),
                 "max_leverage",
-            ),
+            )
+            .with_test_frequency(Tenor::quarterly()),
             "debt_to_ebitda",
         )
     }

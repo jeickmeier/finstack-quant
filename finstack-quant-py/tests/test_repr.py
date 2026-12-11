@@ -92,7 +92,7 @@ def test_extensions_repr_identifies_the_active_configuration() -> None:
 
 def test_statement_view_repr_identifies_the_view() -> None:
     """Report a concise view summary in notebooks."""
-    rendered = repr(StatementView({"revenue": {"2025": 100.0}}, numeric_mode="float64"))
+    rendered = repr(StatementView({"revenue": {"2025": 100.0}}))
     assert rendered.startswith("StatementView(")
     assert " object at 0x" not in rendered
 

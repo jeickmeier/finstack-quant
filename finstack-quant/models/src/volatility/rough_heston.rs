@@ -422,8 +422,9 @@ impl FractionalRiccatiSolver {
 /// let call = params.price_european(&contract, &controls).unwrap();
 /// assert!(call > 0.0 && call < 100.0);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "RawRoughHestonFourierParams")]
 pub struct RoughHestonFourierParams {
     /// Positive initial variance.
@@ -444,8 +445,7 @@ pub struct RoughHestonFourierParams {
 ///
 /// Mirrors the serialized (flat) field layout exactly; conversion runs
 /// [`RoughHestonFourierParams::new`] validation, including the strictly positive rough-model variance domain.
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawRoughHestonFourierParams {
     /// Initial variance.
@@ -478,16 +478,17 @@ impl TryFrom<RawRoughHestonFourierParams> for RoughHestonFourierParams {
 }
 
 /// Explicit error controls for a discounted rough Heston premium.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "RawControls")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct RoughHestonControls {
     /// Positive absolute tolerance in discounted premium per unit.
-    #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum"=0.0)))]
+    #[schemars(extend("exclusiveMinimum"=0.0))]
     price_abs_tol: f64,
     /// Relative tolerance strictly between zero and one, applied to time value.
-    #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum"=0.0, "exclusiveMaximum"=1.0)))]
+    #[schemars(extend("exclusiveMinimum"=0.0, "exclusiveMaximum"=1.0))]
     price_rel_tol: f64,
 }
 #[derive(serde::Deserialize)]
@@ -1431,7 +1432,7 @@ mod tests {
                     q,
                     model: standard,
                 };
-                crate::closed_form::heston_call_price_fourier(
+                crate::closed_form::heston_price(
                     &crate::types::OptionContractParams {
                         spot,
                         strike,

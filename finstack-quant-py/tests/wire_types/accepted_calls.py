@@ -411,7 +411,6 @@ def call_repo_convention_constructors() -> None:
     )
     # A Saturday start rolls to Monday; the overnight maturity is the next business day.
     assert (overnight.start_date, overnight.maturity) == (datetime.date(2024, 1, 8), datetime.date(2024, 1, 9))
-    assert (overnight.repo_type, term.repo_type, open_repo.repo_type) == ("overnight", "term", "open")
     assert term.to_json() == Repo.example().to_json()
     assert open_repo.maturity == datetime.date(2024, 1, 3)
 

@@ -216,12 +216,21 @@ fn price(
     metrics: &[String],
     overrides: Option<&Map<String, Value>>,
 ) -> Result<Option<f64>, String> {
+    price_at(case, &case.as_of, metrics, overrides)
+}
+
+fn price_at(
+    case: &Case,
+    as_of: &str,
+    metrics: &[String],
+    overrides: Option<&Map<String, Value>>,
+) -> Result<Option<f64>, String> {
     let instrument = parse_boxed_instrument_from_json(&case.instrument, overrides, None)
         .map_err(|e| format!("parse: {e}"))?;
     let result = price_instrument(
         &instrument,
         &case.market,
-        &case.as_of,
+        as_of,
         &case.model,
         metrics,
         PricingOptions::default()
@@ -388,4 +397,90 @@ theta_tests! {
     theta_is_finite_1d_registry_examples => registry, 0;
     theta_is_finite_1m_registry_examples => registry, 1;
     theta_is_finite_6m_registry_examples => registry, 2;
+}
+
+/// Cashflow dates per registry example the notional band checks.
+const BAND_DATES_PER_CASE: usize = 3;
+
+/// `(fixture, roll start)` pairs known to break the notional band, with the
+/// reason. A new breach, or a listed pair that stops breaching, fails the test.
+const KNOWN_BAND_BREACHES: &[(&str, &str, &str)] = &[];
+
+/// One-day theta across each of a registry example's next cashflow dates
+/// stays below half its largest principal flow.
+///
+/// Theta is `PV(t1) - PV(t0) + period cash`. A flow that leaves PV inside
+/// the day but is dropped from period cash (or counted without having been
+/// in PV) moves theta by its full size; for a principal flow that is far
+/// above any one-day roll. The band catches that class of mismatch without
+/// hand-deriving each instrument. Coupon-sized mismatches are below it by
+/// design. A day whose rolled valuation fails is left to the finite-theta
+/// tests above.
+#[test]
+fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
+    use finstack_quant_core::dates::Date;
+
+    let theta = ["theta".to_string()];
+    let overrides = json!({"theta_period": {"count": 1, "unit": "days"}});
+    let format = time::macros::format_description!("[year]-[month]-[day]");
+    let mut checked = 0_usize;
+    let mut violations = Vec::new();
+    for case in registry_cases() {
+        let Ok(parsed) = parse_boxed_instrument_from_json(&case.instrument, None, None) else {
+            continue;
+        };
+        let as_of = Date::parse(&case.as_of, format).expect("case as_of");
+        let Ok(schedule) = parsed
+            .as_instrument()
+            .cashflow_schedule(&case.market, as_of)
+        else {
+            continue;
+        };
+        let flows = schedule.get_flows();
+        let notional = flows
+            .iter()
+            .filter(|flow| flow.get_kind().is_principal_like())
+            .map(|flow| flow.get_amount().amount().abs())
+            .fold(0.0_f64, f64::max);
+        if notional == 0.0 {
+            continue;
+        }
+        let mut dates: Vec<Date> = flows
+            .iter()
+            .map(|flow| flow.get_date())
+            .filter(|date| *date > as_of)
+            .collect();
+        dates.sort();
+        dates.dedup();
+        for date in dates.into_iter().take(BAND_DATES_PER_CASE) {
+            let start = date.previous_day().expect("previous day");
+            let start = start.format(format).expect("format date");
+            let Ok(Some(value)) = price_at(&case, &start, &theta, overrides.as_object()) else {
+                continue;
+            };
+            checked += 1;
+            let known = KNOWN_BAND_BREACHES
+                .iter()
+                .any(|(name, from, _)| *name == case.name && *from == start);
+            let breach = value.abs() >= 0.5 * notional;
+            if breach != known {
+                violations.push(format!(
+                    "{} from {start}: 1D theta {value} against notional {notional}{}",
+                    case.name,
+                    if known {
+                        " (listed breach no longer breaches)"
+                    } else {
+                        ""
+                    }
+                ));
+            }
+        }
+    }
+    assert!(checked >= 30, "only {checked} one-day rolls priced");
+    assert!(
+        violations.is_empty(),
+        "{} notional-sized one-day thetas:\n{}",
+        violations.len(),
+        violations.join("\n")
+    );
 }

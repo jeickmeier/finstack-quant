@@ -59,7 +59,8 @@ pub(crate) fn credit_factor_detail(
         MarketSnapshot::restore_market(market_t1, &credit_snapshot, MarketRestoreFlags::HAZARD)?;
     let cs01_bump_bp = 1.0_f64;
     let disc = cascade.discount_curve_id.as_ref();
-    let recalibration_provider = CachedRecalibrationProvider::default();
+    let local_provider = CachedRecalibrationProvider::default();
+    let recalibration_provider = request.recalibration.unwrap_or(&local_provider);
     let pv_up = instrument.value(
         &shift_credit_curves_par_spread(
             market_t0,
@@ -67,7 +68,7 @@ pub(crate) fn credit_factor_detail(
             &cascade.hazard_curve_ids,
             disc,
             cs01_bump_bp,
-            &recalibration_provider,
+            recalibration_provider,
         )?,
         request.as_of_t1,
     )?;
@@ -78,7 +79,7 @@ pub(crate) fn credit_factor_detail(
             &cascade.hazard_curve_ids,
             disc,
             -cs01_bump_bp,
-            &recalibration_provider,
+            recalibration_provider,
         )?,
         request.as_of_t1,
     )?;
@@ -175,7 +176,7 @@ pub(crate) fn carry_credit_decomposition(
         return Ok(());
     };
 
-    let market_deps = instrument.market_dependencies()?;
+    let market_deps = crate::pnl_support::attribution_dependencies(instrument.as_ref(), market_t0)?;
     let credit_curves = &market_deps.curves.credit_curves;
     let discount_curves = &market_deps.curves.discount_curves;
     let credit_curve_id = match credit_curves.first() {

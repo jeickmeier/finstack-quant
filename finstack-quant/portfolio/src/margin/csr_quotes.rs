@@ -23,8 +23,7 @@ use std::sync::Arc;
 const CSR_VERTICES: [&str; 5] = ["0.5Y", "1Y", "3Y", "5Y", "10Y"];
 
 /// Sourced identity and approved non-securitisation CSR risk bucket.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CsrQuoteClassification {
     /// Authoritative issuer identifier matching the executed calibration quotes.
@@ -38,16 +37,12 @@ pub struct CsrQuoteClassification {
     /// Identifier of the classification evidence admitted for this date.
     pub source_id: String,
     /// Information cut of the supplied issuer, bucket and seniority assignment.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
 }
 
 /// Exact market source and quote grid for one classified issuer CDS curve.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CsrQuoteSource {
     /// Exact hazard curve in the issuer market.
@@ -151,6 +146,20 @@ impl<'a> PreparedCsrQuotes<'a> {
             check_vertex(vertex, &quote, source)?;
             indices.push((vertex, binding.quote_index));
         }
+        // A quote on no CSR vertex is held fixed in every vertex bump, so the
+        // spread risk around it would appear in no row (MAR21 allocation of
+        // off-vertex risk is not implemented): reject the source instead.
+        if let Some(extra) = bindings.iter().find(|binding| {
+            !indices
+                .iter()
+                .any(|(_, index)| *index == binding.quote_index)
+        }) {
+            return Err(Error::invalid_input(format!(
+                "Quote '{}' calibrates CSR curve '{}' but maps to no regulated vertex; its \
+                 risk would be held fixed in every vertex bump",
+                extra.quote_id, source.curve_id
+            )));
+        }
         let request = HazardRecalibrationRequest {
             hazard,
             source_market: Arc::clone(market),
@@ -222,8 +231,7 @@ fn check_vertex(vertex: &str, quote: &CdsQuote, source: &CsrQuoteSource) -> Resu
 }
 
 /// Position reprices at an exact issuer credit spread vertex.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CsrQuoteRisk {
     /// Issuer spread curve that was rebuilt on the selected quote.
     pub curve_id: CurveId,
@@ -234,14 +242,10 @@ pub struct CsrQuoteRisk {
 }
 
 /// Exact ordinary non-securitisation CDS input and its position evidence.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CsrQuoteDelta {
     /// Portfolio valuation date for the classification and pricing.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Trading book to which all positions and reporting FX belong.
     pub portfolio_id: String,
@@ -268,7 +272,9 @@ pub struct CsrQuoteDelta {
 /// # Errors
 /// Rejects missing or inconsistent curve bindings, pricing/FX errors, incomplete
 /// classification or coverage, or non-securitisation claims that this CDS route
-/// cannot qualify. Index and tranche risk require their own admission.
+/// cannot qualify. Index and tranche risk require their own admission. A curve
+/// calibrated with a quote on no CSR vertex (for example a 4Y CDS) is rejected,
+/// because that quote stays fixed in every bump and its risk would be lost.
 pub fn csr_quote_delta(
     portfolio: &Portfolio,
     market: &MarketContext,
@@ -419,13 +425,28 @@ mod tests {
     use time::macros::date;
 
     fn fit(as_of: Date, bump_five_years: f64) -> MarketContext {
-        let terms = [
+        fit_with(as_of, bump_five_years, &[])
+    }
+
+    /// Fit the issuer curve on the five CSR vertices plus `extra` quotes.
+    fn fit_with(
+        as_of: Date,
+        bump_five_years: f64,
+        extra: &[(&'static str, u32, TenorUnit, f64)],
+    ) -> MarketContext {
+        let mut terms = vec![
             ("0.5Y", 6, TenorUnit::Months, 80.0),
             ("1Y", 1, TenorUnit::Years, 85.0),
             ("3Y", 3, TenorUnit::Years, 95.0),
             ("5Y", 5, TenorUnit::Years, 105.0 + bump_five_years),
             ("10Y", 10, TenorUnit::Years, 115.0),
         ];
+        terms.extend_from_slice(extra);
+        terms.sort_by_key(|(_, count, unit, _)| match unit {
+            TenorUnit::Months => *count,
+            _ => count * 12,
+        });
+        let quote_ids: Vec<QuoteId> = terms.iter().map(|(name, ..)| QuoteId::new(*name)).collect();
         let market_data = terms
             .into_iter()
             .map(|(name, count, unit, spread_bp)| {
@@ -454,12 +475,7 @@ mod tests {
             id: "csr".into(),
             description: None,
             settings: Default::default(),
-            quote_sets: [(
-                "issuer".into(),
-                CSR_VERTICES.iter().copied().map(QuoteId::new).collect(),
-            )]
-            .into_iter()
-            .collect(),
+            quote_sets: [("issuer".into(), quote_ids)].into_iter().collect(),
             steps: vec![CalibrationStep {
                 id: "hazard".into(),
                 quote_set: "issuer".into(),
@@ -582,5 +598,65 @@ mod tests {
         assert!(csr_quote_delta(&portfolio, &market, &config, &[swapped]).is_err());
         source.vertices.remove("3Y");
         assert!(csr_quote_delta(&portfolio, &market, &config, &[source]).is_err());
+    }
+
+    /// S10 (audit F3-2): an issuer curve calibrated with a 4Y quote, which is
+    /// no CSR vertex, holds 4Y fixed in every vertex bump, so spread risk near
+    /// 4Y appears in no CSR row. The source must be rejected.
+    #[test]
+    fn off_vertex_cds_quote_is_rejected() {
+        let as_of = date!(2024 - 03 - 20);
+        let market = fit_with(as_of, 0.0, &[("4Y", 4, TenorUnit::Years, 100.0)]);
+        let hazard = market
+            .get_hazard("CORP-HAZARD")
+            .expect("issuer hazard curve");
+        let vertices = CachedRecalibrationProvider::default()
+            .hazard_spread_risk_buckets(&hazard)
+            .expect("risk bindings")
+            .into_iter()
+            .filter(|quote| quote.quote_id != "4Y")
+            .map(|quote| {
+                (
+                    quote.quote_id.clone(),
+                    CalibrationQuoteCoordinate {
+                        quote_id: quote.quote_id,
+                        pillar_date: quote.pillar_date,
+                    },
+                )
+            })
+            .collect();
+        let source = CsrQuoteSource {
+            curve_id: "CORP-HAZARD".into(),
+            classification: CsrQuoteClassification {
+                issuer: "CORP".into(),
+                currency: Currency::USD,
+                seniority: Seniority::Senior,
+                bucket: 5,
+                source_id: "issuer-classification-review".into(),
+                as_of,
+            },
+            vertices,
+        };
+        let cds = CreditDefaultSwap::example().expect("standard CDS");
+        let portfolio = Portfolio::builder("credit")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("CREDIT"))
+            .position(
+                Position::new(
+                    "LONG",
+                    "CREDIT",
+                    cds.id(),
+                    Arc::new(cds.clone()),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("position"),
+            )
+            .build()
+            .expect("book");
+        let error = csr_quote_delta(&portfolio, &market, &FinstackConfig::default(), &[source])
+            .expect_err("the 4Y quote has no CSR vertex");
+        assert!(error.to_string().contains("4Y"), "{error}");
     }
 }

@@ -11,8 +11,8 @@
 //! # Summation Policy
 //!
 //! Nominal per-currency rollups
-//! ([`aggregate_by_period`](crate::aggregation::aggregate_by_period) and
-//! [`aggregate_cashflows_checked`](crate::aggregation::aggregate_cashflows_checked))
+//! ([`aggregate_by_period`] and
+//! [`aggregate_cashflows_checked`])
 //! sum exact `Decimal` [`Money`](finstack_quant_core::money::Money) amounts via
 //! [`Money::checked_sum_exact`](finstack_quant_core::money::Money::checked_sum_exact),
 //! preserving cent-exact totals and failing loudly on

@@ -11,8 +11,7 @@
 //!   **Note:** these exclude flows dated on or before the valuation date
 //!   (market-standard pricing semantics).
 //! - Use [`crate::cashflow::irr`] for periodic cashflows and
-//!   [`crate::cashflow::xirr`]
-//!   for dated cashflows when the
+//!   [`xirr`](fn@crate::cashflow::xirr) for dated cashflows when the
 //!   unknown quantity is the rate that makes NPV equal to zero.
 //!
 //! # Components

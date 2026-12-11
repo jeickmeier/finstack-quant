@@ -34,8 +34,7 @@ fn validate_lvar_confidence(confidence: f64) -> Result<()> {
 /// Scalar Bangia LVaR outputs for an isolated position where relative spread
 /// statistics are already known. Used by bindings that don't carry a full
 /// `LiquidityProfile`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LvarBangiaScalar {
     /// Input VaR (non-positive loss number), echoed back for convenience.

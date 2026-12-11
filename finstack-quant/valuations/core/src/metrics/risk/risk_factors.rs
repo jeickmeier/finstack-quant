@@ -7,8 +7,7 @@ use finstack_quant_core::types::CurveId;
 ///
 /// Each risk factor represents a market variable that can shift and impact
 /// portfolio valuations. Rate changes carry exact source-year coordinates.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", tag = "type", deny_unknown_fields)]
 pub enum RiskFactorType {
     /// Discount curve rate at a specific tenor (in years).

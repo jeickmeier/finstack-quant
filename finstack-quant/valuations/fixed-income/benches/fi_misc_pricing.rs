@@ -167,7 +167,6 @@ fn mbs_fixture_record(
             "discount_curve_day_count": curve.day_count(),
             "payment_calendar": "usny",
             "payment_roll_convention": BusinessDayConvention::Following,
-            "effective_stated_delay_days": mbs.effective_stated_delay_days(),
             "holder_projection_policy": "earliest unpaid accrual, including in-flight receivables",
             "quote_basis_accrual_start": quote_accrual_start.to_string(),
             "oas_payment_clocks": oas_payment_clocks,

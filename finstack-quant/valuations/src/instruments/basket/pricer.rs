@@ -4,7 +4,7 @@ use super::types::{Basket, BasketConstituent, BasketExpense, ConstituentReferenc
 use finstack_quant_core::{
     Result,
     dates::Date,
-    market_data::context::MarketContext,
+    market_data::{context::MarketContext, scalars::MarketScalarKind},
     money::{Money, fx::FxQuery},
 };
 
@@ -43,17 +43,10 @@ fn constituent_price(
     match &constituent.reference {
         ConstituentReference::Instrument(json) => json.as_dyn_instrument().value(context, as_of),
         ConstituentReference::MarketData { price_id, .. } => {
-            let scalar = context.get_price(price_id.as_ref())?;
-            if let Some(money) = scalar.get_price() {
-                Ok(money)
-            } else {
-                let v = scalar.get_unitless().ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "Unsupported MarketScalar variant".to_string(),
-                    )
-                })?;
+            match context.get_price(price_id.as_ref())?.get_kind() {
+                MarketScalarKind::Price(money) => Ok(money),
                 // For unitless scalars, use the basket currency by default
-                Ok(Money::new(v, basket.reporting_currency)?)
+                MarketScalarKind::Unitless(v) => Ok(Money::new(v, basket.reporting_currency)?),
             }
         }
     }

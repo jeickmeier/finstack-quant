@@ -28,7 +28,9 @@ use finstack_quant_valuations_core::instruments::{Instrument, SettlementType};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_rates::VolatilityModel;
-use finstack_quant_valuations_rates::swaption::{CashSettlementMethod, Swaption};
+use finstack_quant_valuations_rates::swaption::{
+    BermudanSchedule, BermudanSwaption, BermudanSwaptionParams, CashSettlementMethod, Swaption,
+};
 use finstack_quant_valuations_rates::{FixedLegSpec, FloatLegSpec};
 use rust_decimal::Decimal;
 use std::hint::black_box;
@@ -355,6 +357,82 @@ fn bench_swaption_greeks(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_swaption_metric_reuse(c: &mut Criterion) {
+    let mut group = c.benchmark_group("swaption_metric_reuse");
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let market = create_market();
+    let european = create_swaption(18, 5);
+    let maturity = as_of.add_months(60).unwrap();
+    let mut bermudan = BermudanSwaption::new(BermudanSwaptionParams {
+        id: "BERM-REUSE".into(),
+        option_type: OptionType::Call,
+        notional: european.notional,
+        strike: 0.03,
+        underlying_start_date: as_of,
+        underlying_maturity: maturity,
+        exercise_schedule: BermudanSchedule::co_terminal(
+            as_of.add_months(12).unwrap(),
+            maturity,
+            Tenor::semi_annual(),
+        )
+        .unwrap(),
+        discount_curve_id: "USD-OIS".into(),
+        forward_curve_id: "USD-OIS".into(),
+        vol_surface_id: "SWAPTION-VOL".into(),
+    })
+    .unwrap();
+    let params = &mut bermudan.instrument_pricing_overrides.model_config;
+    params.hw1f_mean_reversion = Some(0.03);
+    params.hw1f_sigma = Some(0.01);
+    let cases: [(&str, &dyn Instrument, &[MetricId]); 5] = [
+        ("physical_pv", &european, &[]),
+        (
+            "physical_greeks",
+            &european,
+            &[MetricId::Delta, MetricId::Gamma, MetricId::Vega],
+        ),
+        ("bermudan_pv", &bermudan, &[]),
+        (
+            "bermudan_delta_dv01",
+            &bermudan,
+            &[MetricId::Delta, MetricId::Dv01],
+        ),
+        (
+            "bermudan_dv01_delta",
+            &bermudan,
+            &[MetricId::Dv01, MetricId::Delta],
+        ),
+    ];
+    for (name, option, menu) in cases {
+        group.bench_function(name, |b| {
+            let price = |ids: &[MetricId]| {
+                option
+                    .price_with_metrics(&market, as_of, ids, Default::default())
+                    .expect("valid swaption and risk menu")
+            };
+            support::bench(
+                b,
+                || price(black_box(menu)),
+                |result| {
+                    assert_usd(&result.value);
+                    assert_eq!(result.value, price(&[]).value);
+                    for id in menu {
+                        let standalone = price(std::slice::from_ref(id));
+                        let value = result.measures[id];
+                        assert!(value.is_finite() && value != 0.0);
+                        assert_eq!(value, standalone.measures[id]);
+                    }
+                    if menu.contains(&MetricId::Dv01) {
+                        let expected = result.measures[&MetricId::Delta] * 1e-4;
+                        assert!((result.measures[&MetricId::Dv01] - expected).abs() < 1e-9);
+                    }
+                },
+            );
+        });
+    }
+    group.finish();
+}
+
 fn bench_forward_swap_rate(c: &mut Criterion) {
     let mut group = c.benchmark_group("swaption_forward_rate");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -417,6 +495,7 @@ criterion_group!(
     bench_swaption_pv,
     bench_swaption_sabr,
     bench_swaption_greeks,
+    bench_swaption_metric_reuse,
     bench_forward_swap_rate,
     bench_swap_annuity
 );

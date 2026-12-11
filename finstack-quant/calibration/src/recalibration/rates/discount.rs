@@ -121,17 +121,15 @@ pub(super) fn solve_discount_curve(
 }
 
 /// An exact resolved market quote in a recorded calibration recipe.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct CalibrationQuoteCoordinate {
     /// Identifier of the authored market quote, without tenor normalization.
     pub quote_id: String,
     /// Contractual pillar of the original execution, after holiday adjustments.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub pillar_date: Date,
 }
 
@@ -220,7 +218,7 @@ impl RateQuoteShock<'_> {
 /// * `calibration` - Exact typed recipe retained when the curve was calibrated.
 /// * `context` - Market context supplying the recipe's pricing dependencies.
 /// * `bump` - Parallel or tenor-specific quote shock in basis points.
-pub fn bump_discount_curve_from_rate_calibration(
+pub(crate) fn bump_discount_curve_from_rate_calibration(
     curve: &DiscountCurve,
     calibration: &RateCalibrationRecipe,
     context: &MarketContext,

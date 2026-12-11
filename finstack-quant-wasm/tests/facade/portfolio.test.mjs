@@ -33,6 +33,7 @@ const EXPORTED_KEYS = [
   'Portfolio',
   'PortfolioBuilder',
   'Position',
+  'aggregateByBook',
   'aggregateFullCashflows',
   'aggregateMetrics',
   'allocateWeights',
@@ -83,6 +84,7 @@ const EXPORTED_KEYS = [
   'portfolioOptimizationResultIsFeasible',
   'portfolioOptimizationResultNewPositionTrades',
   'portfolioOptimizationResultToTradeList',
+  'portfolioResultNew',
   'portfolioValuationGetEntityValue',
   'portfolioValuationGetPositionValue',
   'primitiveExposures',
@@ -404,7 +406,7 @@ test('portfolio.campisiAttribution distinguishes zero net weight from an absent 
   const config = campisiConfig('2025-01-01', '2025-03-15', ['HEDGE', 'CORE']);
   assert.throws(
     () => portfolio.campisiAttribution([core, ...hedge], [core], config),
-    /HEDGE.*exactly zero/
+    /HEDGE.*zero, or numerically near zero/
   );
   const oneSided = [
     { ...core, weight: '0.8' },
@@ -747,7 +749,7 @@ test('portfolio.gridCarinoLink rejects inconsistent result contracts', () => {
   assert.throws(() => portfolio.gridCarinoLink(JSON.stringify([badActive])), /active_return/);
 
   const badTotal = { ...period, total_selection: period.total_selection + 0.001 };
-  assert.throws(() => portfolio.gridCarinoLink(JSON.stringify([badTotal])), /effect totals/);
+  assert.throws(() => portfolio.gridCarinoLink(JSON.stringify([badTotal])), /does not reconcile/);
 });
 
 // Jeet & Partani (2023) Exhibits 1-2, binary sector-indicator exposures:
@@ -950,10 +952,7 @@ test('portfolio.aggregateMetrics returns a structured metrics object', () => {
     false
   );
   const metrics = assertStructured(
-    portfolio.aggregateMetrics(
-      JSON.stringify(valuation),
-      portfolioCore.MarketContext.fromJson(EMPTY_MARKET)
-    ),
+    portfolio.aggregateMetrics(JSON.stringify(valuation)),
     'aggregateMetrics result'
   );
   assert.equal(typeof metrics, 'object');
@@ -1738,5 +1737,81 @@ test('dated exposure reprices the signed book and a standalone equity on the sam
     );
   } finally {
     for (const handle of [pricing, book, position, market, instrument]) handle.free();
+  }
+});
+
+// Same deposit fixture and pinned totals as
+// finstack-quant-py/tests/test_portfolio_book_rollup_and_selective.py.
+const ROLLUP_AS_OF = '2025-01-15';
+const rollupDeposit = (index, bookId, curveId) => ({
+  position_id: `POS-${index}`,
+  entity_id: 'FUND',
+  instrument_id: `DEP-${index}`,
+  book_id: bookId,
+  instrument_spec: {
+    type: 'deposit',
+    spec: {
+      id: `DEP-${index}`,
+      notional: { amount: String(1_000_000 * (index + 1)), currency: 'USD' },
+      start_date: ROLLUP_AS_OF,
+      maturity: '2025-07-15',
+      day_count: 'act_360',
+      fixed_rate: '0.04',
+      discount_curve_id: curveId,
+      attributes: {},
+    },
+  },
+  quantity: 1.0,
+  unit: 'units',
+});
+const rollupSpec = () => ({
+  id: 'BOOKS',
+  as_of: ROLLUP_AS_OF,
+  base_currency: 'USD',
+  entities: { FUND: { id: 'FUND' } },
+  positions: [rollupDeposit(0, 'ROOT', 'USD-OIS'), rollupDeposit(1, 'CHILD', 'USD-SOFR')],
+  books: {
+    ROOT: { id: 'ROOT', child_book_ids: ['CHILD'], position_ids: ['POS-0'] },
+    CHILD: { id: 'CHILD', parent_id: 'ROOT', child_book_ids: [], position_ids: ['POS-1'] },
+  },
+});
+const rollupCurve = (id, rate) =>
+  new core.DiscountCurve({
+    id,
+    baseDate: ROLLUP_AS_OF,
+    knots: [0.0, 0.5, 1.0, 2.0].flatMap((t) => [t, Math.exp(-rate * t)]),
+    interp: 'log_linear',
+    extrapolation: 'extend',
+    dayCount: 'act_365f',
+  });
+
+test('portfolio.aggregateByBook rolls child books into their parents', () => {
+  const book = portfolio.Portfolio.fromSpec(rollupSpec());
+  const market = new core.MarketContext();
+  const ois = rollupCurve('USD-OIS', 0.04);
+  const sofr = rollupCurve('USD-SOFR', 0.05);
+  try {
+    market.insert(ois);
+    market.insert(sofr);
+    const valuation = portfolio.valuePortfolio(book, market, undefined, []);
+    const totals = assertStructured(portfolio.aggregateByBook(valuation, book), 'aggregateByBook');
+    assert.deepEqual(Object.keys(totals), ['ROOT', 'CHILD']);
+    assert.equal(totals.ROOT.currency, 'USD');
+    assert.ok(Math.abs(Number(totals.ROOT.amount) - 2_990_333.81142766) < 1e-6);
+    assert.ok(Math.abs(Number(totals.CHILD.amount) - 1_990_257.8711573558) < 1e-6);
+    assert.deepEqual(portfolio.aggregateByBook(JSON.stringify(valuation), book), totals);
+
+    const empty = portfolio.Portfolio.fromSpec(JSON.parse(EMPTY_SPEC));
+    try {
+      const foreign = portfolio.valuePortfolio(empty, market, undefined, []);
+      assert.throws(
+        () => portfolio.aggregateByBook(foreign, book),
+        (error) => /missing book position/.test(String(error))
+      );
+    } finally {
+      empty.free();
+    }
+  } finally {
+    for (const handle of [book, market, ois, sofr]) handle.free();
   }
 });

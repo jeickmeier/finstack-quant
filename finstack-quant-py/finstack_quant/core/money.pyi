@@ -26,7 +26,7 @@ Examples
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Optional, Union, overload
+from typing import Optional, SupportsIndex, Union, overload
 
 from finstack_quant.core.config import FinstackConfig, RoundingMode
 from finstack_quant.core.currency import Currency
@@ -47,8 +47,8 @@ class Money:
     Parameters
     ----------
     amount : float | int
-        Finite monetary amount, converted through its Python ``float`` value
-        before being stored as Rust ``Decimal``.
+        Finite amount in major currency units. Python integers are admitted
+        exactly; floats use their shortest round-trip decimal text.
     currency : Currency | str
         ISO-4217 currency (object or alphabetic code string).
     config : FinstackConfig | None
@@ -90,7 +90,8 @@ class Money:
         Parameters
         ----------
         amount : float | int
-            Finite monetary amount (IEEE 754 ``float`` semantics). Use
+            Finite amount in major currency units. Python integers are admitted
+            exactly; floats use their shortest round-trip decimal text. Use
             :meth:`from_decimal` for an exact ``decimal.Decimal`` amount.
         currency : Currency | str
             Currency object or ISO-4217 alphabetic code string
@@ -339,11 +340,12 @@ class Money:
         """
         ...
 
-    def convert_at_rate(self, target: Union[Currency, str], rate: Union[Decimal, int, str]) -> Money:
+    def convert_at_rate(self, target: Union[Currency, str], rate: Union[Decimal, SupportsIndex, str]) -> Money:
         """
         Convert with an already-resolved exact FX rate.
 
-        The rate is exact (``decimal.Decimal``, ``int`` or decimal ``str``),
+        The rate is exact (``decimal.Decimal``, integer-like ``__index__``
+        values including NumPy integers, or decimal ``str``),
         so a contractual rate never passes through ``float``; use
         ``convert_at_rate_f64`` for a ``float`` rate. The multiplication is
         Decimal-backed and no destination minor-unit rounding is applied.
@@ -352,7 +354,7 @@ class Money:
         ----------
         target : Currency or str
             Destination currency as a ``Currency`` object or ISO-4217 code.
-        rate : decimal.Decimal, int or str
+        rate : decimal.Decimal, SupportsIndex or str
             Strictly positive rate satisfying ``1 source_currency = rate
             target_currency``; it must already reflect the desired quote side.
             For the same currency it must be exactly ``1``.
@@ -430,8 +432,11 @@ class Money:
     def __ge__(self, other: Money) -> bool: ...
     def __add__(self, other: Money) -> Money: ...
     def __sub__(self, other: Money) -> Money: ...
-    def __mul__(self, other: Union[float, int, Decimal]) -> Money:
-        """Scale by a scalar: exact for ``int``/``Decimal``, shortest round-trip text for ``float``.
+    def __mul__(self, other: Union[float, SupportsIndex, Decimal]) -> Money:
+        """Scale by an exact integer-like/Decimal scalar or shortest-text float.
+
+        Integer-like operands implement ``__index__`` (including NumPy integers)
+        and never pass through binary floating point.
 
         The product is exact when representable, otherwise rounded once,
         half-even, at the greatest scale (at most 28 places) that fits.
@@ -439,7 +444,8 @@ class Money:
         Raises
         ------
         TypeError
-            If *other* is a ``bool`` or not a ``float``, ``int`` or ``Decimal``.
+            If *other* is a boolean or not a float, an integer-like
+            ``__index__`` value, or a ``Decimal``.
         ValueError
             If the product overflows Decimal, a nonzero product rounds to
             zero at 28 decimal places, or a ``float`` scalar is non-finite.
@@ -449,13 +455,14 @@ class Money:
         Money
         """
         ...
-    def __rmul__(self, other: Union[float, int, Decimal]) -> Money:
+    def __rmul__(self, other: Union[float, SupportsIndex, Decimal]) -> Money:
         """Right-multiply by a scalar; identical to ``__mul__``.
 
         Raises
         ------
         TypeError
-            If *other* is a ``bool`` or not a ``float``, ``int`` or ``Decimal``.
+            If *other* is a boolean or not a float, an integer-like
+            ``__index__`` value, or a ``Decimal``.
         ValueError
             If the product overflows or underflows Decimal, or a ``float``
             scalar is non-finite.
@@ -468,19 +475,20 @@ class Money:
     @overload
     def __truediv__(self, other: Money) -> float: ...
     @overload
-    def __truediv__(self, other: Union[float, int, Decimal]) -> Money: ...
-    def __truediv__(self, other: Union[Money, float, int, Decimal]) -> Union[Money, float]:
+    def __truediv__(self, other: Union[float, SupportsIndex, Decimal]) -> Money: ...
+    def __truediv__(self, other: Union[Money, float, SupportsIndex, Decimal]) -> Union[Money, float]:
         """Divide by a scalar (``-> Money``) or by a same-currency ``Money`` (``-> float`` ratio).
 
-        A scalar divisor is exact for ``int``/``Decimal`` and admitted by its
-        shortest round-trip text for ``float``. ``Money / Money`` rounds each
+        Integer-like ``__index__`` scalars (including NumPy integers) and
+        ``Decimal`` divisors are exact; a float is admitted by its
+        shortest round-trip decimal text. ``Money / Money`` rounds each
         exact amount once to ``float`` and divides, without a Decimal quotient.
 
         Raises
         ------
         TypeError
-            If *other* is a ``bool`` or not ``Money``, ``float``, ``int`` or
-            ``Decimal``.
+            If *other* is a boolean or not Money, a float, an integer-like
+            ``__index__`` value, or a ``Decimal``.
         ValueError
             ``Validation error: division by zero`` for a zero scalar or zero
             ``Money`` divisor (the Rust error, identical in WASM

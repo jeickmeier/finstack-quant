@@ -4,7 +4,12 @@
 //! `(expiry, secondary_value)` grid. They do not re-mark along a sticky-delta
 //! convention.
 //!
-//! Arbitrage diagnostics can be run separately on the shocked artifact.
+//! After a shock the stored grid of an unshifted strike surface is checked
+//! for calendar arbitrage
+//! ([`VolSurface::calendar_violations`](finstack_quant_core::market_data::surfaces::VolSurface::calendar_violations)):
+//! each violation is a [`Warning::VolSurfaceCalendarArbitrage`], and the shock
+//! still applies. A shock of exactly -100% is accepted and sets the selected
+//! vols to zero; below -100% is rejected.
 
 use crate::engine::ExecutionContext;
 use crate::engine::ScenarioEffect;
@@ -98,10 +103,25 @@ pub(crate) fn vol_effects(
         surface.apply_bucket_bump(exp_years.as_deref(), strikes, BumpSpec::multiplier(factor))?;
     let empty = exp_years.as_deref().is_some_and(<[f64]>::is_empty)
         || strikes.is_some_and(<[f64]>::is_empty);
+    let calendar_warnings: Vec<ScenarioEffect> = updated
+        .calendar_violations()
+        .into_iter()
+        .map(|violation| {
+            ScenarioEffect::Warning(Warning::VolSurfaceCalendarArbitrage {
+                vol_surface_id: vol_surface_id.as_str().to_string(),
+                secondary_value: violation.secondary_value,
+                earlier_expiry: violation.earlier_expiry,
+                later_expiry: violation.later_expiry,
+                earlier_total_variance: violation.earlier_total_variance,
+                later_total_variance: violation.later_total_variance,
+            })
+        })
+        .collect();
     let mut effects = vec![ScenarioEffect::UpdateVolSurface {
         surface: std::sync::Arc::new(updated),
         expiries_years: exp_years,
     }];
+    effects.extend(calendar_warnings);
 
     if empty {
         effects.push(ScenarioEffect::Warning(
@@ -182,7 +202,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -195,7 +214,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        ScenarioEngine::new().apply(&scenario, &mut ctx)?;
+        ScenarioEngine::default().apply(&scenario, &mut ctx)?;
         let expected = 0.20 * ((100.0 + pct) / 100.0);
         assert!(expected > 0.0);
         assert_eq!(market.get_surface("VOL")?.vols(), &[expected]);
@@ -231,13 +250,12 @@ mod tests {
             resolution_mode: Default::default(),
         };
 
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         {
             let mut ctx = ExecutionContext {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: date!(2025 - 01 - 01),
             };
@@ -274,7 +292,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: date!(2025 - 01 - 01),
         };
@@ -283,7 +300,7 @@ mod tests {
             operations: vec![operation],
             ..Default::default()
         };
-        ScenarioEngine::new().apply(&scenario, &mut ctx)?;
+        ScenarioEngine::default().apply(&scenario, &mut ctx)?;
         Ok(market.get_surface("VOL")?.vols().to_vec())
     }
 
@@ -336,7 +353,6 @@ mod tests {
             market: &mut market_parallel,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -348,7 +364,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        ScenarioEngine::new().apply(&parallel_scenario, &mut ctx_parallel)?;
+        ScenarioEngine::default().apply(&parallel_scenario, &mut ctx_parallel)?;
         assert_eq!(market_parallel.get_surface("VOL")?.vols(), &[0.0, 0.0]);
 
         let vol_surface_id = CurveId::from("VOL");
@@ -357,7 +373,6 @@ mod tests {
             market: &mut market_bucket,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -368,9 +383,17 @@ mod tests {
             -100.0,
             &ctx_bucket,
         )?;
+        // σ = 0 at 6M after 3M at 20% leaves total variance falling to zero,
+        // which the calendar check reports; the shock still applies.
         assert!(matches!(
             bucket_effects.as_slice(),
-            [ScenarioEffect::UpdateVolSurface { surface, .. }] if surface.vols() == [0.20, 0.0]
+            [
+                ScenarioEffect::UpdateVolSurface { surface, .. },
+                ScenarioEffect::Warning(Warning::VolSurfaceCalendarArbitrage {
+                    later_total_variance,
+                    ..
+                }),
+            ] if surface.vols() == [0.20, 0.0] && *later_total_variance == 0.0
         ));
 
         let err = vol_effects(&vol_surface_id, None, None, -100.1, &ctx_bucket)
@@ -392,7 +415,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -414,7 +436,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -436,7 +457,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -465,7 +485,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
@@ -490,12 +509,93 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
         vol_effects(&id, None, Some(&[1.0]), 5.0, &ctx)
             .expect_err("strike filter on Tenor secondary_axis must fail");
+        Ok(())
+    }
+
+    /// M7: a 6M/1Y column at 20%/22% with +60% on 6M. With 6M = 181/365 on
+    /// the Act/365F clock, total variance at 6M is 0.32² × 181/365 =
+    /// 0.0507792 > 0.22² × 1 = 0.0484 at 1Y: one calendar-arbitrage warning.
+    #[test]
+    fn bucket_shock_creating_calendar_arbitrage_warns() -> crate::error::Result<()> {
+        let as_of = date!(2025 - 01 - 01);
+        let clock = test_clock(as_of);
+        let (t6m, t1y) = (clock_expiry(&clock, "6M"), clock_expiry(&clock, "1Y"));
+        let surface = strike_black_surface(
+            "VOL",
+            &[t6m, t1y],
+            &[100.0],
+            &[&[0.20], &[0.22]],
+            Some(clock),
+        );
+        let mut market = MarketContext::new().insert_surface(surface);
+        let ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: None,
+            calendar: None,
+            as_of,
+        };
+        let effects = vol_effects(
+            &CurveId::from("VOL"),
+            Some(&["6M".to_string()]),
+            None,
+            60.0,
+            &ctx,
+        )?;
+        let warnings: Vec<serde_json::Value> = effects
+            .iter()
+            .filter_map(|e| match e {
+                ScenarioEffect::Warning(w) => Some(serde_json::to_value(w).expect("serializes")),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        let w = &warnings[0];
+        assert_eq!(w["kind"], "vol_surface_calendar_arbitrage", "{w}");
+        let earlier = w["earlier_total_variance"].as_f64().expect("number");
+        let later = w["later_total_variance"].as_f64().expect("number");
+        assert!(
+            (earlier - 0.32 * 0.32 * 181.0 / 365.0).abs() < 1e-12,
+            "{earlier}"
+        );
+        assert!((later - 0.0484).abs() < 1e-12, "{later}");
+        Ok(())
+    }
+
+    /// A tenor-axis (swaption) surface whose σ²t falls at long expiries takes
+    /// a parallel +10% shock with no calendar warning: a column there is a
+    /// fixed underlying tenor, not a strike.
+    #[test]
+    fn tenor_axis_surface_shock_does_not_warn_calendar() -> crate::error::Result<()> {
+        let surface = VolSurface::builder("SWPN")
+            .expiries(&[20.0, 30.0])
+            .secondary_values(&[10.0])
+            .secondary_axis(VolSurfaceAxis::Tenor)
+            .quote_type(VolQuoteType::Normal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[0.0060])
+            .row(&[0.0045])
+            .build()?;
+        let mut market = MarketContext::new().insert_surface(surface);
+        let ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: None,
+            calendar: None,
+            as_of: date!(2025 - 01 - 01),
+        };
+        let effects = vol_effects(&CurveId::from("SWPN"), None, None, 10.0, &ctx)?;
+        assert!(
+            !effects
+                .iter()
+                .any(|e| matches!(e, ScenarioEffect::Warning(_))),
+            "{effects:?}"
+        );
         Ok(())
     }
 }

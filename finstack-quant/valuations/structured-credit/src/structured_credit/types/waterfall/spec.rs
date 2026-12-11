@@ -12,8 +12,9 @@ use std::collections::btree_map::Entry;
 use serde::{Deserialize, Serialize};
 
 /// Recipient of waterfall payments
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
@@ -31,8 +32,9 @@ pub enum RecipientType {
 }
 
 /// Type of management fee
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
@@ -46,8 +48,9 @@ pub enum ManagementFeeType {
 }
 
 /// Rounding convention for payments
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
@@ -62,8 +65,7 @@ pub enum RoundingConvention {
 }
 
 /// How to calculate payment amount
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
@@ -267,8 +269,7 @@ impl EquityHistory {
 }
 
 /// Allocation mode within a tier
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
@@ -280,8 +281,7 @@ pub enum AllocationMode {
 }
 
 /// Payment type classification
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
@@ -303,8 +303,7 @@ pub enum PaymentType {
 }
 
 /// Individual payment recipient within a tier
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Recipient {
     /// Unique identifier
@@ -388,8 +387,7 @@ impl Recipient {
 /// senior note interest shortfalls are paid from principal before any note
 /// is redeemed). Cash taken from principal this way is reported as
 /// [`WaterfallDistribution::principal_used_for_interest`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FundingSource {
     /// Interest proceeds only (the default for fee, interest and residual tiers).
@@ -419,8 +417,7 @@ impl FundingSource {
 
 /// Waterfall tier: a payment step with recipients, or a coverage-test
 /// position ([`PaymentType::CoverageTest`]) carrying `tests` and no recipients.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WaterfallTier {
     /// Unique tier identifier
@@ -535,15 +532,11 @@ impl WaterfallTier {
 }
 
 /// Result of waterfall distribution
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WaterfallDistribution {
     /// Payment date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub payment_date: Date,
     /// Total available cash at start
     pub total_available: Money,
@@ -657,8 +650,7 @@ impl WaterfallDistribution {
 }
 
 /// Record of a diverted payment from one tier to another recipient.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DiversionRecord {
     /// `WaterfallTier::id` of the coverage-test tier that diverted the cash.
@@ -673,8 +665,7 @@ pub struct DiversionRecord {
 }
 
 /// One recipient's payment as the waterfall executor made it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PaymentRecord {
     /// `WaterfallTier::id` of the tier that made the payment.
@@ -700,8 +691,7 @@ pub struct PaymentRecord {
 }
 
 /// Main waterfall engine with tier-based distribution
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Waterfall {
     /// Ordered payment tiers, including [`PaymentType::CoverageTest`] positions

@@ -149,6 +149,7 @@ pub fn decompose_factors(
             residual_risk: 0.0,
             position_factor_contributions: Vec::new(),
             position_residual_contributions: Vec::new(),
+            unmodelled_risk: Vec::new(),
         });
     }
 
@@ -221,6 +222,7 @@ pub fn decompose_factors(
         residual_risk: 0.0,
         position_factor_contributions,
         position_residual_contributions: Vec::new(),
+        unmodelled_risk: Vec::new(),
     })
 }
 

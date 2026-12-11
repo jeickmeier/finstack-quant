@@ -48,64 +48,6 @@ def test_to_long_dataframe_is_empty_when_no_details() -> None:
     assert table.to_polars().height == 0
 
 
-def test_to_long_dataframe_carries_rates_by_curve_and_totals() -> None:
-    """Verify rates_detail.by_curve and discount/forward totals flow through.
-
-    Note: rates_detail.by_tenor (and fx_detail.by_pair) use tuple-typed
-    IndexMap keys which cannot be deserialized from JSON (serde_json rejects
-    non-string keys). The DataFrame builder handles those rows correctly when
-    they are present in an in-memory PnlAttribution — but they cannot be
-    injected via from_json from Python, so this Python test only covers the
-    JSON-roundtrippable shape (by_curve + totals). See the Rust-side
-    `tests/attribution/credit_factor_waterfall_parallel.rs` for end-to-end
-    coverage that does populate by_tenor via the attribution pipeline.
-    """
-    rates_detail = {
-        "by_curve": {"USD-OIS": {"amount": "300", "currency": "USD"}},
-        # by_tenor's tuple-keyed IndexMap rejects array form ([]) on
-        # deserialization. Empty IndexMap serializes as an empty *map* {}.
-        "by_tenor": {},
-        "discount_total": {"amount": "300", "currency": "USD"},
-        "forward_total": {"amount": "0", "currency": "USD"},
-    }
-    attr = _patch_attribution(
-        rates_curves_pnl={"amount": "300", "currency": "USD"},
-        rates_detail=rates_detail,
-    )
-    df = attr.to_long_table().to_pandas()
-
-    assert {"kind", "factor", "key_a", "key_b", "amount", "currency"} <= set(df.columns)
-
-    by_curve = df[df["kind"] == "rates.by_curve"]
-    assert len(by_curve) == 1
-    assert by_curve.iloc[0]["key_a"] == "USD-OIS"
-    assert by_curve.iloc[0]["amount"] == 300.0
-
-    totals = df[df["kind"].isin(["rates.discount_total", "rates.forward_total"])]
-    assert len(totals) == 2
-    # Every rates row must carry the factor label "rates" and currency USD.
-    assert (df[df["factor"] == "rates"]["currency"] == "USD").all()
-
-
-def test_to_long_dataframe_carries_vol_by_surface() -> None:
-    """String-keyed vol-surface IndexMap detail flows through cleanly."""
-    vol_detail = {
-        "by_surface": {"SPX-IVOL": {"amount": "42", "currency": "USD"}},
-    }
-    attr = _patch_attribution(
-        vol_pnl={"amount": "42", "currency": "USD"},
-        vol_detail=vol_detail,
-    )
-    df = attr.to_long_table().to_pandas()
-
-    vol_rows = df[df["factor"] == "vol"]
-    assert len(vol_rows) == 1
-    row = vol_rows.iloc[0]
-    assert row["kind"] == "vol.by_surface"
-    assert row["key_a"] == "SPX-IVOL"
-    assert row["amount"] == pytest.approx(42.0)
-
-
 def test_to_long_dataframe_carries_cross_factor_by_pair() -> None:
     """Cross-factor pairs are keyed by string labels.
 
@@ -372,8 +314,9 @@ def test_step_dataframes_flatten_injected_rows() -> None:
 
 
 def test_compare_matches_wide_rows_and_preserves_the_empty_schema() -> None:
-    first = _patch_attribution(instrument_id="BOND-1")
-    second = _patch_attribution(instrument_id="BOND-2")
+    meta = _baseline_payload()["meta"]
+    first = _patch_attribution(meta={**meta, "instrument_id": "BOND-1"})
+    second = _patch_attribution(meta={**meta, "instrument_id": "BOND-2"})
     combined_tbl = PnlAttribution.compare([second, first])
     combined = combined_tbl.to_pandas()
     expected = pd.concat([second.to_pandas(), first.to_pandas()], ignore_index=True)

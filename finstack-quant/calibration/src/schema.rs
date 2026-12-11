@@ -167,8 +167,7 @@ fn vol_quote_examples() -> finstack_quant_core::Result<Vec<Value>> {
             "underlying": "SPX",
             "expiry": "2026-01-16",
             "strike": 5000.0,
-            "vol": 0.18,
-            "option_type": "call"
+            "vol": 0.18
         }
     }))
 }

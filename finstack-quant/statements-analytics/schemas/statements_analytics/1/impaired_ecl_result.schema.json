@@ -982,6 +982,43 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Signed recovery shortfall and nonnegative credit-impaired allowance.",
+  "examples": [
+    {
+      "allowance": {
+        "amount": "20.00000000000000266453525913",
+        "currency": "USD"
+      },
+      "discount_factor": 0.909090909091,
+      "exposure": {
+        "carrying_amount": {
+          "amount": "100",
+          "currency": "USD"
+        },
+        "carrying_amount_source": "approved-ledger",
+        "effective_interest_rate": "0.1",
+        "exposure_id": "loan-impaired",
+        "recovery_day_count": "act_365f",
+        "reporting_date": "2025-01-01"
+      },
+      "present_value_recovery": {
+        "amount": "79.99999999999999733546474087",
+        "currency": "USD"
+      },
+      "recovery": {
+        "amount": {
+          "amount": "88",
+          "currency": "USD"
+        },
+        "date": "2026-01-01",
+        "source_id": "approved-workout"
+      },
+      "signed_shortfall": {
+        "amount": "20.00000000000000266453525913",
+        "currency": "USD"
+      },
+      "time_to_recovery_years": 1.0
+    }
+  ],
   "properties": {
     "allowance": {
       "$ref": "#/$defs/Money",

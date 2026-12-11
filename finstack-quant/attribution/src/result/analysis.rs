@@ -226,16 +226,6 @@ impl PnlAttribution {
                 carry_lines.push(format!("  │   └─ Funding Cost: {funding_cost}"));
             }
         }
-        let by_curve = |by_curve: Option<
-            &indexmap::IndexMap<finstack_quant_core::types::CurveId, Money>,
-        >|
-         -> Vec<String> {
-            by_curve
-                .into_iter()
-                .flatten()
-                .map(|(curve_id, pnl)| child(curve_id, pnl))
-                .collect()
-        };
         let cross_lines = self
             .cross_factor_detail
             .iter()
@@ -246,16 +236,8 @@ impl PnlAttribution {
         let mut lines = vec![format!("Total P&L: {}", self.total_pnl)];
         for (label, amount, children) in [
             ("Carry", &self.carry, carry_lines),
-            (
-                "Rates Curves",
-                &self.rates_curves_pnl,
-                by_curve(self.rates_detail.as_ref().map(|d| &d.by_curve)),
-            ),
-            (
-                "Credit Curves",
-                &self.credit_curves_pnl,
-                by_curve(self.credit_detail.as_ref().map(|d| &d.by_curve)),
-            ),
+            ("Rates Curves", &self.rates_curves_pnl, Vec::new()),
+            ("Credit Curves", &self.credit_curves_pnl, Vec::new()),
             ("Inflation Curves", &self.inflation_curves_pnl, Vec::new()),
             ("Correlations", &self.correlations_pnl, Vec::new()),
             ("FX", &self.fx_pnl, Vec::new()),

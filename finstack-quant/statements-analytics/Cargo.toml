@@ -12,35 +12,17 @@ autotests = false
 
 [dependencies]
 rust_decimal = { workspace = true }
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-models = { path = "../models", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-covenants = { path = "../covenants", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-statements = { path = "../statements", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations = { path = "../valuations", version = "0.11.0-dev.202610210600", default-features = false }
-schemars = { workspace = true, optional = true }
+finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
+finstack-quant-models = { path = "../models", version = "0.11.0-dev.202610210600" }
+finstack-quant-covenants = { path = "../covenants", version = "0.11.0-dev.202610210600" }
+finstack-quant-statements = { path = "../statements", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations = { path = "../valuations", version = "0.11.0-dev.202610210600" }
+schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 indexmap = { workspace = true, features = ["serde"] }
 time = { workspace = true }
 tracing = { version = "0.1", default-features = false }
-
-[features]
-default = [
-    "json-schema",
-    "finstack-quant-core/default",
-    "finstack-quant-models/default",
-    "finstack-quant-covenants/default",
-    "finstack-quant-statements/default",
-    "finstack-quant-valuations/default",
-]
-json-schema = [
-    "dep:schemars",
-    "finstack-quant-core/json-schema",
-    "finstack-quant-covenants/json-schema",
-    "finstack-quant-models/json-schema",
-    "finstack-quant-statements/json-schema",
-    "finstack-quant-valuations/json-schema",
-]
 
 [dev-dependencies]
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
@@ -50,7 +32,6 @@ time = { workspace = true, features = ["macros"] }
 [[bin]]
 name = "gen_statements_analytics_schemas"
 path = "src/bin/gen_schemas.rs"
-required-features = ["json-schema"]
 test = false
 
 [lints]

@@ -51,10 +51,9 @@ catalogue's `CreditFactorModel::SCHEMA_VERSION` and validation-only marker
 rejection descriptions are superseded within this decision's scope.
 
 `CreditFactorModel::from_json` performs structural decoding and then semantic
-validation. `from_slice_strict` additionally uses explicit resource limits and
-structured contract diagnostics, returning a validation report on success.
-These are distinct loading contracts; semantic validation alone does not
-establish resource-limited loading.
+validation. The resource-limited `from_slice_strict` loader was removed on
+2026-12-10 because no host or consumer called it; `from_json` is the single
+loading contract.
 
 ## Rationale and alternatives
 

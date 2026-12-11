@@ -1,7 +1,7 @@
 # CORE-CONVENTIONS-008: Anchored coupon grids, stubs, payment/fixing lags and failure policy
 
 - Decision status: **Accepted — complete schedule-generation package, 2026-11-07**.
-- Implementation status: **Reconciled except CDS mode, 2026-11-11 (E3a, E3b)**, scoped to all four files under `dates/schedule/`. #12 (2026-11-09): policies, warnings and repair removed. E3b: one required `GridMode` (`Natural`, `EndOfMonth`, `QuarterlyImm`) replaces the mode booleans; `ScheduleSpec` requires frequency, stub, grid and payment convention (no `ScheduleSpec::new` defaults; zero payment lag and no fixing series remain the operation defaults), `start < end`, and is validated on deserialization and before generation; the builder collects choices and `build`/`to_spec` name every missing one; a supplied calendar is always resolved strictly and a calendar is required unless `Unadjusted` with no positive lag (#8); EOM and quarterly-IMM grids require an on-grid regular anchor, only the declared stub side may be off-grid, and IMM is an ordinary grid with no replacement-anchor search or implicit opposite stub (#5, #6); the 100,000 ceiling counts final grid dates (#11); `Schedule` state is private with validated `try_new`/deserialization (#13); `ScheduleSpec::nominal_reference` exposes the original anchor, frequency and grid (#14). Remaining: CDS mode and its start substitution (#7, E4) and the CDS date regime (E4b).
+- Implementation status: **Reconciled except CDS mode, 2026-11-11 (E3a, E3b)**, scoped to all four files under `dates/schedule/`. #12 (2026-11-09): policies, warnings and repair removed. E3b: one required `GridMode` (`Natural`, `EndOfMonth`, `QuarterlyImm`) replaces the mode booleans; `ScheduleSpec` requires frequency, stub, grid and payment convention (no `ScheduleSpec::new` defaults; zero payment lag and no fixing series remain the operation defaults), `start < end`, and is validated on deserialization and before generation; the builder collects choices and `build`/`to_spec` name every missing one; a supplied calendar is always resolved strictly and a calendar is required unless `Unadjusted` with no positive lag (#8); EOM and quarterly-IMM grids require an on-grid regular anchor, only the declared stub side may be off-grid, and IMM is an ordinary grid with no replacement-anchor search or implicit opposite stub (#5, #6); the 100,000 ceiling counts final grid dates (#11); `Schedule` state is private with validated `try_new`/deserialization (#13); #14: the `ScheduleSpec::nominal_reference` API was removed 2026-12-10 (no consumer); ICMA reference periods are computed by the cashflows builder (`step_nominal_grid`). Remaining: CDS mode and its start substitution (#7, E4) and the CDS date regime (E4b).
 - Validation status: **Evidence inspected/located; independent qualification pending**. Documentation and independent anchor/stub/grid/event-date examples passed; production Rust/host tests were not executed for this review.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
@@ -144,6 +144,16 @@ contracts. Observed behavior remains separately recorded below.
     pre-roll the start or reuse the adjusted/delayed payment endpoint.
     Actual reset dates, in-arrears rules, observation shifts, publication
     eligibility and information cutoffs retain their product/0045 owners.
+
+    **Accepted amendment (2026-12-09, Core Stepwise Audit Slice 7):** Align
+    fixing-date derivation with ISDA 2006 §6.2(b) / ISDA 2021 §6.5 and
+    QuantLib `IborCoupon::fixingDate`: for each period start `s`, first adjust
+    `reset = adjust(s, business_day_convention, calendar)` (when a calendar is
+    configured; `Unadjusted` leaves `s` unchanged) and then subtract
+    `fixing_lag` business days (`reset.add_business_days(-lag, calendar)` for
+    `lag > 0`, or `reset` for `lag == 0`). Require `calendar_id.is_some()`
+    whenever `fixing_lag_business_days.is_some()` unless
+    `business_day_convention == Unadjusted` with `lag == 0`.
 
 11. **Use necessary date comparisons and one explicit resource ceiling.**
     Keep at most **100,000 final grid dates including both endpoints** as

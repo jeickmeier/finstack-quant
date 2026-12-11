@@ -4,8 +4,9 @@ use super::generation::BuilderInternal;
 use super::*;
 use crate::dates::{BusinessDayConvention, Date, Tenor};
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "ScheduleSpecWire")]
 /// Complete, validated specification of a schedule (record
 /// CORE-CONVENTIONS-008 #2).
@@ -41,10 +42,10 @@ use crate::dates::{BusinessDayConvention, Date, Tenor};
 /// ```
 pub struct ScheduleSpec {
     /// First unadjusted grid date; must precede `end`.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub start: Date,
     /// Last unadjusted grid date (maturity).
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub end: Date,
     /// Regular period length.
     pub frequency: Tenor,
@@ -66,13 +67,12 @@ pub struct ScheduleSpec {
     pub fixing_lag_business_days: Option<i32>,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ScheduleSpecWire {
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     start: Date,
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     end: Date,
     frequency: Tenor,
     stub: StubKind,
@@ -143,68 +143,5 @@ impl ScheduleSpec {
             }
         }
         Ok(())
-    }
-
-    /// The regular grid's nominal reference (record CORE-CONVENTIONS-008
-    /// #14): the original anchor, frequency and grid from which every
-    /// regular roll is computed, including boundaries removed by a long stub
-    /// or lying outside the schedule.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the specification is invalid.
-    pub fn nominal_reference(&self) -> crate::Result<NominalReference> {
-        self.validate()?;
-        let front = matches!(self.stub, StubKind::ShortFront | StubKind::LongFront);
-        let anchor = if front { self.end } else { self.start };
-        Ok(NominalReference {
-            anchor,
-            frequency: self.frequency,
-            grid: self.grid,
-        })
-    }
-}
-
-/// Original anchor, frequency and grid of a schedule's regular periods
-/// (record CORE-CONVENTIONS-008 #14), for consumers that need full nominal
-/// reference periods (for example ICMA accrual).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NominalReference {
-    /// Date every regular roll is computed from.
-    pub anchor: Date,
-    /// Regular period length.
-    pub frequency: Tenor,
-    /// Grid each computed roll is snapped to.
-    pub grid: GridMode,
-}
-
-impl NominalReference {
-    /// The `n`-th regular roll from the anchor (`n` negative counts
-    /// backward), computed directly from the anchor and snapped to the grid.
-    ///
-    /// # Arguments
-    ///
-    /// * `n` - Signed roll index; `0` is the anchor itself.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the anchor or frequency is incompatible with the
-    /// grid, the roll is outside the supported date range, or tenor arithmetic
-    /// overflows.
-    pub fn roll_date(&self, n: i32) -> crate::Result<Date> {
-        let generator = BuilderInternal {
-            start: self.anchor,
-            end: self.anchor,
-            frequency: self.frequency,
-            stub: StubKind::None,
-            roll: self.grid,
-        };
-        generator.check_grid_anchor()?;
-        generator.nth_rolled(self.anchor, n)?.ok_or_else(|| {
-            crate::Error::Validation(format!(
-                "nominal roll {n} from {} at {} is outside the supported date range",
-                self.anchor, self.frequency
-            ))
-        })
     }
 }

@@ -39,30 +39,45 @@ pub(crate) fn finite_result(value: f64, metric: &str) -> Result<f64> {
 
 /// Derive one return per adjacent price interval, preserving a final zero price.
 pub(crate) fn pairwise_returns(prices: &[f64]) -> Result<Vec<f64>> {
-    if prices
-        .iter()
-        .enumerate()
-        .any(|(i, &p)| !p.is_finite() || p < 0.0 || (p == 0.0 && i + 1 != prices.len()))
-    {
+    let Some(&p0_first) = prices.first() else {
+        return Ok(Vec::new());
+    };
+    if prices.len() == 1 {
+        if !p0_first.is_finite() || p0_first < 0.0 {
+            return Err(Error::Validation(
+                "prices must be positive and finite, with only a final zero allowed".into(),
+            ));
+        }
+        return Ok(Vec::new());
+    }
+    if !p0_first.is_finite() || p0_first <= 0.0 {
         return Err(Error::Validation(
             "prices must be positive and finite, with only a final zero allowed".into(),
         ));
     }
-    prices
-        .windows(2)
-        .map(|w| {
-            if w[1] == 0.0 {
-                return Ok(-1.0);
-            }
-            let r = finite_result((w[1] - w[0]) / w[0], "price return")?;
+    let last_idx = prices.len() - 1;
+    let mut out = Vec::with_capacity(last_idx);
+    let mut prev = p0_first;
+    for (idx, &curr) in prices.iter().enumerate().skip(1) {
+        if !curr.is_finite() || curr < 0.0 || (curr == 0.0 && idx != last_idx) {
+            return Err(Error::Validation(
+                "prices must be positive and finite, with only a final zero allowed".into(),
+            ));
+        }
+        if curr == 0.0 {
+            out.push(-1.0);
+        } else {
+            let r = finite_result((curr - prev) / prev, "price return")?;
             if r <= -1.0 {
                 return Err(Error::Internal(
                     "positive price ratio collapsed to a terminal return".into(),
                 ));
             }
-            Ok(r)
-        })
-        .collect()
+            out.push(r);
+        }
+        prev = curr;
+    }
+    Ok(out)
 }
 
 /// Convert annual-effective decimal cash to one declared observation period.
@@ -154,8 +169,58 @@ impl WealthEngine {
     }
 }
 
-/// One cumulative return per selected return endpoint, without a baseline row.
-pub(crate) fn comp_sum(returns: &[f64]) -> Result<Vec<f64>> {
+#[inline]
+pub(crate) fn two_sum(a: f64, b: f64) -> (f64, f64) {
+    let s = a + b;
+    let bb = s - a;
+    let err = (a - (s - bb)) + (b - bb);
+    (s, err)
+}
+
+#[inline]
+pub(crate) fn two_prod(a: f64, b: f64) -> (f64, f64) {
+    let p = a * b;
+    let err = a.mul_add(b, -p);
+    (p, err)
+}
+
+#[inline]
+fn dd_mul_dd(a_hi: f64, a_lo: f64, b_hi: f64, b_lo: f64) -> (f64, f64) {
+    let (p_hi, p_lo) = two_prod(a_hi, b_hi);
+    let (s1, e1) = two_sum(a_hi, b_hi);
+    let (s2, e2) = two_sum(s1, p_hi);
+    let lo = e1 + e2 + p_lo + a_lo * (1.0 + b_hi) + b_lo * (1.0 + a_hi);
+    two_sum(s2, lo)
+}
+
+#[inline]
+fn dd_safe(hi: f64, lo: f64, scale: f64) -> bool {
+    if !hi.is_finite() || !lo.is_finite() || hi <= -0.999 || hi.abs() > 1e100 {
+        return false;
+    }
+    if hi == 0.0 && lo == 0.0 {
+        return true;
+    }
+    !(scale > 0.0 && (hi.abs() <= 1e-24 * scale || !hi.is_normal()))
+}
+
+/// Exact-enough double-double update for `(1 + d_hi + d_lo) * (1 + r) - 1`.
+/// Returns `None` when `r` or `d_hi` leaves the safe normal double-double regime,
+/// or when severe cancellation occurs so the caller can fall back to log-wealth.
+#[inline]
+pub(crate) fn dd_compound_step(d_hi: f64, d_lo: f64, r: f64) -> Option<(f64, f64)> {
+    if r.abs() > 0.5 || d_hi.abs() > 1e100 || d_hi <= -0.999 {
+        return None;
+    }
+    let (new_hi, new_lo) = dd_mul_dd(d_hi, d_lo, r, 0.0);
+    let scale = d_hi.abs() + r.abs();
+    if !dd_safe(new_hi, new_lo, scale) {
+        return None;
+    }
+    Some((new_hi, new_lo))
+}
+
+fn comp_sum_log_wealth(returns: &[f64]) -> Result<Vec<f64>> {
     validate_history(returns)?;
     let mut engine = WealthEngine::new();
     returns
@@ -167,8 +232,110 @@ pub(crate) fn comp_sum(returns: &[f64]) -> Result<Vec<f64>> {
         .collect()
 }
 
-/// Final compound return; empty observed histories are undefined.
-pub(crate) fn comp_total(returns: &[f64]) -> Result<f64> {
+/// One cumulative return per selected return endpoint, without a baseline row.
+pub(crate) fn comp_sum(returns: &[f64]) -> Result<Vec<f64>> {
+    if returns.is_empty() {
+        return Ok(Vec::new());
+    }
+    let len = returns.len();
+    let mut out = Vec::with_capacity(len);
+    let mut d = 0.0_f64;
+    let mut w = 1.0_f64;
+    let mut use_w = false;
+    let mut chunks = returns[..len - 1].chunks_exact(4);
+    for c in &mut chunks {
+        let r0 = c[0];
+        let r1 = c[1];
+        let r2 = c[2];
+        let r3 = c[3];
+        if !((-0.5..=0.5).contains(&r0)
+            && (-0.5..=0.5).contains(&r1)
+            && (-0.5..=0.5).contains(&r2)
+            && (-0.5..=0.5).contains(&r3))
+            || (r0 != 0.0 && r0.abs() < 1e-12)
+            || (r1 != 0.0 && r1.abs() < 1e-12)
+            || (r2 != 0.0 && r2.abs() < 1e-12)
+            || (r3 != 0.0 && r3.abs() < 1e-12)
+        {
+            return comp_sum_log_wealth(returns);
+        }
+        if use_w {
+            let g0 = 1.0 + r0;
+            let g1 = g0 * (1.0 + r1);
+            let g2 = g1 * (1.0 + r2);
+            let g3 = g2 * (1.0 + r3);
+            let w0 = w * g0;
+            let w1 = w * g1;
+            let w2 = w * g2;
+            let w3 = w * g3;
+            if !w3.is_normal() || !(1e-100..=1e100).contains(&w3) {
+                return comp_sum_log_wealth(returns);
+            }
+            if (w0 - 1.0).abs() <= 1e-12
+                || (w1 - 1.0).abs() <= 1e-12
+                || (w2 - 1.0).abs() <= 1e-12
+                || (w3 - 1.0).abs() <= 1e-12
+            {
+                return comp_sum_log_wealth(returns);
+            }
+            out.extend_from_slice(&[w0 - 1.0, w1 - 1.0, w2 - 1.0, w3 - 1.0]);
+            w = w3;
+            if w > 0.5 && w < 2.0 {
+                use_w = false;
+                d = w - 1.0;
+            }
+            continue;
+        }
+        let p1 = (r0 + r1) + r0 * r1;
+        let p2 = (p1 + r2) + p1 * r2;
+        let p3 = (p2 + r3) + p2 * r3;
+        let y0 = (d + r0) + d * r0;
+        let y1 = (d + p1) + d * p1;
+        let y2 = (d + p2) + d * p2;
+        let y3 = (d + p3) + d * p3;
+        let scale = d.abs() + r0.abs() + r1.abs() + r2.abs() + r3.abs();
+        if !y3.is_finite()
+            || (scale > 0.0
+                && ((y0 != 0.0 && y0.abs() <= 1e-12 * scale)
+                    || (y1 != 0.0 && y1.abs() <= 1e-12 * scale)
+                    || (y2 != 0.0 && y2.abs() <= 1e-12 * scale)
+                    || (y3 != 0.0 && y3.abs() <= 1e-12 * scale)))
+            || (y3 != 0.0 && !y3.is_normal())
+        {
+            return comp_sum_log_wealth(returns);
+        }
+        out.extend_from_slice(&[y0, y1, y2, y3]);
+        d = y3;
+        if !(d > -0.5 && d < 1.0) {
+            use_w = true;
+            w = 1.0 + d;
+        }
+    }
+    let tail_start = len - 1 - chunks.remainder().len();
+    let mut d_hi = if use_w { w - 1.0 } else { d };
+    let mut d_lo = 0.0_f64;
+    for (offset, &r) in returns[tail_start..].iter().enumerate() {
+        let i = tail_start + offset;
+        if !r.is_finite() || r < -1.0 || (r <= -1.0 && i + 1 != len) {
+            return Err(Error::Validation(format!(
+                "return {i} must be finite and greater than -1, except a final terminal -1"
+            )));
+        }
+        if r <= -1.0 {
+            out.push(-1.0);
+            continue;
+        }
+        let Some((nh, nl)) = dd_compound_step(d_hi, d_lo, r) else {
+            return comp_sum_log_wealth(returns);
+        };
+        d_hi = nh;
+        d_lo = nl;
+        out.push(nh);
+    }
+    Ok(out)
+}
+
+fn comp_total_log_wealth(returns: &[f64]) -> Result<f64> {
     validate_history(returns)?;
     if returns.is_empty() {
         return Ok(f64::NAN);
@@ -177,6 +344,59 @@ pub(crate) fn comp_total(returns: &[f64]) -> Result<f64> {
         WealthEngine::log_growth_of(returns).exp_m1(),
         "total return",
     )
+}
+
+/// Compound a slice that is already guaranteed valid (returns finite and > -1,
+/// with -1 allowed only at the end).
+#[inline]
+pub(crate) fn comp_total_prevalidated(returns: &[f64]) -> Result<f64> {
+    if returns.is_empty() {
+        return Ok(f64::NAN);
+    }
+    let mut d_hi = 0.0_f64;
+    let mut d_lo = 0.0_f64;
+    for &r in returns {
+        if r <= -1.0 {
+            return Ok(-1.0);
+        }
+        let Some((nh, nl)) = dd_compound_step(d_hi, d_lo, r) else {
+            return finite_result(
+                WealthEngine::log_growth_of(returns).exp_m1(),
+                "total return",
+            );
+        };
+        d_hi = nh;
+        d_lo = nl;
+    }
+    Ok(d_hi)
+}
+
+/// Final compound return; empty observed histories are undefined.
+pub(crate) fn comp_total(returns: &[f64]) -> Result<f64> {
+    if returns.is_empty() {
+        return Ok(f64::NAN);
+    }
+    let len = returns.len();
+    let mut d_hi = 0.0_f64;
+    let mut d_lo = 0.0_f64;
+    let mut terminal = false;
+    for (i, &r) in returns.iter().enumerate() {
+        if !r.is_finite() || r < -1.0 || (r <= -1.0 && i + 1 != len) {
+            return Err(Error::Validation(format!(
+                "return {i} must be finite and greater than -1, except a final terminal -1"
+            )));
+        }
+        if r <= -1.0 {
+            terminal = true;
+            continue;
+        }
+        let Some((nh, nl)) = dd_compound_step(d_hi, d_lo, r) else {
+            return comp_total_log_wealth(returns);
+        };
+        d_hi = nh;
+        d_lo = nl;
+    }
+    Ok(if terminal { -1.0 } else { d_hi })
 }
 
 #[cfg(test)]

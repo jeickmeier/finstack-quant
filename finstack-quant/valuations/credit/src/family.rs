@@ -24,12 +24,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
         crate::cds_index::CdsIndex,
         ModelKey::HazardRate
     );
-    register_generic!(
-        registry,
-        InstrumentType::CdsTranche,
-        crate::cds_tranche::CdsTranche,
-        ModelKey::HazardRate
-    );
+    registry.register(crate::cds_tranche::pricing::TrancheHazardPricer)?;
     register_generic!(
         registry,
         InstrumentType::CdsOption,
@@ -120,8 +115,8 @@ mod tests {
         let market = MarketContext::new()
             .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 10.0))
             .expect("insert market curve");
-        let registry = CREDIT.build_pricers().expect("credit pricers register");
-        registry
+        CREDIT
+            .pricers()
             .get_pricer(key)
             .expect("credit pricer registered")
             .price_dyn(instrument, &market, as_of)

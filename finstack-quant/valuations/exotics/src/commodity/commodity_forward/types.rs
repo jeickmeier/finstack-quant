@@ -101,9 +101,9 @@ use finstack_quant_valuations_core::instruments::SettlementType;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[schemars(deny_unknown_fields)]
 #[serde(remote = "Self")]
 pub struct CommodityForward {
     /// Unique instrument identifier.
@@ -116,10 +116,7 @@ pub struct CommodityForward {
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub quantity: f64,
     /// Contract multiplier (typically 1.0 for OTC forwards, defaults to 1.0).
     #[serde(
@@ -127,17 +124,11 @@ pub struct CommodityForward {
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     #[builder(default = 1.0)]
     pub multiplier: f64,
     /// Settlement/delivery date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Settlement type (physical or cash).
     ///
@@ -251,7 +242,7 @@ pub struct CommodityForward {
     /// Rejects unknown JSON fields (restores `deny_unknown_fields` despite the
     /// `#[serde(flatten)]` on `underlying`).
     #[serde(flatten)]
-    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    #[schemars(skip)]
     #[builder(default)]
     pub(crate) unknown_fields: finstack_quant_core::serde_guard::UnknownFieldGuard,
 }

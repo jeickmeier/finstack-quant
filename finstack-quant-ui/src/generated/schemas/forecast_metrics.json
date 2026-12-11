@@ -1,6 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Forecast accuracy metrics.",
+  "examples": [
+    {
+      "mae": 2.25,
+      "mape": 1.94813519814,
+      "mape_effective_n": 4,
+      "n": 4,
+      "rmse": 2.29128784748,
+      "smape": 1.94601122805
+    }
+  ],
   "properties": {
     "mae": {
       "$ref": "#/$defs/d_4596a6593779db0393f7",

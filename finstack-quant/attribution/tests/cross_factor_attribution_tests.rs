@@ -54,7 +54,8 @@ fn build_hazard_curve(id: &str, as_of: Date, hazard_rate: f64) -> HazardCurve {
     };
     use finstack_quant_valuations::market::conventions::ids::{CdsConventionKey, CdsDocClause};
 
-    let day_count = DayCount::Act365F;
+    // The USD ISDA CDS convention measures pillar times on ACT/360.
+    let day_count = DayCount::Act360;
     let pillar_date = date!(2030 - 01 - 15);
     let convention = CdsConventionKey {
         currency: Currency::USD,

@@ -36,6 +36,8 @@ struct TestMarginableInstrument {
     ir_delta: f64,
     mtm: Money,
     im_exposure_base: Option<Money>,
+    fail_sensitivities: bool,
+    fail_mtm: bool,
 }
 
 impl TestMarginableInstrument {
@@ -47,7 +49,19 @@ impl TestMarginableInstrument {
             ir_delta,
             mtm,
             im_exposure_base: None,
+            fail_sensitivities: false,
+            fail_mtm: false,
         }
+    }
+
+    fn with_failing_mtm(mut self) -> Self {
+        self.fail_mtm = true;
+        self
+    }
+
+    fn with_failing_sensitivities(mut self) -> Self {
+        self.fail_sensitivities = true;
+        self
     }
 
     fn with_im_exposure_base(mut self, im_exposure_base: Money) -> Self {
@@ -128,6 +142,11 @@ impl Marginable for TestMarginableInstrument {
         _market: &MarketContext,
         _as_of: Date,
     ) -> finstack_quant_core::Result<SimmSensitivities> {
+        if self.fail_sensitivities {
+            return Err(finstack_quant_core::Error::Validation(
+                "hedge curve missing".to_string(),
+            ));
+        }
         let mut sensitivities = SimmSensitivities::new(self.mtm.currency());
         sensitivities.add_ir_delta(self.mtm.currency(), "5Y", self.ir_delta);
         Ok(sensitivities)
@@ -138,6 +157,11 @@ impl Marginable for TestMarginableInstrument {
         _market: &MarketContext,
         _as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
+        if self.fail_mtm {
+            return Err(finstack_quant_core::Error::Validation(
+                "VM mark unavailable".to_string(),
+            ));
+        }
         Ok(self.mtm)
     }
 
@@ -182,17 +206,12 @@ fn run_margin(
         &finstack_quant_core::FxHashMap::default(),
     )
     .expect("margin run should succeed");
-    // MO-16 is expected here: this fixture's netting set carries no CSA, so
-    // its VM is the unadjusted gross MTM. That is recorded rather than passed
-    // off as a netted call amount. Every other degradation is a real failure.
-    let unexpected: Vec<_> = result
-        .degraded_positions
-        .iter()
-        .filter(|(_, message)| !message.starts_with("MO-16:"))
-        .collect();
+    // This fixture's netting set carries no CSA, so MO-16 lands on `notes`;
+    // `degraded_positions` holds real failures only.
     assert!(
-        unexpected.is_empty(),
-        "no positions should degrade: {unexpected:?}"
+        result.degraded_positions.is_empty(),
+        "no positions should degrade: {:?}",
+        result.degraded_positions
     );
     result
 }
@@ -299,7 +318,7 @@ fn b6_short_position_nets_simm_sensitivities() {
 // Aggregation through `margin::portfolio_margin`.
 
 /// Build a portfolio with one unit position per instrument and run margin
-/// against `market`, asserting nothing degraded beyond the expected MO-16.
+/// against `market`, asserting nothing degraded (MO-16 is a note).
 fn run_margin_for(
     instruments: &[Arc<TestMarginableInstrument>],
     market: &MarketContext,
@@ -331,14 +350,10 @@ fn run_margin_for(
         &finstack_quant_core::FxHashMap::default(),
     )
     .expect("margin run should succeed");
-    let unexpected: Vec<_> = result
-        .degraded_positions
-        .iter()
-        .filter(|(_, message)| !message.starts_with("MO-16:"))
-        .collect();
     assert!(
-        unexpected.is_empty(),
-        "no positions should degrade: {unexpected:?}"
+        result.degraded_positions.is_empty(),
+        "no positions should degrade: {:?}",
+        result.degraded_positions
     );
     result
 }
@@ -371,11 +386,9 @@ fn calculate_sums_netting_sets_into_portfolio_totals() {
     assert_eq!(result.base_currency, Currency::USD);
     assert_eq!(result.by_netting_set.len(), 2);
     assert_eq!(result.total_positions, 2);
-    // MO-16 (no CSA) degradations are the only positions without a margin figure.
-    assert_eq!(
-        result.positions_without_margin,
-        result.degraded_positions.len()
-    );
+    // Both positions are margined; MO-16 (no CSA) is a note, not a gap.
+    assert_eq!(result.positions_without_margin, 0);
+    assert_eq!(result.notes.len(), 2);
 
     let sets = [
         &result.by_netting_set[&bilateral],
@@ -413,7 +426,7 @@ fn calculate_nets_negative_vm_but_only_positive_vm_adds_to_total_margin() {
 }
 
 #[test]
-fn calculate_converts_foreign_currency_netting_set_to_base() {
+fn foreign_currency_netting_set_carries_simm_fx_delta() {
     let usd_set = NettingSetId::bilateral("GS", "CSA_USD");
     let eur_set = NettingSetId::bilateral("DB", "CSA_EUR");
     let eur = Arc::new(TestMarginableInstrument::new(
@@ -440,14 +453,160 @@ fn calculate_converts_foreign_currency_netting_set_to_base() {
     }
     // Desk collects 500k USD + 2M EUR * 1.10.
     assert!((mixed.total_variation_margin.amount() + (500_000.0 + 2_200_000.0)).abs() < 1e-6);
-    // The EUR set's IM is the USD set's IM scaled by the spot rate (same unit
-    // IR delta, sensitivities rebased before the SIMM run).
+    // S7 (audit F3-3, owner decision D5): the EUR set also carries FX risk
+    // against the USD calculation currency. SIMM FX delta is the P&L for a 1%
+    // rise in EUR: 1% of the held PV, 0.01 × 2,000,000 EUR × 1.10 = 22,000 USD.
+    // FX margin = 22,000 × RW 7.4 (v2.6 regular currency; concentration factor
+    // 1 far below the 3.3bn threshold) = 162,800 USD. The IR margin is the USD
+    // set's IM rebased (1.10 × usd_im), and IR and FX combine with the v2.6
+    // cross-risk-class correlation 0.14.
     let usd_im = usd_only.by_netting_set[&usd_set].initial_margin.amount();
-    let eur_im = mixed.by_netting_set[&eur_set].initial_margin.amount();
+    let eur_margin = &mixed.by_netting_set[&eur_set];
     assert!(usd_im > 0.0);
+    let fx = 0.01 * 2_000_000.0 * 1.10 * 7.4;
+    let fx_reported = eur_margin
+        .im_breakdown
+        .get("FX_Delta")
+        .map(Money::amount)
+        .unwrap_or_default();
     assert!(
-        (eur_im - 1.10 * usd_im).abs() < 1e-6 * usd_im,
-        "EUR IM {eur_im} should be 1.10x USD IM {usd_im}"
+        (fx_reported - fx).abs() < 1e-6,
+        "FX_Delta {fx_reported}, expected {fx}"
+    );
+    let ir = 1.10 * usd_im;
+    let expected = (ir * ir + fx * fx + 2.0 * 0.14 * ir * fx).sqrt();
+    let eur_im = eur_margin.initial_margin.amount();
+    assert!(
+        (eur_im - expected).abs() < 1e-6 * expected,
+        "EUR set IM {eur_im}, expected {expected} (IR {ir}, FX {fx})"
+    );
+    // The USD set has no FX risk against the USD calculation currency.
+    assert!(
+        !mixed.by_netting_set[&usd_set]
+            .im_breakdown
+            .contains_key("FX_Delta")
     );
     assert!((mixed.total_initial_margin.amount() - (usd_im + eur_im)).abs() < 1e-6);
+}
+
+/// S9 (audit F3-7): a netting set whose hedge fails is margined on the
+/// survivors alone, which can multiply IM (here a +50k / −49k DV01 pair loses
+/// its offset). The netting-set row must say it is partial, and the
+/// informational MO-16 note (no CSA on the set) must not count either
+/// position as unmargined: only the failed hedge is without margin.
+#[test]
+fn partial_netting_set_is_flagged_and_notes_are_not_degradations() {
+    let ns = NettingSetId::bilateral("BANK", "CSA");
+    let usd = |amount: f64| Money::new(amount, Currency::USD).expect("valid money fixture");
+    let swap = Arc::new(TestMarginableInstrument::new(
+        "swap",
+        ns.clone(),
+        50_000.0,
+        usd(1.0),
+    ));
+    let hedge = Arc::new(
+        TestMarginableInstrument::new("hedge", ns, -49_000.0, usd(-1.0))
+            .with_failing_sensitivities(),
+    );
+    let as_of = test_date();
+    let mut builder = Portfolio::builder("portfolio")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new(DUMMY_ENTITY_ID));
+    for (id, instrument) in [("pos-swap", swap), ("pos-hedge", hedge)] {
+        let instrument_id = instrument.id.clone();
+        let instrument: Arc<dyn Instrument> = instrument;
+        builder = builder.position(
+            Position::new(
+                id,
+                DUMMY_ENTITY_ID,
+                instrument_id,
+                instrument,
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("position should build"),
+        );
+    }
+    let portfolio = builder.build().expect("portfolio should build");
+    let result = portfolio_margin(
+        &portfolio,
+        &MarketContext::new(),
+        as_of,
+        &finstack_quant_core::FxHashMap::default(),
+    )
+    .expect("margin run should succeed");
+    let json = serde_json::to_value(&result).expect("serialize");
+
+    assert_eq!(
+        json["netting_sets"][0]["degraded_position_ids"],
+        serde_json::json!(["pos-hedge"]),
+        "{json}"
+    );
+    let degraded: Vec<&str> = result
+        .degraded_positions
+        .iter()
+        .map(|(id, _)| id.as_str())
+        .collect();
+    assert_eq!(degraded, vec!["pos-hedge"], "{json}");
+    assert_eq!(result.positions_without_margin, 1);
+    let notes = json["notes"].as_array().expect("notes list");
+    assert_eq!(notes.len(), 2, "{json}");
+    assert!(notes.iter().all(|note| {
+        note["message"]
+            .as_str()
+            .is_some_and(|message| message.starts_with("MO-16:"))
+    }));
+}
+
+/// S7 follow-up: the SIMM FX delta needs a position's PV only when that PV is
+/// in another currency. A base-currency position whose VM mark fails must keep
+/// its IR delta (its IM is computed; only its VM is degraded) rather than
+/// losing its sensitivities to an FX step that does not apply to it.
+#[test]
+fn base_currency_position_keeps_simm_when_its_vm_mark_fails() {
+    let ns = NettingSetId::bilateral("BANK", "CSA");
+    let instrument = Arc::new(
+        TestMarginableInstrument::new(
+            "irs",
+            ns.clone(),
+            20_000.0,
+            Money::new(1.0, Currency::USD).expect("valid money fixture"),
+        )
+        .with_failing_mtm(),
+    );
+    let as_of = test_date();
+    let instrument_id = instrument.id.clone();
+    let instrument: Arc<dyn Instrument> = instrument;
+    let portfolio = Portfolio::builder("portfolio")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new(DUMMY_ENTITY_ID))
+        .position(
+            Position::new(
+                "pos-irs",
+                DUMMY_ENTITY_ID,
+                instrument_id,
+                instrument,
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("position should build"),
+        )
+        .build()
+        .expect("portfolio should build");
+    let result = portfolio_margin(
+        &portfolio,
+        &MarketContext::new(),
+        as_of,
+        &finstack_quant_core::FxHashMap::default(),
+    )
+    .expect("margin run should succeed");
+    let margin = &result.by_netting_set[&ns];
+    assert!(
+        margin.initial_margin.amount() > 0.0,
+        "IR delta must survive a failed VM mark: {:?}",
+        result.degraded_positions
+    );
+    assert_eq!(margin.degraded_position_ids.len(), 1);
 }

@@ -1229,6 +1229,17 @@
           "additionalProperties": false,
           "description": "Hazard curve state",
           "properties": {
+            "adjustment": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PiecewiseLinearAdjustment"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Merged continuous piecewise-linear intensity overlay in source-clock coordinates."
+            },
             "base": {
               "$ref": "#/$defs/DateWire",
               "description": "Base date."
@@ -1894,16 +1905,6 @@
       ],
       "type": "object"
     },
-    "FxAtmConvention": {
-      "const": "delta_neutral_straddle",
-      "description": "At-the-money strike convention on [`FxDeltaVolSurface`].",
-      "type": "string"
-    },
-    "FxButterflyConvention": {
-      "const": "smile",
-      "description": "Butterfly quote convention on [`FxDeltaVolSurface`].",
-      "type": "string"
-    },
     "FxConfig": {
       "additionalProperties": false,
       "description": "Configuration for [`FxMatrix`](crate::money::fx::FxMatrix) behaviour\n(record CORE-CONVENTIONS-013 #5, resolution O9).\n\nThe routing choice is explicit: there is no default pivot and no default\nconfiguration. `cache_capacity` may be omitted on the wire and then takes\nthe operational default.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::fx::FxConfig;\n\nassert_eq!(FxConfig::new(Some(Currency::USD)).pivot_currency, Some(Currency::USD));\nassert!(serde_json::from_str::<FxConfig>(\"{}\").is_err());\nlet direct: FxConfig = serde_json::from_str(r#\"{\"pivot_currency\": null}\"#)?;\nassert_eq!(direct.pivot_currency, None);\n# Ok::<(), serde_json::Error>(())\n```",
@@ -1949,12 +1950,8 @@
     },
     "FxDeltaVolSurface": {
       "additionalProperties": false,
-      "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nexplicit currency pair, quote profile conventions, and optional [`VolatilityClock`].\nModels-layer functions perform delta conversion and volatility evaluation.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::{\n    FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,\n};\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::builder(\"EURUSD-DELTA-VOL\", pair)\n    .delta_convention(FxDeltaConvention::ForwardUnadjusted)\n    .atm_convention(FxAtmConvention::DeltaNeutralStraddle)\n    .butterfly_convention(FxButterflyConvention::Smile)\n    .expiries(&[0.25, 0.5, 1.0])\n    .atm_vols(&[0.08, 0.085, 0.09])\n    .rr_25d(&[0.01, 0.012, 0.015])\n    .bf_25d(&[0.005, 0.006, 0.007])\n    .build()?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
+      "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nan explicit currency pair and optional [`VolatilityClock`]. Models-layer\nfunctions perform delta conversion and volatility evaluation.\n\nThe quote profile is fixed: wing deltas are premium-unadjusted forward\ndeltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral\nstraddle, and butterflies are arithmetic smile butterflies\n(`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another\nconvention must be converted before construction.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::builder(\"EURUSD-DELTA-VOL\", pair)\n    .expiries(&[0.25, 0.5, 1.0])\n    .atm_vols(&[0.08, 0.085, 0.09])\n    .rr_25d(&[0.01, 0.012, 0.015])\n    .bf_25d(&[0.005, 0.006, 0.007])\n    .build()?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
       "properties": {
-        "atm_convention": {
-          "$ref": "#/$defs/FxAtmConvention",
-          "description": "At-the-money strike convention."
-        },
         "atm_vols": {
           "description": "ATM delta-neutral straddle vols per expiry.",
           "items": {
@@ -1981,14 +1978,6 @@
             "type": "number"
           },
           "type": "array"
-        },
-        "butterfly_convention": {
-          "$ref": "#/$defs/FxButterflyConvention",
-          "description": "Butterfly quote convention."
-        },
-        "delta_convention": {
-          "$ref": "#/$defs/FxSurfaceDeltaConvention",
-          "description": "Delta convention governing wing delta-to-strike conversion."
         },
         "expiries": {
           "description": "Expiry times in years.",
@@ -2041,9 +2030,6 @@
       "required": [
         "id",
         "pair",
-        "delta_convention",
-        "atm_convention",
-        "butterfly_convention",
         "expiries",
         "atm_vols",
         "rr_25d",
@@ -2164,11 +2150,6 @@
         "pinned_quotes"
       ],
       "type": "object"
-    },
-    "FxSurfaceDeltaConvention": {
-      "const": "forward_unadjusted",
-      "description": "Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.",
-      "type": "string"
     },
     "HazardCalibrationInput": {
       "additionalProperties": false,

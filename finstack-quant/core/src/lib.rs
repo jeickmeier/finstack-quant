@@ -70,12 +70,6 @@
 //! - [`table`]: Serializable columnar table envelope for host-language bindings
 //! - [`validation`]: Generic invariant-checking helpers
 //!
-//! # Cargo features
-//!
-//! - `json-schema` (default): `schemars` derives and the `schema` generation module.
-//!
-//! Serde is always enabled. WASM builds this crate with `default-features = false`.
-//!
 //! # Minimum Supported Rust Version (MSRV)
 //! This crate targets **Rust 1.97.1**. It is tested in CI and follows the
 //! standard *cargo-semver* guideline: MSRV may only bump in a **minor** release.
@@ -91,26 +85,21 @@
 
 /// Deterministic JSON canonicalization and content hashing.
 pub mod canonical;
-/// Foundational cashflow primitives and discounting helpers.
 pub mod cashflow;
-/// Caller-supplied configuration and rounding policy.
 pub mod config;
 /// Persisted-contract descriptors, loading limits, and diagnostics.
 pub mod contract;
 /// Currency types and ISO-4217 definitions.
 pub mod currency;
-/// Date & calendar helpers (facade over the `time` crate)
 pub mod dates;
 /// Decimal conversion utilities (`f64 ↔ Decimal`) with explicit error propagation.
 pub mod decimal;
 
 /// Shared loader for embedded JSON registries with config override support.
 pub mod embedded_registry;
-/// Error types for finstack-quant-core.
 mod error;
 /// Explainability infrastructure for computation tracing.
 pub mod explain;
-/// Expression engine (AST, planning, and evaluation).
 pub mod expr;
 /// Market data curves, surfaces, scalars, and context storage.
 pub mod market_data;
@@ -120,12 +109,9 @@ pub mod math;
 pub mod money;
 /// Order-preserving parallel maps whose error selection matches the serial path.
 pub mod parallel;
-/// Shared credit rating-scale registry.
 pub mod rating_scales;
 /// Deterministic JSON Schema assembly helpers.
-#[cfg(feature = "json-schema")]
 pub mod schema;
-/// `deny_unknown_fields` enforcement for structs that use `#[serde(flatten)]`.
 pub mod serde_guard;
 /// Serializable columnar table envelope for host-language bindings.
 pub mod table;

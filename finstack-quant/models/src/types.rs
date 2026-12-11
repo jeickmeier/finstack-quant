@@ -3,8 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Option payoff direction used by analytical and numerical model engines.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OptionType {
     /// Call option.
@@ -71,8 +70,9 @@ impl std::str::FromStr for OptionType {
 }
 
 /// Exercise schedule convention for option models.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ExerciseStyle {
     /// Exercise only at expiry.
@@ -126,8 +126,7 @@ impl std::str::FromStr for ExerciseStyle {
 /// assert_eq!(market.option_type, OptionType::Call);
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OptionMarketParams {
     /// Current spot or forward price in the instrument's quote units.
@@ -147,8 +146,7 @@ pub struct OptionMarketParams {
 }
 
 /// Model-independent spot, strike, carry, expiry and payoff inputs for an option.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OptionContractParams {
     /// Current spot or forward price in the instrument's quote units.

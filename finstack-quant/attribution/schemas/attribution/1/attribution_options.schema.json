@@ -175,7 +175,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities at T₀ via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Optionally includes second-order\ngamma/convexity terms.",
+          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Rate, forward, credit and vol\nsensitivities are measured at the horizon (the opening market rolled to\nT₁, where theta ends). Optionally includes second-order\ngamma/convexity terms.",
           "properties": {
             "taylor": {
               "$ref": "#/$defs/TaylorAttributionConfig"
@@ -209,7 +209,7 @@
       "properties": {
         "credit_bp": {
           "default": 1.0,
-          "description": "Default credit bump in basis points.",
+          "description": "Default credit bump in CDS par-spread basis points: the issuer's stored\npar spreads move by this amount and the hazard curve is re-solved, for\ncurve-mapped and hierarchy credit factors alike (never a\nhazard-intensity bp, which is about `(1 − R)` of a spread bp).",
           "format": "double",
           "type": "number"
         },
@@ -3128,16 +3128,11 @@
         },
         {
           "additionalProperties": false,
-          "description": "RiskMetrics exponentially weighted moving-average estimate.\n\nPersists both the smoothing parameter and the calibrated annualized\nvariance. `lambda` is retained as calibration provenance: no consumer\nreads it back today (the martingale forecast in\n`FactorCovarianceForecast` matches on the `Ewma { variance, .. }`\nshape and ignores λ, since horizon scaling doesn't depend on it), but\nkeeping it on the wire preserves the option for a future\nterm-structure-aware forecaster to recompute or extend the estimate\nwithout re-reading the calibration config.\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
+          "description": "RiskMetrics exponentially weighted moving-average estimate.\n\nPersists the calibrated annualized variance; the smoothing parameter λ\nis recorded once, in the calibration config\n(`VolModelChoice::Ewma { lambda }`).\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
           "properties": {
             "ewma": {
               "additionalProperties": false,
               "properties": {
-                "lambda": {
-                  "description": "Smoothing parameter λ ∈ (0, 1) used at calibration time.",
-                  "format": "double",
-                  "type": "number"
-                },
                 "variance": {
                   "description": "Annualized one-step-ahead variance forecast.",
                   "format": "double",
@@ -3145,7 +3140,6 @@
                 }
               },
               "required": [
-                "lambda",
                 "variance"
               ],
               "type": "object"
@@ -3278,7 +3272,7 @@
       ]
     },
     "rounding_scale": {
-      "description": "Rounding scale override (number of decimal places)",
+      "description": "Rounding scale override (number of decimal places) for the pricing\ncurrency and, when set, `target_currency`.",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -3287,7 +3281,7 @@
       ]
     },
     "strict_validation": {
-      "description": "Strict validation mode. When omitted, official spec/execution reports\ndefault to `true` so factor pricing errors fail closed instead of\nbeing zeroed into residual. Set to `false` only for diagnostic runs\nthat must complete with a soft-failed factor.",
+      "description": "Strict validation mode, for every method. When omitted, official\nspec/execution reports default to `true`: an attribution flagged\ninvalid (a factor that could not be priced or measured) is returned as\nan error instead of a result whose residual absorbed the failure. Set\nto `false` only for diagnostic runs that must complete with a\nsoft-failed factor.",
       "type": [
         "boolean",
         "null"

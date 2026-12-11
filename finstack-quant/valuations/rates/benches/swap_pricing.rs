@@ -43,6 +43,8 @@ use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_core::results::ValuationResult;
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
 use finstack_quant_valuations_rates::{FixedLegSpec, FloatLegSpec};
+#[path = "support/irs_metric_reuse.rs"]
+mod irs_metric_reuse;
 #[allow(dead_code, unused_imports, clippy::expect_used, clippy::unwrap_used)]
 #[path = "../tests/support/rates.rs"]
 mod rates_support;
@@ -1005,7 +1007,15 @@ fn assert_ois_schedule(schedule: &CashFlowSchedule) {
             .count(),
         5
     );
-    assert!(!schedule.get_meta().projected_fixings.is_empty());
+    // Pin the full five-year export so dropping observations cannot look faster.
+    let fixings = &schedule.get_meta().projected_fixings;
+    assert_eq!(fixings.len(), 1_254);
+    assert_eq!(fixings[0].date, time::macros::date!(2025 - 01 - 02));
+    assert_eq!(fixings[1_253].date, time::macros::date!(2029 - 12 - 31));
+    assert!(fixings.windows(2).all(|pair| pair[0].date < pair[1].date));
+    assert!(fixings.iter().all(|fixing| {
+        fixing.series_id == "FIXING:USD-OIS" && fixing.value.is_some_and(f64::is_finite)
+    }));
     for flow in schedule.get_flows() {
         assert_usd(&flow.get_amount());
         assert!(flow.get_accrual_factor().is_finite());
@@ -1224,8 +1234,56 @@ fn swap_standard_metrics(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_swap_cross_gamma(c: &mut Criterion) {
+    use finstack_quant_core::market_data::term_structures::{NelsonSiegelModel, ParametricCurve};
+
+    let mut group = c.benchmark_group("swap_cross_gamma");
+    let as_of = time::macros::date!(2023 - 12 - 20);
+    let swap = InterestRateSwap::example().expect("USD 5Y swap");
+    let disc = swap.fixed_leg.discount_curve_id.clone();
+    let fwd = swap.float_leg.forward_curve_id.clone();
+    let dc = DayCount::Act365F;
+    let base = MarketContext::new()
+        .insert(ForwardCurve::flat(fwd, as_of, 0.045, dc).unwrap())
+        .unwrap();
+    let nodal = DiscountCurve::flat(&disc, as_of, 0.04, dc).unwrap();
+    let ns = ParametricCurve::builder(disc)
+        .base_date(as_of)
+        .day_count(dc)
+        .model(NelsonSiegelModel::ns(0.04, 0.0, 0.0, 2.0).unwrap())
+        .build()
+        .unwrap();
+    for (name, market) in [
+        ("nodal", base.clone().insert(nodal).unwrap()),
+        ("nelson_siegel", base.insert(ns).unwrap()),
+    ] {
+        group.bench_function(name, |b| {
+            support::bench(
+                b,
+                || {
+                    swap.price_with_metrics(
+                        black_box(&market),
+                        as_of,
+                        &[MetricId::IrCrossGamma],
+                        Default::default(),
+                    )
+                    .expect("IRS cross-gamma")
+                },
+                |result| {
+                    // Independent four-corner PV control in tests/irs/metrics/ir_convexity.rs.
+                    let mixed = result.metric(MetricId::IrCrossGamma).unwrap() * 1e-8;
+                    assert!((mixed + 1.17652466).abs() < 1e-7);
+                },
+            );
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    irs_metric_reuse::bench,
+    bench_swap_cross_gamma,
     bench_swap_pv,
     bench_swap_pv_kahan_stress,
     bench_ois_pv,

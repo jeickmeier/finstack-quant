@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { byCodeUnit } from '../scripts/order.mjs';
 import {
   CCM_NODE_CASES,
   CCM_NUMERICS,
@@ -257,7 +258,6 @@ const STATEMENT_RESULT_BASE_JSON = JSON.stringify({
   meta: {
     num_nodes: 1,
     num_periods: 1,
-    numeric_mode: 'float64',
     parallel: false,
     warnings: [],
   },
@@ -268,7 +268,6 @@ const STATEMENT_RESULT_CMP_JSON = JSON.stringify({
   meta: {
     num_nodes: 1,
     num_periods: 1,
-    numeric_mode: 'float64',
     parallel: false,
     warnings: [],
   },
@@ -1067,7 +1066,7 @@ async function main() {
         assert.ok(value.every((code) => typeof code === 'string' && code.length > 0));
         assert.equal(new Set(value).size, value.length);
         assert.ok(value.includes('target2'), 'fixed TARGET2 calendar exists');
-        assert.deepEqual(value, [...value].sort());
+        assert.deepEqual(value, [...value].sort(byCodeUnit));
       };
       run(
         'core/available_calendars',

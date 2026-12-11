@@ -667,7 +667,9 @@ def test_covenants_series_polars_and_arrow_inputs() -> None:
         engine.evaluate_series(arrow_metrics.to_reader()).to_dict() == engine.evaluate_series(arrow_metrics).to_dict()
     )
 
-    spec = CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.5), "3M", "max_leverage"), "debt_to_ebitda")
+    spec = CovenantSpec(
+        Covenant(CovenantType.max_debt_to_ebitda(4.5), "max_leverage").with_test_frequency("3M"), "debt_to_ebitda"
+    )
     fc_pl = pl.DataFrame({"d": [dt.date(2026, 3, 31), dt.date(2026, 6, 30)], "debt_to_ebitda": [4.0, 5.0]})
     assert forecast_covenant(spec, fc_pl).breach_probability == pytest.approx([0.0, 1.0])
     assert forecast_covenant(spec, fc_pl.to_arrow(), date_col="d").breach_probability == pytest.approx([0.0, 1.0])
@@ -833,15 +835,12 @@ def test_statements_attribution_and_cashflows_polars_and_arrow_inputs() -> None:
     # Return contribution attribution
     pos_pl = pl.DataFrame({"id": ["A", "B"], "market_value": [100.0, -60.0], "return": [0.02, 0.01]})
     fac_pl = pl.DataFrame({"factor": ["mkt"], "exposure": [1.0], "factor_return": [0.01]})
-    attr_pl = attribute_return_contribution(pos_pl, as_of="2026-01-02", weighting="net_market_value", factors=fac_pl)
-    attr_pa = attribute_return_contribution(
-        pos_pl.to_arrow(), as_of="2026-01-02", weighting="net_market_value", factors=fac_pl.to_arrow()
-    )
+    attr_pl = attribute_return_contribution(pos_pl, weighting="net_market_value", factors=fac_pl)
+    attr_pa = attribute_return_contribution(pos_pl.to_arrow(), weighting="net_market_value", factors=fac_pl.to_arrow())
     assert attr_pl.portfolio_return == pytest.approx(0.035)
     assert attr_pa.to_json() == attr_pl.to_json()
     attr_reader = attribute_return_contribution(
         pos_pl.to_arrow().to_reader(),
-        as_of="2026-01-02",
         weighting="net_market_value",
         factors=fac_pl.to_arrow().to_reader(),
     )

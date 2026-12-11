@@ -304,7 +304,6 @@ fn finite_or_nan_json_round_trips_exactly_numbers_and_lowercase_nan() {
     assert!(serde_json::from_str::<FiniteOrNanWire>("1e999").is_err());
 }
 
-#[cfg(feature = "jsonschema-validate")]
 fn assert_finite_or_nan_schema<T>(accepted: &[serde_json::Value], rejected: &[serde_json::Value])
 where
     T: serde::Serialize + serde::de::DeserializeOwned + schemars::JsonSchema,
@@ -329,7 +328,6 @@ where
 }
 
 #[test]
-#[cfg(feature = "jsonschema-validate")]
 fn finite_or_nan_schema_preserves_bounded_numeric_domains() {
     let invalid_sentinels = [
         json!("inf"),
@@ -372,7 +370,6 @@ fn finite_or_nan_schema_preserves_bounded_numeric_domains() {
 }
 
 #[test]
-#[cfg(feature = "jsonschema-validate")]
 fn finite_or_nan_sequence_schema_applies_the_item_contract() {
     assert_finite_or_nan_schema::<Vec<FiniteOrNanWire>>(
         &[json!([]), json!([0.0, "nan", -3.0])],
@@ -421,4 +418,236 @@ fn finite_or_nan_generic_schema_names_are_independent_of_registration_order() {
     assert_eq!(nonnegative_forward, nonnegative_reverse);
     assert_eq!(unrestricted_forward, unrestricted_reverse);
     assert_eq!(forward.definitions(), reverse.definitions());
+}
+
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Basis {
+    CashflowDate,
+    PeriodEnd,
+    #[serde(rename = "a_label_long_enough_to_spill_past_the_sixty_four_byte_stack_buffer")]
+    Long,
+}
+
+const LONG_LABEL: &str = "a_label_long_enough_to_spill_past_the_sixty_four_byte_stack_buffer";
+
+#[test]
+fn serde_parse_reports_invalid_labels_with_expected_variants() {
+    assert_eq!(
+        serde_parse::<Basis>("period_end").expect("known label"),
+        Basis::PeriodEnd
+    );
+    let Err(crate::Error::Validation(message)) = serde_parse::<Basis>("PeriodEnd") else {
+        panic!("labels are case-sensitive");
+    };
+    assert!(
+        message.starts_with("invalid value \"PeriodEnd\": unknown variant `PeriodEnd`"),
+        "{message}"
+    );
+    assert!(message.contains("`cashflow_date`"), "{message}");
+
+    assert_eq!(
+        serde_parse_with_context::<Basis>("unknown basis", " Cashflow_Date ", "cashflow_date")
+            .expect("caller-normalized label"),
+        Basis::CashflowDate
+    );
+    let Err(crate::Error::Validation(message)) =
+        serde_parse_with_context::<Basis>("unknown basis", " Monthly ", "monthly")
+    else {
+        panic!("unknown label must fail");
+    };
+    assert!(
+        message.starts_with("unknown basis ' Monthly ': unknown variant `monthly`"),
+        "{message}"
+    );
+}
+
+#[test]
+fn ascii_lowercase_parsers_trim_and_fold_case_on_every_path() {
+    assert_eq!(
+        serde_parse_ascii_lowercase::<Basis>("  period_end\t").expect("already lowercase"),
+        Basis::PeriodEnd
+    );
+    assert_eq!(
+        serde_parse_ascii_lowercase::<Basis>(" CashFlow_Date ").expect("stack fold"),
+        Basis::CashflowDate
+    );
+    let long_upper = LONG_LABEL.to_ascii_uppercase();
+    assert!(long_upper.len() > 64);
+    assert_eq!(
+        serde_parse_ascii_lowercase::<Basis>(&long_upper).expect("heap fold"),
+        Basis::Long
+    );
+    let Err(crate::Error::Validation(message)) =
+        serde_parse_ascii_lowercase::<Basis>(" Quarterly ")
+    else {
+        panic!("unknown label must fail");
+    };
+    assert!(
+        message.starts_with("invalid value \"quarterly\""),
+        "folded label is reported: {message}"
+    );
+
+    assert_eq!(
+        serde_parse_ascii_lowercase_with_context::<Basis>("basis", "period_end")
+            .expect("already lowercase"),
+        Basis::PeriodEnd
+    );
+    assert_eq!(
+        serde_parse_ascii_lowercase_with_context::<Basis>("basis", "\tPERIOD_END ")
+            .expect("stack fold"),
+        Basis::PeriodEnd
+    );
+    assert_eq!(
+        serde_parse_ascii_lowercase_with_context::<Basis>("basis", &format!(" {long_upper} "))
+            .expect("heap fold"),
+        Basis::Long
+    );
+    let unknown_long = format!("{long_upper}_X");
+    let Err(crate::Error::Validation(message)) =
+        serde_parse_ascii_lowercase_with_context::<Basis>("unknown basis", &unknown_long)
+    else {
+        panic!("unknown long label must fail");
+    };
+    assert!(
+        message.starts_with(&format!(
+            "unknown basis '{unknown_long}': unknown variant `"
+        )),
+        "caller input is quoted unchanged: {message}"
+    );
+}
+
+struct CollectedLabel;
+
+impl Serialize for CollectedLabel {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&format_args!("{}-{}", "usd", 3))
+    }
+}
+
+struct FailingLabel;
+
+impl Serialize for FailingLabel {
+    fn serialize<S: serde::Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("label unavailable"))
+    }
+}
+
+#[derive(Serialize)]
+struct Wrapped(&'static str);
+
+#[test]
+fn serde_label_reads_string_like_serde_forms() {
+    assert_eq!(serde_label(&Basis::PeriodEnd).expect("unit"), "period_end");
+    assert_eq!(serde_label(&'x').expect("char"), "x");
+    assert_eq!(serde_label(&Wrapped("inner")).expect("newtype"), "inner");
+    assert_eq!(serde_label(&Some("present")).expect("some"), "present");
+    assert_eq!(serde_label(&CollectedLabel).expect("collect_str"), "usd-3");
+
+    assert!(matches!(
+        serde_label(&FailingLabel),
+        Err(crate::Error::Internal(ref msg)) if msg == "label unavailable"
+    ));
+    assert!(matches!(
+        serde_label(&true),
+        Err(crate::Error::Internal(ref msg)) if msg == "expected a string serde form, got true"
+    ));
+    assert!(matches!(
+        serde_label(&None::<&str>),
+        Err(crate::Error::Internal(ref msg)) if msg == "expected a string serde form, got null"
+    ));
+    let tuple_keys = std::collections::BTreeMap::from([((1_u8, 2_u8), 3_u8)]);
+    assert!(matches!(
+        serde_label(&tuple_keys),
+        Err(crate::Error::Internal(_))
+    ));
+}
+
+struct Labelled<T>(T);
+
+impl<T: Serialize> std::fmt::Display for Labelled<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write_serde_label(&self.0, f)
+    }
+}
+
+#[test]
+fn write_serde_label_formats_string_forms_and_rejects_others() {
+    use std::fmt::Write;
+
+    assert_eq!(Labelled(Basis::CashflowDate).to_string(), "cashflow_date");
+    assert_eq!(Labelled('z').to_string(), "z");
+    assert_eq!(Labelled(Wrapped("inner")).to_string(), "inner");
+    assert_eq!(Labelled(Some("present")).to_string(), "present");
+    assert_eq!(Labelled(CollectedLabel).to_string(), "usd-3");
+
+    for result in [
+        write!(String::new(), "{}", Labelled(1.5_f64)),
+        write!(String::new(), "{}", Labelled(None::<&str>)),
+        write!(String::new(), "{}", Labelled(vec!["a"])),
+        write!(String::new(), "{}", Labelled(FailingLabel)),
+    ] {
+        assert!(result.is_err());
+    }
+}
+
+#[test]
+fn parse_json_prefixes_errors_with_context() {
+    let parsed: std::collections::BTreeMap<String, Basis> =
+        parse_json(r#"{"basis": "period_end"}"#, "Invalid basis JSON").expect("valid json");
+    assert_eq!(parsed["basis"], Basis::PeriodEnd);
+
+    let Err(crate::Error::Validation(message)) =
+        parse_json::<Basis>(r#""weekly""#, "Invalid basis JSON")
+    else {
+        panic!("unknown variant must fail");
+    };
+    assert!(
+        message.starts_with("Invalid basis JSON: unknown variant `weekly`"),
+        "{message}"
+    );
+    let Err(crate::Error::Validation(message)) = parse_json::<Basis>("{", "Invalid basis JSON")
+    else {
+        panic!("malformed json must fail");
+    };
+    assert!(message.starts_with("Invalid basis JSON: EOF"), "{message}");
+}
+
+#[test]
+fn merge_json_merges_objects_and_replaces_everything_else() {
+    let mut base = json!({
+        "keep": 1,
+        "nested": {"a": 1, "b": {"c": 2}, "list": [1, 2]},
+        "scalar": "old",
+        "nulled": {"x": 1}
+    });
+    merge_json(
+        &mut base,
+        &json!({
+            "nested": {"b": {"d": 3}, "list": [9], "new": true},
+            "scalar": {"now": "object"},
+            "nulled": null,
+            "added": [1]
+        }),
+    );
+    assert_eq!(
+        base,
+        json!({
+            "keep": 1,
+            "nested": {"a": 1, "b": {"c": 2, "d": 3}, "list": [9], "new": true},
+            "scalar": {"now": "object"},
+            "nulled": null,
+            "added": [1]
+        })
+    );
+
+    let mut scalar = json!(5);
+    merge_json(&mut scalar, &json!({"k": "v"}));
+    assert_eq!(scalar, json!({"k": "v"}));
+}
+
+#[test]
+fn serde_default_helpers_return_documented_defaults() {
+    assert!(default_true());
+    assert_eq!(stub_short_front(), crate::dates::StubKind::ShortFront);
 }

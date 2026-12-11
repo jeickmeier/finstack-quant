@@ -16,9 +16,8 @@ type CurrencyPairValue = (Currency, Currency, f64);
 type CurrencyPairVega = (Currency, Currency, String, f64);
 type CurrencyPairCurvature = (Currency, Currency, f64, f64);
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "FrtbSensitivities"))]
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "FrtbSensitivities")]
 #[serde(deny_unknown_fields)]
 pub(super) struct FrtbSensitivitiesWire {
     base_currency: Currency,

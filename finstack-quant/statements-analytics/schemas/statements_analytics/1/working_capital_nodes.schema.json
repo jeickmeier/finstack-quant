@@ -3,6 +3,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Generated node identifiers for a working-capital schedule.",
+  "examples": [
+    {
+      "ap_node": "accounts_payable",
+      "ar_node": "accounts_receivable",
+      "change_in_nwc_node": "change_in_nwc",
+      "inventory_node": "inventory",
+      "nwc_node": "net_working_capital"
+    }
+  ],
   "properties": {
     "ap_node": {
       "description": "Period-end Accounts Payable node ID.",

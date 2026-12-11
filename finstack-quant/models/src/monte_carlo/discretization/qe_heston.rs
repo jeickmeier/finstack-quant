@@ -12,52 +12,7 @@ use super::super::traits::{Discretization, StepInterval};
 use super::qe_common::qe_regime;
 #[cfg(test)]
 use super::qe_common::qe_step_variance;
-use super::qe_common::{KAPPA_DT_EXPANSION_EPS, QeStepConstants, qe_regime_from_constants};
-
-/// Integrated variance approximation method.
-///
-/// Controls how the integrated variance ∫_t^{t+Δt} v_s ds is computed
-/// for the martingale-corrected spot evolution.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum IntegratedVarianceMethod {
-    /// Trapezoidal (midpoint) approximation: (v_t + v_{t+Δt}) / 2 × Δt
-    ///
-    /// This is the standard approximation from Andersen (2008) Section 3.2.4.
-    /// Adequate for most use cases with monthly or finer time steps.
-    #[default]
-    Trapezoidal,
-
-    /// Mean-reversion-adjusted trapezoidal correction (Andersen 2008 QE-M).
-    ///
-    /// Replaces the plain trapezoidal rule with a closed-form expression that
-    /// accounts for the exponential mean-reversion of the CIR variance process:
-    /// ```text
-    /// ∫_t^{t+Δt} v_s ds ≈ θ·Δt + (v_t + v_{t+Δt} − 2θ)(1 − e^{−κΔt}) / (2κ)
-    /// ```
-    /// This reduces to the trapezoidal rule `(v_t + v_{t+Δt})/2 · Δt` as
-    /// `κ → 0` and to `θ·Δt` as `κ → ∞` or `v_t = v_{t+Δt} = θ`. It removes
-    /// the leading drift bias of the trapezoidal approximation for high
-    /// mean-reversion (κ > 5) or coarse time steps.
-    ///
-    /// This is **not** the Broadie & Kaya (2006) exact simulation of the
-    /// conditional integrated-variance distribution (which requires inverting
-    /// the conditional characteristic function); it is the lightweight drift
-    /// correction standard in Andersen's QE-M implementation. If true
-    /// unbiased simulation is required, a separate method variant should be
-    /// added.
-    ///
-    /// # Naming
-    ///
-    /// The variant name avoids "Exact" — which risked suggesting
-    /// Broadie–Kaya-class unbiased simulation — and instead describes
-    /// the formula: a drift-corrected trapezoidal rule on the CIR
-    /// integrated variance.
-    ///
-    /// Reference: Andersen, L. (2008). "Simple and efficient simulation of
-    /// the Heston stochastic volatility model." *Journal of Computational
-    /// Finance*, 11(3), §3.5 and Eq. (33).
-    MeanReversionAdjusted,
-}
+use super::qe_common::{QeStepConstants, qe_regime_from_constants};
 
 /// QE discretization for Heston model.
 ///
@@ -74,22 +29,14 @@ pub enum IntegratedVarianceMethod {
 /// For spot:
 /// - Use a martingale-corrected log update with integrated variance approximation
 ///
-/// # Integrated Variance Options
+/// # Integrated Variance
 ///
-/// The spot evolution requires an estimate of ∫_t^{t+Δt} v_s ds.
-/// Two methods are available:
-///
-/// - [`IntegratedVarianceMethod::Trapezoidal`] (default): (v_t + v_{t+Δt}) / 2 × Δt
-/// - [`IntegratedVarianceMethod::MeanReversionAdjusted`]: Uses conditional expectation formula
-///
-/// The mean-reversion-adjusted method is more accurate for high mean-reversion
-/// or coarse time steps, but remains an approximation.
+/// The spot evolution estimates ∫_t^{t+Δt} v_s ds with Andersen's (2008,
+/// §3.2.4) trapezoidal rule (v_t + v_{t+Δt}) / 2 × Δt.
 #[derive(Debug, Clone)]
 pub struct QeHeston {
     /// Critical value for ψ (default 1.5)
     psi_c: f64,
-    /// Integrated variance method
-    int_var_method: IntegratedVarianceMethod,
     /// Process identity for which `prepared_steps` were computed.
     prepared_process_id: Option<u64>,
     /// Interval constants shared by paths on the prepared grid.
@@ -115,7 +62,6 @@ impl QeHeston {
     pub fn new() -> Self {
         Self {
             psi_c: 1.5,
-            int_var_method: IntegratedVarianceMethod::default(),
             prepared_process_id: None,
             prepared_steps: Vec::new(),
         }
@@ -140,48 +86,10 @@ impl QeHeston {
         super::qe_common::validate_psi_c(psi_c)?;
         Ok(Self {
             psi_c,
-            int_var_method: IntegratedVarianceMethod::default(),
             prepared_process_id: None,
             prepared_steps: Vec::new(),
         })
     }
-
-    /// Set the integrated variance method.
-    ///
-    /// # Arguments
-    ///
-    /// * `method` - Weights used for the variance integral in the QE-M stock update.
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// use finstack_quant_models::monte_carlo::discretization::qe_heston::{
-    ///     QeHeston, IntegratedVarianceMethod
-    /// };
-    ///
-    /// // Use the mean-reversion-adjusted approximation for high-kappa scenarios.
-    /// let qe = QeHeston::new().with_integrated_variance(IntegratedVarianceMethod::MeanReversionAdjusted);
-    /// ```
-    pub fn with_integrated_variance(mut self, method: IntegratedVarianceMethod) -> Self {
-        self.int_var_method = method;
-        self.prepared_process_id = None;
-        self.prepared_steps.clear();
-        self
-    }
-
-    /// Create with the mean-reversion-adjusted integrated variance approximation.
-    ///
-    /// This is recommended when κ > 5 or using coarse time steps (Δt > 0.1 years).
-    /// The method is not a Broadie-Kaya exact integrated-variance draw.
-    pub fn exact_variance() -> Self {
-        Self {
-            psi_c: 1.5,
-            int_var_method: IntegratedVarianceMethod::MeanReversionAdjusted,
-            prepared_process_id: None,
-            prepared_steps: Vec::new(),
-        }
-    }
-
     /// One QE step of the Heston variance process.
     ///
     /// Thin wrapper around [`qe_step_variance`] that plugs in the instance's
@@ -204,90 +112,23 @@ impl QeHeston {
         qe_step_variance(v_t, kappa, theta, vol_of_vol, dt, z_v, self.psi_c).expect("QE sample")
     }
 
-    /// Compute integrated variance for spot evolution.
+    /// Trapezoidal integrated variance `(v_t + v_{t+Δt}) / 2 × Δt` for tests.
     ///
-    /// Supports two methods:
-    ///
-    /// ## Trapezoidal (default)
-    ///
-    /// ```text
-    /// ∫_t^{t+Δt} v_s ds ≈ (v_t + v_{t+Δt}) / 2 × Δt
-    /// ```
-    ///
-    /// Standard in the QE scheme, adequate for typical time steps (monthly or finer).
-    ///
-    /// ## Mean-reversion-adjusted trapezoidal
-    ///
-    /// Corrects the trapezoidal rule with a mean-reversion weighting factor:
-    /// ```text
-    /// ∫v ≈ θT + (v₀ + v_T - 2θ)(1 - e^{-κT}) / (2κ)
-    /// ```
-    ///
-    /// This reduces to:
-    /// - **(v₀+v_T)/2 · T** for κ → 0 (plain trapezoidal)
-    /// - **θT** for κ → ∞ or v₀ = v_T = θ (mean dominates)
-    ///
-    /// Not the full Broadie-Kaya (2006) conditional distribution (which requires
-    /// Fourier inversion); rather a lightweight correction that is standard in
-    /// Andersen (2008) QE implementations.
-    ///
-    /// # Arguments
-    /// * `v_t` - Current variance
-    /// * `v_next` - Next variance (already simulated)
-    /// * `dt` - Time step
-    /// * `kappa` - Mean reversion speed (only used for Exact method)
-    /// * `theta` - Long-run variance (only used for Exact method)
-    ///
-    /// # Returns
-    /// Integrated variance over [t, t+dt]
-    ///
-    /// # References
-    /// - Andersen, L. (2008). "Simple and efficient simulation of the Heston
-    ///   stochastic volatility model." *J. Comp. Finance*, 11(3). `docs/REFERENCES.md#andersen-2008-heston-qe`
-    ///
-    /// (Production stepping uses [`Self::int_var_coeffs`] directly; this
-    /// helper remains for tests of the integrated-variance approximations.)
+    /// Reference: Andersen, L. (2008). "Simple and efficient simulation of the
+    /// Heston stochastic volatility model." *J. Comp. Finance*, 11(3).
     #[cfg(test)]
-    #[inline]
-    fn integrated_variance(&self, v_t: f64, v_next: f64, dt: f64, kappa: f64, theta: f64) -> f64 {
-        let (c0, c1, c2) = self.int_var_coeffs(dt, kappa, theta);
+    fn integrated_variance(v_t: f64, v_next: f64, dt: f64) -> f64 {
+        let (c0, c1, c2) = Self::int_var_coeffs(dt);
         c0 + c1 * v_t + c2 * v_next
     }
 
-    /// Affine coefficients `(c0, c1, c2)` of the integrated-variance
-    /// approximation `∫_t^{t+Δt} v_s ds ≈ c0 + c1·v_t + c2·v_{t+Δt}`.
-    ///
-    /// Both supported methods are affine in `(v_t, v_{t+Δt})`, which is what
-    /// makes the closed-form `K0*` martingale correction possible:
-    ///
-    /// - Trapezoidal: `(0, Δt/2, Δt/2)` (Andersen's γ1 = γ2 = ½).
-    /// - Mean-reversion-adjusted: `c1 = c2 = (1 − e^{−κΔt})/(2κ)`,
-    ///   `c0 = θΔt − 2θ·c1`.
-    #[cfg(test)]
+    /// Affine coefficients `(c0, c1, c2)` of the trapezoidal integrated-variance
+    /// approximation `∫_t^{t+Δt} v_s ds ≈ c0 + c1·v_t + c2·v_{t+Δt}`, which is
+    /// `(0, Δt/2, Δt/2)` (Andersen's γ1 = γ2 = ½). The affine form is what makes
+    /// the closed-form `K0*` martingale correction possible.
     #[inline]
-    fn int_var_coeffs(&self, dt: f64, kappa: f64, theta: f64) -> (f64, f64, f64) {
-        self.int_var_coeffs_with_exp(dt, kappa, theta, (-kappa * dt).exp())
-    }
-
-    #[inline]
-    fn int_var_coeffs_with_exp(
-        &self,
-        dt: f64,
-        kappa: f64,
-        theta: f64,
-        exp_kappa_dt: f64,
-    ) -> (f64, f64, f64) {
-        match self.int_var_method {
-            IntegratedVarianceMethod::Trapezoidal => (0.0, 0.5 * dt, 0.5 * dt),
-            IntegratedVarianceMethod::MeanReversionAdjusted => {
-                if (kappa * dt).abs() < KAPPA_DT_EXPANSION_EPS {
-                    (0.0, 0.5 * dt, 0.5 * dt)
-                } else {
-                    let c1 = (1.0 - exp_kappa_dt) / (2.0 * kappa);
-                    (theta * dt - 2.0 * theta * c1, c1, c1)
-                }
-            }
-        }
+    fn int_var_coeffs(dt: f64) -> (f64, f64, f64) {
+        (0.0, 0.5 * dt, 0.5 * dt)
     }
 }
 
@@ -302,8 +143,7 @@ impl QeHeston {
     ) -> QeHestonStepConstants {
         let model = process.params().model;
         let qe = QeStepConstants::new(model.kappa, model.theta, model.vol_of_vol, dt);
-        let (c0, c1, c2) =
-            self.int_var_coeffs_with_exp(dt, model.kappa, model.theta, qe.exp_kappa_dt);
+        let (c0, c1, c2) = Self::int_var_coeffs(dt);
         let rho = model.rho;
         let a_times_sigma =
             rho * (1.0 + model.kappa * c2) - 0.5 * rho * rho * c2 * model.vol_of_vol;
@@ -548,14 +388,11 @@ mod tests {
 
     #[test]
     fn test_integrated_variance_bounds() {
-        let qe = QeHeston::new();
         let v_t = 0.04;
         let v_next = 0.05;
         let dt = 0.1;
-        let kappa = 2.0;
-        let theta = 0.04;
 
-        let int_var = qe.integrated_variance(v_t, v_next, dt, kappa, theta);
+        let int_var = QeHeston::integrated_variance(v_t, v_next, dt);
 
         // Integrated variance should be between v_t * dt and v_next * dt
         let lower = v_t.min(v_next) * dt;
@@ -579,13 +416,10 @@ mod tests {
 
     #[test]
     fn test_integrated_variance_symmetric() {
-        let qe = QeHeston::new();
         let v = 0.04;
         let dt = 0.1;
-        let kappa = 2.0;
-        let theta = 0.04;
 
-        let int_var = qe.integrated_variance(v, v, dt, kappa, theta);
+        let int_var = QeHeston::integrated_variance(v, v, dt);
         let expected = v * dt;
 
         assert!(
@@ -598,14 +432,11 @@ mod tests {
 
     #[test]
     fn test_integrated_variance_various_dt() {
-        let qe = QeHeston::new();
         let v_t = 0.04;
         let v_next = 0.05;
-        let kappa = 2.0;
-        let theta = 0.04;
 
         for dt in [0.001, 0.01, 0.1, 0.25, 1.0] {
-            let int_var = qe.integrated_variance(v_t, v_next, dt, kappa, theta);
+            let int_var = QeHeston::integrated_variance(v_t, v_next, dt);
             let midpoint = (v_t + v_next) / 2.0 * dt;
 
             assert!(
@@ -616,73 +447,6 @@ mod tests {
                 midpoint
             );
         }
-    }
-
-    #[test]
-    fn test_exact_integrated_variance() {
-        let qe_trap = QeHeston::new();
-        let qe_exact = QeHeston::exact_variance();
-
-        let v_t = 0.04;
-        let v_next = 0.06;
-        let dt = 0.25;
-        let kappa = 5.0; // High mean reversion
-        let theta = 0.04;
-
-        let trap = qe_trap.integrated_variance(v_t, v_next, dt, kappa, theta);
-        let exact = qe_exact.integrated_variance(v_t, v_next, dt, kappa, theta);
-
-        assert!(trap > 0.0);
-        assert!(exact > 0.0);
-
-        let diff_pct = ((exact - trap) / trap).abs() * 100.0;
-        assert!(
-            diff_pct < 20.0,
-            "Exact and trapezoidal should be within 20%: {} vs {}, diff={}%",
-            exact,
-            trap,
-            diff_pct
-        );
-    }
-
-    #[test]
-    fn test_exact_variance_converges_for_small_kappa() {
-        // For κ ≈ 0, exact should fall back to trapezoidal
-        let qe_exact = QeHeston::exact_variance();
-
-        let v_t = 0.04;
-        let v_next = 0.05;
-        let dt = 0.1;
-        let kappa = 1e-12; // Effectively zero
-        let theta = 0.04;
-
-        let int_var = qe_exact.integrated_variance(v_t, v_next, dt, kappa, theta);
-        let trap = (v_t + v_next) / 2.0 * dt;
-
-        assert!(
-            (int_var - trap).abs() < 1e-10,
-            "Exact should match trapezoidal for κ≈0: {} vs {}",
-            int_var,
-            trap
-        );
-    }
-
-    #[test]
-    fn test_builder_pattern() {
-        let qe = QeHeston::new()
-            .with_integrated_variance(IntegratedVarianceMethod::MeanReversionAdjusted);
-
-        let params =
-            HestonProcessParams::new(0.05, 0.02, 2.0, 0.04, 0.3, -0.7, 0.04).expect("valid");
-        let v = qe.step_variance(
-            0.04,
-            params.model.kappa,
-            params.model.theta,
-            params.model.vol_of_vol,
-            0.1,
-            0.0,
-        );
-        assert!(v >= 0.0);
     }
 
     #[test]
@@ -934,32 +698,27 @@ mod tests {
         );
 
         let shocks = [[0.8, -0.5], [-1.1, 1.3], [0.4, -0.9]];
-        for method in [
-            IntegratedVarianceMethod::Trapezoidal,
-            IntegratedVarianceMethod::MeanReversionAdjusted,
-        ] {
-            for proc_ref in [&proc_a, &proc_sched] {
-                let direct = QeHeston::new().with_integrated_variance(method);
-                let mut prepared = QeHeston::new().with_integrated_variance(method);
-                prepared.prepare(proc_ref, &grid);
+        for proc_ref in [&proc_a, &proc_sched] {
+            let direct = QeHeston::new();
+            let mut prepared = QeHeston::new();
+            prepared.prepare(proc_ref, &grid);
 
-                let mut x_prep = [100.0, 0.12];
-                let mut x_dir = x_prep;
-                for (index, &z) in shocks.iter().enumerate() {
-                    let iv = StepInterval {
-                        index,
-                        t: grid.time(index),
-                        dt: grid.dt(index),
-                    };
-                    prepared
-                        .step_at(iv, proc_ref, &mut x_prep, &z, &mut [])
-                        .expect("prepared step_at");
-                    direct
-                        .step(proc_ref, iv.t, iv.dt, &mut x_dir, &z, &mut [])
-                        .expect("direct step");
-                    assert_eq!(x_prep[0].to_bits(), x_dir[0].to_bits());
-                    assert_eq!(x_prep[1].to_bits(), x_dir[1].to_bits());
-                }
+            let mut x_prep = [100.0, 0.12];
+            let mut x_dir = x_prep;
+            for (index, &z) in shocks.iter().enumerate() {
+                let iv = StepInterval {
+                    index,
+                    t: grid.time(index),
+                    dt: grid.dt(index),
+                };
+                prepared
+                    .step_at(iv, proc_ref, &mut x_prep, &z, &mut [])
+                    .expect("prepared step_at");
+                direct
+                    .step(proc_ref, iv.t, iv.dt, &mut x_dir, &z, &mut [])
+                    .expect("direct step");
+                assert_eq!(x_prep[0].to_bits(), x_dir[0].to_bits());
+                assert_eq!(x_prep[1].to_bits(), x_dir[1].to_bits());
             }
         }
 
@@ -986,31 +745,7 @@ mod tests {
             assert_eq!(x_swap[1].to_bits(), x_ref[1].to_bits());
         }
 
-        // 2. with_integrated_variance must clear the prepared cache instead of serving stale Trapezoidal constants.
-        let switched = prepared
-            .clone()
-            .with_integrated_variance(IntegratedVarianceMethod::MeanReversionAdjusted);
-        assert!(switched.prepared_steps.is_empty());
-        assert_eq!(switched.prepared_process_id, None);
-        let mut x_switched = [100.0, 0.12];
-        let mut x_exact_ref = x_switched;
-        switched
-            .step_at(iv0, &proc_a, &mut x_switched, &[0.8, -0.5], &mut [])
-            .expect("switched step_at");
-        QeHeston::exact_variance()
-            .step(
-                &proc_a,
-                iv0.t,
-                iv0.dt,
-                &mut x_exact_ref,
-                &[0.8, -0.5],
-                &mut [],
-            )
-            .expect("exact variance ref");
-        assert_eq!(x_switched[0].to_bits(), x_exact_ref[0].to_bits());
-        assert_eq!(x_switched[1].to_bits(), x_exact_ref[1].to_bits());
-
-        // 3. Mismatched interval falls back to direct step bit-for-bit.
+        // 2. Mismatched interval falls back to direct step bit-for-bit.
         let mut x_mm = [100.0, 0.12];
         let mut x_mm_ref = x_mm;
         prepared

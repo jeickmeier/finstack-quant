@@ -1,4 +1,4 @@
-//! JSON Schema registry and validation resources owned by the cashflows crate.
+//! JSON Schema registry owned by the cashflows crate.
 
 use crate::accrual::AccrualConfig;
 use crate::aggregation::PeriodAggregation;
@@ -12,8 +12,6 @@ use crate::sculpting::{
     sculpt_debt,
 };
 use crate::traits::ScheduleBuildOpts;
-#[cfg(feature = "jsonschema-validate")]
-use finstack_quant_core::Error;
 use finstack_quant_core::Result;
 use finstack_quant_core::{dates::Date, money::Money};
 use serde_json::Value;
@@ -60,47 +58,6 @@ fn package_cashflow_schema(schema: &mut Value) -> Result<()> {
         schema,
         finstack_quant_core::schema::COMMON_SCHEMA_DEFINITIONS,
     )
-}
-
-/// Render every registered schema once per process.
-///
-/// The published files under `schemas/cashflow/1/` are exactly these renders
-/// (the schema gen-check enforces it), so validation reads the registry
-/// rather than a second, hand-kept list of embedded files. Errors are cached
-/// as `String` because `finstack_quant_core::Error` is not `Clone`.
-#[cfg(feature = "jsonschema-validate")]
-fn parsed_schemas() -> &'static std::result::Result<Vec<(String, jsonschema::Resource)>, String> {
-    static CACHE: std::sync::OnceLock<
-        std::result::Result<Vec<(String, jsonschema::Resource)>, String>,
-    > = std::sync::OnceLock::new();
-
-    CACHE.get_or_init(|| {
-        ARTIFACTS
-            .iter()
-            .map(|artifact| {
-                let schema = artifact
-                    .generate()
-                    .map_err(|err| format!("render cashflow schema {}: {err}", artifact.id))?;
-                let resource = jsonschema::Resource::from_contents(schema).map_err(|err| {
-                    format!("invalid cashflow schema resource {}: {err}", artifact.id)
-                })?;
-                Ok((artifact.id.to_string(), resource))
-            })
-            .collect()
-    })
-}
-
-/// Return the embedded cashflow schemas as JSON-Schema resolver resources.
-///
-/// # Errors
-///
-/// Returns a validation error if a checked-in schema is malformed.
-#[cfg(feature = "jsonschema-validate")]
-pub fn resources() -> Result<Vec<(String, jsonschema::Resource)>> {
-    match parsed_schemas() {
-        Ok(entries) => Ok(entries.clone()),
-        Err(err) => Err(Error::Validation(err.clone())),
-    }
 }
 
 /// Canonical `FixedCouponSpec`: a 4.25% semi-annual coupon.

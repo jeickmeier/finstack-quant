@@ -87,11 +87,9 @@ separate; existing code and passing tests alone do not approve a methodology.
 
 For the crates covered by the methodology audit, maintain the
 [algorithm catalogue and source ledgers](docs/decisions/financial/README.md).
-After reviewing changed algorithms, update their records and inspected source
-hashes, then regenerate the readable map with
-`uv run --no-sync python scripts/check_methodology_coverage.py --write`.
-Run the same checker with `--verify-source` to check exact coverage and source
-drift. Refreshing a hash alone does not establish that a change was reviewed.
+After reviewing changed algorithms, update their records and the source
+hashes in the scope's `coverage.json` ledger. Refreshing a hash alone does not
+establish that a change was reviewed.
 
 Useful entry points:
 

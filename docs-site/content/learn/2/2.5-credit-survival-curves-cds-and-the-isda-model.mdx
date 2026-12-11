@@ -465,12 +465,12 @@ stages = {
 reports = {}
 for stage, (book, stage_market) in stages.items():
     result = value_portfolio(book, stage_market, metrics=["cs01"], strict_risk=True)
-    reports[stage] = aggregate_metrics(result, stage_market)
+    reports[stage] = aggregate_metrics(result)
 
 before, after = reports["options"], reports["base"]
 
-net_before = before.get_total("cs01")
-net_after = after.get_total("cs01")
+z_spread_before = before.require_total("cs01")
+spread_groups = {group["basis"]["shock"]: group["total"] for group in after.subtotals["cs01"]}
 
 eur_govt_cs01 = after.by_position["EUR-GOVT"]["metrics"]["cs01::EUR-GOVT"]
 
@@ -478,7 +478,7 @@ eur_govt_cs01 = after.by_position["EUR-GOVT"]["metrics"]["cs01::EUR-GOVT"]
 for stage, report in reports.items():
     print(stage)
     print(report.to_pandas().to_string(index=False))
-print({"joint_parallel_spread_scenario_USD_per_bp_before": net_before, "after": net_after})
+print({"bond_z_spread_USD_per_bp_before": z_spread_before, "USD_per_bp_by_shock_after": spread_groups})
 print({
     "EUR-GOVT_cs01_per_bp_EUR": eur_govt_cs01,
     "EUR-GOVT_cs01_per_bp_USD": after.get_total("cs01::EUR-GOVT"),

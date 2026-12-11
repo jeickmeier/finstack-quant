@@ -87,7 +87,7 @@ pub(crate) fn require_min_args(
 
 #[inline]
 pub(crate) fn evaluate_non_negative_integer_arg(
-    func_name: &str,
+    func_name: impl std::fmt::Display,
     expr: &Expr,
     context: &mut EvaluationContext,
     node_id: Option<&str>,
@@ -777,6 +777,34 @@ mod tests {
             eval(Function::IsMissing, &[before_history], &mut context),
             1.0
         );
+    }
+
+    #[test]
+    fn lag_and_windows_preserve_gaps_in_standalone_plans() {
+        use finstack_quant_core::dates::{PeriodPlan, build_periods};
+        use std::sync::Arc;
+
+        let plan = build_periods("2025Q1..Q3", None).unwrap();
+        let sparse =
+            PeriodPlan::new(plan.get_calendar(), vec![plan[0].clone(), plan[2].clone()]).unwrap();
+        let history = IndexMap::from([(plan[0].id, IndexMap::from([("x".to_string(), 10.0)]))]);
+        let mut context =
+            EvaluationContext::new(plan[2].id, &sparse, Arc::default(), Arc::new(history));
+        context.set_value("x", 30.0).unwrap();
+
+        for (func, count) in [(Function::Lag, 1.0), (Function::RollingMean, 2.0)] {
+            let result = evaluate_function(
+                &func,
+                &[Expr::column("x"), Expr::literal(count)],
+                &mut context,
+                None,
+            )
+            .unwrap();
+            assert!(
+                result.is_nan(),
+                "{func} must include the missing second quarter"
+            );
+        }
     }
 
     #[test]

@@ -83,10 +83,10 @@ pub use engine::PreparedCds;
 #[cfg(test)]
 pub(crate) use engine::pv_premium_leg_raw;
 pub(crate) use engine::{pv_premium_leg, pv_protection_leg, pv_protection_leg_raw};
-#[cfg(test)]
-pub(crate) use metrics::premium_leg_annuity;
 pub(crate) use metrics::{
-    clean_quote_accrual_fraction, coupon_periods, default_accrued_fraction, generate_isda_schedule,
-    npv_full, par_spread, par_spread_denominator, premium_cashflow_accruals, risky_annuity,
-    risky_pv01, zero_upfront_spread,
+    clean_quote_accrual_fraction, coupon_periods, default_accrued_fraction, npv_full, par_spread,
+    par_spread_denominator, premium_cashflow_accruals, risky_annuity, risky_pv01,
+    zero_upfront_spread,
 };
+#[cfg(test)]
+pub(crate) use metrics::{generate_isda_schedule, premium_leg_annuity};

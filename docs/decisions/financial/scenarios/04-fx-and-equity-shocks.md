@@ -83,7 +83,7 @@ FX pairs require distinct currencies and finite `pct>-100`. Emit `MarketBump::Fx
 
 The diagnostic does not alter other direct quotes, choose an arbitrage-free spanning tree, or certify every cross. With no matrix, effect generation still emits the bump and the core application decides the missing-data error. With triangulation disabled, no consistency diagnostic runs.
 
-Price-scalar operations first look up each exact ID in the price collection, then emit `PriceBump`; the effect path uses collection-specific in-place percentage scaling. Missing IDs produce `EquityNotFound` warnings. `MarketScalar::Price` retains currency and `Unitless` retains scalar representation. The operation accepts multiple IDs in order; duplicate IDs create repeated compounded effects. Exactly -100% is valid for prices and yields zero; the FX lower boundary is strictly positive.
+Price-scalar operations first look up each exact ID in the price collection, then emit `PriceBump`; the effect path uses collection-specific in-place percentage scaling. Missing IDs produce `UnresolvedTarget` warnings (target kind `equity`) and are not counted; an ID with leading or trailing whitespace is rejected at validation. `MarketScalar::Price` retains currency and `Unitless` retains scalar representation. The operation accepts multiple IDs in order; duplicate IDs create repeated compounded effects. Exactly -100% is valid for prices and yields zero; the FX lower boundary is strictly positive.
 
 ## Controls, alternatives and evidence
 

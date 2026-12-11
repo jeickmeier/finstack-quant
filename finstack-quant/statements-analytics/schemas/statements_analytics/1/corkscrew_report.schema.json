@@ -19,6 +19,26 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corkscrew_report.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Report produced by `CorkscrewExtension::execute`.",
+  "examples": [
+    {
+      "data": {
+        "validations": [
+          {
+            "account": "debt",
+            "is_valid": true,
+            "max_error": 0.0,
+            "periods_validated": 3,
+            "type": "liability"
+          }
+        ]
+      },
+      "message": "Corkscrew validation complete. 1 accounts validated.",
+      "status": "success",
+      "warnings": [
+        "Balance sheet not articulated. Total imbalance: 500.00"
+      ]
+    }
+  ],
   "properties": {
     "data": {
       "additionalProperties": true,

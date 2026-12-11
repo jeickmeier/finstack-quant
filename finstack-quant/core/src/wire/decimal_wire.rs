@@ -10,16 +10,12 @@ use serde::{Deserialize, Serialize};
 /// are rejected rather than rounded. Serialization writes canonical
 /// fixed-point text with trailing zeros removed and signed zero normalized
 /// (`"1.5"`, `"0"`), never scientific notation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(transparent))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, schemars::JsonSchema)]
+#[schemars(transparent)]
 pub struct DecimalWire(
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(
-            with = "String",
-            regex(pattern = r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
-        )
+    #[schemars(
+        with = "String",
+        regex(pattern = r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
     )]
     pub Decimal,
 );

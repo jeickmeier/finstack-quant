@@ -118,9 +118,9 @@ fn springing_condition_roundtrip() {
 fn covenant_roundtrip() {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 5.0 },
-        Tenor::quarterly(),
         "max_debt_ebitda",
     )
+    .with_test_frequency(Tenor::quarterly())
     .with_cure_period(Some(30))
     .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 100.0 })
     .with_consequence(CovenantConsequence::BlockDistributions)
@@ -139,9 +139,9 @@ fn covenant_spec_roundtrip() {
     let spec = CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MinInterestCoverage { threshold: 1.5 },
-            Tenor::quarterly(),
             "min_interest_coverage",
-        ),
+        )
+        .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("interest_coverage"),
     );
 
@@ -161,9 +161,9 @@ fn covenant_window_roundtrip() {
                     metric: "liquidity".to_string(),
                     test: ThresholdTest::Minimum(1.0),
                 },
-                Tenor::quarterly(),
                 "custom",
-            ),
+            )
+            .with_test_frequency(Tenor::quarterly()),
             CovenantMetricId::from("liquidity"),
         )],
     };
@@ -205,9 +205,9 @@ fn covenant_engine_roundtrip() {
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 5.0 },
-            Tenor::quarterly(),
             "max_debt_ebitda",
         )
+        .with_test_frequency(Tenor::quarterly())
         .with_consequence(CovenantConsequence::Default),
         CovenantMetricId::from("debt_to_ebitda"),
     ));
@@ -218,9 +218,9 @@ fn covenant_engine_roundtrip() {
         covenants: vec![CovenantSpec::with_metric(
             Covenant::new(
                 CovenantType::MinInterestCoverage { threshold: 1.25 },
-                Tenor::quarterly(),
                 "min_interest_coverage",
-            ),
+            )
+            .with_test_frequency(Tenor::quarterly()),
             CovenantMetricId::from("interest_coverage"),
         )],
     });
@@ -451,9 +451,9 @@ fn complex_covenant_package_roundtrip() {
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 5.0 },
-            Tenor::quarterly(),
             "max_debt_ebitda",
         )
+        .with_test_frequency(Tenor::quarterly())
         .with_cure_period(Some(30))
         .with_consequence(CovenantConsequence::Default)
         .with_scope(CovenantScope::Maintenance),
@@ -464,9 +464,9 @@ fn complex_covenant_package_roundtrip() {
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MinInterestCoverage { threshold: 1.5 },
-            Tenor::quarterly(),
             "min_interest_coverage",
         )
+        .with_test_frequency(Tenor::quarterly())
         .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 100.0 })
         .with_consequence(CovenantConsequence::BlockDistributions),
         CovenantMetricId::from("interest_coverage"),
@@ -476,9 +476,9 @@ fn complex_covenant_package_roundtrip() {
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxSeniorLeverage { threshold: 3.0 },
-            Tenor::quarterly(),
             "max_senior_leverage",
         )
+        .with_test_frequency(Tenor::quarterly())
         .with_springing_condition(SpringingCondition {
             metric_id: CovenantMetricId::from("revolver_utilization"),
             test: ThresholdTest::Minimum(0.35),
@@ -492,9 +492,9 @@ fn complex_covenant_package_roundtrip() {
             CovenantType::Negative {
                 restriction: "No additional secured debt without consent".to_string(),
             },
-            Tenor::annual(),
             "negative",
         )
+        .with_test_frequency(Tenor::annual())
         .with_scope(CovenantScope::Incurrence),
         CovenantMetricId::from("negative_debt_incurrence"),
     ));
@@ -506,9 +506,9 @@ fn complex_covenant_package_roundtrip() {
                 name: "permitted_investments".to_string(),
                 limit: 50_000_000.0,
             },
-            Tenor::quarterly(),
             "basket",
-        ),
+        )
+        .with_test_frequency(Tenor::quarterly()),
         CovenantMetricId::from("permitted_investments"),
     ));
 

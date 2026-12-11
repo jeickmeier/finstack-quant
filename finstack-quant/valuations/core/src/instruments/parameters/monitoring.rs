@@ -5,8 +5,9 @@ use finstack_quant_models::monte_carlo::payoff::barrier::BarrierMonitoring as Mc
 use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
 
 /// Contractual barrier-monitoring convention.
-#[derive(PartialEq, Eq, Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    PartialEq, Eq, Clone, Debug, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Monitoring {
     /// Monitor continuously through the contractual monitoring interval.
@@ -15,10 +16,7 @@ pub enum Monitoring {
     /// Monitor only at the stated contractual observation dates.
     Discrete {
         /// Strictly increasing dates on which the barrier level is observed.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
         observation_dates: Vec<Date>,
     },
 }

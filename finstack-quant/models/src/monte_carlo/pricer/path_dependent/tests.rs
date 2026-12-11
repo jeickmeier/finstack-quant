@@ -802,7 +802,6 @@ mod unit_tests {
                 assert_eq!(point_a.time.to_bits(), point_b.time.to_bits());
                 assert_eq!(point_a.state, point_b.state);
                 assert_eq!(point_a.payoff_value, point_b.payoff_value);
-                assert_eq!(point_a.cashflows, point_b.cashflows);
             }
         }
 

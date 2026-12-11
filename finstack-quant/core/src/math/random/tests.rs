@@ -1,5 +1,5 @@
 use super::*;
-use rand::RngCore;
+use rand_pcg::rand_core::RngCore;
 
 #[test]
 fn test_box_muller() {
@@ -252,4 +252,21 @@ fn test_pcg64_chi_square_uniformity() {
         chi_sq,
         bins
     );
+}
+
+#[test]
+fn pcg64_matches_rand_pcg_reference_stream() {
+    for (seed, stream) in [
+        (0, 0),
+        (42, 0),
+        (42, 7),
+        (u64::MAX, u64::MAX),
+        (12_345, 1 << 40),
+    ] {
+        let mut rng = Pcg64Rng::new(seed, stream);
+        let mut reference = rand_pcg::Pcg64::new(u128::from(seed), u128::from(stream));
+        for _ in 0..10_000 {
+            assert_eq!(rng.inner.next_u64(), reference.next_u64());
+        }
+    }
 }

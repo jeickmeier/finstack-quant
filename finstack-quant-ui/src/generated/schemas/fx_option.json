@@ -13,9 +13,7 @@
             "type": "cash_at_expiry"
           },
           "delta_convention": {
-            "kind": "forward",
-            "premium_currency": "USD",
-            "venue": "generic_interbank"
+            "premium_currency": "USD"
           },
           "domestic_discount_curve_id": "USD-OIS",
           "expiry": "2030-06-21",
@@ -571,31 +569,6 @@
         {
           "const": "simple",
           "description": "Simple interest (no compounding): r = (1/DF - 1) / t\n\nUsed for money market instruments with maturity < 1 year, including:\n- Interbank deposits\n- T-bills and commercial paper\n- SOFR, SONIA, €STR fixings\n\nTypically paired with ACT/360 (USD, EUR) or ACT/365F (GBP) day counts.",
-          "type": "string"
-        }
-      ]
-    },
-    "d_5dc0cd94145cbc704a95": {
-      "description": "Pair/venue FX delta quoting convention selected by the contract.",
-      "oneOf": [
-        {
-          "const": "spot",
-          "description": "Unadjusted spot delta.",
-          "type": "string"
-        },
-        {
-          "const": "forward",
-          "description": "Unadjusted forward delta.",
-          "type": "string"
-        },
-        {
-          "const": "premium_adjusted_spot",
-          "description": "Premium-adjusted spot delta.",
-          "type": "string"
-        },
-        {
-          "const": "premium_adjusted_forward",
-          "description": "Premium-adjusted forward delta.",
           "type": "string"
         }
       ]
@@ -3628,25 +3601,15 @@
     },
     "d_ee1801801f5abe1ae6a6": {
       "additionalProperties": false,
-      "description": "Explicit venue and premium-currency convention for FX delta reporting.",
+      "description": "Premium-currency convention for FX delta reporting.\n\nThe premium currency decides whether premium-adjusted deltas apply; the\ndelta metrics report every quoting convention (spot, forward and their\npremium-adjusted forms) as separate metrics.",
       "properties": {
-        "kind": {
-          "$ref": "#/$defs/d_5dc0cd94145cbc704a95",
-          "description": "Delta convention quoted by the venue."
-        },
         "premium_currency": {
           "$ref": "#/$defs/d_be98333e68c25ab5ae57",
           "description": "Currency in which the option premium is paid."
-        },
-        "venue": {
-          "description": "Non-empty market venue or quoting-source identifier.",
-          "type": "string"
         }
       },
       "required": [
-        "kind",
-        "premium_currency",
-        "venue"
+        "premium_currency"
       ],
       "type": "object"
     },
@@ -3673,7 +3636,7 @@
         },
         "delta_convention": {
           "$ref": "#/$defs/d_ee1801801f5abe1ae6a6",
-          "description": "Pair/venue delta convention and premium currency."
+          "description": "Premium-currency convention for the premium-adjusted delta metrics."
         },
         "domestic_discount_curve_id": {
           "$ref": "#/$defs/d_9c3fc047c6fea21344ad",

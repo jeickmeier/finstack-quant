@@ -1103,6 +1103,115 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Weighted impairment and dated recovery scenario contributions.",
+  "examples": [
+    {
+      "allowance": {
+        "amount": "33.594515054243911578168990697",
+        "currency": "USD"
+      },
+      "exposure": {
+        "carrying_amount": {
+          "amount": "100",
+          "currency": "USD"
+        },
+        "carrying_amount_source": "approved-ledger",
+        "effective_interest_rate": "0.1",
+        "exposure_id": "loan-impaired",
+        "recovery_day_count": "act_365f",
+        "reporting_date": "2025-01-01"
+      },
+      "outcomes": [
+        {
+          "id": "workout",
+          "result": {
+            "allowance": {
+              "amount": "20.00000000000000266453525913",
+              "currency": "USD"
+            },
+            "discount_factor": 0.909090909091,
+            "exposure": {
+              "carrying_amount": {
+                "amount": "100",
+                "currency": "USD"
+              },
+              "carrying_amount_source": "approved-ledger",
+              "effective_interest_rate": "0.1",
+              "exposure_id": "loan-impaired",
+              "recovery_day_count": "act_365f",
+              "reporting_date": "2025-01-01"
+            },
+            "present_value_recovery": {
+              "amount": "79.99999999999999733546474087",
+              "currency": "USD"
+            },
+            "recovery": {
+              "amount": {
+                "amount": "88",
+                "currency": "USD"
+              },
+              "date": "2026-01-01",
+              "source_id": "approved-workout"
+            },
+            "signed_shortfall": {
+              "amount": "20.00000000000000266453525913",
+              "currency": "USD"
+            },
+            "time_to_recovery_years": 1.0
+          },
+          "status": "measured",
+          "weight": "0.7",
+          "weighted_allowance": {
+            "amount": "14.000000000000001865174681391",
+            "currency": "USD"
+          }
+        },
+        {
+          "id": "liquidation",
+          "result": {
+            "allowance": {
+              "amount": "65.315050180813032376647697688",
+              "currency": "USD"
+            },
+            "discount_factor": 0.86712374548,
+            "exposure": {
+              "carrying_amount": {
+                "amount": "100",
+                "currency": "USD"
+              },
+              "carrying_amount_source": "approved-ledger",
+              "effective_interest_rate": "0.1",
+              "exposure_id": "loan-impaired",
+              "recovery_day_count": "act_365f",
+              "reporting_date": "2025-01-01"
+            },
+            "present_value_recovery": {
+              "amount": "34.684949819186967623352302312",
+              "currency": "USD"
+            },
+            "recovery": {
+              "amount": {
+                "amount": "40",
+                "currency": "USD"
+              },
+              "date": "2026-07-01",
+              "source_id": "liquidation-appraisal"
+            },
+            "signed_shortfall": {
+              "amount": "65.315050180813032376647697688",
+              "currency": "USD"
+            },
+            "time_to_recovery_years": 1.49589041096
+          },
+          "status": "measured",
+          "weight": "0.3",
+          "weighted_allowance": {
+            "amount": "19.594515054243909712994309306",
+            "currency": "USD"
+          }
+        }
+      ]
+    }
+  ],
   "properties": {
     "allowance": {
       "anyOf": [

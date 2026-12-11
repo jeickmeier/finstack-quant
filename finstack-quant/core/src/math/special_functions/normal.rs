@@ -1,13 +1,19 @@
-//! Error function, log-Gamma, and Gaussian distribution functions.
+//! Error function, inverse error functions, log-Gamma, and Gaussian distribution functions.
 
-use statrs::distribution::Normal;
+use std::f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2};
 
 /// Precomputed `0.5 * ln(2 * pi)` for log-density and asymptotic tail evaluation.
 const HALF_LN_2PI: f64 = 0.918_938_533_204_672_7;
 
+/// Precomputed `sqrt(pi) / 2` for inverse error function refinement and small-argument series.
+const SQRT_PI_OVER_2: f64 = 0.886_226_925_452_758;
+
+/// Precomputed `sqrt(pi)` for asymptotic `erfcx` refinement.
+const SQRT_PI: f64 = 1.772_453_850_905_516;
+
 /// Error function.
 ///
-/// Computes the error function using the highly accurate implementation from `statrs`.
+/// Computes the error function via `libm::erf`.
 ///
 /// # Definition
 ///
@@ -45,7 +51,7 @@ const HALF_LN_2PI: f64 = 0.918_938_533_204_672_7;
 ///
 /// # Implementation
 ///
-/// This is a thin wrapper around `statrs::function::erf::erf`.
+/// Delegates to `libm::erf` (fdlibm IEEE-754 double-precision kernel).
 #[inline]
 pub fn erf(x: f64) -> crate::Result<f64> {
     if x.is_nan() {
@@ -53,12 +59,12 @@ pub fn erf(x: f64) -> crate::Result<f64> {
             "erf requires a non-NaN variate".into(),
         ));
     }
-    Ok(statrs::function::erf::erf(x))
+    Ok(libm::erf(x))
 }
 
 /// Natural logarithm of the Gamma function.
 ///
-/// Computes ln(Γ(x)) for x > 0.
+/// Computes ln(Γ(x)) for x > 0 via `libm::lgamma`.
 ///
 /// # Arguments
 ///
@@ -82,9 +88,9 @@ pub fn ln_gamma(x: f64) -> crate::Result<f64> {
         return Ok(0.0);
     }
     let value = if x < 0.5 {
-        statrs::function::gamma::ln_gamma(1.0 + x) - x.ln()
+        libm::lgamma(1.0 + x) - x.ln()
     } else {
-        statrs::function::gamma::ln_gamma(x)
+        libm::lgamma(x)
     };
     if !value.is_finite() {
         return Err(crate::Error::Internal(
@@ -117,8 +123,10 @@ pub fn ln_gamma(x: f64) -> crate::Result<f64> {
 ///
 /// # Numerical Stability
 ///
-/// The `statrs` implementation uses highly accurate algorithms with proper tail handling,
-/// which is critical for:
+/// Evaluates `0.5 * libm::erfc(-x / √2)` directly, providing smooth,
+/// monotonic IEEE-754 double-precision accuracy across both central and far
+/// tail regimes, which is critical for:
+/// - Finite-difference option Greeks (delta, gamma)
 /// - Value-at-Risk with high confidence (99.9%)
 /// - Credit correlation in copula models
 /// - Base correlation calibration for CDO tranches
@@ -142,8 +150,7 @@ pub fn ln_gamma(x: f64) -> crate::Result<f64> {
 ///
 /// # Implementation
 ///
-/// Delegates directly to `statrs::distribution::Normal::standard()` without
-/// atomic synchronization overhead.
+/// Evaluates `0.5 * libm::erfc(-x * FRAC_1_SQRT_2)`.
 ///
 /// # Errors
 /// Returns a validation error if `x` is NaN.
@@ -160,8 +167,7 @@ pub fn norm_cdf(x: f64) -> crate::Result<f64> {
 #[doc(hidden)]
 #[inline]
 pub fn norm_cdf_unchecked(x: f64) -> f64 {
-    use statrs::distribution::ContinuousCDF;
-    Normal::standard().cdf(x)
+    0.5 * libm::erfc(-x * FRAC_1_SQRT_2)
 }
 
 /// Natural logarithm of the standard normal cumulative probability.
@@ -282,7 +288,7 @@ const INV_SQRT_2PI: f64 = 0.398_942_280_401_432_7;
 /// # Implementation
 ///
 /// Direct computation using the formula φ(x) = (1/√(2π)) × e^(-x²/2) with a
-/// precomputed constant, avoiding trait dispatch overhead from statrs.
+/// precomputed constant.
 ///
 /// # Errors
 /// Returns a validation error if `x` is NaN.
@@ -401,6 +407,243 @@ pub fn norm_pdf_with_params(x: f64, mean: f64, std_dev: f64) -> crate::Result<f6
     }
 }
 
+/// Acklam (2000) rational approximation to Φ⁻¹(p) for `p` in `(0, 0.5]`.
+///
+/// Achieves relative error `< 1.15e-9` across the normal probability range,
+/// providing a seed for one cubic-convergent Halley refinement step.
+#[inline]
+fn acklam_lower_norm_inv(p: f64) -> f64 {
+    const A: [f64; 6] = [
+        -3.969_683_028_665_376e1,
+        2.209_460_984_245_205e2,
+        -2.759_285_104_469_687e2,
+        1.383_577_518_672_69e2,
+        -3.066_479_806_614_716e1,
+        2.506_628_277_459_239,
+    ];
+    const B: [f64; 5] = [
+        -5.447_609_879_822_406e1,
+        1.615_858_368_580_409e2,
+        -1.556_989_798_598_866e2,
+        6.680_131_188_771_972e1,
+        -1.328_068_155_288_572e1,
+    ];
+    const C: [f64; 6] = [
+        -7.784_894_002_430_293e-3,
+        -3.223_964_580_411_365e-1,
+        -2.400_758_277_161_838,
+        -2.549_732_539_343_734,
+        4.374_664_141_464_968,
+        2.938_163_982_698_783,
+    ];
+    const D: [f64; 4] = [
+        7.784_695_709_041_462e-3,
+        3.224_671_290_700_398e-1,
+        2.445_134_137_142_996,
+        3.754_408_661_907_416,
+    ];
+
+    if p >= 0.024_25 {
+        let q = p - 0.5;
+        let r = q * q;
+        let num = ((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r + A[5];
+        let den = ((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0;
+        (num * q) / den
+    } else {
+        let q = (-2.0 * p.ln()).sqrt();
+        let num = ((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5];
+        let den = (((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0;
+        num / den
+    }
+}
+
+/// Asymptotic expansion for `erfcx(x) = exp(x^2) * erfc(x)` for large `x >= 25`.
+#[inline]
+fn erfcx_asymptotic(x: f64) -> f64 {
+    let inv_2x2 = 0.5 / (x * x);
+    let mut term = 1.0_f64;
+    let mut sum = 1.0_f64;
+    for k in 1..20_u32 {
+        let next = -term * f64::from(2 * k - 1) * inv_2x2;
+        if next.abs() >= term.abs() {
+            break;
+        }
+        sum += next;
+        if next.abs() <= f64::EPSILON * sum.abs() {
+            break;
+        }
+        term = next;
+    }
+    sum / (SQRT_PI * x)
+}
+
+/// Solve `erf(x) = y` for `|y| <= 0.5` with `<= 2 ULP` accuracy.
+#[inline]
+fn erf_inv_central(y: f64) -> f64 {
+    let abs_y = y.abs();
+    if abs_y <= 1e-8 {
+        return SQRT_PI_OVER_2 * y;
+    }
+    let mut x = -acklam_lower_norm_inv(0.5 * (1.0 - abs_y)) * FRAC_1_SQRT_2;
+    let u = (libm::erf(x) - abs_y) * SQRT_PI_OVER_2 * (x * x).exp();
+    x -= u / (1.0 + x * u);
+    x.copysign(y)
+}
+
+/// Solve `erfc(x) = q` for `0 < q < 0.5` with `<= 2 ULP` accuracy,
+/// including extreme subnormal tails down to `f64::from_bits(1)`.
+#[inline]
+fn erfc_inv_tail(q: f64) -> f64 {
+    if q >= 1e-290 {
+        let mut x = -acklam_lower_norm_inv(0.5 * q) * FRAC_1_SQRT_2;
+        let u = (libm::erfc(x) - q) * SQRT_PI_OVER_2 / (-x * x).exp();
+        x += u / (1.0 - x * u);
+        x
+    } else {
+        let ln_q = q.ln();
+        let w = -ln_q;
+        let mut x = (w - 0.5 * (PI * w).ln()).sqrt();
+        for _ in 0..3 {
+            let ex = erfcx_asymptotic(x);
+            let g = (-x).mul_add(x, -ln_q) + ex.ln();
+            let dx = g * SQRT_PI_OVER_2 * ex;
+            x += dx;
+            if dx.abs() <= f64::EPSILON * x {
+                break;
+            }
+        }
+        x
+    }
+}
+
+/// Inverse error function `erf⁻¹(y)`.
+///
+/// Computes the real value `x` such that `erf(x) = y` for `y` in `[-1, 1]`.
+///
+/// # Arguments
+///
+/// * `y` - Error-function value in `[-1.0, 1.0]`. Exact endpoints map to
+///   `±∞`; `0.0` maps to `0.0`.
+///
+/// # Returns
+///
+/// Real value `x` such that `erf(x) = y`, accurate to `<= 2 ULP` across the
+/// full finite domain.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` if `y` is `NaN` or outside `[-1.0, 1.0]`.
+/// Returns `Error::Internal` if an interior value cannot be resolved in the
+/// finite `f64` range.
+///
+/// # Examples
+///
+/// ```rust
+/// use finstack_quant_core::math::special_functions::{erf, erf_inv};
+///
+/// assert_eq!(erf_inv(0.0)?, 0.0);
+/// assert_eq!(erf_inv(1.0)?, f64::INFINITY);
+/// assert_eq!(erf_inv(-1.0)?, f64::NEG_INFINITY);
+/// let x = erf_inv(0.5)?;
+/// assert!((erf(x)? - 0.5).abs() < 1e-15);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+#[inline]
+pub fn erf_inv(y: f64) -> crate::Result<f64> {
+    if !(-1.0..=1.0).contains(&y) {
+        return Err(crate::Error::Validation(format!(
+            "erf_inv requires argument in [-1, 1], got {y}"
+        )));
+    }
+    if y == 0.0 {
+        return Ok(0.0);
+    }
+    if y.to_bits() == 1.0_f64.to_bits() {
+        return Ok(f64::INFINITY);
+    }
+    if y.to_bits() == (-1.0_f64).to_bits() {
+        return Ok(f64::NEG_INFINITY);
+    }
+    let abs_y = y.abs();
+    let x = if abs_y <= 0.5 {
+        erf_inv_central(y)
+    } else {
+        erfc_inv_tail(1.0 - abs_y).copysign(y)
+    };
+    if !x.is_finite() || x == 0.0 {
+        return Err(crate::Error::Internal(
+            "erf_inv cannot be resolved in the finite output range".into(),
+        ));
+    }
+    Ok(x)
+}
+
+/// Inverse complementary error function `erfc⁻¹(p)`.
+///
+/// Computes the real value `x` such that `erfc(x) = p` for `p` in `[0, 2]`.
+/// Preserves precision in the upper tail `p -> 0` where `1 - p` would lose
+/// significant bits.
+///
+/// # Arguments
+///
+/// * `p` - Complementary error-function value in `[0.0, 2.0]`. Exact
+///   endpoints map to `+∞` (`p == 0.0`) and `-∞` (`p == 2.0`); `1.0` maps to
+///   `0.0`.
+///
+/// # Returns
+///
+/// Real value `x` such that `erfc(x) = p`, accurate to `<= 2 ULP` across the
+/// full representable domain (including subnormal tails down to `5e-324`).
+///
+/// # Errors
+///
+/// Returns `Error::Validation` if `p` is `NaN` or outside `[0.0, 2.0]`.
+/// Returns `Error::Internal` if an interior value cannot be resolved in the
+/// finite `f64` range.
+///
+/// # Examples
+///
+/// ```rust
+/// use finstack_quant_core::math::special_functions::{erf, erfc_inv};
+///
+/// assert_eq!(erfc_inv(1.0)?, 0.0);
+/// assert_eq!(erfc_inv(0.0)?, f64::INFINITY);
+/// assert_eq!(erfc_inv(2.0)?, f64::NEG_INFINITY);
+/// let x = erfc_inv(0.25)?;
+/// assert!(((1.0 - erf(x)?) - 0.25).abs() < 1e-15);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+#[inline]
+pub fn erfc_inv(p: f64) -> crate::Result<f64> {
+    if !(0.0..=2.0).contains(&p) {
+        return Err(crate::Error::Validation(format!(
+            "erfc_inv requires argument in [0, 2], got {p}"
+        )));
+    }
+    if p == 0.0 {
+        return Ok(f64::INFINITY);
+    }
+    if p.to_bits() == 2.0_f64.to_bits() {
+        return Ok(f64::NEG_INFINITY);
+    }
+    if p.to_bits() == 1.0_f64.to_bits() {
+        return Ok(0.0);
+    }
+    let x = if p < 0.5 {
+        erfc_inv_tail(p)
+    } else if p <= 1.5 {
+        erf_inv_central(1.0 - p)
+    } else {
+        -erfc_inv_tail(2.0 - p)
+    };
+    if !x.is_finite() || x == 0.0 {
+        return Err(crate::Error::Internal(
+            "erfc_inv cannot be resolved in the finite output range".into(),
+        ));
+    }
+    Ok(x)
+}
+
 /// Inverse standard normal cumulative distribution function.
 ///
 /// Computes the inverse of the standard normal CDF, returning the value x
@@ -445,30 +688,41 @@ pub fn norm_pdf_with_params(x: f64, mean: f64, std_dev: f64) -> crate::Result<f6
 ///
 /// # Implementation
 ///
-/// Delegates directly to `statrs::distribution::Normal::standard()` without
-/// atomic synchronization overhead. statrs 0.18 evaluates the quantile via a
-/// Boost-Math-derived `erfc_inv` rational approximation (not Wichura's AS 241).
-/// Delivered accuracy: CDF–quantile round trips agree to ~5e-12 absolute in the
-/// central region, and the quantile itself is accurate to ~1e-6 relative in the
-/// far tails (p down to ~1e-300).
+/// Evaluates `±√2 · erfc⁻¹(2·min(p, 1-p))` in the tails and
+/// `√2 · erf⁻¹(2p - 1)` on `[0.25, 0.75]` using Acklam's rational seed with
+/// Halley refinement against `libm::erf` / `libm::erfc` (and asymptotic
+/// log-`erfcx` refinement below `1e-290`), delivering `<= 2 ULP` quantile
+/// accuracy across the full IEEE-754 double-precision domain.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` if `p` is `NaN` or outside `[0, 1]`. Returns
+/// `Error::Internal` if an interior probability cannot be resolved in the
+/// finite `f64` range.
 #[inline]
 pub fn standard_normal_inv_cdf(p: f64) -> crate::Result<f64> {
-    use statrs::distribution::ContinuousCDF;
     if !(0.0..=1.0).contains(&p) {
         return Err(crate::Error::Validation(format!(
             "normal quantile requires probability in [0, 1], got {p}"
         )));
     }
-    #[allow(clippy::float_cmp)]
     if p == 0.0 {
         return Ok(f64::NEG_INFINITY);
     }
-    #[allow(clippy::float_cmp)]
-    if p == 1.0 {
+    if p.to_bits() == 1.0_f64.to_bits() {
         return Ok(f64::INFINITY);
     }
-    let quantile = Normal::standard().inverse_cdf(p);
-    if !quantile.is_finite() || (quantile == 0.0 && p.to_bits() != 0.5_f64.to_bits()) {
+    if p.to_bits() == 0.5_f64.to_bits() {
+        return Ok(0.0);
+    }
+    let quantile = if p < 0.25 {
+        -SQRT_2 * erfc_inv_tail(2.0 * p)
+    } else if p <= 0.75 {
+        SQRT_2 * erf_inv_central(2.0 * p - 1.0)
+    } else {
+        SQRT_2 * erfc_inv_tail(2.0 * (1.0 - p))
+    };
+    if !quantile.is_finite() || quantile == 0.0 {
         return Err(crate::Error::Internal(
             "normal quantile cannot be resolved in the finite output range".into(),
         ));

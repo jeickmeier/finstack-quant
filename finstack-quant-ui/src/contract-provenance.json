@@ -68,14 +68,14 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/composite/composite.schema.json",
-          "sha256": "7dc504cbcb1967e146b5f7843eb27df154bc8eb3eafa016eb01ea7168f1d1409",
+          "sha256": "ef3f101ada21bf274b0f49118f9dd5f23682e3e1279128c6586bd497b225cae3",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_index.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/credit_derivatives/cds_index.schema.json",
-          "sha256": "bf104f9b49e9ead5b80140fe4545b34493e00a933bab44f04a412e1f667793ee",
+          "sha256": "7f8698685811d3a1e330178dfedbc41f4caa56a1a62fc30c110d219b8cab5419",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -96,21 +96,21 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/credit_default_swap.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/credit_derivatives/credit_default_swap.schema.json",
-          "sha256": "37a84fedd5a2a23aa685edeacdc4634a1496c9469c5237c91f419b9fe66fa8fd",
+          "sha256": "bb94d30ce6b542abaab9a07976c4f6d143794ff7038d30fe7c4602a898e62e03",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/equity/autocallable.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/equity/autocallable.schema.json",
-          "sha256": "00275ad3050159f06b36c733bd46c844d8c46b2e5fdc5cce84ecd6144e45e4ee",
+          "sha256": "93076bc08476c169ad55d3b44f96dea015a322a3d49d1d305041c260e0ceb5c6",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/equity/cliquet_option.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/equity/cliquet_option.schema.json",
-          "sha256": "d9a08ddcd2a1f7a22629059ef3acf1c2528e16974469e414ce82f2ab034ff536",
+          "sha256": "be9021ca1f938ddafc465d151f394213bc95977f60e6017834824b0c1cbf9eac",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -159,7 +159,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/equity/levered_real_estate_equity.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/equity/levered_real_estate_equity.schema.json",
-          "sha256": "4a390cb1499cd50eca55f7bb2365549d124dfad5529a317a16c670830d8f0189",
+          "sha256": "1e30ab59a9f8b8ecc7e4908d4b09b4f77f09809f19dd27334ff28c20a03675ef",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -180,14 +180,14 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/equity/trs_equity.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/equity/trs_equity.schema.json",
-          "sha256": "d6b0edcb16c2c834ca3bca4dd5345f942f6ceaeb56612d4bf692fd660a25fffa",
+          "sha256": "9a686d5a0fdf904a586a810ca37fcfe465673a47f743613ff5f736a0b0b660d1",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/equity/variance_swap.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/equity/variance_swap.schema.json",
-          "sha256": "2f0093022c4854530f2515c9714eef085d814d52996e00fec68824c27db32d74",
+          "sha256": "5aa38dd4fa33b041429221dd070724a36b2f604dca73232eb37233bb899861c6",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -222,7 +222,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/exotics/basket.schema.json",
-          "sha256": "2906444a3e25d4f6dda08af28d2d2f3c78a4adfd7906f05622103b30f3404b28",
+          "sha256": "0e15a2b93ce7b74706ca770e7ec100914cf91bb1c85faaec806e0039d86e240c",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -250,42 +250,42 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/exotics/snowball.schema.json",
-          "sha256": "dbf536ff23c44ad27fdba87ab75789a319bd9dc47042a4c33ec1a946b4b192b9",
+          "sha256": "24f356ce1ac49a4c642be99264877003702369eb797936bad185a57a37727e63",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/exotics/tarn.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/exotics/tarn.schema.json",
-          "sha256": "8c88500aa7076e159f4956aa1878350f67c65871f59358da75b3db5317e92fa6",
+          "sha256": "46f1e0de688ee8a9df7f9b2438985e321495087928ab34717a02551c6bc0a77d",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/agency_cmo.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/agency_cmo.schema.json",
-          "sha256": "5706b54a47e0ade2125978eb293656078b9eeafb589130d4c761d4df4741f0d0",
+          "sha256": "ad2bdc6fe89a71b359c76dba1058f5f766821df07c7625c46eb148371d7c28a4",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/agency_mbs_passthrough.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/agency_mbs_passthrough.schema.json",
-          "sha256": "a8d8f4ab5a6a920ea95fd05627942d4bb6e2a16a9fe005abd0b744d200be5b77",
+          "sha256": "ebc8ef7d778600f7243ba1bc3485c41b42719171071f2698cdc74ae6ea8812d1",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/agency_tba.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/agency_tba.schema.json",
-          "sha256": "80c9a3d775862ff8119e1b133cbed90bc75d9f12a0cbc817f7406f656f2c5d0a",
+          "sha256": "fc95216878c5dcdef120296548def63dcd23538d78df2fc6fecc5d76c56a2c9b",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/asset_backed_facility.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/asset_backed_facility.schema.json",
-          "sha256": "2c76c2b09af578ce472e2654e319af6e07a4da8d99a0d8afa0660118bf32fb84",
+          "sha256": "9052b4ed9b97e78687d5a1c9e082406637f1e56dc6cda2961b513493fb5b4f07",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -320,42 +320,42 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/inflation_linked_bond.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/inflation_linked_bond.schema.json",
-          "sha256": "dc7b6019be10a8335f08763c389ad746755bb347567623f9c417598f11ca9270",
+          "sha256": "c879e5b1df46ab015dfd6096b6dbcd619eb5970d43d7527c002db3219f9c7bcf",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/revolving_credit.schema.json",
-          "sha256": "3ed6592f787a784029699e2099c4289910c35d6b1820a3301978bf87bdcaf657",
+          "sha256": "e8e33d88dbbed5c162d52e8692a1f7bd245b5a8a0125f565d1b6779d029bbe0b",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/structured_credit.schema.json",
-          "sha256": "acd67e0d47142ef42e6dd9fbc4b9e9cf9dea29ba675907cc9200f637ee2571f8",
+          "sha256": "8b924200b3e058e93573e0c35d6829d18f3bb5007a33521437d3bca304939b93",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit_tranche.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/structured_credit_tranche.schema.json",
-          "sha256": "4475599b78c2e319487c9ba77e87e196fce2b3eeef1954e84212f8d54aecd2bc",
+          "sha256": "6493c2cbf5d3cf2a943090cf774ef9515540dda1d8a7e095f207ce55f2c6700d",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/term_loan.schema.json",
-          "sha256": "dc1a1eb8589a9cc60f7f99068c7bb17d37af7e36a99e46fc383900db7fdb8a9c",
+          "sha256": "29c23d31ead08bf211338d1e2d4b0d84387db952bef4e4ce126837f1049358b1",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/trs_fixed_income_index.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/trs_fixed_income_index.schema.json",
-          "sha256": "7f88e63a206aad481afd72540424a4e3d16b0abc82e40007c2a8e5a0c1195647",
+          "sha256": "7b61c62b58da716f64ec73fc883939d5a85914961232925754db9f0e60d988b5",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -397,7 +397,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fx/fx_option.schema.json",
-          "sha256": "6fc13a389dedbf6bd3fcd8d1178b164658fda3ac7a0d642835cec660934fc03b",
+          "sha256": "05a1a9057d03fe41d552ba625df6b024d66e9d3e0e2a79f0a601e8210433f2e4",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -453,14 +453,14 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/rates/bermudan_swaption.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/rates/bermudan_swaption.schema.json",
-          "sha256": "706c9b6b6deb8de5ebfa5606aef6bc4b99e0cb05d169b1fcbc2b6494eef695ff",
+          "sha256": "35ec38c0d35d96577bcee9f8c46a79e70d04e71684b43a613e6dd9c4a0d867b0",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/rates/cap_floor.schema.json",
-          "sha256": "2de39de8f759489ed9c4104edcf40283207d3464bcff4bf7d9557eefbc3617f1",
+          "sha256": "060d14b074f71b31eaa4d6b32164947ed54a0fdddb4af406cd4cdd4ce9d7121c",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -530,14 +530,14 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/rates/interest_rate_swap.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/rates/interest_rate_swap.schema.json",
-          "sha256": "a8b4b622f5c33883de50d24fd1e09462721b770ee61c7477828fa4f0ee3bbf53",
+          "sha256": "9bc7a8bacd6c933855b941009b5c6b6ffd13e60a82dd0f8dfe0bb1ebfba45437",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/rates/repo.schema.json",
-          "sha256": "ecc909c2f3de008ea4d95ccb5bb64c1d8492229ed3cad1d767825a692bb85797",
+          "sha256": "87c663833ddc8fe1ee57951e128fc9a73adc0b4cde749a60f6b81341a59d8e10",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -572,7 +572,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "a683598fd53191766d062350e767c932f78eafbab12ab1f683a17ca36a532ebe",
+          "sha256": "46cabb4f57012810a3a6f616ad4cd47dbbdee7438dbd40a965fe66f924905124",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]
@@ -586,7 +586,7 @@
           "uri": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
           "pointer": "#",
           "source": "finstack-quant/calibration/schemas/calibration/1/calibration.schema.json",
-          "sha256": "48b5ac7891fb549bad25d7389935a6411309df898c7452c046582168c77c25b9",
+          "sha256": "c76d9f1a9337be1b7cfe8aa3aa39c9dffd60f57ddfa6f95c66a61ecafb659f9e",
           "description": "Canonical typed calibration request and result envelope."
         }
       ]
@@ -871,7 +871,7 @@
           "uri": "https://finstack_quant.dev/schemas/covenants/1/covenant_report.schema.json",
           "pointer": "#",
           "source": "finstack-quant/covenants/schemas/covenants/1/covenant_report.schema.json",
-          "sha256": "620f64629870f33c2ffe116fe0f523c64a5b1e6de579a15f2539f15d4ee71659",
+          "sha256": "9653b4082a06cdd48df2228840eeca707ab0e827853fe2010e04e79629f0833e",
           "description": "Covenant check result."
         }
       ]
@@ -901,7 +901,7 @@
           "uri": "https://finstack_quant.dev/schemas/covenants/1/dated_covenant_reports.schema.json",
           "pointer": "#",
           "source": "finstack-quant/covenants/schemas/covenants/1/dated_covenant_reports.schema.json",
-          "sha256": "3aec61a0e3a4491606064963bc2b6faaa5900fec813d2dc3f9d33d3a9480d062",
+          "sha256": "f98043a726b6bd5ccb001d22439fde2db909ea313feab41cfbda4e07ce6283ee",
           "description": "Covenant reports produced for one test date of a series evaluation."
         }
       ]
@@ -915,7 +915,7 @@
           "uri": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
           "pointer": "#",
           "source": "finstack-quant/covenants/schemas/covenants/1/covenant_engine.schema.json",
-          "sha256": "8a26f331058f8272e0e188e0b7955929e3e06423368b64a266139cd4642ed423",
+          "sha256": "58072239ecc021eef647c3018a6e9b75442bfb011c63929a91957cffe72296a0",
           "description": "Covenant engine for evaluation and breach tracking."
         }
       ]
@@ -965,7 +965,7 @@
           "uri": "https://finstack_quant.dev/schemas/covenants/1/future_breach.schema.json",
           "pointer": "#",
           "source": "finstack-quant/covenants/schemas/covenants/1/future_breach.schema.json",
-          "sha256": "379aeb72fc48251e4f672edb437620bcac6263f3c5c7a117b6768f3a92de5d6f",
+          "sha256": "c3aefa354a96e0344b30d9ef6bd3d381002a4deb54c0d64681270c42af876f86",
           "description": "A projected covenant breach."
         }
       ]
@@ -1025,7 +1025,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#/$defs/CurveState",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "bbf3742222de55bb93af29038ae223da0a464499c99be7ca3538dda038f7ec84",
+          "sha256": "baa3a41cf4d95c08fb6b135493ff78550b3b9c34ccb27c5d9dd32c79685fd8a6",
           "description": "Serializable state representation for any curve type.\n\nProduced when persisting market data snapshots through serde."
         }
       ]
@@ -1344,7 +1344,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "a683598fd53191766d062350e767c932f78eafbab12ab1f683a17ca36a532ebe",
+          "sha256": "46cabb4f57012810a3a6f616ad4cd47dbbdee7438dbd40a965fe66f924905124",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]
@@ -1408,11 +1408,11 @@
       },
       "schemas": [
         {
-          "uri": "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json",
+          "uri": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
           "pointer": "#",
-          "source": "finstack-quant/scenarios/schemas/scenarios/1/scenario_spec.schema.json",
-          "sha256": "23b6924a3b24153c3c92ff200c0246cf37ccfac3c5a912d1c2aa0b115a4a1d24",
-          "description": "Bare scenario specification: the ordered operations the scenario engine applies."
+          "source": "finstack-quant/scenarios/schemas/scenarios/1/scenario.schema.json",
+          "sha256": "d0c3ebaa08cc44f374fe61182a12fefe80145e94a978ac9bb9626627b8a21a0e",
+          "description": "Scenario specification with typed market, instrument, statement, and time-roll operations, as every host ingests it."
         }
       ]
     },
@@ -1458,8 +1458,8 @@
           }
         ],
         "returns": "ApplicationEnvelope",
-        "declaration": "/**\n * Apply a scenario to copied market data and an optional financial model.\n *\n * Returns a JavaScript object with `market` and `model` (the mutated\n * contexts as objects, not JSON strings), and a canonical `report` with `operations_applied`,\n * `user_operations`, `expanded_operations`, `changes` (a\n * `ScenarioChangeManifest`), `warnings`, `meta` (a `ResultsMeta` audit stamp\n * carrying the numeric mode, rounding context, and FX policy; omitted when\n * absent), and `time_roll` (a `RollForwardReport`, only present when the\n * scenario contained a `time_roll_forward` operation).\n *\n * Optional instrument envelopes are copied and returned in `instruments`, in\n * input order. The Rust engine rejects instrument-scoped operations without\n * an inventory. No holiday calendar is supplied; business-day rolls adjust\n * without holiday information.\n *\n * # Errors\n *\n * Rejects a malformed or invalid scenario (checked before the market is\n * parsed), malformed market, model, instrument, or configuration JSON,\n * instrument-scoped operations without `instruments_json`, a model that fails\n * semantic validation (the same `FinancialModelSpec::from_json` check the\n * statements exports and Python `apply_scenario` apply), an invalid ISO\n * `as_of` date, an invalid scenario operation, missing market objects or\n * hierarchy context, statement-model execution failures, failure to encode\n * the mutated contexts, or failure to serialize the application envelope to\n * JavaScript.\n * @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.\n * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.\n * @param modelJson - Optional FinancialModelSpec object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text. Omit for market-only scenarios.\n * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.\n * @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.\n * @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.\n * @returns Mutated market and optional model after applying the scenario. Model nodes retain their declaration order.\n */\nexport function applyScenario(scenarioJson: JsonInput, marketJson: JsonInput, asOf: string, modelJson?: JsonInput, instrumentsJson?: JsonInput, configJson?: JsonInput): ApplicationEnvelope;",
-        "sha256": "59b5f2cf627f0d8450bb447e5150d01784444d6303d3b56ee11cbe20c5c26949"
+        "declaration": "/**\n * Apply a scenario to copied market data and an optional financial model.\n *\n * Returns a JavaScript object with `market` and `model` (the mutated\n * contexts as objects, not JSON strings), and a canonical `report` with `operations_applied`,\n * `user_operations`, `expanded_operations`, `changes` (a\n * `ScenarioChangeManifest`), `warnings`, `meta` (a `ResultsMeta` audit stamp\n * carrying the numeric mode, rounding context, and FX policy; omitted when\n * absent), and `time_roll` (a `RollForwardReport`, only present when the\n * scenario contained a `time_roll_forward` operation).\n *\n * Optional instrument envelopes are copied and returned in `instruments`, in\n * input order. The Rust engine rejects instrument-scoped operations without\n * an inventory. No holiday calendar is supplied; business-day rolls adjust\n * without holiday information.\n *\n * # Errors\n *\n * Rejects a malformed or invalid scenario (checked before the market is\n * parsed), malformed market, model, instrument, or configuration JSON,\n * instrument-scoped operations without `instruments_json`, a model that fails\n * semantic validation (the same `FinancialModelSpec::from_json` check the\n * statements exports and Python `apply_scenario` apply), an invalid ISO\n * `as_of` date, an invalid scenario operation, missing market objects or\n * hierarchy context, a statement operation or rate binding without a model\n * or naming a missing node or curve, a forecast shock with no forecast\n * period to change, failure to encode the mutated contexts, or failure to\n * serialize the application envelope to JavaScript. An equity id or\n * instrument filter that resolves to nothing is an `unresolved_target`\n * warning, not an error.\n * @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.\n * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.\n * @param modelJson - Optional FinancialModelSpec object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text. Omit for market-only scenarios.\n * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.\n * @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.\n * @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.\n * @returns Mutated market and optional model after applying the scenario. Model nodes retain their declaration order.\n */\nexport function applyScenario(scenarioJson: JsonInput, marketJson: JsonInput, asOf: string, modelJson?: JsonInput, instrumentsJson?: JsonInput, configJson?: JsonInput): ApplicationEnvelope;",
+        "sha256": "0e4634c229c781dcfa8549845998ecf35352c97a5157ca49503af6c1f02bde85"
       }
     },
     {
@@ -1545,8 +1545,8 @@
           }
         ],
         "returns": "{ attribution: PnlAttribution; explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }[]",
-        "declaration": "/**\n * Attribute a batch and return the native report fields for each result.\n *\n * The explanation hides zero-valued factors and the residual verdict uses the\n * run's own tolerances. Bucket shares are signed percentages of total P&L.\n *\n * # Arguments\n *\n * * `options` - Shared ISO valuation dates, attribution method and optional\n *   execution controls.\n * * `market_t0` - Opening market handle supplying T₀ prices, curves, fixings and FX.\n * * `market_t1` - Closing market handle supplying T₁ prices, curves, fixings and FX.\n * * `instruments` - Ordered array of versioned instrument envelopes, each\n *   an object or a JSON string.\n *\n * # Errors\n *\n * Returns a classified error if input decoding, serialization or an\n * instrument's attribution fails.\n *\n * @param options - Shared ISO valuation dates, attribution method and optional execution controls.\n * @param marketT0 - Native handle supplying opening market prices, curves, fixings and FX.\n * @param marketT1 - Native handle supplying closing market prices, curves, fixings and FX.\n * @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.\n * @returns One row per instrument in input order, with attribution, explanation, residual verdict, and factor shares.\n * @throws FinstackError if input decoding, serialization or an instrument's attribution fails.\n */\nexport function attributePnlManyWithReport(options: AttributionOptions, marketT0: MarketContext, marketT1: MarketContext, instruments: JsonInput[]): { attribution: PnlAttribution; explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }[];",
-        "sha256": "3d3cfe63e99252d6acd4eff7deb8c8211aa57f3dc0fa086c41bd64b9b0076a79"
+        "declaration": "/**\n * Attribute a batch and return the native report fields for each result.\n *\n * The explanation hides zero-valued factors and the residual verdict uses the\n * run's own tolerances. Bucket shares are signed percentages of total P&L.\n *\n * # Arguments\n *\n * * `options` - Shared ISO valuation dates, attribution method and optional\n *   execution controls.\n * * `market_t0` - Opening market handle supplying T₀ prices, curves, fixings and FX.\n * * `market_t1` - Closing market handle supplying T₁ prices, curves, fixings and FX.\n * * `instruments` - Ordered array of versioned instrument envelopes, each\n *   an object or a JSON string.\n * @param options - Shared ISO valuation dates, attribution method and optional execution controls.\n * @param marketT0 - Native handle supplying opening market prices, curves, fixings and FX.\n * @param marketT1 - Native handle supplying closing market prices, curves, fixings and FX.\n * @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.\n * @returns One row per instrument in input order, with attribution, explanation, residual verdict, and factor shares.\n * @throws FinstackError if input decoding, serialization or an instrument's attribution fails.\n */\nexport function attributePnlManyWithReport(options: AttributionOptions, marketT0: MarketContext, marketT1: MarketContext, instruments: JsonInput[]): { attribution: PnlAttribution; explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }[];",
+        "sha256": "1e452cbed92feb74bd6fcac6177d9da50788bebb94b44cd71366b2f6a0413d02"
       }
     },
     {
@@ -1877,8 +1877,8 @@
           }
         ],
         "returns": "{ valuation: PortfolioValuation; metrics: PortfolioMetrics }",
-        "declaration": "/**\n * Value a portfolio and aggregate its metrics on the native valuation.\n *\n * # Arguments\n *\n * * `portfolio` - Built portfolio whose positions and weights are valued.\n * * `market` - Curves, quotes and FX spots used by both pricing and aggregation.\n * * `strict_risk` - Fail closed when requested risk metrics cannot be computed.\n *   Omission defaults to `true`; `false` permits a PV-only fallback.\n * * `metrics` - Menu of standard metric IDs, with the same per-position\n *   applicability and omission behavior as `value_portfolio`.\n *\n * # Errors\n *\n * Returns an error for invalid options, pricing or required FX conversion\n * failures, or an output that cannot be serialized.\n *\n * @param portfolio - Built portfolio whose positions and weights are valued.\n * @param market - Native market handle supplying curves, quotes and FX spots.\n * @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false for PV-only fallback.\n * @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.\n * @returns Portfolio valuation with exact BigInt fields, and aggregated metrics in the portfolio's base currency.\n * @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.\n */\nexport function valuePortfolioWithMetrics(portfolio: Portfolio, market: MarketContext, strictRisk?: boolean, metrics?: string[]): { valuation: PortfolioValuation; metrics: PortfolioMetrics };",
-        "sha256": "478a5d95ca9d988dced05d9c72d6ce48f600bcdf23fbf9884c34418a211b0477"
+        "declaration": "/**\n * Value a portfolio and aggregate its metrics on the native valuation.\n *\n * # Arguments\n *\n * * `portfolio` - Built portfolio whose positions and weights are valued.\n * * `market` - Curves and quotes for pricing, including FX spots recorded in the valuation.\n * * `strict_risk` - Fail closed when requested risk metrics cannot be computed.\n *   Omission defaults to `true`; `false` withholds the failed risk batch and retains the admitted PV.\n * * `metrics` - Menu of standard metric IDs, with the same per-position\n *   applicability and omission behavior as `value_portfolio`.\n *\n * # Errors\n *\n * Returns an error for invalid options, pricing or required FX conversion\n * failures, or an output that cannot be serialized.\n *\n * @param portfolio - Built portfolio whose positions and weights are valued.\n * @param market - Native market handle supplying curves, quotes and FX spots.\n * @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false to retain the admitted PV on an isolated risk error.\n * @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.\n * @returns Portfolio valuation with exact BigInt fields, and financial totals and subtotals with coverage and units.\n * @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.\n */\nexport function valuePortfolioWithMetrics(portfolio: Portfolio, market: MarketContext, strictRisk?: boolean, metrics?: string[]): { valuation: PortfolioValuation; metrics: PortfolioMetrics };",
+        "sha256": "9241a90479e838794ea057f3334ca45c71ad959e972bd561c5d6bdeafc29cf22"
       }
     },
     {
@@ -1914,8 +1914,8 @@
           }
         ],
         "returns": "{ valuation: PortfolioValuation; metrics: PortfolioMetrics }",
-        "declaration": "/**\n * Value a portfolio and aggregate its metrics on the native valuation.\n *\n * # Arguments\n *\n * * `portfolio` - Built portfolio whose positions and weights are valued.\n * * `market` - Curves, quotes and FX spots used by both pricing and aggregation.\n * * `strict_risk` - Fail closed when requested risk metrics cannot be computed.\n *   Omission defaults to `true`; `false` permits a PV-only fallback.\n * * `metrics` - Menu of standard metric IDs, with the same per-position\n *   applicability and omission behavior as `value_portfolio`.\n *\n * # Errors\n *\n * Returns an error for invalid options, pricing or required FX conversion\n * failures, or an output that cannot be serialized.\n *\n * @param portfolio - Built portfolio whose positions and weights are valued.\n * @param market - Native market handle supplying curves, quotes and FX spots.\n * @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false for PV-only fallback.\n * @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.\n * @returns Portfolio valuation with exact BigInt fields, and aggregated metrics in the portfolio's base currency.\n * @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.\n */\nexport function valuePortfolioWithMetrics(portfolio: Portfolio, market: MarketContext, strictRisk?: boolean, metrics?: string[]): { valuation: PortfolioValuation; metrics: PortfolioMetrics };",
-        "sha256": "478a5d95ca9d988dced05d9c72d6ce48f600bcdf23fbf9884c34418a211b0477"
+        "declaration": "/**\n * Value a portfolio and aggregate its metrics on the native valuation.\n *\n * # Arguments\n *\n * * `portfolio` - Built portfolio whose positions and weights are valued.\n * * `market` - Curves and quotes for pricing, including FX spots recorded in the valuation.\n * * `strict_risk` - Fail closed when requested risk metrics cannot be computed.\n *   Omission defaults to `true`; `false` withholds the failed risk batch and retains the admitted PV.\n * * `metrics` - Menu of standard metric IDs, with the same per-position\n *   applicability and omission behavior as `value_portfolio`.\n *\n * # Errors\n *\n * Returns an error for invalid options, pricing or required FX conversion\n * failures, or an output that cannot be serialized.\n *\n * @param portfolio - Built portfolio whose positions and weights are valued.\n * @param market - Native market handle supplying curves, quotes and FX spots.\n * @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false to retain the admitted PV on an isolated risk error.\n * @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.\n * @returns Portfolio valuation with exact BigInt fields, and financial totals and subtotals with coverage and units.\n * @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.\n */\nexport function valuePortfolioWithMetrics(portfolio: Portfolio, market: MarketContext, strictRisk?: boolean, metrics?: string[]): { valuation: PortfolioValuation; metrics: PortfolioMetrics };",
+        "sha256": "9241a90479e838794ea057f3334ca45c71ad959e972bd561c5d6bdeafc29cf22"
       }
     },
     {
@@ -1951,8 +1951,8 @@
           }
         ],
         "returns": "{ valuation: PortfolioValuation; metrics: PortfolioMetrics }",
-        "declaration": "/**\n * Value a portfolio and aggregate its metrics on the native valuation.\n *\n * # Arguments\n *\n * * `portfolio` - Built portfolio whose positions and weights are valued.\n * * `market` - Curves, quotes and FX spots used by both pricing and aggregation.\n * * `strict_risk` - Fail closed when requested risk metrics cannot be computed.\n *   Omission defaults to `true`; `false` permits a PV-only fallback.\n * * `metrics` - Menu of standard metric IDs, with the same per-position\n *   applicability and omission behavior as `value_portfolio`.\n *\n * # Errors\n *\n * Returns an error for invalid options, pricing or required FX conversion\n * failures, or an output that cannot be serialized.\n *\n * @param portfolio - Built portfolio whose positions and weights are valued.\n * @param market - Native market handle supplying curves, quotes and FX spots.\n * @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false for PV-only fallback.\n * @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.\n * @returns Portfolio valuation with exact BigInt fields, and aggregated metrics in the portfolio's base currency.\n * @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.\n */\nexport function valuePortfolioWithMetrics(portfolio: Portfolio, market: MarketContext, strictRisk?: boolean, metrics?: string[]): { valuation: PortfolioValuation; metrics: PortfolioMetrics };",
-        "sha256": "478a5d95ca9d988dced05d9c72d6ce48f600bcdf23fbf9884c34418a211b0477"
+        "declaration": "/**\n * Value a portfolio and aggregate its metrics on the native valuation.\n *\n * # Arguments\n *\n * * `portfolio` - Built portfolio whose positions and weights are valued.\n * * `market` - Curves and quotes for pricing, including FX spots recorded in the valuation.\n * * `strict_risk` - Fail closed when requested risk metrics cannot be computed.\n *   Omission defaults to `true`; `false` withholds the failed risk batch and retains the admitted PV.\n * * `metrics` - Menu of standard metric IDs, with the same per-position\n *   applicability and omission behavior as `value_portfolio`.\n *\n * # Errors\n *\n * Returns an error for invalid options, pricing or required FX conversion\n * failures, or an output that cannot be serialized.\n *\n * @param portfolio - Built portfolio whose positions and weights are valued.\n * @param market - Native market handle supplying curves, quotes and FX spots.\n * @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false to retain the admitted PV on an isolated risk error.\n * @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.\n * @returns Portfolio valuation with exact BigInt fields, and financial totals and subtotals with coverage and units.\n * @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.\n */\nexport function valuePortfolioWithMetrics(portfolio: Portfolio, market: MarketContext, strictRisk?: boolean, metrics?: string[]): { valuation: PortfolioValuation; metrics: PortfolioMetrics };",
+        "sha256": "9241a90479e838794ea057f3334ca45c71ad959e972bd561c5d6bdeafc29cf22"
       }
     },
     {
@@ -1995,7 +1995,7 @@
           "uri": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json",
           "pointer": "#",
           "source": "finstack-quant/portfolio/schemas/portfolio/1/portfolio_margin_result.schema.json",
-          "sha256": "3b2a6db2828ab42a18cc1903f5138a6c3eaba853cd5243e2967feed3f98bd1d3",
+          "sha256": "a251e337f0a1a0bfd6230c895346530a4efcf6d874600a5b8e3ccc58d1e6bbfc",
           "description": "Portfolio-wide margin calculation results."
         }
       ]
@@ -2041,14 +2041,14 @@
             "optional": false
           },
           {
-            "name": "reconciliationTolerance",
-            "type": "number",
+            "name": "options",
+            "type": "{ reconciliationTolerance: number; config?: generated.core.FinstackConfig | JsonInput }",
             "optional": false
           }
         ],
         "returns": "{ attribution: PortfolioAttribution; explain: string; reconciliation: ReconciliationReport; buckets: PnlBucketShare[]; positionDetails: Record<string, { explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }> }",
-        "declaration": "/**\n * Attribute portfolio P&L and project its report using the default configuration.\n *\n * The explanation, reconciliation and bucket shares come from the native result.\n * Position details contain the explanation, residual verdict and bucket shares\n * for each position, keyed by its identifier in the attribution.\n *\n * @param portfolio - Built portfolio whose positions are attributed.\n * @param marketT0 - Market handle supplying opening prices, curves, fixings and FX.\n * @param marketT1 - Market handle supplying closing prices, curves, fixings and FX.\n * @param asOfT0 - ISO-8601 date of the opening snapshot.\n * @param asOfT1 - ISO-8601 date of the closing snapshot.\n * @param method - Attribution method wire value, such as `\"parallel\"` or `{ waterfall: [\"carry\", \"rates_curves\"] }`, or the equivalent JSON text.\n * @param reconciliationTolerance - Maximum absolute reconciliation gap in base-currency units.\n * @returns The attribution, explanation, reconciliation, bucket shares and reporting details keyed by position.\n * @throws TypeError for a mistyped argument, or FinstackError for an invalid date or method, missing pricing or FX inputs, calculation failure, or an unserializable result.\n */\nexport function attributePortfolioPnlWithReport(portfolio: Portfolio, marketT0: MarketContext, marketT1: MarketContext, asOfT0: string, asOfT1: string, method: JsonInput, reconciliationTolerance: number): { attribution: PortfolioAttribution; explain: string; reconciliation: ReconciliationReport; buckets: PnlBucketShare[]; positionDetails: Record<string, { explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }> };",
-        "sha256": "f0f11d0e9b347d85e64610c1e4d26f7bd496901a213c165efac86482109e2c7b"
+        "declaration": "/**\n * Attribute portfolio P&L and project its report.\n *\n * The attribution is the one `attributePortfolioPnl` returns for the same\n * arguments and `options.config`. The explanation, reconciliation and bucket\n * shares come from that native result. Position details contain the\n * explanation, residual verdict and bucket shares for each position, keyed by\n * its identifier in the attribution.\n *\n * @param portfolio - Built portfolio whose positions are attributed.\n * @param marketT0 - Market handle supplying opening prices, curves, fixings and FX.\n * @param marketT1 - Market handle supplying closing prices, curves, fixings and FX.\n * @param asOfT0 - ISO-8601 date of the opening snapshot.\n * @param asOfT1 - ISO-8601 date of the closing snapshot.\n * @param method - Attribution method wire value, such as `\"parallel\"` or `{ waterfall: [\"carry\", \"rates_curves\"] }`, or the equivalent JSON text.\n * @param options - Report options: `reconciliationTolerance`, the maximum absolute reconciliation gap in base-currency units (required, finite), and an optional `config`, a `FinstackConfig` as a plain object or JSON text (omit for the Rust default configuration).\n * @returns The attribution, explanation, reconciliation, bucket shares and reporting details keyed by position.\n * @throws TypeError for a mistyped argument (including `options` that is not an object or a missing `reconciliationTolerance`), or FinstackError for an invalid date, method or config, missing pricing or FX inputs, calculation failure, or an unserializable result.\n */\nexport function attributePortfolioPnlWithReport(portfolio: Portfolio, marketT0: MarketContext, marketT1: MarketContext, asOfT0: string, asOfT1: string, method: JsonInput, options: { reconciliationTolerance: number; config?: generated.core.FinstackConfig | JsonInput }): { attribution: PortfolioAttribution; explain: string; reconciliation: ReconciliationReport; buckets: PnlBucketShare[]; positionDetails: Record<string, { explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }> };",
+        "sha256": "04f42fd1dda67c1509f7b4f9cf59f7adccabd551aad48bcc029075b2adc8f173"
       }
     },
     {
@@ -2094,8 +2094,8 @@
           }
         ],
         "returns": "CarinoLinkedAttribution",
-        "declaration": "/**\n * Attribute each period with Brinson-Fachler and Carino-link the results.\n *\n * Binds Rust `brinson_linked`: the multi-period Brinson-Fachler report in one\n * call, identical to `carinoLink(periods.map(brinsonFachler))`. Returns a\n * structured `CarinoLinkedAttribution` object with every period's sector\n * allocation, selection and interaction (`periods`), the linked effects by\n * sector (`linked_sectors`) and by effect (`linked_allocation`,\n * `linked_selection`, `linked_interaction`), and the compounded portfolio and\n * benchmark returns; the linked effects sum to the compounded active return.\n * @param periods - Chronological array of periods (or its JSON text), each an array of `SectorPeriod` objects (`sector`, `portfolio_weight`, `benchmark_weight`, `portfolio_return`, `benchmark_return`). Weights are decimal fractions summing to one on each side; returns are decimal period returns (`0.015` is +1.5 %). Every period lists the same sectors in the same order; a sector absent on one side keeps a zero weight.\n *\n * # Errors\n *\n * Throws a JavaScript exception if `periods` is malformed or a row has an\n * unknown field, there are no periods, a period fails Brinson-Fachler (no\n * sectors, a non-finite input, or weights not summing to one; the message\n * names the zero-based period), the sector ordering changes between periods,\n * or a period return is at most `-1` (kind `validation`).\n * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).\n */\nexport function brinsonLinked(periods: generated.portfolio.SectorPeriod[][] | string): CarinoLinkedAttribution;",
-        "sha256": "ad24f1b0f70a39c7e367999cfa591e97cf61040700e765504d5ca16f8896a074"
+        "declaration": "/**\n * Attribute each period with Brinson-Fachler and Carino-link the results.\n *\n * Binds Rust `brinson_linked`: the multi-period Brinson-Fachler report in one\n * call, identical to `carinoLink(periods.map(brinsonFachler))`. Returns a\n * structured `CarinoLinkedAttribution` object with every period's sector\n * allocation, selection and interaction (`periods`), the linked effects by\n * sector (`linked_sectors`) and by effect (`linked_allocation`,\n * `linked_selection`, `linked_interaction`), and the compounded portfolio and\n * benchmark returns; the linked effects sum to the compounded active return.\n * @param periods - Chronological array of periods (or its JSON text), each an array of `SectorPeriod` objects (`sector`, `portfolio_weight`, `benchmark_weight`, `portfolio_return`, `benchmark_return`). Weights are decimal fractions summing to one on each side; returns are decimal period returns (`0.015` is +1.5 %). Every period lists the same sectors in the same order; a sector absent on one side keeps a zero weight, and its return on that side is ignored (an unheld sector has no selection or interaction effect).\n *\n * # Errors\n *\n * Throws a JavaScript exception if `periods` is malformed or a row has an\n * unknown field, there are no periods, a period fails Brinson-Fachler (no\n * sectors, a non-finite input, or weights not summing to one; the message\n * names the zero-based period), the sector ordering changes between periods,\n * or a period return is at most `-1` (kind `validation`).\n * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).\n */\nexport function brinsonLinked(periods: generated.portfolio.SectorPeriod[][] | string): CarinoLinkedAttribution;",
+        "sha256": "95f963af588cc37b96c00c6f04c929862e74bbcaa5fae5c18794d7f74023f513"
       }
     },
     {
@@ -2164,7 +2164,7 @@
           "uri": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
           "pointer": "#",
           "source": "finstack-quant/portfolio/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
-          "sha256": "2685c3d31773443df7583523bf9e79b1ebb7e4ed6eae931179e20adb52ff7a5b",
+          "sha256": "e23118111a10b4ca34b467a28f91022d70257c0d2396d08ef680225498751979",
           "description": "One scenario's P&L with its provenance: one entry of `scenario_pnl`."
         }
       ]
@@ -2655,7 +2655,7 @@
           "uri": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
           "pointer": "#",
           "source": "finstack-quant/models/schemas/models/1/position_risk_report.schema.json",
-          "sha256": "0c5d72f617455e6ab528727f5ff96e1bb551671219bd9d163fe91ad4e05ad4aa",
+          "sha256": "3d071c57f1f5b9cdc048964ad82d2be1495ff8c5a2a913948fcea0f0b9d4b8ce",
           "description": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution."
         }
       ]
@@ -2724,7 +2724,7 @@
           "uri": "https://finstack_quant.dev/schemas/margin/1/im_result.schema.json",
           "pointer": "#",
           "source": "finstack-quant/margin/schemas/margin/1/im_result.schema.json",
-          "sha256": "a7b29bccedd984e22753a44859f8e7db1861a8a7c1e11658ad38d536f18b866c",
+          "sha256": "4214b39845800eedb4d49f1bc6b53ad8d14558c713c155a46ed0421666fab30f",
           "description": "Initial margin calculation result."
         }
       ]
@@ -2752,7 +2752,7 @@
           "uri": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json",
           "pointer": "#",
           "source": "finstack-quant/margin/schemas/margin/1/csa_spec.schema.json",
-          "sha256": "e10670eb2483512d3452f97ed623ff8f0d6b9b198075bb5aeecf2b31135d312b",
+          "sha256": "3abe8f2a7eadf56ab431a3f5b3bd6ef40ce05f3700b5dcf22cc9c5db4f6548c7",
           "description": "Credit Support Annex specification (ISDA standard)."
         }
       ]
@@ -2807,8 +2807,8 @@
     {
       "name": "ValuationResult",
       "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
-      "declaration": "/**\n * Valuation envelope returned by the `priceInstrument*` entry points (Rust `ValuationResult`).\n *\n * Generated from the host valuation-result schema: the 64-bit Monte Carlo\n * `seed` is a lossless `bigint` and path counts are plain numbers, so serialize\n * stochastic results with `valuations.valuationResultToJson` rather than\n * `JSON.stringify`. The emitted-field presence is stricter than the schema's\n * input view: `details`, `explanation` and `provenance` are omitted rather\n * than `null` when absent.\n * `provenance` is stamped on every priced result.\n */\nexport type ValuationResult = Omit<\nHostValuationResult,\n'details' | 'explanation' | 'provenance'\n> & {\n    details?: NonNullable<HostValuationResult['details']>;\n    explanation?: NonNullable<HostValuationResult['explanation']>;\n    provenance?: NonNullable<HostValuationResult['provenance']>;\n};",
-      "sha256": "35cc1bf000e6f9f822b4cd287c25dd054354926480a9199471d12d2c0455b6b3"
+      "declaration": "/**\n * Valuation envelope returned by the `priceInstrument*` entry points (Rust `ValuationResult`).\n *\n * Generated from the host valuation-result schema: the 64-bit Monte Carlo\n * `seed` is a lossless `bigint` and path counts are plain numbers, so serialize\n * stochastic results with `valuations.valuationResultToJson` rather than\n * `JSON.stringify`. The emitted-field presence is stricter than the schema's\n * input view: `details`, `explanation` and `provenance` are omitted rather\n * than `null` when absent.\n * `provenance` is stamped on every priced result.\n */\nexport type ValuationResult = Omit<\nHostValuationResult,\n'details' | 'explanation' | 'provenance' | 'metric_failure'\n> & {\n    metric_failure?: NonNullable<HostValuationResult['metric_failure']>;\n    details?: NonNullable<HostValuationResult['details']>;\n    explanation?: NonNullable<HostValuationResult['explanation']>;\n    provenance?: NonNullable<HostValuationResult['provenance']>;\n};",
+      "sha256": "a7ea0e4f753fa5456a6c9a2165b729b91c1b788397e3c3a59fca22e25e2ac6b0"
     },
     {
       "name": "ValuationDetails",
@@ -2837,8 +2837,8 @@
     {
       "name": "FxDeltaVolSurface",
       "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
-      "declaration": "/**\n * FX vol surface quoted in **delta space** (ATM, 25-delta RR/BF, optional\n * 10-delta wings).\n *\n * Stores market-standard FX delta quotes (Wystup 2006, Clark 2011) on an\n * explicit `BASE/QUOTE` currency pair under the closed profile\n * (`forward_unadjusted`, `delta_neutral_straddle`, `smile`). Use\n * `models.volatility` (`getFxDeltaVol`, `getFxDeltaPillarVols`,\n * `materializeFxDeltaSurface`) for evaluation; this type does not convert\n * quotes to strikes itself.\n *\n * @example\n * ```typescript\n * import init, { core } from \"finstack-quant-wasm\";\n * await init();\n * const surface = new core.FxDeltaVolSurface(\n *   \"EURUSD-VOL\",\n *   \"EUR/USD\",\n *   [1],\n *   [0.12],\n *   [0.01],\n *   [0.002],\n *   { deltaConvention: \"forward_unadjusted\", atmConvention: \"delta_neutral_straddle\", butterflyConvention: \"smile\" }\n * );\n * console.log(surface.id, surface.pair, surface.quoteType, surface.expiries.length);\n * surface.free();\n * ```\n */\nexport class FxDeltaVolSurface {\n    free(): void;\n    [Symbol.dispose](): void;\n    /**\n     * Load a handle from its canonical JSON wire form, the same form\n     * Python `from_json` reads.\n     *\n     * Unknown fields are rejected where the Rust type denies them and\n     * the Rust validation rules are applied again.\n     * @param json - Canonical JSON for this type, as JSON text or a plain object.\n     * @returns The validated handle.\n     *\n     * # Errors\n     *\n     * Throws a `TypeError` (`kind: \"invalid_type\"`) if `json` is neither\n     * a string nor a plain object, and a `validation` error if it is\n     * malformed or fails the type's validation.\n     */\n    static fromJson(json: JsonInput): FxDeltaVolSurface;\n    /**\n     * Construct an FX delta-quoted vol surface with 25-delta wings and\n     * explicit pair and convention options (Rust `FxDeltaVolSurface::from_params`).\n     *\n     * The required `options` object supplies all three convention labels.\n     * It also accepts paired 10-delta wings (`rr10d` and `bf10d`) and an\n     * optional `expiryClock`. Unknown option keys are rejected.\n     *\n     * # Arguments\n     * * `id`       - Non-empty stable surface identifier.\n     * * `pair`     - Currency pair `BASE/QUOTE` (string such as `\"EUR/USD\"`, `[base, quote]` pair, or `{ base, quote }` object; `base != quote`).\n     * * `expiries` - Strictly increasing positive expiry times (years).\n     * * `atm_vols` - Positive ATM delta-neutral straddle vols per expiry (decimal).\n     * * `rr25d`    - 25-delta risk reversal per expiry (call vol − put vol, decimal).\n     * * `bf25d`    - 25-delta butterfly per expiry (wing avg − ATM, decimal).\n     * * `options`  - Required `FxDeltaVolSurfaceOptions` bag (`rr10d`, `bf10d`, `deltaConvention`, `atmConvention`, `butterflyConvention`, `expiryClock`).\n     *\n     * # Errors\n     *\n     * Throws a `TypeError` for mistyped arguments or a `FinstackError` (kind\n     * `validation`) if `id` is empty, `pair` has identical currencies or an\n     * invalid ISO code, `options` contains unknown keys or unpaired\n     * `rr10d`/`bf10d`, expiry/quote lengths mismatch, or any value violates\n     * domain constraints.\n     * @param id - Non-empty stable surface identifier.\n     * @param pair - Ordered currency pair (`\"EUR/USD\"`, `[base, quote]`, or `CurrencyPair`).\n     * @param expiries - Strictly increasing positive expiry times (years).\n     * @param atmVols - ATM delta-neutral straddle vols per expiry (decimal).\n     * @param rr25d - 25-delta risk reversal per expiry (call vol − put vol, decimal).\n     * @param bf25d - 25-delta butterfly per expiry (wing avg − ATM, decimal).\n     * @param options - Three required FX convention labels, optional paired 10-delta wings, and an optional expiry clock.\n     */\n    constructor(id: string, pair: CurrencyPairInput, expiries: NumericArray, atmVols: NumericArray, rr25d: NumericArray, bf25d: NumericArray, options: FxDeltaVolSurfaceOptions);\n    /**\n     * Serialize to the canonical JSON wire form accepted by `fromJson`\n     * and by Python `from_json`.\n     * @returns Compact canonical JSON text.\n     *\n     * # Errors\n     *\n     * Throws a `validation` error if serialization fails, for example\n     * on a non-finite value the type's wire form rejects.\n     */\n    toJson(): string;\n    /**\n     * ATM strike convention (`\"delta_neutral_straddle\"`).\n     */\n    readonly atmConvention: string;\n    /**\n     * ATM delta-neutral straddle vols per expiry (decimals).\n     */\n    readonly atmVols: Float64Array;\n    /**\n     * 10-delta butterflies per expiry, or `undefined` without 10-delta wings.\n     */\n    readonly bf10d: Float64Array | undefined;\n    /**\n     * 25-delta butterflies per expiry (wing average minus ATM, decimals).\n     */\n    readonly bf25d: Float64Array;\n    /**\n     * Butterfly quote convention (`\"smile\"`).\n     */\n    readonly butterflyConvention: string;\n    /**\n     * Forward delta convention (`\"forward_unadjusted\"`).\n     */\n    readonly deltaConvention: string;\n    /**\n     * Expiry axis in years.\n     */\n    readonly expiries: Float64Array;\n    /**\n     * Optional volatility expiry clock, or `undefined` when not configured.\n     */\n    readonly expiryClock: VolatilityClock | undefined;\n    /**\n     * Surface identifier.\n     */\n    readonly id: string;\n    /**\n     * Ordered currency pair (`\"BASE/QUOTE\"`).\n     */\n    readonly pair: string;\n    /**\n     * Output volatility quote type (`\"black_lognormal\"`).\n     */\n    readonly quoteType: string;\n    /**\n     * 10-delta risk reversals per expiry, or `undefined` without 10-delta wings.\n     */\n    readonly rr10d: Float64Array | undefined;\n    /**\n     * 25-delta risk reversals per expiry (call vol minus put vol, decimals).\n     */\n    readonly rr25d: Float64Array;\n}",
-      "sha256": "bbf19689dabaf703fce371957f1b3de4f2861f8b270824a8774c7d65972334b3"
+      "declaration": "/**\n * FX vol surface quoted in **delta space** (ATM, 25-delta RR/BF, optional\n * 10-delta wings).\n *\n * Stores market-standard FX delta quotes (Wystup 2006, Clark 2011) on an\n * explicit `BASE/QUOTE` currency pair under one fixed quote profile:\n * premium-unadjusted forward deltas, forward delta-neutral-straddle ATM and\n * arithmetic smile butterflies. Use\n * `models.volatility` (`getFxDeltaVol`, `getFxDeltaPillarVols`,\n * `materializeFxDeltaSurface`) for evaluation; this type does not convert\n * quotes to strikes itself.\n *\n * @example\n * ```typescript\n * import init, { core } from \"finstack-quant-wasm\";\n * await init();\n * const surface = new core.FxDeltaVolSurface(\n *   \"EURUSD-VOL\",\n *   \"EUR/USD\",\n *   [1],\n *   [0.12],\n *   [0.01],\n *   [0.002]\n * );\n * console.log(surface.id, surface.pair, surface.quoteType, surface.expiries.length);\n * surface.free();\n * ```\n */\nexport class FxDeltaVolSurface {\n    free(): void;\n    [Symbol.dispose](): void;\n    /**\n     * Load a handle from its canonical JSON wire form, the same form\n     * Python `from_json` reads.\n     *\n     * Unknown fields are rejected where the Rust type denies them and\n     * the Rust validation rules are applied again.\n     * @param json - Canonical JSON for this type, as JSON text or a plain object.\n     * @returns The validated handle.\n     *\n     * # Errors\n     *\n     * Throws a `TypeError` (`kind: \"invalid_type\"`) if `json` is neither\n     * a string nor a plain object, and a `validation` error if it is\n     * malformed or fails the type's validation.\n     */\n    static fromJson(json: JsonInput): FxDeltaVolSurface;\n    /**\n     * Construct an FX delta-quoted vol surface with 25-delta wings on an\n     * explicit pair (Rust `FxDeltaVolSurface::from_params`).\n     *\n     * The optional `options` object accepts paired 10-delta wings (`rr10d`\n     * and `bf10d`) and an `expiryClock`. Unknown option keys are rejected.\n     *\n     * # Arguments\n     * * `id`       - Non-empty stable surface identifier.\n     * * `pair`     - Currency pair `BASE/QUOTE` (string such as `\"EUR/USD\"`, `[base, quote]` pair, or `{ base, quote }` object; `base != quote`).\n     * * `expiries` - Strictly increasing positive expiry times (years).\n     * * `atm_vols` - Positive ATM delta-neutral straddle vols per expiry (decimal).\n     * * `rr25d`    - 25-delta risk reversal per expiry (call vol − put vol, decimal).\n     * * `bf25d`    - 25-delta butterfly per expiry (wing avg − ATM, decimal).\n     * * `options`  - Optional `FxDeltaVolSurfaceOptions` bag (`rr10d`, `bf10d`, `expiryClock`).\n     *\n     * # Errors\n     *\n     * Throws a `TypeError` for mistyped arguments or a `FinstackError` (kind\n     * `validation`) if `id` is empty, `pair` has identical currencies or an\n     * invalid ISO code, `options` contains unknown keys or unpaired\n     * `rr10d`/`bf10d`, expiry/quote lengths mismatch, or any value violates\n     * domain constraints.\n     * @param id - Non-empty stable surface identifier.\n     * @param pair - Ordered currency pair (`\"EUR/USD\"`, `[base, quote]`, or `CurrencyPair`).\n     * @param expiries - Strictly increasing positive expiry times (years).\n     * @param atmVols - ATM delta-neutral straddle vols per expiry (decimal).\n     * @param rr25d - 25-delta risk reversal per expiry (call vol − put vol, decimal).\n     * @param bf25d - 25-delta butterfly per expiry (wing avg − ATM, decimal).\n     * @param options - Optional paired 10-delta wings and expiry clock; omitted means 25-delta wings only and no clock.\n     */\n    constructor(id: string, pair: CurrencyPairInput, expiries: NumericArray, atmVols: NumericArray, rr25d: NumericArray, bf25d: NumericArray, options?: FxDeltaVolSurfaceOptions | null);\n    /**\n     * Serialize to the canonical JSON wire form accepted by `fromJson`\n     * and by Python `from_json`.\n     * @returns Compact canonical JSON text.\n     *\n     * # Errors\n     *\n     * Throws a `validation` error if serialization fails, for example\n     * on a non-finite value the type's wire form rejects.\n     */\n    toJson(): string;\n    /**\n     * ATM delta-neutral straddle vols per expiry (decimals).\n     */\n    readonly atmVols: Float64Array;\n    /**\n     * 10-delta butterflies per expiry, or `undefined` without 10-delta wings.\n     */\n    readonly bf10d: Float64Array | undefined;\n    /**\n     * 25-delta butterflies per expiry (wing average minus ATM, decimals).\n     */\n    readonly bf25d: Float64Array;\n    /**\n     * Expiry axis in years.\n     */\n    readonly expiries: Float64Array;\n    /**\n     * Optional volatility expiry clock, or `undefined` when not configured.\n     */\n    readonly expiryClock: VolatilityClock | undefined;\n    /**\n     * Surface identifier.\n     */\n    readonly id: string;\n    /**\n     * Ordered currency pair (`\"BASE/QUOTE\"`).\n     */\n    readonly pair: string;\n    /**\n     * Output volatility quote type (`\"black_lognormal\"`).\n     */\n    readonly quoteType: string;\n    /**\n     * 10-delta risk reversals per expiry, or `undefined` without 10-delta wings.\n     */\n    readonly rr10d: Float64Array | undefined;\n    /**\n     * 25-delta risk reversals per expiry (call vol minus put vol, decimals).\n     */\n    readonly rr25d: Float64Array;\n}",
+      "sha256": "e529780eba0fe0e330e41d3beeafe62c97ae9be51c120e311842b3f2e0bece03"
     },
     {
       "name": "SabrSmile",
@@ -2849,7 +2849,7 @@
   ],
   "hostContract": {
     "source": "finstack-quant-wasm/schemas/host/1/valuation_result.schema.json",
-    "sha256": "145ee16848c1bcd44817a40e0064a558ba772bb2682cb82309f3fd58f6112f94"
+    "sha256": "3c880ddb0fbdb606c48099bf0336c4198df18080672c58ab5c96cd781f4846d7"
   },
   "details": [
     {
@@ -2875,7 +2875,7 @@
   ],
   "scenarioAuthority": {
     "source": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/scenario.rs",
-    "sha256": "e4c379bb89de62e1d269f760ad5ef284e5681e88d7a7e13398678b36f0452d3a"
+    "sha256": "d0ec4de0e868ef0252cba743f5cc554b2c93cd495c2808734fcafcd3242906a0"
   },
   "deferred": {
     "machine-readable-units": "Generic values stay raw; do not infer units from names or decimal refs.",

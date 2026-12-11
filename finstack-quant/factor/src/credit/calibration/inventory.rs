@@ -12,7 +12,7 @@ pub(super) struct BucketInventory {
     /// `bucket_paths[issuer][k]` = bucket path at level k (or error).
     pub(super) bucket_paths: BTreeMap<IssuerId, Vec<String>>,
     /// `bucket_sizes_per_level[k][bucket]` = count of **all** issuers in that
-    /// bucket, regardless of [`IssuerBetaMode`]. Bucket factors are
+    /// bucket, regardless of [`IssuerBetaMode`](crate::credit::hierarchy::IssuerBetaMode). Bucket factors are
     /// cross-sectional means over every member, so occupancy and the fold-up
     /// threshold both use the full membership. (Counting only `IssuerBeta`
     /// members made the threshold inert under the default `GloballyOff`

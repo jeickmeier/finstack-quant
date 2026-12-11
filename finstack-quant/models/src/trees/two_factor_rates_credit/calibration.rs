@@ -463,8 +463,10 @@ impl RatesCreditTree {
     /// Moment-matched up-probability for a mean-reverting factor on the additive
     /// normal lattice.
     ///
-    /// For κ beyond [`KAPPA_MAX`] the conditional variance loss becomes material;
-    /// use [`HullWhiteTree`](crate::trees::hull_white_tree::HullWhiteTree) instead.
+    /// For κ beyond [`KAPPA_MAX`] the variance degradation becomes material; use
+    /// [`HullWhiteTree`] instead.
+    ///
+    /// [`HullWhiteTree`]: crate::trees::hull_white_tree::HullWhiteTree
     #[cfg(test)]
     #[inline]
     pub(super) fn mean_reverting_up_prob(

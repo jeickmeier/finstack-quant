@@ -38,7 +38,7 @@ const RESERVED_DSL_IDENTIFIERS: &[&str] = &["if", "and", "or", "not", "true", "f
 /// dot-separated segments of letters, digits and underscores, starting with a
 /// letter or underscore), uses a reserved prefix, is `period_id`, or collides
 /// with a DSL keyword.
-pub fn validate_node_id(node_id: &str) -> Result<()> {
+pub(crate) fn validate_node_id(node_id: &str) -> Result<()> {
     if !crate::dsl::signatures::is_valid_identifier(node_id) {
         return Err(Error::build(format!(
             "Node ID '{node_id}' is not a valid identifier: use nonempty dot-separated \

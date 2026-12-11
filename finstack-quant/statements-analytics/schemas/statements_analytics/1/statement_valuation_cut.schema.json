@@ -820,6 +820,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Effective valuation and information dates and a reporting currency.",
+  "examples": [
+    {
+      "as_of": "2024-12-31",
+      "currency": "USD",
+      "observed_through": "2024-12-31"
+    }
+  ],
   "properties": {
     "as_of": {
       "$ref": "#/$defs/DateWire",

@@ -14,6 +14,19 @@ use finstack_quant_valuations_exotics::commodity::CommodityUnderlyingParams;
 use finstack_quant_valuations_exotics::commodity::commodity_swap::CommoditySwap;
 use time::Month;
 
+/// Distinct payment dates of a swap's dated cashflows (fixed and floating
+/// flows share each period's payment date).
+fn payment_dates(swap: &CommoditySwap, market: &MarketContext, as_of: Date) -> Vec<Date> {
+    let mut dates: Vec<Date> = swap
+        .dated_cashflows(market, as_of)
+        .expect("dated cashflows")
+        .into_iter()
+        .map(|(date, _)| date)
+        .collect();
+    dates.dedup();
+    dates
+}
+
 /// Helper to create a test market context with discount and price curves.
 fn create_test_market() -> MarketContext {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -92,39 +105,6 @@ fn test_commodity_swap_pricing() {
 }
 
 #[test]
-fn test_commodity_swap_fixed_leg_pv() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let market = create_test_market();
-
-    let swap = CommoditySwap::builder()
-        .id(InstrumentId::new("FIXED-LEG-TEST"))
-        .underlying(CommodityUnderlyingParams::new(
-            "Energy",
-            "NG",
-            "MMBTU",
-            Currency::USD,
-        ))
-        .quantity(10000.0)
-        .fixed_price(3.50)
-        .forward_curve_id(CurveId::new("NG-SPOT-AVG"))
-        .side(PayReceive::Pay)
-        .start_date(Date::from_calendar_date(2025, Month::January, 1).unwrap())
-        .maturity(Date::from_calendar_date(2025, Month::June, 30).unwrap())
-        .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
-        .discount_curve_id(CurveId::new("USD-OIS"))
-        .attributes(Attributes::new())
-        .build()
-        .expect("should build");
-
-    let fixed_pv = swap.fixed_leg_pv(&market, as_of).expect("should compute");
-
-    // Fixed leg should have positive PV
-    // Each period is 10000 * 3.50 = 35000, with ~6 periods, total ~210000 before discounting
-    assert!(fixed_pv > 0.0);
-    assert!(fixed_pv < 250000.0); // Reasonable upper bound
-}
-
-#[test]
 fn test_commodity_swap_payment_schedule() {
     let start = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let end = Date::from_calendar_date(2025, Month::December, 31).unwrap();
@@ -149,7 +129,7 @@ fn test_commodity_swap_payment_schedule() {
         .build()
         .expect("should build");
 
-    let schedule = swap.payment_schedule().expect("should generate schedule");
+    let schedule = payment_dates(&swap, &create_test_market(), start);
 
     // Should have approximately 12 monthly payments
     assert!(
@@ -258,17 +238,21 @@ fn test_commodity_swap_par_rate_round_trip() {
         .build()
         .expect("should build");
 
-    // Get floating and fixed leg PVs
-    let floating_pv = test_swap
-        .floating_leg_pv(&market, as_of)
-        .expect("floating pv");
-    let fixed_leg_pv_per_dollar = test_swap.fixed_leg_pv(&market, as_of).expect("fixed pv");
-
-    // Calculate the par fixed price: F_par = Floating_PV / Fixed_PV_per_dollar
-    // where Fixed_PV_per_dollar is the fixed leg PV assuming fixed_price = 1.0
-    // But our fixed leg PV uses the actual fixed_price, so we need to adjust
-    // Fixed leg PV = ∑ Q × P_fixed × DF, so PV_per_unit = Fixed_PV / P_fixed
-    let fixed_pv_per_unit = fixed_leg_pv_per_dollar / test_swap.fixed_price;
+    // A pay-fixed NPV is linear in the fixed price: NPV(K) = Floating_PV - K × A,
+    // where A = ∑ Q × DF is the fixed leg PV per unit of fixed price. Two
+    // valuations at K = 1 and K = 2 recover both legs from the live pricer.
+    let npv_at_one = test_swap
+        .value(&market, as_of)
+        .expect("npv at K=1")
+        .amount();
+    let mut bumped_swap = test_swap;
+    bumped_swap.fixed_price = 2.0;
+    let npv_at_two = bumped_swap
+        .value(&market, as_of)
+        .expect("npv at K=2")
+        .amount();
+    let fixed_pv_per_unit = npv_at_one - npv_at_two;
+    let floating_pv = npv_at_one + fixed_pv_per_unit;
     let par_fixed_price = floating_pv / fixed_pv_per_unit;
 
     // Step 2: Create swap at par rate
@@ -411,7 +395,7 @@ fn test_commodity_swap_delta_analytical() {
 
     // Analytical delta for pay-fixed swap: ∑ Q × DF(payment_date)
     let disc = market.get_discount("USD-OIS").expect("discount curve");
-    let schedule = swap.payment_schedule().expect("schedule");
+    let schedule = payment_dates(&swap, &market, as_of);
 
     let mut expected_delta = 0.0;
     for payment_date in schedule {

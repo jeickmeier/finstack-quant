@@ -16,7 +16,7 @@ use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCur
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_models::closed_form::bs_price;
-use finstack_quant_models::trees::binomial_tree::{BinomialTree, TreeType};
+use finstack_quant_models::trees::binomial_tree::BinomialTree;
 use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
 use finstack_quant_models::trees::kink_smoothing::smoothed_min;
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
@@ -281,24 +281,26 @@ fn bench_binomial_american_put(c: &mut Criterion) {
                 dividend_yield: 0.02,
                 option_type: OptionType::Put,
             };
-            let tree = BinomialTree::new(steps, TreeType::CRR);
+            let tree = BinomialTree::new(steps | 1);
 
-            let p1 = tree.price_american(&market, &[]).expect("CRR American put");
+            let p1 = tree.price_american(&market, &[]).expect("LR American put");
             let p2 = tree
                 .price_american(&market, &[])
-                .expect("CRR American put repeat");
+                .expect("LR American put repeat");
             let euro_bs = bs_price(&market).expect("BS European put");
-            let crr_fine = BinomialTree::new(2000, TreeType::CRR)
+            let crr_fine = BinomialTree::new(2001)
                 .price_american(&market, &[])
-                .expect("CRR-2000 reference");
+                .expect("LR-2001 reference");
             assert!(p1.is_finite() && p1 > euro_bs && p1 >= (market.strike - market.spot).max(0.0));
             assert!(
                 (p1 - ATM_AMERICAN_PUT_REF).abs() < 0.02,
-                "CRR-{steps} disagrees with QuantLib ref: {p1} vs {ATM_AMERICAN_PUT_REF}"
+                "LR-{} disagrees with QuantLib ref: {p1} vs {ATM_AMERICAN_PUT_REF}",
+                steps | 1
             );
             assert!(
                 (p1 - crr_fine).abs() < 0.015,
-                "CRR-{steps} disagrees with CRR-2000: {p1} vs {crr_fine}"
+                "LR-{} disagrees with LR-2001: {p1} vs {crr_fine}",
+                steps | 1
             );
             assert_eq!(p1.to_bits(), p2.to_bits());
 

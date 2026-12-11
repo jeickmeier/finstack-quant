@@ -1,8 +1,7 @@
 //! Hazard-curve factories, checked local integration, survival/PD queries, and accessors.
 
-use super::super::common::CurveCalendar;
 use super::super::common::factor::dated_points_to_knots;
-use super::super::common::validate_curve_clock;
+use super::super::common::{CurveCalendar, PiecewiseLinearAdjustment, validate_curve_clock};
 use super::super::common::{signed_curve_year_fraction, stable_positive_log_ratio};
 use super::builder::HazardCurveBuilder;
 use super::wire::RawHazardCurve;
@@ -43,12 +42,11 @@ fn hazard_tail_underflow_error() -> crate::Error {
 /// Source coordinate anchor and original piecewise-constant hazard schedule
 /// retained across [`HazardCurve::condition`] transformations so dated survival
 /// integrates directly on the retained source timeline.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(in super::super) struct HazardConditionSource {
     /// Original untransformed curve base date.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub(in super::super) base_date: Date,
     /// Original `(time_years, hazard_rate)` pillars from `base_date`.
     pub(in super::super) knot_points: Vec<(f64, f64)>,
@@ -62,8 +60,7 @@ pub(in super::super) struct HazardConditionSource {
 /// Stores non-negative intensities `λᵢ ≥ 0` on strictly positive ending knots
 /// `0 < t₁ < ... < tₙ` with left-continuous intervals `(tᵢ₋₁, tᵢ]` (`λ(0) = λ₁`)
 /// and constant tail `λₙ` beyond `tₙ`.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawHazardCurve", into = "RawHazardCurve")]
 pub struct HazardCurve {
     pub(super) id: CurveId,
@@ -91,6 +88,9 @@ pub struct HazardCurve {
     pub(super) fx_policy: Option<String>,
     /// Source coordinate anchor when conditioned in time.
     pub(super) source: Option<HazardConditionSource>,
+    /// Merged continuous piecewise-linear intensity overlay `Δλ(u)` in source-clock
+    /// coordinates, used for triangular key-rate shocks and stacked bumps.
+    pub(super) adjustment: PiecewiseLinearAdjustment,
     /// Precomputed cumulative integrated hazard `∫_0^{knots[i]} λ(u) du` at each knot
     /// when every prefix step is finite and non-underflowing (`None` falls back to
     /// exact full-segment integration).
@@ -103,8 +103,17 @@ pub struct HazardCurve {
 /// Order is **not** total — `SeniorSecured` is strictly senior to `Senior`,
 /// `Subordinated`, and `Junior`, but the relative ordering of `Subordinated`
 /// vs. `Junior` is jurisdiction-dependent. Do not rely on `Ord` semantics.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Seniority {
     /// Senior secured debt.
@@ -233,6 +242,7 @@ impl HazardCurve {
             hazard_calibration: None,
             fx_policy: None,
             source: None,
+            adjustment: PiecewiseLinearAdjustment::default(),
         }
     }
 
@@ -487,7 +497,122 @@ impl HazardCurve {
         }
     }
 
+    #[inline]
+    pub(super) fn offset(&self) -> f64 {
+        self.source.as_ref().map_or(0.0, |src| src.offset)
+    }
+
+    /// Right-hand limit of piecewise-constant base intensities at `t >= 0`
+    /// (for left-continuous intervals `(t_{i-1}, t_i]`).
+    #[inline]
+    fn base_right_limit_in_pairs(pairs: &[(f64, f64)], t: f64) -> f64 {
+        let idx = pairs.partition_point(|&(k, _)| k <= t).min(pairs.len() - 1);
+        pairs[idx].1
+    }
+
+    /// Verify `λ_base(u) + adjustment(u)` is finite and non-negative everywhere
+    /// on `[offset, +∞)` by checking left/right limits at every live knot and
+    /// adjustment breakpoint plus the tail slope.
+    pub(super) fn validate_pairs_with_adjustment(
+        pairs: &[(f64, f64)],
+        offset: f64,
+        adjustment: &PiecewiseLinearAdjustment,
+    ) -> crate::Result<()> {
+        adjustment.validate()?;
+        if adjustment.is_zero() {
+            return Ok(());
+        }
+        if adjustment.tail_slope() < 0.0 {
+            return Err(crate::InputError::UnsupportedBump {
+                reason: "non-finite or negative hazard rate after bump".to_string(),
+            }
+            .into());
+        }
+        let mut critical = Vec::with_capacity(pairs.len() + 8);
+        critical.push(offset);
+        for &(k, _) in pairs {
+            if k > offset {
+                critical.push(k);
+            }
+        }
+        for s in adjustment.breakpoints() {
+            if s >= offset {
+                critical.push(s);
+            }
+        }
+        critical.sort_by(f64::total_cmp);
+        critical.dedup();
+
+        for x in critical {
+            let right = Self::base_right_limit_in_pairs(pairs, x) + adjustment.value_right(x);
+            if !right.is_finite() || right < 0.0 {
+                return Err(crate::InputError::UnsupportedBump {
+                    reason: "non-finite or negative hazard rate after bump".to_string(),
+                }
+                .into());
+            }
+            if x > offset {
+                let left = Self::hazard_rate_in_pairs(pairs, x) + adjustment.value_left(x);
+                if !left.is_finite() || left < 0.0 {
+                    return Err(crate::InputError::UnsupportedBump {
+                        reason: "non-finite or negative hazard rate after bump".to_string(),
+                    }
+                    .into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Verify `self`'s live base intensities combined with `adjustment` remain
+    /// finite and non-negative on `[self.offset(), +∞)`.
+    pub(super) fn validate_adjustment_non_negative(
+        &self,
+        adjustment: &PiecewiseLinearAdjustment,
+    ) -> crate::Result<()> {
+        if let Some(src) = &self.source {
+            Self::validate_pairs_with_adjustment(&src.knot_points, src.offset, adjustment)
+        } else {
+            let pairs: Vec<(f64, f64)> = self.iter_knots().collect();
+            Self::validate_pairs_with_adjustment(&pairs, 0.0, adjustment)
+        }
+    }
+
+    fn combine_with_adjustment(
+        &self,
+        base: HazardIntegral,
+        a_src: f64,
+        b_src: f64,
+    ) -> crate::Result<HazardIntegral> {
+        if self.adjustment.is_zero() {
+            return Ok(base);
+        }
+        let delta = self.adjustment.checked_integral(a_src, b_src)?;
+        match base {
+            HazardIntegral::Overflow => Ok(HazardIntegral::Overflow),
+            HazardIntegral::Finite(val) => {
+                let total = val + delta;
+                if !total.is_finite() {
+                    Ok(HazardIntegral::Overflow)
+                } else {
+                    let clamped = total.max(0.0);
+                    Ok(HazardIntegral::Finite(if exact_f64_eq(clamped, 0.0) {
+                        0.0
+                    } else {
+                        clamped
+                    }))
+                }
+            }
+        }
+    }
+
     fn integrate_local(&self, a: f64, b: f64) -> crate::Result<HazardIntegral> {
+        let base = self.integrate_local_base(a, b)?;
+        let offset = self.offset();
+        self.combine_with_adjustment(base, offset + a, offset + b)
+    }
+
+    fn integrate_local_base(&self, a: f64, b: f64) -> crate::Result<HazardIntegral> {
         if exact_f64_eq(a, b) {
             return Ok(HazardIntegral::Finite(0.0));
         }
@@ -605,13 +730,16 @@ impl HazardCurve {
 
     #[inline]
     fn integrate_source(
+        &self,
         src: &HazardConditionSource,
         a: f64,
         b: f64,
     ) -> crate::Result<HazardIntegral> {
         let start = src.knot_points.partition_point(|&(k, _)| k <= a);
         let tail_lambda = src.knot_points[src.knot_points.len() - 1].1;
-        Self::integrate_segments(src.knot_points[start..].iter().copied(), tail_lambda, a, b)
+        let base =
+            Self::integrate_segments(src.knot_points[start..].iter().copied(), tail_lambda, a, b)?;
+        self.combine_with_adjustment(base, a, b)
     }
 
     /// Integrated hazard `J(t1, t2) = ∫_{t1}^{t2} λ(u) du` for finite `0 <= t1 <= t2`.
@@ -695,7 +823,7 @@ impl HazardCurve {
             if start == end || exact_f64_eq(start_t, end_t) {
                 return Ok((start_t, end_t, HazardIntegral::Finite(0.0)));
             }
-            let integral = Self::integrate_source(src, start_t, end_t)?;
+            let integral = self.integrate_source(src, start_t, end_t)?;
             return Ok((start_t, end_t, integral));
         }
 
@@ -734,37 +862,6 @@ impl HazardCurve {
             return Ok(1.0);
         }
         match self.integrate_local(0.0, t)? {
-            HazardIntegral::Finite(integral) => Ok((-integral).exp()),
-            HazardIntegral::Overflow => Ok(0.0),
-        }
-    }
-
-    /// Conditional survival probability `P(τ > t2 | τ > t1) = exp(-∫_{t1}^{t2} λ(u) du)`.
-    ///
-    /// Evaluates the local hazard integral directly so conditional survival
-    /// remains well-defined and free of `0.0 / 0.0` `NaN` when unconditional
-    /// survival `S(t1)` underflows on distressed long-dated curves.
-    ///
-    /// # Arguments
-    ///
-    /// * `t1` - Finite non-negative conditioning time in years from the base date.
-    /// * `t2` - Finite target time in years, greater than or equal to `t1`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `t1` or `t2` is non-finite, `t1 < 0.0`, `t2 < t1`,
-    /// or a positive hazard contribution underflows to zero.
-    #[must_use = "computed conditional survival probability should not be discarded"]
-    pub fn sp_between(&self, t1: f64, t2: f64) -> crate::Result<f64> {
-        if !t1.is_finite() || !t2.is_finite() || t1 < 0.0 || t2 < t1 {
-            return Err(crate::Error::Validation(format!(
-                "sp_between requires finite 0 <= t1 <= t2 (got t1={t1}, t2={t2})"
-            )));
-        }
-        if exact_f64_eq(t1, t2) {
-            return Ok(1.0);
-        }
-        match self.integrate_local(t1, t2)? {
             HazardIntegral::Finite(integral) => Ok((-integral).exp()),
             HazardIntegral::Overflow => Ok(0.0),
         }
@@ -856,7 +953,17 @@ impl HazardCurve {
                 "HazardCurve::hazard_rate requires finite non-negative time t >= 0, got {t}"
             )));
         }
-        Ok(Self::hazard_rate_slices(&self.knots, &self.lambdas, t))
+        let base = Self::hazard_rate_slices(&self.knots, &self.lambdas, t);
+        if self.adjustment.is_zero() {
+            return Ok(base);
+        }
+        let x = self.offset() + t;
+        let delta = if exact_f64_eq(t, 0.0) {
+            self.adjustment.value_right(x)
+        } else {
+            self.adjustment.value_left(x)
+        };
+        Ok((base + delta).max(0.0))
     }
 
     /// Survival probability on a specific calendar date `date >= base_date()`.
@@ -892,7 +999,7 @@ impl HazardCurve {
             if date == self.base || exact_f64_eq(end_t, src.offset) {
                 return Ok(1.0);
             }
-            return Ok(match Self::integrate_source(src, src.offset, end_t)? {
+            return Ok(match self.integrate_source(src, src.offset, end_t)? {
                 HazardIntegral::Finite(v) => (-v).exp(),
                 HazardIntegral::Overflow => 0.0,
             });
@@ -928,9 +1035,17 @@ impl HazardCurve {
                 )));
             }
             if date == self.base || exact_f64_eq(t, src.offset) {
-                return Ok(self.lambdas[0]);
+                let base = self.lambdas[0];
+                if self.adjustment.is_zero() {
+                    return Ok(base);
+                }
+                return Ok((base + self.adjustment.value_right(src.offset)).max(0.0));
             }
-            return Ok(Self::hazard_rate_in_pairs(&src.knot_points, t));
+            let base = Self::hazard_rate_in_pairs(&src.knot_points, t);
+            if self.adjustment.is_zero() {
+                return Ok(base);
+            }
+            return Ok((base + self.adjustment.value_left(t)).max(0.0));
         }
         let t = self.year_fraction_to(date)?;
         self.hazard_rate(t)
@@ -1002,7 +1117,16 @@ impl HazardCurve {
             )));
         }
         if let Some(src) = &self.source {
-            return Ok(Self::hazard_rate_in_pairs(&src.knot_points, source_t));
+            let base = Self::hazard_rate_in_pairs(&src.knot_points, source_t);
+            if self.adjustment.is_zero() {
+                return Ok(base);
+            }
+            let delta = if exact_f64_eq(source_t, 0.0) {
+                self.adjustment.value_right(0.0)
+            } else {
+                self.adjustment.value_left(source_t)
+            };
+            return Ok((base + delta).max(0.0));
         }
         self.hazard_rate(source_t)
     }

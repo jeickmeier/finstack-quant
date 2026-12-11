@@ -18,6 +18,7 @@ mod principal_events;
 mod roll_rule;
 mod schedule;
 mod sofr_calendar;
+mod table;
 
 fn zero_index_market(
     base: finstack_quant_core::dates::Date,

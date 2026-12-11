@@ -9,9 +9,11 @@ use super::result::{
     OptimizationStatus, PortfolioOptimizationResult, binding_constraint_names, trade_list,
 };
 use super::types::{
-    MetricExpr, MissingMetricPolicy, PV_PER_UNIT_TOL, PerPositionMetric, WeightingScheme,
+    GROSS_BASE_TOL, MetricExpr, MissingMetricPolicy, PV_PER_UNIT_TOL, PerPositionMetric,
+    WeightingScheme,
 };
 use crate::error::{Error, Result};
+use crate::metrics::{MeasureKind, measure_kind};
 use crate::types::PositionId;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -34,8 +36,9 @@ struct LpConstraint {
     coefficients: Vec<f64>,
     relation: Inequality,
     rhs: f64,
-    /// Optional name (constraint label) for diagnostics.
-    name: Option<String>,
+    /// Name the row's slack is reported under: the constraint label, or
+    /// `metric_bound[<index>]` for an unlabeled metric bound, or `budget`.
+    name: String,
     /// For `ValueWeightedAverage` bounds: which decision items matched the
     /// filter. The `Σ_F wᵢ(mᵢ − rhs) OP 0` linearization is only equivalent
     /// to `average OP rhs` when `Σ_F wᵢ > 0`, so the solution is checked
@@ -99,12 +102,67 @@ fn required_metrics(problem: &PortfolioOptimizationProblem) -> Vec<MetricId> {
     metrics
 }
 
-/// Resolve a `PerPositionMetric` to its raw per‑decision value, if present.
+/// Resolve a `PerPositionMetric` to its per‑decision coefficient, if present.
+///
+/// Size-independent measures (`ytm`, `duration_mod`), attributes and
+/// constants pass through. A money measure (`dv01`, `cs01`, `theta`, …) is
+/// converted to base currency and expressed per unit of the weighting
+/// denominator (see [`DecisionFeatures::money_scale`]), so `Σ wᵢ mᵢ` is the
+/// book's base-currency amount per unit of gross PV or notional, or the
+/// book's amount under `UnitScaling`. A measure that grows with size but is
+/// not a currency amount has no such form and is rejected.
 ///
 /// Returns `None` when the metric/attribute is missing for the position;
 /// callers apply the [`MissingMetricPolicy`] on top of this.
-fn per_position_metric_raw(ppm: &PerPositionMetric, feat: &DecisionFeatures) -> Option<f64> {
-    ppm.resolve(&feat.measures, &feat.attributes, feat.pv_base)
+fn per_position_metric_raw(
+    ppm: &PerPositionMetric,
+    item: &DecisionItem,
+    feat: &DecisionFeatures,
+) -> Result<Option<f64>> {
+    let key = match ppm {
+        PerPositionMetric::Metric(id) => id.as_str(),
+        PerPositionMetric::CustomKey(key) => key.as_str(),
+        _ => return Ok(ppm.resolve(&feat.measures, &feat.attributes, feat.pv_base)),
+    };
+    let Some(&value) = feat.measures.get(key) else {
+        return Ok(None);
+    };
+    let metric_id = key.parse::<MetricId>()?;
+    match measure_kind(&metric_id, feat.measure_bases.get(key).copied()) {
+        MeasureKind::Level => Ok(Some(value)),
+        MeasureKind::Money => feat
+            .money_scale
+            .map(|scale| Some(value * scale))
+            .ok_or_else(|| {
+                Error::invalid_input(format!(
+                    "'{key}' on position '{}' is a currency amount, but the position has \
+                     zero weight per unit under this weighting scheme (zero PV under \
+                     ValueWeight, zero deal notional under NotionalWeight), so its amount \
+                     cannot be carried; use UnitScaling or filter the position out",
+                    item.position_id
+                ))
+            }),
+        MeasureKind::FactorQuantity | MeasureKind::Unaggregable => {
+            Err(Error::invalid_input(format!(
+                "'{key}' on position '{}' grows with position size but is not a currency \
+                 amount, so it has no portfolio sum; WeightedSum and ValueWeightedAverage \
+                 accept size-independent measures and currency amounts only",
+                item.position_id
+            )))
+        }
+    }
+}
+
+/// Name of the input a `PerPositionMetric` reads, for error messages.
+fn metric_label(metric: &PerPositionMetric) -> String {
+    match metric {
+        PerPositionMetric::Metric(id) => format!("metric '{}'", id.as_str()),
+        PerPositionMetric::CustomKey(key) => format!("measure '{key}'"),
+        PerPositionMetric::Attribute(key) => format!("attribute '{key}'"),
+        PerPositionMetric::PvBase => "pv_base".to_string(),
+        PerPositionMetric::AttributeIndicator(_) => "attribute indicator".to_string(),
+        PerPositionMetric::Constant(_) => "constant".to_string(),
+    }
 }
 
 fn expression_value(
@@ -116,9 +174,11 @@ fn expression_value(
 ) -> Result<Option<f64>> {
     if filter
         .is_some_and(|filter| !filter.matches(&item.entity_id, &item.position_id, &feat.attributes))
-        || (matches!(missing_policy, MissingMetricPolicy::Exclude)
-            && per_position_metric_raw(metric, feat).is_none())
     {
+        return Ok(None);
+    }
+    let raw = per_position_metric_raw(metric, item, feat)?;
+    if matches!(missing_policy, MissingMetricPolicy::Exclude) && raw.is_none() {
         return Ok(None);
     }
     if matches!(metric, PerPositionMetric::PvBase) && !item.is_existing {
@@ -127,21 +187,14 @@ fn expression_value(
             item.position_id
         )));
     }
-    per_position_metric_value(metric, feat, missing_policy).map(Some)
-}
-
-/// Lower a `PerPositionMetric` to a per‑decision value `m_i`.
-fn per_position_metric_value(
-    ppm: &PerPositionMetric,
-    feat: &DecisionFeatures,
-    missing_policy: MissingMetricPolicy,
-) -> Result<f64> {
-    match (per_position_metric_raw(ppm, feat), missing_policy) {
-        (Some(v), _) => Ok(v),
-        (None, MissingMetricPolicy::Zero | MissingMetricPolicy::Exclude) => Ok(0.0),
-        (None, MissingMetricPolicy::Strict) => {
-            Err(Error::invalid_input("required metric missing for position"))
-        }
+    match (raw, missing_policy) {
+        (Some(v), _) => Ok(Some(v)),
+        (None, MissingMetricPolicy::Zero | MissingMetricPolicy::Exclude) => Ok(Some(0.0)),
+        (None, MissingMetricPolicy::Strict) => Err(Error::invalid_input(format!(
+            "required input {} missing for position '{}' (MissingMetricPolicy::Strict)",
+            metric_label(metric),
+            item.position_id
+        ))),
     }
 }
 
@@ -203,6 +256,10 @@ fn build_value_weighted_average_bound_coefficients(
 /// Objective coefficients plus the assembled LP constraint rows for a problem.
 struct LpRows {
     coeffs_objective: Vec<f64>,
+    /// For an unfiltered `ValueWeightedAverage` objective under `Exclude`:
+    /// which decision items report the metric; the reported objective is
+    /// divided by their solved weight sum.
+    objective_average_mask: Option<Vec<bool>>,
     lp_constraints: Vec<LpConstraint>,
 }
 
@@ -217,16 +274,16 @@ struct AssembledModel {
 /// Build objective coefficients and the LP constraint rows for `problem`.
 ///
 /// This covers Steps 4 and 5 of [`optimize`]: lowering the objective
-/// expression and each [`Constraint`] into coefficient vectors. A synthetic
-/// budget row is appended when the problem declares none, except under
-/// [`WeightingScheme::UnitScaling`] where a sum-of-multipliers budget is
-/// dimensionally meaningless and must be caller-explicit (MO-9).
+/// expression and each [`Constraint`] into coefficient vectors. When the
+/// problem declares no budget, `implicit_budget` carries the starting net
+/// share `Σw₀` and a synthetic `Σw = Σw₀` row is appended; it is `None` when
+/// an explicit budget is present.
 fn build_lp_rows(
     problem: &PortfolioOptimizationProblem,
     decision_features: &[DecisionFeatures],
     decision_items: &[DecisionItem],
     n_vars: usize,
-    has_budget: bool,
+    implicit_budget: Option<f64>,
 ) -> Result<LpRows> {
     let turnover_constraint_count = problem
         .constraints
@@ -259,8 +316,8 @@ fn build_lp_rows(
     // Σ wᵢ·mᵢ / Σ wᵢ only when the weights sum to 1. Any other budget
     // scales the reported objective by Σw — and sign-flips the
     // optimization direction when Σw < 0 — so fail closed unless the
-    // problem guarantees Σw = 1 (no explicit budget, in which case the
-    // synthesized Σw = 1 row applies, or an explicit Budget { rhs: 1.0 }).
+    // problem guarantees Σw = 1: an explicit Budget { rhs: 1.0 }, or the
+    // implicit budget Σw = Σw₀ of a long-only book (exactly 1).
     let objective_is_unfiltered_vwa = matches!(
         &problem.objective,
         super::types::Objective::Maximize(MetricExpr::ValueWeightedAverage { filter: None, .. })
@@ -269,7 +326,9 @@ fn build_lp_rows(
                 ..
             })
     );
-    if objective_is_unfiltered_vwa && let Some(&rhs) = budget_constraints.first() {
+    if objective_is_unfiltered_vwa
+        && let Some(rhs) = budget_constraints.first().copied().or(implicit_budget)
+    {
         // Exact comparison is deliberate: the Σw = 1 guarantee holds
         // only for a budget rhs that is exactly 1.0 (a caller-typed
         // literal); any other value — however close — scales the
@@ -278,9 +337,10 @@ fn build_lp_rows(
         if rhs != 1.0 {
             return Err(Error::invalid_input(format!(
                 "MO-19: a ValueWeightedAverage objective is lowered to Σ wᵢ·mᵢ, which \
-                         equals the true average only when the weights sum to 1; the explicit \
-                         Budget rhs is {rhs}, so the reported objective would be scaled by \
-                         Σw = {rhs}. Use Budget {{ rhs: 1.0 }} or a WeightedSum objective."
+                         equals the true average only when the weights sum to 1; the budget \
+                         is Σw = {rhs} (an explicit Budget, or the starting book's net share \
+                         net/gross when none is given), so the reported objective would be \
+                         scaled by {rhs}. Use Budget {{ rhs: 1.0 }} or a WeightedSum objective."
             )));
         }
     }
@@ -299,7 +359,7 @@ fn build_lp_rows(
 
     let mut lp_constraints: Vec<LpConstraint> = Vec::new();
 
-    for constraint in &problem.constraints {
+    for (index, constraint) in problem.constraints.iter().enumerate() {
         match constraint {
             Constraint::MetricBound {
                 label,
@@ -335,7 +395,9 @@ fn build_lp_rows(
                     coefficients: a,
                     relation: *op,
                     rhs: lowered_rhs,
-                    name: label.clone(),
+                    name: label
+                        .clone()
+                        .unwrap_or_else(|| format!("metric_bound[{index}]")),
                     vwa_filter_mask,
                     vwa_rhs,
                 });
@@ -350,7 +412,7 @@ fn build_lp_rows(
                     coefficients,
                     relation: Inequality::Eq,
                     rhs: *rhs,
-                    name: Some("budget".to_string()),
+                    name: "budget".to_string(),
                     vwa_filter_mask: None,
                     vwa_rhs: None,
                 });
@@ -358,25 +420,69 @@ fn build_lp_rows(
         }
     }
 
-    if !has_budget {
-        if matches!(problem.weighting, WeightingScheme::UnitScaling) {
-            return Err(Error::invalid_input(
-                "MO-9: UnitScaling requires an explicit budget or other bounding constraints; \
-                     the optimizer will not synthesize sum(multipliers) = 1",
-            ));
-        }
+    if let Some(implicit_budget) = implicit_budget {
         lp_constraints.push(LpConstraint {
             coefficients: vec![1.0; n_vars],
             relation: Inequality::Eq,
-            rhs: 1.0,
-            name: Some("budget".to_string()),
+            rhs: implicit_budget,
+            name: "budget".to_string(),
             vwa_filter_mask: None,
             vwa_rhs: None,
         });
     }
 
+    // F4-10: every reported row has a name, and two rows reporting under
+    // one name would overwrite each other's slack.
+    let turnover_name = problem.constraints.iter().find_map(|c| match c {
+        Constraint::MaxTurnover { label, .. } => {
+            Some(label.clone().unwrap_or_else(|| "turnover".to_string()))
+        }
+        _ => None,
+    });
+    let mut names = std::collections::HashSet::new();
+    for name in lp_constraints
+        .iter()
+        .map(|lc| lc.name.as_str())
+        .chain(turnover_name.as_deref())
+    {
+        if !names.insert(name) {
+            return Err(Error::invalid_input(format!(
+                "duplicate constraint name '{name}': each metric bound, the budget and the \
+                 turnover cap report a slack under their own name; relabel one of them"
+            )));
+        }
+    }
+
+    // F4-5: under Exclude, an unfiltered average objective averages over the
+    // names that report the metric. Excluded names are frozen, so the
+    // reporting weight Σ_R w is fixed by the budget and maximizing Σ_R w·m
+    // maximizes the average; the reported value divides by Σ_R w*.
+    let objective_average_mask = match &problem.objective {
+        super::types::Objective::Maximize(MetricExpr::ValueWeightedAverage {
+            metric,
+            filter: None,
+        })
+        | super::types::Objective::Minimize(MetricExpr::ValueWeightedAverage {
+            metric,
+            filter: None,
+        }) if matches!(problem.missing_metric_policy, MissingMetricPolicy::Exclude) => Some(
+            decision_items
+                .iter()
+                .zip(decision_features)
+                .map(|(item, feat)| {
+                    Ok(
+                        expression_value(metric, None, item, feat, problem.missing_metric_policy)?
+                            .is_some(),
+                    )
+                })
+                .collect::<Result<Vec<bool>>>()?,
+        ),
+        _ => None,
+    };
+
     Ok(LpRows {
         coeffs_objective,
+        objective_average_mask,
         lp_constraints,
     })
 }
@@ -507,6 +613,18 @@ fn assemble_and_solve(
     }
 }
 
+/// Ids of the decision items satisfying `predicate`, in decision order.
+fn positions_where(
+    items: &[DecisionItem],
+    predicate: impl Fn(&DecisionItem) -> bool,
+) -> Vec<PositionId> {
+    items
+        .iter()
+        .filter(|item| predicate(item))
+        .map(|item| item.position_id.clone())
+        .collect()
+}
+
 /// Reconstruct the portfolio-level result from a solved LP model.
 ///
 /// This covers the post-solve steps of [`optimize`]: optimal weights,
@@ -566,13 +684,9 @@ fn reconstruct_result(
                         0.0
                     }
                 }
-                WeightingScheme::UnitScaling => {
-                    if item.is_existing {
-                        item.current_quantity * w_star
-                    } else {
-                        w_star
-                    }
-                }
+                // UnitScaling admits no candidates, so every item is an
+                // existing position and `w*` multiplies its quantity.
+                WeightingScheme::UnitScaling => item.current_quantity * w_star,
             }
         };
 
@@ -584,54 +698,67 @@ fn reconstruct_result(
         let w_star = solution.value(*w_var);
         objective_acc.add(*coef * w_star)?;
     }
-    let objective_value = objective_acc.get_total()?;
+    let objective_value = match &rows.objective_average_mask {
+        Some(mask) => {
+            let reporting_weight: f64 = w_vars
+                .iter()
+                .zip(mask)
+                .filter(|(_, reports)| **reports)
+                .map(|(var, _)| solution.value(*var))
+                .sum();
+            if reporting_weight.abs() <= VWA_SLACK_DENOMINATOR_TOL {
+                f64::NAN
+            } else {
+                objective_acc.get_total()? / reporting_weight
+            }
+        }
+        None => objective_acc.get_total()?,
+    };
 
     let mut constraint_slacks: IndexMap<String, f64> = IndexMap::new();
     for lc in &rows.lp_constraints {
-        if let Some(name) = &lc.name {
-            let slack = if let (Some(mask), Some(bound_rhs)) = (&lc.vwa_filter_mask, lc.vwa_rhs) {
-                // ValueWeightedAverage bounds are lowered to
-                // `Σ_F wᵢ(mᵢ − rhs) OP 0`, whose raw row slack is in
-                // weight×metric units. Report the slack in metric units
-                // instead: recompute the achieved filtered average
-                // (`coef + rhs` recovers `mᵢ`) and compare against the
-                // caller-facing rhs. When the filtered weight sum is ~0
-                // the average is undefined (the bound holds vacuously),
-                // so the slack is reported as NaN.
-                let mut numerator = 0.0;
-                let mut filtered_weight_sum = 0.0;
-                for ((var, coef), matched) in w_vars.iter().zip(&lc.coefficients).zip(mask) {
-                    if !matched {
-                        continue;
-                    }
-                    let w = solution.value(*var);
-                    numerator += w * (*coef + bound_rhs);
-                    filtered_weight_sum += w;
+        let slack = if let (Some(mask), Some(bound_rhs)) = (&lc.vwa_filter_mask, lc.vwa_rhs) {
+            // ValueWeightedAverage bounds are lowered to
+            // `Σ_F wᵢ(mᵢ − rhs) OP 0`, whose raw row slack is in
+            // weight×metric units. Report the slack in metric units
+            // instead: recompute the achieved filtered average
+            // (`coef + rhs` recovers `mᵢ`) and compare against the
+            // caller-facing rhs. When the filtered weight sum is ~0
+            // the average is undefined (the bound holds vacuously),
+            // so the slack is reported as NaN.
+            let mut numerator = 0.0;
+            let mut filtered_weight_sum = 0.0;
+            for ((var, coef), matched) in w_vars.iter().zip(&lc.coefficients).zip(mask) {
+                if !matched {
+                    continue;
                 }
-                if filtered_weight_sum.abs() <= VWA_SLACK_DENOMINATOR_TOL {
-                    f64::NAN
-                } else {
-                    let achieved_average = numerator / filtered_weight_sum;
-                    match lc.relation {
-                        Inequality::Le => bound_rhs - achieved_average,
-                        Inequality::Ge => achieved_average - bound_rhs,
-                        Inequality::Eq => (achieved_average - bound_rhs).abs(),
-                    }
-                }
+                let w = solution.value(*var);
+                numerator += w * (*coef + bound_rhs);
+                filtered_weight_sum += w;
+            }
+            if filtered_weight_sum.abs() <= VWA_SLACK_DENOMINATOR_TOL {
+                f64::NAN
             } else {
-                let mut lhs_val = 0.0;
-                for (var, coef) in w_vars.iter().zip(&lc.coefficients) {
-                    lhs_val += *coef * solution.value(*var);
-                }
-
+                let achieved_average = numerator / filtered_weight_sum;
                 match lc.relation {
-                    Inequality::Le => lc.rhs - lhs_val,
-                    Inequality::Ge => lhs_val - lc.rhs,
-                    Inequality::Eq => (lhs_val - lc.rhs).abs(),
+                    Inequality::Le => bound_rhs - achieved_average,
+                    Inequality::Ge => achieved_average - bound_rhs,
+                    Inequality::Eq => (achieved_average - bound_rhs).abs(),
                 }
-            };
-            constraint_slacks.insert(name.clone(), slack);
-        }
+            }
+        } else {
+            let mut lhs_val = 0.0;
+            for (var, coef) in w_vars.iter().zip(&lc.coefficients) {
+                lhs_val += *coef * solution.value(*var);
+            }
+
+            match lc.relation {
+                Inequality::Le => lc.rhs - lhs_val,
+                Inequality::Ge => lhs_val - lc.rhs,
+                Inequality::Eq => (lhs_val - lc.rhs).abs(),
+            }
+        };
+        constraint_slacks.insert(lc.name.clone(), slack);
     }
     if let Some(Constraint::MaxTurnover {
         label,
@@ -684,6 +811,8 @@ fn reconstruct_result(
         trades,
         constraint_slacks,
         binding_constraints,
+        degraded_positions: positions_where(decision_items, |item| item.metrics_failed),
+        missing_metric_positions: positions_where(decision_items, |item| item.missing_inputs),
         label: problem.label.clone(),
     })
 }
@@ -707,6 +836,17 @@ fn reconstruct_result(
 /// - A constraint fails [`Constraint::validate`]
 /// - `WeightingScheme::UnitScaling` is used without an explicit budget (MO-9)
 /// - Required metrics cannot be priced
+/// - An expression sums a measure that grows with position size but is not a
+///   currency amount (an unqualified Greek, a factor quantity), or a
+///   currency measure sits on a position whose weight cannot carry it (zero
+///   PV under `ValueWeight`, zero deal notional under `NotionalWeight`)
+/// - `ValueWeight` or `NotionalWeight` has positions to trade but the starting
+///   book's gross PV or notional is zero (an empty book of candidates), so no
+///   target weight could be sized into a quantity
+/// - `MissingMetricPolicy::Strict` and an input the problem reads is missing;
+///   the error names the position and the input
+/// - `UnitScaling` meets a candidate, a candidate's weight bounds are not
+///   finite with `min <= max`, or two constraints report under one name
 /// - The LP backend fails or returns an invalid solution
 pub fn optimize(
     problem: &PortfolioOptimizationProblem,
@@ -716,6 +856,19 @@ pub fn optimize(
     problem.portfolio.validate()?;
     for constraint in &problem.constraints {
         constraint.validate()?;
+    }
+    // F4-7: under UnitScaling an existing weight is a multiplier of the held
+    // quantity while a candidate has no held quantity, so one budget or
+    // turnover row would add multipliers to raw quantities.
+    if matches!(problem.weighting, WeightingScheme::UnitScaling)
+        && let Some(candidate) = problem.trade_universe.candidates.first()
+    {
+        return Err(Error::invalid_input(format!(
+            "UnitScaling weights are multipliers of held quantities; candidate '{}' has \
+             none, so its weight would be a raw quantity summed with multipliers in the \
+             budget and turnover rows. Use ValueWeight or NotionalWeight to add candidates",
+            candidate.id
+        )));
     }
 
     let has_budget = problem
@@ -747,6 +900,47 @@ pub fn optimize(
 
     let n_vars = decision_items.len();
 
+    // F4-13: ValueWeight and NotionalWeight turn a target weight into a
+    // quantity through the starting book's gross PV or notional. With none
+    // (an empty or all-zero book) every traded quantity would be 0 while the
+    // weights look optimal, so ask for a capital base instead.
+    if reconstruction_denominator(problem.weighting, denominators) <= GROSS_BASE_TOL
+        && let Some(item) = decision_items.iter().find(|item| !item.is_held)
+    {
+        return Err(Error::invalid_input(format!(
+            "{:?} sizes trades against the starting book's gross {}, which is zero \
+             (an empty or all-zero book), so '{}' and every other traded position \
+             would get quantity 0; seed the book with a position carrying the capital \
+             base",
+            problem.weighting,
+            if matches!(problem.weighting, WeightingScheme::NotionalWeight) {
+                "notional"
+            } else {
+                "PV"
+            },
+            item.position_id
+        )));
+    }
+
+    // D3: with no explicit Budget, Σw = Σw₀ (the starting net share). Under
+    // UnitScaling a sum of multipliers is not a budget, so one must be given
+    // (MO-9).
+    let implicit_budget = if has_budget {
+        None
+    } else if matches!(problem.weighting, WeightingScheme::UnitScaling) {
+        return Err(Error::invalid_input(
+            "MO-9: UnitScaling requires an explicit budget or other bounding constraints; \
+                 the optimizer will not synthesize sum(multipliers) = 1",
+        ));
+    } else {
+        Some(denominators.implicit_budget(problem.weighting))
+    };
+
+    // D4: a user WeightBounds replaces an existing position's default box
+    // (long [0, 1], short or negative-PV [-1, 0], UnitScaling [0, ∞)), so a
+    // 130/30 bound or a cap on a negative-PV holding means what it says.
+    // Further matching user bounds, and a candidate's own declared bounds,
+    // intersect; an empty intersection is rejected when the LP is assembled.
     for constraint in &problem.constraints {
         if let Constraint::WeightBounds {
             filter, min, max, ..
@@ -755,7 +949,11 @@ pub fn optimize(
             for (item, feat) in decision_items.iter().zip(decision_features.iter_mut()) {
                 let is_match = filter.matches(&item.entity_id, &item.position_id, &feat.attributes);
 
-                if is_match {
+                if is_match && feat.default_bounds {
+                    feat.min_weight = *min;
+                    feat.max_weight = *max;
+                    feat.default_bounds = false;
+                } else if is_match {
                     feat.min_weight = feat.min_weight.max(*min);
                     feat.max_weight = feat.max_weight.min(*max);
                 }
@@ -768,7 +966,7 @@ pub fn optimize(
         &decision_features,
         &decision_items,
         n_vars,
-        has_budget,
+        implicit_budget,
     )?;
 
     let model = match assemble_and_solve(
@@ -794,6 +992,10 @@ pub fn optimize(
                 trades: Vec::new(),
                 constraint_slacks: IndexMap::new(),
                 binding_constraints: Vec::new(),
+                degraded_positions: positions_where(&decision_items, |item| item.metrics_failed),
+                missing_metric_positions: positions_where(&decision_items, |item| {
+                    item.missing_inputs
+                }),
                 label: problem.label.clone(),
             });
         }
@@ -826,7 +1028,7 @@ pub fn optimize(
                      enforces the opposite of the requested bound. Keep the filtered \
                      positions' net weight non-negative (e.g. WeightBounds) or express \
                      the bound as a WeightedSum.",
-                lc.name.as_deref().unwrap_or("<unnamed>")
+                lc.name
             )));
         }
     }
@@ -846,6 +1048,24 @@ pub fn optimize(
 mod tests {
     use super::*;
     use crate::types::AttributeValue;
+
+    fn per_position_metric_value(
+        metric: &PerPositionMetric,
+        feat: &DecisionFeatures,
+        missing_policy: MissingMetricPolicy,
+    ) -> Result<f64> {
+        let item = DecisionItem {
+            position_id: PositionId::from("P"),
+            entity_id: crate::types::EntityId::from("ENT"),
+            is_existing: true,
+            is_held: false,
+            current_quantity: 1.0,
+            unit: crate::position::PositionUnit::Units,
+            metrics_failed: false,
+            missing_inputs: false,
+        };
+        Ok(expression_value(metric, None, &item, feat, missing_policy)?.unwrap_or(f64::NAN))
+    }
     #[test]
     fn attribute_indicator_metric_evaluates_correctly() {
         let mut attributes = IndexMap::new();
@@ -858,9 +1078,12 @@ mod tests {
             pv_per_unit: 100.0,
             deal_notional_abs: 0.0,
             measures: IndexMap::new(),
+            measure_bases: IndexMap::new(),
+            money_scale: Some(0.01),
             attributes,
             min_weight: 0.0,
             max_weight: 1.0,
+            default_bounds: true,
         };
 
         let matching = per_position_metric_value(
@@ -897,9 +1120,12 @@ mod tests {
             pv_per_unit: 100.0,
             deal_notional_abs: 0.0,
             measures: IndexMap::new(),
+            measure_bases: IndexMap::new(),
+            money_scale: Some(0.01),
             attributes,
             min_weight: 0.0,
             max_weight: 1.0,
+            default_bounds: true,
         };
 
         let value = per_position_metric_value(
@@ -921,18 +1147,24 @@ mod tests {
             pv_per_unit: 50.0,
             deal_notional_abs: 0.0,
             measures: IndexMap::from([("ytm".to_string(), 10.0)]),
+            measure_bases: IndexMap::new(),
+            money_scale: Some(0.02),
             attributes: IndexMap::new(),
             min_weight: 0.0,
             max_weight: 1.0,
+            default_bounds: true,
         };
         let missing = DecisionFeatures {
             pv_base: 50.0,
             pv_per_unit: 50.0,
             deal_notional_abs: 0.0,
             measures: IndexMap::new(),
+            measure_bases: IndexMap::new(),
+            money_scale: Some(0.02),
             attributes: IndexMap::new(),
             min_weight: 0.0,
             max_weight: 1.0,
+            default_bounds: true,
         };
         let items = vec![
             DecisionItem {
@@ -942,6 +1174,8 @@ mod tests {
                 is_held: false,
                 current_quantity: 1.0,
                 unit: PositionUnit::Units,
+                metrics_failed: false,
+                missing_inputs: false,
             },
             DecisionItem {
                 position_id: PositionId::from("MISSING"),
@@ -950,6 +1184,8 @@ mod tests {
                 is_held: true,
                 current_quantity: 1.0,
                 unit: PositionUnit::Units,
+                metrics_failed: false,
+                missing_inputs: false,
             },
         ];
         let expr = MetricExpr::WeightedSum {

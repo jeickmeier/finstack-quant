@@ -24,10 +24,8 @@ use serde::{Deserialize, Serialize};
 /// Hierarchy-targeted variants are resolved into direct identifiers during
 /// [`crate::ScenarioEngine::apply`] using the market hierarchy attached
 /// to the execution context.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, strum::IntoStaticStr)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-#[strum(serialize_all = "snake_case")]
 pub enum OperationSpec {
     /// FX rate percent shift.
     ///
@@ -53,9 +51,8 @@ pub enum OperationSpec {
 
     /// Equity price percent shock.
     ///
-    /// `pct` may be `<= -100`: stocks can be stressed to zero or below in
-    /// tail-risk scenarios, since downstream pricers handle non-positive prices
-    /// (default events, fair-value floors).
+    /// `pct >= -100`: exactly -100% wipes the price to zero (a default-style
+    /// stress); below -100% is rejected at validation.
     ///
     /// # Example
     /// ```rust
@@ -75,7 +72,8 @@ pub enum OperationSpec {
 
     /// Instrument price shock by exact attribute match.
     ///
-    /// `pct` may be `<= -100`: legitimate write-down stress.
+    /// `pct >= -100`: exactly -100% is a full write-down; below -100% is
+    /// rejected at validation.
     ///
     /// # Example
     /// ```rust
@@ -110,6 +108,12 @@ pub enum OperationSpec {
 
     /// Parallel additive shift in rate basis points for a discount, forward,
     /// par CDS or inflation curve. One basis point is 0.0001 in decimal rate space.
+    ///
+    /// The rate shifted depends on the curve kind: the continuous zero rate
+    /// for discount and forward curves (`P' = P · exp(−δ t)`, so a +100bp
+    /// shock moves a 12M simple forward at 10% by about 110.6bp), the
+    /// annual-compounded CPI growth rate for inflation curves, and the par
+    /// CDS spread quotes (re-solved to par) for par CDS curves.
     /// Commodity curves use [`OperationSpec::CommodityCurveParallelPct`].
     /// Volatility index curves use [`OperationSpec::VolIndexParallelPts`].
     ///
@@ -129,10 +133,10 @@ pub enum OperationSpec {
         curve_kind: CurveKind,
         /// Curve identifier.
         curve_id: CurveId,
-        /// Optional explicit discount curve identifier when an operation must pair
-        /// `curve_id` with a discounting curve (some forward/hazard bumps need one).
-        /// If `None`, adapters apply engine default resolution; set this when multiple
-        /// curves could match or you need deterministic selection.
+        /// Discount curve a par-CDS bump re-bootstraps the hazard curve against.
+        /// Accepted only when `curve_kind` is `ParCDS`; validation rejects it for
+        /// every other kind. If `None`, the adapter resolves the discount curve
+        /// from the market; set it when several curves could match.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         discount_curve_id: Option<CurveId>,
         /// Additive rate shift in basis points.
@@ -141,7 +145,10 @@ pub enum OperationSpec {
 
     /// Node-specific additive rate shifts in basis points.
     ///
-    /// One basis point is 0.0001 in decimal rate space.
+    /// One basis point is 0.0001 in decimal rate space, in the rate named for
+    /// [`OperationSpec::CurveParallelBp`]. An interpolated inflation node must
+    /// lie at or beyond the curve's first positive pillar (the base CPI at
+    /// t = 0 is fixed).
     /// Commodity curves use [`OperationSpec::CommodityCurveNodePct`].
     ///
     /// # Example
@@ -164,10 +171,10 @@ pub enum OperationSpec {
         curve_kind: CurveKind,
         /// Curve identifier.
         curve_id: CurveId,
-        /// Optional explicit discount curve identifier when an operation must pair
-        /// `curve_id` with a discounting curve (some forward/hazard bumps need one).
-        /// If `None`, adapters apply engine default resolution; set this when multiple
-        /// curves could match or you need deterministic selection.
+        /// Discount curve a par-CDS bump re-bootstraps the hazard curve against.
+        /// Accepted only when `curve_kind` is `ParCDS`; validation rejects it for
+        /// every other kind. If `None`, the adapter resolves the discount curve
+        /// from the market; set it when several curves could match.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         discount_curve_id: Option<CurveId>,
         /// Vector of `(tenor, shift)` pairs where shift is in rate basis points.
@@ -275,10 +282,12 @@ pub enum OperationSpec {
     ///
     /// Shocks are **sticky-strike** multiplicative grid moves: each stored
     /// `(expiry, secondary_value)` quote is multiplied by `(100 + pct) / 100`.
-    /// Run surface diagnostics separately on the shocked artifact.
+    /// Each calendar-arbitrage violation on the shocked grid (total variance
+    /// falling with expiry in a column) is reported as a
+    /// `VolSurfaceCalendarArbitrage` warning; the shock still applies.
     ///
-    /// `pct` must satisfy `pct >= -100` (`-100%` collapses vols to `0.0`;
-    /// `pct < -100` fails validation).
+    /// `pct` must satisfy `pct >= -100` (`-100%` is accepted and collapses
+    /// vols to `0.0`; `pct < -100` fails validation).
     ///
     /// # Example
     /// ```rust
@@ -328,6 +337,11 @@ pub enum OperationSpec {
 
     /// Statement forecast percent change.
     ///
+    /// Scales every forecast period of the node: explicit forecast values in
+    /// place and, for a node with a forecast spec, each spec-driven period's
+    /// evaluated value, written back as an explicit value. A node with neither
+    /// is a validation error; actual periods are never changed.
+    ///
     /// # Example
     /// ```rust
     /// use finstack_quant_scenarios::OperationSpec;
@@ -345,6 +359,10 @@ pub enum OperationSpec {
     },
 
     /// Statement forecast value assignment.
+    ///
+    /// Assigns the value to every forecast period of the node, including the
+    /// spec-driven periods of a node with a forecast spec. A node with neither
+    /// explicit forecast values nor a forecast spec is a validation error.
     ///
     /// # Example
     /// ```rust
@@ -365,13 +383,11 @@ pub enum OperationSpec {
 
     /// Bind a statement rate node to a market curve for this scenario.
     ///
-    /// The rate at the specified tenor is extracted from the curve and applied
-    /// to the node, overriding any static value. If
-    /// [`ExecutionContext::rate_bindings`](crate::engine::ExecutionContext::rate_bindings)
-    /// is initialized with `Some(_)`, the binding is also registered there so
-    /// later scenario applications can keep the statement node synchronized with
-    /// market curve rolls and shocks. When the context field is `None`, this
-    /// operation performs a one-shot update and does not persist the binding.
+    /// The rate at the specified tenor is extracted from the curve after the
+    /// scenario's market operations and applied to the node, overriding any
+    /// static value. The update is one-shot: the binding is not persisted, so a
+    /// later scenario that should resynchronize the node carries its own
+    /// `RateBinding` operation.
     ///
     /// # Example
     /// ```rust
@@ -394,6 +410,9 @@ pub enum OperationSpec {
     },
 
     /// Instrument spread shock by exact attribute match (FI only).
+    ///
+    /// Matches whose pricer cannot read the scenario spread are left unchanged
+    /// and reported, as for [`OperationSpec::InstrumentSpreadBpByType`].
     ///
     /// # Example
     /// ```rust
@@ -427,7 +446,8 @@ pub enum OperationSpec {
 
     /// Instrument price shock by type.
     ///
-    /// `pct` may be `<= -100`: legitimate write-down stress.
+    /// `pct >= -100`: exactly -100% is a full write-down; below -100% is
+    /// rejected at validation.
     ///
     /// # Example
     /// ```rust
@@ -448,13 +468,18 @@ pub enum OperationSpec {
 
     /// Instrument spread shock by type.
     ///
+    /// Only instruments whose pricer reads the scenario spread take the shock
+    /// (today bonds with no options, no credit curve and no price-pinning
+    /// quote). Any other match is left unchanged, is not counted as applied and
+    /// raises [`Warning::InstrumentShockNotApplied`](crate::Warning::InstrumentShockNotApplied).
+    ///
     /// # Example
     /// ```rust
     /// use finstack_quant_scenarios::OperationSpec;
     /// use finstack_quant_valuations::pricer::InstrumentType;
     ///
     /// let op = OperationSpec::InstrumentSpreadBpByType {
-    ///     instrument_types: vec![InstrumentType::Cds],
+    ///     instrument_types: vec![InstrumentType::Bond],
     ///     bp: 100.0,
     /// };
     /// ```
@@ -532,10 +557,11 @@ pub enum OperationSpec {
         target: HierarchyTarget,
         /// Additive rate shift in basis points.
         bp: f64,
-        /// Optional discount curve for hazard-curve recalibration.
+        /// Discount curve for par-CDS hazard-curve recalibration.
         ///
-        /// Propagated to each expanded [`OperationSpec::CurveParallelBp`].
-        /// If `None`, the adapter applies heuristic resolution.
+        /// Accepted only when `curve_kind` is `ParCDS`; propagated to each
+        /// expanded [`OperationSpec::CurveParallelBp`]. If `None`, the adapter
+        /// resolves the discount curve from the market.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         discount_curve_id: Option<CurveId>,
     },
@@ -682,7 +708,37 @@ impl OperationSpec {
     /// ```
     #[must_use]
     pub fn kind(&self) -> &'static str {
-        self.into()
+        match self {
+            Self::MarketFxPct { .. } => "market_fx_pct",
+            Self::EquityPricePct { .. } => "equity_price_pct",
+            Self::InstrumentPricePctByAttr { .. } => "instrument_price_pct_by_attr",
+            Self::CurveParallelBp { .. } => "curve_parallel_bp",
+            Self::CurveNodeBp { .. } => "curve_node_bp",
+            Self::CommodityCurveParallelPct { .. } => "commodity_curve_parallel_pct",
+            Self::CommodityCurveNodePct { .. } => "commodity_curve_node_pct",
+            Self::VolIndexParallelPts { .. } => "vol_index_parallel_pts",
+            Self::VolIndexNodePts { .. } => "vol_index_node_pts",
+            Self::BaseCorrParallelPts { .. } => "base_corr_parallel_pts",
+            Self::BaseCorrBucketPts { .. } => "base_corr_bucket_pts",
+            Self::VolSurfaceParallelPct { .. } => "vol_surface_parallel_pct",
+            Self::VolSurfaceBucketPct { .. } => "vol_surface_bucket_pct",
+            Self::StmtForecastPercent { .. } => "stmt_forecast_percent",
+            Self::StmtForecastAssign { .. } => "stmt_forecast_assign",
+            Self::RateBinding { .. } => "rate_binding",
+            Self::InstrumentSpreadBpByAttr { .. } => "instrument_spread_bp_by_attr",
+            Self::InstrumentPricePctByType { .. } => "instrument_price_pct_by_type",
+            Self::InstrumentSpreadBpByType { .. } => "instrument_spread_bp_by_type",
+            Self::AssetCorrelationPts { .. } => "asset_correlation_pts",
+            Self::PrepayDefaultCorrelationPts { .. } => "prepay_default_correlation_pts",
+            Self::HierarchyCurveParallelBp { .. } => "hierarchy_curve_parallel_bp",
+            Self::HierarchyCommodityCurveParallelPct { .. } => {
+                "hierarchy_commodity_curve_parallel_pct"
+            }
+            Self::HierarchyVolSurfaceParallelPct { .. } => "hierarchy_vol_surface_parallel_pct",
+            Self::HierarchyEquityPricePct { .. } => "hierarchy_equity_price_pct",
+            Self::HierarchyBaseCorrParallelPts { .. } => "hierarchy_base_corr_parallel_pts",
+            Self::TimeRollForward { .. } => "time_roll_forward",
+        }
     }
 
     /// Whether this operation needs instrument access during application.

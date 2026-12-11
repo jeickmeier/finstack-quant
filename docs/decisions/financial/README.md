@@ -12,7 +12,6 @@ identified below; remaining choices retain their stated Proposed or Draft status
 
 - [Shared financial conventions](conventions/README.md): units, defaults, missing data, monetary arithmetic, perspectives and clocks.
 - [Methodology governance](governance/README.md): documentation policy and the [record template](governance/METHODOLOGY_TEMPLATE.md).
-- [Source coverage](SOURCE_COVERAGE.md): file ownership, record mappings and inspected responsibilities.
 - [Algorithm follow-ups](FOLLOW_UPS.md): observed discrepancies, investigations, pending decisions and missing evidence.
 - [Central follow-ups](../FOLLOW_UPS.md#financial-methodology-audit): cross-domain coordination.
 - [Audit boundaries](AUDIT_BOUNDARY.md) and [canonical references](../../REFERENCES.md).
@@ -62,8 +61,8 @@ overviews are linked from the other affected scopes. Shared policies live in
 | [Arrow interchange](arrow-interchange/README.md) | Tabular type/schema mapping, typed-array conversion, null/nonfinite behavior, metadata and record-batch validation | 1 | 3 | [Coverage](arrow-interchange/coverage.json) |
 
 The classifications are **1379 algorithm-bearing**, **288 support**,
-**53 dedicated test**, and **4 generated** Rust files. The
-[readable source map](SOURCE_COVERAGE.md) links every source to its records or
+**53 dedicated test**, and **4 generated** Rust files, as of the audit
+snapshot. Each scope's `coverage.json` links every source to its records or
 explains its non-algorithm responsibility. A source can implement several
 choices; several sources can implement one coherent choice. File counts are
 coverage evidence, not a measure of financial correctness.
@@ -2869,20 +2868,7 @@ For a material methodology change, update the calculation row, owning records
 and ledger alongside code, tests and references. State the intended choice,
 effective caller behavior and independent implementation/validation statuses;
 link unresolved work to the registers above. Source hashes describe the
-audited snapshot; updating a hash alone is not an audit.
-
-```bash
-uv run --no-sync python scripts/check_methodology_coverage.py --verify-source
-```
-
-This checks exact current source enumeration, unique ownership, record
-references and unchanged inspected Rust content. To regenerate the readable
-map after reviewing ledger changes:
-
-```bash
-uv run --no-sync python scripts/check_methodology_coverage.py --write
-```
-
-The checker verifies documentation coverage. It does not approve methods or
-certify numerical correctness. [ADR 0026](governance/0026-methodology-decisions-and-inventory.md)
+audited snapshot; updating a hash alone is not an audit. The ledgers record
+documentation coverage. They do not approve methods or certify numerical
+correctness. [ADR 0026](governance/0026-methodology-decisions-and-inventory.md)
 defines adoption and evidence requirements.

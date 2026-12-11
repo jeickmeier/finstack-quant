@@ -882,6 +882,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Authored terminal horizon, cash-flow basis and optional forward remainder.",
+  "examples": [
+    {
+      "forward_remainder_node": null,
+      "normalized_annual_fcff": {
+        "amount": {
+          "amount": "100",
+          "currency": "USD"
+        },
+        "kind": "authored"
+      },
+      "stable_growth_ceiling": 0.025,
+      "terminal_date": "2026-01-01"
+    }
+  ],
   "properties": {
     "forward_remainder_node": {
       "description": "Exact monetary node for the forward portion of the one forecast period\nstraddling the cut. Its modeled receipt is the end of that period.",

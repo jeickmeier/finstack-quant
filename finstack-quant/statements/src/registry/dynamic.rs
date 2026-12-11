@@ -4,6 +4,7 @@ use crate::error::{Error, Result};
 use crate::registry::schema::{MetricDefinition, MetricRegistry};
 use crate::registry::validation::validate_metric_definition;
 use indexmap::{IndexMap, IndexSet};
+use std::sync::LazyLock;
 
 /// Dynamic registry for metric definitions.
 ///
@@ -43,10 +44,6 @@ pub struct StoredMetric {
     /// of first reference. Historical references (`lag`, windows) are
     /// included.
     pub dependencies: Vec<String>,
-
-    /// References that bound to no metric: the model nodes the formula
-    /// requires.
-    pub requirements: Vec<String>,
 }
 
 impl Registry {
@@ -113,18 +110,26 @@ impl Registry {
     ///
     /// Returns an error if an embedded document is malformed, a metric has an
     /// invalid identifier or formula, its dependency graph is cyclic, or one
-    /// of its fully-qualified identifiers already exists. Each rejected
-    /// document leaves the registry unchanged, although documents loaded
-    /// before it remain available.
+    /// of its fully-qualified identifiers already exists. The entire catalogue
+    /// is staged before any definition is committed.
     pub fn load_builtins(&mut self) -> Result<()> {
-        // Stage the whole catalogue so a rejected document leaves nothing
-        // behind.
-        let mut staged = self.clone();
-        for &json in crate::registry::builtins::builtin_metric_sources() {
-            staged.load_from_json_str(json)?;
-        }
-        *self = staged;
+        // An empty registry always binds the embedded formulas identically.
+        // A populated one must resolve references against its own definitions.
+        static BUILTINS: LazyLock<Result<Registry>> =
+            LazyLock::new(|| Registry::new().with_builtin_documents());
+        *self = if self.metrics.is_empty() {
+            BUILTINS.clone()?
+        } else {
+            self.clone().with_builtin_documents()?
+        };
         Ok(())
+    }
+
+    fn with_builtin_documents(mut self) -> Result<Self> {
+        for &json in crate::registry::builtins::builtin_metric_sources() {
+            self.load_registry(serde_json::from_str(json)?)?;
+        }
+        Ok(self)
     }
 
     /// Load one metric registry document from JSON text.
@@ -158,9 +163,10 @@ impl Registry {
     /// # Errors
     ///
     /// Returns a registry error when the namespace is empty, a definition has
-    /// an invalid ID, name, or DSL formula, the document contains a dependency
-    /// cycle, or a fully-qualified metric ID already exists. On error, `self`
-    /// retains its exact prior metrics and namespace set.
+    /// an invalid ID, name, or DSL formula, a non-empty `requires` list differs
+    /// from the set of names its formula references, the document contains a
+    /// dependency cycle, or a fully-qualified metric ID already exists. On
+    /// error, `self` retains its exact prior metrics and namespace set.
     ///
     /// # Arguments
     ///
@@ -205,8 +211,9 @@ impl Registry {
         let mut same_period = IndexMap::with_capacity(prepared.len());
         for (id, (definition, ast)) in &prepared {
             let mut dependencies = IndexSet::new();
-            let mut requirements = IndexSet::new();
+            let mut references = IndexSet::new();
             let qualified_ast = ast.map_node_refs(&mut |name| {
+                references.insert(name.to_string());
                 let local = format!("{namespace}.{name}");
                 let bound = if !name.contains('.')
                     && (prepared.contains_key(name) || self.metrics.contains_key(&local))
@@ -227,12 +234,10 @@ impl Registry {
                         dependencies.insert(qualified.clone());
                         qualified
                     }
-                    None => {
-                        requirements.insert(name.to_string());
-                        name.to_string()
-                    }
+                    None => name.to_string(),
                 }
             });
+            check_declared_requires(&namespace, definition, &references)?;
             // Same-period edges inside this document decide the cycle check:
             // a `lag` or `shift` by a positive integer literal reads the past.
             let mut current = IndexSet::new();
@@ -253,7 +258,6 @@ impl Registry {
                     definition: definition.clone(),
                     qualified_formula: qualified_ast.to_string(),
                     dependencies: dependencies.into_iter().collect(),
-                    requirements: requirements.into_iter().collect(),
                 },
             ));
         }
@@ -313,34 +317,6 @@ impl Registry {
     /// Check if a metric exists.
     pub fn has(&self, qualified_id: &str) -> bool {
         self.metrics.contains_key(qualified_id)
-    }
-
-    /// List all metrics in a namespace.
-    ///
-    /// Returns an iterator over (qualified_id, metric).
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use finstack_quant_statements::registry::Registry;
-    ///
-    /// # fn main() -> finstack_quant_statements::Result<()> {
-    /// let mut registry = Registry::new();
-    /// registry.load_builtins()?;
-    ///
-    /// let fin_metrics: Vec<_> = registry.namespace("fin").collect();
-    /// assert!(fin_metrics.len() > 0);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn namespace<'a>(
-        &'a self,
-        namespace: &'a str,
-    ) -> impl Iterator<Item = (&'a str, &'a StoredMetric)> + 'a {
-        self.metrics
-            .iter()
-            .filter(move |(_id, m)| m.namespace == namespace)
-            .map(|(id, m)| (id.as_str(), m))
     }
 
     /// Qualified identifiers of the current metrics in registration order.
@@ -406,6 +382,34 @@ impl Registry {
     }
 }
 
+/// Reject a declared `requires` list that drifted from the formula.
+///
+/// `requires` is the set of names the formula references directly, as
+/// written (metric and model-node names alike, historical references
+/// included). An empty list declares nothing and is not checked; a non-empty
+/// one must name exactly the referenced set, in any order.
+fn check_declared_requires(
+    namespace: &str,
+    definition: &MetricDefinition,
+    references: &IndexSet<String>,
+) -> Result<()> {
+    if definition.requires.is_empty() {
+        return Ok(());
+    }
+    let declared: IndexSet<&str> = definition.requires.iter().map(String::as_str).collect();
+    let referenced: IndexSet<&str> = references.iter().map(String::as_str).collect();
+    if declared == referenced {
+        return Ok(());
+    }
+    let missing: Vec<&str> = referenced.difference(&declared).copied().collect();
+    let extra: Vec<&str> = declared.difference(&referenced).copied().collect();
+    Err(Error::registry(format!(
+        "Metric '{namespace}.{}' declares requires {:?} but its formula references {:?} \
+         (missing: {missing:?}, not referenced: {extra:?})",
+        definition.id, definition.requires, referenced
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,7 +445,6 @@ mod tests {
         let ratio = registry.get("k.ratio").expect("metric");
         assert_eq!(ratio.qualified_formula, "k.mean / mean(revenue, cogs)");
         assert_eq!(ratio.dependencies, ["k.mean"]);
-        assert_eq!(ratio.requirements, ["revenue", "cogs"]);
     }
 
     /// An unqualified reference binds in its own namespace, an exact
@@ -490,11 +493,47 @@ mod tests {
         let earlier = registry.get("a.m").expect("metric");
         assert_eq!(earlier.qualified_formula, "base * 2");
         assert!(earlier.dependencies.is_empty());
-        assert_eq!(earlier.requirements, ["base"]);
         assert_eq!(
             registry.get("a.n").expect("metric").dependencies,
             ["a.base"]
         );
+    }
+
+    /// A declared `requires` list must name exactly the formula's direct
+    /// references (metric and node names, historical ones included); an
+    /// empty list declares nothing.
+    #[test]
+    fn declared_requires_must_match_the_formula_references() {
+        let document = |requires: serde_json::Value| {
+            serde_json::json!({
+                "namespace": "r",
+                "schema_version": 1,
+                "metrics": [
+                    {"id": "base", "name": "base", "formula": "revenue - cogs"},
+                    {"id": "m", "name": "m", "formula": "base + lag(capex, 1)", "requires": requires},
+                ],
+            })
+            .to_string()
+        };
+        let mut registry = Registry::new();
+        registry
+            .load_from_json_str(&document(serde_json::json!(["capex", "base"])))
+            .expect("matching requires in any order");
+        registry = Registry::new();
+        registry
+            .load_from_json_str(&document(serde_json::json!([])))
+            .expect("undeclared requires");
+        for drift in [
+            serde_json::json!(["base"]),
+            serde_json::json!(["base", "capex", "opex"]),
+        ] {
+            let mut registry = Registry::new();
+            let err = registry
+                .load_from_json_str(&document(drift))
+                .expect_err("drifted requires");
+            assert!(err.to_string().contains("declares requires"), "{err}");
+            assert!(!registry.has("r.base"), "a failed document commits nothing");
+        }
     }
 
     #[test]
@@ -536,6 +575,25 @@ mod tests {
                 "a rejected document leaves nothing behind"
             );
         }
+    }
+
+    #[test]
+    fn builtins_bind_to_existing_metrics_only_in_their_own_registry() {
+        let mut registry = Registry::new();
+        load(&mut registry, "fin", &[("revenue", "100")]).unwrap();
+        registry.load_builtins().unwrap();
+        let gross_profit = registry.get("fin.gross_profit").unwrap();
+        assert_eq!(gross_profit.dependencies, ["fin.revenue"]);
+
+        let builtins = Registry::with_builtins().unwrap();
+        assert!(!builtins.has("fin.revenue"));
+        assert!(
+            builtins
+                .get("fin.gross_profit")
+                .unwrap()
+                .dependencies
+                .is_empty()
+        );
     }
 
     #[test]

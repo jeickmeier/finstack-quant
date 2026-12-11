@@ -115,10 +115,10 @@ want it; domain-specific numerics (stochastic processes, payoffs) belong in
 | `math::interp` | `Interpolator`, `InterpStyle`, `ExtrapolationPolicy` and the strategies (`LinearStrategy`, `LogLinearStrategy`, `CubicHermiteStrategy`, `MonotoneConvexStrategy`, `PiecewiseQuadraticForwardStrategy`). |
 | `math::solver` / `math::solver_multi` | `BrentSolver` and `LevenbergMarquardtSolver` for root finding and least-squares calibration. |
 | `math::integration` | Gauss-Legendre (fixed, composite, adaptive), Gauss-Hermite. |
-| `math::random` | `Pcg64Rng`, `SobolRng` (up to `MAX_SOBOL_DIMENSION` = 40), `BrownianBridge`, Poisson inversion, `box_muller`. |
+| `math::random` | `Pcg64Rng`, `SobolRng` (up to `MAX_SOBOL_DIMENSION` = 40), Poisson inversion, `box_muller`. |
 | `math::distributions` / `math::probability` | Binomial and chi-squared helpers, `CorrelatedBernoulli`, `correlation_bounds`. |
 | `math::Compounding` | `Compounding` conversions between simple, periodic, and continuous rates. |
-| `math::{time_grid, piecewise, fractional}` | `TimeGrid` with `map_date_to_step`/`map_exercise_dates_to_steps`; validated left-continuous piecewise-constant curves; `HurstExponent` and fractional-Brownian-motion increment covariances (scalar and matrix). |
+| `math::{time_grid, piecewise, fractional}` | `TimeGrid` with `map_date_to_step`; validated left-continuous piecewise-constant curves; `HurstExponent` and fractional-Brownian-motion increment covariances (scalar and matrix). |
 
 ### Types, errors, and configuration
 
@@ -318,12 +318,9 @@ produced by the `gen_core_schemas` binary. Regenerate with
 
 ## Cargo features
 
-| Feature | Default | Effect |
-|---------|---------|--------|
-| `json-schema` | on | Optional `schemars` derives and the `schema` generation module. WASM builds this crate with `default-features = false` so the schema stack stays off that graph. |
-| `jsonschema-validate` | on | Implies `json-schema`; adds the `jsonschema` validator behind `schema::diagnostics`. |
-
-Serde and tracing hooks compile unconditionally; there is no `std`/`no_std`
+The crate has no Cargo features. `schemars` derives, the `schema` generation
+module and the `jsonschema` validator behind `schema::diagnostics` always
+compile. Serde and tracing hooks compile unconditionally; there is no `std`/`no_std`
 split (the crate uses the standard library). Golden-test helpers live in
 `finstack-quant-test-utils`, not behind a feature here.
 

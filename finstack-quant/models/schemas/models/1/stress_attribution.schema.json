@@ -5,7 +5,7 @@
       "description": "Single position's contribution to tail stress.",
       "properties": {
         "avg_tail_pnl": {
-          "description": "Average P&L contribution in tail scenarios.",
+          "description": "Average P&L contribution in tail scenarios, weighted by tail mass\n(boundary ties at a fractional weight), so it equals the position's\nhistorical expected-shortfall contribution.",
           "format": "double",
           "type": "number"
         },
@@ -80,7 +80,7 @@
   "description": "Per-position attribution of portfolio losses in tail scenarios.",
   "properties": {
     "n_tail_scenarios": {
-      "description": "Number of tail scenarios analyzed.",
+      "description": "Number of tail scenarios analyzed: every scenario carrying tail\nweight. The tail holds exactly `(1 − confidence)·n` of probability\nmass, as historical expected shortfall does, so scenarios tied at the\nboundary P&L share a fractional weight.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

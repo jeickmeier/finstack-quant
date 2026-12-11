@@ -51,7 +51,7 @@
 //!
 //! # See Also
 //!
-//! - [`FxDigitalOption`](crate::fx_digital_option::FxDigitalOption) for the instrument struct
+//! - [`FxDigitalOption`] for the instrument struct
 //! - `pricer::compute_pv` and `pricer::compute_greeks` for pricing calculations
 
 /// FX digital option risk metrics

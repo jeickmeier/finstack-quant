@@ -26,7 +26,7 @@ _TOKEN = re.compile(
 )
 _PAIRED = {"(": ")", "[": "]", "{": "}"}
 _ATTR_NAME = re.compile(r"^(?:(?:[A-Za-z_]\w*)?::)*([A-Za-z_]\w*)")
-_STUB_DOC = re.compile(r"(?:(?:\$?[A-Za-z_]\w*)?::)*pydoc!\(|\$[A-Za-z_]\w*$")
+_STUB_DOC = re.compile(r"(?:(?:(?:\$?[A-Za-z_]\w*)?::)*pydoc!\(|\$[A-Za-z_]\w*$)")
 _FIELD_ACCESSOR = re.compile(r"^pyo3\((?:[^,()]+,)*(?:get|set)(?:[,=)]|$)")
 _METHOD_MACROS = frozenset({
     "label_enum",

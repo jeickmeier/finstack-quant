@@ -569,7 +569,6 @@ def variance_inputs() -> dict[
         .observation_frequency("1D")
         .observation_calendar_id("weekends_only")
         .day_count("act_365f")
-        .price_series_policy("adjusted")
         .discount_curve_id("USD-OIS")
         .spot_id("SPX")
         .vol_surface_id("SPX_VOL")

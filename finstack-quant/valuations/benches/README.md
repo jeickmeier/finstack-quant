@@ -77,7 +77,7 @@ are tracked separately from performance measurements.
 | --- | --- | --- |
 | `bond_pricing` | `fixed-income` | Bond PV, yield, duration, DV01 and spreads; callable tree/OAS, call windows, and stochastic-hazard LSMC |
 | `bond_rates_credit` | `fixed-income` | Callable bond PV and OAS through explicit `RatesCredit` dispatch with nonzero rate volatility; joint rates-credit LSMC |
-| `bond_future_bench` | `fixed-income` | Conversion factor, model price, NPV, instrument value, DV01, bucketed DV01, and metric package |
+| `bond_future_bench` | `fixed-income` | Conversion factor, model price, instrument value, DV01, bucketed DV01, and metric package |
 | `swap_pricing` | `rates` | IRS/OIS discounted cashflows, compensated summation stress, DV01, par rate, and standard metrics |
 | `option_pricing` | `equity` | Black-Scholes equity PV/Greeks and bucketed equity vega |
 | `cms_pricing` | `rates` | Default Black-76/Hagan CMS cap and swap pricing; an explicit static-replication cap uses smile quadrature |
@@ -88,7 +88,7 @@ are tracked separately from performance measurements.
 | `structured_credit_pricing` | `structured-credit` | Deterministic pool/waterfall valuation, cashflows, tranche/pool metrics, and pool-size scaling |
 | `cmo_pricing` | `structured-credit` | Agency CMO sequential, PAC/support, and IO/PO waterfall allocation |
 | `swaption_pricing` | `rates` | Black-76 PV, SABR-implied volatility, Greeks, forward swap rate, and annuity |
-| `fourier_var_pricing` | umbrella | Taylor-approximation historical VaR for a bond with 250/1,000 scenarios; no Fourier or COS pricing |
+| `fourier_var_pricing` | umbrella | Taylor historical VaR for a bond with 250/1,000 single-tenor scenarios and 1,000 three-tenor scenarios with alternating rate grids and rotating factor order |
 | `cashflow_generation` | umbrella | Bond/swap cashflows, fixed schedule construction, and compensated summation |
 | `linear_rates` | `rates` | Deposit, FRA, basis swap, cap/floor PV and Greeks, repo, and interest-rate future |
 | `mc_pricing` | `rates` | Hull-White Bermudan swaption LSMC and tree pricing, with per-price preparation versus a prepared tree |
@@ -106,7 +106,7 @@ are tracked separately from performance measurements.
 | `metrics` | `fixed-income` | Bond metric packages, requested-metric scaling, and sequential metrics across five bonds |
 | `fx_pricing` | `fx` | FX spot, forward, swap, NDF, vanilla option PV, and option Greeks |
 | `fx_exotics_pricing` | `fx` | Analytical barriers/touch/digital/quanto options and variance-swap replication |
-| `composite_pricing` | umbrella | Fixed-quantity equity composite value and primitive-exposure decomposition over 2/8/32/64 legs |
+| `composite_pricing` | umbrella | Flat value and primitive exposures over 2/8/32/64 legs, validation and detailed PV/delta for nine equities at depths 1/2/4/8, and direct value with a repeated equity at depths 2/5/8 |
 | `future_option_pricing` | `rates` | European Black-76 PV; American future-delivery lattice PV and cash delta at 201/401 steps; raw terms at 401 steps with an untimed 801-step convergence check; American cash-settled closed-form control |
 | `rate_exotics_pricing` | `exotics` | Analytical and quanto range accrual, explicit quanto GBM MC, Hull-White callable range-accrual LSMC, snowball, and TARN |
 | `xccy_pricing` | `rates` | Cross-currency swap tenor and notional-exchange variants |

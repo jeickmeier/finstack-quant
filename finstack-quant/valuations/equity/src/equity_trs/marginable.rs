@@ -9,8 +9,8 @@ use finstack_quant_margin::Marginable;
 use finstack_quant_margin::types::NettingSetId;
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_margin::types::SimmSensitivities;
-use finstack_quant_valuations_core::instruments::{Instrument, PayReceive, PricingOptions};
-use finstack_quant_valuations_core::margin::{assign_ir_tenor_bucket, netting_set_id_from_spec};
+use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations_core::margin::{netting_set_id_from_spec, split_ir_tenor};
 use finstack_quant_valuations_core::metrics::{
     MetricId, STANDARD_BUCKET_LABELS, STANDARD_BUCKETS_YEARS,
 };
@@ -41,70 +41,54 @@ impl Marginable for EquityTotalReturnSwap {
         }
 
         let underlier = &self.underlying.ticker;
-        if let Ok(result) = self.price_with_metrics(
+        // A pricing failure (missing curve or spot) is an error, not a static
+        // notional proxy, so portfolio margin degrades the position.
+        let result = self.price_with_metrics(
             market,
             as_of,
             &[MetricId::IndexDelta, MetricId::BucketedDv01],
             PricingOptions::default(),
-        ) {
-            if as_of < self.schedule.end
-                && let Some(&index_delta) = result.measures.get(&MetricId::IndexDelta)
-                && let Ok(scalar) = market.get_price(&self.underlying.spot_id)
-            {
-                let spot = finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-                    scalar,
-                    currency,
-                )?;
-                let eq_delta_1pct = index_delta * spot * 0.01;
-                if eq_delta_1pct.is_finite() && eq_delta_1pct != 0.0 {
-                    sens.add_equity_delta(underlier, eq_delta_1pct);
-                }
+        )?;
+        if as_of < self.schedule.end
+            && let Some(&index_delta) = result.measures.get(&MetricId::IndexDelta)
+        {
+            let scalar = market.get_price(&self.underlying.spot_id)?;
+            let spot = finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                scalar,
+                currency,
+            )?;
+            let eq_delta_1pct = index_delta * spot * 0.01;
+            if eq_delta_1pct.is_finite() && eq_delta_1pct != 0.0 {
+                sens.add_equity_delta(underlier, eq_delta_1pct);
             }
+        }
 
-            let mut bucket_totals: std::collections::BTreeMap<&'static str, f64> =
-                std::collections::BTreeMap::new();
-            let curves = [
-                &self.financing_leg.discount_curve_id,
-                &self.financing_leg.forward_curve_id,
-            ];
-            for curve_id in curves {
-                for (&tenor, label) in STANDARD_BUCKETS_YEARS
-                    .iter()
-                    .zip(STANDARD_BUCKET_LABELS.iter())
-                {
-                    let key =
-                        MetricId::composite(&MetricId::BucketedDv01, &[curve_id.as_str(), label]);
-                    if let Some(&dv01) = result.measures.get(&key) {
-                        *bucket_totals
-                            .entry(assign_ir_tenor_bucket(tenor))
-                            .or_insert(0.0) += dv01;
+        let mut bucket_totals: std::collections::BTreeMap<&'static str, f64> =
+            std::collections::BTreeMap::new();
+        let curves = [
+            &self.financing_leg.discount_curve_id,
+            &self.financing_leg.forward_curve_id,
+        ];
+        for curve_id in curves {
+            for (&tenor, label) in STANDARD_BUCKETS_YEARS
+                .iter()
+                .zip(STANDARD_BUCKET_LABELS.iter())
+            {
+                let key = MetricId::composite(&MetricId::BucketedDv01, &[curve_id.as_str(), label]);
+                if let Some(&dv01) = result.measures.get(&key) {
+                    for (vertex, weight) in split_ir_tenor(tenor) {
+                        if weight > 0.0 {
+                            *bucket_totals.entry(vertex).or_insert(0.0) += weight * dv01;
+                        }
                     }
                 }
             }
-            for (bucket, dv01) in bucket_totals {
-                if dv01.is_finite() && dv01 != 0.0 {
-                    sens.add_ir_delta(currency, bucket, dv01);
-                }
+        }
+        for (bucket, dv01) in bucket_totals {
+            if dv01.is_finite() && dv01 != 0.0 {
+                sens.add_ir_delta(currency, bucket, dv01);
             }
-            return Ok(sens);
         }
-
-        if as_of >= self.schedule.end {
-            return Ok(sens);
-        }
-
-        tracing::warn!(
-            instrument_id = self.id.as_str(),
-            "SIMM equity TRS sensitivities falling back to static notional delta: repriced \
-             IndexDelta/BucketedDv01 unavailable (missing market inputs?)"
-        );
-        // SIMM delta is P&L per 1% relative underlying move, not full notional.
-        let delta = match self.side {
-            PayReceive::Receive => self.notional.amount(),
-            PayReceive::Pay => -self.notional.amount(),
-        };
-        sens.add_equity_delta(underlier, delta * 0.01);
-
         Ok(sens)
     }
 

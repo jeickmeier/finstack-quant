@@ -22,7 +22,7 @@
 
 use crate::irs::InterestRateSwap;
 use finstack_quant_core::Result;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::BumpSpec;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
 use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
@@ -75,8 +75,10 @@ impl MetricCalculator for IrConvexityCalculator {
 /// Uses central mixed finite differences:
 /// `d²PV/(dr_disc × dr_fwd) ≈ (PV(d+,f+) - PV(d+,f-) - PV(d-,f+) + PV(d-,f-)) / (4hk)`
 ///
-/// Returns 0.0 when the swap is single-curve (discount == forward) since the
-/// mixed derivative is not meaningful in that case.
+/// Returns zero when discounting and projection share one economic curve,
+/// including a linked overnight projection sourced from the discount curve.
+/// Missing required inputs are errors. The derivative is per decimal rate
+/// squared, so multiplying by `1e-8` converts it to a per-bp² amount.
 pub(crate) struct CrossGammaCalculator;
 
 impl MetricCalculator for CrossGammaCalculator {
@@ -85,43 +87,32 @@ impl MetricCalculator for CrossGammaCalculator {
         let as_of = context.as_of;
         let bump_bp = bump_config::resolve(context)?.rate_bump_bp;
 
-        if irs.fixed_leg.discount_curve_id == irs.float_leg.forward_curve_id {
-            return Ok(0.0);
-        }
-
-        let disc_id = &irs.fixed_leg.discount_curve_id;
-        let fwd_id = &irs.float_leg.forward_curve_id;
-
-        let disc_exists = context.curves.get_discount(disc_id.as_str()).is_ok();
-        let fwd_exists = context.curves.get_forward(fwd_id.as_str()).is_ok();
-        if !disc_exists || !fwd_exists {
-            return Ok(0.0);
-        }
-
-        let bump_disc_up = vec![MarketBump::DiscountCurve {
-            id: disc_id.clone(),
-            spec: BumpSpec::parallel_bp(bump_bp),
-        }];
-        let bump_disc_down = vec![MarketBump::DiscountCurve {
-            id: disc_id.clone(),
-            spec: BumpSpec::parallel_bp(-bump_bp),
-        }];
-        let bump_fwd_up = MarketBump::ForwardCurve {
-            id: fwd_id.clone(),
-            spec: BumpSpec::parallel_bp(bump_bp),
+        // Use the same role checks and source deduplication as joint DV01.
+        // In particular, linked overnight projections move with their source.
+        let curves = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_combined())
+            .collect_curves(irs, &context.curves)?;
+        let (first, second) = match curves.as_slice() {
+            [_] => return Ok(0.0),
+            [(first, _), (second, _)] => (first, second),
+            _ => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "IRS cross-gamma requires one or two independent rate sources".into(),
+                ));
+            }
         };
-        let bump_fwd_down = MarketBump::ForwardCurve {
-            id: fwd_id.clone(),
-            spec: BumpSpec::parallel_bp(-bump_bp),
+        let first = context.curves.curve_target(first)?;
+        let second = context.curves.curve_target(second)?;
+        let price = |a, b| {
+            let market = context.curves.bump([
+                first.clone().into_bump(BumpSpec::parallel_bp(a)),
+                second.clone().into_bump(BumpSpec::parallel_bp(b)),
+            ])?;
+            context.reprice_raw(&market, as_of)
         };
-
-        let ctx_disc_up = context.curves.bump(bump_disc_up)?;
-        let ctx_disc_down = context.curves.bump(bump_disc_down)?;
-
-        let pv_du_fu = irs.value_raw(&ctx_disc_up.bump(vec![bump_fwd_up.clone()])?, as_of)?;
-        let pv_du_fd = irs.value_raw(&ctx_disc_up.bump(vec![bump_fwd_down.clone()])?, as_of)?;
-        let pv_dd_fu = irs.value_raw(&ctx_disc_down.bump(vec![bump_fwd_up])?, as_of)?;
-        let pv_dd_fd = irs.value_raw(&ctx_disc_down.bump(vec![bump_fwd_down])?, as_of)?;
+        let pv_du_fu = price(bump_bp, bump_bp)?;
+        let pv_du_fd = price(bump_bp, -bump_bp)?;
+        let pv_dd_fu = price(-bump_bp, bump_bp)?;
+        let pv_dd_fd = price(-bump_bp, -bump_bp)?;
 
         let h = bump_bp * 1e-4;
         let cross_gamma = (pv_du_fu - pv_du_fd - pv_dd_fu + pv_dd_fd) / (4.0 * h * h);

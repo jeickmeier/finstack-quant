@@ -42,8 +42,7 @@ use crate::types::NodeId;
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatementResult {
     /// Required wire-format schema version. Only numeric `1` is accepted.
@@ -62,10 +61,7 @@ pub struct StatementResult {
     /// Map of node_id → (period_id → [`ResultCell`]): the typed result.
     ///
     /// Every evaluated node has a cell for every period of the plan.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "IndexMap<String, IndexMap<String, ResultCell>>")
-    )]
+    #[schemars(with = "IndexMap<String, IndexMap<String, ResultCell>>")]
     pub cells: IndexMap<String, IndexMap<PeriodId, ResultCell>>,
 
     /// Units of each node: scalar, or monetary in one currency.
@@ -107,8 +103,7 @@ pub struct StatementResult {
 /// The evaluator resolves every unmasked cell by the precedence
 /// `Value > Forecast > Formula`. The selected source is recorded on the cell,
 /// including when that source's result is unavailable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CellSource {
     /// The explicit observation stored on the node for this period (and
@@ -134,8 +129,7 @@ impl CellSource {
 }
 
 /// Whether a cell has a value, and if not, which kind of absence it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CellStatus {
     /// The cell has a value, which may be a known zero.
@@ -166,10 +160,9 @@ impl CellStatus {
 ///
 /// A `value` cell carries a finite scalar or an exact [`Money`]; every other
 /// status carries no value. An `unavailable` cell carries its reason.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "ResultCellWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct ResultCell {
     /// Whether the cell has a value.
     pub status: CellStatus,
@@ -363,8 +356,7 @@ impl ResultCell {
 ///
 /// A consumer that is handed a result checks this against the model, period
 /// plan and run it expects before trusting the cells.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunProvenance {
     /// Identifier of the evaluated model.
@@ -380,10 +372,7 @@ pub struct RunProvenance {
     /// Valuation date the capital structure was priced at, when the run used
     /// a market.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub valuation_date: Option<Date>,
     /// Canonical snapshot hash of the market held for an explicitly priced run.
     /// Absent if the supplied provider cannot furnish a coherent capture.
@@ -404,8 +393,7 @@ pub struct RunProvenance {
 /// (`Pcg64Rng::new_with_stream(state, stream)`). Both are derived from the
 /// versioned key: the key version, the configured seed, the node and the
 /// single-run mode. Unsigned 64-bit values are decimal strings in JSON.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastStream {
     /// The stochastic forecast node.
@@ -414,15 +402,15 @@ pub struct ForecastStream {
     pub stream_version: u32,
     /// The forecast method's exact configured seed.
     #[serde(with = "crate::types::forecast_seed")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub seed: u64,
     /// Effective PCG64 starting state.
     #[serde(with = "crate::types::forecast_seed")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub state: u64,
     /// Effective PCG64 stream selector.
     #[serde(with = "crate::types::forecast_seed")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub stream: u64,
 }
 
@@ -522,10 +510,9 @@ fn forecast_streams(
 /// Distinct from [`finstack_quant_core::config::ResultsMeta`], which is the
 /// workspace-wide *audit* stamp (numeric mode, rounding context, FX policy).
 /// This type records how the evaluation *ran* — timing, graph size, warnings.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "json-schema", schemars(rename = "StatementEvalStats"))]
+#[schemars(rename = "StatementEvalStats")]
 pub struct EvalStats {
     /// Evaluation time in milliseconds
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -537,10 +524,6 @@ pub struct EvalStats {
     /// Number of periods evaluated
     pub num_periods: usize,
 
-    /// Numeric mode used for evaluation
-    #[serde(default)]
-    pub numeric_mode: NumericMode,
-
     /// Whether parallel evaluation was used
     #[serde(default)]
     pub parallel: bool,
@@ -548,30 +531,6 @@ pub struct EvalStats {
     /// Warnings encountered during evaluation (division by zero, NaN propagation, etc.)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<EvalWarning>,
-}
-
-impl Default for EvalStats {
-    fn default() -> Self {
-        Self {
-            eval_time_ms: None,
-            num_nodes: 0,
-            num_periods: 0,
-            numeric_mode: NumericMode::Float64,
-            parallel: false,
-            warnings: Vec::new(),
-        }
-    }
-}
-
-/// Numeric mode used for evaluation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "json-schema", schemars(rename = "StatementNumericMode"))]
-pub enum NumericMode {
-    /// f64 floating-point mode (current default)
-    #[default]
-    Float64,
 }
 
 impl Default for StatementResult {
@@ -824,73 +783,6 @@ impl StatementResult {
         })
     }
 
-    /// Store a finite scalar value cell, replacing any cell at that slot.
-    ///
-    /// For building or amending a result by hand. The node's units are not
-    /// changed; declare them in [`node_value_types`](Self::node_value_types).
-    ///
-    /// # Arguments
-    /// * `node_id` - Node identifier the cell belongs to
-    /// * `period_id` - Period identifier of the cell
-    /// * `value` - Finite unitless value
-    ///
-    /// # Errors
-    ///
-    /// Returns an evaluation error if `value` is not finite.
-    pub fn set_scalar(
-        &mut self,
-        node_id: &str,
-        period_id: PeriodId,
-        value: f64,
-    ) -> crate::error::Result<()> {
-        self.set_cell(node_id, period_id, ResultCell::scalar(value)?);
-        Ok(())
-    }
-
-    /// Replace a node's cells with finite scalar value cells.
-    ///
-    /// For building a result by hand.
-    ///
-    /// # Arguments
-    /// * `node_id` - Node identifier the cells belong to
-    /// * `values` - Finite unitless value per period, in timeline order
-    ///
-    /// # Errors
-    ///
-    /// Returns an evaluation error if a value is not finite. The node's
-    /// existing cells are then unchanged.
-    pub fn set_series(
-        &mut self,
-        node_id: &str,
-        values: IndexMap<PeriodId, f64>,
-    ) -> crate::error::Result<()> {
-        let cells = values
-            .into_iter()
-            .map(|(period, value)| Ok((period, ResultCell::scalar(value)?)))
-            .collect::<crate::error::Result<IndexMap<_, _>>>()?;
-        self.cells.insert(node_id.to_string(), cells);
-        Ok(())
-    }
-
-    /// Replace a node's cells with exact monetary value cells.
-    ///
-    /// For building a result by hand. The node's units are not changed;
-    /// declare them in [`node_value_types`](Self::node_value_types).
-    ///
-    /// # Arguments
-    /// * `node_id` - Node identifier the cells belong to
-    /// * `values` - Exact amount per period in the node's currency, in
-    ///   timeline order
-    pub fn set_money_series(&mut self, node_id: &str, values: IndexMap<PeriodId, Money>) {
-        self.cells.insert(
-            node_id.to_string(),
-            values
-                .into_iter()
-                .map(|(period, money)| (period, ResultCell::money(money)))
-                .collect(),
-        );
-    }
-
     /// Store a cell, replacing any cell at that slot.
     ///
     /// # Arguments
@@ -919,8 +811,7 @@ impl StatementResult {
 }
 
 /// Typed reason for a capital-structure evaluation warning.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CapitalStructureWarning {
     /// A negative available-cash pool was floored to zero before allocation.
@@ -966,8 +857,7 @@ pub enum CapitalStructureWarning {
 }
 
 /// Warning emitted during evaluation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EvalWarning {
     /// A percentage change or growth rate was measured from a zero base, so
@@ -977,7 +867,7 @@ pub enum EvalWarning {
         /// Identifier of the node that triggered the warning.
         node_id: String,
         /// Period in which the warning occurred.
-        #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+        #[schemars(with = "String")]
         period: PeriodId,
     },
     /// Non-finite value (NaN, Inf, -Inf) detected when storing a node result.
@@ -988,17 +878,17 @@ pub enum EvalWarning {
         /// Identifier of the node that produced the non-finite value.
         node_id: String,
         /// Period in which the warning occurred.
-        #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+        #[schemars(with = "String")]
         period: PeriodId,
         /// The actual non-finite value, encoded as `"nan"`, `"inf"`, or `"-inf"`.
         #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-        #[cfg_attr(feature = "json-schema", schemars(with = "ResultNumber"))]
+        #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
         value: f64,
     },
     /// Capital-structure extraction or waterfall processing required a guarded fallback.
     CapitalStructure {
         /// Period in which the warning was raised.
-        #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+        #[schemars(with = "String")]
         period: PeriodId,
         /// Typed reason and associated diagnostic values.
         warning: CapitalStructureWarning,
@@ -1009,7 +899,7 @@ pub enum EvalWarning {
         /// Identifier of the forecast node.
         node_id: String,
         /// Period whose published level was clipped.
-        #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+        #[schemars(with = "String")]
         period: PeriodId,
         /// Level the forecast generated, in the node's units.
         raw: f64,
@@ -1022,7 +912,7 @@ pub enum EvalWarning {
         /// Identifier of the node whose statistic has gaps.
         node_id: String,
         /// Period the statistic was computed for.
-        #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+        #[schemars(with = "String")]
         period: PeriodId,
         /// Name of the statistic.
         function: String,
@@ -1032,13 +922,3 @@ pub enum EvalWarning {
         slots: usize,
     },
 }
-
-// The non-finite number form carried by evaluation warnings.
-#[derive(Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(transparent)]
-struct ResultNumber(
-    #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "serde_json::Value", extend("oneOf" = [{"type": "number"}, {"enum": ["nan", "inf", "-inf"]}])))]
-    f64,
-);

@@ -106,9 +106,6 @@ py_builder_setters!(PyVarianceSwapBuilder("VarianceSwapBuilder", module = "finst
         let value = py_to_serde(value.py(), value, "realized_var_method")?;
     } => |b| b.realized_var_method(value);
     trading_days_per_year(value: f64) => |b| b.trading_days_per_year(value);
-    price_series_policy(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "price_series_policy")?;
-    } => |b| b.price_series_policy(value);
     open_series_id(value: Option<&str>) {
         let value = value.map(Into::into);
     } => |b| b.open_series_id_opt(value);
@@ -146,7 +143,6 @@ py_py_getters!(PyVarianceSwap("VarianceSwap", module = "finstack_quant.valuation
             .settlement_date)
     };
     realized_var_method -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.realized_var_method);
-    price_series_policy -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.price_series_policy);
     previous_close_date -> PyResult<Option<Bound<'py, PyAny>>> = {
         crate::bindings::date_utils::opt_date_to_py(py, s.inner
             .previous_close_date)

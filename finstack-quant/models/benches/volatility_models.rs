@@ -16,8 +16,7 @@
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::surfaces::{
-    FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface, VolGridOpts,
-    VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    FxDeltaVolSurface, VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::money::fx::CurrencyPair;
 use finstack_quant_models::closed_form::{
@@ -131,9 +130,6 @@ fn build_fx_delta_fixture() -> (FxDeltaVolSurface, Vec<f64>, Vec<f64>) {
         0.0040, 0.0045, 0.0050, 0.0056, 0.0062, 0.0068, 0.0074, 0.0080,
     ];
     let surface = FxDeltaVolSurface::builder("EURUSD-DELTA", pair)
-        .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-        .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-        .butterfly_convention(FxButterflyConvention::Smile)
         .expiries(&expiries)
         .atm_vols(&atm_vols)
         .rr_25d(&rr_25d)
@@ -303,7 +299,7 @@ fn bench_svi_calibration(c: &mut Criterion) {
             let fit2 = calibrate_svi(&strikes, &vols, forward, expiry, 1e-3)
                 .expect("SVI calibration repeat");
             fit1.validate().expect("valid calibrated SVI");
-            assert!(fit1.butterfly_violation(-1.5, 1.5, 201, 1e-10).is_none());
+            assert!((0..=200).all(|i| fit1.durrleman_g(-1.5 + 0.015 * f64::from(i)) >= -1e-10));
             assert!(fit1.durrleman_g(0.0) > 0.0);
             for (&k, &target) in strikes.iter().zip(&vols) {
                 let got = fit1

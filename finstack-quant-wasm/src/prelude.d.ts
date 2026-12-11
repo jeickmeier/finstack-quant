@@ -35,6 +35,7 @@ import type {
   InflationExpectedRelease,
   InflationObservation,
   MarketScalar,
+  OvernightProjection,
   PeriodPlan,
   RateCalibrationRecipe,
   RatingLevel,
@@ -188,6 +189,7 @@ import type {
 } from '../types/generated/statements_analytics/index.js';
 import type {
   AggregatedMetric,
+  MetricSeriesEntry,
   BrinsonPeriodResult,
   CarinoLinkedAttribution,
   CreditVolReport,
@@ -316,6 +318,7 @@ export type {
   InflationExpectedRelease,
   InflationObservation,
   MarketScalar,
+  OvernightProjection,
   PeriodPlan,
   ScheduleSpec,
   ScorecardScale,
@@ -466,6 +469,7 @@ export type {
 };
 export type {
   AggregatedMetric,
+  MetricSeriesEntry,
   BrinsonPeriodResult,
   CarinoLinkedAttribution,
   CreditVolReport,
@@ -685,8 +689,9 @@ type HostValuationResult = import('../types/valuation-result.js').ValuationResul
  */
 export type ValuationResult = Omit<
   HostValuationResult,
-  'details' | 'explanation' | 'provenance'
+  'details' | 'explanation' | 'provenance' | 'metric_failure'
 > & {
+  metric_failure?: NonNullable<HostValuationResult['metric_failure']>;
   details?: NonNullable<HostValuationResult['details']>;
   explanation?: NonNullable<HostValuationResult['explanation']>;
   provenance?: NonNullable<HostValuationResult['provenance']>;
@@ -706,6 +711,14 @@ export type PositionValue = WithFields<
 export type PortfolioValuation = WithFields<
   generated.portfolio.PortfolioValuation,
   { position_values: { [positionId: string]: PositionValue } }
+>;
+
+/**
+ * Reporting envelope whose metrics are derived from the embedded host valuation.
+ */
+export type PortfolioResult = WithFields<
+  generated.portfolio.PortfolioResult,
+  { valuation: PortfolioValuation }
 >;
 
 /**
@@ -838,24 +851,6 @@ export interface ReturnContributionResult {
    * Diagnostic warnings.
    */
   warnings?: string[];
-}
-
-/**
- * One decoded series entry of `portfolio.portfolioMetricsSeries`.
- */
-export interface PortfolioMetricSeriesEntry {
-  /**
-   * Decoded key components after the base metric (e.g. `["USD-OIS", "10y"]`).
-   */
-  components: string[];
-  /**
-   * Portfolio total for this entry.
-   */
-  total: number;
-  /**
-   * Totals by entity id.
-   */
-  by_entity: Record<string, number>;
 }
 
 /**
@@ -1135,7 +1130,7 @@ export interface VolSurfaceOptions {
 }
 
 /**
- * FX quote convention declarations and optional 10-delta wings and expiry clock.
+ * Optional 10-delta wings and expiry clock of an `FxDeltaVolSurface`.
  */
 export interface FxDeltaVolSurfaceOptions {
   /**
@@ -1146,18 +1141,6 @@ export interface FxDeltaVolSurfaceOptions {
    * 10-delta butterfly per expiry; must match `expiries` length and be paired with `rr10d`.
    */
   bf10d?: NumericArray | null;
-  /**
-   * FX delta convention; specify `"forward_unadjusted"`.
-   */
-  deltaConvention: 'forward_unadjusted';
-  /**
-   * ATM quote convention; specify `"delta_neutral_straddle"`.
-   */
-  atmConvention: 'delta_neutral_straddle';
-  /**
-   * Butterfly quote convention; specify `"smile"`.
-   */
-  butterflyConvention: 'smile';
   /**
    * Optional volatility expiry clock mapping expiry dates to option expiry times.
    */

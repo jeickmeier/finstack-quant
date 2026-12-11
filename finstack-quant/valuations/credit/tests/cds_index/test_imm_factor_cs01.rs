@@ -62,7 +62,16 @@ fn imm_20th_schedule_for_index_synthetic() {
     let cds = idx
         .to_synthetic_cds()
         .expect("valid to_synthetic_cds fixture");
-    let schedule_dates = cds.isda_coupon_schedule().unwrap();
+    // Premium-leg payment dates; the CDS schedule needs no market data.
+    let schedule_dates: Vec<Date> = finstack_quant_cashflows::CashflowProvider::dated_cashflows(
+        &cds,
+        &MarketContext::new(),
+        as_of,
+    )
+    .unwrap()
+    .into_iter()
+    .map(|(date, _)| date)
+    .collect();
     // Internal coupon dates (excluding first and last) should be near the 20th.
     for d in schedule_dates
         .iter()
@@ -104,9 +113,7 @@ fn index_factor_scales_pv() {
 
     let cons: Vec<CdsIndexConstituent> = names
         .iter()
-        .map(|(n, hid)| {
-            CdsIndexConstituent::active(CreditParams::corporate_standard(*n, *hid), 1.0 / 5.0)
-        })
+        .map(|(n, hid)| CdsIndexConstituent::active(CreditParams::new(*n, 0.40, *hid), 1.0 / 5.0))
         .collect();
 
     let preset = CdsIndexParams::cdx_na_ig(42, 1, 100.0);

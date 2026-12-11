@@ -8,39 +8,25 @@ use crate::math::interp::exact_f64_eq;
 use crate::{Error, Result};
 
 /// A finite, right-continuous piecewise-constant curve.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawPiecewiseConstantCurve")]
 pub struct PiecewiseConstantCurve {
     /// Knot times in years, strictly increasing and starting at exactly zero.
     /// Each entry is the left edge of the interval its value applies to.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(length(min = 1), inner(range(min = 0.0)))
-    )]
+    #[schemars(length(min = 1), inner(range(min = 0.0)))]
     times: Vec<f64>,
     /// Curve value on each interval, finite and non-negative. Same length as
     /// `times`; `values[i]` applies over `[times[i], times[i + 1])`.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(length(min = 1), inner(range(min = 0.0)))
-    )]
+    #[schemars(length(min = 1), inner(range(min = 0.0)))]
     values: Vec<f64>,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawPiecewiseConstantCurve {
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(length(min = 1), inner(range(min = 0.0)))
-    )]
+    #[schemars(length(min = 1), inner(range(min = 0.0)))]
     times: Vec<f64>,
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(length(min = 1), inner(range(min = 0.0)))
-    )]
+    #[schemars(length(min = 1), inner(range(min = 0.0)))]
     values: Vec<f64>,
 }
 

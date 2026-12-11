@@ -13,8 +13,7 @@ use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 /// Stochastic pricing result for a structured credit deal.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StochasticPricingResult {
     /// Net present value of the deal
@@ -69,7 +68,7 @@ pub struct StochasticPricingResult {
     /// Number of simulated scenario paths (`2 × pricing_mode.num_paths` with
     /// antithetic pairing, `pricing_mode.num_paths` without).
     #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub num_paths: usize,
 
     /// Pricing mode used.
@@ -250,8 +249,7 @@ impl StochasticPricingResult {
 }
 
 /// Tranche-level pricing result.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TranchePricingResult {
     /// Tranche identifier
@@ -292,7 +290,7 @@ pub struct TranchePricingResult {
         default,
         serialize_with = "finstack_quant_core::wire::count::serialize"
     )]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub paths_with_principal: usize,
 
     /// Credit duration (price sensitivity to credit spread)
@@ -413,8 +411,9 @@ impl TranchePricingResult {
 /// Test coverage:
 /// `tests/instruments/structured_credit/unit/{stochastic_pricing_tests,stochastic_tranche_pv_tests}`
 /// plus the convergence tests.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum StructuredCreditPricingMode {
     /// Monte Carlo pricing with a specified number of independent estimators.
@@ -425,7 +424,7 @@ pub enum StructuredCreditPricingMode {
         /// Sample standard error and the Student-t interval use this estimator
         /// count, with `num_paths - 1` degrees of freedom.
         #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
-        #[cfg_attr(feature = "json-schema", schemars(with = "u32", range(min = 2)))]
+        #[schemars(with = "u32", range(min = 2))]
         num_paths: usize,
         /// Pair each estimator's path with its sign-flipped mirror.
         antithetic: bool,
@@ -470,8 +469,19 @@ impl StructuredCreditPricingMode {
 }
 
 /// Tranche seniority levels
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]

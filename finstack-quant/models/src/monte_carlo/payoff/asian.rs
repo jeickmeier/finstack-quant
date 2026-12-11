@@ -42,8 +42,9 @@ pub fn default_fixing_steps(num_steps: usize) -> Vec<usize> {
 /// Serialized as `"arithmetic"` / `"geometric"`; this is the single definition
 /// shared by the Monte Carlo payoffs and the `averaging_method` wire field of
 /// the Asian option instruments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum AveragingMethod {
     /// Arithmetic average: (1/n) Σ S_i
@@ -579,7 +580,6 @@ mod tests {
                     geometric.reset();
                     for (step, spot) in spots.into_iter().enumerate() {
                         let mut paired_state = create_state(step, spot);
-                        paired_state.add_cashflow(0.5, 17.0);
                         let mut arithmetic_state = paired_state.clone();
                         let mut geometric_state = paired_state.clone();
                         pair.on_event(&mut paired_state).expect("paired event");
@@ -592,8 +592,6 @@ mod tests {
                         assert_eq!(paired_state.step, step);
                         assert_eq!(paired_state.time.to_bits(), (step as f64 * 0.1).to_bits());
                         assert_eq!(paired_state.spot(), Some(spot));
-                        assert_eq!(paired_state.cashflows(), arithmetic_state.cashflows());
-                        assert_eq!(paired_state.cashflows(), geometric_state.cashflows());
                         for (actual, expected) in [
                             (
                                 pair.value(Currency::USD).expect("paired target"),

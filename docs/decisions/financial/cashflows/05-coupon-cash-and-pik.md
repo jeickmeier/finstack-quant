@@ -270,7 +270,7 @@ restores the complete parent amount and allocates cash/PIK once.
 
 Coupon split is explicit or cash by default; a payment program can override it. The builder adds aggregate positive PIK before explicit principal movements and amortization. Negative cash coupon rates are supported; de-capitalizing a net PIK coupon is not. Overflow or nonfinite settlement results fail. Source comments justify segmenting by economic principal changes rather than adjusted payment dates.
 
-`CouponType::split_parts` accepts sum error up to `1e-9`, while `CompiledFloatingCoupon::compile` requires `1e-12`. A split accepted for a fixed coupon can fail for a floating coupon without economic changes.
+`CouponType::split_parts` accepts sum error up to `1e-9`, while `CompiledFloatingCoupon::compile_with_nominal_dates` requires `1e-12`. A split accepted for a fixed coupon can fail for a floating coupon without economic changes.
 
 ## Alternatives and ownership limits
 

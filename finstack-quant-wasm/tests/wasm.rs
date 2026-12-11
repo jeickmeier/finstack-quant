@@ -3,6 +3,8 @@
 //! Former top-level `tests/*.rs` binaries are modules of this one target
 //! so the crate links once instead of once per file.
 
+// Reads `src/api` from disk, so it runs natively only.
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "boundary_signatures.rs"]
 mod boundary_signatures;
 #[path = "return_shapes.rs"]

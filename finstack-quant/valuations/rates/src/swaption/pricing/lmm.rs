@@ -7,7 +7,6 @@
 use super::bermudan::{apply_exercise_today, require_discount_curve, settled_result};
 use super::lmm_bermudan::{LmmBermudanSwap, price_bermudan_lmm};
 use crate::swaption::BermudanSwaption;
-use crate::swaption::BermudanType;
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::dates::{DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -119,9 +118,7 @@ impl BermudanSwaptionLmmPricer {
                 "projection and both discount curves must be identical",
             ));
         }
-        if swaption.settlement != SettlementType::Physical
-            || swaption.bermudan_type != BermudanType::CoTerminal
-        {
+        if swaption.settlement != SettlementType::Physical {
             return Err(unsupported("requires physical co-terminal settlement"));
         }
         if !float.spread_bp.is_zero()
@@ -399,6 +396,32 @@ mod tests {
     use rust_decimal::Decimal;
     use time::macros::date;
 
+    /// European swaption on the same underlying, exercisable only at the
+    /// Bermudan's first exercise date.
+    fn european_at_first_exercise(contract: &BermudanSwaption) -> crate::swaption::Swaption {
+        let first_exercise = contract.first_exercise().expect("first exercise");
+        let mut fixed = contract.underlying_fixed_leg.clone();
+        fixed.start = first_exercise;
+        let mut float = contract.underlying_float_leg.clone();
+        float.start = first_exercise;
+        crate::swaption::Swaption::builder()
+            .id(finstack_quant_core::types::InstrumentId::new(format!(
+                "{}-EURO",
+                contract.id.as_str()
+            )))
+            .option_type(contract.option_type)
+            .notional(contract.notional)
+            .expiry(first_exercise)
+            .settlement(contract.settlement)
+            .cash_settlement_method(crate::swaption::CashSettlementMethod::default())
+            .vol_model(crate::VolatilityModel::Black)
+            .vol_surface_id(contract.vol_surface_id.clone())
+            .underlying_fixed_leg(fixed)
+            .underlying_float_leg(float)
+            .build()
+            .expect("European contract")
+    }
+
     fn supported_contract() -> (Date, BermudanSwaption, MarketContext) {
         let as_of = date!(2025 - 01 - 02);
         let start = date!(2026 - 01 - 02);
@@ -484,7 +507,7 @@ mod tests {
                 .expect("LMM price")
                 .value
                 .amount();
-            let mut european = contract.to_european().expect("European contract");
+            let mut european = european_at_first_exercise(&contract);
             european.instrument_pricing_overrides =
                 InstrumentPricingOverrides::default().with_implied_volatility(0.0);
             let expected = european
@@ -640,9 +663,6 @@ mod tests {
                 s.underlying_float_leg.day_count = DayCount::Act365F
             }),
             ("physical", |s| s.settlement = SettlementType::Cash),
-            ("co-terminal", |s| {
-                s.bermudan_type = BermudanType::NonCoTerminal
-            }),
             ("exercise", |s| {
                 s.exercise_schedule.exercise_dates[0] += time::Duration::days(1)
             }),
@@ -726,7 +746,6 @@ mod tests {
     #[test]
     fn mc_paths_override_and_model_validations_hold() {
         use crate::RATES;
-        use crate::swaption::{BermudanSwaptionPricer, BermudanType};
         use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
         use finstack_quant_valuations_core::metrics::MetricId;
         use finstack_quant_valuations_core::pricer::{ModelKey, PricerRegistry};
@@ -763,14 +782,5 @@ mod tests {
             )
             .expect_err("LmmMonteCarlo must reject HwSigmaVega");
         assert!(vega_err.to_string().contains("HullWhite1F"));
-
-        let mut non_coterminal = option;
-        non_coterminal.bermudan_type = BermudanType::NonCoTerminal;
-        assert!(
-            BermudanSwaptionPricer::lsmc()
-                .price_dyn(&non_coterminal, &market, as_of)
-                .is_err(),
-            "LSMC must reject NonCoTerminal BermudanSwaption"
-        );
     }
 }

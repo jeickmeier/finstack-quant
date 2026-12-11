@@ -13,9 +13,7 @@ use crate::Portfolio;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_factor::{
-    BumpSizeConfig, FactorDefinition, FactorType, MarketMapping, SensitivityMatrix,
-};
+use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, SensitivityMatrix};
 use finstack_quant_valuations::instruments::Instrument;
 
 /// Engine rows for `portfolio`: `(position_id, instrument, scale_factor)` in
@@ -39,31 +37,16 @@ pub(crate) fn portfolio_rows(portfolio: &Portfolio) -> Vec<(String, &dyn Instrum
         .collect()
 }
 
-/// Whether `factor` is a hierarchy credit factor: a [`FactorType::Credit`]
-/// factor whose [`MarketMapping::CurveParallel`] names no curves.
-///
-/// Such a factor has no market bump of its own; its exposure comes from the
-/// per-position issuer CS01 scaled by the calibrated beta of the factor
-/// assignment, which only [`crate::factor_model::FactorModel`] holds.
-///
-/// # Arguments
-///
-/// * `factor` - Factor definition to classify.
-pub(crate) fn uses_assignment_driven_credit_shock(factor: &FactorDefinition) -> bool {
-    matches!(factor.factor_type, FactorType::Credit)
-        && matches!(
-            factor.market_mapping,
-            MarketMapping::CurveParallel { ref curve_ids, .. } if curve_ids.is_empty()
-        )
-}
-
-/// Reject hierarchy credit factors, whose exposure the free engines cannot
-/// compute (every cell would silently be zero).
-fn reject_assignment_driven_credit_factors(factors: &[FactorDefinition]) -> Result<()> {
-    match factors
-        .iter()
-        .find(|factor| uses_assignment_driven_credit_shock(factor))
-    {
+/// Reject factors the free engines cannot give an exposure (every cell would
+/// silently be zero): hierarchy credit factors, and mappings that name no
+/// market object.
+fn reject_factors_without_exposure(factors: &[FactorDefinition]) -> Result<()> {
+    for factor in factors {
+        if !factor.is_assignment_driven() {
+            factor.validate_mapping()?;
+        }
+    }
+    match factors.iter().find(|factor| factor.is_assignment_driven()) {
         Some(factor) => Err(Error::Validation(format!(
             "credit factor '{}' maps to no curve (a credit hierarchy factor); its exposure \
              comes from the factor assignment, so compute it with \
@@ -83,8 +66,8 @@ fn reject_assignment_driven_credit_factors(factors: &[FactorDefinition]) -> Resu
 /// `portfolio.base_currency` with spot FX on each bumped market at `as_of`.
 /// Rows follow portfolio position order and columns follow `factors`.
 ///
-/// Credit hierarchy factors ([`FactorType::Credit`] with an empty
-/// [`MarketMapping::CurveParallel`] curve list, as emitted by credit-factor
+/// Credit hierarchy factors ([`FactorType::Credit`](finstack_quant_factor::FactorType::Credit) with an empty
+/// [`MarketMapping::CurveParallel`](finstack_quant_factor::MarketMapping::CurveParallel) curve list, as emitted by credit-factor
 /// calibration) are rejected: their exposure is the issuer CS01 scaled by the
 /// calibrated beta of each factor assignment, which needs a
 /// [`crate::factor_model::FactorModel`] and its
@@ -100,8 +83,10 @@ fn reject_assignment_driven_credit_factors(factors: &[FactorDefinition]) -> Resu
 ///   convert cross-currency positions.
 /// * `as_of` - Valuation date for pricing and spot FX lookup.
 /// * `bump_config` - Bump sizes per factor; `None` selects
-///   [`BumpSizeConfig::default`] (1 bp for rates/credit, 1 % for relative
-///   factors).
+///   [`BumpSizeConfig::default`] (1 bp for rates, 1 CDS par-spread bp for
+///   credit, 1 % for relative factors). A credit factor mapped to a hazard
+///   curve re-solves the curve from its shocked par spreads, so the curve
+///   needs a calibration recipe.
 ///
 /// # Returns
 ///
@@ -140,7 +125,7 @@ pub fn compute_factor_sensitivities(
     as_of: Date,
     bump_config: Option<BumpSizeConfig>,
 ) -> Result<SensitivityMatrix> {
-    reject_assignment_driven_credit_factors(factors)?;
+    reject_factors_without_exposure(factors)?;
     DeltaBasedEngine::new(bump_config.unwrap_or_default()).compute_sensitivities(
         &portfolio_rows(portfolio),
         factors,
@@ -181,7 +166,8 @@ pub fn compute_factor_sensitivities(
 /// # Errors
 ///
 /// Returns [`Error::Validation`] for a credit hierarchy factor, an invalid
-/// scenario grid, a non-finite weight, PV, or P&L. Propagates market-bump,
+/// scenario grid, a grid whose largest move reaches 100% of an equity spot or
+/// FX rate, a non-finite weight, PV, or P&L. Propagates market-bump,
 /// instrument-pricing, and FX-conversion failures.
 ///
 /// # Examples
@@ -211,7 +197,7 @@ pub fn compute_pnl_profiles(
     bump_config: Option<BumpSizeConfig>,
     n_points: Option<usize>,
 ) -> Result<Vec<FactorPnlProfile>> {
-    reject_assignment_driven_credit_factors(factors)?;
+    reject_factors_without_exposure(factors)?;
     FullRepricingEngine::new(
         bump_config.unwrap_or_default(),
         n_points.unwrap_or(DEFAULT_PNL_SCENARIO_POINTS),
@@ -239,6 +225,7 @@ mod tests {
     use finstack_quant_factor::{
         FactorCovarianceMatrix, FactorId, FactorModelConfig, RiskMeasure, UnmatchedPolicy,
     };
+    use finstack_quant_factor::{FactorType, MarketMapping};
     use finstack_quant_valuations::instruments::equity::spot::Equity;
     use std::sync::Arc;
 
@@ -290,6 +277,37 @@ mod tests {
             )
             .build()
             .expect("portfolio builds")
+    }
+
+    /// S18 (S-4). A 1% equity factor on a 301-point grid reaches shifts of
+    /// ±150: the spot multiplier 1 − 1.5 = −0.5 prices the index at −50% of
+    /// its level. Grids whose largest move reaches 100% of a multiplicative
+    /// mapping are rejected, naming the factor; 101 points (±50%) still run.
+    /// (FX moves of −100% or worse are already refused by the FX bump.)
+    #[test]
+    fn profile_grids_reaching_a_full_multiplicative_move_are_rejected() {
+        use finstack_quant_core::market_data::scalars::MarketScalar;
+        let market =
+            fx_market().insert_price("SPX", MarketScalar::unitless(100.0).expect("scalar"));
+        let book = portfolio(vec![equity_position("EUR", Currency::EUR, 1.0)]);
+        let factors = vec![FactorDefinition {
+            id: FactorId::new("SPX"),
+            factor_type: FactorType::Equity,
+            market_mapping: MarketMapping::EquitySpot {
+                tickers: vec!["SPX".into()],
+            },
+            description: None,
+        }];
+
+        let err = compute_pnl_profiles(&book, &factors, &market, as_of(), None, Some(301))
+            .expect_err("±150% spot move");
+        let message = err.to_string();
+        assert!(
+            message.contains("SPX") && message.contains("100%"),
+            "{message}"
+        );
+
+        assert!(compute_pnl_profiles(&book, &factors, &market, as_of(), None, Some(101)).is_ok());
     }
 
     #[test]

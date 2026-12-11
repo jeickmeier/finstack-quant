@@ -6,8 +6,7 @@ use super::types::*;
 use serde::{Deserialize, Serialize};
 
 /// Structural validation diagnostics for a scenario specification.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioValidationReport {
     /// Whether the specification passed all structural checks.
@@ -180,6 +179,9 @@ impl OperationSpec {
                         "Equity IDs cannot be empty".into(),
                     ));
                 }
+                for id in ids {
+                    check_id(id, "equity id")?;
+                }
                 check_finite(*pct, "pct")?;
                 check_price_pct_floor(*pct, "pct")?;
             }
@@ -203,9 +205,7 @@ impl OperationSpec {
             } => {
                 check_rate_curve_kind(*curve_kind)?;
                 check_id(curve_id.as_str(), "curve_id")?;
-                if let Some(discount_curve_id) = discount_curve_id {
-                    check_id(discount_curve_id.as_str(), "discount_curve_id")?;
-                }
+                check_discount_curve_id(*curve_kind, discount_curve_id.as_ref())?;
                 check_finite(*bp, "bp")?;
             }
             OperationSpec::CurveNodeBp {
@@ -217,9 +217,7 @@ impl OperationSpec {
             } => {
                 check_rate_curve_kind(*curve_kind)?;
                 check_id(curve_id.as_str(), "curve_id")?;
-                if let Some(discount_curve_id) = discount_curve_id {
-                    check_id(discount_curve_id.as_str(), "discount_curve_id")?;
-                }
+                check_discount_curve_id(*curve_kind, discount_curve_id.as_ref())?;
                 check_nodes(nodes)?;
             }
             OperationSpec::CommodityCurveParallelPct { curve_id, pct } => {
@@ -304,9 +302,7 @@ impl OperationSpec {
                     .validate()
                     .map_err(|err| crate::error::Error::Validation(err.to_string()))?;
                 check_finite(*bp, "bp")?;
-                if let Some(dcid) = discount_curve_id {
-                    check_id(dcid.as_str(), "discount_curve_id")?;
-                }
+                check_discount_curve_id(*curve_kind, discount_curve_id.as_ref())?;
             }
             OperationSpec::HierarchyCommodityCurveParallelPct { target, pct } => {
                 target
@@ -354,6 +350,24 @@ pub(super) fn check_rate_curve_kind(kind: CurveKind) -> crate::error::Result<()>
     Ok(())
 }
 
+/// A discount curve pairs only with a par-CDS bump, whose hazard curve is
+/// re-bootstrapped against it; discount, forward and inflation bumps shift
+/// their own curve directly and would silently ignore one.
+fn check_discount_curve_id(
+    kind: CurveKind,
+    discount_curve_id: Option<&finstack_quant_core::types::CurveId>,
+) -> crate::error::Result<()> {
+    let Some(discount_curve_id) = discount_curve_id else {
+        return Ok(());
+    };
+    if kind != CurveKind::ParCDS {
+        return Err(crate::error::Error::Validation(format!(
+            "discount_curve_id applies only to par_cds curve bumps, not {kind:?}; remove it"
+        )));
+    }
+    check_id(discount_curve_id.as_str(), "discount_curve_id")
+}
+
 fn map_core_validation(err: finstack_quant_core::Error) -> crate::error::Error {
     match err {
         finstack_quant_core::Error::Validation(msg) => crate::error::Error::Validation(msg),
@@ -365,8 +379,16 @@ pub(super) fn check_finite(val: f64, name: &str) -> crate::error::Result<()> {
     finstack_quant_core::validation::validate_f64_finite(val, name).map_err(map_core_validation)
 }
 
+/// Reject a blank identifier, or one with leading or trailing whitespace: a
+/// padded id such as `"SPX "` names nothing in the market.
 pub(super) fn check_id(id: &str, name: &str) -> crate::error::Result<()> {
-    finstack_quant_core::validation::validate_non_blank(id, name).map_err(map_core_validation)
+    finstack_quant_core::validation::validate_non_blank(id, name).map_err(map_core_validation)?;
+    if id.trim() != id {
+        return Err(crate::error::Error::Validation(format!(
+            "Invalid {name}: {id:?} has leading or trailing whitespace"
+        )));
+    }
+    Ok(())
 }
 
 pub(super) fn check_pct_floor(val: f64, name: &str) -> crate::error::Result<()> {

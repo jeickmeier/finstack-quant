@@ -70,10 +70,6 @@ py_getters!(PyCapFloor("CapFloor", module = "finstack_quant.valuations.instrumen
 
     calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
 
-    exercise_style -> PyResult<String> = label(&s.inner.exercise_style);
-
-    settlement -> PyResult<String> = label(&s.inner.settlement);
-
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
     forward_curve_id -> String = s.inner.forward_curve_id.to_string();
@@ -122,12 +118,6 @@ py_builder_setters!(PyCapFloorBuilder("CapFloorBuilder", module = "finstack_quan
         let convention = value.parse().map_err(crate::errors::core_to_py)?;
     } => |b| b.business_day_convention(convention);
     calendar_id(value: &str) => |b| b.calendar_id(CalendarId::new(value.to_string()));
-    exercise_style(value: &str) {
-        let style = parse_label(value, "exercise_style")?;
-    } => |b| b.exercise_style(style);
-    settlement(value: &str) {
-        let settlement = parse_label(value, "settlement")?;
-    } => |b| b.settlement(settlement);
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
     index_id(value: &str) => |b| b.index_id(value.into());
     forward_curve_id(value: &str) => |b| b.forward_curve_id(CurveId::new(value.to_string()));

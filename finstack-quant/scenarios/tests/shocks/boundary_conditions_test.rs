@@ -42,12 +42,11 @@ fn test_zero_percent_shock() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -88,12 +87,11 @@ fn test_negative_shock() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -134,12 +132,11 @@ fn test_very_large_shock() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -182,12 +179,11 @@ fn test_negative_100_percent_shock_on_equity_is_accepted() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -226,12 +222,11 @@ fn test_shock_beyond_negative_100_percent_on_equity_is_rejected() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -278,12 +273,11 @@ fn test_negative_100_percent_fx_shock_is_rejected() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -319,12 +313,11 @@ fn test_shock_nonexistent_market_data() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -359,27 +352,19 @@ fn test_shock_nonexistent_statement_node() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
 
-    let report = engine
+    let error = engine
         .apply(&scenario, &mut ctx)
-        .expect("apply completes; missing statement nodes surface as warnings");
-    assert!(
-        report
-            .warnings
-            .iter()
-            .any(|w| w.to_string().contains("NONEXISTENT")),
-        "expected warning for missing statement node, got {:?}",
-        report.warnings
-    );
+        .expect_err("a missing statement node is an error");
+    assert!(error.to_string().contains("NONEXISTENT"), "{error}");
 }
 
 #[test]
@@ -420,12 +405,11 @@ fn test_curve_parallel_shock_zero_bp() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -455,7 +439,10 @@ fn test_statement_shock_negative_percent() {
         values.insert(period.id, AmountOrScalar::Scalar(100.0));
     }
 
-    model.add_node(NodeSpec::new("Revenue", NodeType::Value).with_values(values));
+    model.nodes.insert(
+        "Revenue".into(),
+        NodeSpec::new("Revenue", NodeType::Value).with_values(values),
+    );
 
     let scenario = ScenarioSpec {
         id: "negative_stmt".into(),
@@ -469,12 +456,11 @@ fn test_statement_shock_negative_percent() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -519,12 +505,11 @@ fn test_curve_shock_nonexistent_curve() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -554,7 +539,10 @@ fn test_statement_assign_extreme_value() {
         values.insert(period.id, AmountOrScalar::Scalar(100.0));
     }
 
-    model.add_node(NodeSpec::new("TestNode", NodeType::Value).with_values(values));
+    model.nodes.insert(
+        "TestNode".into(),
+        NodeSpec::new("TestNode", NodeType::Value).with_values(values),
+    );
 
     let scenario = ScenarioSpec {
         id: "extreme_assign".into(),
@@ -568,12 +556,11 @@ fn test_statement_assign_extreme_value() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };

@@ -274,6 +274,40 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Peer filter, period basis, scoring dimensions and multiple columns for a relative value report.",
+  "examples": [
+    {
+      "dimensions": [
+        {
+          "direction": "higher_is_cheap",
+          "label": "spread vs leverage",
+          "weight": 1.0,
+          "x_extractor": {
+            "named": "leverage"
+          },
+          "y_extractor": {
+            "named": "oas_bp"
+          }
+        }
+      ],
+      "filter": {
+        "countries": [],
+        "excluded_tags": [],
+        "gics_industries": [],
+        "gics_sectors": [
+          "Energy"
+        ],
+        "market_cap_max": null,
+        "market_cap_min": null,
+        "ratings": [],
+        "required_tags": [],
+        "selectors": []
+      },
+      "multiples": [
+        "ev_ebitda"
+      ],
+      "period_basis": "ltm"
+    }
+  ],
   "properties": {
     "dimensions": {
       "description": "Scoring dimensions, in the order the report returns them. May be empty\nwhen `multiples` is not.",

@@ -416,13 +416,6 @@ export interface D_090A2E8Da3E1C2418317 {
    */
   past_fixings?: [Date1, number][];
   /**
-   * Explicit path model selection.
-   *
-   * `AtmTermGbm` is an ATM-term-structure approximation and does not model
-   * equity strike skew; callers must opt into that limitation.
-   */
-  path_model: "atm_term_gbm";
-  /**
    * Contractual payment dates for coupons and early redemption.
    *
    * Each entry corresponds to `observation_dates` at the same index.

@@ -5,6 +5,7 @@
 //! Criterion cases, outside `b.iter`.
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
+use finstack_quant_core::math::integration::GaussHermiteQuadrature;
 use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_models::correlation::{
     Copula, CopulaSpec, CreditExposure, GaussianCopula, MultiFactorCopula, PortfolioLossConfig,
@@ -91,20 +92,20 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
         let (pds, avg_pd, rho) = copula_pds_fixture();
         let copula = GaussianCopula::new();
         let spec = CopulaSpec::gaussian();
+        let rule = GaussHermiteQuadrature::new(20).expect("Gauss-Hermite rule");
         let thresholds: Vec<f64> = pds
             .iter()
             .map(|&pd| spec.default_threshold(pd).expect("gaussian threshold"))
             .collect();
         let eval = |ths: &[f64]| -> f64 {
-            copula
-                .integrate_fn(&|factors| {
-                    let mut sum = 0.0;
-                    for &th in ths {
-                        sum += copula.conditional_default_prob(th, factors, rho);
-                    }
-                    Ok(sum / ths.len() as f64)
-                })
-                .expect("gaussian copula integrate")
+            rule.integrate(|z| {
+                let mut sum = 0.0;
+                for &th in ths {
+                    sum += copula.conditional_default_prob(th, &[z], rho);
+                }
+                Ok(sum / ths.len() as f64)
+            })
+            .expect("gaussian copula integrate")
         };
         let first = eval(&thresholds);
         let second = eval(&thresholds);
@@ -124,20 +125,26 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
         let (pds, avg_pd, rho) = copula_pds_fixture();
         let copula = StudentTCopula::new(5.0).expect("valid Student-t copula");
         let spec = CopulaSpec::student_t(5.0).expect("valid Student-t spec");
+        let rule = GaussHermiteQuadrature::new(20).expect("Gauss-Hermite rule");
+        let mixing = StudentTCopula::mixing_quadrature(5.0, 20).expect("mixing quadrature");
+        let inv_sqrt_pi = 1.0 / std::f64::consts::PI.sqrt();
         let thresholds: Vec<f64> = pds
             .iter()
             .map(|&pd| spec.default_threshold(pd).expect("student-t threshold"))
             .collect();
         let eval = |ths: &[f64]| -> f64 {
-            copula
-                .integrate_fn(&|factors| {
+            let mut total = 0.0;
+            for &(scale, scale_weight) in &mixing {
+                for (&z, &hermite_weight) in rule.get_points().iter().zip(rule.get_weights()) {
                     let mut sum = 0.0;
+                    let factors = [std::f64::consts::SQRT_2 * z, scale];
                     for &th in ths {
-                        sum += copula.conditional_default_prob(th, factors, rho);
+                        sum += copula.conditional_default_prob(th, &factors, rho);
                     }
-                    Ok(sum / ths.len() as f64)
-                })
-                .expect("student-t copula integrate")
+                    total += hermite_weight * inv_sqrt_pi * scale_weight * (sum / ths.len() as f64);
+                }
+            }
+            total
         };
         let first = eval(&thresholds);
         let second = eval(&thresholds);
@@ -157,20 +164,22 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
         let (pds, avg_pd, rho) = copula_pds_fixture();
         let copula = RandomFactorLoadingCopula::new(0.15).expect("valid RFL copula");
         let spec = CopulaSpec::random_factor_loading(0.15);
+        let rule = GaussHermiteQuadrature::new(20).expect("Gauss-Hermite rule");
         let thresholds: Vec<f64> = pds
             .iter()
             .map(|&pd| spec.default_threshold(pd).expect("RFL threshold"))
             .collect();
         let eval = |ths: &[f64]| -> f64 {
-            copula
-                .integrate_fn(&|factors| {
+            rule.integrate(|eta| {
+                rule.integrate(|z| {
                     let mut sum = 0.0;
                     for &th in ths {
-                        sum += copula.conditional_default_prob(th, factors, rho);
+                        sum += copula.conditional_default_prob(th, &[z, eta], rho);
                     }
                     Ok(sum / ths.len() as f64)
                 })
-                .expect("RFL copula integrate")
+            })
+            .expect("RFL copula integrate")
         };
         let first = eval(&thresholds);
         let second = eval(&thresholds);
@@ -190,20 +199,22 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
         let (pds, avg_pd, rho) = copula_pds_fixture();
         let copula = MultiFactorCopula::new();
         let spec = CopulaSpec::multi_factor();
+        let rule = GaussHermiteQuadrature::new(10).expect("Gauss-Hermite rule");
         let thresholds: Vec<f64> = pds
             .iter()
             .map(|&pd| spec.default_threshold(pd).expect("multi-factor threshold"))
             .collect();
         let eval = |ths: &[f64]| -> f64 {
-            copula
-                .integrate_fn(&|factors| {
+            rule.integrate(|z1| {
+                rule.integrate(|z2| {
                     let mut sum = 0.0;
                     for &th in ths {
-                        sum += copula.conditional_default_prob(th, factors, rho);
+                        sum += copula.conditional_default_prob(th, &[z1, z2], rho);
                     }
                     Ok(sum / ths.len() as f64)
                 })
-                .expect("multi-factor copula integrate")
+            })
+            .expect("multi-factor copula integrate")
         };
         let first = eval(&thresholds);
         let second = eval(&thresholds);

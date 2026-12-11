@@ -447,23 +447,6 @@ export default [
     "description": "`NaN`, written as `\"nan\"`."
   },
   {
-    "path": "#/$defs/d_3c19fd4ab208f14be2b5",
-    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/ResultNumber"
-  },
-  {
-    "path": "#/$defs/d_3c19fd4ab208f14be2b5/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/ResultNumber/oneOf/0"
-  },
-  {
-    "path": "#/$defs/d_3c19fd4ab208f14be2b5/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/ResultNumber/oneOf/1",
-    "enum": [
-      "nan",
-      "inf",
-      "-inf"
-    ]
-  },
-  {
     "path": "#/$defs/d_46e9b9f749a497bf5bc2",
     "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/RunProvenance",
     "description": "What a result was evaluated from.\n\nA consumer that is handed a result checks this against the model, period\nplan and run it expects before trusting the cells."
@@ -897,8 +880,8 @@ export default [
     "path": "#/$defs/d_cf776b61125046d84b45/oneOf/1/properties/non_finite_value/properties/value",
     "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/EvalWarning/oneOf/1/properties/non_finite_value/properties/value",
     "description": "The actual non-finite value, encoded as `\"nan\"`, `\"inf\"`, or `\"-inf\"`.",
-    "ref": "#/$defs/ResultNumber",
-    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/ResultNumber"
+    "ref": "#/$defs/NonFiniteF64Wire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/NonFiniteF64Wire"
   },
   {
     "path": "#/$defs/d_cf776b61125046d84b45/oneOf/2",

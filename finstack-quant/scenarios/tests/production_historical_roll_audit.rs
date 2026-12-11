@@ -201,12 +201,11 @@ fn production_par_cds_spread_shock_rejects_uncalibrated_hazard_curve() {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: origin,
         };
         assert!(
-            ScenarioEngine::new().apply(&spec, &mut ctx).is_err(),
+            ScenarioEngine::default().apply(&spec, &mut ctx).is_err(),
             "R={recovery}: ParCDS spread shock must fail closed without a calibration recipe"
         );
     }
@@ -223,7 +222,7 @@ fn roll(ctx: &mut ExecutionContext, period: &str) -> finstack_quant_scenarios::R
         }],
         ..ScenarioSpec::default()
     };
-    ScenarioEngine::new()
+    ScenarioEngine::default()
         .apply(&spec, ctx)
         .expect("roll succeeds")
         .time_roll
@@ -276,7 +275,6 @@ fn production_time_roll_materializes_raw_index_fixings_before_curve_roll() {
         market: &mut market,
         model: None,
         instruments: Some(&mut instruments),
-        rate_bindings: None,
         calendar: None,
         as_of: origin,
     };

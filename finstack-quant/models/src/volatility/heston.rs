@@ -74,13 +74,14 @@ const HESTON_EXPONENT_REAL_LIMIT: f64 = 700.0;
 ///     spot: 100.0, strike: 100.0, rate: 0.05, dividend_yield: 0.0,
 ///     time_to_expiry: 1.0, option_type: OptionType::Call,
 /// };
-/// let call = finstack_quant_models::closed_form::heston_call_price_fourier(
+/// let call = finstack_quant_models::closed_form::heston_price(
 ///     &contract, &params, None,
 /// ).expect("checked Heston price");
 /// assert!(call > 0.0 && call < 100.0);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "RawHestonParams")]
 pub struct HestonParams {
     /// Initial variance (v₀ ≥ 0).
@@ -111,8 +112,7 @@ impl Default for HestonParams {
 ///
 /// Mirrors the current serialized field layout; conversion runs
 /// [`HestonParams::new`] validation and rejects unknown fields.
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawHestonParams {
     /// Initial variance.
@@ -277,31 +277,6 @@ impl HestonParams {
         // Evaluate both weights directly; either component can dominate.
         let initial_weight = if kt == 0.0 { 1.0 } else { -(-kt).exp_m1() / kt };
         self.theta * mean_weight + self.v0 * initial_weight
-    }
-
-    /// Return these parameters unchanged if the Feller condition holds,
-    /// otherwise return an error.
-    ///
-    /// Use this when the parameters will be used downstream in Monte Carlo
-    /// simulation where variance must stay strictly positive. Fourier-based
-    /// pricing does not require the Feller condition.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `2κθ ≤ σ²`.
-    pub fn require_feller(self) -> finstack_quant_core::Result<Self> {
-        if self.satisfies_feller() {
-            Ok(self)
-        } else {
-            Err(finstack_quant_core::Error::Validation(format!(
-                "Heston Feller condition violated: 2*kappa*theta ({:.6}) <= vol_of_vol^2 ({:.6}). \
-                 Variance process can reach zero, causing numerical issues in Monte Carlo. \
-                 Use satisfies_feller() to check, or omit require_feller() for \
-                 Fourier-only pricing.",
-                2.0 * self.kappa * self.theta,
-                self.vol_of_vol * self.vol_of_vol,
-            )))
-        }
     }
 }
 
@@ -534,21 +509,6 @@ mod tests {
     }
 
     #[test]
-    fn require_feller_accepts_only_strict_feller_parameters() {
-        let ok = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5).expect("valid");
-        assert_eq!(ok.require_feller().expect("satisfies Feller"), ok);
-
-        let violates = HestonParams::new(0.04, 0.5, 0.04, 0.5, -0.5).expect("valid");
-        let err = violates
-            .require_feller()
-            .expect_err("violates Feller condition");
-        assert!(
-            err.to_string().contains("Feller condition violated"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
     fn call_price_positive_and_bounded() {
         let p = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5).expect("valid");
         let call = {
@@ -557,7 +517,7 @@ mod tests {
                 q: 0.0,
                 model: p,
             };
-            crate::closed_form::heston_call_price_fourier(
+            crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: 100.0,
                     strike: 100.0,
@@ -587,7 +547,7 @@ mod tests {
         let call = {
             let dynamics =
                 &crate::monte_carlo::process::heston::HestonProcessParams { r, q, model: p };
-            crate::closed_form::heston_call_price_fourier(
+            crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: s,
                     strike: k,
@@ -628,7 +588,7 @@ mod tests {
                 q: 0.0,
                 model: p,
             };
-            crate::closed_form::heston_call_price_fourier(
+            crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: 100.0,
                     strike: 90.0,
@@ -648,7 +608,7 @@ mod tests {
                 q: 0.0,
                 model: p,
             };
-            crate::closed_form::heston_call_price_fourier(
+            crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: 100.0,
                     strike: 100.0,
@@ -668,7 +628,7 @@ mod tests {
                 q: 0.0,
                 model: p,
             };
-            crate::closed_form::heston_call_price_fourier(
+            crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: 100.0,
                     strike: 110.0,
@@ -699,7 +659,7 @@ mod tests {
                 q: 0.0,
                 model: p,
             };
-            crate::closed_form::heston_call_price_fourier(
+            crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: 100.0,
                     strike: 100.0,
@@ -761,7 +721,7 @@ mod tests {
                 q: 0.0,
                 model: p,
             };
-            crate::closed_form::heston_call_price_fourier(
+            crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: 100.0,
                     strike: 100.0,
@@ -803,7 +763,7 @@ mod tests {
             let call = {
                 let dynamics =
                     &crate::monte_carlo::process::heston::HestonProcessParams { r, q, model: p };
-                crate::closed_form::heston_call_price_fourier(
+                crate::closed_form::heston_price(
                     &crate::types::OptionContractParams {
                         spot,
                         strike,
@@ -870,7 +830,7 @@ mod tests {
                 q: 0.0,
                 model: p,
             };
-            crate::closed_form::heston_call_price_fourier(
+            crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: 100.0,
                     strike: 90.0,
@@ -892,7 +852,7 @@ mod tests {
                 q: 0.0,
                 model: p,
             };
-            crate::closed_form::heston_call_price_fourier(
+            crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: 100.0,
                     strike: 110.0,
@@ -932,7 +892,7 @@ mod tests {
                 q: 0.0,
                 model: p,
             };
-            crate::closed_form::heston_call_price_fourier(
+            crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: 100.0,
                     strike: 0.0,
@@ -969,7 +929,7 @@ mod tests {
                     q: 0.0,
                     model: params,
                 };
-                crate::closed_form::heston_call_price_fourier(
+                crate::closed_form::heston_price(
                     &crate::types::OptionContractParams {
                         spot: 100.0,
                         strike: 100.0,
@@ -1026,7 +986,7 @@ mod tests {
                     q: 0.02,
                     model: params,
                 };
-                crate::closed_form::heston_call_price_fourier(
+                crate::closed_form::heston_price(
                     &crate::types::OptionContractParams {
                         spot: 100.0,
                         strike,
@@ -1108,7 +1068,7 @@ mod tests {
                     q,
                     model: params,
                 };
-                crate::closed_form::heston_call_price_fourier(
+                crate::closed_form::heston_price(
                     &crate::types::OptionContractParams {
                         spot,
                         strike,

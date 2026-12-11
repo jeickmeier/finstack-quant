@@ -10,7 +10,6 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { FinstackQueryProvider } from "@/hooks/shared/use-finstack/use-finstack";
 import {
@@ -23,6 +22,7 @@ import { unwrap } from "@/workers/finstack-contract";
 import { serializeHost } from "../../src/codec.mjs";
 import { useWorkerHarness } from "../shared/worker/use-worker-harness";
 import { budget } from "../shared/budget";
+import { clickWhenEnabled } from "../shared/submit";
 import {
   deterministicConfigJson,
   evaluatedObservations,
@@ -238,13 +238,12 @@ it(
       </FinstackQueryProvider>,
     );
     const button = await screen.findByRole("button", { name: "Forecast" });
+    await clickWhenEnabled(button);
     await waitFor(
-      async () => {
-        await userEvent.click(button);
+      () =>
         expect(
           screen.queryByRole("table", { name: "Forecast covenant breaches" }),
-        ).toBeTruthy();
-      },
+        ).toBeTruthy(),
       { timeout: budget(10000) },
     );
     const rows = within(

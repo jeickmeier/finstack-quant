@@ -53,12 +53,11 @@ fn test_curve_parallel_shock() {
             resolution_mode: Default::default(),
         };
 
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         let mut ctx = ExecutionContext {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: base_date,
         };
@@ -117,13 +116,12 @@ fn test_equity_price_shock() {
     };
 
     // Apply scenario
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -216,12 +214,11 @@ fn test_vol_surface_parallel_shock() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -271,12 +268,11 @@ fn test_base_correlation_parallel_shock() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };

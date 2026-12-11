@@ -111,7 +111,7 @@ absolute and relative bounds of `1e-12`; Cholesky reconstruction uses `1e-11`
 absolute, the deterministic statistics pair `1e-10` absolute, and Black-Scholes
 against independent `math.erfc` arithmetic `1e-10` absolute. The fixed Gaussian
 conditional-PD fixture uses `1e-11` absolute against `math.erfc`, matching the
-owning CDF precision gate for the current `statrs` approximation. MC sanity guards use
+owning CDF precision gate. MC sanity guards use
 six reported standard errors alongside exact counts/currencies and finite
 confidence bands. These guards do not replace the owning model accuracy tests
 or relax their financial tolerances.

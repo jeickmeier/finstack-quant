@@ -220,53 +220,6 @@ impl Performance {
         )
     }
 
-    /// Fit multifactor intercept OLS after aligning factors by observation date.
-    ///
-    /// Uses only dates in the ticker's active return sample. Off-sample factor
-    /// values are ignored. Factor order is preserved.
-    ///
-    /// # Arguments
-    ///
-    /// * `ticker_idx` - Zero-based panel ticker column.
-    /// * `factor_dates` - Unique observation dates, in the same row order as
-    ///   every factor column. Rows may be in any order.
-    /// * `factor_returns` - One column per factor with one decimal return per
-    ///   date. Values selected for the active sample must be finite. Factor
-    ///   returns retain their supplied convention while cash is subtracted
-    ///   from the investment return.
-    /// * `risk_free_rate` - Finite annual-effective decimal cash rate greater
-    ///   than `-1`, converted geometrically to the declared frequency.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for invalid date alignment, malformed factor columns,
-    /// unavailable frequency, invalid cash, or an unresolved regression.
-    pub fn multi_factor_greeks_dated(
-        &self,
-        ticker_idx: usize,
-        factor_dates: &[Date],
-        factor_returns: &[&[f64]],
-        risk_free_rate: f64,
-    ) -> Result<MultiFactorResult> {
-        let positions = self.factor_row_indices(ticker_idx, factor_dates)?;
-        let aligned: Vec<Vec<f64>> = factor_returns
-            .iter()
-            .enumerate()
-            .map(|(index, column)| {
-                if column.len() != factor_dates.len() {
-                    return Err(Error::Validation(format!(
-                        "factor column {index} has {} rows but factor_dates contains {} dates",
-                        column.len(),
-                        factor_dates.len(),
-                    )));
-                }
-                Ok(positions.iter().map(|&row| column[row]).collect())
-            })
-            .collect::<Result<_>>()?;
-        let factors: Vec<&[f64]> = aligned.iter().map(Vec::as_slice).collect();
-        self.multi_factor_greeks(ticker_idx, &factors, risk_free_rate)
-    }
-
     /// Resolve factor row indices in the order of the ticker's active dates.
     ///
     /// Host bindings can use these indices to select rows before coercing
@@ -317,7 +270,7 @@ mod tests {
     use time::Month;
 
     #[test]
-    fn dated_factors_use_active_dates_and_ignore_off_sample_values() {
+    fn factor_row_indices_follow_active_dates_and_ignore_off_sample_rows() {
         let dates = (1..=6)
             .map(|day| Date::from_calendar_date(2025, Month::January, day).expect("valid date"))
             .collect::<Vec<_>>();
@@ -334,8 +287,13 @@ mod tests {
         let factor_dates = [dates[5], dates[4], dates[3], dates[2], dates[1]];
         let dated = [0.013, 0.002, -0.01, 0.021, f64::NAN];
         let aligned = [0.021, -0.01, 0.002, 0.013];
+        let rows = performance
+            .factor_row_indices(0, &factor_dates)
+            .expect("valid date alignment");
+        let selected: Vec<f64> = rows.iter().map(|&row| dated[row]).collect();
+        assert_eq!(selected, aligned);
         let by_date = performance
-            .multi_factor_greeks_dated(0, &factor_dates, &[&dated], 0.0)
+            .multi_factor_greeks(0, &[&selected], 0.0)
             .expect("valid dated regression");
         let positional = performance
             .multi_factor_greeks(0, &[&aligned], 0.0)

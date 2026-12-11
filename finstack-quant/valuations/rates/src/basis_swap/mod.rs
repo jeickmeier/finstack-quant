@@ -46,7 +46,7 @@
 //!
 //! # See Also
 //!
-//! - [`BasisSwap`](crate::basis_swap::BasisSwap) for instrument struct
+//! - [`BasisSwap`] for instrument struct
 //! - `FloatLegSpec` for leg specification
 //! - Multi-curve construction in the calibration crate
 

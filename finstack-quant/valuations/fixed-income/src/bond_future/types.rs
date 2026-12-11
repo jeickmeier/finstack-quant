@@ -50,8 +50,7 @@ mod deliverable_basket_wire {
 /// delivery month. For CME/CBOT contracts, callers can use
 /// [`super::BondFuturePricer::calculate_conversion_factor`] to calculate a
 /// factor and store the result here.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeliverableBond {
     /// Identifier of the deliverable bond
@@ -61,10 +60,7 @@ pub struct DeliverableBond {
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub conversion_factor: f64,
 }
 
@@ -124,8 +120,8 @@ pub struct DeliverableBond {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct BondFuture {
     /// Unique identifier for the contract
@@ -138,10 +134,7 @@ pub struct BondFuture {
     pub terms: ListedFutureTerms,
 
     /// First delivery date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub delivery_start: Date,
 
     /// Contract specifications (standard coupon, standard maturity, repo day count)
@@ -149,8 +142,8 @@ pub struct BondFuture {
 
     /// Basket of deliverable bonds with conversion factors
     #[serde(with = "deliverable_basket_wire")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<DeliverableBond>"))]
-    #[cfg_attr(feature = "json-schema", schemars(length(min = 1)))]
+    #[schemars(with = "Vec<DeliverableBond>")]
+    #[schemars(length(min = 1))]
     pub deliverable_basket: Vec<DeliverableBond>,
 
     /// Selected cheapest-to-deliver (CTD) bond identifier.
@@ -523,35 +516,6 @@ mod tests {
     }
 
     #[test]
-    fn test_ust_5y_specs() {
-        let specs = BondFutureSpecs::ust_5y();
-        assert_eq!(specs.standard_coupon, 0.06);
-        assert_eq!(specs.standard_maturity_years, 5.0);
-    }
-
-    #[test]
-    fn test_ust_2y_specs() {
-        let specs = BondFutureSpecs::ust_2y();
-        assert_eq!(specs.standard_coupon, 0.06);
-        assert_eq!(specs.standard_maturity_years, 2.0);
-    }
-
-    #[test]
-    fn test_bund_specs() {
-        let specs = BondFutureSpecs::bund();
-        assert_eq!(specs.standard_coupon, 0.06);
-        assert_eq!(specs.standard_maturity_years, 10.0);
-    }
-
-    #[test]
-    fn test_gilt_specs() {
-        let specs = BondFutureSpecs::gilt();
-        assert_eq!(specs.standard_coupon, 0.04); // Different from UST/Bund
-        assert_eq!(specs.standard_maturity_years, 10.0);
-        assert_eq!(specs.repo_day_count, DayCount::Act365F);
-    }
-
-    #[test]
     fn test_bond_future_construction() {
         let deliverable = DeliverableBond {
             bond_id: InstrumentId::new("US912828XG33"),
@@ -717,7 +681,7 @@ mod tests {
                 .expect("terms"),
             )
             .delivery_start(Date::from_calendar_date(2025, Month::March, 10).expect("Valid date"))
-            .contract_specs(BondFutureSpecs::bund())
+            .contract_specs(BondFutureSpecs::ust_10y())
             .deliverable_basket(vec![deliverable])
             .ctd_bond_id(InstrumentId::new("DE0001102580"))
             .discount_curve_id(CurveId::new("EUR-BUND"))
@@ -994,7 +958,11 @@ mod tests {
                 .expect("terms"),
             )
             .delivery_start(Date::from_calendar_date(2025, Month::March, 21).expect("Valid date"))
-            .contract_specs(BondFutureSpecs::ust_5y())
+            .contract_specs(BondFutureSpecs {
+                standard_coupon: 0.06,
+                standard_maturity_years: 5.0,
+                repo_day_count: DayCount::Act360,
+            })
             .deliverable_basket(vec![deliverable])
             .ctd_bond_id(InstrumentId::new("US912828XG33"))
             .discount_curve_id(CurveId::new("USD-TREASURY"))
@@ -1033,7 +1001,11 @@ mod tests {
                 .expect("terms"),
             )
             .delivery_start(Date::from_calendar_date(2025, Month::March, 21).expect("Valid date"))
-            .contract_specs(BondFutureSpecs::ust_2y())
+            .contract_specs(BondFutureSpecs {
+                standard_coupon: 0.06,
+                standard_maturity_years: 2.0,
+                repo_day_count: DayCount::Act360,
+            })
             .deliverable_basket(vec![deliverable])
             .ctd_bond_id(InstrumentId::new("US912828XG33"))
             .discount_curve_id(CurveId::new("USD-TREASURY"))
@@ -1072,7 +1044,7 @@ mod tests {
                 .expect("terms"),
             )
             .delivery_start(Date::from_calendar_date(2025, Month::March, 21).expect("Valid date"))
-            .contract_specs(BondFutureSpecs::bund())
+            .contract_specs(BondFutureSpecs::ust_10y())
             .deliverable_basket(vec![deliverable])
             .ctd_bond_id(InstrumentId::new("DE0001102473"))
             .discount_curve_id(CurveId::new("EUR-BUNDS"))
@@ -1111,7 +1083,11 @@ mod tests {
                 .expect("terms"),
             )
             .delivery_start(Date::from_calendar_date(2025, Month::March, 21).expect("Valid date"))
-            .contract_specs(BondFutureSpecs::gilt())
+            .contract_specs(BondFutureSpecs {
+                standard_coupon: 0.04,
+                standard_maturity_years: 10.0,
+                repo_day_count: DayCount::Act365F,
+            })
             .deliverable_basket(vec![deliverable])
             .ctd_bond_id(InstrumentId::new("GB00B128DH60"))
             .discount_curve_id(CurveId::new("GBP-GILTS"))

@@ -165,7 +165,6 @@ def test_scenario_comparison_uses_native_batch_labels_and_totals() -> None:
                     "market_targets": [],
                     "changed_instrument_indices": [],
                     "as_of_changed": False,
-                    "portfolio_shape_changed": False,
                     "all_dirty": False,
                 },
                 "warnings": [],

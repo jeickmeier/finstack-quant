@@ -244,8 +244,7 @@ mod tests {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
     use finstack_quant_core::market_data::surfaces::{
-        FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-        VolInterpolationMode, VolSurface,
+        FxDeltaVolSurface, VolInterpolationMode, VolSurface,
     };
     use time::macros::date;
 
@@ -352,9 +351,6 @@ mod tests {
 
     fn flat_fx_delta_surface(clock: Option<VolatilityClock>) -> FxDeltaVolSurface {
         let mut builder = FxDeltaVolSurface::builder("EURUSD-DELTA", fx_pair())
-            .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-            .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-            .butterfly_convention(FxButterflyConvention::Smile)
             .expiries(&[0.05, 0.25, 1.0])
             .atm_vols(&[0.20, 0.20, 0.20])
             .rr_25d(&[0.0, 0.0, 0.0])
@@ -416,9 +412,6 @@ mod tests {
             "EURUSD-DELTA",
             CurrencyPair::new(Currency::USD, Currency::EUR).expect("pair"),
         )
-        .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-        .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-        .butterfly_convention(FxButterflyConvention::Smile)
         .expiries(&[0.05, 0.25, 1.0])
         .atm_vols(&[0.20, 0.20, 0.20])
         .rr_25d(&[0.0, 0.0, 0.0])

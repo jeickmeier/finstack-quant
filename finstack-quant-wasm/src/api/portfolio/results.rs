@@ -5,6 +5,7 @@
 //! validating `Constraint` exposure shorthands return the constraint's wire
 //! object.
 
+use crate::api::core::config::js_opt_finstack_config;
 use crate::utils::input::{from_js_json, js_f64, js_json_value, js_opt_string, js_string};
 use crate::utils::{to_js_err, to_js_value, to_js_value_with_bigints};
 use finstack_quant_portfolio::attribution::PortfolioAttribution;
@@ -14,6 +15,42 @@ use finstack_quant_portfolio::optimization::{
 };
 use finstack_quant_portfolio::valuation::PortfolioValuation;
 use wasm_bindgen::prelude::*;
+
+/// Build a reporting envelope with totals derived from the valuation's own FX and risk bases.
+///
+/// # Arguments
+///
+/// * `valuation` - Portfolio valuation object or canonical JSON, including the conversion rates used for pricing.
+/// * `config` - Optional configuration for the rounding metadata. Omit for the default configuration.
+/// * `timestamp` - Optional RFC 3339 timestamp with an explicit offset. Omit for deterministic metadata.
+///
+/// @param valuation - Portfolio valuation returned by `valuePortfolio`, or its canonical JSON.
+/// @param config - Optional `FinstackConfig` for the rounding stamp. Omit for default rounding.
+/// @param timestamp - Optional RFC 3339 timestamp with a UTC offset, such as `2025-01-15T17:30:00Z`. Omit to leave the stamp undated.
+/// @returns A portfolio result with the original valuation, derived metrics and calculation metadata.
+/// @throws A `TypeError` for a mistyped argument or a `FinstackError` if the valuation, timestamp, theta horizon or amount is invalid, or required FX is unavailable.
+#[wasm_bindgen(js_name = portfolioResultNew, unchecked_return_type = "PortfolioResult")]
+pub fn portfolio_result_new(
+    #[wasm_bindgen(unchecked_param_type = "PortfolioValuation | string")] valuation: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "FinstackConfig")] config: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "string")] timestamp: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let valuation = from_js_json(&valuation, "valuation")?;
+    let config = js_opt_finstack_config(config.as_ref(), "config")?.unwrap_or_default();
+    let timestamp = js_opt_string(timestamp.as_ref(), "timestamp")?
+        .map(|value| {
+            time::OffsetDateTime::parse(&value, &time::format_description::well_known::Rfc3339)
+        })
+        .transpose()
+        .map_err(|err| {
+            to_js_err(finstack_quant_core::Error::Validation(format!(
+                "timestamp: {err}"
+            )))
+        })?;
+    let result = finstack_quant_portfolio::PortfolioResult::new(valuation, &config, timestamp)
+        .map_err(to_js_err)?;
+    to_js_value_with_bigints(&result)
+}
 
 /// Render a portfolio P&L attribution as an indented text tree.
 ///
@@ -113,7 +150,7 @@ pub fn portfolio_attribution_reconciliation_check(
 ) -> Result<JsValue, JsValue> {
     let attribution: PortfolioAttribution = from_js_json(&attribution, "attribution")?;
     let tolerance = js_f64(&tolerance, "tolerance")?;
-    to_js_value(&attribution.reconciliation_check(tolerance))
+    crate::utils::to_js_value_numeric(&attribution.reconciliation_check(tolerance))
 }
 
 /// Look up one position's value in a portfolio valuation.
@@ -178,7 +215,7 @@ pub fn portfolio_valuation_get_entity_value(
 /// `PortfolioMetrics::get_metric`).
 /// @param metrics - `PortfolioMetrics` object or JSON from `aggregateMetrics`.
 /// @param metricId - Fully qualified metric key.
-/// @returns The `AggregatedMetric` (`total` plus `by_entity`), or `undefined` when the metric was not aggregated.
+/// @returns The complete aggregate with basis and entity amounts, or `undefined` for absent, ambiguous or incomplete keys.
 ///
 /// # Errors
 ///
@@ -199,13 +236,13 @@ pub fn portfolio_metrics_get_metric(
     }
 }
 
-/// Look up one position's raw metric values in portfolio metrics.
+/// Look up one position's signed sensitivities and per-unit levels.
 ///
 /// Twin of Python `PortfolioMetrics.get_position_metrics` (Rust
 /// `PortfolioMetrics::get_position_metrics`).
 /// @param metrics - `PortfolioMetrics` object or JSON from `aggregateMetrics`.
 /// @param positionId - Position identifier to look up.
-/// @returns The position's `{ metricId: value }` map, or `undefined` when the position has no metrics.
+/// @returns The position's signed measures, native currency and declared bases, or `undefined` when the position has no metrics.
 ///
 /// # Errors
 ///
@@ -232,7 +269,7 @@ pub fn portfolio_metrics_get_position_metrics(
 /// `PortfolioMetrics::get_total`).
 /// @param metrics - `PortfolioMetrics` object or JSON from `aggregateMetrics`.
 /// @param metricId - Fully qualified metric key.
-/// @returns The total, or `undefined` when the metric was not aggregated.
+/// @returns The complete total, or `undefined` for absent, ambiguous or incomplete keys.
 ///
 /// # Errors
 ///
@@ -299,15 +336,15 @@ pub fn portfolio_optimization_result_binding_constraints(
 /// method is a free function taking the object.
 /// @param metrics - `PortfolioMetrics` object or JSON from `aggregateMetrics`.
 /// @param metricId - Fully qualified metric key (for example `dv01` or `bucketed_dv01::USD-OIS::10y`).
-/// @returns The aggregated total in base-currency metric units.
+/// @returns The complete total in reporting currency for monetary measures or in original factor units.
 ///
 /// # Errors
 ///
 /// Throws a `TypeError` (kind `invalid_type`) if `metrics` is not a JSON
 /// string or plain object or `metricId` is not a string, a `FinstackError`
-/// (kind `validation`) if `metrics` does not match the `PortfolioMetrics`
-/// schema, and a `FinstackError` (kind `not_found`) naming the metric when it
-/// was not aggregated.
+/// (kind `validation`) for a malformed result or an ambiguous, incomplete
+/// or unavailable total, and a `FinstackError` (kind `not_found`) for an
+/// unknown key.
 #[wasm_bindgen(js_name = portfolioMetricsRequireTotal)]
 pub fn portfolio_metrics_require_total(
     #[wasm_bindgen(unchecked_param_type = "PortfolioMetrics | string")] metrics: JsValue,

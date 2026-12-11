@@ -167,9 +167,9 @@ fn test_constituents_weights_dont_sum_to_one() {
     let as_of = start;
 
     let constituents = vec![
-        CdsIndexConstituent::active(CreditParams::corporate_standard("N1", "HZ1"), 0.3),
-        CdsIndexConstituent::active(CreditParams::corporate_standard("N2", "HZ2"), 0.3),
-        CdsIndexConstituent::active(CreditParams::corporate_standard("N3", "HZ3"), 0.3),
+        CdsIndexConstituent::active(CreditParams::new("N1", 0.40, "HZ1"), 0.3),
+        CdsIndexConstituent::active(CreditParams::new("N2", 0.40, "HZ2"), 0.3),
+        CdsIndexConstituent::active(CreditParams::new("N3", 0.40, "HZ3"), 0.3),
         // Sum = 0.9, not 1.0
     ];
 
@@ -205,8 +205,8 @@ fn test_negative_weights() {
     let as_of = start;
 
     let constituents = vec![
-        CdsIndexConstituent::active(CreditParams::corporate_standard("N1", "HZ1"), -0.5),
-        CdsIndexConstituent::active(CreditParams::corporate_standard("N2", "HZ2"), 1.5),
+        CdsIndexConstituent::active(CreditParams::new("N1", 0.40, "HZ1"), -0.5),
+        CdsIndexConstituent::active(CreditParams::new("N2", 0.40, "HZ2"), 1.5),
     ];
 
     let idx = CdsIndex::from_preset(
@@ -456,7 +456,7 @@ fn test_missing_constituent_hazard_curve() {
     let as_of = start;
 
     let constituents = vec![CdsIndexConstituent::active(
-        CreditParams::corporate_standard("N1", "MISSING-CURVE"),
+        CreditParams::new("N1", 0.40, "MISSING-CURVE"),
         1.0,
     )];
 

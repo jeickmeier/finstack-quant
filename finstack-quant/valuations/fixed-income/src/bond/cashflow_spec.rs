@@ -61,8 +61,7 @@ fn rate_index_defaults(forward_curve_id: &CurveId) -> Option<RateIndexConvention
 /// providing convenience constructors with sensible defaults for common bond use cases.
 /// This ensures parity with all builder features (floors/caps, BDC, calendars, PIK, etc.)
 /// while keeping the bond API simple.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CashflowSpec {
     /// Fixed-rate bond using the canonical `FixedCouponSpec`.
@@ -452,6 +451,16 @@ impl CashflowSpec {
             Self::Floating(spec) => &mut spec.schedule,
             Self::StepUp(spec) => &mut spec.schedule,
             Self::Amortizing { base, .. } => base.schedule_mut(),
+        }
+    }
+
+    /// Coupon payment mode of the underlying leg, including amortizing bonds.
+    pub(crate) fn coupon_type(&self) -> finstack_quant_cashflows::builder::CouponType {
+        match self {
+            Self::Fixed(spec) => spec.coupon_type,
+            Self::Floating(spec) => spec.coupon_type,
+            Self::StepUp(spec) => spec.coupon_type,
+            Self::Amortizing { base, .. } => base.coupon_type(),
         }
     }
 

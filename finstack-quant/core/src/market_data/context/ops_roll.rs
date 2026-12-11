@@ -1,4 +1,4 @@
-//! Forward/horizon conditioning helpers for [`MarketContext`](super::MarketContext).
+//! Forward/horizon conditioning helpers for [`MarketContext`].
 //!
 //! These methods re-anchor term structures to an explicit `reference_date`
 //! while preserving source timelines for curves conditioned forward or backward

@@ -117,11 +117,19 @@ fn restoring_credit_curves_preserves_complete_canonical_index_dependencies() {
     let json = serde_json::to_string(&restored).expect("consistent restored snapshot");
     let _: MarketContext = serde_json::from_str(&json).expect("restored market roundtrip");
 
+    // A snapshot lacking the index's curves: they exist only in the current
+    // market, so they keep their current state instead of failing the
+    // restore on a dangling index reference.
     let missing = MarketSnapshot::extract(&MarketContext::new(), MarketRestoreFlags::HAZARD);
-    assert!(
-        MarketSnapshot::restore_market(&current, &missing, MarketRestoreFlags::HAZARD).is_err(),
-        "removing hazard curves referenced by INDEX must fail atomically"
-    );
+    let kept = MarketSnapshot::restore_market(&current, &missing, MarketRestoreFlags::HAZARD)
+        .expect("index members absent from the snapshot are kept");
+    assert!(Arc::ptr_eq(
+        &kept.get_hazard("INDEX-HAZ").expect("kept index hazard"),
+        &current
+            .get_hazard("INDEX-HAZ")
+            .expect("current index hazard"),
+    ));
+    assert!(kept.get_credit_index("INDEX").is_ok());
 }
 
 fn create_test_discount_curve(id: &str, base_date: Date) -> DiscountCurve {

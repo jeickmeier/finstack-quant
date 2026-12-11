@@ -437,7 +437,6 @@ impl Portfolio {
             },
             instruments,
             positions,
-            materializer: None,
         })
     }
 }

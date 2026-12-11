@@ -11,8 +11,9 @@ use wasm_bindgen::{JsCast, JsValue};
 /// derived from the host's monotonic `performance.now()` clock and rounded to
 /// nanoseconds, so their effective precision remains host-defined and a phase
 /// shorter than the host clock resolution may legitimately report zero.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct MaterializationPhases {
     /// Outer bundle parsing time.
@@ -29,8 +30,7 @@ pub struct MaterializationPhases {
 }
 
 /// Outcome metadata for one successful portfolio materialization.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MaterializationReport {
     /// Bounded non-fatal diagnostics retained during loading.

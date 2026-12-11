@@ -2,6 +2,10 @@
   "$id": "https://finstack_quant.dev/schemas/features/1/pairwise_op.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Supported pairwise rolling time-series transform operation.",
+  "examples": [
+    "rolling_corr",
+    "rolling_beta"
+  ],
   "oneOf": [
     {
       "const": "rolling_cov",

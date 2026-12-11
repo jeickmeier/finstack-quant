@@ -480,7 +480,7 @@ pub(super) fn scheme_tag(scheme: SchemeSpec) -> &'static str {
 /// Reject an initial state with a component below `lower`.
 ///
 /// `lower` is `f64::MIN_POSITIVE` for strictly positive states and `0.0` for
-/// non-negative ones. A wrong length is left to [`simulate`], which reports
+/// non-negative ones. A wrong length is left to [`simulate_paths`], which reports
 /// it against the process dimension.
 pub(super) fn require_domain<P: StochasticProcess>(
     spec: &PathSimulationSpec,

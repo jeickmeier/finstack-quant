@@ -1,12 +1,10 @@
 //! Covenant operating metric identifiers and metric lookup sources.
 
 use finstack_quant_core::FxHashMap;
-use serde::{Deserialize, Serialize};
 
 mod metric_id {
     /// Marker for [`CovenantMetricId`].
-    #[derive(Debug, Clone, Copy, Default)]
-    #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+    #[derive(Debug, Clone, Copy, Default, schemars::JsonSchema)]
     pub struct CovenantMetricTag;
 
     /// String-backed identifier for a covenant operating metric.
@@ -33,19 +31,23 @@ pub trait CovenantMetricSource: Send + Sync {
 }
 
 /// Map-backed metric source for tests, bindings, and simple callers.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+///
+/// Hosts pass a plain `{metric_id: number}` map: see [`Self::from_pairs`] and
+/// [`Self::from_json`].
+#[derive(Debug, Clone, Default)]
 pub struct HashMapMetricSource {
     metrics: FxHashMap<CovenantMetricId, f64>,
 }
 
 impl HashMapMetricSource {
-    /// Create an empty map-backed metric source.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Create a metric source from string-keyed metrics.
+    ///
+    /// # Arguments
+    ///
+    /// * `metrics` - `(metric_id, value)` pairs; each id converts into a
+    ///   [`CovenantMetricId`] (for example `"debt_to_ebitda"`) and each value
+    ///   is the metric in the units the covenant tests read. A repeated id
+    ///   keeps the last value.
     pub fn from_pairs<I, K>(metrics: I) -> Self
     where
         I: IntoIterator<Item = (K, f64)>,
@@ -87,11 +89,6 @@ impl HashMapMetricSource {
             })
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
         Ok(Self::from_pairs(pairs))
-    }
-
-    /// Insert or replace a metric value.
-    pub fn insert(&mut self, metric: impl Into<CovenantMetricId>, value: f64) -> Option<f64> {
-        self.metrics.insert(metric.into(), value)
     }
 }
 

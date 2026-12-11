@@ -123,7 +123,7 @@ fn extract_index_level(trs: &FiIndexTotalReturnSwap, context: &MarketContext) ->
 ///
 /// Rate sensitivity in the total return leg comes from discounting future payments
 /// (handled by `TrsEngine`). Direct rate sensitivity of the underlying index is
-/// captured by the [`DurationDv01`](super::metrics::DurationDv01Calculator) metric.
+/// captured by the `DurationDv01` metric.
 struct FiIndexReturnModel<'a> {
     trs: &'a FiIndexTotalReturnSwap,
     index_yield: f64,

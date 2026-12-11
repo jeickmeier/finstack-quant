@@ -175,7 +175,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities at T₀ via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Optionally includes second-order\ngamma/convexity terms.",
+          "description": "Sensitivity-based Taylor expansion (first/second order).\n\nComputes sensitivities via bump-and-reprice, then multiplies by\nobserved market moves to decompose P&L. Rate, forward, credit and vol\nsensitivities are measured at the horizon (the opening market rolled to\nT₁, where theta ends). Optionally includes second-order\ngamma/convexity terms.",
           "properties": {
             "taylor": {
               "$ref": "#/$defs/TaylorAttributionConfig"
@@ -209,7 +209,7 @@
       "properties": {
         "credit_bp": {
           "default": 1.0,
-          "description": "Default credit bump in basis points.",
+          "description": "Default credit bump in CDS par-spread basis points: the issuer's stored\npar spreads move by this amount and the hazard curve is re-solved, for\ncurve-mapped and hierarchy credit factors alike (never a\nhazard-intensity bp, which is about `(1 − R)` of a spread bp).",
           "format": "double",
           "type": "number"
         },
@@ -1909,6 +1909,17 @@
           "additionalProperties": false,
           "description": "Hazard curve state",
           "properties": {
+            "adjustment": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PiecewiseLinearAdjustment"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Merged continuous piecewise-linear intensity overlay in source-clock coordinates."
+            },
             "base": {
               "$ref": "#/$defs/DateWire",
               "description": "Base date."
@@ -3217,16 +3228,6 @@
       ],
       "type": "object"
     },
-    "FxAtmConvention": {
-      "const": "delta_neutral_straddle",
-      "description": "At-the-money strike convention on [`FxDeltaVolSurface`].",
-      "type": "string"
-    },
-    "FxButterflyConvention": {
-      "const": "smile",
-      "description": "Butterfly quote convention on [`FxDeltaVolSurface`].",
-      "type": "string"
-    },
     "FxConfig": {
       "additionalProperties": false,
       "description": "Configuration for [`FxMatrix`](crate::money::fx::FxMatrix) behaviour\n(record CORE-CONVENTIONS-013 #5, resolution O9).\n\nThe routing choice is explicit: there is no default pivot and no default\nconfiguration. `cache_capacity` may be omitted on the wire and then takes\nthe operational default.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::fx::FxConfig;\n\nassert_eq!(FxConfig::new(Some(Currency::USD)).pivot_currency, Some(Currency::USD));\nassert!(serde_json::from_str::<FxConfig>(\"{}\").is_err());\nlet direct: FxConfig = serde_json::from_str(r#\"{\"pivot_currency\": null}\"#)?;\nassert_eq!(direct.pivot_currency, None);\n# Ok::<(), serde_json::Error>(())\n```",
@@ -3272,12 +3273,8 @@
     },
     "FxDeltaVolSurface": {
       "additionalProperties": false,
-      "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nexplicit currency pair, quote profile conventions, and optional [`VolatilityClock`].\nModels-layer functions perform delta conversion and volatility evaluation.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::{\n    FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,\n};\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::builder(\"EURUSD-DELTA-VOL\", pair)\n    .delta_convention(FxDeltaConvention::ForwardUnadjusted)\n    .atm_convention(FxAtmConvention::DeltaNeutralStraddle)\n    .butterfly_convention(FxButterflyConvention::Smile)\n    .expiries(&[0.25, 0.5, 1.0])\n    .atm_vols(&[0.08, 0.085, 0.09])\n    .rr_25d(&[0.01, 0.012, 0.015])\n    .bf_25d(&[0.005, 0.006, 0.007])\n    .build()?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
+      "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nan explicit currency pair and optional [`VolatilityClock`]. Models-layer\nfunctions perform delta conversion and volatility evaluation.\n\nThe quote profile is fixed: wing deltas are premium-unadjusted forward\ndeltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral\nstraddle, and butterflies are arithmetic smile butterflies\n(`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another\nconvention must be converted before construction.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::builder(\"EURUSD-DELTA-VOL\", pair)\n    .expiries(&[0.25, 0.5, 1.0])\n    .atm_vols(&[0.08, 0.085, 0.09])\n    .rr_25d(&[0.01, 0.012, 0.015])\n    .bf_25d(&[0.005, 0.006, 0.007])\n    .build()?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
       "properties": {
-        "atm_convention": {
-          "$ref": "#/$defs/FxAtmConvention",
-          "description": "At-the-money strike convention."
-        },
         "atm_vols": {
           "description": "ATM delta-neutral straddle vols per expiry.",
           "items": {
@@ -3304,14 +3301,6 @@
             "type": "number"
           },
           "type": "array"
-        },
-        "butterfly_convention": {
-          "$ref": "#/$defs/FxButterflyConvention",
-          "description": "Butterfly quote convention."
-        },
-        "delta_convention": {
-          "$ref": "#/$defs/FxSurfaceDeltaConvention",
-          "description": "Delta convention governing wing delta-to-strike conversion."
         },
         "expiries": {
           "description": "Expiry times in years.",
@@ -3364,9 +3353,6 @@
       "required": [
         "id",
         "pair",
-        "delta_convention",
-        "atm_convention",
-        "butterfly_convention",
         "expiries",
         "atm_vols",
         "rr_25d",
@@ -3487,11 +3473,6 @@
         "pinned_quotes"
       ],
       "type": "object"
-    },
-    "FxSurfaceDeltaConvention": {
-      "const": "forward_unadjusted",
-      "description": "Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.",
-      "type": "string"
     },
     "GenericFactorSpec": {
       "additionalProperties": false,
@@ -6297,16 +6278,11 @@
         },
         {
           "additionalProperties": false,
-          "description": "RiskMetrics exponentially weighted moving-average estimate.\n\nPersists both the smoothing parameter and the calibrated annualized\nvariance. `lambda` is retained as calibration provenance: no consumer\nreads it back today (the martingale forecast in\n`FactorCovarianceForecast` matches on the `Ewma { variance, .. }`\nshape and ignores λ, since horizon scaling doesn't depend on it), but\nkeeping it on the wire preserves the option for a future\nterm-structure-aware forecaster to recompute or extend the estimate\nwithout re-reading the calibration config.\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
+          "description": "RiskMetrics exponentially weighted moving-average estimate.\n\nPersists the calibrated annualized variance; the smoothing parameter λ\nis recorded once, in the calibration config\n(`VolModelChoice::Ewma { lambda }`).\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
           "properties": {
             "ewma": {
               "additionalProperties": false,
               "properties": {
-                "lambda": {
-                  "description": "Smoothing parameter λ ∈ (0, 1) used at calibration time.",
-                  "format": "double",
-                  "type": "number"
-                },
                 "variance": {
                   "description": "Annualized one-step-ahead variance forecast.",
                   "format": "double",
@@ -6314,7 +6290,6 @@
                 }
               },
               "required": [
-                "lambda",
                 "variance"
               ],
               "type": "object"
@@ -6630,7 +6605,7 @@
       ]
     },
     "rounding_scale": {
-      "description": "Rounding scale override (number of decimal places)",
+      "description": "Rounding scale override (number of decimal places) for the pricing\ncurrency and, when set, `target_currency`.",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -6639,7 +6614,7 @@
       ]
     },
     "strict_validation": {
-      "description": "Strict validation mode. When omitted, official spec/execution reports\ndefault to `true` so factor pricing errors fail closed instead of\nbeing zeroed into residual. Set to `false` only for diagnostic runs\nthat must complete with a soft-failed factor.",
+      "description": "Strict validation mode, for every method. When omitted, official\nspec/execution reports default to `true`: an attribution flagged\ninvalid (a factor that could not be priced or measured) is returned as\nan error instead of a result whose residual absorbed the failure. Set\nto `false` only for diagnostic runs that must complete with a\nsoft-failed factor.",
       "type": [
         "boolean",
         "null"

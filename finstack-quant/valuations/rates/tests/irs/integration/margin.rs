@@ -10,8 +10,7 @@ use finstack_quant_margin::calculators::VmCalculator;
 use finstack_quant_margin::calculators::im::SimmCalculator;
 use finstack_quant_margin::calculators::im::schedule::ScheduleImCalculator;
 use finstack_quant_margin::types::{
-    ClearingStatus, CsaSpec, ImMethodology, ImParameters, MarginCallTiming, MarginTenor,
-    OtcMarginSpec, VmParameters,
+    ClearingStatus, CsaSpec, ImMethodology, ImParameters, MarginTenor, OtcMarginSpec, VmParameters,
 };
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
@@ -61,7 +60,6 @@ fn create_bilateral_margin_spec() -> OtcMarginSpec {
         vm_params,
         im_params: Some(im_params),
         eligible_collateral: Default::default(),
-        call_timing: MarginCallTiming::regulatory_standard().expect("registry should load"),
         collateral_curve_id: "USD-OIS".into(),
     };
 
@@ -97,7 +95,6 @@ fn create_cleared_margin_spec() -> OtcMarginSpec {
         vm_params,
         im_params: Some(im_params),
         eligible_collateral: Default::default(),
-        call_timing: MarginCallTiming::regulatory_standard().expect("registry should load"),
         collateral_curve_id: "USD-OIS".into(),
     };
 

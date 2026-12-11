@@ -912,6 +912,35 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Explicit same-run borrowing, ratio selections and reference valuations.",
+  "examples": [
+    {
+      "borrowing_id": "SENIOR-BOND",
+      "cash_fees_node": null,
+      "cfads_node": null,
+      "currency": "USD",
+      "earnings_node": null,
+      "measures": [
+        "loan_to_value"
+      ],
+      "periods": [
+        "2025Q1",
+        "2025Q2"
+      ],
+      "recognized_interest_node": null,
+      "reference_values": [
+        {
+          "amount": {
+            "amount": "40000000",
+            "currency": "USD"
+          },
+          "date": "2025-03-31",
+          "measure": "loan_to_value",
+          "source_id": "matched-appraisal"
+        }
+      ],
+      "run_id": "sha256:b0954e69438d94f76b49cac81fb56789680a94d8826129557a69830bde0b6cc0"
+    }
+  ],
   "properties": {
     "borrowing_id": {
       "description": "Exact borrowing identifier carried by the verified capital result.",

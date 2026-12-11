@@ -10,9 +10,8 @@
 #![allow(clippy::expect_used)]
 
 use finstack_quant_attribution::{
-    AttributionEnvelope, AttributionMethod, AttributionSpec, CreditFactorDetailOptions,
-    ReturnContributionFactor, ReturnContributionPosition, ReturnContributionSpec,
-    ReturnContributionWeighting,
+    AttributionEnvelope, AttributionMethod, AttributionSpec, ReturnContributionFactor,
+    ReturnContributionPosition, ReturnContributionSpec, ReturnContributionWeighting,
 };
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
@@ -309,7 +308,6 @@ pub fn return_contribution_spec(n: usize, brinson: bool) -> ReturnContributionSp
         })
         .collect();
     ReturnContributionSpec {
-        as_of: "2025-01-16".to_owned(),
         positions,
         factors: vec![
             ReturnContributionFactor {
@@ -328,7 +326,7 @@ pub fn return_contribution_spec(n: usize, brinson: bool) -> ReturnContributionSp
                 factor_return: 0.012,
             },
         ],
-        weighting: ReturnContributionWeighting::Gross,
+        weighting: Some(ReturnContributionWeighting::Gross),
     }
 }
 

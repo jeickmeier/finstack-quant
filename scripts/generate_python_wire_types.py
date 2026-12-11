@@ -11,6 +11,14 @@ twice with different assertions is an error; a `$ref` to another crate's artifac
 crate's module; the per-instrument envelope artifacts are skipped; Rust code examples are removed from
 descriptions.
 
+A name that several crate bundles define is emitted once, in `_wire/_common.pyi`, when every bundle defines it
+with the same assertions and everything it references is shared too (its description is taken from the first
+such crate in name order). Each crate module imports it from there and re-exports it, so `__all__` of a crate
+module still lists every type of that crate's schemas.
+
+A crate module is written only when something reads it: a stub or test under `finstack-quant-py` imports from
+it, or another written module does.
+
 `datamodel-code-generator` does the schema-to-`TypedDict` mapping with these adjustments:
 
 - before: variants of a tagged union are named by their tag (`CashflowSpecFixed`), so no generated name
@@ -52,6 +60,10 @@ WORKSPACE = Path("finstack-quant")
 OUT_DIR = Path("finstack-quant-py/finstack_quant/_wire")
 HOST_TYPES_FILE = Path("finstack-quant-py/wire_host_types.toml")
 PACKAGE = "finstack_quant._wire"
+COMMON = "_common"
+# Python sources whose `finstack_quant._wire.<module>` imports decide which crate modules are written.
+CONSUMERS = (Path("finstack-quant-py/finstack_quant"), Path("finstack-quant-py/tests"))
+WIRE_IMPORT = re.compile(r"\bfinstack_quant\._wire\.(\w+)")
 
 # Per-instrument envelopes are the branches of `instrument.schema.json`'s union, and their roots share one
 # generic Rust wrapper type (same rule as the TypeScript generator).
@@ -300,6 +312,122 @@ def bundle(crate: dict, owners: dict[str, dict]) -> dict:
     return without_rust_examples(document)
 
 
+def references(value, found: set[str] | None = None) -> set[str]:
+    """Return the name of every definition a bundled schema refers to, local or imported."""
+    found = set() if found is None else found
+    if isinstance(value, list):
+        for child in value:
+            references(child, found)
+    elif isinstance(value, dict):
+        for key, child in value.items():
+            if key in ("$ref", "customTypePath"):
+                found.add(re.split(r"[/.]", child)[-1])
+            else:
+                references(child, found)
+    return found
+
+
+def retarget(value, shared: set[str], in_common: bool):
+    """Point every reference to a shared name at the shared module (or, inside it, at its local definition)."""
+    if isinstance(value, list):
+        return [retarget(child, shared, in_common) for child in value]
+    if not isinstance(value, dict):
+        return value
+    result: dict = {}
+    for key, child in value.items():
+        name = re.split(r"[/.]", child)[-1] if key in ("$ref", "customTypePath") else None
+        if name is None or name not in shared:
+            result[key] = retarget(child, shared, in_common)
+        elif in_common:
+            result["$ref"] = f"#/$defs/{name}"
+        else:
+            result["customTypePath"] = f"{PACKAGE}.{COMMON}.{name}"
+    return result
+
+
+def shared_names(documents: dict[str, dict]) -> set[str]:
+    """Return the names to emit once in the shared module.
+
+    A name qualifies when more than one crate bundle defines it, every bundle defines it with the same
+    assertions, and every name it refers to qualifies too (so the shared module imports no crate module).
+    """
+    homes: dict[str, list[str]] = {}
+    for module in sorted(documents):
+        for name in documents[module]["$defs"]:
+            homes.setdefault(name, []).append(module)
+    shared = {name for name, modules in homes.items() if len(modules) > 1}
+    while True:
+        kept = set()
+        for name in shared:
+            nodes = [documents[module]["$defs"][name] for module in homes[name]]
+            if any(not references(node) <= shared for node in nodes):
+                continue
+            forms = [assertions(retarget(node, shared, in_common=True)) for node in nodes]
+            if all(form == forms[0] for form in forms[1:]):
+                kept.add(name)
+        if kept == shared:
+            return shared
+        shared = kept
+
+
+def split_shared(documents: dict[str, dict]) -> tuple[dict, dict[str, dict], dict[str, list[str]]]:
+    """Move the shared definitions into one document.
+
+    Returns the shared document, each crate document reduced to its own definitions, and each crate's full
+    name list (its own definitions plus the shared ones it re-exports).
+    """
+    shared = shared_names(documents)
+    common: dict[str, dict] = {}
+    for name in sorted(shared):
+        owner = min(module for module in documents if name in documents[module]["$defs"])
+        common[name] = retarget(documents[owner]["$defs"][name], shared, in_common=True)
+    local = {
+        module: {
+            "$defs": {
+                name: retarget(node, shared, in_common=False)
+                for name, node in document["$defs"].items()
+                if name not in shared
+            }
+        }
+        for module, document in documents.items()
+    }
+    exported = {module: sorted(document["$defs"]) for module, document in documents.items()}
+    return {"$defs": common}, local, exported
+
+
+def consumed_modules(documents: dict[str, dict]) -> set[str]:
+    """Return the crate modules a Python stub or test reads, closed over the imports between modules."""
+    wanted: set[str] = set()
+    for root in CONSUMERS:
+        for path in sorted([*root.rglob("*.py"), *root.rglob("*.pyi")]):
+            if OUT_DIR not in path.parents:
+                wanted.update(WIRE_IMPORT.findall(path.read_text(encoding="utf-8")))
+    pending = sorted(wanted & set(documents))
+    needed: set[str] = set()
+    while pending:
+        module = pending.pop()
+        if module in needed:
+            continue
+        needed.add(module)
+        paths: set[str] = set()
+        _type_paths(documents[module], paths)
+        pending.extend(sorted({path.split(".")[-2] for path in paths} & set(documents) - needed))
+    return needed
+
+
+def _type_paths(value, found: set[str]) -> None:
+    """Collect every `customTypePath` of a bundled schema."""
+    if isinstance(value, list):
+        for child in value:
+            _type_paths(child, found)
+    elif isinstance(value, dict):
+        for key, child in value.items():
+            if key == "customTypePath":
+                found.add(child)
+            else:
+                _type_paths(child, found)
+
+
 # --------------------------------------------------------------------------- generation
 
 
@@ -482,8 +610,22 @@ def plain_aliases(text: str) -> tuple[str, bool]:
     return text, count > 0
 
 
-def finish(crate: dict, text: str, def_names: set[str], host_types: dict[str, str]) -> str:
-    """Apply the overlays, drop the generator scaffolding and add the module header and `__all__`."""
+def drop_common_import(text: str) -> tuple[str, set[str]]:
+    """Remove the generator's import from the shared module; return the names it imported."""
+    lines = text.split("\n")
+    names: set[str] = set()
+    for node in reversed(ast.parse(text).body):
+        if isinstance(node, ast.ImportFrom) and node.module == f"{PACKAGE}.{COMMON}":
+            names.update(alias.name for alias in node.names)
+            del lines[node.lineno - 1 : node.end_lineno]
+    return "\n".join(lines), names
+
+
+def finish(unit: dict, text: str, host_types: dict[str, str]) -> str:
+    """Apply the overlays, drop the generator scaffolding and add the module header, imports and `__all__`."""
+    title = unit["module"]
+    def_names = set(unit["document"]["$defs"])
+    text, imported = drop_common_import(text)
     text, extra_imports = overlay(text, def_names, host_types)
     text = widen_fixed_arrays(text)
     text, aliased = plain_aliases(text)
@@ -492,21 +634,25 @@ def finish(crate: dict, text: str, def_names: set[str], host_types: dict[str, st
     # The bundle root is scaffolding for the generator.
     text = re.sub(r"\n\nclass FinstackWireBundle\(TypedDict\):\n    pass\n", "\n", text)
     if "FinstackWireBundle" in text:
-        raise SystemExit(f"{crate['name']}: bundle root leaked into the output")
+        raise SystemExit(f"{title}: bundle root leaked into the output")
     if re.search(r"^\s*```rust\b", text, re.M):
-        raise SystemExit(f"{crate['name']}: a Rust code example reached the Python stubs")
+        raise SystemExit(f"{title}: a Rust code example reached the Python stubs")
     header = (
-        f'"""Wire types of the finstack-quant-{crate["name"]} JSON schemas.\n\n'
+        f'"""{unit["summary"]}\n\n'
         "Generated by scripts/generate_python_wire_types.py from the Rust schemas. Do not edit.\n"
         'Names listed in ``__all__`` are Rust type names.\n"""\n'
     )
     text = re.sub(r"\A(?:#[^\n]*\n)+\n?", "", text)
     marker = "from __future__ import annotations\n"
     if marker not in text:
-        raise SystemExit(f"{crate['name']}: unexpected generator output (no __future__ import)")
+        raise SystemExit(f"{title}: unexpected generator output (no __future__ import)")
     extra = ("\n" + "\n".join(sorted(extra_imports)) + "\n") if extra_imports else ""
+    shared = sorted(imported | set(unit["reexport"]))
+    if shared:
+        listed = "".join(f"    {name} as {name},\n" for name in shared)
+        extra += f"\nfrom {PACKAGE}.{COMMON} import (\n{listed})\n"
     text = text.replace(marker, marker + extra, 1)
-    exported = ",\n".join(f'    "{name}"' for name in sorted(def_names))
+    exported = ",\n".join(f'    "{name}"' for name in unit["exported"])
     return f"{header}\n{text.rstrip()}\n\n__all__ = [\n{exported},\n]\n"
 
 
@@ -533,18 +679,17 @@ def ruff_format(text: str, path: Path, ruff_cmd: list[str] | None = None) -> str
     return done.stdout
 
 
-def _generate_crate(
-    job: tuple[str, str, dict, dict[str, str], Path, Path, list[str] | None, list[str]],
-) -> tuple[str, Path, str, int]:
-    """Generate and format one crate's wire stub module inside a worker process."""
-    crate_name, module, document, host_types, settings_dir, target, codegen_cmd, ruff_cmd = job
-    if codegen_cmd is None:
+def _generate_module(job: tuple[dict, dict[str, str], Path, Path, list[str] | None, list[str]]) -> tuple[Path, str]:
+    """Generate and format one wire stub module inside a worker process."""
+    unit, host_types, settings_dir, target, codegen_cmd, ruff_cmd = job
+    document, module = unit["document"], unit["module"]
+    if not document["$defs"]:
+        raw = "from __future__ import annotations\n"
+    elif codegen_cmd is None:
         raw = run_codegen_in_process(document, settings_dir, module)
     else:
         raw = run_codegen(codegen_cmd, document, settings_dir, module)
-    crate_meta = {"name": crate_name, "module": module}
-    formatted = ruff_format(finish(crate_meta, raw, set(document["$defs"]), host_types), target, ruff_cmd)
-    return module, target, formatted, len(document["$defs"])
+    return target, ruff_format(finish(unit, raw, host_types), target, ruff_cmd)
 
 
 def main() -> int:
@@ -574,42 +719,55 @@ def main() -> int:
     }
     codegen_cmd = shlex.split(args.codegen) if args.codegen is not None else None
     ruff_cmd = _ruff_command()
+    documents = {crate["module"]: bundle(crate, owners) for crate in crates}
+    common, local, exported = split_shared(documents)
+    titles = {crate["module"]: f"finstack-quant-{crate['name']}" for crate in crates}
+    units = [
+        {
+            "module": COMMON,
+            "summary": "Wire types that the JSON schemas of several finstack-quant crates share.",
+            "document": common,
+            "exported": sorted(common["$defs"]),
+            "reexport": [],
+        }
+    ] + [
+        {
+            "module": module,
+            "summary": f"Wire types of the {titles[module]} JSON schemas.",
+            "document": local[module],
+            "exported": exported[module],
+            "reexport": sorted(set(exported[module]) & set(common["$defs"])),
+        }
+        for module in sorted(consumed_modules(local))
+    ]
     outputs: dict[Path, str] = {
-        args.out
-        / "__init__.pyi": '"""Wire types generated from the Rust JSON schemas, one module per crate. Do not edit."""\n'
+        args.out / "__init__.pyi": (
+            '"""Wire types generated from the Rust JSON schemas: one module per crate, plus `_common` for the '
+            'types several crates share. Do not edit."""\n'
+        )
     }
     with tempfile.TemporaryDirectory() as tmp:
         settings_dir = Path(tmp)
-        jobs: list[tuple[str, str, dict, dict[str, str], Path, Path, list[str] | None, list[str]]] = []
-        for crate in crates:
-            if args.only and crate["module"] not in args.only:
+        jobs = []
+        for unit in units:
+            if args.only and unit["module"] not in args.only:
                 continue
-            document = bundle(crate, owners)
             if args.keep_bundles:
                 args.keep_bundles.mkdir(parents=True, exist_ok=True)
-                (args.keep_bundles / f"{crate['module']}.json").write_text(json.dumps(document, indent=1) + "\n")
-            target = args.out / f"{crate['module']}.pyi"
-            jobs.append((
-                crate["name"],
-                crate["module"],
-                document,
-                host_types,
-                settings_dir,
-                target,
-                codegen_cmd,
-                ruff_cmd,
-            ))
-        # Schedule the largest crates first so multi-core runs finish with minimal tail idle time.
-        jobs.sort(key=lambda item: (-len(item[2]["$defs"]), item[1]))
+                path = args.keep_bundles / f"{unit['module']}.json"
+                path.write_text(json.dumps(unit["document"], indent=1) + "\n")
+            target = args.out / f"{unit['module']}.pyi"
+            jobs.append((unit, host_types, settings_dir, target, codegen_cmd, ruff_cmd))
+            print(f"{unit['module']}: {len(unit['document']['$defs'])} definitions", file=sys.stderr)
+        # Schedule the largest modules first so multi-core runs finish with minimal tail idle time.
+        jobs.sort(key=lambda job: (-len(job[0]["document"]["$defs"]), job[0]["module"]))
         if len(jobs) <= 1:
-            results = [_generate_crate(job) for job in jobs]
+            results = [_generate_module(job) for job in jobs]
         else:
             workers = min(len(jobs), max(1, os.cpu_count() or 1))
             with ProcessPoolExecutor(max_workers=workers) as pool:
-                results = list(pool.map(_generate_crate, jobs))
-        for module, target, formatted, def_count in sorted(results, key=lambda item: item[0]):
-            outputs[target] = formatted
-            print(f"{module}: {def_count} definitions", file=sys.stderr)
+                results = list(pool.map(_generate_module, jobs))
+        outputs.update(results)
 
     stale: list[str] = []
     for path, text in outputs.items():

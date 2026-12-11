@@ -676,12 +676,12 @@ mod tests {
         index.index_factor = 0.6;
         index.constituents = vec![
             CdsIndexConstituent {
-                credit: CreditParams::corporate_standard("LIVE", "LIVE-HAZARD"),
+                credit: CreditParams::new("LIVE", 0.40, "LIVE-HAZARD"),
                 weight: 0.6,
                 defaulted: false,
             },
             CdsIndexConstituent {
-                credit: CreditParams::corporate_standard("DEFAULTED", "DEFAULTED-HAZARD"),
+                credit: CreditParams::new("DEFAULTED", 0.40, "DEFAULTED-HAZARD"),
                 weight: 0.4,
                 defaulted: true,
             },
@@ -872,12 +872,12 @@ mod tests {
         index.pricing = IndexPricing::Constituents;
         index.constituents = vec![
             CdsIndexConstituent {
-                credit: CreditParams::corporate_standard("A", "HZ-A"),
+                credit: CreditParams::new("A", 0.40, "HZ-A"),
                 weight: 0.5,
                 defaulted: false,
             },
             CdsIndexConstituent {
-                credit: CreditParams::corporate_standard("B", "HZ-B"),
+                credit: CreditParams::new("B", 0.40, "HZ-B"),
                 weight: 0.5,
                 defaulted: false,
             },
@@ -907,7 +907,7 @@ mod tests {
         // No defaults but index_factor > 1 should be rejected.
         index.index_factor = 1.2;
         index.constituents = vec![CdsIndexConstituent {
-            credit: CreditParams::corporate_standard("A", "HZ-A"),
+            credit: CreditParams::new("A", 0.40, "HZ-A"),
             weight: 1.0,
             defaulted: false,
         }];
@@ -930,12 +930,12 @@ mod tests {
         index.index_factor = 0.5;
         index.constituents = vec![
             CdsIndexConstituent {
-                credit: CreditParams::corporate_standard("A", "HZ-A"),
+                credit: CreditParams::new("A", 0.40, "HZ-A"),
                 weight: 0.8,
                 defaulted: false,
             },
             CdsIndexConstituent {
-                credit: CreditParams::corporate_standard("B", "HZ-B"),
+                credit: CreditParams::new("B", 0.40, "HZ-B"),
                 weight: 0.2,
                 defaulted: true,
             },
@@ -956,7 +956,7 @@ mod tests {
         index.pricing = IndexPricing::Constituents;
         index.index_factor = 0.8;
         index.constituents = vec![CdsIndexConstituent {
-            credit: CreditParams::corporate_standard("A", "HZ-A"),
+            credit: CreditParams::new("A", 0.40, "HZ-A"),
             weight: 1.0,
             defaulted: false,
         }];
@@ -970,12 +970,12 @@ mod tests {
         index.pricing = IndexPricing::Constituents;
         index.constituents = vec![
             CdsIndexConstituent {
-                credit: CreditParams::corporate_standard("A", "HZ-A"),
+                credit: CreditParams::new("A", 0.40, "HZ-A"),
                 weight: 1.5,
                 defaulted: false,
             },
             CdsIndexConstituent {
-                credit: CreditParams::corporate_standard("B", "HZ-B"),
+                credit: CreditParams::new("B", 0.40, "HZ-B"),
                 weight: -0.5,
                 defaulted: false,
             },

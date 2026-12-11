@@ -15,8 +15,7 @@ fn default_occupancy() -> f64 {
 /// Rent step that resets the base rent starting at `start` (inclusive).
 ///
 /// The lease `growth_rate` then applies from this step forward until the next step.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RentStepSpec {
     /// Period (inclusive) when this rent level becomes effective.
@@ -26,8 +25,7 @@ pub struct RentStepSpec {
 }
 
 /// Free rent (concession) window that zeros out rent for `periods` starting at `start`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FreeRentWindowSpec {
     /// Period (inclusive) when free rent starts.
@@ -39,8 +37,7 @@ pub struct FreeRentWindowSpec {
 /// Renewal specification for a lease.
 ///
 /// This is modeled in an **expected value** sense via `probability`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RenewalSpec {
     /// Downtime (no rent) after the initial term ends.
@@ -178,9 +175,17 @@ impl RenewalSpec {
 /// - `PerPeriod`: `growth_rate` is applied every model period. Must be set
 ///   explicitly; omitted / defaulted values are never per-period.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum LeaseGrowthConvention {
     /// Growth rate compounds every model period.
@@ -198,8 +203,7 @@ pub enum LeaseGrowthConvention {
 /// All amounts are per-model-period (quarterly model => per quarter).
 /// Renewal probability is interpreted in expected-value terms, so vacancy and
 /// effective-rent outputs include the weighting implicitly.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LeaseSpec {
     /// Base id used to derive node ids:
@@ -395,8 +399,7 @@ impl LeaseSpec {
 /// The richer rent-roll helper also emits fixed transparency nodes
 /// `vacancy_loss_physical` and `renewal_prob_loss` in addition to these
 /// configurable aggregate outputs.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RentRollOutputNodes {
     /// Total contractual rent (PGI) from all leases.

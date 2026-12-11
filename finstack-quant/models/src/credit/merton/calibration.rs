@@ -128,7 +128,7 @@ impl MertonModel {
     /// # Errors
     ///
     /// Returns [`InputError::NonPositiveValue`] or [`InputError::NegativeValue`]
-    /// for out-of-domain inputs, [`Error::Validation`](finstack_quant_core::Error::Validation) when equity is a
+    /// for out-of-domain inputs, [`Error::Validation`] when equity is a
     /// negligible fraction of firm value or `N(d1)` collapses to zero
     /// (deep-out-of-the-money, economically in default), and
     /// [`InputError::SolverConvergenceFailed`] if the fixed point does not
@@ -473,7 +473,7 @@ impl MertonModel {
     /// # Errors
     ///
     /// Returns [`InputError::NonPositiveValue`] if `asset_value`,
-    /// `asset_vol`, or `maturity` is non-positive, and [`Error::Validation`](finstack_quant_core::Error::Validation)
+    /// `asset_vol`, or `maturity` is non-positive, and [`Error::Validation`]
     /// if any input is non-finite or `target_pd` is outside `(0, 1)`.
     pub fn from_target_pd(
         asset_value: f64,

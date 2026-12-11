@@ -54,13 +54,24 @@ come from `finstack-quant-margin`.
   before the netting-set merge. Rebasing a set that carries non-empty
   `fx_delta` is refused (`MO-17`) because there is no calculation-currency
   remap policy. VM mark-to-market is FX-converted per position.
+- **SIMM FX delta from held PV.** For every position valued in a currency
+  other than the calculation currency, the aggregator adds SIMM FX delta
+  `0.01 × PV` (in base currency) under the position's currency: the P&L of a
+  1% rise in that currency. An instrument that emits its own `fx_delta` (FX
+  optionality) is left alone.
+- **No proxy sensitivities.** A swap or CDS whose curves are missing returns
+  an error from `simm_sensitivities`; the position is degraded instead of
+  being margined on a duration estimate.
 - **Registration is opt-in.** Netting-set grouping ignores any instrument whose
   `as_marginable()` is `None` or whose `netting_set_id()` is `None`.
-- **Failures are recorded, not dropped.** A position whose sensitivities or VM
-  mark-to-market cannot be computed lands in
-  `PortfolioMarginResult::degraded_positions`.
-  `positions_without_margin` counts the distinct union of unregistered and
-  degraded positions. A position present in both groups is counted once.
+- **Failures are recorded, not dropped.** A position whose sensitivities, VM
+  mark-to-market or IM model (schedule, CCP proxy) cannot be computed lands in
+  `PortfolioMarginResult::degraded_positions`, and its netting set lists it in
+  `NettingSetMargin::degraded_position_ids` (`is_partial()`): that set's
+  figures cover the remaining positions only. `positions_without_margin`
+  counts the distinct union of unregistered and degraded positions.
+  Informational notes on margined positions (`MO-16`, a set with no margin
+  spec) go to `PortfolioMarginResult::notes` and are not counted.
 - **MPOR.** Schedule and CCP-proxy IM are rescaled from the model's margin
   period of risk to the CSA's (`amount * sqrt(target / source)`) when the CSA
   carries IM terms; a zero source MPOR is rejected.

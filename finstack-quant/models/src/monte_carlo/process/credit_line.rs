@@ -143,8 +143,7 @@ impl CreditSpreadParams {
 }
 
 /// Interest rate process specification.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum InterestRateSpec {
     /// Fixed rate (constant, no dynamics)

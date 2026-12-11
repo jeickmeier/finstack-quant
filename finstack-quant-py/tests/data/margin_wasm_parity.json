@@ -24,7 +24,6 @@
   "constants": {
     "BCBS_IOSCO_SCHEDULE_ID": "bcbs_iosco",
     "CALENDAR_DAYS_PER_YEAR": 365.0,
-    "DURATION_APPROXIMATION_FACTOR": 0.9,
     "HAIRCUT_MPOR_DAYS": 2,
     "ONE_BP": 0.0001,
     "SIMM_COMMODITY_BUCKET_COUNT": 17,
@@ -42,17 +41,8 @@
       "20Y",
       "30Y"
     ],
-    "STANDARD_CDS_MATURITY_YEARS": 5.0,
     "tenor_buckets": {
-      "BUCKET_10Y": 10.0,
-      "BUCKET_15Y": 15.0,
-      "BUCKET_1Y": 1.0,
-      "BUCKET_20Y": 20.0,
-      "BUCKET_2Y": 2.0,
-      "BUCKET_3M": 0.25,
-      "BUCKET_3Y": 3.0,
-      "BUCKET_5Y": 5.0,
-      "BUCKET_6M": 0.5
+      "BUCKET_3M": 0.25
     }
   },
   "csa": {
@@ -67,12 +57,6 @@
     "builder_cleared_im_params": {
       "base_currency": "USD",
       "calendar_id": "usny",
-      "call_timing": {
-        "delivery_grace_days": 0,
-        "dispute_resolution_days": 1,
-        "notification_deadline_hours": 13,
-        "response_deadline_hours": 2
-      },
       "collateral_curve_id": "USD-OIS",
       "eligible_collateral": {
         "eligible": [
@@ -111,8 +95,7 @@
             },
             "min_rating": "AA-"
           }
-        ],
-        "rehypothecation_allowed": false
+        ]
       },
       "id": "USD-REGULATORY-CSA",
       "im_params": {
@@ -152,12 +135,6 @@
     "builder_schedule_im_params": {
       "base_currency": "USD",
       "calendar_id": "usny",
-      "call_timing": {
-        "delivery_grace_days": 0,
-        "dispute_resolution_days": 1,
-        "notification_deadline_hours": 13,
-        "response_deadline_hours": 2
-      },
       "collateral_curve_id": "USD-OIS",
       "eligible_collateral": {
         "eligible": [
@@ -196,8 +173,7 @@
             },
             "min_rating": "AA-"
           }
-        ],
-        "rehypothecation_allowed": false
+        ]
       },
       "id": "USD-REGULATORY-CSA",
       "im_params": {
@@ -237,12 +213,6 @@
     "builder_simm_im_params": {
       "base_currency": "USD",
       "calendar_id": "usny",
-      "call_timing": {
-        "delivery_grace_days": 0,
-        "dispute_resolution_days": 1,
-        "notification_deadline_hours": 13,
-        "response_deadline_hours": 2
-      },
       "collateral_curve_id": "USD-OIS",
       "eligible_collateral": {
         "eligible": [
@@ -281,8 +251,7 @@
             },
             "min_rating": "AA-"
           }
-        ],
-        "rehypothecation_allowed": false
+        ]
       },
       "id": "USD-REGULATORY-CSA",
       "im_params": {
@@ -322,12 +291,6 @@
     "builder_vm_params": {
       "base_currency": "USD",
       "calendar_id": "usny",
-      "call_timing": {
-        "delivery_grace_days": 0,
-        "dispute_resolution_days": 1,
-        "notification_deadline_hours": 13,
-        "response_deadline_hours": 2
-      },
       "collateral_curve_id": "USD-OIS",
       "eligible_collateral": {
         "eligible": [
@@ -366,8 +329,7 @@
             },
             "min_rating": "AA-"
           }
-        ],
-        "rehypothecation_allowed": false
+        ]
       },
       "id": "USD-REGULATORY-CSA",
       "im_params": {
@@ -407,12 +369,6 @@
     "builder_vm_threshold": {
       "base_currency": "USD",
       "calendar_id": "usny",
-      "call_timing": {
-        "delivery_grace_days": 0,
-        "dispute_resolution_days": 1,
-        "notification_deadline_hours": 13,
-        "response_deadline_hours": 2
-      },
       "collateral_curve_id": "USD-OIS",
       "eligible_collateral": {
         "eligible": [
@@ -451,8 +407,7 @@
             },
             "min_rating": "AA-"
           }
-        ],
-        "rehypothecation_allowed": false
+        ]
       },
       "id": "USD-REGULATORY-CSA",
       "im_params": {
@@ -492,12 +447,6 @@
     "eur": {
       "base_currency": "EUR",
       "calendar_id": "target2",
-      "call_timing": {
-        "delivery_grace_days": 0,
-        "dispute_resolution_days": 1,
-        "notification_deadline_hours": 13,
-        "response_deadline_hours": 2
-      },
       "collateral_curve_id": "EUR-ESTR",
       "eligible_collateral": {
         "eligible": [
@@ -536,8 +485,7 @@
             },
             "min_rating": "AA-"
           }
-        ],
-        "rehypothecation_allowed": false
+        ]
       },
       "id": "EUR-REGULATORY-CSA",
       "im_params": {
@@ -577,12 +525,6 @@
     "regulatory_from_config": {
       "base_currency": "USD",
       "calendar_id": "usny",
-      "call_timing": {
-        "delivery_grace_days": 0,
-        "dispute_resolution_days": 1,
-        "notification_deadline_hours": 13,
-        "response_deadline_hours": 2
-      },
       "collateral_curve_id": "USD-OIS",
       "eligible_collateral": {
         "eligible": [
@@ -621,8 +563,7 @@
             },
             "min_rating": "AA-"
           }
-        ],
-        "rehypothecation_allowed": false
+        ]
       },
       "id": "CSA-CFG",
       "im_params": {
@@ -662,12 +603,6 @@
     "regulatory_gbp": {
       "base_currency": "GBP",
       "calendar_id": "gblo",
-      "call_timing": {
-        "delivery_grace_days": 0,
-        "dispute_resolution_days": 1,
-        "notification_deadline_hours": 13,
-        "response_deadline_hours": 2
-      },
       "collateral_curve_id": "GBP-SONIA",
       "eligible_collateral": {
         "eligible": [
@@ -706,8 +641,7 @@
             },
             "min_rating": "AA-"
           }
-        ],
-        "rehypothecation_allowed": false
+        ]
       },
       "id": "GBP-CSA",
       "im_params": {
@@ -747,12 +681,6 @@
     "usd": {
       "base_currency": "USD",
       "calendar_id": "usny",
-      "call_timing": {
-        "delivery_grace_days": 0,
-        "dispute_resolution_days": 1,
-        "notification_deadline_hours": 13,
-        "response_deadline_hours": 2
-      },
       "collateral_curve_id": "USD-OIS",
       "eligible_collateral": {
         "eligible": [
@@ -791,8 +719,7 @@
             },
             "min_rating": "AA-"
           }
-        ],
-        "rehypothecation_allowed": false
+        ]
       },
       "id": "USD-REGULATORY-CSA",
       "im_params": {
@@ -1315,8 +1242,7 @@
           },
           "min_rating": "AA-"
         }
-      ],
-      "rehypothecation_allowed": false
+      ]
     },
     "for_collateral": {
       "amount": {
@@ -1359,17 +1285,13 @@
       "haircut",
       "simm",
       "schedule",
-      "internal_model",
       "clearing_house",
       "simm"
     ],
     "margin_call_type": [
-      "initial_margin",
       "variation_margin_post",
       "variation_margin_collect",
-      "top_up",
-      "substitution",
-      "top_up"
+      "variation_margin_collect"
     ],
     "margin_tenor": [
       "daily",
@@ -1837,8 +1759,7 @@
           },
           "min_rating": "AA-"
         }
-      ],
-      "rehypothecation_allowed": false
+      ]
     },
     "breaches": [
       {
@@ -1855,8 +1776,7 @@
           "fx_haircut_addon": 0.08,
           "haircut": 0.0
         }
-      ],
-      "rehypothecation_allowed": false
+      ]
     },
     "from_finstack_config": {
       "eligible": [
@@ -1895,8 +1815,7 @@
           },
           "min_rating": "AA-"
         }
-      ],
-      "rehypothecation_allowed": false
+      ]
     },
     "haircut_for": [
       0.005,
@@ -1923,8 +1842,7 @@
           "fx_haircut_addon": 0.08,
           "haircut": 0.15
         }
-      ],
-      "rehypothecation_allowed": false
+      ]
     },
     "no_breaches": [],
     "us_treasuries": {
@@ -1965,8 +1883,7 @@
             "min_remaining_years": 10.0
           }
         }
-      ],
-      "rehypothecation_allowed": true
+      ]
     }
   },
   "schedule_im": {

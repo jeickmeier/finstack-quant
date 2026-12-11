@@ -49,7 +49,7 @@ py_getters!(PyPnlAttribution("PnlAttribution", module = "finstack_quant.attribut
     instrument_id -> &str = &s.inner.meta.instrument_id;
     method -> String = s.inner.meta.method.as_str().to_owned();
     num_repricings -> usize = s.inner.meta.num_repricings;
-    residual_pct -> f64 = s.inner.meta.residual_pct;
+    residual_pct -> Option<f64> = s.inner.meta.residual_pct;
     notes -> Vec<String> = s.inner.meta.notes.clone();
     result_invalid -> bool = s.inner.result_invalid;
     tolerance_abs -> f64 = s.inner.meta.tolerance_abs;
@@ -71,15 +71,7 @@ serde_getters!(
             waterfall_steps = &s.inner.waterfall_steps;
             sensitivity_steps = &s.inner.sensitivity_steps;
             carry_detail = &s.inner.carry_detail;
-            rates_detail = &s.inner.rates_detail;
-            credit_detail = &s.inner.credit_detail;
-            inflation_detail = &s.inner.inflation_detail;
-            correlations_detail = &s.inner.correlations_detail;
-            fx_detail = &s.inner.fx_detail;
-            vol_detail = &s.inner.vol_detail;
             cross_factor_detail = &s.inner.cross_factor_detail;
-            model_params_detail = &s.inner.model_params_detail;
-            scalars_detail = &s.inner.scalars_detail;
             credit_factor_detail = &s.inner.credit_factor_detail;
             credit_carry_decomposition = &s.inner.credit_carry_decomposition;
         }
@@ -170,12 +162,15 @@ impl PyPnlAttribution {
 
     fn __repr__(&self) -> String {
         format!(
-            "PnlAttribution(id={:?}, method={}, total_pnl={:.2} {}, residual_pct={:.2}%)",
+            "PnlAttribution(id={:?}, method={}, total_pnl={:.2} {}, residual_pct={})",
             self.inner.meta.instrument_id,
             self.inner.meta.method,
             self.inner.total_pnl.amount(),
             self.inner.total_pnl.currency(),
-            self.inner.meta.residual_pct,
+            self.inner
+                .meta
+                .residual_pct
+                .map_or_else(|| "None".to_string(), |pct| format!("{pct:.2}%")),
         )
     }
 }

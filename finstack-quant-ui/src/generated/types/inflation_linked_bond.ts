@@ -343,7 +343,7 @@ export interface DCf0Ae253Da617678Cc3E {
   /**
    * Indexation method
    */
-  indexation_method: "canadian" | "tips" | "uk" | "french" | "japanese";
+  indexation_method: "canadian" | "tips" | "uk" | "french";
   inflation_index_id: Id3;
   instrument_pricing_overrides?: InstrumentPricingOverrides;
   issue_date: Date1;

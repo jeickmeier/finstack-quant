@@ -843,6 +843,19 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_scoring_model.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Elected statistical credit model and any matching market-equity observation.",
+  "examples": [
+    {
+      "as_of": "2025-12-31",
+      "market_equity": {
+        "amount": "1500",
+        "currency": "USD"
+      },
+      "model": "altman_z"
+    },
+    {
+      "model": "zmijewski"
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

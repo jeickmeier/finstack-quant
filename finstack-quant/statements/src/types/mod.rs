@@ -21,4 +21,5 @@ pub(crate) use model::validated_explicit_value_type;
 pub use node::{
     ForecastMethod, NodeId, NodeSpec, NodeType, NodeValueType, RollupMethod, SeasonalMode,
 };
-pub use value::{AmountOrScalar, infer_series_value_type};
+pub use value::AmountOrScalar;
+pub(crate) use value::infer_series_value_type;

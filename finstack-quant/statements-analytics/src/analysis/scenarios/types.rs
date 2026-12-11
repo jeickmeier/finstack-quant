@@ -8,8 +8,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// Interest-rate curve family targeted by a parallel rate shock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RateShockCurveKind {
     /// Forward/projection rate curve (e.g., SOFR, EURIBOR).
@@ -28,8 +27,7 @@ impl std::fmt::Display for RateShockCurveKind {
 }
 
 /// How a forecast-path shock transforms each forecast period's baseline value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PathShockMode {
     /// Replace every forecast period with the shock value directly.
@@ -41,8 +39,7 @@ pub enum PathShockMode {
 }
 
 /// Target varied by one [`ParameterSpec`] in sensitivity analysis.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SensitivityTarget {
     /// Point override on a single `(node_id, period_id)` forecast cell.
@@ -88,8 +85,7 @@ impl SensitivityTarget {
 }
 
 /// Entry in a tornado chart representing one parameter's impact on a metric.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TornadoEntry {
     /// Sensitivity parameter identifier (`node@period`, `node@forecast`, or
     /// `curve:<kind>:<id>`).
@@ -113,8 +109,7 @@ impl TornadoEntry {
 /// shock values in the target's units) or `pct_range` (percentage moves of
 /// `base_value`, converted on deserialization as by [`Self::with_percentages`]);
 /// it always serializes `perturbations`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "ParameterSpecWire")]
 pub struct ParameterSpec {
     /// Target varied by this parameter (single forecast cell, full forecast
@@ -130,8 +125,7 @@ pub struct ParameterSpec {
     pub perturbations: Vec<f64>,
 }
 
-#[derive(Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ParameterSpecWire {
     /// Target varied by this parameter.
@@ -336,8 +330,7 @@ impl ParameterSpec {
 }
 
 /// Sensitivity analysis mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SensitivityMode {
     /// One-at-a-time parameter variations
@@ -351,8 +344,7 @@ pub enum SensitivityMode {
 }
 
 /// Sensitivity analysis configuration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SensitivityConfig {
     /// Analysis mode
@@ -405,8 +397,7 @@ impl SensitivityConfig {
 }
 
 /// Result of a single sensitivity scenario.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SensitivityScenario {
     /// Parameter values for this scenario keyed as `node_id@period_id`.
     pub parameter_values: IndexMap<String, f64>,
@@ -416,8 +407,7 @@ pub struct SensitivityScenario {
 }
 
 /// Results of sensitivity analysis.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SensitivityResult {
     /// Configuration used
     pub config: SensitivityConfig,
@@ -597,6 +587,7 @@ impl SensitivityResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::HandSetResult;
 
     fn result_with_one_scenario() -> SensitivityResult {
         let period = PeriodId::quarter(2025, 1).expect("valid period fixture");

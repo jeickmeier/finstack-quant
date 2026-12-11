@@ -30,6 +30,7 @@ import {
 } from "@/workers/finstack-contract";
 import { useWorkerHarness } from "../shared/worker/use-worker-harness";
 import { budget } from "../shared/budget";
+import { clickWhenEnabled } from "../shared/submit";
 import fixture from "@/lib/finstack/fixtures/margin/vm.json";
 vi.mock(
   "@/hooks/shared/use-finstack/client",
@@ -303,13 +304,8 @@ it(
       await screen.findByRole("button", { name: "EUR regulatory" }),
     );
     const submit = await screen.findByRole("button", { name: "Use CSA" });
-    await waitFor(
-      async () => {
-        await userEvent.click(submit);
-        expect(onSubmit).toHaveBeenCalled();
-      },
-      { timeout: budget(5000) },
-    );
+    await clickWhenEnabled(submit, budget(5000));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(JSON.parse(onSubmit.mock.calls.at(-1)![0] as string)).toEqual(
       fixture.presets.eur,
     );
@@ -352,13 +348,8 @@ it("hides the presets without a loader and starts from the Rust schema example",
     screen.queryByRole("region", { name: "Regulatory presets" }),
   ).toBeNull();
   const submit = await screen.findByRole("button", { name: "Use CSA" });
-  await waitFor(
-    async () => {
-      await userEvent.click(submit);
-      expect(onSubmit).toHaveBeenCalled();
-    },
-    { timeout: budget(5000) },
-  );
+  await clickWhenEnabled(submit, budget(5000));
+  await waitFor(() => expect(onSubmit).toHaveBeenCalled());
   expect(JSON.parse(onSubmit.mock.calls.at(-1)![0] as string)).toMatchObject({
     id: "CSA-ACME-2024",
     collateral_curve_id: "USD-OIS",

@@ -6,8 +6,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 /// Method used for position-level VaR/ES decomposition.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DecompositionMethod {
     /// Covariance-based using normal distribution assumption.
@@ -30,8 +29,7 @@ pub enum DecompositionMethod {
 ///
 /// All monetary fields are in the same units as the portfolio VaR
 /// (typically the portfolio's base currency).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionVarContribution {
     /// Position identifier.
@@ -81,8 +79,7 @@ pub struct PositionVarContribution {
 }
 
 /// Expected Shortfall decomposition result for a single portfolio position.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionEsContribution {
     /// Position identifier.
@@ -134,8 +131,7 @@ pub struct PositionEsContribution {
 /// - Tasche (2008): Capital allocation with Euler's method. `docs/REFERENCES.md#tasche-2008-capital-allocation`
 /// - Meucci (2005): Risk and Asset Allocation. `docs/REFERENCES.md#meucci-risk-and-asset-allocation`
 /// - Litterman (1996): Hot Spots and Hedges. `docs/REFERENCES.md#litterman-1996-hotspots`
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionRiskDecomposition {
     /// Total portfolio VaR.
@@ -287,7 +283,7 @@ impl PositionRiskDecomposition {
 
 // Shared math helpers
 
-use super::super::{MinTail, PreparedHistoricalScenarios, VARIANCE_TOLERANCE, tail_multipliers};
+use super::super::{PreparedHistoricalScenarios, VARIANCE_TOLERANCE, tail_multipliers};
 
 // Validation helpers
 
@@ -596,40 +592,13 @@ pub fn parametric_var_decomposition(
 /// 4. Component ES: weighted mean of each position's signed P&L in that tail.
 /// 5. Component VaR: CVaR_i = CES_i * (VaR_p / ES_p)  (Tasche scaling)
 ///
-/// # Arguments
-///
-/// * `position_ids` - Position identifiers, length `n_positions`.
-/// * `position_pnls` - Scenario-major flat P&L buffer:
-///   `position_pnls[s * n_positions + i]` is position `i`'s P&L under
-///   scenario `s` (losses negative).
-/// * `n_scenarios` - Number of scenario rows encoded in `position_pnls`.
-/// * `confidence` - Tail confidence as a decimal probability strictly inside
-///   `(0.5, 1)`. `None` defaults to `0.95`.
-///
-/// # Errors
-///
-/// Returns a validation error if dimensions are inconsistent, too few
-/// scenarios resolve the tail, or the confidence level is out of bounds.
+/// The scenarios arrive already validated and sorted by
+/// `PreparedHistoricalScenarios::prepare`, which is shared with the stress
+/// attribution of the same request in [`crate::risk::position_risk_report`].
 ///
 /// # References
 ///
 /// - Hallerbach (2003): Decomposing portfolio Value-at-Risk. `docs/REFERENCES.md#hallerbach-2003-decomposing-var`
-pub fn historical_var_decomposition(
-    position_ids: &[String],
-    position_pnls: &[f64],
-    n_scenarios: usize,
-    confidence: Option<f64>,
-) -> finstack_quant_core::Result<PositionRiskDecomposition> {
-    let prepared = PreparedHistoricalScenarios::prepare(
-        position_ids,
-        position_pnls,
-        n_scenarios,
-        confidence,
-        MinTail::AtLeastTwo,
-    )?;
-    Ok(historical_var_decomposition_prepared(&prepared))
-}
-
 pub(in crate::risk) fn historical_var_decomposition_prepared(
     prepared: &PreparedHistoricalScenarios<'_>,
 ) -> PositionRiskDecomposition {
@@ -667,31 +636,15 @@ pub(in crate::risk) fn historical_var_decomposition_prepared(
 
     // ES integrates exactly (1-confidence) of the empirical probability
     // mass. Including an entire fractional boundary observation changes
-    // the risk measure when the same empirical sample is duplicated.
-    let raw_tail_mass = (1.0 - confidence) * n_scenarios as f64;
-    let tail_mass = if (raw_tail_mass - raw_tail_mass.round()).abs()
-        < super::super::TAIL_COUNT_SNAP_TOLERANCE
-    {
-        raw_tail_mass.round()
-    } else {
-        raw_tail_mass
-    };
-    let boundary_pnl = portfolio_pnls[var_idx].1;
-    let before_boundary = portfolio_pnls.partition_point(|(_, pnl)| *pnl < boundary_pnl);
-    let after_boundary = portfolio_pnls.partition_point(|(_, pnl)| *pnl <= boundary_pnl);
-    let boundary_weight =
-        (tail_mass - before_boundary as f64) / (after_boundary - before_boundary) as f64;
-
-    // All scenarios tied at the boundary receive the same fractional
-    // weight, so position allocation cannot depend on their input order.
+    // the risk measure when the same empirical sample is duplicated. All
+    // scenarios tied at the boundary receive the same fractional weight, so
+    // position allocation cannot depend on their input order.
+    let tail = super::super::kernel::TailWeights::new(confidence, portfolio_pnls);
+    let tail_mass = tail.tail_mass;
     let mut raw_portfolio_es = 0.0;
     let mut component_es_vec = vec![0.0; n];
-    for (rank, &(s, pnl)) in portfolio_pnls[..after_boundary].iter().enumerate() {
-        let weight = if rank < before_boundary {
-            1.0
-        } else {
-            boundary_weight
-        };
+    for (rank, &(s, pnl)) in portfolio_pnls[..tail.after_boundary].iter().enumerate() {
+        let weight = tail.weight(rank);
         raw_portfolio_es += weight * pnl;
         let row_start = s * n;
         for i in 0..n {

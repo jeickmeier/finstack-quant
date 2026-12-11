@@ -44,6 +44,20 @@ pub trait MetricCalculator: Send + Sync {
     /// or invalid instrument configuration.
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64>;
 
+    /// Identify the actual rate experiment when a calculator can replay market quotes.
+    ///
+    /// # Arguments
+    ///
+    /// * `_instrument` - Product whose rate curve roles determine the active shock.
+    /// * `_market` - Snapshot supplying the curve recipes used for this result.
+    fn rate_shock_basis(
+        &self,
+        _instrument: &dyn Instrument,
+        _market: &MarketContext,
+    ) -> Option<crate::metrics::ShockBasis> {
+        Some(crate::metrics::ShockBasis::DirectRate)
+    }
+
     /// Lists metric IDs this calculator depends on.
     ///
     /// Dependencies will be computed first and made available via
@@ -432,9 +446,15 @@ impl MetricContext {
         self
     }
 
-    /// Set the pricing path reused by every downstream repricing operation.
+    /// Set the pricing path and discard extensions cached under the previous pricer.
+    ///
+    /// # Arguments
+    ///
+    /// * `dispatch` - Instrument default or registered model and registry used
+    ///   for subsequent repricing in this context.
     pub fn set_pricer_dispatch(&mut self, dispatch: PricingDispatch) {
         self.inputs.pricing_dispatch = dispatch;
+        self.extensions.clear();
     }
 
     /// Set metric-only overrides used by downstream calculators.
@@ -497,8 +517,8 @@ impl MetricContext {
     /// Instrument families keep intermediate results that several of their
     /// calculators share (a bond's quoted workout path, a deal's projected
     /// tranche cashflows) here, keyed by the cache's own type, so the
-    /// context itself names no family. A cache is valid for the current
-    /// instrument view only; [`MetricContext::set_instrument`] drops them all.
+    /// context itself names no family. Changing the instrument view or pricing
+    /// dispatch drops all cached extensions.
     ///
     /// # Returns
     ///

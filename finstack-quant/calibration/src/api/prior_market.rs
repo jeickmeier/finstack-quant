@@ -18,8 +18,7 @@ use serde::{Deserialize, Serialize};
 /// Variants are tagged via serde as `{"kind": "<snake_case_variant>", ...}` so
 /// callers can author flat heterogeneous lists in JSON/YAML. Each wrapped
 /// curve or surface contributes its own derived JSON Schema.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PriorMarketObject {
     /// Complete cap/floor Hull-White fit for its discount curve, projection curve and index.

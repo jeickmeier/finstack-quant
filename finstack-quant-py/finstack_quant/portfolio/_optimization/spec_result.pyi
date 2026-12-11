@@ -63,7 +63,11 @@ class CandidatePosition:
         max_weight : float
             Maximum weight (fraction) the candidate may receive.
         min_weight : float
-            Minimum weight when included; ``0.0`` lets the optimizer skip it.
+            Hard lower bound on the candidate's weight: a positive value forces
+            it into the solution at that weight or more (there is no "zero or at
+            least ``min_weight``" bound); ``0.0`` lets the optimizer skip it.
+            :func:`optimize_portfolio` raises ``PortfolioError`` unless both
+            bounds are finite with ``min_weight <= max_weight``.
         attributes : dict[str, str | float] | None
             Attributes used by filters and exposure constraints.
 
@@ -201,12 +205,12 @@ class CandidatePosition:
     @property
     def min_weight(self) -> float:
         """
-        Minimum allowed candidate weight.
+        Hard lower bound on the candidate's weight.
 
         Returns
         -------
         float
-            Minimum allowed candidate weight.
+            Minimum candidate weight; a positive value forces the candidate in.
 
         Notes
         -----
@@ -580,7 +584,8 @@ class PortfolioOptimizationSpec:
         ----------
         constraint : Constraint
             Constraint to append to the current optimization specification. An explicit
-            budget replaces the implicit sum-of-weights budget of one when solving;
+            budget replaces the implicit budget when solving, which keeps the starting
+            book's net share ``sum(w_i) == net / gross`` (one for a long-only book);
             ``unit_scaling`` weighting has no implicit budget and requires one.
 
         Returns
@@ -1057,6 +1062,47 @@ class PortfolioOptimizationResult(_FactoryOnly):
         -------
         float
             Total turnover implied by the solution.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def degraded_positions(self) -> list[str]:
+        """
+        Positions whose pricing failed, so their PV came from the PV-only fallback.
+
+        Such a position reported no metrics, so any metric the objective or a
+        bound reads entered the problem as missing (see
+        :attr:`missing_metric_positions`). Populated under the ``zero`` and
+        ``exclude`` missing-metric policies; ``strict`` raises instead.
+
+        Returns
+        -------
+        list[str]
+            Position IDs in decision order; empty when every position priced.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def missing_metric_positions(self) -> list[str]:
+        """
+        Positions missing an input that the objective or a metric bound reads.
+
+        Under the ``zero`` policy the coefficient was filled with 0; under
+        ``exclude`` the position was frozen at its current weight. Includes
+        degraded positions that lack such an input.
+
+        Returns
+        -------
+        list[str]
+            Position IDs in decision order; empty when every input was present.
 
         Notes
         -----

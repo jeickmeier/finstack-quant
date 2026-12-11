@@ -156,9 +156,6 @@ market.insert(
         [0.10, 0.11, 0.12],
         [0.01, 0.012, 0.012],
         [0.003, 0.004, 0.004],
-        delta_convention="forward_unadjusted",
-        atm_convention="delta_neutral_straddle",
-        butterfly_convention="smile",
     )
 )
 
@@ -521,7 +518,7 @@ option = (
     .quote_currency("USD")
     .strike(strike)
     .option_type("call")
-    .delta_convention({"kind": "forward", "premium_currency": "USD", "venue": "generic_interbank"})
+    .delta_convention({"premium_currency": "USD"})
     .expiry(expiry)
     .notional(Money(1_000_000, "EUR"))
     .domestic_discount_curve_id("USD-OIS")

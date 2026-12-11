@@ -5,11 +5,8 @@ use time::macros::date;
 
 fn leverage() -> CovenantSpec {
     CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-            Tenor::quarterly(),
-            "leverage",
-        ),
+        Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.5 }, "leverage")
+            .with_test_frequency(Tenor::quarterly()),
         "leverage",
     )
 }
@@ -107,7 +104,7 @@ fn non_testing_reports_do_not_cure_breaches() {
     });
     engine
         .evaluate_and_track(
-            &HashMapMetricSource::new(),
+            &HashMapMetricSource::default(),
             date!(2026 - 04 - 02),
             CovenantScope::Maintenance,
         )
@@ -212,15 +209,26 @@ fn periods() -> Vec<PeriodId> {
         PeriodId::day(2026, 181).unwrap(),
     ]
 }
+/// The `Series` observations as dated rows on the same two test dates.
+fn dated_series() -> DatedMetricSeries {
+    let row = |date| DatedMetrics {
+        date,
+        metrics: [
+            ("leverage".to_string(), 5.0),
+            ("net_debt_to_ebitda".to_string(), -1.0),
+            ("ebitda".to_string(), 50.0),
+        ]
+        .into_iter()
+        .collect(),
+    };
+    DatedMetricSeries::new(vec![row(date!(2026 - 03 - 31)), row(date!(2026 - 06 - 30))]).unwrap()
+}
 
 #[test]
 fn net_cash_passes_but_non_positive_denominator_does_not() {
     let spec = CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::MaxNetDebtToEbitda { threshold: 4.5 },
-            Tenor::quarterly(),
-            "net",
-        ),
+        Covenant::new(CovenantType::MaxNetDebtToEbitda { threshold: 4.5 }, "net")
+            .with_test_frequency(Tenor::quarterly()),
         "net_debt_to_ebitda",
     );
     let engine = engine(spec.clone());
@@ -239,13 +247,8 @@ fn net_cash_passes_but_non_positive_denominator_does_not() {
             )
             .is_err()
     );
-    let forecast = forecast_covenant_generic(
-        &spec,
-        &Series,
-        &periods(),
-        CovenantForecastConfig::default(),
-    )
-    .unwrap();
+    let forecast =
+        forecast_covenant(&spec, &dated_series(), CovenantForecastConfig::default()).unwrap();
     assert_eq!(forecast.breach_probability, vec![0.0, 0.0]);
     assert!(forecast.headroom.iter().all(Option::is_some));
 }
@@ -288,10 +291,9 @@ fn forecasts_respect_windows_waivers_and_inactivity() {
     let mut inactive = leverage();
     inactive.covenant.is_active = false;
     inactive.metric_id = Some("missing".into());
-    let forecast = forecast_covenant_generic(
+    let forecast = forecast_covenant(
         &inactive,
-        &Series,
-        &periods(),
+        &dated_series(),
         CovenantForecastConfig::default(),
     )
     .unwrap();
@@ -318,9 +320,11 @@ fn stochastic_cutoff_never_hides_base_case_breaches() {
 fn forecast_rejects_reversed_dates_future_reference_and_one_independent_sample() {
     let mut dates = periods();
     dates.reverse();
+    // Dated rows are sorted on construction, so unordered periods reach the
+    // forecaster only through the generic engine sweep.
     assert!(
-        forecast_covenant_generic(
-            &leverage(),
+        forecast_breaches_generic(
+            &engine(leverage()),
             &Series,
             &dates,
             CovenantForecastConfig::default()
@@ -333,24 +337,32 @@ fn forecast_rejects_reversed_dates_future_reference_and_one_independent_sample()
             volatility: Some(0.2),
             num_paths: count,
             antithetic,
+            reference_date: Some(date!(2025 - 12 - 31)),
             ..Default::default()
         };
-        assert!(forecast_covenant_generic(&leverage(), &Series, &periods(), config).is_err());
+        let err = forecast_covenant(&leverage(), &dated_series(), config)
+            .expect_err("fewer than two independent samples must be rejected");
+        assert!(
+            err.to_string().contains("at least two independent samples"),
+            "unexpected error: {err}"
+        );
     }
     let config = CovenantForecastConfig {
         reference_date: Some(date!(2027 - 01 - 01)),
         ..Default::default()
     };
-    assert!(forecast_covenant_generic(&leverage(), &Series, &periods(), config).is_err());
+    let err = forecast_covenant(&leverage(), &dated_series(), config)
+        .expect_err("a reference date after the forecast dates must be rejected");
+    assert!(
+        err.to_string().contains("on or after reference_date"),
+        "unexpected error: {err}"
+    );
 }
 
 #[test]
 fn metric_less_spec_shares_net_leverage_denominator_and_round_trips_through_json() {
-    let covenant = Covenant::new(
-        CovenantType::MaxNetDebtToEbitda { threshold: 4.0 },
-        Tenor::quarterly(),
-        "lev",
-    );
+    let covenant = Covenant::new(CovenantType::MaxNetDebtToEbitda { threshold: 4.0 }, "lev")
+        .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::new(covenant.clone());
     assert!(spec.metric_id.is_none());
     assert_eq!(

@@ -417,7 +417,6 @@ class TestStatementsNamespace:
             ForecastMethod,
             NodeId,
             NodeType,
-            NumericMode,
         )
 
     def test_statements_evaluator_exposes_market_aware_evaluation(self) -> None:

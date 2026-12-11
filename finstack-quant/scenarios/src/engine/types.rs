@@ -1,6 +1,6 @@
 //! Execution context and scenario application report types.
 
-use crate::spec::{CurveKind, RateBindingSpec};
+use crate::spec::CurveKind;
 use crate::warning::Warning;
 use finstack_quant_core::contract::ContractError;
 use finstack_quant_core::currency::Currency;
@@ -8,7 +8,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::{CurveId, PriceId};
 use finstack_quant_statements::types::FinancialModelSpec;
-use finstack_quant_statements::types::NodeId;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope;
 use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
@@ -18,8 +17,7 @@ use indexmap::IndexMap;
 /// Execution context for scenario application.
 ///
 /// Pins the mutable state a scenario can touch — market data, optional
-/// statement models, instruments, and rate bindings — together with the
-/// valuation date.
+/// statement models and instruments — together with the valuation date.
 ///
 /// # Examples
 /// ```
@@ -36,7 +34,6 @@ use indexmap::IndexMap;
 ///     market: &mut market,
 ///     model: Some(&mut model),
 ///     instruments: None,
-///     rate_bindings: None,
 ///     calendar: None,
 ///     as_of,
 /// };
@@ -55,9 +52,6 @@ pub struct ExecutionContext<'a> {
 
     /// Optional vector of instruments for price/spread shocks and carry calculations.
     pub instruments: Option<&'a mut Vec<Box<dyn Instrument>>>,
-
-    /// Optional mapping from statement node IDs to binding specs for automatic rate updates.
-    pub rate_bindings: Option<IndexMap<NodeId, RateBindingSpec>>,
 
     /// Optional holiday calendar for calendar-aware tenor calculations.
     pub calendar: Option<&'a dyn finstack_quant_core::dates::HolidayCalendar>,
@@ -85,8 +79,9 @@ pub(crate) struct HazardApplyEnv<'a> {
 /// effects that were actually accepted by the engine. Consequently, every
 /// identifier is a resolved market identifier rather than an unresolved
 /// hierarchy path or a best-effort reconstruction of the original spec.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ScenarioMarketTarget {
     /// A discount, forward, credit, inflation, or commodity curve.
@@ -130,22 +125,19 @@ pub enum ScenarioMarketTarget {
 /// Readers use the manifest to invalidate only the market factors and
 /// instruments that actually changed, while `all_dirty` provides a
 /// conservative escape hatch for changes that cannot be represented precisely.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioChangeManifest {
     /// Concrete market-data targets changed by applied effects.
     pub market_targets: Vec<ScenarioMarketTarget>,
     /// Zero-based indices of portfolio instruments mutated in place.
     #[serde(with = "finstack_quant_core::wire::counts")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<u32>"))]
+    #[schemars(with = "Vec<u32>")]
     pub changed_instrument_indices: Vec<usize>,
     /// Whether the execution context's effective valuation date changed.
     pub as_of_changed: bool,
-    /// Whether instruments were inserted, removed, or reordered.
-    ///
-    /// Scenario operations do not change portfolio shape, so this stays `false`.
-    pub portfolio_shape_changed: bool,
     /// Whether callers must conservatively treat every dependency as dirty.
     ///
     /// This is set for effective time rolls because date-sensitive values can
@@ -190,8 +182,17 @@ impl ScenarioChangeManifest {
 }
 
 /// Unit in which an applied shock's size is expressed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ShockUnit {
     /// Additive basis points of a rate or spread (`1.0` = 0.0001 in decimal
@@ -206,8 +207,7 @@ pub enum ShockUnit {
 }
 
 /// One requested curve-node shock, as written on the operation.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShockNode {
     /// Tenor label of the node as supplied on the operation (for example `"5Y"`).
@@ -225,8 +225,7 @@ pub struct ShockNode {
 /// reaches the market object — interpolation splits across neighbouring
 /// knots, solve-to-par recalibration, first-order hazard shifts, clamping —
 /// are reported in [`ApplicationReport::warnings`], not here.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ShockMagnitude {
     /// One size applied to the whole target: a parallel curve or surface
@@ -289,8 +288,9 @@ pub enum ShockMagnitude {
 }
 
 /// What one applied shock was applied to.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(tag = "scope", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AppliedShockTarget {
     /// A resolved market-data target; the same value the shock contributed to
@@ -304,14 +304,15 @@ pub enum AppliedShockTarget {
         /// Zero-based inventory indices of the instruments the shock changed,
         /// ascending.
         #[serde(with = "finstack_quant_core::wire::counts")]
-        #[cfg_attr(feature = "json-schema", schemars(with = "Vec<u32>"))]
+        #[schemars(with = "Vec<u32>")]
         indices: Vec<usize>,
     },
 }
 
 /// Level of a scalar market value immediately before and after a shock.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct LevelChange {
     /// Stored level before the shock, in the scalar's own units (the amount
@@ -326,8 +327,7 @@ pub struct LevelChange {
 /// [`ScenarioChangeManifest`] says *which* targets changed (deduplicated, for
 /// cache invalidation); this says *by how much*. A target shocked by several
 /// effects has one entry per effect.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AppliedShock {
     /// Market target or instruments the shock was applied to.
@@ -362,21 +362,14 @@ pub struct AppliedShock {
 /// };
 /// assert_eq!(report.days, 31);
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct RollForwardReport {
     /// Original as-of date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub old_date: finstack_quant_core::dates::Date,
 
     /// New as-of date after roll.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub new_date: finstack_quant_core::dates::Date,
 
     /// Calendar days between `old_date` and `new_date`.
@@ -387,16 +380,23 @@ pub struct RollForwardReport {
     /// `old_date` is still calendar days. Downstream ACT/365F annualization
     /// depends on this.
     #[serde(with = "finstack_quant_core::wire::signed_count")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "i32"))]
+    #[schemars(with = "i32")]
     pub days: i64,
 
-    /// Per-instrument carry accrual (if instruments provided), grouped by currency.
-    pub instrument_carry: Vec<(
-        String,
-        IndexMap<Currency, finstack_quant_core::money::Money>,
-    )>,
+    /// Carry of each instrument over the roll, as `(instrument id, amount)`
+    /// in input order, when instruments were supplied.
+    ///
+    /// One amount per instrument, in that instrument's PV currency:
+    /// `PV(new_date) - PV(old_date) + period cash`, the valuations theta over
+    /// the same window. Cash paid in another currency is converted at its
+    /// payment-date FX rate. An instrument whose last payment falls inside
+    /// the roll is valued at that date. The roll records crossed coupon
+    /// fixings with existing observations taking priority, where theta keeps
+    /// the opening projection; that is the one input in which the two differ.
+    pub instrument_carry: Vec<(String, finstack_quant_core::money::Money)>,
 
-    /// Total P&L from carry, grouped by currency.
+    /// Sum of `instrument_carry` per PV currency, with no cross-currency
+    /// conversion.
     pub total_carry: IndexMap<Currency, finstack_quant_core::money::Money>,
     /// Instruments whose carry calculation failed but did not abort the roll.
     pub failed_instruments: Vec<(String, String)>,
@@ -423,8 +423,7 @@ pub struct RollForwardReport {
 /// assert_eq!(report.user_operations, 1);
 /// assert_eq!(report.expanded_operations, 3);
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationReport {
     /// Number of effects successfully applied to the execution context.
@@ -434,12 +433,12 @@ pub struct ApplicationReport {
     /// is therefore not an operation-coverage ratio; inspect `changes` and
     /// `warnings` to determine which targets changed or were skipped.
     #[serde(with = "finstack_quant_core::wire::count")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub operations_applied: usize,
     /// Number of user-provided `OperationSpec` entries in the scenario
     /// (before hierarchy expansion and deduplication).
     #[serde(with = "finstack_quant_core::wire::count")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub user_operations: usize,
     /// Number of direct (non-hierarchy) operations produced after hierarchy
     /// expansion and resolution-mode deduplication. No-match expansion and
@@ -447,7 +446,7 @@ pub struct ApplicationReport {
     /// `operations_applied` counts effects rather than operations, the two
     /// counters are not directly comparable.
     #[serde(with = "finstack_quant_core::wire::count")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub expanded_operations: usize,
 
     /// Authoritative metadata describing the state changed by applied effects.
@@ -557,10 +556,10 @@ impl ApplicationReport {
         TableEnvelope::new(columns, Default::default())
     }
 
-    /// Project time-roll carry by instrument and payment currency.
+    /// Project time-roll carry, one row per instrument.
     ///
-    /// Rows follow the stored instrument and currency order. The `amount`
-    /// column contains cash carry in the currency indicated by `currency`.
+    /// Rows follow the stored instrument order. The `amount` column contains
+    /// the instrument's carry in its PV currency, named by `currency`.
     /// A report without a time roll has no rows and retains its schema.
     ///
     /// # Errors
@@ -571,12 +570,10 @@ impl ApplicationReport {
         let mut amounts = Vec::new();
         let mut currencies = Vec::new();
         if let Some(roll) = &self.time_roll {
-            for (instrument_id, by_currency) in &roll.instrument_carry {
-                for (currency, money) in by_currency {
-                    ids.push(instrument_id.clone());
-                    amounts.push(money.amount());
-                    currencies.push(currency.to_string());
-                }
+            for (instrument_id, money) in &roll.instrument_carry {
+                ids.push(instrument_id.clone());
+                amounts.push(money.amount());
+                currencies.push(money.currency().to_string());
             }
         }
         let columns = vec![
@@ -642,8 +639,7 @@ pub fn instrument_envelopes(
 /// JSON envelope returned after applying a scenario to market data and,
 /// optionally, a financial model. Load a persisted envelope with
 /// [`ApplicationResult::from_json`] to validate the nested model.
-#[derive(Debug, Clone, serde::Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationEnvelope {
     /// Mutated market context.

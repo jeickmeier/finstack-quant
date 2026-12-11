@@ -21,8 +21,7 @@
 //!    on a single observation in level space.
 //! 8. Estimate per-factor variance via the configured vol model (sample or RiskMetrics EWMA).
 //! 9. Assemble correlation and covariance per
-//!    [`CovarianceStrategy`][crate::credit::calibration::CovarianceStrategy]:
-//!    `Diagonal` → identity ρ, Σ = diag(σ²); `Ridge` → sample ρ (PSD-repaired
+//!    [`CovarianceStrategy`]: `Diagonal` → identity ρ, Σ = diag(σ²); `Ridge` → sample ρ (PSD-repaired
 //!    if needed), Σ = D·ρ·D + α·I; `FullSampleRepaired` → sample ρ repaired
 //!    to PSD, Σ = D·ρ_repaired·D; `LedoitWolf` → Σ and ρ from the Ledoit-Wolf
 //!    identity-target shrinkage estimator over complete-case observations.

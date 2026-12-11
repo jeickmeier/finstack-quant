@@ -2,8 +2,7 @@
 
 use finstack_quant_core::dates::DayCount;
 
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum RepoDayCountWire {
     #[serde(rename = "act_360")]
@@ -79,8 +78,7 @@ mod repo_day_count_wire {
 /// let specs = BondFutureSpecs::default();
 /// assert_eq!(specs.standard_coupon, 0.06);
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct BondFutureSpecs {
     /// Standard coupon rate for conversion factor calculation (e.g., 0.06 for 6%).
@@ -89,7 +87,7 @@ pub struct BondFutureSpecs {
     pub standard_maturity_years: f64,
     /// Day-count convention for implied repo rate annualization (`act_360` or `act_365f`).
     #[serde(default = "default_repo_day_count", with = "repo_day_count_wire")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "RepoDayCountWire"))]
+    #[schemars(with = "RepoDayCountWire")]
     pub repo_day_count: DayCount,
 }
 
@@ -175,46 +173,6 @@ impl BondFutureSpecs {
             repo_day_count: DayCount::Act360,
         }
     }
-
-    /// CME 5-Year U.S. Treasury Note futures (6% standard coupon, 5Y maturity, ACT/360 repo).
-    #[must_use]
-    pub const fn ust_5y() -> Self {
-        Self {
-            standard_coupon: 0.06,
-            standard_maturity_years: 5.0,
-            repo_day_count: DayCount::Act360,
-        }
-    }
-
-    /// CME 2-Year U.S. Treasury Note futures (6% standard coupon, 2Y maturity, ACT/360 repo).
-    #[must_use]
-    pub const fn ust_2y() -> Self {
-        Self {
-            standard_coupon: 0.06,
-            standard_maturity_years: 2.0,
-            repo_day_count: DayCount::Act360,
-        }
-    }
-
-    /// Eurex Euro-Bund futures (6% standard coupon, 10Y maturity, ACT/360 repo).
-    #[must_use]
-    pub const fn bund() -> Self {
-        Self {
-            standard_coupon: 0.06,
-            standard_maturity_years: 10.0,
-            repo_day_count: DayCount::Act360,
-        }
-    }
-
-    /// ICE Long Gilt futures (4% standard coupon, 10Y maturity, ACT/365F repo).
-    #[must_use]
-    pub const fn gilt() -> Self {
-        Self {
-            standard_coupon: 0.04,
-            standard_maturity_years: 10.0,
-            repo_day_count: DayCount::Act365F,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -222,16 +180,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preset_bond_future_specs_match_exchange_conventions() {
+    fn ust_10y_specs_match_cme_conventions() {
         let ust_10y = BondFutureSpecs::ust_10y();
         assert_eq!(ust_10y.standard_coupon, 0.06);
         assert_eq!(ust_10y.standard_maturity_years, 10.0);
         assert_eq!(ust_10y.repo_day_count, DayCount::Act360);
-
-        let gilt = BondFutureSpecs::gilt();
-        assert_eq!(gilt.standard_coupon, 0.04);
-        assert_eq!(gilt.standard_maturity_years, 10.0);
-        assert_eq!(gilt.repo_day_count, DayCount::Act365F);
     }
 
     #[test]

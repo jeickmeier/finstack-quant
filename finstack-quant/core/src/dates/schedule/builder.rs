@@ -382,10 +382,10 @@ impl ScheduleBuilder {
     /// Build the schedule.
     ///
     /// The raw grid is never business-day adjusted; payment dates are the
-    /// adjusted period ends shifted by the payment lag, and fixing dates the
-    /// raw period starts shifted back by the fixing lag. The result is a
-    /// complete schedule or an error; failures are never turned into an
-    /// empty schedule.
+    /// adjusted period ends shifted by the payment lag, and fixing dates are
+    /// the adjusted period starts (contractual reset dates) shifted back by
+    /// the fixing lag. The result is a complete schedule or an error; failures
+    /// are never turned into an empty schedule.
     ///
     /// # Errors
     ///
@@ -429,10 +429,11 @@ fn build_spec(spec: &ScheduleSpec) -> crate::Result<Schedule> {
 /// Build the payment and fixing series from an unadjusted accrual grid.
 ///
 /// Each period end is adjusted with `conv` and then shifted by
-/// `payment_lag` business days (record 008 #9). Fixing dates are T-minus
-/// from each raw period start when a fixing lag is configured (#10). The
-/// specification has already checked that a calendar is present whenever an
-/// adjustment or a positive lag needs one.
+/// `payment_lag` business days (record 008 #9). Each period start is adjusted
+/// with `conv` to its contractual reset date and then shifted back by
+/// `fixing_lag` business days when a fixing lag is configured (record 008 #10,
+/// amended 2026-12-09). The specification has already checked that a calendar
+/// is present whenever an adjustment or a positive lag needs one.
 fn build_payment_and_fixing_dates(
     dates: &[Date],
     conv: BusinessDayConvention,
@@ -463,11 +464,22 @@ fn build_payment_and_fixing_dates(
 
     let fixing_dates = match (fixing_lag, cal) {
         (None, _) => Vec::new(),
-        (Some(0), _) | (Some(_), None) => dates[..n_periods].to_vec(),
+        (Some(_), None) => dates[..n_periods].to_vec(),
+        (Some(0), Some(_)) if conv == BusinessDayConvention::Unadjusted => {
+            dates[..n_periods].to_vec()
+        }
+        (Some(0), Some(cal)) => {
+            let mut out = Vec::with_capacity(n_periods);
+            for &start in &dates[..n_periods] {
+                out.push(adjust(start, conv, cal)?);
+            }
+            out
+        }
         (Some(lag), Some(cal)) => {
             let mut out = Vec::with_capacity(n_periods);
             for &start in &dates[..n_periods] {
-                out.push(start.add_business_days(-lag, cal)?);
+                let reset = adjust(start, conv, cal)?;
+                out.push(reset.add_business_days(-lag, cal)?);
             }
             out
         }

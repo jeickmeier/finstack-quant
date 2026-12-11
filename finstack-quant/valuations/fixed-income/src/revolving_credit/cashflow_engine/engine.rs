@@ -17,8 +17,7 @@ use super::super::types::{DrawRepaySpec, RevolvingCredit};
 /// at each observation date (contractual accrual boundaries plus term-index
 /// reset dates), enabling cashflow generation and survival probability
 /// computation.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ThreeFactorPathData {
     /// Utilization trajectory at each payment date [0, 1]
     pub utilization_path: Vec<f64>,
@@ -37,17 +36,11 @@ pub struct ThreeFactorPathData {
     /// accrual boundaries plus every term-index reset date inside the facility
     /// life, sorted ascending. The name predates the separation of accrual,
     /// reset and adjusted payment dates.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub payment_dates: Vec<Date>,
     /// Dated pathwise discount factors from valuation, ordered by cash or recovery date.
     /// Present for fitted short-rate paths. Fixed and deterministic-forward paths use the market curve.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<Vec<(finstack_quant_core::wire::DateWire, f64)>>")
-    )]
+    #[schemars(with = "Option<Vec<(finstack_quant_core::wire::DateWire, f64)>>")]
     pub bank_discounts: Option<Vec<(Date, f64)>>,
 }
 

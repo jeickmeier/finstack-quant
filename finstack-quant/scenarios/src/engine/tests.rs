@@ -127,12 +127,11 @@ fn apply_rejects_hierarchy_op_without_hierarchy() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: date!(2025 - 01 - 01),
     };
@@ -171,12 +170,11 @@ fn apply_errors_when_hierarchy_target_matches_no_targets() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: date!(2025 - 01 - 01),
     };
@@ -202,12 +200,11 @@ fn market_only_context_applies_without_statement_model() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: date!(2025 - 01 - 01),
     };
@@ -321,11 +318,10 @@ fn application_report_records_the_size_of_each_market_shock() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(&scenario, &mut ctx)
         .expect("scenario should apply");
 
@@ -451,12 +447,11 @@ fn statement_operation_without_model_errors_clearly() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: date!(2025 - 01 - 01),
     };
@@ -497,11 +492,10 @@ fn apply_rejects_instrument_scoped_operations_without_inventory() {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: date!(2025 - 01 - 01),
         };
-        let error = ScenarioEngine::new()
+        let error = ScenarioEngine::default()
             .apply(&single_op_spec("needs_inventory", operation), &mut ctx)
             .expect_err("instrument-scoped operation without an inventory must fail");
         assert!(
@@ -519,12 +513,11 @@ fn apply_reports_spec_errors_before_the_missing_inventory() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: date!(2025 - 01 - 01),
     };
     let spec = single_op_spec("", OperationSpec::AssetCorrelationPts { delta_pts: 0.02 });
-    let error = ScenarioEngine::new()
+    let error = ScenarioEngine::default()
         .apply(&spec, &mut ctx)
         .expect_err("blank id must fail");
     assert!(
@@ -541,11 +534,10 @@ fn apply_accepts_instrument_scoped_operations_with_an_empty_inventory() {
         market: &mut market,
         model: None,
         instruments: Some(&mut inventory),
-        rate_bindings: None,
         calendar: None,
         as_of: date!(2025 - 01 - 01),
     };
-    let report = ScenarioEngine::new()
+    let report = ScenarioEngine::default()
         .apply(
             &single_op_spec(
                 "empty",
@@ -636,7 +628,6 @@ fn correlation_shocks_update_inventory_and_report_clamping() {
             market: &mut market,
             model: None,
             instruments: Some(&mut inventory),
-            rate_bindings: None,
             calendar: None,
             as_of: date!(2025 - 01 - 01),
         };

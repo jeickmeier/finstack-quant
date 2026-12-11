@@ -8,9 +8,9 @@ use super::spec_support::{
     MAX_COMPOSITE_LEGS, MIN_ABS_INPUT, RebalanceRule, WeightingMethod, convert_amount, leg_index,
     normalized_scores, sample_std_dev, unit_pnl_series, validate_history,
 };
-use crate::instruments::PricingOptions;
-use crate::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
-use crate::metrics::{MetricId, is_additive_metric};
+use crate::instruments::json_loader::InstrumentJson;
+use crate::instruments::{Instrument, PricingOptions};
+use crate::metrics::{MetricAggregation, MetricId};
 use crate::results::composite::ResolvedCompositeLeg;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
@@ -22,7 +22,13 @@ use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{Error, Result};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static LEG_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static DEFINITION_HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// Sample standard deviation (n-1) of unit P&L annualized by `sqrt(annualization_factor)`.
 ///
@@ -39,6 +45,26 @@ struct LegPricing<'a> {
     options: &'a PricingOptions,
 }
 
+fn is_monetary_metric(
+    instrument: &dyn Instrument,
+    metric: &MetricId,
+    market: &MarketContext,
+    options: &PricingOptions,
+) -> bool {
+    let registry = options
+        .metric_registry
+        .as_deref()
+        .unwrap_or_else(|| instrument.family().metrics());
+    registry
+        .metric_basis_in_market(metric, instrument, market)
+        .is_some_and(|basis| {
+            matches!(
+                basis.aggregation,
+                MetricAggregation::NativeMoney | MetricAggregation::ThetaPeriodMoney
+            )
+        })
+}
+
 struct VolatilityWeightingConfig<'a> {
     anchor_leg_id: &'a InstrumentId,
     anchor_quantity: f64,
@@ -48,8 +74,7 @@ struct VolatilityWeightingConfig<'a> {
 }
 
 /// Unresolved composite definition and rebalance policy.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompositeSpec {
     /// Stable composite instrument identifier.
@@ -119,16 +144,16 @@ impl CompositeSpec {
     /// Returns an error for invalid capital, leg counts, identifiers, embedded
     /// instruments, scores, anchors, expressions, schedules, or resource limits.
     pub fn validate(&self) -> Result<()> {
-        let mut seen = BTreeMap::<String, String>::new();
+        let mut seen = BTreeMap::new();
         let mut count = 0usize;
         self.validate_tree(0, &mut count, &mut seen)
     }
 
-    fn validate_tree(
-        &self,
+    fn validate_tree<'a>(
+        &'a self,
         depth: usize,
         count: &mut usize,
-        seen: &mut BTreeMap<String, String>,
+        seen: &mut BTreeMap<&'a str, &'a InstrumentJson>,
     ) -> Result<()> {
         if depth >= MAX_COMPOSITE_DEPTH {
             return Err(Error::Validation(format!(
@@ -159,8 +184,10 @@ impl CompositeSpec {
             ));
         }
         self.rebalance_rule.validate()?;
-        let mut local_ids = BTreeMap::<String, ()>::new();
+        let mut local_ids = BTreeSet::new();
         for leg in &self.legs {
+            #[cfg(test)]
+            LEG_VISITS.with(|count| count.set(count.get() + 1));
             *count += 1;
             if *count > MAX_COMPOSITE_LEGS {
                 return Err(Error::Validation(format!(
@@ -174,23 +201,24 @@ impl CompositeSpec {
                     leg.instrument_id
                 )));
             }
-            if local_ids
-                .insert(leg.instrument_id.to_string(), ())
-                .is_some()
-            {
+            if !local_ids.insert(leg.instrument_id.as_str()) {
                 return Err(Error::Validation(format!(
                     "composite '{}' contains duplicate leg id '{}'",
                     self.id, leg.instrument_id
                 )));
             }
-            let hash = InstrumentEnvelope::new((*leg.instrument).clone()).content_hash()?;
-            super::reporting::register_definition(seen, leg.instrument_id.as_str(), hash, || {
-                format!(
-                    "instrument id '{}' is reused with conflicting definitions",
-                    leg.instrument_id
-                )
-            })?;
-            leg.instrument.validate_for_pricing()?;
+            // Bound nested definitions before canonicalizing them. Re-entering
+            // the loader here would restart both the depth and count budgets.
+            let definition = leg.instrument.as_ref();
+            match definition {
+                InstrumentJson::Composite(nested) => {
+                    nested.spec.validate_tree(depth + 1, count, seen)?;
+                    nested.validate_local()?;
+                    nested.metric_pricing_overrides.validate()?;
+                    nested.scenario_pricing_overrides.validate()?;
+                }
+                primitive => primitive.validate_for_pricing()?,
+            }
             let instrument = leg.instrument.as_dyn_instrument();
             if instrument.id() != leg.instrument_id.as_str() {
                 return Err(Error::Validation(format!(
@@ -199,9 +227,15 @@ impl CompositeSpec {
                     instrument.id()
                 )));
             }
-            if let InstrumentJson::Composite(nested) = leg.instrument.as_ref() {
-                nested.spec.validate_tree(depth + 1, count, seen)?;
-                nested.validate_state()?;
+            if let Some(first) = seen.insert(leg.instrument_id.as_str(), definition) {
+                #[cfg(test)]
+                DEFINITION_HASHES.with(|count| count.set(count.get() + 2));
+                if !first.same_definition(definition)? {
+                    return Err(Error::Validation(format!(
+                        "instrument id '{}' is reused with conflicting definitions",
+                        leg.instrument_id
+                    )));
+                }
             }
         }
         self.validate_weighting()
@@ -573,7 +607,7 @@ impl CompositeSpec {
                     metric, leg.instrument_id
                 ))
             })?;
-            if is_additive_metric(metric) {
+            if is_monetary_metric(instrument.as_ref(), metric, market, options) {
                 value = convert_amount(
                     market,
                     value,
@@ -721,7 +755,7 @@ impl CompositeSpec {
                         metric, leg.instrument_id
                     ))
                 })?;
-                if is_additive_metric(metric) {
+                if is_monetary_metric(instrument.as_ref(), metric, market, options) {
                     value *= fx_rate;
                 }
                 columns.insert(

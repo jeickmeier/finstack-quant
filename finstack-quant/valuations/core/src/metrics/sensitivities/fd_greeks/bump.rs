@@ -164,7 +164,7 @@ pub(super) fn clone_with_crn_seed(instrument: &dyn Instrument) -> Result<Box<dyn
     Ok(seeded)
 }
 
-/// Clone of `instrument` seeded with [`CRN_SEED_SCENARIO`] so base and bumped
+/// Clone of `instrument` seeded with the shared `"greeks_crn"` CRN seed label so base and bumped
 /// Monte Carlo reprices share random draws; any caller-set seed label is
 /// replaced. Instruments without pricing overrides cannot be Monte Carlo
 /// priced and are returned unchanged.
@@ -227,4 +227,69 @@ pub(super) fn eval_raw_with_scratch_bumps(
         scratch.revert_scratch_bump(token)?;
     }
     value
+}
+
+/// One instrument, market and pricing dispatch per metric context. Only the
+/// effective step can differ between calculators on the same axis (notably
+/// when volga narrows its stencil near zero volatility).
+#[derive(Clone, Copy, Default)]
+struct FdPrices {
+    base: Option<f64>,
+    spot: Option<CentralPair>,
+    vol: Option<CentralPair>,
+}
+
+#[derive(Clone, Copy)]
+struct CentralPair {
+    step: f64,
+    up: f64,
+    down: f64,
+}
+
+pub(super) enum Axis<'a> {
+    Spot(&'a str),
+    Vol(&'a [CurveId]),
+}
+
+/// The reported base value may be rounded or use another Monte Carlo seed.
+pub(super) fn seeded_base(context: &mut MetricContext, seeded: &dyn Instrument) -> Result<f64> {
+    let mut prices = context.ext::<FdPrices>().copied().unwrap_or_default();
+    if let Some(base) = prices.base {
+        return Ok(base);
+    }
+    let base = context.reprice_instrument_raw(seeded, &context.curves, context.as_of)?;
+    prices.base = Some(base);
+    context.set_ext(prices);
+    Ok(base)
+}
+
+pub(super) fn central_prices(
+    context: &mut MetricContext,
+    seeded: &dyn Instrument,
+    axis: Axis<'_>,
+    step: f64,
+) -> Result<(f64, f64)> {
+    let mut prices = context.ext::<FdPrices>().copied().unwrap_or_default();
+    let slot = match axis {
+        Axis::Spot(_) => &mut prices.spot,
+        Axis::Vol(_) => &mut prices.vol,
+    };
+    if let Some(pair) = slot.as_ref()
+        && pair.step.to_bits() == step.to_bits()
+    {
+        return Ok((pair.up, pair.down));
+    }
+    let (up, down) = context.with_market_scratch(|context, scratch| {
+        let mut reprice = |shift| {
+            let (spot, vol) = match axis {
+                Axis::Spot(id) => (Some((id, shift)), None),
+                Axis::Vol(ids) => (None, Some((ids, shift))),
+            };
+            eval_raw_with_scratch_bumps(context, scratch, seeded, context.as_of, spot, vol)
+        };
+        Ok((reprice(step)?, reprice(-step)?))
+    })?;
+    *slot = Some(CentralPair { step, up, down });
+    context.set_ext(prices);
+    Ok((up, down))
 }

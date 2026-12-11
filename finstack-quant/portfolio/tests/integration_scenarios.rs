@@ -104,13 +104,17 @@ fn apply_scenario_and_revalue_succeeds() {
     let base_total = base_valuation.total_base_currency.amount();
     let shocked_total = shocked_valuation.total_base_currency.amount();
 
-    // For a 30-day deposit, +10bp should have a small but measurable impact
-    // Don't assert sign as deposits may behave differently than bonds
+    // Hand value. The deposit repays 1M · (1 + 4.5% · 30/360) = 1,003,750 in
+    // 30 days; t = 30/365 on the curve's act/365F clock. The curve is flat at
+    // DF = 1, and +10bp multiplies DF(t) by exp(−0.001 t), so the P&L is
+    // 1,003,750 · (exp(−0.001 · 30/365) − 1) ≈ −82.495 USD: a loss, since a
+    // long deposit loses value when rates rise.
+    let t = 30.0 / 365.0;
+    let expected = 1_003_750.0 * ((-0.001_f64 * t).exp() - 1.0);
+    let pnl = shocked_total - base_total;
     assert!(
-        (shocked_total - base_total).abs() > 0.01,
-        "Scenario should have measurable impact: base={}, shocked={}",
-        base_total,
-        shocked_total
+        (pnl - expected).abs() < 1e-6,
+        "+10bp P&L {pnl} vs hand {expected} (base={base_total}, shocked={shocked_total})"
     );
 }
 
@@ -482,4 +486,59 @@ fn scenario_batch_reports_earliest_error_across_application_and_valuation_phases
             "a later application error must not mask an earlier valuation error: {message}"
         );
     }
+}
+
+#[test]
+fn linked_overnight_pnl_matches_independent_revaluation_and_preserves_clean_cash() {
+    use finstack_quant_portfolio::valuation::{
+        PortfolioValuationOptions, RequestedMetrics, value_portfolio,
+    };
+    let crate::linked::LinkedBook {
+        portfolio,
+        opening,
+        bumped,
+        ..
+    } = crate::linked::fixture();
+    let cfg = FinstackConfig::default();
+    let options = PortfolioValuationOptions {
+        metrics: RequestedMetrics::Only(vec![]),
+        strict_risk: true,
+    };
+    let prior = value_portfolio(&portfolio, &opening, &cfg, &options).expect("opening");
+    let fresh = value_portfolio(&portfolio, &bumped, &cfg, &options).expect("independent shock");
+    let scenario = ScenarioSpec {
+        id: "OIS-UP".into(),
+        name: None,
+        description: None,
+        operations: vec![OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::Discount,
+            curve_id: "USD-OIS".into(),
+            discount_curve_id: None,
+            bp: 10.0,
+        }],
+        priority: 0,
+        resolution_mode: Default::default(),
+    };
+    let item = one_scenario_pnl(&portfolio, &scenario, &opening, &cfg).expect("scenario");
+    assert_eq!(item.scenario_id, "OIS-UP");
+    assert_eq!(
+        item.pnl.total,
+        fresh
+            .total_base_currency
+            .checked_sub(prior.total_base_currency)
+            .expect("difference")
+    );
+    assert!((item.pnl.total.amount() - 45_473.487_730).abs() < 1e-6);
+    assert_eq!(
+        item.pnl.by_position["P"],
+        fresh.position_values["P"]
+            .value_base
+            .checked_sub(prior.position_values["P"].value_base)
+            .expect("swap difference")
+    );
+    assert_eq!(
+        item.pnl.by_position["CASH"],
+        Money::from((0_i64, Currency::USD))
+    );
+    assert!(item.pnl.by_position.keys().eq(prior.position_values.keys()));
 }

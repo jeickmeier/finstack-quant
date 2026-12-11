@@ -35,7 +35,7 @@ fn tree_at_depth_limit_compiles_on_a_small_stack() {
         .stack_size(512 * 1024)
         .spawn(|| {
             let tree = (1..crate::dsl::validate::MAX_AST_DEPTH)
-                .fold(StmtExpr::node_ref("a"), |acc, _| {
+                .fold(StmtExpr::NodeRef("a".into()), |acc, _| {
                     StmtExpr::unary_op(UnaryOp::Neg, acc)
                 });
             let _ = tree.to_string();

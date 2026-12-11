@@ -57,6 +57,11 @@
 //!   roll expires observes its quoted futures price. An NDF whose fixing date the roll passes fixes at the `as_of`
 //!   spot, or at its `quoted_forward` when it carries one.
 //!
+//! A European equity or FX option priced with Black holds its opening
+//! effective volatility as an implied-volatility quote, so the roll reads no
+//! new point of the surface (a delta-quoted FX surface prices only on its own
+//! clock date).
+//!
 //! A European swaption backed by a dated SABR cube holds the admitted opening
 //! quote at its contractual expiry and tenor, preserving the cube's original
 //! clock and displacement. Its rolled pricing formula uses the remaining
@@ -80,6 +85,8 @@
 use crate::metrics::period_cash::collect_period_cash_cached;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, Tenor};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::money::Money;
 
 /// Theta horizon for a metric context: `metric_pricing_overrides.theta_period`,
 /// else one day.
@@ -148,6 +155,56 @@ pub(crate) fn theta_termination_date(
         .last_payment_date(&context.curves, context.as_of)
 }
 
+/// Value of an instrument at the end of a carry roll with the market held fixed.
+///
+/// Reprices at `rolled_date` the copy that
+/// [`Instrument::theta_observed_state`](crate::instruments::Instrument::theta_observed_state)
+/// returns (the observations and opening quotes held over the roll, such as
+/// the opening spot or an equity option's opening volatility), or the
+/// instrument itself when it returns `None`. Theta and the scenario time roll
+/// both value the end of their window here. See the module docs, "Market
+/// Held Fixed".
+///
+/// # Arguments
+///
+/// * `instrument` - Instrument as held at `as_of`.
+/// * `opening_market` - Unrolled market at `as_of`; supplies the spot and
+///   quotes the observation state holds.
+/// * `rolled_market` - Market the rolled value is priced on: the caller's
+///   market with its curves conditioned onto `rolled_date` and any crossed
+///   coupon fixings recorded.
+/// * `as_of` - Opening valuation date of the roll.
+/// * `rolled_date` - End of the roll, after `as_of` and no later than the
+///   instrument's last payment date.
+/// * `model` - Pricing model of the roll; decides which opening quotes are
+///   held (for example, a Black-76 equity option holds its opening vol).
+/// * `price` - Prices an instrument on a market at a date in the caller's
+///   pricing path; theta passes its metric dispatch, the time roll
+///   `Instrument::value`.
+///
+/// # Errors
+///
+/// Returns an error when the observation state cannot be resolved from
+/// `opening_market` or when `price` fails.
+pub fn rolled_value(
+    instrument: &dyn crate::instruments::Instrument,
+    opening_market: &MarketContext,
+    rolled_market: &MarketContext,
+    as_of: Date,
+    rolled_date: Date,
+    model: crate::pricer::ModelKey,
+    price: &dyn Fn(&dyn crate::instruments::Instrument, &MarketContext, Date) -> Result<Money>,
+) -> Result<Money> {
+    // Spot is held at its as-of level, so the observation state over the roll
+    // is the one that spot implies.
+    let observed = instrument.theta_observed_state(opening_market, as_of, rolled_date, model)?;
+    price(
+        observed.as_deref().unwrap_or(instrument),
+        rolled_market,
+        rolled_date,
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct ThetaBreakdown {
     total: f64,
@@ -188,22 +245,23 @@ fn compute_theta_breakdown(context: &mut crate::metrics::MetricContext) -> Resul
     let rolled_market = context
         .fixings_held_market(rolled_date)?
         .condition(rolled_date)?;
-    // Spot is held at its as-of level, so the observation state over the roll
-    // is the one that spot implies (`Instrument::theta_observed_state`).
-    let observed = context.instrument.theta_observed_state(
+    let model = context
+        .pricing_model()
+        .unwrap_or_else(|| context.instrument.default_model());
+    let reprice =
+        |instrument: &dyn crate::instruments::Instrument, market: &MarketContext, as_of: Date| {
+            context.reprice_instrument_money(instrument, market, as_of)
+        };
+    let rolled_pv = rolled_value(
+        context.instrument.as_ref(),
         &context.curves,
+        &rolled_market,
         context.as_of,
         rolled_date,
-        context
-            .pricing_model()
-            .unwrap_or_else(|| context.instrument.default_model()),
-    )?;
-    let rolled_instrument = observed
-        .as_deref()
-        .unwrap_or_else(|| context.instrument.as_ref());
-    let rolled_pv = context
-        .reprice_instrument_money(rolled_instrument, &rolled_market, rolled_date)?
-        .amount();
+        model,
+        &reprice,
+    )?
+    .amount();
 
     let start_date = context.as_of;
     let carry = collect_period_cash_cached(context, start_date, rolled_date, base_currency)?

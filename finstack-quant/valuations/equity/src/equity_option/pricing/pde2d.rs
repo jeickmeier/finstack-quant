@@ -408,13 +408,13 @@ mod tests {
     }
 
     fn reference(v0: f64, sigma: f64) -> f64 {
-        use finstack_quant_models::closed_form::heston_call_price_fourier;
+        use finstack_quant_models::closed_form::heston_price;
         use finstack_quant_models::monte_carlo::process::heston::HestonProcessParams;
         let params = HestonProcessParams::new(0.03, 0.0, 2.0, 0.04, sigma, -0.7, v0)
             .expect("Heston parameters");
         {
             let dynamics = &params;
-            heston_call_price_fourier(
+            heston_price(
                 &finstack_quant_models::types::OptionContractParams {
                     spot: 100.0,
                     strike: 100.0,

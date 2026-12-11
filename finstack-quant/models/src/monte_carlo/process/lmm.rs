@@ -65,8 +65,7 @@ fn is_safe_contraction_magnitude(v: f64) -> bool {
 /// Encapsulates all static configuration needed to evolve forward rates:
 /// tenor schedule, displacements, piecewise-constant factor loadings, and
 /// initial forward rates.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LmmParams {
     /// Number of forward rates (N).

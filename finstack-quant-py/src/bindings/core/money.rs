@@ -63,6 +63,8 @@ fn parse_decimal_text(text: &Bound<'_, PyString>) -> PyResult<rust_decimal::Deci
 }
 
 /// Read an exact integer, decimal string, or Python Decimal where available.
+/// Integer-like scalars implementing `__index__` (including NumPy integers)
+/// use the same lossless decimal parser; malformed protocols propagate errors.
 ///
 /// Returns `None` for other Python types so each caller can apply its own
 /// float policy. Malformed or unrepresentable exact amounts raise
@@ -78,6 +80,12 @@ pub(crate) fn try_extract_exact_decimal(
     }
     if obj.is_instance_of::<PyInt>() || is_python_decimal(obj)? {
         return parse_decimal_text(&obj.str()?).map(Some);
+    }
+    if obj.get_type().hasattr("__index__")? {
+        // operator.index validates the integer protocol and returns a Python int;
+        // NumPy signed/unsigned scalars must never pass through binary64.
+        let integer = obj.py().import("operator")?.call_method1("index", (obj,))?;
+        return parse_decimal_text(&integer.str()?).map(Some);
     }
     Ok(None)
 }

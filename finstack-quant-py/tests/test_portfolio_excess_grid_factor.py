@@ -527,7 +527,7 @@ def test_grid_carino_link_rejects_inconsistent_period_contract() -> None:
         grid_carino_link([bad_active]).to_json()
 
     bad_total = {**period, "total_selection": period["total_selection"] + 0.001}
-    with pytest.raises(PortfolioError, match="effect totals"):
+    with pytest.raises(PortfolioError, match="does not reconcile"):
         grid_carino_link([bad_total]).to_json()
 
 

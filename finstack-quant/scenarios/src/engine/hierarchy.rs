@@ -250,6 +250,7 @@ pub(super) fn expand_hierarchy_operations<'a>(
                 for exp in exps {
                     let keep = match mode {
                         ResolutionMode::Cumulative => true,
+                        // Ties at the deepest depth all survive and stack.
                         ResolutionMode::MostSpecificWins => max_depth
                             .get(&exp.key)
                             .is_some_and(|&max| exp.matched_depth == max),

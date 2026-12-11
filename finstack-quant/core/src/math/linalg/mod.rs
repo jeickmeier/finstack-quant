@@ -77,7 +77,7 @@ pub use cholesky::{
     validate_correlation_matrix,
 };
 use errors::square_len;
-pub use errors::{CholeskyError, CorrelationError, SYMMETRY_TOLERANCE};
+pub use errors::{CholeskyError, CorrelationError};
 pub use factor::{CorrelationFactor, cholesky_correlation, validate_covariance_matrix};
 pub use nearest_correlation::{NearestCorrelationOpts, nearest_correlation};
 pub use shrinkage::{LedoitWolfResult, ledoit_wolf_shrinkage};

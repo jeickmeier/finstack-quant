@@ -44,9 +44,9 @@ fn engine_with_threshold_schedule_validates_and_round_trips() {
         CovenantSpec::with_metric(
             Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 5.0 },
-                Tenor::quarterly(),
                 "max_leverage",
-            ),
+            )
+            .with_test_frequency(Tenor::quarterly()),
             CovenantMetricId::from("debt_to_ebitda"),
         )
         .with_threshold_schedule(schedule),
@@ -71,9 +71,9 @@ fn threshold_schedule_schema_rejects_object_entries() {
         CovenantSpec::with_metric(
             Covenant::new(
                 CovenantType::MaxDebtToEbitda { threshold: 5.0 },
-                Tenor::quarterly(),
                 "max_leverage",
-            ),
+            )
+            .with_test_frequency(Tenor::quarterly()),
             CovenantMetricId::from("debt_to_ebitda"),
         )
         .with_threshold_schedule(schedule),

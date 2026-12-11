@@ -12,17 +12,17 @@ autobenches = false
 autotests = false
 
 [dependencies]
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-models = { path = "../models", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations-core = { path = "core", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations-fixed-income = { path = "fixed-income", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations-structured-credit = { path = "structured-credit", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations-rates = { path = "rates", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations-equity = { path = "equity", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations-credit = { path = "credit", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations-exotics = { path = "exotics", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations-fx = { path = "fx", version = "0.11.0-dev.202610210600", default-features = false }
+finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
+finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600" }
+finstack-quant-models = { path = "../models", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations-core = { path = "core", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations-fixed-income = { path = "fixed-income", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations-structured-credit = { path = "structured-credit", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations-rates = { path = "rates", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations-equity = { path = "equity", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations-credit = { path = "credit", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations-exotics = { path = "exotics", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations-fx = { path = "fx", version = "0.11.0-dev.202610210600" }
 finstack-quant-valuations-macros = { path = "macros", version = "0.11.0-dev.202610210600" }
 indexmap = { workspace = true, features = ["serde"] }
 serde = { workspace = true }
@@ -30,13 +30,8 @@ serde_json = { workspace = true }
 time = { workspace = true }
 rust_decimal = { workspace = true }
 tracing = { version = "0.1", default-features = false, features = ["attributes"] }
-schemars = { workspace = true, optional = true }
-jsonschema = { version = "0.28", default-features = false, optional = true }
-
-# rayon has no working thread pool on single-threaded wasm32; parallel
-# code paths are cfg-gated to native targets, so the dependency is too.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rayon = "1.11"
+schemars = { workspace = true }
+jsonschema = { version = "0.28", default-features = false }
 
 [dev-dependencies]
 finstack-quant-margin = { path = "../margin", version = "0.11.0-dev.202610210600" }
@@ -48,45 +43,6 @@ proptest = "1.11.0"
 criterion = { workspace = true }
 rust_decimal_macros = { workspace = true }
 toml = "1.1.4"
-
-
-
-[features]
-default = [
-    "json-schema",
-    "jsonschema-validate",
-    "finstack-quant-core/default",
-    "finstack-quant-cashflows/default",
-    "finstack-quant-models/default",
-    "finstack-quant-valuations-core/default",
-    "finstack-quant-valuations-fixed-income/default",
-    "finstack-quant-valuations-structured-credit/default",
-    "finstack-quant-valuations-rates/default",
-    "finstack-quant-valuations-equity/default",
-    "finstack-quant-valuations-credit/default",
-    "finstack-quant-valuations-exotics/default",
-    "finstack-quant-valuations-fx/default",
-]
-json-schema = [
-    "dep:schemars",
-    "finstack-quant-valuations-core/json-schema",
-    "finstack-quant-valuations-fixed-income/json-schema",
-    "finstack-quant-valuations-structured-credit/json-schema",
-    "finstack-quant-valuations-rates/json-schema",
-    "finstack-quant-valuations-equity/json-schema",
-    "finstack-quant-valuations-credit/json-schema",
-    "finstack-quant-valuations-exotics/json-schema",
-    "finstack-quant-valuations-fx/json-schema",
-    "finstack-quant-core/json-schema",
-    "finstack-quant-cashflows/json-schema",
-    "finstack-quant-models/json-schema",
-]
-jsonschema-validate = [
-    "finstack-quant-core/jsonschema-validate",
-    "json-schema",
-    "dep:jsonschema",
-    "finstack-quant-cashflows/jsonschema-validate",
-]
 
 [[bench]]
 name = "fourier_var_pricing"
@@ -111,7 +67,6 @@ harness = false
 [[bin]]
 name = "gen_schemas"
 path = "src/bin/gen_schemas.rs"
-required-features = ["json-schema"]
 test = false
 
 [[bin]]
@@ -122,7 +77,6 @@ test = false
 [[bin]]
 name = "generate_contracts"
 path = "src/bin/generate_contracts.rs"
-required-features = ["json-schema"]
 test = false
 
 [lints]

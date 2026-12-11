@@ -165,8 +165,9 @@ fn triangular_weight(t: f64, prev: Option<f64>, target: f64, next: Option<f64>) 
 }
 
 /// Units for the bump magnitude. These control normalization to fraction or factor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum BumpUnits {
@@ -565,9 +566,17 @@ impl BumpSpec {
 /// `ScalarTimeSeries`). `MarketDataTarget` pairs an exact [`CurveId`] with the
 /// exact store and subkind to select without multi-store probing.
 #[derive(
-    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
 pub enum MarketDataTarget {
     /// Discount curve stored in `curves`.

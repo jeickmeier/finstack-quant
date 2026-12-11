@@ -3,6 +3,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Monetary statement stock and LTM flow sources for a canonical credit score.",
+  "examples": [
+    {
+      "book_equity": null,
+      "current_assets": "current_assets",
+      "current_liabilities": "current_liabilities",
+      "ebit": null,
+      "net_income": "net_income",
+      "retained_earnings": null,
+      "sales": null,
+      "total_assets": "assets",
+      "total_liabilities": "liabilities",
+      "working_capital": null
+    }
+  ],
   "properties": {
     "book_equity": {
       "description": "Closing book equity for the book-value Altman models.",

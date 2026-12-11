@@ -1,39 +1,5 @@
 {
   "$defs": {
-    "BermudanCallProvision": {
-      "additionalProperties": false,
-      "description": "Bermudan call provision for callable exotics.\n\nAllows the issuer to terminate the note on specified call dates\nat a specified call price (typically par).",
-      "properties": {
-        "call_dates": {
-          "description": "Dates on which the issuer can call (must be sorted ascending).",
-          "items": {
-            "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
-          },
-          "type": "array"
-        },
-        "lockout_end": {
-          "anyOf": [
-            {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "End of the no-call (lockout) period. Call dates on or before this\ndate are dropped (exclusive bound); `None` means no lockout."
-        },
-        "price_pct_of_par": {
-          "description": "Redemption price in percent of par (`100.0` = par). The pricer pays\n`notional * price_pct_of_par / 100` at exercise.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "call_dates",
-        "price_pct_of_par"
-      ],
-      "type": "object"
-    },
     "InstrumentSchema": {
       "const": "finstack_quant.instrument/1",
       "description": "Canonical schema marker for persisted instrument envelopes.",
@@ -46,17 +12,6 @@
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
           "description": "Attributes."
-        },
-        "call_provision": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/BermudanCallProvision"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional Bermudan call provision."
         },
         "coupon_cap": {
           "description": "Optional cap on each period coupon.",
@@ -135,17 +90,6 @@
         "variant": {
           "$ref": "#/$defs/SnowballVariant",
           "description": "Snowball or inverse floater variant."
-        },
-        "vol_surface_id": {
-          "anyOf": [
-            {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
         }
       },
       "required": [
@@ -208,7 +152,6 @@
       "instrument": {
         "spec": {
           "attributes": {},
-          "call_provision": null,
           "coupon_cap": null,
           "coupon_floor": 0.0,
           "day_count": "act_360",
@@ -234,8 +177,7 @@
             "2028-12-31"
           ],
           "start_date": "2026-06-30",
-          "variant": "snowball",
-          "vol_surface_id": "USD-SOFR-HW-VOL"
+          "variant": "snowball"
         },
         "type": "snowball"
       },

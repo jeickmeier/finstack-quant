@@ -69,7 +69,6 @@ fn test_function_enum_serde() {
     // Test all function variants
     let functions = vec![
         Function::Lag,
-        Function::Lead,
         Function::Diff,
         Function::PctChange,
         Function::CumSum,

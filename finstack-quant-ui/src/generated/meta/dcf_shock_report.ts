@@ -4,6 +4,63 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_shock_report.schema.json#",
     "description": "Ranked DCF sensitivity pairs preserving unavailable endpoints.",
+    "examples": [
+      {
+        "baseline_enterprise_value": {
+          "amount": "1249.779108681931",
+          "currency": "USD"
+        },
+        "pairs": [
+          {
+            "high": {
+              "change": {
+                "amount": "-138.8803349570622",
+                "currency": "USD"
+              },
+              "enterprise_value": {
+                "amount": "1110.8987737248688",
+                "currency": "USD"
+              },
+              "level": 0.11,
+              "status": "priced"
+            },
+            "low": {
+              "change": {
+                "amount": "178.5611923531898",
+                "currency": "USD"
+              },
+              "enterprise_value": {
+                "amount": "1428.3403010351208",
+                "currency": "USD"
+              },
+              "level": 0.09,
+              "status": "priced"
+            },
+            "parameter_id": "wacc"
+          },
+          {
+            "high": {
+              "level": 0.03,
+              "reason": "Stable growth exceeds the elected ceiling",
+              "status": "unavailable"
+            },
+            "low": {
+              "change": {
+                "amount": "-138.861709772447",
+                "currency": "USD"
+              },
+              "enterprise_value": {
+                "amount": "1110.917398909484",
+                "currency": "USD"
+              },
+              "level": 0.01,
+              "status": "priced"
+            },
+            "parameter_id": "terminal_growth"
+          }
+        ]
+      }
+    ],
     "title": "DcfShockReport"
   },
   {

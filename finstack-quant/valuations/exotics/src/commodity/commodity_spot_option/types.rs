@@ -19,8 +19,7 @@ use finstack_quant_valuations_core::instruments::SettlementType;
 ///
 /// When provided, enables simulation-based pricing using the Schwartz-Smith
 /// two-factor model instead of the default Black-76 analytical formula.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CommodityMcParams {
     /// Risk-neutral Schwartz-Smith two-factor process parameters.
@@ -35,23 +34,18 @@ pub struct CommodityMcParams {
 }
 
 /// Recorded exercise or expiry of a spot commodity option.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct CommoditySpotOptionExercise {
     /// Exercise date, or expiry observation date for an unexercised option.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Positive observed commodity spot price in strike units.
     pub spot: f64,
     /// Actual cash-payment or physical-delivery date, on or after exercise.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub settlement_date: Date,
     /// True for exercise/assignment; false records expiration without exercise.
     pub exercised: bool,
@@ -97,9 +91,9 @@ pub struct CommoditySpotOptionExercise {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[schemars(deny_unknown_fields)]
 #[serde(remote = "Self")]
 pub struct CommoditySpotOption {
     /// Unique instrument identifier.
@@ -112,10 +106,7 @@ pub struct CommoditySpotOption {
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub strike: f64,
     /// Option type (call or put).
     pub option_type: OptionType,
@@ -127,36 +118,24 @@ pub struct CommoditySpotOption {
     ///
     /// Required when `exercise_style == ExerciseStyle::Bermudan`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<Vec<finstack_quant_core::wire::DateWire>>")
-    )]
+    #[schemars(with = "Option<Vec<finstack_quant_core::wire::DateWire>>")]
     pub exercise_dates: Option<Vec<Date>>,
     /// Option expiry date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Contract quantity in units.
     #[serde(
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub quantity: f64,
     /// Contract multiplier (typically 1.0 for OTC options).
     #[serde(
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub multiplier: f64,
     /// Settlement type (physical or cash).
     ///
@@ -215,7 +194,7 @@ pub struct CommoditySpotOption {
     /// Rejects unknown JSON fields (restores `deny_unknown_fields` despite the
     /// `#[serde(flatten)]` on `underlying`).
     #[serde(flatten)]
-    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    #[schemars(skip)]
     #[builder(default)]
     pub(crate) unknown_fields: finstack_quant_core::serde_guard::UnknownFieldGuard,
 }

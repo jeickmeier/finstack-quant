@@ -125,10 +125,6 @@
           },
           "type": "array"
         },
-        "path_model": {
-          "$ref": "#/$defs/EquityPathModel",
-          "description": "Explicit path model selection.\n\n`AtmTermGbm` is an ATM-term-structure approximation and does not model\nequity strike skew; callers must opt into that limitation."
-        },
         "payment_dates": {
           "description": "Contractual payment dates for coupons and early redemption.\n\nEach entry corresponds to `observation_dates` at the same index.",
           "items": {
@@ -170,15 +166,9 @@
         "discount_curve_id",
         "spot_id",
         "vol_surface_id",
-        "path_model",
         "attributes"
       ],
       "type": "object"
-    },
-    "EquityPathModel": {
-      "const": "atm_term_gbm",
-      "description": "Explicit stochastic model policy for path-dependent equity structures.",
-      "type": "string"
     },
     "FinalPayoffType": {
       "description": "Final payoff type for autocallable products.",
@@ -338,7 +328,6 @@
             "2024-12-31"
           ],
           "past_fixings": [],
-          "path_model": "atm_term_gbm",
           "payment_dates": [
             "2024-03-29",
             "2024-06-28",

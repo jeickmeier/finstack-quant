@@ -262,8 +262,11 @@ mod tests {
             .solve(&pde, t)
             .expect("Crank-Nicolson solve is unconditionally stable");
 
-        // Delta in log-spot space: dV/dx. To get dV/dS, divide by S.
-        let delta_log = solution.delta(s.ln());
+        // Delta in log-spot space by a central difference of the
+        // interpolated solution: dV/dx. To get dV/dS, divide by S.
+        let h = 0.01;
+        let delta_log =
+            (solution.interpolate(s.ln() + h) - solution.interpolate(s.ln() - h)) / (2.0 * h);
         let delta_spot = delta_log / s;
 
         // ATM call delta should be roughly 0.5-0.7

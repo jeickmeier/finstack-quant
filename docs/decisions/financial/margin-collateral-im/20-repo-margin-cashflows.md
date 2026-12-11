@@ -2,7 +2,7 @@
 
 **Decision status:** Accepted 2026-11-17 for checked repo cash-margin balances, transfers and interest.
 
-**Implementation status:** Existing behavior is described below. Agreement-qualified projection, settlement state, interest and caller reconciliation remain pending.
+**Implementation status:** The prior implementation (`RepoMarginSpec`, `Repo.margin_spec` and the `generate_margin_cashflows` / `generate_margin_interest_cashflows` / `margin_calls_to_cashflows` generators) was removed 2026-12-10 because no pricing, portfolio or host path consumed it; the behavior described below is historical. Implementing this decision builds the agreement-qualified route from scratch.
 
 **Validation status:** Source and primary repo references inspected. Independent Decimal examples checked the trigger boundary, full shortfall, eligible pending credit, capped refunds and signed interest. Runtime and host qualification remain pending. Audit date **2026-11-05** and source revision `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` (scope and coverage in [README](README.md)).
 

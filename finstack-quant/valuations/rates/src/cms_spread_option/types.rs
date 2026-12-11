@@ -44,8 +44,8 @@ use rust_decimal::Decimal;
     Debug,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CmsSpreadOption {
     /// Unique instrument identifier.
@@ -56,10 +56,7 @@ pub struct CmsSpreadOption {
     pub short_cms_tenor: Tenor,
     /// Strike on the CMS spread as a decimal rate (0.005 = 50bp).
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub strike: Decimal,
     /// Call or put on the spread `CMS_long - CMS_short`: a call pays
     /// `max(spread - strike, 0)`, a put pays `max(strike - spread, 0)`.
@@ -67,16 +64,10 @@ pub struct CmsSpreadOption {
     /// Notional amount.
     pub notional: Money,
     /// Option expiry date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Payment date (may differ from expiry).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub payment_date: Date,
     /// Black swaption volatility surface for the long tenor. The selected
     /// expiry slice must be flat across strikes; tenor-axis ATM surfaces are valid.
@@ -93,10 +84,7 @@ pub struct CmsSpreadOption {
         serialize_with = "finstack_quant_core::wire::serialize_correlation",
         deserialize_with = "finstack_quant_core::wire::deserialize_correlation"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::CorrelationWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::CorrelationWire")]
     pub correlation: f64,
     /// Day count convention.
     pub day_count: DayCount,

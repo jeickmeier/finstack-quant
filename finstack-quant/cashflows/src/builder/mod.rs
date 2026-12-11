@@ -79,6 +79,7 @@ pub use index_conventions::{
     RATE_INDEX_CONVENTIONS_JSON, rate_publication_date, term_index_interval, term_reset_date,
     validate_projection_tenor,
 };
+pub use pipeline::CompiledCashFlowPlan;
 pub use rate_helpers::{
     FloatingRateParams, apply_bp_bounds, calculate_floating_rate, observed_index_fixing,
     observed_published_fixing, project_floating_rate, project_index_rate, project_overnight_rate,

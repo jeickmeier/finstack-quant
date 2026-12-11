@@ -16,8 +16,7 @@ use finstack_quant_core::market_data::scalars::{
     SeriesInterpolation,
 };
 use finstack_quant_core::market_data::surfaces::{
-    FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-    SabrParameterData, VolCube, VolSurface,
+    FxDeltaVolSurface, SabrParameterData, VolCube, VolSurface,
 };
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_core::money::Money;
@@ -717,7 +716,7 @@ fn retaining_curves_removes_dangling_indices() {
         .issuer_curves(BTreeMap::from([("ISSUER".to_owned(), Arc::clone(&issuer))]))
         .build()
         .expect("index");
-    let context = MarketContext::new()
+    let curves_only = MarketContext::new()
         .insert(hazard)
         .expect("insert market curve")
         .insert(issuer)
@@ -725,7 +724,9 @@ fn retaining_curves_removes_dangling_indices() {
         .insert(correlation)
         .expect("insert market curve")
         .insert(sample_discount_curve("USD-OIS"))
-        .expect("insert market curve")
+        .expect("insert market curve");
+    let context = curves_only
+        .clone()
         .insert_credit_index("INDEX", index)
         .expect("index dependencies");
 
@@ -740,9 +741,7 @@ fn retaining_curves_removes_dangling_indices() {
         assert!(retained.get_credit_index("INDEX").is_ok());
         assert!(retained.curve(removed).is_some());
 
-        retained
-            .remove_credit_index_mut("INDEX")
-            .expect("explicit credit index removal");
+        let mut retained = curves_only.clone();
         retained
             .retain_curves_mut(|id, _| id.as_str() != removed)
             .expect("retaining after removing dependent credit index succeeds");
@@ -750,6 +749,29 @@ fn retaining_curves_removes_dangling_indices() {
         let json = serde_json::to_string(&retained).expect("snapshot after retention");
         let _: MarketContext = serde_json::from_str(&json).expect("no dangling references");
     }
+
+    let mut linked = context.clone();
+    linked
+        .insert_discount_with_projection(
+            linked.get_discount("USD-OIS").unwrap(),
+            Some(
+                finstack_quant_core::market_data::term_structures::OvernightProjection {
+                    projection_curve_id: "SOFR-PROJ".into(),
+                    index_id: "SOFR".into(),
+                },
+            ),
+        )
+        .unwrap();
+    let before = serde_json::to_value(&linked).unwrap();
+    assert!(
+        linked
+            .retain_curves_mut(|id, _| !matches!(
+                id.as_str(),
+                "USD-OIS" | "SOFR-PROJ" | "INDEX-HAZ"
+            ))
+            .is_err()
+    );
+    assert_eq!(serde_json::to_value(&linked).unwrap(), before);
 
     let mut retained = context;
     retained
@@ -1049,9 +1071,6 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
         "EURUSD-DELTA-VOL",
         CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
     )
-    .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-    .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-    .butterfly_convention(FxButterflyConvention::Smile)
     .expiries(&[0.25, 1.0])
     .atm_vols(&[0.08, 0.09])
     .rr_25d(&[0.01, 0.015])
@@ -1115,9 +1134,6 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
                     "GBPUSD-DELTA-VOL",
                     CurrencyPair::new(Currency::GBP, Currency::USD).unwrap(),
                 )
-                .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-                .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-                .butterfly_convention(FxButterflyConvention::Smile)
                 .expiries(&[0.25, 1.0])
                 .atm_vols(&[0.07, 0.08])
                 .rr_25d(&[0.01, 0.012])
@@ -1140,7 +1156,7 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
     assert!(ctx.get_fx_delta_vol_surface("GBPUSD-DELTA-VOL").is_ok());
 
     ctx.clear_prices_mut()
-        .clear_series_mut()
+        .retain_series_mut(|_, _| false)
         .clear_inflation_indices_mut()
         .clear_dividends_mut();
     assert!(ctx.get_price("SPOT").is_err());
@@ -1968,4 +1984,149 @@ fn market_context_len_counts_fx_and_dividends() {
         .expect("insert market curve")
         .insert_fx(sample_fx_matrix());
     assert_eq!(mixed.len(), 2);
+}
+
+#[test]
+fn overnight_retention_is_atomic_and_survives_persistence() {
+    use finstack_quant_core::market_data::term_structures::OvernightProjection;
+    for alias in ["PROJ", "OIS"] {
+        let mut original = MarketContext::new();
+        original
+            .insert_discount_with_projection(
+                Arc::new(sample_discount_curve("OIS")),
+                Some(OvernightProjection {
+                    index_id: "SOFR".into(),
+                    projection_curve_id: alias.into(),
+                }),
+            )
+            .unwrap();
+        let before = serde_json::to_value(&original).unwrap();
+        for (source, forward) in [(true, true), (true, false), (false, true), (false, false)] {
+            let mut market = original.clone();
+            let mut visits = Vec::new();
+            let result = market.retain_curves_mut(|id, _| {
+                visits.push(id.clone());
+                if id.as_str() == "OIS" {
+                    source
+                } else {
+                    forward
+                }
+            });
+            if alias != "OIS" && source != forward {
+                let msg = result.unwrap_err().to_string();
+                assert!(msg.contains("OIS") && msg.contains("PROJ"));
+                assert_eq!(serde_json::to_value(&market).unwrap(), before);
+            } else {
+                result.unwrap();
+                let restored: MarketContext =
+                    serde_json::from_value(serde_json::to_value(&market).unwrap()).unwrap();
+                for ctx in [&market, &restored] {
+                    assert_eq!(ctx.contains("OIS"), source);
+                    assert_eq!(ctx.contains(alias), source);
+                    assert_eq!(
+                        ctx.get_overnight_projection_source(&alias.into()).is_some(),
+                        source
+                    );
+                    if source {
+                        assert_eq!(
+                            ctx.get_discount("OIS").unwrap().df(1.).unwrap(),
+                            original.get_discount("OIS").unwrap().df(1.).unwrap()
+                        );
+                        if alias != "OIS" {
+                            assert_eq!(
+                                ctx.get_forward(alias).unwrap().df(1.).unwrap(),
+                                ctx.get_discount("OIS").unwrap().df(1.).unwrap()
+                            );
+                        }
+                    }
+                }
+            }
+            visits.sort();
+            assert_eq!(
+                visits,
+                if alias == "OIS" {
+                    vec![CurveId::from("OIS")]
+                } else {
+                    vec!["OIS".into(), "PROJ".into()]
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn overnight_replacement_respects_explicit_and_conditioned_roles() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::{
+        DiscountCurve, RateCalibrationCurveRole as Role, RateCalibrationMethod,
+        RateCalibrationRecipe,
+    };
+    let calibrated = |role| {
+        DiscountCurve::builder("OIS")
+            .base_date(sample_base_date())
+            .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .knots([(0., 1.), (5., 0.8)])
+            .rate_calibration(RateCalibrationRecipe {
+                execution: None,
+                currency: Currency::USD,
+                method: RateCalibrationMethod::Bootstrap,
+                curve_day_count: DayCount::Act365F,
+                ois_compounding: None,
+                role,
+                quotes: vec![],
+            })
+            .build()
+            .unwrap()
+    };
+    let linked = |alias: &str, index: &str| {
+        calibrated(Role::LinkedOvernight {
+            discount_curve_id: "OIS".into(),
+            projection_curve_id: alias.into(),
+            index_id: index.into(),
+        })
+    };
+    let mut market = MarketContext::new()
+        .insert(linked("PROJ", "SOFR"))
+        .unwrap()
+        .condition(sample_base_date() + time::Duration::days(30))
+        .unwrap();
+    let source = market.get_discount("OIS").unwrap();
+    assert!(source.rate_calibration().is_none());
+    market.insert_mut(source).unwrap();
+    let moved = DiscountCurve::flat("OIS", sample_base_date(), 0.08, DayCount::Act365F).unwrap();
+    market.insert_mut(moved).unwrap();
+    assert!(
+        (market.get_forward("PROJ").unwrap().df(1.).unwrap() - (-0.08_f64).exp()).abs() < 1e-14
+    );
+    market.insert_mut(linked("RENAMED", "ESTR")).unwrap();
+    assert!(!market.contains("PROJ"));
+    assert!(
+        market
+            .validate_projection_index(&"RENAMED".into(), &"SOFR".into())
+            .is_err()
+    );
+    market.insert_mut(sample_forward_curve("OTHER")).unwrap();
+    let before = serde_json::to_value(&market).unwrap();
+    for (invalid, message) in [
+        (
+            linked("OTHER", "ESTR"),
+            "OTHER conflicts with an existing curve",
+        ),
+        (linked("NEW", "FIXING:ESTR"), "projection index for OIS"),
+    ] {
+        let err = market.insert_mut(invalid).unwrap_err().to_string();
+        assert!(err.contains(message), "{err}");
+        assert_eq!(serde_json::to_value(&market).unwrap(), before);
+    }
+    let alias = market.get_forward("RENAMED").unwrap();
+    assert!(market.insert_mut(alias).is_err());
+    market
+        .insert_mut(calibrated(Role::Discount {
+            projection_curve_id: "OTHER".into(),
+        }))
+        .unwrap();
+    assert!(!market.contains("RENAMED"));
+    assert!(market.get_overnight_projections().is_empty());
 }

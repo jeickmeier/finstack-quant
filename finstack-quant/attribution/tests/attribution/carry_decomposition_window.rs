@@ -116,7 +116,7 @@ fn flat_disc(id: &str, as_of: finstack_quant_core::dates::Date, rate: f64) -> Di
     DiscountCurve::builder(id)
         .base_date(as_of)
         .knots(knots)
-        .interp(InterpStyle::Linear)
+        .interp(InterpStyle::LogLinear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()

@@ -275,7 +275,9 @@ class CovenantForecast(_FactoryOnly):
     --------
     >>> import pandas as pd
     >>> from finstack_quant.covenants import Covenant, CovenantSpec, CovenantType, forecast_covenant
-    >>> spec = CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.5), "3M", "max_leverage"), "debt_to_ebitda")
+    >>> spec = CovenantSpec(
+    ...     Covenant(CovenantType.max_debt_to_ebitda(4.5), "max_leverage").with_test_frequency("3M"), "debt_to_ebitda"
+    ... )
     >>> frame = pd.DataFrame(
     ...     {"debt_to_ebitda": [4.0, 4.4, 4.8]}, index=pd.to_datetime(["2026-03-31", "2026-06-30", "2026-09-30"])
     ... )
@@ -316,7 +318,7 @@ class CovenantForecast(_FactoryOnly):
         ...     CovenantType,
         ...     forecast_covenant,
         ... )
-        >>> spec = CovenantSpec(Covenant(CovenantType.min_dscr(1.2), "3M", "min_dscr"), "dscr")
+        >>> spec = CovenantSpec(Covenant(CovenantType.min_dscr(1.2), "min_dscr").with_test_frequency("3M"), "dscr")
         >>> frame = pd.DataFrame({"dscr": [1.3, 1.1]}, index=pd.to_datetime(["2026-03-31", "2026-06-30"]))
         >>> forecast = forecast_covenant(spec, frame)
         >>> CovenantForecast.from_json(forecast.to_json()) == forecast
@@ -831,7 +833,9 @@ def forecast_covenant(
     ...     CovenantType,
     ...     forecast_covenant,
     ... )
-    >>> spec = CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.5), "3M", "max_leverage"), "debt_to_ebitda")
+    >>> spec = CovenantSpec(
+    ...     Covenant(CovenantType.max_debt_to_ebitda(4.5), "max_leverage").with_test_frequency("3M"), "debt_to_ebitda"
+    ... )
     >>> frame = pd.DataFrame({"debt_to_ebitda": [4.0, 4.4]}, index=pd.to_datetime(["2026-03-31", "2026-06-30"]))
     >>> cfg = CovenantForecastConfig(stochastic=True, volatility=0.25, reference_date="2025-12-31")
     >>> forecast = forecast_covenant(spec, frame, cfg)

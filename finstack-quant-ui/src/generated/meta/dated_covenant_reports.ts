@@ -4,6 +4,59 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/covenants/1/dated_covenant_reports.schema.json#",
     "description": "Covenant reports produced for one test date of a series evaluation.",
+    "examples": [
+      {
+        "as_of": "2026-09-30",
+        "reports": {
+          "max_total_leverage": {
+            "actual_value": 4.4,
+            "covenant_id": "max_total_leverage",
+            "covenant_type": "Debt/EBITDA <= 4.50x",
+            "details": null,
+            "headroom": -0.0352941176471,
+            "headroom_raw": -0.15,
+            "meta": {
+              "fx_policy_applied": null,
+              "numeric_mode": "f64",
+              "rounding": {
+                "ingest_scale_by_currency": {},
+                "output_scale_by_currency": {},
+                "tolerances": {
+                  "generic_epsilon": 1e-10
+                },
+                "version": 1
+              },
+              "version": "0.11.0"
+            },
+            "passed": false,
+            "threshold": 4.25
+          },
+          "min_interest_coverage": {
+            "actual_value": 2.5,
+            "covenant_id": "min_interest_coverage",
+            "covenant_type": "Interest Coverage >= 2.00x",
+            "details": null,
+            "headroom": 0.25,
+            "headroom_raw": 0.5,
+            "meta": {
+              "fx_policy_applied": null,
+              "numeric_mode": "f64",
+              "rounding": {
+                "ingest_scale_by_currency": {},
+                "output_scale_by_currency": {},
+                "tolerances": {
+                  "generic_epsilon": 1e-10
+                },
+                "version": 1
+              },
+              "version": "0.11.0"
+            },
+            "passed": true,
+            "threshold": 2
+          }
+        }
+      }
+    ],
     "title": "DatedCovenantReports"
   },
   {
@@ -218,7 +271,7 @@ export default [
       },
       "version": "0.11.0"
     },
-    "description": "Audit stamp: numeric mode, rounding context, and FX policy in force.",
+    "description": "Audit stamp: numeric mode and rounding context of the configuration in\nforce. Engine reports echo the engine's\n[`CovenantEngine::with_config`](crate::CovenantEngine::with_config)\nconfiguration; hand-built reports carry the default configuration.",
     "ref": "#/$defs/ResultsMeta",
     "resolvedRef": "https://finstack_quant.dev/schemas/covenants/1/dated_covenant_reports.schema.json#/$defs/ResultsMeta"
   },

@@ -83,7 +83,6 @@
 //!     market: &mut market,
 //!     model: Some(&mut model),
 //!     instruments: None,
-//!     rate_bindings: None,
 //!     calendar: None,
 //!     as_of,
 //! };
@@ -105,10 +104,7 @@
 
 /// Adaptations for scenario execution across domains.
 mod adapters;
-/// Scenario execution engine and context.
 mod engine;
-/// Versioned persistence envelope for scenario specifications.
-mod envelope;
 /// Error types for scenario evaluation.
 mod error;
 /// Horizon total return analysis.
@@ -116,13 +112,10 @@ mod horizon;
 /// Utility helpers for scenario operations.
 mod interpolation;
 /// JSON Schema generation helpers for scenario contracts.
-#[cfg(feature = "json-schema")]
 pub mod schema;
-/// Scenario specification types and enums.
 mod spec;
 /// Historical stress test template types and builders.
 mod templates;
-/// Structured warning enum surfaced via `ApplicationReport.warnings`.
 mod warning;
 
 pub use engine::runner::{ScenarioEngine, apply_scenario};
@@ -132,11 +125,8 @@ pub use engine::types::{
     ScenarioChangeManifest, ScenarioMarketTarget, ShockMagnitude, ShockNode, ShockUnit,
     instrument_envelopes,
 };
-pub use envelope::{ScenarioEnvelope, ScenarioSchema};
 pub use error::{Error, Result};
-pub use horizon::{
-    HorizonAnalysis, HorizonReport, HorizonResult, HorizonSummary, compute_horizon_return,
-};
+pub use horizon::{HorizonReport, HorizonResult, HorizonSummary, compute_horizon_return};
 pub use spec::operations::{OperationSpec, parallel_bp_many};
 pub use spec::scenario::{ScenarioSpec, compose_scenarios};
 pub use spec::types::{CurveKind, RateBindingSpec, TenorMatchMode, TimeRollMode};
@@ -145,7 +135,7 @@ pub use templates::metadata::{AssetClass, TemplateMetadata, TemplateSeverity};
 pub use templates::registry::{
     build_from_template, build_template_component, list_builtin_template_metadata,
 };
-pub use warning::Warning;
+pub use warning::{UnresolvedTargetKind, Warning};
 
 /// Compiles the crate `README.md` Rust samples as doctests.
 ///

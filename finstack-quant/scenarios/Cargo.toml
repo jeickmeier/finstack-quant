@@ -11,42 +11,21 @@ autobenches = false
 autotests = false
 
 [dependencies]
-finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-attribution = { path = "../attribution", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-calibration = { path = "../calibration", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-models = { path = "../models", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-statements = { path = "../statements", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations = { path = "../valuations", version = "0.11.0-dev.202610210600", default-features = false }
+finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600" }
+finstack-quant-attribution = { path = "../attribution", version = "0.11.0-dev.202610210600" }
+finstack-quant-calibration = { path = "../calibration", version = "0.11.0-dev.202610210600" }
+finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
+finstack-quant-models = { path = "../models", version = "0.11.0-dev.202610210600" }
+finstack-quant-statements = { path = "../statements", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations = { path = "../valuations", version = "0.11.0-dev.202610210600" }
 indexmap = { workspace = true, features = ["serde"] }
-schemars = { workspace = true, optional = true }
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
+schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
-strum = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }
 time = { workspace = true, features = ["macros"] }
 tracing = { version = "0.1", default-features = false }
-
-[features]
-default = [
-    "json-schema",
-    "finstack-quant-cashflows/default",
-    "finstack-quant-attribution/default",
-    "finstack-quant-calibration/default",
-    "finstack-quant-core/default",
-    "finstack-quant-models/default",
-    "finstack-quant-statements/default",
-    "finstack-quant-valuations/default",
-]
-json-schema = [
-    "dep:schemars",
-    "finstack-quant-attribution/json-schema",
-    "finstack-quant-calibration/json-schema",
-    "finstack-quant-core/json-schema",
-    "finstack-quant-models/json-schema",
-    "finstack-quant-statements/json-schema",
-    "finstack-quant-valuations/json-schema",
-]
 
 [dev-dependencies]
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
@@ -56,7 +35,6 @@ jsonschema = { version = "0.28", default-features = false }
 [[bin]]
 name = "gen_scenario_schemas"
 path = "src/bin/gen_schemas.rs"
-required-features = ["json-schema"]
 test = false
 
 [[bench]]

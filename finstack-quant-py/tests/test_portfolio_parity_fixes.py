@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import pickle
 
 import pytest
@@ -131,8 +132,26 @@ class TestValuationAndResult:
         assert isinstance(valuation, PortfolioValuation)
         assert valuation.as_of == AS_OF
         assert valuation.degraded_positions == []
-        metrics = aggregate_metrics(valuation, _market())
-        assert metrics.get_total("dv01") is not None
+        metrics = aggregate_metrics(valuation)
+        # Hand DV01: the 5% semiannual bond pays 25,000 on each Jan/Jul 15 from
+        # 2025-07-15 (modified following on usny) plus 1M at maturity, discounted
+        # on the flat 4% continuous act/365F curve. A +1bp parallel move changes
+        # PV by -sum(CF * t * exp(-0.04 t)) * 1e-4 = -796.1138 USD.
+        paid = [dt.date(2025 + (k + 1) // 2, 7 if k % 2 == 0 else 1, 15) for k in range(18)]
+        rolled = {
+            dt.date(2028, 1, 15): dt.date(2028, 1, 18),  # Saturday, then MLK Day
+            dt.date(2028, 7, 15): dt.date(2028, 7, 17),
+            dt.date(2029, 1, 15): dt.date(2029, 1, 16),  # MLK Day
+            dt.date(2029, 7, 15): dt.date(2029, 7, 16),
+            dt.date(2033, 1, 15): dt.date(2033, 1, 18),
+            dt.date(2034, 1, 15): dt.date(2034, 1, 17),
+        }
+        hand = 0.0
+        for k, day in enumerate(paid):
+            t = (rolled.get(day, day) - AS_OF).days / 365.0
+            hand -= (25_000.0 + (1_000_000.0 if k == 17 else 0.0)) * t * math.exp(-0.04 * t) * 1e-4
+        assert hand == pytest.approx(-796.1138, abs=1e-4)
+        assert metrics.get_total("dv01") == pytest.approx(hand, rel=1e-6)
         assert metrics.get_total("theta") is None
         assert metrics.get_metric("dv01")["metric_id"] == "dv01"
         assert metrics.get_position_metrics("P1")["currency"] == "USD"
@@ -145,16 +164,17 @@ class TestValuationAndResult:
         assert valuation.get_position_value("P1").risk_metrics_complete
         assert str(valuation.get_entity_value("ACME").currency) == "USD"
         assert valuation.fx_collapse_policy == "cashflow_date"
-        with pytest.raises(KeyError):
-            valuation.get_position_value("nope")
+        # A miss returns None, as the Rust accessor and WASM (undefined) do.
+        assert valuation.get_position_value("nope") is None
+        assert valuation.get_entity_value("nope") is None
         frame = valuation.to_pandas()
         assert "risk_metrics_complete" in frame.columns
         assert "risk_error" in frame.columns
 
     def test_portfolio_result_assembly(self) -> None:
         valuation = value_portfolio(_portfolio(), _market())
-        metrics = aggregate_metrics(valuation, _market())
-        result = PortfolioResult(valuation, metrics)
+        metrics = aggregate_metrics(valuation)
+        result = PortfolioResult(valuation)
         assert result.valuation.total_value == pytest.approx(valuation.total_value)
         assert isinstance(result.valuation, PortfolioValuation)
         assert isinstance(result.metrics, PortfolioMetrics)
@@ -406,19 +426,18 @@ class TestOptimizationAndResultsAudit:
         from finstack_quant.core.config import FinstackConfig
 
         valuation = value_portfolio(_portfolio(), _market())
-        metrics = aggregate_metrics(valuation, _market())
-        first = PortfolioResult(valuation, metrics)
+        first = PortfolioResult(valuation)
         assert first.meta["fx_policy_applied"] == valuation.fx_collapse_policy == "cashflow_date"
         assert "timestamp" not in first.meta
-        assert first.to_json() == PortfolioResult(valuation, metrics).to_json()
+        assert first.to_json() == PortfolioResult(valuation).to_json()
 
         stamp = dt.datetime(2025, 1, 15, 17, 30, tzinfo=dt.UTC)
-        stamped = PortfolioResult(valuation, metrics, config=FinstackConfig(rounding_mode="floor"), timestamp=stamp)
+        stamped = PortfolioResult(valuation, config=FinstackConfig(rounding_mode="floor"), timestamp=stamp)
         assert stamped.meta["rounding"]["mode"] == "floor"
         assert stamped.meta["timestamp"].endswith("2025-01-15T17:30:00.000000000Z")
         assert PortfolioResult.from_json(stamped.to_json()).to_json() == stamped.to_json()
         with pytest.raises(TypeError):
-            PortfolioResult(valuation, metrics, timestamp=dt.datetime(2025, 1, 15))
+            PortfolioResult(valuation, timestamp=dt.datetime(2025, 1, 15))
 
     def test_attribution_chaining_accepts_typed_results(self) -> None:
         # PORT-006: typed results had to be round-tripped through to_json()

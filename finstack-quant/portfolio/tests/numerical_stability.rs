@@ -12,98 +12,13 @@ use finstack_quant_valuations::instruments::rates::deposit::Deposit;
 use std::sync::Arc;
 use time::Duration;
 
-#[test]
-fn test_compensated_summation_large_portfolio() {
-    // Test that compensated summation handles large portfolios with mixed-sign values
-    // Create 1000 positions with alternating ±1e12 and 1e0 values
+fn deposit_position(id: &str, notional: f64, quantity: f64) -> Position {
     let as_of = base_date();
-    let end_date = as_of + Duration::days(30);
-
-    let mut builder = Portfolio::builder("LARGE_PORTFOLIO")
-        .base_currency(Currency::USD)
-        .as_of(as_of)
-        .entity(Entity::new("ENTITY_A"));
-
-    for i in 0..1000 {
-        let value: f64 = if i % 2 == 0 {
-            1e12 // Large positive
-        } else {
-            -1e12 // Large negative
-        };
-
-        let deposit = Deposit::builder()
-            .id(format!("DEP_{}", i).into())
-            .notional(Money::new(value.abs(), Currency::USD).expect("valid money fixture"))
-            .start_date(as_of)
-            .maturity(end_date)
-            .day_count(finstack_quant_core::dates::DayCount::Act360)
-            .discount_curve_id("USD".into())
-            .fixed_rate_opt(Some(
-                rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
-            ))
-            .build()
-            .unwrap();
-
-        let quantity = if value < 0.0 { -1.0 } else { 1.0 };
-        let position = Position::new(
-            format!("POS_{}", i),
-            "ENTITY_A",
-            format!("DEP_{}", i),
-            Arc::new(deposit),
-            quantity,
-            PositionUnit::Units,
-        )
-        .unwrap();
-
-        builder = builder.position(position);
-    }
-
-    let portfolio = builder.build().unwrap();
-    let market = market_with_usd();
-    let config = FinstackConfig::default();
-
-    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
-        &portfolio,
-        &market,
-        &config,
-        &Default::default(),
-    )
-    .unwrap();
-
-    // With alternating ±1e12, the total should be close to zero
-    // Compensated summation should maintain accuracy
-    let total = valuation.total_base_currency.amount();
-
-    // Verify that compensated summation produces an accurate result
-    assert!(total.is_finite(), "Total should be finite");
-    // The 500 long and 500 short positions are identical up to sign, so their
-    // values cancel pairwise EXACTLY and the true total is 0. Measured
-    // 2026-08-12: Neumaier lands on exactly 0.0. The old 1e9 tolerance was
-    // vacuous (any summation, however broken, sits within 1e9 of 0 here);
-    // 1.0 absolute keeps ULP headroom (ulp of the 5e14-scale running sum is
-    // ~0.06) while catching a regression to naive accumulation, whose
-    // rounding drift at that magnitude is order tens or more.
-    assert!(
-        total.abs() < 1.0,
-        "Compensated sum of alternating ±1e12 should be ~exactly 0, got: {}",
-        total
-    );
-}
-
-#[test]
-fn test_aggregated_metrics_are_finite() {
-    // Verify that standard instruments produce finite metrics
-    // and that aggregation preserves finiteness.
-    // Note: This does not test NaN exclusion - a mock instrument
-    // returning NaN would be needed for that.
-    let as_of = base_date();
-    let end_date = as_of + Duration::days(30);
-
     let deposit = Deposit::builder()
-        .id("DEP_NAN".into())
-        .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+        .id(format!("DEP_{id}").into())
+        .notional(Money::new(notional, Currency::USD).expect("valid money fixture"))
         .start_date(as_of)
-        .maturity(end_date)
+        .maturity(as_of + Duration::days(30))
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD".into())
         .fixed_rate_opt(Some(
@@ -111,56 +26,58 @@ fn test_aggregated_metrics_are_finite() {
         ))
         .build()
         .unwrap();
-
-    let position = Position::new(
-        "POS_NAN",
+    Position::new(
+        format!("POS_{id}"),
         "ENTITY_A",
-        "DEP_NAN",
+        format!("DEP_{id}"),
         Arc::new(deposit),
-        1.0,
+        quantity,
         PositionUnit::Units,
     )
-    .unwrap();
+    .unwrap()
+}
 
-    let portfolio = Portfolio::builder("TEST")
+fn total_of(positions: Vec<Position>) -> f64 {
+    let mut builder = Portfolio::builder("BOOK")
         .base_currency(Currency::USD)
-        .as_of(as_of)
-        .entity(Entity::new("ENTITY_A"))
-        .position(position)
-        .build()
-        .unwrap();
-
-    let market = market_with_usd();
-    let config = FinstackConfig::default();
-
-    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
-        &portfolio,
-        &market,
-        &config,
+        .as_of(base_date())
+        .entity(Entity::new("ENTITY_A"));
+    for position in positions {
+        builder = builder.position(position);
+    }
+    finstack_quant_portfolio::valuation::value_portfolio(
+        &builder.build().unwrap(),
+        &market_with_usd(),
+        &FinstackConfig::default(),
         &Default::default(),
     )
-    .unwrap();
-    let metrics =
-        finstack_quant_portfolio::metrics::aggregate_metrics(&valuation, &market).unwrap();
+    .unwrap()
+    .total_base_currency
+    .amount()
+}
 
-    // Verify that all aggregated metrics are finite
-    for (metric_id, agg_metric) in &metrics.aggregated {
-        assert!(
-            agg_metric.total.is_finite(),
-            "Metric {} total should be finite, got: {}",
-            metric_id,
-            agg_metric.total
-        );
-        for (entity_id, value) in &agg_metric.by_entity {
-            assert!(
-                value.is_finite(),
-                "Metric {} for entity {} should be finite, got: {}",
-                metric_id,
-                entity_id,
-                value
-            );
-        }
-    }
+#[test]
+fn test_compensated_summation_large_portfolio() {
+    // A huge long, a small position, and the same huge position short, in that
+    // order. The huge pair cancels exactly, so the book is worth exactly the
+    // small position. Naive left-to-right summation rounds the small value into
+    // the huge one's last bit (ulp ~0.5 at 1e15) and comes back with a multiple
+    // of that ulp instead.
+    let small = total_of(vec![deposit_position("SMALL", 1_000.0, 1.0)]);
+    let huge = total_of(vec![deposit_position("HUGE", 1e18, 1.0)]);
+    assert!(
+        huge.abs() > 1e14,
+        "the huge leg must dwarf the small one: {huge}"
+    );
+    let naive = huge + small - huge;
+    assert_ne!(naive, small, "the case must defeat naive summation");
+
+    let total = total_of(vec![
+        deposit_position("HUGE_LONG", 1e18, 1.0),
+        deposit_position("SMALL", 1_000.0, 1.0),
+        deposit_position("HUGE_SHORT", 1e18, -1.0),
+    ]);
+    assert_eq!(total, small);
 }
 
 #[test]
@@ -247,33 +164,12 @@ fn test_nan_quantity_rejected() {
 
 #[test]
 fn test_neumaier_sum_accuracy() {
-    // Direct test of Neumaier summation accuracy
-    // Create alternating large positive and negative values
-    let values: Vec<f64> = (0..1000)
-        .map(|i| if i % 2 == 0 { 1e12 } else { -1e12 })
-        .collect();
-
-    let neumaier_result = neumaier_sum(values.iter().copied()).expect("finite sum");
-    let naive_result: f64 = values.iter().sum();
-
-    // True sum of alternating ±1e12 (500 each) is exactly 0.0
-    let true_sum = 0.0;
-    let neumaier_error = (neumaier_result - true_sum).abs();
-    let naive_error = (naive_result - true_sum).abs();
-
-    // Neumaier should be at least as accurate as naive summation
-    assert!(
-        neumaier_error <= naive_error + 1e-6, // Small epsilon for floating point comparison
-        "Neumaier error ({}) should be <= naive error ({})",
-        neumaier_error,
-        naive_error
-    );
-
-    // Both should be reasonably close to the true sum
-    // Even naive sum should be within ~1e4 for this test case
-    assert!(
-        neumaier_error < 1e6,
-        "Neumaier result should be close to true sum 0.0, got error: {}",
-        neumaier_error
+    // 1e16 + 1 rounds back to 1e16 (ulp 2), so naive summation loses the 1.
+    let values = [1e16, 1.0, -1e16];
+    let naive: f64 = values.iter().sum();
+    assert_eq!(naive, 0.0);
+    assert_eq!(
+        neumaier_sum(values.iter().copied()).expect("finite sum"),
+        1.0
     );
 }

@@ -177,6 +177,21 @@ impl PyMarketContext {
         ))
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_discount_with_projection")]
+    #[pyo3(signature = (curve, projection))]
+    fn insert_discount_with_projection<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        curve: &PyDiscountCurve,
+        projection: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        let projection =
+            crate::bindings::json_bridge::opt_py_to_serde(slf.py(), projection, "projection")?;
+        slf.inner
+            .insert_discount_with_projection(Arc::clone(&curve.inner), projection)
+            .map_err(core_to_py)?;
+        Ok(slf)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_fx")]
     #[pyo3(text_signature = "($self, fx)")]
     fn insert_fx<'py>(mut slf: PyRefMut<'py, Self>, fx: &PyFxMatrix) -> PyRefMut<'py, Self> {

@@ -47,7 +47,7 @@ getters!(JsAgencyMbsPassthrough, "AgencyMbsPassthrough", |i| {
     /// @returns Agency program (FNMA, FHLMC, GNMA).
     agency as agency: "generated.valuations.AgencyMbsPassthrough['agency']" => json(i.agency),
     /// Read the contract's pool type.
-    /// @returns Pool type (generic or specified).
+    /// @returns Pool type label (generic or specified). Informational only: no pricing, prepayment or metric calculation reads it.
     pool_type as poolType: "generated.valuations.AgencyMbsPassthrough['pool_type']" => json(i.pool_type),
     /// Read the contract's original face.
     /// @returns Original face amount (initial principal balance).
@@ -135,7 +135,7 @@ setters!(JsAgencyMbsPassthroughBuilder, "AgencyMbsPassthroughBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     agency as agency: "generated.valuations.AgencyMbsPassthrough['agency']" => js_wire,
     /// Set the contract's pool type.
-    /// @param value - Pool type (generic or specified).
+    /// @param value - Pool type label (generic or specified). Informational only: no pricing, prepayment or metric calculation reads it.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     pool_type as poolType: "generated.valuations.AgencyMbsPassthrough['pool_type']" => js_wire,

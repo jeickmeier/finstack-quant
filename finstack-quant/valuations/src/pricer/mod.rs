@@ -1,16 +1,16 @@
 //! Pricer infrastructure: the core dispatch and registry types plus the
 //! closed-world assembly.
 //!
-//! The dispatch types ([`InstrumentType`](crate::pricer::InstrumentType),
-//! [`ModelKey`](crate::pricer::ModelKey), [`PricerKey`](crate::pricer::PricerKey),
-//! [`Pricer`](crate::pricer::Pricer), [`PricerRegistry`](crate::pricer::PricerRegistry),
-//! [`PricingDispatch`](crate::pricer::PricingDispatch), [`Family`](crate::pricer::Family))
+//! The dispatch types ([`InstrumentType`],
+//! [`ModelKey`], [`PricerKey`],
+//! [`Pricer`], [`PricerRegistry`],
+//! [`PricingDispatch`], [`Family`])
 //! are defined in `finstack_quant_valuations_core::pricer` and re-exported here.
 //! This module adds what needs every instrument family: the
-//! [`FAMILIES`](crate::pricer::FAMILIES) list, the [`STANDARD`](crate::pricer::STANDARD)
+//! [`FAMILIES`] list, the [`STANDARD`]
 //! umbrella family and its registries, and the JSON pricing entry points
-//! ([`parse_boxed_instrument_from_json`](crate::pricer::parse_boxed_instrument_from_json),
-//! [`price_instrument`](crate::pricer::price_instrument) and friends).
+//! ([`parse_boxed_instrument_from_json`],
+//! [`price_instrument`] and friends).
 
 pub use finstack_quant_valuations_core::pricer::*;
 

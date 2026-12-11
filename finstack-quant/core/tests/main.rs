@@ -29,7 +29,7 @@ mod money;
 mod performance;
 #[path = "serde.rs"]
 mod serde;
-#[path = "sobol_golden.rs"]
-mod sobol_golden;
+#[path = "table.rs"]
+mod table;
 #[path = "types.rs"]
 mod types;

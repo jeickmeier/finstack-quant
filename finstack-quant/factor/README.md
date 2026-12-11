@@ -150,7 +150,7 @@ use finstack_quant_factor::credit::calibration::{
 let config = CreditCalibrationConfig {
     policy: issuer_beta_policy,
     hierarchy: hierarchy_spec,
-    min_bucket_size_per_level: BucketSizeThresholds::default_for_levels(3),
+    min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![5; 3] },
     vol_model: VolModelChoice::Sample,
     covariance_strategy: CovarianceStrategy::FullSampleRepaired,
     beta_shrinkage: BetaShrinkage::TowardOne { alpha: 0.25 },

@@ -40,7 +40,7 @@ GENERIC_DESCRIPTION_RE = re.compile(
     re.IGNORECASE,
 )
 QUOTED_STR_RE = re.compile(r'"(?:[^"\\]|\\.)*"')
-DOC_ATTR_PREFIX_RE = re.compile(r"^\s*#\s*!?\s*\[\s*doc\s*\((.*)\)\s*\]\s*$", re.DOTALL)
+DOC_ATTR_HEAD_RE = re.compile(r"#\s*(?:!\s*)?\[\s*doc\s*\(")
 HIR_DOC_HIDDEN_RE = re.compile(r"\bDocHidden\b|\bDoc\s*\([^)]*\bHidden\b")
 
 
@@ -260,10 +260,23 @@ def _top_level_comma_parts(inner: str) -> list[str]:
 def _attr_text_is_doc_hidden(text: str) -> bool:
     """Return True if a rendered Rust attribute string represents ``#[doc(hidden)]``."""
     stripped = QUOTED_STR_RE.sub('""', text)
-    match = DOC_ATTR_PREFIX_RE.match(stripped)
-    if match is not None:
-        return any(part == "hidden" for part in _top_level_comma_parts(match.group(1)))
+    args = _doc_attr_args(stripped)
+    if args is not None:
+        return any(part == "hidden" for part in _top_level_comma_parts(args))
     return HIR_DOC_HIDDEN_RE.search(stripped) is not None
+
+
+def _doc_attr_args(text: str) -> str | None:
+    """Return the argument list of a whole ``#[doc(...)]`` attribute, or None for any other text."""
+    text = text.strip()
+    head = DOC_ATTR_HEAD_RE.match(text)
+    if head is None:
+        return None
+    tail = text[head.end() :]
+    if not tail.endswith("]"):
+        return None
+    tail = tail[:-1].rstrip()
+    return tail[:-1] if tail.endswith(")") else None
 
 
 def is_doc_hidden(item: dict[str, Any]) -> bool:

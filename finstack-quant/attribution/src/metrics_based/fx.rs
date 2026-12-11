@@ -43,9 +43,11 @@ pub(super) fn apply(
                 ));
             }
         } else {
+            *non_finite_detected = true;
             note_warning(
                 attribution,
-                "FX attribution has FX01 but no measurable FX shift; FX P&L set to zero",
+                "FX attribution has FX01 but no measurable FX shift; FX P&L set to zero \
+                 and the attribution flagged invalid",
                 inputs.instrument.id(),
                 "fx",
             );

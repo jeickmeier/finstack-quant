@@ -698,10 +698,9 @@ fn jensen_and_sharpe_agree_on_rf_when_beta_is_zero() {
     let expected = (mu - rf_period) * ann_factor;
     let alpha = jensen_alpha(mu, 0.001, 0.0, ann_factor, rf_period);
     let sample_sd = 0.0002 * 2.0_f64.sqrt();
-    let sharpe_excess =
-        crate::risk_metrics::sharpe(&[mu - 0.0002, mu + 0.0002], rf_annual, ann_factor).unwrap()
-            * sample_sd
-            * ann_factor.sqrt();
+    let sharpe_excess = crate::sharpe(&[mu - 0.0002, mu + 0.0002], rf_annual, ann_factor).unwrap()
+        * sample_sd
+        * ann_factor.sqrt();
     assert!((alpha - expected).abs() < 1e-12);
     assert!((sharpe_excess - expected).abs() < 1e-12);
     assert!((alpha - sharpe_excess).abs() < 1e-12);

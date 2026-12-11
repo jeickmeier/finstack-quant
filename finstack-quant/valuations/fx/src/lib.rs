@@ -81,31 +81,23 @@
 
 extern crate self as finstack_quant_valuations_fx;
 
-/// FX barrier option module.
 pub mod fx_barrier_option;
-/// FX digital (binary) option module.
 pub mod fx_digital_option;
-/// FX forward module.
 pub mod fx_forward;
 /// Exchange-listed currency futures.
 pub mod fx_future;
 /// Exchange-listed options on FX futures.
 pub mod fx_future_option;
-/// FX option module - Vanilla FX options.
 pub mod fx_option;
-/// FX spot module - FX spot trades.
 pub mod fx_spot;
 /// FX swap module - FX swaps with near/far legs.
 pub mod fx_swap;
-/// FX touch option module - One-touch / no-touch options.
 pub mod fx_touch_option;
 /// FX variance swap module.
 pub mod fx_variance_swap;
-/// NDF module - Non-deliverable forwards.
 pub mod ndf;
 pub use ndf::conventions::NdfQuoteConvention;
 pub(crate) mod market_inputs;
-/// Quanto option module - Cross-currency quanto options.
 pub mod quanto_option;
 pub use market_inputs::forward::FxSpotBasis;
 

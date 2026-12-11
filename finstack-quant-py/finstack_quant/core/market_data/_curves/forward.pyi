@@ -122,6 +122,9 @@ class ForwardCurve:
         ValueError
             If the rate is non-finite, its one-year factor overflows or
             underflows, or ``day_count`` is unknown or requires a calendar.
+        TypeError
+            If ``continuous_rate`` is a Python or NumPy boolean or another
+            non-real value.
 
         Examples
         --------

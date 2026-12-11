@@ -10,8 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 /// Filters for selecting which positions are included in a rule.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PositionFilter {
     /// All positions in the portfolio.
@@ -67,9 +66,8 @@ impl PositionFilter {
 ///
 /// This represents an instrument not currently held but available for trading.
 /// The optimizer can allocate weight to candidates (up to `max_weight`).
-#[derive(Clone)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(with = "CandidatePositionSpec"))]
+#[derive(Clone, schemars::JsonSchema)]
+#[schemars(with = "CandidatePositionSpec")]
 pub struct CandidatePosition {
     /// Identifier that becomes `PositionId` if traded. Must be unique among
     /// candidates and absent from the existing portfolio; optimization rejects
@@ -92,8 +90,13 @@ pub struct CandidatePosition {
     /// Useful for limiting exposure to any single new position.
     pub max_weight: f64,
 
-    /// Minimum weight if included (for minimum position size constraints).
-    /// Set to 0.0 to allow the optimizer to skip this candidate entirely.
+    /// Hard lower bound on the candidate's weight. A positive value forces
+    /// the candidate into the solution at that weight or more: the LP has no
+    /// "zero or at least `min_weight`" (semi-continuous) bound. Set to 0.0 to
+    /// let the optimizer skip the candidate.
+    ///
+    /// Must be finite and at most `max_weight`, or optimization fails naming
+    /// the candidate.
     pub min_weight: f64,
 }
 
@@ -174,11 +177,13 @@ impl CandidatePosition {
         self
     }
 
-    /// Set minimum weight (if included) for this candidate.
+    /// Set the hard minimum weight for this candidate.
     ///
     /// # Arguments
     ///
-    /// * `min` - Minimum admissible weight when the candidate is included.
+    /// * `min` - Lower bound on the candidate's weight; a positive value forces
+    ///   the candidate in at that weight or more (there is no "zero or at
+    ///   least `min`" bound). Must be finite and at most the maximum weight.
     ///
     /// # Returns
     ///
@@ -192,9 +197,8 @@ impl CandidatePosition {
 
 /// Wire form of [`CandidatePosition`]: the instrument travels as its
 /// canonical tagged JSON payload instead of a trait object.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "CandidatePosition"))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "CandidatePosition")]
 #[serde(deny_unknown_fields)]
 struct CandidatePositionSpec {
     id: PositionId,
@@ -264,8 +268,7 @@ impl<'de> Deserialize<'de> for CandidatePosition {
 ///
 /// Serializes with serde; candidate instruments travel as their canonical
 /// tagged JSON payload (see [`CandidatePosition`]).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct TradeUniverse {
     /// Filter for existing positions that can be traded.

@@ -1,5 +1,5 @@
 """
-Every JSON Schema the workspace publishes, across all eleven domains.
+Every JSON Schema the workspace publishes, across all fourteen domains.
 
 The per-domain namespaces (``finstack_quant.valuations.schema`` and friends)
 list one crate each. This namespace merges all of them, so a service exposing
@@ -31,7 +31,7 @@ __all__ = [
 
 def index() -> str:
     """
-    List every JSON Schema the workspace publishes, across all eleven domains.
+    List every JSON Schema the workspace publishes, across all fourteen domains.
 
     Returns
     -------

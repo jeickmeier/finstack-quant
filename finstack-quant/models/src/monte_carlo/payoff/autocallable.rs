@@ -11,8 +11,9 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 
 /// Final payoff type for autocallable products.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum FinalPayoffType {
     /// Capital protection: max(floor, participation_rate * min(S_T/S_0, cap_level))

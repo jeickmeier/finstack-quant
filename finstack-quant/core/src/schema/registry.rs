@@ -1,6 +1,5 @@
 //! Schema artifact registry and rendering: [`SchemaArtifact`], [`generated_schema`]
 //! and the shared common-definition table.
-#[cfg(feature = "json-schema")]
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -11,9 +10,6 @@ use crate::{Error, Result};
 
 /// JSON Schema dialect used by generated Finstack contracts.
 pub const JSON_SCHEMA_DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
-
-/// Stable base URI for shared schema definitions.
-pub const COMMON_SCHEMA_BASE: &str = "https://finstack_quant.dev/schemas/common/1/";
 
 /// Runtime serde contract that may own a generated JSON Schema artifact.
 ///

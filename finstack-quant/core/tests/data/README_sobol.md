@@ -38,24 +38,25 @@ step is needed when reading the table into the reference expansion.
 
 ## Use and verification
 
-Consumed by `finstack-quant/core/tests/sobol_golden.rs`. The `(s, a, m)` table
-embedded in `sobol.rs` is private, so both tests check it *transitively*, through
-the direction numbers it expands to:
+Consumed by the unit tests in
+`finstack-quant/core/src/math/random/sobol.rs`, which can read the
+private tables embedded in `sobol.rs`:
 
 - `sobol_direction_numbers_match_joe_kuo_table` — for every dimension up to
   `MAX_SOBOL_DIMENSION`, all 32 direction numbers `v_0..v_31` match the expansion
-  of this file. The library's point at index `n = 2^k` is exactly `v_k`, which is
-  what makes the check exact on `s`, `a`, and every `m_i`.
+  of this file, an exact check of `s`, `a`, and every `m_i`. The carry
+  prefix-XOR table that drives the incremental generator is checked against the
+  same expansion.
 - `sobol_first_16_points_match_reference` — the first 16 points for table
   dimensions d ∈ {1, 2, 5, 21, 30, 40} match points built by an independent
   reimplementation of the expansion and the direct (binary-expansion) Sobol
   construction.
 
-Both compare with exact `f64` equality: with `scramble_seed = 0` the Owen
-scramble is the identity and the `(x + 0.5) / 2^32` mapping is exact.
+Points compare bit for bit: without a scramble seed the `(x + 0.5) / 2^32`
+mapping is exact, and both sides take the same standard normal quantile.
 
 ```bash
-cargo nextest run -p finstack-quant-core --test core sobol_golden
+cargo nextest run -p finstack-quant-core --lib sobol::tests::golden
 ```
 
 Any edit to the embedded table must be re-validated against this file, not

@@ -138,8 +138,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT_GBM_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Geometric Brownian Motion parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GbmParams {
     /// Risk-free rate (annual)
@@ -432,11 +431,6 @@ impl MultiGbmProcess {
         })
     }
 
-    /// Number of assets.
-    pub fn num_assets(&self) -> usize {
-        self.params.len()
-    }
-
     /// Get asset parameters.
     pub fn asset_params(&self, i: usize) -> &GbmParams {
         &self.params[i]
@@ -567,7 +561,6 @@ mod tests {
         let multi_gbm = MultiGbmProcess::new(params, None).unwrap();
 
         assert_eq!(multi_gbm.dim(), 2);
-        assert_eq!(multi_gbm.num_assets(), 2);
         assert!(multi_gbm.factor_correlation().is_none());
     }
 

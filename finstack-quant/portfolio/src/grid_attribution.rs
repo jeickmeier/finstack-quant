@@ -162,8 +162,7 @@ use serde::{Deserialize, Serialize};
 /// Weights are fractions of the whole side and must sum to `1.0` (within
 /// `WEIGHT_TOLERANCE`) across all positions on that side. Returns are
 /// decimals (`0.02` = 2 %).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GridPosition {
     /// Duration-cell label, such as `"5.0-5.5"` for a duration bucket.
@@ -178,8 +177,7 @@ pub struct GridPosition {
 }
 
 /// Per-cell curve (duration-cell positioning) effect.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GridCellEffect {
     /// Duration-cell label.
@@ -196,8 +194,7 @@ pub struct GridCellEffect {
 }
 
 /// Allocation and selection effects for one (cell, sector).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GridSectorEffect {
     /// Duration-cell label.
@@ -216,8 +213,7 @@ pub struct GridSectorEffect {
 /// It therefore denies unknown fields, like the other inbound types in this
 /// module, so a misspelled or stale key fails closed instead of being
 /// silently dropped.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GridAttributionResult {
     /// Portfolio total return `r^P = Σ_t x_t^P r_t^P`.
@@ -282,7 +278,7 @@ impl BucketAgg {
 
 /// Per-(cell, sector) aggregates for both sides, keyed by sector within a
 /// cell, in first-appearance order.
-type SectorMap = IndexMap<String, (BucketAgg, BucketAgg)>;
+type SectorMap<'a> = IndexMap<&'a str, (BucketAgg, BucketAgg)>;
 
 /// Validate finiteness of a position's numeric fields.
 fn validate_position(p: &GridPosition, side: &str) -> Result<()> {
@@ -302,9 +298,9 @@ fn validate_position(p: &GridPosition, side: &str) -> Result<()> {
 ///
 /// Returns the side's total return `Σ_j w_j r_j` and validates that the
 /// side's weights sum to `1.0` within `WEIGHT_TOLERANCE`.
-fn aggregate_side(
-    positions: &[GridPosition],
-    cells: &mut IndexMap<String, SectorMap>,
+fn aggregate_side<'a>(
+    positions: &'a [GridPosition],
+    cells: &mut IndexMap<&'a str, SectorMap<'a>>,
     is_portfolio: bool,
 ) -> Result<f64> {
     let (side, side_name) = if is_portfolio {
@@ -320,8 +316,8 @@ fn aggregate_side(
         sum_w.add(p.weight)?;
         sum_r.add(p.weight * p.total_return)?;
 
-        let sector_map = cells.entry(p.cell.clone()).or_default();
-        let entry = sector_map.entry(p.sector.clone()).or_default();
+        let sector_map = cells.entry(&p.cell).or_default();
+        let entry = sector_map.entry(&p.sector).or_default();
         let agg = if is_portfolio {
             &mut entry.0
         } else {
@@ -397,7 +393,7 @@ pub fn grid_attribution(
 ) -> Result<GridAttributionResult> {
     // Union of cells (and, within each, sectors) in first-appearance order:
     // portfolio positions are scanned before benchmark positions.
-    let mut cells: IndexMap<String, SectorMap> = IndexMap::new();
+    let mut cells = IndexMap::new();
     let portfolio_return = aggregate_side(portfolio, &mut cells, true)?;
     let benchmark_return = aggregate_side(benchmark, &mut cells, false)?;
     let active_return = portfolio_return - benchmark_return;
@@ -405,8 +401,8 @@ pub fn grid_attribution(
     // Cell-level totals, derived by summing the per-sector aggregates within
     // each cell. Iteration order matches `cells` exactly, since it is built
     // by iterating `cells` itself.
-    let mut cell_totals: IndexMap<String, (BucketAgg, BucketAgg)> = IndexMap::new();
-    for (cell, sector_map) in &cells {
+    let mut cell_totals = Vec::with_capacity(cells.len());
+    for (&cell, sector_map) in &cells {
         let mut p = BucketAgg::default();
         let mut b = BucketAgg::default();
         for (_, (sp, sb)) in sector_map {
@@ -417,12 +413,7 @@ pub fn grid_attribution(
             b.abs_weight += sb.abs_weight;
             b.weighted_return += sb.weighted_return;
         }
-        cell_totals.insert(cell.clone(), (p, b));
-    }
-
-    // Fail closed on zero-net-weight buckets before computing any effects,
-    // at both the cell level and the (cell, sector) level.
-    for (cell, (p, b)) in &cell_totals {
+        cell_totals.push((p, b));
         check_net_weight("bucket", cell, p.weight, p.abs_weight, "Portfolio")?;
         check_net_weight("bucket", cell, b.weight, b.abs_weight, "Benchmark")?;
     }
@@ -438,9 +429,9 @@ pub fn grid_attribution(
     let mut total_sector = NeumaierAccumulator::new();
     let mut total_selection = NeumaierAccumulator::new();
     let mut curve_effects = Vec::with_capacity(cell_totals.len());
-    let mut sector_effects = Vec::new();
+    let mut sector_effects = Vec::with_capacity(cells.values().map(IndexMap::len).sum());
 
-    for ((cell, sector_map), (_, (p, b))) in cells.iter().zip(cell_totals.iter()) {
+    for ((cell, sector_map), (p, b)) in cells.into_iter().zip(cell_totals) {
         let x_p = p.weight;
         let x_b = b.weight;
         // A cell absent from the benchmark has zero net *and* zero gross
@@ -459,7 +450,7 @@ pub fn grid_attribution(
         let curve_effect = (x_p - x_b) * (r_t_b - benchmark_return);
         total_curve.add(curve_effect)?;
         curve_effects.push(GridCellEffect {
-            cell: cell.clone(),
+            cell: cell.to_owned(),
             portfolio_weight: x_p,
             benchmark_weight: x_b,
             benchmark_cell_return: r_t_b,
@@ -488,8 +479,8 @@ pub fn grid_attribution(
             total_selection.add(selection_effect)?;
 
             sector_effects.push(GridSectorEffect {
-                cell: cell.clone(),
-                sector: sector.clone(),
+                cell: cell.to_owned(),
+                sector: sector.to_owned(),
                 allocation_effect,
                 selection_effect,
             });
@@ -521,8 +512,7 @@ pub fn grid_attribution(
 /// per-sector effects — is a mechanical extension if ever needed: it would
 /// only require validating consistent cell/sector ordering across periods,
 /// mirroring [`crate::brinson::carino_link`].
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GridCarinoLinkedResult {
     /// Per-period single-period grid attribution results, in chronological
     /// order.
@@ -606,6 +596,37 @@ pub fn grid_carino_link(periods: &[GridAttributionResult]) -> Result<GridCarinoL
     }
 
     for (index, p) in periods.iter().enumerate() {
+        // Per-cell curve rows and per-(cell, sector) allocation/selection rows
+        // must sum to the declared totals: an inbound period whose rows drift
+        // from its totals is rejected, as Brinson links are.
+        let sector_labels: Vec<String> = p
+            .sector_effects
+            .iter()
+            .map(|row| format!("{}/{}", row.cell, row.sector))
+            .collect();
+        let rows = p
+            .curve_effects
+            .iter()
+            .map(|row| {
+                (
+                    row.cell.as_str(),
+                    [row.curve_effect, 0.0, 0.0],
+                    row.curve_effect,
+                )
+            })
+            .chain(
+                p.sector_effects
+                    .iter()
+                    .zip(&sector_labels)
+                    .map(|(row, label)| {
+                        (
+                            label.as_str(),
+                            [0.0, row.allocation_effect, row.selection_effect],
+                            row.allocation_effect + row.selection_effect,
+                        )
+                    }),
+            )
+            .collect();
         validate_link_period(&LinkPeriod {
             method: "Grid",
             index,
@@ -617,7 +638,7 @@ pub fn grid_carino_link(periods: &[GridAttributionResult]) -> Result<GridCarinoL
                 ("total_sector", p.total_sector),
                 ("total_selection", p.total_selection),
             ],
-            rows: Vec::new(),
+            rows,
             effect_names: ["curve", "sector", "selection"],
             row_total_name: "total",
         })?;
@@ -1421,6 +1442,21 @@ mod tests {
             .expect("scale-aware validation must accept generated near-cancelling output");
     }
 
+    /// S18 (F5-9). An inbound period whose per-cell or per-sector rows do
+    /// not sum to its declared totals is rejected, as Brinson links are; the
+    /// totals alone still reconcile, so only a row check catches it.
+    #[test]
+    fn link_rejects_rows_that_do_not_sum_to_the_totals() {
+        let mut curve_drift = golden_period();
+        curve_drift.curve_effects[0].curve_effect += 0.01;
+        let mut sector_drift = golden_period();
+        sector_drift.sector_effects[0].selection_effect += 0.01;
+        for bad in [curve_drift, sector_drift] {
+            let err = grid_carino_link(&[bad]).expect_err("rows disagree with totals");
+            assert!(err.to_string().contains("does not reconcile"), "{err}");
+        }
+    }
+
     #[test]
     fn link_rejects_non_finite_period_returns() {
         let mut bad = golden_period();
@@ -1499,6 +1535,10 @@ mod tests {
         sub_100.total_curve = sub_100.active_return;
         sub_100.total_sector = 0.0;
         sub_100.total_selection = 0.0;
+        // Rows consistent with those totals, so only the return domain fails.
+        sub_100.curve_effects.truncate(1);
+        sub_100.curve_effects[0].curve_effect = sub_100.active_return;
+        sub_100.sector_effects.clear();
         let err = grid_carino_link(&[sub_100]).expect_err("return <= -100% must be rejected");
         let message = err.to_string();
         assert!(

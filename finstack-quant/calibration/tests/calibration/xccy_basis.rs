@@ -5,7 +5,7 @@ use finstack_quant_calibration::api::schema::{StepParams, XccyBasisParams};
 use finstack_quant_calibration::quotes::MarketQuote;
 use finstack_quant_calibration::quotes::RateQuote;
 use finstack_quant_calibration::quotes::{Pillar, QuoteId};
-use finstack_quant_calibration::{CalibrationConfig, CalibrationMethod, RatesStepConventions};
+use finstack_quant_calibration::{CalibrationConfig, RatesStepConventions};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -15,7 +15,8 @@ use finstack_quant_core::market_data::diff::{
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-use finstack_quant_core::money::fx::{FxConfig, FxMatrix};
+use finstack_quant_core::money::fx::{FxConfig, FxMatrix, SimpleFxProvider};
+use std::sync::Arc;
 use time::macros::date;
 
 fn discounting_zero_rate_diff(
@@ -47,7 +48,6 @@ fn params(day_count: DayCount) -> StepParams {
         fx_spot: 1.1,
         domestic_discount_id: "USD-OIS".into(),
         rate_anchor_collateral: [("EUR-DEP-1Y".to_string(), Currency::USD)].into(),
-        method: CalibrationMethod::Bootstrap,
         interpolation: InterpStyle::LogLinear,
         extrapolation: ExtrapolationPolicy::Flat,
         conventions: RatesStepConventions {
@@ -88,7 +88,12 @@ fn market(day_count: DayCount, base: Date) -> MarketContext {
         .unwrap()
         .insert(ForwardCurve::flat("EUR-ESTR-OIS", base, 0.01, DayCount::Act365F).unwrap())
         .unwrap()
-        .insert_fx(FxMatrix::from_quotes(&[(Currency::EUR, Currency::USD, 1.10)], None).unwrap())
+        .insert_fx({
+            let fx = FxMatrix::new(Arc::new(SimpleFxProvider::new()), None);
+            fx.set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
+                .unwrap();
+            fx
+        })
 }
 
 fn xccy_basis() -> MarketQuote {
@@ -232,22 +237,4 @@ fn xccy_basis_rejects_rates_only_and_wrong_collateral() {
             .to_string()
             .contains("collateralized in USD")
     );
-}
-
-#[test]
-fn xccy_basis_rejects_unimplemented_global_solve() {
-    let mut step = params(DayCount::Act365F);
-    if let StepParams::XccyBasis(p) = &mut step {
-        p.method = CalibrationMethod::GlobalSolve {
-            use_analytical_jacobian: false,
-        };
-    }
-    let error = cal_utils::execute_step(
-        &step,
-        &[deposit(0.03), xccy_basis()],
-        &market(DayCount::Act365F, date!(2025 - 01 - 02)),
-        &config(),
-    )
-    .expect_err("unsupported method must not silently bootstrap");
-    assert!(error.to_string().contains("supports only Bootstrap"));
 }

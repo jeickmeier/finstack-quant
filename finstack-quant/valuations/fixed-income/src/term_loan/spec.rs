@@ -96,8 +96,7 @@ use super::super::loan_terms::{
 /// // $50,000 fixed OID
 /// let oid_fixed = OidPolicy::WithheldAmount(Money::from((50_000_i64, Currency::USD)));
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum OidPolicy {
@@ -105,10 +104,7 @@ pub enum OidPolicy {
     /// from proceeds
     WithheldBp(
         #[serde(with = "finstack_quant_core::wire::decimal")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DecimalWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
         Decimal,
     ),
     /// Fixed facility-level discount amount withheld from funded proceeds,
@@ -118,10 +114,7 @@ pub enum OidPolicy {
     /// separately for amortization
     SeparateBp(
         #[serde(with = "finstack_quant_core::wire::decimal")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DecimalWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
         Decimal,
     ),
     /// Fixed facility-level discount amount tracked separately for
@@ -133,8 +126,7 @@ pub enum OidPolicy {
 ///
 /// Determines the denominator for commitment fee calculations on
 /// revolving or delayed-draw facilities.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case")]
@@ -193,23 +185,16 @@ pub enum CommitmentFeeBase {
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct DdtlSpec {
     /// Total commitment available for draws, in the loan currency.
     pub commitment: Money,
     /// First date draws are permitted
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub availability_start: Date,
     /// Last date draws are permitted (commitment expiry)
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub availability_end: Date,
     /// Scheduled or actual draw events
     pub draws: Vec<DrawEvent>,
@@ -221,18 +206,12 @@ pub struct DdtlSpec {
     /// Usage fee on drawn amounts, in basis points per annum (non-negative;
     /// `25` = 0.25%).
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub usage_fee_bp: Decimal,
     /// Commitment fee on the undrawn commitment, in basis points per annum
     /// (non-negative; `50` = 0.50%).
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub commitment_fee_bp: Decimal,
     /// Basis for commitment fee calculation
     pub fee_base: CommitmentFeeBase,
@@ -296,15 +275,11 @@ impl<'de> serde::Deserialize<'de> for DdtlSpec {
 ///
 /// Enables or disables PIK interest at a specified date. When enabled,
 /// a portion of interest may be capitalized rather than paid in cash.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PikToggle {
     /// Date PIK feature is toggled
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// True to enable PIK, false to disable
     pub enable_pik: bool,
@@ -314,15 +289,11 @@ pub struct PikToggle {
 ///
 /// Represents scheduled or covenant-triggered prepayment from borrower's
 /// excess cash flow, reducing outstanding principal.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CashSweepEvent {
     /// Date of cash sweep prepayment
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Amount of mandatory prepayment
     pub amount: Money,
@@ -333,8 +304,7 @@ pub struct CashSweepEvent {
 /// Aggregates all covenant-triggered or scheduled events that modify
 /// loan terms, including margin increases, PIK toggles, cash sweeps,
 /// and draw restrictions.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TermLoanCovenantEvents {
     /// Margin steps, each a non-negative cumulative bp change effective from
@@ -345,10 +315,7 @@ pub struct TermLoanCovenantEvents {
     /// Cash sweep (mandatory prepayment) schedule
     pub cash_sweeps: Vec<CashSweepEvent>,
     /// Dates on which draws are prohibited (covenant breach or scheduled)
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub draw_stop_dates: Vec<Date>,
     /// Event-driven mandatory prepayment rules keyed by proceeds source
     /// (asset sales, debt/equity issuances, insurance/condemnation recoveries,
@@ -377,8 +344,7 @@ pub struct TermLoanCovenantEvents {
 /// (101% of par, sometimes called "soft call 101"), after which they become
 /// callable at par. Make-whole provisions are more common in investment-grade
 /// term loans and private placements.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 #[derive(Default)]
@@ -416,15 +382,11 @@ pub enum LoanCallType {
 /// For `MakeWhole` calls, `price_pct_of_par` serves as the minimum
 /// (floor) redemption price. The actual price is the greater of
 /// `price_pct_of_par` and the make-whole amount.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct LoanCall {
     /// Call date (earliest prepayment date for this call provision)
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Redemption price as percentage of par (e.g., 102.0 = 102% of par).
     /// For make-whole calls, this is the minimum (floor) price.
@@ -509,8 +471,7 @@ impl<'de> serde::Deserialize<'de> for LoanCall {
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct LoanCallSchedule {
     /// Ordered call provisions (typically sorted by date with descending premiums)

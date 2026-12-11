@@ -71,8 +71,7 @@ pub(crate) fn validated_explicit_value_type(
 }
 
 /// Capital structure specification.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CapitalStructureSpec {
     /// Debt instruments (bonds, loans, swaps)
@@ -318,8 +317,7 @@ impl CapitalStructureSpec {
 /// Period-close conversion is the only supported policy. It must still be
 /// chosen explicitly before instruments of more than one currency are
 /// consolidated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CapitalFxPolicy {
     /// Convert each period's native-currency totals at the rate of the
@@ -352,8 +350,7 @@ impl std::str::FromStr for CapitalFxPolicy {
 /// focused on debt and its common interest-rate hedges. The payloads are
 /// converted to the canonical valuations registry only when a model is
 /// evaluated.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(
     rename_all = "snake_case",
     tag = "type",
@@ -444,8 +441,7 @@ impl TryFrom<InstrumentJson> for FinancialStatementInstrument {
 /// Debt instrument specification.
 ///
 /// An identifier paired with a supported financial-statement instrument.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DebtInstrumentSpec {
     /// Instrument identifier (key within the capital structure).

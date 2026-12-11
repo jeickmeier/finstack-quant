@@ -115,7 +115,6 @@ def realized_note(payoff, first_fixing, final_fixing):
         .discount_curve_id("USD-OIS")
         .spot_id("SPX-SPOT")
         .vol_surface_id("SPX-VOL")
-        .path_model("atm_term_gbm")
         .initial_level(100.0)
         .past_fixings([
             (dt.date(2025, 12, 30), first_fixing),

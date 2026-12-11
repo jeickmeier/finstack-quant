@@ -4604,25 +4604,25 @@
       }
     },
     {
-      "name": "contract-scenario-spec",
+      "name": "contract-scenario",
       "type": "registry:lib",
-      "title": "Scenario spec contract",
-      "description": "Generated schema, wire types and metadata for the canonical Rust scenario_spec contract. Validation is structural; native validation remains required.",
+      "title": "Scenario contract",
+      "description": "Generated schema, wire types and metadata for the canonical Rust scenario contract. Validation is structural; native validation remains required.",
       "files": [
         {
-          "path": "src/generated/schemas/scenario_spec.json",
+          "path": "src/generated/schemas/scenario.json",
           "type": "registry:file",
-          "target": "lib/finstack/generated/schemas/scenario_spec.json"
+          "target": "lib/finstack/generated/schemas/scenario.json"
         },
         {
-          "path": "src/generated/types/scenario_spec.ts",
+          "path": "src/generated/types/scenario.ts",
           "type": "registry:file",
-          "target": "lib/finstack/generated/types/scenario_spec.ts"
+          "target": "lib/finstack/generated/types/scenario.ts"
         },
         {
-          "path": "src/generated/meta/scenario_spec.ts",
+          "path": "src/generated/meta/scenario.ts",
           "type": "registry:file",
-          "target": "lib/finstack/generated/meta/scenario_spec.ts"
+          "target": "lib/finstack/generated/meta/scenario.ts"
         }
       ],
       "registryDependencies": [],
@@ -4632,7 +4632,7 @@
         "version": "0.2.0",
         "wasmVersion": "0.11.0",
         "schemaIds": [
-          "https://finstack_quant.dev/schemas/scenarios/1/scenario_spec.schema.json"
+          "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json"
         ]
       }
     },

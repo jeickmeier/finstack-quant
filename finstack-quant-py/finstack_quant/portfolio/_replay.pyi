@@ -49,7 +49,9 @@ class ReplayConfig:
             Valuation option mapping for each replay date.
             Omit to use the standard valuation profile.
         on_error : str
-            strict fails on a snapshot error. best_effort records skipped dates.
+            strict fails on a snapshot or attribution error. best_effort records
+            skipped dates, and steps whose attribution failed on
+            ``skipped_attributions`` (the step keeps its valuation and P&L).
 
         Raises
         ------
@@ -693,6 +695,26 @@ class ReplayResult(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored or derived value.
+        """
+        ...
+
+    @property
+    def skipped_attributions(self) -> list[list[object]]:
+        """
+        Best-effort steps whose attribution failed, as ``(date, reason)`` pairs.
+
+        Each listed step valued and keeps its P&L, with ``attribution`` set to
+        ``None``; the reason is the attribution failure.
+
+        Returns
+        -------
+        list[list[object]]
+            ``[date, reason]`` pairs; empty for strict-mode runs, which raise
+            instead.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 

@@ -968,7 +968,7 @@
       "records": [
         "VALUATIONS-RATES-08-HULL-WHITE-SWAPTIONS"
       ],
-      "reason": "Tree max-exercise backward induction, mandatory-date mapping, NonCoTerminal rejection and forward survival-mass exercise probabilities.",
+      "reason": "Tree max-exercise backward induction, mandatory-date mapping and forward survival-mass exercise probabilities.",
       "sha256": "669540a9e175f51ac0b3f05868eb14b319676f6fba68994a3f0c29399e6324ab"
     },
     {

@@ -95,8 +95,8 @@ use finstack_quant_valuations_core::instruments::ListedFutureTerms;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct VolatilityIndexFuture {
     /// Unique identifier.
@@ -264,8 +264,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for VolatilityIndex
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
     {
+        // The vol-index curve is a volatility input (a forward curve of an
+        // implied-volatility index), not a rates projection curve.
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
-        deps.add_forward_curve(self.vol_index_curve_id.clone());
+        deps.add_volatility_dependency(
+            finstack_quant_valuations_core::instruments::VolatilityDependency::new(
+                self.vol_index_curve_id.clone(),
+                None,
+                None,
+            ),
+        );
         Ok(deps)
     }
 

@@ -838,6 +838,34 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_funding_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Reconciled funding gap and identified debt proportions.",
+  "examples": [
+    {
+      "cash_uses": {
+        "amount": "820",
+        "currency": "USD"
+      },
+      "committed_cash_sources": {
+        "amount": "820",
+        "currency": "USD"
+      },
+      "debt_cash_proceeds": {
+        "amount": "500",
+        "currency": "USD"
+      },
+      "funding_gap": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "opening_debt_face": {
+        "amount": "520",
+        "currency": "USD"
+      },
+      "required_sponsor_cash": {
+        "amount": "320",
+        "currency": "USD"
+      }
+    }
+  ],
   "properties": {
     "cash_uses": {
       "$ref": "#/$defs/Money",

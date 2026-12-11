@@ -23,8 +23,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Mapping from an admitted simulation state component to an exact market target.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ExposureFactor {
     /// A parallel zero or forward rate movement. State is in decimal annual rate units.
@@ -200,8 +199,7 @@ impl ExposureFactor {
 }
 
 /// Elected contractual cash VM and signed opening account balance.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExposureCashVm {
     /// Terms of the named bilateral agreement in the reporting currency.
@@ -348,8 +346,7 @@ impl<'a> PathCashVm<'a> {
     }
 }
 /// Explicit market risk exposures and dated paths for one admitted netting set.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExposureSimulationConfig {
     /// Structural counterparty and agreement scope for the supplied positions.
@@ -365,10 +362,7 @@ pub struct ExposureSimulationConfig {
     /// Explicit selection and units of each market factor to simulate.
     pub factors: Vec<ExposureFactor>,
     /// Observation calendar dates, including the portfolio valuation date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub dates: Vec<Date>,
     /// Process initialized against the held market. Its explicit grid must equal
     /// the ACT/365 Fixed observation dates. Unmapped state channels remain
@@ -421,7 +415,6 @@ fn roll_market(
         market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: old_date,
     };

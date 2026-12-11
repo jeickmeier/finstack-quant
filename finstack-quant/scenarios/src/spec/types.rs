@@ -23,8 +23,7 @@ use serde::{Deserialize, Serialize};
 /// let kind = CurveKind::Discount;
 /// assert_eq!(format!("{:?}", kind), "Discount");
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CurveKind {
     /// Discount factor curve.
@@ -50,8 +49,9 @@ pub enum CurveKind {
 /// existing pillar. [`TenorMatchMode::Interpolate`] distributes the bump
 /// across the two adjacent knots, then **calibrates those pillar deltas so
 /// the curve's native interpolant hits the requested shock at the requested
-/// tenor** (discount zeros, inflation implied annual rates, forward rates,
-/// and commodity price forwards). The initial guess is the minimum-norm
+/// tenor** (discount and forward continuous zero rates `−ln P(t)/t`,
+/// inflation implied annual-compounded CPI growth, and commodity price
+/// forwards). The initial guess is the minimum-norm
 /// `1/Σw²` split; a few scale/Newton iterations adjust it when the live
 /// interpolant is not linear-on-rate. On-pillar requests reduce to a single
 /// full-size pillar bump. Delivery is first-order only for par-CDS
@@ -65,8 +65,9 @@ pub enum CurveKind {
 /// let mode = TenorMatchMode::Interpolate;
 /// assert_eq!(format!("{:?}", mode), "Interpolate");
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum TenorMatchMode {
     /// Match exact pillar only (errors if not found).
@@ -104,8 +105,9 @@ pub enum TenorMatchMode {
 /// [`TimeRollMode::BusinessDays`] or [`TimeRollMode::CalendarDays`], which
 /// both resolve the target date via [`finstack_quant_core::dates::Tenor`] and are
 /// additive modulo the chosen business-day convention.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum TimeRollMode {
     /// Business-day-adjusted roll (ModifiedFollowing).
@@ -157,8 +159,7 @@ pub enum TimeRollMode {
 ///     day_count: None, // Use curve's day count
 /// };
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RateBindingSpec {
     /// Statement node ID to receive the rate.
@@ -222,19 +223,17 @@ impl RateBindingSpec {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::error::Error::Validation`] when `node_id` or
-    /// `curve_id` is blank, `tenor` is not accepted by
+    /// Returns [`crate::error::Error::Validation`] when `node_id`, `curve_id`
+    /// or `tenor` is blank or padded with whitespace, or `tenor` is not accepted by
     /// [`finstack_quant_core::dates::Tenor::parse`]. Invalid persisted
     /// `day_count` values are rejected directly by serde.
     pub fn validate(&self) -> crate::error::Result<()> {
         check_id(self.node_id.as_str(), "node_id")?;
         check_id(self.curve_id.as_str(), "curve_id")?;
-        if self.tenor.trim().is_empty() {
-            return Err(crate::error::Error::Validation(
-                "RateBinding tenor cannot be empty".into(),
-            ));
-        }
-        finstack_quant_core::dates::Tenor::parse(self.tenor.trim())
+        check_id(&self.tenor, "RateBinding tenor")?;
+        // Parsed exactly as application parses it: a padded tenor is rejected
+        // here rather than failing after the market is committed.
+        finstack_quant_core::dates::Tenor::parse(&self.tenor)
             .map_err(|error| crate::error::Error::InvalidTenor(error.to_string()))?;
         Ok(())
     }

@@ -174,7 +174,7 @@ liquidity_profile_metric!(
     ///
     /// Twin of the Rust `LiquidityProfile::spread` and the Python property
     /// `LiquidityProfile.spread`.
-    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
     /// @returns `ask - bid`, in price units.
     ///
     /// @example
@@ -187,10 +187,8 @@ liquidity_profile_metric!(
     ///   bid: 99.5,
     ///   ask: 100.5,
     ///   avg_daily_volume: 1_000_000,
-    ///   avg_trade_size: 200,
     ///   spread_volatility: 0.05,
     ///   spread_volatility_kind: "absolute" as const,
-    ///   observation_days: 20,
     /// };
     /// console.log(models.liquidity.liquidityProfileSpread(profile)); // 1
     /// ```
@@ -208,7 +206,7 @@ liquidity_profile_metric!(
     ///
     /// Twin of the Rust `LiquidityProfile::relative_spread` and the Python
     /// property `LiquidityProfile.relative_spread`.
-    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
     /// @returns `(ask - bid) / mid`, as a decimal fraction of the mid price.
     ///
     /// @example
@@ -221,10 +219,8 @@ liquidity_profile_metric!(
     ///   bid: 99.5,
     ///   ask: 100.5,
     ///   avg_daily_volume: 1_000_000,
-    ///   avg_trade_size: 200,
     ///   spread_volatility: 0.05,
     ///   spread_volatility_kind: "absolute" as const,
-    ///   observation_days: 20,
     /// };
     /// console.log(models.liquidity.liquidityProfileRelativeSpread(profile)); // 0.01
     /// ```
@@ -243,7 +239,7 @@ liquidity_profile_metric!(
     ///
     /// Twin of the Rust `LiquidityProfile::half_spread` and the Python property
     /// `LiquidityProfile.half_spread`.
-    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
     /// @returns `0.5 * (ask - bid)`, in price units.
     ///
     /// @example
@@ -256,10 +252,8 @@ liquidity_profile_metric!(
     ///   bid: 99.5,
     ///   ask: 100.5,
     ///   avg_daily_volume: 1_000_000,
-    ///   avg_trade_size: 200,
     ///   spread_volatility: 0.05,
     ///   spread_volatility_kind: "absolute" as const,
-    ///   observation_days: 20,
     /// };
     /// console.log(models.liquidity.liquidityProfileHalfSpread(profile)); // 0.5
     /// ```
@@ -280,7 +274,7 @@ liquidity_profile_metric!(
     /// `"absolute"` one divides it by `mid`. Twin of the Rust
     /// `LiquidityProfile::relative_spread_volatility` and the Python property
     /// `LiquidityProfile.relative_spread_volatility`.
-    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
     /// @returns The spread standard deviation as a decimal fraction of the mid price.
     ///
     /// @example
@@ -293,10 +287,8 @@ liquidity_profile_metric!(
     ///   bid: 99.5,
     ///   ask: 100.5,
     ///   avg_daily_volume: 1_000_000,
-    ///   avg_trade_size: 200,
     ///   spread_volatility: 0.05,
     ///   spread_volatility_kind: "absolute" as const,
-    ///   observation_days: 20,
     /// };
     /// console.log(models.liquidity.liquidityProfileRelativeSpreadVolatility(profile)); // 0.0005
     /// ```
@@ -327,10 +319,8 @@ liquidity_profile_metric!(
 ///   bid: 99.5,
 ///   ask: 100.5,
 ///   avg_daily_volume: 1_000_000,
-///   avg_trade_size: 200,
 ///   spread_volatility: 0.05,
 ///   spread_volatility_kind: "absolute" as const,
-///   observation_days: 20,
 /// };
 /// const params = { quantity: 10_000, horizon_days: 2, daily_volatility: 0.02, profile };
 /// console.log(models.liquidity.tradeParamsEffectiveReferencePrice(params)); // 100
@@ -359,8 +349,7 @@ pub fn trade_params_effective_reference_price(
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
 /// const profile = {
-///   instrument_id: "ACME", mid: 100, bid: 99.95, ask: 100.05, avg_daily_volume: 1000000,
-///   avg_trade_size: 500, spread_volatility: 0.0002, spread_volatility_kind: "relative" as const, observation_days: 20,
+///   instrument_id: "ACME", mid: 100, bid: 99.95, ask: 100.05, avg_daily_volume: 1000000, spread_volatility: 0.0002, spread_volatility_kind: "relative" as const,
 /// };
 /// const model = new models.liquidity.AlmgrenChrissModel(1e-7, 1e-6, 1.0);
 /// const params = { quantity: 50000, horizon_days: 5, daily_volatility: 0.02, profile, reference_price: null };
@@ -466,7 +455,7 @@ impl JsAlmgrenChrissModel {
     }
 
     /// Calibrate the impact coefficients from a liquidity profile.
-    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
     /// @param dailyVolatility - Daily return volatility as a decimal; positive.
     /// @returns The calibrated model.
     ///

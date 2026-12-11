@@ -30,9 +30,7 @@ use crate::evaluator::PeriodHistory;
 use crate::evaluator::cell::{Cell, UnavailableReason};
 use crate::evaluator::context::EvaluationContext;
 use crate::evaluator::formula::evaluate_value;
-use crate::evaluator::results::{
-    EvalStats, NumericMode, ResultCell, RunProvenance, StatementResult,
-};
+use crate::evaluator::results::{EvalStats, ResultCell, RunProvenance, StatementResult};
 use crate::evaluator::value::{self, Aggregate, At, Value};
 use crate::types::{FinancialModelSpec, NodeId, NodeValueType, RollupMethod};
 use finstack_quant_core::dates::{Period, PeriodId, PeriodKind, PeriodPlan};
@@ -53,8 +51,7 @@ use std::sync::Arc;
 /// assert_eq!(spec.methods.len(), 2);
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RollupSpec {
     /// Target frequency: `quarterly`, `semi_annual` or `annual`. It must be
@@ -140,8 +137,7 @@ impl RollupSpec {
 }
 
 /// How a rolled-up result was produced.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RollupProvenance {
     /// The evaluation run the source result came from. Its diagnostics,
@@ -374,7 +370,6 @@ impl StatementResult {
             eval_time_ms: None,
             num_nodes: eval_order.len(),
             num_periods: buckets.len(),
-            numeric_mode: NumericMode::Float64,
             parallel: false,
             warnings,
         };

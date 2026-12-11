@@ -214,7 +214,6 @@ def dcf_tearsheet(
         eyebrow="Corporate Valuation",
         title=title or "DCF Valuation",
         subtitle=subtitle,
-        meta_lines=view.meta_lines() if view is not None else [],
         kpis=kpis,
         sections=secs,
         generated=generated,

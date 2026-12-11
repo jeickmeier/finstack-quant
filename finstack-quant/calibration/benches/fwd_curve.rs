@@ -2,7 +2,6 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_calibration::CalibrationConfig;
-use finstack_quant_calibration::CalibrationMethod;
 use finstack_quant_calibration::api::schema::{ForwardCurveParams, StepParams};
 use finstack_quant_calibration::quotes::MarketQuote;
 use finstack_quant_calibration::quotes::RateQuote;
@@ -55,9 +54,6 @@ fn bench_forward_curve(c: &mut Criterion) {
         base_date,
         index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
         discount_curve_id: "USD-OIS".into(),
-        method: CalibrationMethod::GlobalSolve {
-            use_analytical_jacobian: false,
-        },
         interpolation: Default::default(),
         extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
         conventions: Default::default(),

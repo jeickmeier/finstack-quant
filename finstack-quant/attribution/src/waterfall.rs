@@ -159,14 +159,15 @@ pub fn default_waterfall_order() -> Vec<AttributionFactor> {
 /// When `credit_factor_model` is `Some(_)` and the order contains
 /// [`AttributionFactor::CreditCurves`], the single credit step is replaced by
 /// the per-issuer hierarchy cascade (`generic → level_0 → … → level_{L-1} →
-/// adder`). Each step bumps the instrument's hazard curves by the issuer's
-/// `β·ΔF` (or `Δadder` / snap-to-T1 for the final adder), reprices, and
-/// captures step-level credit P&L. The aggregate `credit_curves_pnl` matches
-/// the no-model single-step result byte-identically because the adder step
-/// snaps the running hazard curves to T1.
+/// adder → curve_shape`). Each step bumps the instrument's hazard curves by
+/// the issuer's `β·ΔF` (or `Δadder`), reprices, and captures step-level credit
+/// P&L; the final curve-shape step snaps the running hazard curves to T1, so
+/// the aggregate `credit_curves_pnl` matches the no-model single-step result
+/// byte-identically. A cascade that cannot be planned or repriced falls back
+/// to the single credit step with a note.
 ///
 /// The reconciliation invariant
-/// `generic_pnl + Σ levels.total + adder_pnl_total ≡ credit_curves_pnl`
+/// `generic_pnl + Σ levels.total + adder_pnl_total + curve_shape_pnl ≡ credit_curves_pnl`
 /// holds at 1e-8 by construction.
 ///
 /// See `credit_cascade::plan_credit_cascade` for the multi-curve issuer averaging caveat.
@@ -174,8 +175,8 @@ pub fn default_waterfall_order() -> Vec<AttributionFactor> {
 /// # Performance
 ///
 /// When a `CreditFactorModel` is supplied with `L` hierarchy levels, the credit
-/// cascade performs `L + 2` additional repricings (PC, one per level, and
-/// Adder) compared to the single-step credit reprice without a model. For
+/// cascade performs `L + 3` repricings (generic, one per level, adder and
+/// curve shape) in place of the single-step credit reprice without a model. For
 /// typical L = 1–3 and portfolios of thousands of instruments this is
 /// acceptable; consider `MetricsBased` or `Taylor` for cost-sensitive use cases
 /// (they remain linear, no reprice).
@@ -249,20 +250,36 @@ pub(crate) fn attribute_pnl_waterfall(
     // Plan a credit cascade if a model was supplied. Use the canonical single
     // CreditCurves step when planning yields None (no issuer tag, no hazard
     // dependencies, etc.).
-    let cascade: Option<CreditCascade> = match credit_factor_model {
-        Some(model) => plan_credit_cascade(
-            model,
-            instrument,
-            market_t0,
-            market_t1,
-            &mut attribution.meta.notes,
-        )?,
+    // The detail is supplementary: a cascade that cannot be planned falls
+    // back to the single credit step with a note, as the linear methods do.
+    let mut cascade: Option<CreditCascade> = match credit_factor_model {
+        Some(model) => {
+            match plan_credit_cascade(
+                model,
+                instrument,
+                market_t0,
+                market_t1,
+                &mut attribution.meta.notes,
+            ) {
+                Ok(cascade) => cascade,
+                Err(e) => {
+                    attribution
+                        .meta
+                        .notes
+                        .push(format!("credit_factor_detail computation failed: {e}"));
+                    None
+                }
+            }
+        }
         None => None,
     };
     let mut credit_step_pnls: Vec<finstack_quant_core::money::Money> = Vec::new();
 
     // Build hybrid market: start with all T₀, progressively apply T₁
     let frozen = frozen_market_at_horizon(instrument_t0.as_ref(), market_t0, as_of_t0, as_of_t1)?;
+    let local_provider = CachedRecalibrationProvider::default();
+    let recalibration_provider: &dyn RecalibrationProvider =
+        request.recalibration.unwrap_or(&local_provider);
     let mut ctx = WaterfallContext {
         target_instrument: instrument,
         current_instrument: instrument_t0,
@@ -274,11 +291,15 @@ pub(crate) fn attribute_pnl_waterfall(
         as_of_t0,
         as_of_t1,
         strict_validation,
+        notes: Vec::new(),
         num_repricings: 2, // T₀ and T₁ repricings already performed
         factor_use: InstrumentFactorUse::of(instrument.as_ref()),
-        recalibration_provider: Arc::new(CachedRecalibrationProvider::default()),
+        recalibration_provider,
     };
 
+    // The carry step's projected cash and instrument, for the realized-cash
+    // booking after every factor.
+    let mut projected_cash = None;
     for (step_index, factor) in factor_order.into_iter().enumerate() {
         // The running value before and after each step is the audit trail of
         // the waterfall: `step_pnl == pv_after − pv_before` by construction.
@@ -286,10 +307,35 @@ pub(crate) fn attribute_pnl_waterfall(
         let cascade_step = cascade
             .as_ref()
             .filter(|_| matches!(factor, AttributionFactor::CreditCurves));
+        let mut cascade_failed = false;
         let factor_pnl = match cascade_step {
-            Some(c) => ctx.apply_credit_cascade(c, &mut credit_step_pnls)?,
+            Some(c) => {
+                // Transactional: a failed cascade step leaves the running
+                // state as it was and the single credit step runs instead.
+                let saved = (
+                    ctx.current_market.clone(),
+                    ctx.current_val,
+                    ctx.num_repricings,
+                );
+                match ctx.apply_credit_cascade(c, &mut credit_step_pnls) {
+                    Ok(pnl) => pnl,
+                    Err(e) => {
+                        (ctx.current_market, ctx.current_val, ctx.num_repricings) = saved;
+                        credit_step_pnls.clear();
+                        cascade_failed = true;
+                        attribution
+                            .meta
+                            .notes
+                            .push(format!("credit_factor_detail computation failed: {e}"));
+                        ctx.apply_factor(&factor)?
+                    }
+                }
+            }
             None => ctx.apply_factor(&factor)?,
         };
+        if cascade_failed {
+            cascade = None;
+        }
         attribution.waterfall_steps.push(WaterfallStep {
             step_index,
             factor: factor.clone(),
@@ -297,7 +343,7 @@ pub(crate) fn attribute_pnl_waterfall(
             pv_after: ctx.current_val,
             step_pnl: factor_pnl,
         });
-        if cascade_step.is_some() {
+        if matches!(factor, AttributionFactor::CreditCurves) && cascade.is_some() {
             attribution.credit_curves_pnl = factor_pnl;
             continue;
         }
@@ -313,6 +359,8 @@ pub(crate) fn attribute_pnl_waterfall(
                     ctx.as_of_t1,
                     factor_pnl.currency(),
                 )?;
+                projected_cash =
+                    Some((carry_inputs.cash_paid, Arc::clone(&ctx.current_instrument)));
                 ctx.num_repricings +=
                     apply_total_return_carry(&mut attribution, theta, carry_inputs)?;
             }
@@ -325,7 +373,9 @@ pub(crate) fn attribute_pnl_waterfall(
                         "Waterfall FX attribution with full translation",
                     );
                 }
-                if factor == AttributionFactor::ModelParameters && factor_pnl.amount().abs() < 1e-10
+                if factor == AttributionFactor::ModelParameters
+                    && factor_pnl.amount().abs() < 1e-10
+                    && ctx.notes.is_empty()
                 {
                     attribution
                         .meta
@@ -335,6 +385,8 @@ pub(crate) fn attribute_pnl_waterfall(
             }
         }
     }
+
+    attribution.meta.notes.append(&mut ctx.notes);
 
     // Populate credit_factor_detail when the cascade ran.
     if let (Some(c), Some(model)) = (&cascade, credit_factor_model)
@@ -347,6 +399,17 @@ pub(crate) fn attribute_pnl_waterfall(
             &credit_step_pnls,
         )?;
         attribution.credit_factor_detail = Some(detail);
+    }
+
+    // After every factor: the fixing surprise in the window's cash adds to rates.
+    if let Some((cash, carry_instrument)) = projected_cash {
+        crate::pnl_support::book_realized_period_cash(
+            &mut attribution,
+            carry_instrument.as_ref(),
+            (market_t0, market_t1),
+            (as_of_t0, as_of_t1),
+            cash,
+        )?;
     }
 
     finalize_attribution(
@@ -373,8 +436,10 @@ struct WaterfallContext<'a> {
     as_of_t0: Date,
     as_of_t1: Date,
     strict_validation: bool,
+    /// Soft factor failures recorded when `strict_validation` is off.
+    notes: Vec<String>,
     num_repricings: usize,
-    recalibration_provider: Arc<dyn RecalibrationProvider>,
+    recalibration_provider: &'a dyn RecalibrationProvider,
 }
 
 impl<'a> WaterfallContext<'a> {
@@ -396,6 +461,32 @@ impl<'a> WaterfallContext<'a> {
         // `val(T1 credit) − val(T0 credit) ≡ credit_curves_pnl`.
         let credit_base = self.current_market.clone();
 
+        // The opening quotes replayed on the running (closing-rate) curves,
+        // with no spread move: the spread steps start here, and the replay's
+        // own effect joins the curve-shape step below.
+        let base_val = self.current_val;
+        let replay_market = cascade.replay_base_market(
+            self.source_market,
+            &credit_base,
+            self.recalibration_provider,
+        )?;
+        let replay_val = self.value_at_horizon(
+            self.current_instrument.as_ref(),
+            &replay_market,
+            self.holds_opening_vol,
+        )?;
+        self.num_repricings += 1;
+        let replay_effect = compute_pnl(
+            base_val,
+            replay_val,
+            base_currency,
+            &replay_market,
+            self.as_of_t1,
+        )?;
+        self.update_current_value(base_val, replay_effect)?;
+        total = total.checked_add(replay_effect)?;
+        let first_step = step_pnls.len();
+
         for (idx, (step, cumulative_bp)) in
             cascade.steps_with_cumulative_bp().into_iter().enumerate()
         {
@@ -406,7 +497,7 @@ impl<'a> WaterfallContext<'a> {
                 self.source_market,
                 &credit_base,
                 self.market_t1,
-                self.recalibration_provider.as_ref(),
+                self.recalibration_provider,
             )?;
             let new_val = self.value_at_horizon(
                 self.current_instrument.as_ref(),
@@ -431,6 +522,12 @@ impl<'a> WaterfallContext<'a> {
                 step_pnl = step_pnl.amount(),
                 "applied credit cascade step"
             );
+        }
+        if let Some(shape) = cascade
+            .curve_shape_index()
+            .and_then(|index| step_pnls.get_mut(first_step + index))
+        {
+            *shape = shape.checked_add(replay_effect)?;
         }
         Ok(total)
     }
@@ -509,6 +606,9 @@ impl<'a> WaterfallContext<'a> {
                 if self.strict_validation {
                     return Err(e);
                 }
+                self.notes.push(format!(
+                    "Model parameters attribution failed: {e}; its P&L stays in residual"
+                ));
                 tracing::warn!(
                     error = %e,
                     factor = ?factor,
@@ -537,7 +637,10 @@ impl<'a> WaterfallContext<'a> {
 
     /// The running market with one family advanced to its T₁ state.
     fn restore_t1_family(&self, flags: MarketRestoreFlags) -> Result<MarketContext> {
-        let dependencies = self.current_instrument.market_dependencies()?;
+        let dependencies = crate::pnl_support::attribution_dependencies(
+            self.current_instrument.as_ref(),
+            self.market_t1,
+        )?;
         let family_t1 =
             MarketSnapshot::extract_with_dependencies(self.market_t1, flags, &dependencies);
         MarketSnapshot::restore_market(&self.current_market, &family_t1, flags)
@@ -637,8 +740,9 @@ mod tests {
             as_of_t0: date!(2025 - 01 - 15),
             as_of_t1: date!(2025 - 01 - 16),
             strict_validation: false,
+            notes: Vec::new(),
             num_repricings: 0,
-            recalibration_provider: Arc::new(CachedRecalibrationProvider::default()),
+            recalibration_provider: &CachedRecalibrationProvider::default(),
         };
 
         // Apply 30 increments of 0.1; ideal answer is exactly 1_000_000_003.
@@ -682,8 +786,9 @@ mod tests {
             as_of_t0: date!(2025 - 01 - 15),
             as_of_t1: date!(2025 - 01 - 16),
             strict_validation: false,
+            notes: Vec::new(),
             num_repricings: 0,
-            recalibration_provider: Arc::new(CachedRecalibrationProvider::default()),
+            recalibration_provider: &CachedRecalibrationProvider::default(),
         };
 
         let result =

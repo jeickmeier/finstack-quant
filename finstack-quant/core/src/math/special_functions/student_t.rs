@@ -1,33 +1,65 @@
-// The continued fraction and inverse-beta refinement are adapted from statrs
-// 0.18.0, whose inverse algorithm credits special 0.8.1.
-//
-// Copyright (c) 2016 Michael Ma
-// Copyright 2014–2019 The special Developers
-//
-// Permission is hereby granted, free of charge, to any person obtaining a copy
-// of this software and associated documentation files (the "Software"), to deal
-// in the Software without restriction, including without limitation the rights
-// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-// copies of the Software, and to permit persons to whom the Software is furnished
-// to do so, subject to the following conditions:
-//
-// The above copyright notice and this permission notice shall be included in all
-// copies or substantial portions of the Software.
-//
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
-// WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-// CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+//! Student-t cumulative distribution and quantile functions.
+//!
+//! Uses bounded regularized incomplete-beta evaluation from [`super::beta`] for
+//! finite-`df` tails and a four-term Hill / Cornish-Fisher `1/df` asymptotic
+//! expansion around the Gaussian kernel for large degrees of freedom
+//! (`df >= 1e5` with `x² / df <= 1e-3`).
 
+use super::beta::{inverse_beta, ln_beta_half, log_regularized_beta};
+use super::{norm_cdf_unchecked, standard_normal_inv_cdf};
 use crate::{Error, Result};
 use std::f64::consts::LN_2;
 
-const HALF_LOG_PI: f64 = 0.572_364_942_924_700_1;
-const FRACTION_TOLERANCE: f64 = f64::EPSILON / 2.0;
-const INVERSE_LOG_RESIDUAL_TOLERANCE: f64 = 1e-8;
-const MIN_DENOMINATOR: f64 = f64::MIN_POSITIVE / FRACTION_TOLERANCE;
+/// Degrees-of-freedom threshold above which the 4-term Cornish-Fisher expansion
+/// applies whenever `x² / df <= ASYMPTOTIC_RATIO_LIMIT`.
+const LARGE_DF_THRESHOLD: f64 = 1e4;
+
+/// Maximum `z² / df` (or `t² / df`) ratio for the 4-term Cornish-Fisher branch.
+/// At `1e-3`, the omitted O((z² / df)^5) remainder is `< 1e-15`.
+const ASYMPTOTIC_RATIO_LIMIT: f64 = 1e-3;
+
+/// Four-term Cornish-Fisher expansion of the Student-t quantile `t(z, df)` around
+/// standard normal variate `z` (Abramowitz & Stegun 26.7.5 / Hill ACM Alg. 396).
+#[inline]
+fn cornish_fisher_t_from_z(z: f64, df: f64) -> f64 {
+    let z2 = z * z;
+    let g1 = z * (z2 + 1.0) / 4.0;
+    let g2 = z * ((5.0 * z2 + 16.0) * z2 + 3.0) / 96.0;
+    let g3 = z * (((3.0 * z2 + 19.0) * z2 + 17.0) * z2 - 15.0) / 384.0;
+    let g4 = z * ((((79.0 * z2 + 776.0) * z2 + 1482.0) * z2 - 1920.0) * z2 - 945.0) / 92_160.0;
+    let inv = df.recip();
+    z + inv * (g1 + inv * (g2 + inv * (g3 + inv * g4)))
+}
+
+/// Invert `cornish_fisher_t_from_z(z, df) == t` to machine precision via Newton
+/// iteration so `student_t_cdf` and `student_t_inv_cdf` are exact mutual inverses
+/// in the large-`df` asymptotic regime.
+#[inline]
+fn cornish_fisher_z_from_t(t: f64, df: f64) -> f64 {
+    let inv = df.recip();
+    let mut z = t - inv * (t * (t * t + 1.0) / 4.0);
+    for _ in 0..4 {
+        let z2 = z * z;
+        let g1 = z * (z2 + 1.0) / 4.0;
+        let g2 = z * ((5.0 * z2 + 16.0) * z2 + 3.0) / 96.0;
+        let g3 = z * (((3.0 * z2 + 19.0) * z2 + 17.0) * z2 - 15.0) / 384.0;
+        let g4 = z * ((((79.0 * z2 + 776.0) * z2 + 1482.0) * z2 - 1920.0) * z2 - 945.0) / 92_160.0;
+        let residual = z + inv * (g1 + inv * (g2 + inv * (g3 + inv * g4))) - t;
+
+        let dg1 = (3.0 * z2 + 1.0) / 4.0;
+        let dg2 = ((25.0 * z2 + 48.0) * z2 + 3.0) / 96.0;
+        let dg3 = (((21.0 * z2 + 95.0) * z2 + 51.0) * z2 - 15.0) / 384.0;
+        let dg4 = ((((711.0 * z2 + 5432.0) * z2 + 7410.0) * z2 - 5760.0) * z2 - 945.0) / 92_160.0;
+        let deriv = 1.0 + inv * (dg1 + inv * (dg2 + inv * (dg3 + inv * dg4)));
+
+        let step = residual / deriv;
+        z -= step;
+        if step.abs() <= f64::EPSILON * z.abs().max(1.0) {
+            break;
+        }
+    }
+    z
+}
 
 /// Student-t cumulative distribution function.
 ///
@@ -70,7 +102,10 @@ const MIN_DENOMINATOR: f64 = f64::MIN_POSITIVE / FRACTION_TOLERANCE;
 ///
 /// # Implementation
 ///
-/// Uses a bounded regularized incomplete beta fraction.
+/// Uses a bounded regularized incomplete beta fraction for general `df`, and a
+/// four-term Cornish-Fisher asymptotic expansion around the standard normal CDF
+/// when `df >= 1e5` and `x² / df <= 1e-3` (avoiding complement cancellation as
+/// `df / (df + x²) -> 1`).
 ///
 /// # Errors
 /// Returns a validation error for NaN `x` or non-finite or nonpositive `df`.
@@ -87,6 +122,10 @@ pub fn student_t_cdf(x: f64, df: f64) -> Result<f64> {
     }
     if x.is_infinite() {
         return Ok(f64::from(x.is_sign_positive()));
+    }
+    if df >= LARGE_DF_THRESHOLD && x.abs() / df.sqrt() <= ASYMPTOTIC_RATIO_LIMIT.sqrt() {
+        let z = cornish_fisher_z_from_t(x, df);
+        return Ok(norm_cdf_unchecked(z));
     }
     let shape = checked_shape(df)?;
     let log_odds = 2.0 * x.abs().ln() - df.ln();
@@ -141,7 +180,9 @@ pub fn student_t_cdf(x: f64, df: f64) -> Result<f64> {
 ///
 /// # Implementation
 ///
-/// Uses bounded inverse regularized incomplete beta refinement.
+/// Uses bounded inverse regularized incomplete beta refinement for general `df`,
+/// and a four-term Cornish-Fisher `1/df` asymptotic expansion around
+/// [`standard_normal_inv_cdf`] when `df >= 1e5` and `z² / df <= 1e-3`.
 ///
 /// # Errors
 /// Returns a validation error for non-finite or nonpositive `df` or for `p`
@@ -161,6 +202,18 @@ pub fn student_t_inv_cdf(p: f64, df: f64) -> Result<f64> {
     }
     if p.to_bits() == 0.5_f64.to_bits() {
         return Ok(0.0);
+    }
+    if df >= LARGE_DF_THRESHOLD {
+        let z = standard_normal_inv_cdf(p)?;
+        if z * z <= ASYMPTOTIC_RATIO_LIMIT * df {
+            let quantile = cornish_fisher_t_from_z(z, df);
+            if !quantile.is_finite() || quantile == 0.0 {
+                return Err(computation_error(
+                    "quantile is outside the representable range",
+                ));
+            }
+            return Ok(quantile);
+        }
     }
     let shape = checked_shape(df)?;
     let target = 2.0 * p.min(1.0 - p);
@@ -203,206 +256,6 @@ fn softplus(x: f64) -> f64 {
     x.max(0.0) + (-x.abs()).exp().ln_1p()
 }
 
-fn ln_beta_half(a: f64) -> Result<f64> {
-    use super::ln_gamma;
-
-    let result = if a >= 1e4 {
-        // Stirling expansion of ln Γ(a + 1/2) − ln Γ(a). The next
-        // term after a^-3 is smaller than 1e-22 in this region.
-        let inverse = a.recip();
-        HALF_LOG_PI - 0.5 * a.ln() + inverse * (0.125 - inverse * inverse / 192.0)
-    } else if a < 0.125 {
-        ln_gamma(1.0 + a)? - a.ln() + HALF_LOG_PI - ln_gamma(a + 0.5)?
-    } else {
-        ln_gamma(a)? + HALF_LOG_PI - ln_gamma(a + 0.5)?
-    };
-    if !result.is_finite() {
-        return Err(computation_error(
-            "beta normalization could not be resolved",
-        ));
-    }
-    Ok(result)
-}
-
-fn log_regularized_beta(
-    a: f64,
-    b: f64,
-    log_x: f64,
-    log_complement: f64,
-    log_front: f64,
-) -> Result<f64> {
-    // Compare equivalent odds to preserve the threshold near either endpoint.
-    let reflected = log_x - log_complement >= (a + 1.0).ln() - (b + 1.0).ln();
-    let (a, b, log_coordinate, log_remaining) = if reflected {
-        (b, a, log_complement, log_x)
-    } else {
-        (a, b, log_x, log_complement)
-    };
-    let x = log_coordinate.exp();
-    if x > 0.5 {
-        // The continued fraction forms coefficients near unity. Even when
-        // its recurrence terminates, rounding the complement in x can
-        // distort those coefficients and the resulting tail.
-        let complement = log_remaining.exp();
-        let complement_error = ((1.0 - x) - complement).abs();
-        if complement_error > 1e-9 * complement
-            || f64::EPSILON > 1e-9 * (complement + (a + 1.0).recip())
-        {
-            return Err(computation_error(
-                "incomplete beta complement could not be resolved",
-            ));
-        }
-    }
-    let log_mass = log_front + beta_fraction(a, b, x)?.ln() - a.ln();
-    if !log_mass.is_finite() || log_mass > 0.0 {
-        return Err(computation_error("invalid incomplete beta mass"));
-    }
-    if !reflected {
-        return Ok(log_mass);
-    }
-    let complement = if log_mass > -LN_2 {
-        (-log_mass.exp_m1()).ln()
-    } else {
-        (-log_mass.exp()).ln_1p()
-    };
-    if !complement.is_finite() {
-        return Err(computation_error(
-            "incomplete beta complement could not be resolved",
-        ));
-    }
-    Ok(complement)
-}
-
-// Modified Lentz recurrence adapted from statrs 0.18 (MIT license).
-fn beta_fraction(a: f64, b: f64, x: f64) -> Result<f64> {
-    let mut c = 1.0;
-    let mut d = protect_denominator(1.0 - (a + b) / (a + 1.0) * x).recip();
-    let mut fraction = d;
-    for index in 1..=140 {
-        let m = f64::from(index);
-        let double_m = 2.0 * m;
-        let even = m / ((a - 1.0) + double_m) * ((b - m) * x / (a + double_m));
-        fraction *= lentz_step(even, &mut c, &mut d);
-        let odd = -(a + m) / (a + double_m) * (((a + b + m) * x) / (a + 1.0 + double_m));
-        let update = lentz_step(odd, &mut c, &mut d);
-        fraction *= update;
-        if !fraction.is_finite() || fraction <= 0.0 {
-            return Err(computation_error("invalid incomplete beta fraction"));
-        }
-        if (update - 1.0).abs() <= FRACTION_TOLERANCE {
-            return Ok(fraction);
-        }
-    }
-    Err(computation_error(
-        "incomplete beta fraction did not converge",
-    ))
-}
-
-fn protect_denominator(value: f64) -> f64 {
-    if value.abs() < MIN_DENOMINATOR {
-        MIN_DENOMINATOR.copysign(value)
-    } else {
-        value
-    }
-}
-
-fn lentz_step(coefficient: f64, c: &mut f64, d: &mut f64) -> f64 {
-    // Keep the pinned Lentz rounding profile. Fusing this update perturbs
-    // the last-bit oscillation of the ratio even after effective convergence.
-    *d = protect_denominator(1.0 + coefficient * *d).recip();
-    *c = protect_denominator(1.0 + coefficient / *c);
-    *d * *c
-}
-
-// Algorithms AS 64 and AS 109, adapted from statrs 0.18 (MIT) and
-// special 0.8.1 (MIT, Copyright 2014–2019 The special Developers).
-// The AS 64 branch alone applies here because one shape is always 1/2.
-fn inverse_beta(a: f64, b: f64, target: f64, log_beta: f64) -> Result<f64> {
-    let log_target = target.ln();
-    let normal_scale = (-2.0 * log_target).sqrt();
-    let normal = normal_scale
-        - (2.30753 + 0.27061 * normal_scale)
-            / (1.0 + (0.99229 + 0.04481 * normal_scale) * normal_scale);
-    let scale = (b.recip()) / 9.0;
-    let estimate = 2.0 * b * (1.0 - scale + normal * scale.sqrt()).powi(3);
-    let mut coordinate = if estimate <= 0.0 {
-        -(((-target).ln_1p() + b.ln() + log_beta) / b).exp_m1()
-    } else {
-        let ratio = (2.0 * a + (b - 1.0)) / (0.5 * estimate);
-        if ratio <= 1.0 {
-            ((log_target + a.ln() + log_beta) / a).exp()
-        } else {
-            1.0 - 2.0 / (ratio + 1.0)
-        }
-    }
-    .clamp(0.0001, 0.9999);
-    if !coordinate.is_finite() {
-        return Err(computation_error(
-            "invalid inverse beta starting coordinate",
-        ));
-    }
-
-    // Work in adjustment units (rather than their squares).
-    let accuracy_exponent = (-5.0 / a / a - target.powf(-0.2) - 13.0).trunc();
-    let accuracy = 10.0_f64.powf(0.5 * accuracy_exponent.max(-30.0));
-    let mut previous_correction = 0.0_f64;
-    let mut previous_adjustment = 1.0_f64;
-    let mut adjustment_bound = 1.0_f64;
-    let mut work = 1024_u16;
-    let mut passes_step_test = false;
-    loop {
-        consume_work(&mut work)?;
-        let log_x = coordinate.ln();
-        let log_complement = (-coordinate).ln_1p();
-        let log_front = a.mul_add(log_x, b * log_complement) - log_beta;
-        let log_mass = log_regularized_beta(a, b, log_x, log_complement, log_front)?;
-        let delta = log_mass - log_target;
-        // An absolute step can be small compared with the heuristic and still
-        // be large relative to a representable near-endpoint solution.
-        if passes_step_test && delta.abs() <= INVERSE_LOG_RESIDUAL_TOLERANCE {
-            return Ok(coordinate);
-        }
-        let sign = if delta < 0.0 { -1.0 } else { 1.0 };
-        let log_difference = log_mass.max(log_target) + (-(-delta.abs()).exp_m1()).ln();
-        let correction = sign * (log_difference - log_front + log_x + log_complement).exp();
-        if !correction.is_finite() {
-            return Err(computation_error("invalid inverse beta Newton correction"));
-        }
-        if correction == 0.0
-            || previous_correction == 0.0
-            || correction.is_sign_negative() != previous_correction.is_sign_negative()
-        {
-            adjustment_bound = previous_adjustment.abs().max(1e-15);
-        }
-        let mut adjustment = correction;
-        loop {
-            consume_work(&mut work)?;
-            let next = coordinate - adjustment;
-            if adjustment.abs() < adjustment_bound && 0.0 < next && next < 1.0 {
-                passes_step_test = adjustment_bound <= accuracy || correction.abs() <= accuracy;
-                if next.to_bits() == coordinate.to_bits() {
-                    if passes_step_test && delta.abs() <= INVERSE_LOG_RESIDUAL_TOLERANCE {
-                        return Ok(coordinate);
-                    }
-                    return Err(computation_error("inverse beta stopped progressing"));
-                }
-                coordinate = next;
-                previous_correction = correction;
-                previous_adjustment = adjustment;
-                break;
-            }
-            adjustment /= 3.0;
-        }
-    }
-}
-
-fn consume_work(work: &mut u16) -> Result<()> {
-    *work = work
-        .checked_sub(1)
-        .ok_or_else(|| computation_error("inverse beta work limit exhausted"))?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -431,7 +284,7 @@ mod tests {
 
     #[test]
     fn inverse_converges_for_monte_carlo_sample_sizes() {
-        // Independent reference values from R's Student-t quantile.
+        // Independent reference values from 60-digit exact Student-t.
         for (df, reference) in [
             (7_999.0, -1.960_260_599_632_775_8),
             (49_999.0, -1.960_011_432_042_652_5),
@@ -440,14 +293,69 @@ mod tests {
             for (p, reference) in [(0.025, reference), (0.975, -reference)] {
                 let quantile = student_t_inv_cdf(p, df).expect("finite Student-t CI quantile");
                 let probability = student_t_cdf(quantile, df).expect("finite Student-t tail");
-                assert!((quantile - reference).abs() < 1e-8);
+                assert!((quantile - reference).abs() < 1e-10);
                 assert!((probability - p).abs() < 5e-10);
             }
         }
     }
 
     #[test]
+    fn high_df_student_t_matches_exact_references_and_is_smooth_across_seam() {
+        // 60-digit Decimal exact Student-t references for df in [1e5, 1e18].
+        let refs = [
+            (1e5_f64, -1.959_987_707_534_609_7, 0.975_000_718_402_849_2),
+            (1.4e7_f64, -1.959_964_153_988_013_7, 0.975_002_094_948_610_7),
+            (1.5e7_f64, -1.959_964_142_691_482_2, 0.975_002_095_608_821_9),
+            (3e7_f64, -1.959_964_063_615_765_1, 0.975_002_100_230_300_8),
+            (1e12_f64, -1.959_963_984_542_426_6, 0.975_002_104_851_641),
+            (1e18_f64, -1.959_963_984_540_054_3, 0.975_002_104_851_779_5),
+        ];
+        for (df, expected_q, expected_c) in refs {
+            let q = student_t_inv_cdf(0.025, df).expect("high-df quantile should succeed");
+            let c = student_t_cdf(1.96, df).expect("high-df CDF should succeed");
+            assert!(
+                (q - expected_q).abs() < 1e-12,
+                "df={df}: q={q}, expected={expected_q}"
+            );
+            assert!(
+                (c - expected_c).abs() < 1e-12,
+                "df={df}: c={c}, expected={expected_c}"
+            );
+        }
+
+        // Smooth transition across adjacent doubles at both the df = 1e4 switch
+        // seam and df = 1e5 (< 1e-13 jump).
+        for seam in [1e4_f64, 1e5_f64] {
+            let q_below = student_t_inv_cdf(0.025, seam.next_down()).unwrap();
+            let q_at = student_t_inv_cdf(0.025, seam).unwrap();
+            assert!(
+                (q_at - q_below).abs() < 1e-12,
+                "quantile seam jump at df={seam}: below={q_below}, at={q_at}"
+            );
+
+            let c_below = student_t_cdf(1.96, seam.next_down()).unwrap();
+            let c_at = student_t_cdf(1.96, seam).unwrap();
+            assert!(
+                (c_at - c_below).abs() < 1e-13,
+                "CDF seam jump at df={seam}: below={c_below}, at={c_at}"
+            );
+        }
+
+        // Far tail at df = 1e18 resolves cleanly instead of fabricating 0.5 or failing.
+        let far_tail = student_t_cdf(-8.0, 1e18).expect("high-df far tail resolves");
+        assert!((far_tail - 6.220_960_574_271_791e-16).abs() / 6.220_960_574_271_791e-16 < 1e-12);
+    }
+
+    #[test]
     fn direct_beta_rejects_tail_geometry_lost_when_rounding_near_one() {
-        assert!(student_t_cdf(-8.0, 1e18).is_err());
+        // Direct incomplete-beta evaluation still fails closed when x rounds to 1.0
+        // and complement precision is lost.
+        let a = 5e17_f64;
+        let b = 0.5_f64;
+        let log_odds = 2.0 * 8.0_f64.ln() - (2.0 * a).ln();
+        let log_x = -softplus(log_odds);
+        let log_comp = -softplus(-log_odds);
+        let log_front = -(a.ln() + log_odds).exp() + 0.5 * log_comp - ln_beta_half(a).unwrap();
+        assert!(log_regularized_beta(a, b, log_x, log_comp, log_front).is_err());
     }
 }

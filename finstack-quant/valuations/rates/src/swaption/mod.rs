@@ -90,7 +90,7 @@
 //!
 //! # Examples
 //!
-//! See [`Swaption`](crate::swaption::Swaption) for construction and usage examples.
+//! See [`Swaption`] for construction and usage examples.
 //!
 //! # See Also
 //!
@@ -104,6 +104,8 @@
 //! - [`crate::swaption::BermudanSwaptionLmmPricer`] for LMM Bermudan pricing
 //! - [`crate::VolatilityModel`] for selecting Black vs Normal
 
+#[cfg(test)]
+mod metric_reuse;
 /// Swaption risk metrics (delta, vega, theta, rho)
 pub(crate) mod metrics;
 /// European and Bermudan swaption pricing engines (Black/Normal, Hull-White, LSMC, LMM).
@@ -123,5 +125,5 @@ pub use pricing::lmm::{BermudanSwaptionLmmPricer, lmm_bermudan_mc_config};
 pub use pricing::tree_valuator::BermudanSwaptionTreeValuator;
 pub use tenor::contractual_swap_tenor_years;
 pub use types::bermudan::{BermudanSwaption, BermudanSwaptionBuilder, BermudanSwaptionParams};
-pub use types::definitions::{BermudanSchedule, BermudanType, CashSettlementMethod};
+pub use types::definitions::{BermudanSchedule, CashSettlementMethod};
 pub use types::swaption::{GreekInputs, Swaption, SwaptionBuilder};

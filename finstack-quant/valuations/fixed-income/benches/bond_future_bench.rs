@@ -9,7 +9,7 @@
 #[path = "../../benches/support/mod.rs"]
 mod support;
 
-use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -210,43 +210,6 @@ fn bench_model_price(c: &mut Criterion) {
     group.finish();
 }
 
-/// Benchmark NPV calculation
-fn bench_npv(c: &mut Criterion) {
-    let mut group = c.benchmark_group("bond_future_npv");
-    let contracts = 10;
-    group.bench_with_input(
-        BenchmarkId::from_parameter(format!("{}contracts", contracts)),
-        &contracts,
-        |b, _| {
-            let mut future = create_ust_10y_future();
-            future.terms.contracts = contracts as f64;
-            let ctd_bond = future.ctd_bond.as_ref().expect("embedded CTD");
-            let market = create_market();
-            let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-            let cf = future.deliverable_basket[0].conversion_factor;
-            support::bench(
-                b,
-                || {
-                    BondFuturePricer::calculate_npv(
-                        black_box(&future),
-                        black_box(ctd_bond),
-                        black_box(cf),
-                        black_box(&market),
-                        black_box(as_of),
-                    )
-                    .expect("direct bond future NPV")
-                },
-                |value| {
-                    check_money(value, Currency::USD);
-                    let instrument_value = future.value(&market, as_of).expect("instrument value");
-                    assert!((value.amount() - instrument_value.amount()).abs() < 1e-8);
-                },
-            );
-        },
-    );
-    group.finish();
-}
-
 /// Benchmark Instrument trait value() method
 fn bench_instrument_value(c: &mut Criterion) {
     let mut group = c.benchmark_group("bond_future_instrument_value");
@@ -392,7 +355,6 @@ criterion_group!(
     benches,
     bench_conversion_factor,
     bench_model_price,
-    bench_npv,
     bench_instrument_value,
     bench_dv01,
     bench_bucketed_dv01,

@@ -4,6 +4,65 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#",
     "description": "Covenant engine for evaluation and breach tracking.",
+    "examples": [
+      {
+        "breach_history": [],
+        "specs": [
+          {
+            "covenant": {
+              "consequences": [],
+              "covenant_type": {
+                "max_debt_to_ebitda": {
+                  "threshold": 4.5
+                }
+              },
+              "cure_period_days": 30,
+              "is_active": true,
+              "label": "max_total_leverage",
+              "scope": "maintenance",
+              "springing_condition": null,
+              "test_frequency": {
+                "count": 3,
+                "unit": "months"
+              }
+            },
+            "metric_id": "debt_to_ebitda",
+            "threshold_schedule": [
+              [
+                "2026-01-01",
+                4.5
+              ],
+              [
+                "2026-09-30",
+                4.25
+              ]
+            ]
+          },
+          {
+            "covenant": {
+              "consequences": [],
+              "covenant_type": {
+                "min_interest_coverage": {
+                  "threshold": 2
+                }
+              },
+              "cure_period_days": 30,
+              "is_active": true,
+              "label": "min_interest_coverage",
+              "scope": "maintenance",
+              "springing_condition": null,
+              "test_frequency": {
+                "count": 3,
+                "unit": "months"
+              }
+            },
+            "metric_id": "interest_coverage"
+          }
+        ],
+        "waivers": [],
+        "windows": []
+      }
+    ],
     "title": "CovenantEngine"
   },
   {
@@ -528,9 +587,17 @@ export default [
   {
     "path": "#/$defs/d_73e2a3d0b082dde59923/properties/test_frequency",
     "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/Covenant/properties/test_frequency",
-    "description": "How frequently the covenant is tested.\n\nDescriptive metadata only: the engine does **not** enforce this\nschedule. Callers control test dates by choosing when to invoke\n[`super::CovenantEngine::evaluate`].",
+    "description": "Nominal test frequency, when the agreement records one.\n\nDescriptive metadata only: the engine does **not** enforce this\nschedule. Callers control test dates by choosing when to invoke\n[`super::CovenantEngine::evaluate`]."
+  },
+  {
+    "path": "#/$defs/d_73e2a3d0b082dde59923/properties/test_frequency/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/Covenant/properties/test_frequency/anyOf/0",
     "ref": "#/$defs/Tenor",
     "resolvedRef": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/Tenor"
+  },
+  {
+    "path": "#/$defs/d_73e2a3d0b082dde59923/properties/test_frequency/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/Covenant/properties/test_frequency/anyOf/1"
   },
   {
     "path": "#/$defs/d_88381bbea720043b178a",
@@ -624,7 +691,7 @@ export default [
   {
     "path": "#/$defs/d_916628d26f1bb84896b6/oneOf/4",
     "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#/$defs/CovenantConsequence/oneOf/4",
-    "description": "Require additional collateral"
+    "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled."
   },
   {
     "path": "#/$defs/d_916628d26f1bb84896b6/oneOf/4/properties/require_collateral",

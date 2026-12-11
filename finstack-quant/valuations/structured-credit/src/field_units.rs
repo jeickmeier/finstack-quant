@@ -50,8 +50,7 @@ pub fn tranche_metric_field_units(currency: Currency) -> Vec<MetricFieldUnit> {
 }
 
 /// Units of the tranche solvers' results, which do not state them on the wire.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrancheSolveFieldUnits {
     /// Unit of the value `tranche_breakeven_cdr` returns.
@@ -95,8 +94,7 @@ pub fn tranche_solve_field_units() -> TrancheSolveFieldUnits {
 }
 
 /// Units of a `ScenarioTable`'s cells, which do not appear on the wire.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioTableFieldUnits {
     /// Unit of each swept `ScenarioCell` input, in the order the struct declares them.
@@ -147,8 +145,7 @@ pub fn scenario_table_field_units(currency: Currency) -> ScenarioTableFieldUnits
 }
 
 /// Units of a `PoolReport`, which do not all appear on the wire.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PoolReportFieldUnits {
     /// Unit of `PoolReport::total_balance`.
@@ -214,8 +211,7 @@ pub fn pool_report_field_units(currency: Currency) -> PoolReportFieldUnits {
 }
 
 /// Units of the charted `SimulationDiagnostics` series, which do not appear on the wire.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimulationFieldUnits {
     /// Unit of each numeric `CoverageTestDiagnostic` field, in the order the
@@ -274,8 +270,7 @@ pub fn simulation_field_units(currency: Currency) -> SimulationFieldUnits {
 }
 
 /// Units of an `EquityMetrics`, which do not all appear on the wire.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EquityMetricsFieldUnits {
     /// Unit of `EquityMetrics::invested`.

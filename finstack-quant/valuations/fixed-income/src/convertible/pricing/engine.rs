@@ -63,7 +63,7 @@ impl ConvertibleModel {
 ///
 /// This is the **instantaneous** conversion value at the valuation date:
 /// dividend-protection ratio accretion (`exp(q * t)`, see
-/// [`DividendAdjustment`](finstack_quant_valuations_fixed_income::DividendAdjustment))
+/// [`DividendAdjustment`](crate::DividendAdjustment))
 /// is 1.0 at `t = 0` and is applied per tree step inside the pricer, not here.
 pub(crate) fn compute_conversion_value(bond: &ConvertibleBond, spot: f64) -> Result<f64> {
     match &bond.conversion.policy {
@@ -506,6 +506,9 @@ fn price_convertible_bond_with_inputs(
     }
 
     if inputs.time_to_maturity <= 0.0 {
+        // Holder view: a flow paid on `as_of` has settled (period cash counts
+        // it), so only flows paid after it, such as a redemption rolled to the
+        // next business day, keep their maturity payoff.
         let mut maturity_coupon = 0.0;
         let mut redemption_pv = 0.0;
         let mut principal = 0.0;
@@ -513,7 +516,7 @@ fn price_convertible_bond_with_inputs(
             .cashflow_schedule
             .get_flows()
             .iter()
-            .filter(|cf| cf.get_date() >= as_of && cf.get_kind().is_cash_settlement())
+            .filter(|cf| cf.get_date() > as_of && cf.get_kind().is_cash_settlement())
         {
             let factors = cash_factors(model, bond, market_context, as_of, cf.get_date())?;
             if cf.get_kind().is_principal_like() {
@@ -600,8 +603,10 @@ fn price_convertible_bond_with_inputs(
 ///   required market-data identifiers.
 /// * `market` - Market context supplying discount curve, equity spot,
 ///   volatility, credit, and other pricing inputs.
-/// * `as_of` - Valuation date. After exercise only recorded delivery claims and
-///   earned unpaid coupons remain; settled claims return zero.
+/// * `as_of` - Valuation date. Flows paid on it have settled and are excluded,
+///   so on a maturity date whose redemption pays that day the value is zero.
+///   After exercise only recorded delivery claims and earned unpaid coupons
+///   remain; settled claims return zero.
 ///
 /// The Cox-Ross-Rubinstein binomial lattice step count is
 /// `bond.instrument_pricing_overrides.model_config.tree_steps` (default
@@ -650,7 +655,7 @@ pub(crate) fn price_bond_floor(
         return schedule
             .get_flows()
             .iter()
-            .filter(|cf| cf.get_date() >= as_of && cf.get_kind().is_cash_settlement())
+            .filter(|cf| cf.get_date() > as_of && cf.get_kind().is_cash_settlement())
             .try_fold(0.0, |value, cf| {
                 let factors = cash_factors(model, bond, market_context, as_of, cf.get_date())?;
                 let recovery = if cf.get_kind().is_principal_like() {

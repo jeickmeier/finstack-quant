@@ -280,10 +280,6 @@ export type Date = string;
  */
 export type Date1 = string;
 /**
- * Opaque string identifier.
- */
-export type Id3 = string;
-/**
  * Canonical schema marker for persisted instrument envelopes.
  */
 export type D_6F582Ccbc5F53E480974 = "finstack_quant.instrument/1";
@@ -357,10 +353,6 @@ export interface D_8Af284Dde09995F0Ad8C {
    * future coupon date without coupon accrual.
    */
   target_coupon: number;
-  /**
-   * Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-   */
-  vol_surface_id?: Id3 | null;
 }
 /**
  * Attributes for scenario selection.

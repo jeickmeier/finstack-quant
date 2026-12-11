@@ -24,7 +24,6 @@ export default [
         "meta": {
           "num_nodes": 1,
           "num_periods": 2,
-          "numeric_mode": "float64",
           "parallel": false
         },
         "node_value_types": {
@@ -140,12 +139,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Money"
   },
   {
-    "path": "#/$defs/d_07ccd5501efef381b26a",
-    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/StatementNumericMode",
-    "const": "float64",
-    "description": "Numeric mode used for evaluation."
-  },
-  {
     "path": "#/$defs/d_0a5999cddcebb0071355",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CheckSeverity",
     "description": "Severity level for a check finding, ordered from least to most severe."
@@ -185,7 +178,7 @@ export default [
   {
     "path": "#/$defs/d_19e8b43df597ad5d55a2",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/PeriodKind",
-    "description": "Period frequency type.\n\nDefines the frequency of periodic schedules (cashflow rolls, return-series\nresampling, statement reporting). Two different yearly counts exist:\n[`PeriodKind::annualization_factor`] is the conventional statistical\nfactor for explicitly selected observations (daily trading 252), and\n[`PeriodKind::slots_per_year`] is the calendar partition count, defined\nonly for the month-block kinds (record CORE-CONVENTIONS-014 #9).\n\nParses only the canonical snake_case wire values via [`std::str::FromStr`]:\n`daily`, `weekly`, `monthly`, `quarterly`, `semi_annual`, and `annual`.\nAliases, whitespace padding and case variants are rejected.\n\nOrdering follows [`PeriodKind::rank`] (daily through annual). It is a\ndeterministic key order, not a chronology."
+    "description": "Period frequency type.\n\nDefines the frequency of periodic schedules (cashflow rolls, return-series\nresampling, statement reporting). Two different yearly counts exist:\n[`PeriodKind::annualization_factor`] is the conventional statistical\nfactor for explicitly selected observations (daily trading 252), and\n[`PeriodKind::slots_per_year`] is the calendar partition count, defined\nonly for the month-block kinds (record CORE-CONVENTIONS-014 #9).\n\nParses only the canonical snake_case wire values via [`std::str::FromStr`]:\n`daily`, `weekly`, `monthly`, `quarterly`, `semi_annual`, and `annual`.\nAliases, whitespace padding and case variants are rejected.\n\nOrdering is daily, weekly, monthly, quarterly, semi-annual, annual. It is a\ndeterministic key order, not a chronology."
   },
   {
     "path": "#/$defs/d_19e8b43df597ad5d55a2/oneOf/0",
@@ -487,6 +480,24 @@ export default [
     "path": "#/$defs/d_3fd7f4ca4c2f52381fa9/oneOf/1/properties/type",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/AdjustmentValue/oneOf/1/properties/type",
     "const": "percentage_of_node"
+  },
+  {
+    "path": "#/$defs/d_40b661bd2fee249d9b29",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteF64Wire",
+    "description": "An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,\notherwise one of the strings `\"inf\"`, `\"-inf\"` or `\"nan\"`.\n\nContract types store plain `f64` fields with\n`#[serde(with = \"finstack_quant_core::wire::non_finite_f64\")]` and name this\ntype in `#[schemars(with = ...)]`, so the generated schema describes the\nsentinel strings the serializer actually writes."
+  },
+  {
+    "path": "#/$defs/d_40b661bd2fee249d9b29/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteF64Wire/anyOf/0",
+    "description": "A finite value, written as a JSON number.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_40b661bd2fee249d9b29/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteF64Wire/anyOf/1",
+    "description": "A non-finite value, written as its sentinel string.",
+    "ref": "#/$defs/NonFiniteSentinel",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteSentinel"
   },
   {
     "path": "#/$defs/d_4f32370227b1985d85e9",
@@ -1065,6 +1076,29 @@ export default [
     "description": "A consolidated capital-structure value needs a period-close FX quote\nthat the market does not hold. Native-currency values are unaffected."
   },
   {
+    "path": "#/$defs/d_6c41a2aef9dc591aa89d",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteSentinel",
+    "description": "Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`."
+  },
+  {
+    "path": "#/$defs/d_6c41a2aef9dc591aa89d/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteSentinel/oneOf/0",
+    "const": "inf",
+    "description": "`+∞`, written as `\"inf\"`."
+  },
+  {
+    "path": "#/$defs/d_6c41a2aef9dc591aa89d/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteSentinel/oneOf/1",
+    "const": "-inf",
+    "description": "`-∞`, written as `\"-inf\"`."
+  },
+  {
+    "path": "#/$defs/d_6c41a2aef9dc591aa89d/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteSentinel/oneOf/2",
+    "const": "nan",
+    "description": "`NaN`, written as `\"nan\"`."
+  },
+  {
     "path": "#/$defs/d_6d88c3cd9765d62eaff0",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NormalizationConfig",
     "description": "An ordered bridge from a reported metric to a separately named adjusted\nmetric (for example reported EBITDA to adjusted EBITDA)."
@@ -1174,7 +1208,7 @@ export default [
   {
     "path": "#/$defs/d_73b7135c993587c8a042/oneOf/4",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/CovenantConsequence/oneOf/4",
-    "description": "Require additional collateral"
+    "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled."
   },
   {
     "path": "#/$defs/d_73b7135c993587c8a042/oneOf/4/properties/require_collateral",
@@ -1275,8 +1309,8 @@ export default [
     "path": "#/$defs/d_76adf23abc095fd56514/oneOf/1/properties/non_finite_value/properties/value",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/EvalWarning/oneOf/1/properties/non_finite_value/properties/value",
     "description": "The actual non-finite value, encoded as `\"nan\"`, `\"inf\"`, or `\"-inf\"`.",
-    "ref": "#/$defs/ResultNumber",
-    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/ResultNumber"
+    "ref": "#/$defs/NonFiniteF64Wire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteF64Wire"
   },
   {
     "path": "#/$defs/d_76adf23abc095fd56514/oneOf/2",
@@ -2997,23 +3031,6 @@ export default [
     "const": "categories"
   },
   {
-    "path": "#/$defs/d_d2458ef8e558d1360642",
-    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/ResultNumber"
-  },
-  {
-    "path": "#/$defs/d_d2458ef8e558d1360642/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/ResultNumber/oneOf/0"
-  },
-  {
-    "path": "#/$defs/d_d2458ef8e558d1360642/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/ResultNumber/oneOf/1",
-    "enum": [
-      "nan",
-      "inf",
-      "-inf"
-    ]
-  },
-  {
     "path": "#/$defs/d_d812cec4e88e45c1b673",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/StatementEvalStats",
     "description": "Execution statistics for a statement-model evaluation.\n\nDistinct from [`finstack_quant_core::config::ResultsMeta`], which is the\nworkspace-wide *audit* stamp (numeric mode, rounding context, FX policy).\nThis type records how the evaluation *ran* — timing, graph size, warnings."
@@ -3038,14 +3055,6 @@ export default [
     "description": "Number of periods evaluated",
     "format": "uint",
     "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_d812cec4e88e45c1b673/properties/numeric_mode",
-    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/StatementEvalStats/properties/numeric_mode",
-    "default": "float64",
-    "description": "Numeric mode used for evaluation",
-    "ref": "#/$defs/StatementNumericMode",
-    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/StatementNumericMode"
   },
   {
     "path": "#/$defs/d_d812cec4e88e45c1b673/properties/parallel",

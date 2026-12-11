@@ -74,12 +74,11 @@ fn test_vol_bucket_filtering_by_tenor() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -153,12 +152,11 @@ fn test_vol_bucket_filtering_by_strike() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -226,12 +224,11 @@ fn test_vol_bucket_unfiltered_is_multiplicative() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -295,13 +292,12 @@ fn test_basecorr_bucket_filtering() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -372,13 +368,12 @@ fn test_basecorr_bucket_filtering_uses_tight_detachment_match() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -425,7 +420,7 @@ fn test_basecorr_bucket_filtering_rejects_excessive_and_unmatched_shocks() {
         .expect("valid period plan"),
     );
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
 
     let clamp_scenario = ScenarioSpec {
         id: "basecorr_clamp".into(),
@@ -444,7 +439,6 @@ fn test_basecorr_bucket_filtering_rejects_excessive_and_unmatched_shocks() {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };

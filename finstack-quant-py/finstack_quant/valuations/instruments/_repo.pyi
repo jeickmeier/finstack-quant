@@ -14,8 +14,6 @@ from finstack_quant.valuations.instruments._pricing import MetricPricingOverride
 from finstack_quant._wire.valuations import (
     CollateralSpec,
     InstrumentPricingOverrides,
-    RepoMarginSpec,
-    RepoType,
     ScenarioPricingOverrides,
 )
 
@@ -152,8 +150,8 @@ class Repo(_FactoryOnly):
         >>> repo = Repo.overnight(
         ...     "REPO-ON", Money(10_000_000, "USD"), collateral, 0.0525, "2024-01-05", "usny", "USD-OIS"
         ... )
-        >>> (repo.start_date, repo.maturity, repo.repo_type)
-        (datetime.date(2024, 1, 5), datetime.date(2024, 1, 8), 'overnight')
+        >>> (repo.start_date, repo.maturity)
+        (datetime.date(2024, 1, 5), datetime.date(2024, 1, 8))
         """
         ...
 
@@ -220,8 +218,8 @@ class Repo(_FactoryOnly):
         >>> repo = Repo.term(
         ...     "REPO-GC-7D", Money(10_000_000, "USD"), collateral, 0.0525, "2024-01-02", "2024-01-09", "USD-OIS"
         ... )
-        >>> (repo.maturity, repo.repo_type)
-        (datetime.date(2024, 1, 9), 'term')
+        >>> repo.maturity
+        datetime.date(2024, 1, 9)
         """
         ...
 
@@ -288,8 +286,8 @@ class Repo(_FactoryOnly):
         >>> repo = Repo.open(
         ...     "REPO-OPEN", Money(10_000_000, "USD"), collateral, 0.0525, "2024-01-02", "2024-01-03", "USD-OIS"
         ... )
-        >>> (repo.maturity, repo.repo_type)
-        (datetime.date(2024, 1, 3), 'open')
+        >>> repo.maturity
+        datetime.date(2024, 1, 3)
         """
         ...
 
@@ -601,36 +599,6 @@ class Repo(_FactoryOnly):
         ...
 
     @property
-    def repo_type(self) -> object:
-        """Read the contract's repo type.
-
-        Returns
-        -------
-        object
-            Type of repo
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
-    def triparty(self) -> bool:
-        """Read the contract's triparty.
-
-        Returns
-        -------
-        bool
-            Whether this is a tri-party repo
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def day_count(self) -> DayCount:
         """Read the contract's day count.
 
@@ -683,21 +651,6 @@ class Repo(_FactoryOnly):
         -------
         str
             Discount curve identifier for valuation
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
-    def margin_spec(self) -> object | None:
-        """Read the contract's margin spec.
-
-        Returns
-        -------
-        object | None
-            Optional margin specification for mark-to-market margining. When present, enables margin call generation, collateral valuation, and margin interest calculations. See RepoMarginSpec for details.
 
         Notes
         -----
@@ -874,46 +827,6 @@ class RepoBuilder(_FactoryOnly):
         """
         ...
 
-    def repo_type(self, value: RepoType) -> RepoBuilder:
-        """Set the contract's repo type.
-
-        Parameters
-        ----------
-        value : RepoType
-            Type of repo
-
-        Returns
-        -------
-        RepoBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def triparty(self, value: bool) -> RepoBuilder:
-        """Set the contract's triparty.
-
-        Parameters
-        ----------
-        value : bool
-            Whether this is a tri-party repo
-
-        Returns
-        -------
-        RepoBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
     def day_count(self, value: DayCount | str) -> RepoBuilder:
         """Set the contract's day count.
 
@@ -981,26 +894,6 @@ class RepoBuilder(_FactoryOnly):
         ----------
         value : str
             Discount curve identifier for valuation
-
-        Returns
-        -------
-        RepoBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def margin_spec(self, value: RepoMarginSpec | None) -> RepoBuilder:
-        """Set the contract's margin spec.
-
-        Parameters
-        ----------
-        value : RepoMarginSpec | None
-            Optional margin specification for mark-to-market margining. When present, enables margin call generation, collateral valuation, and margin interest calculations. See RepoMarginSpec for details.
 
         Returns
         -------

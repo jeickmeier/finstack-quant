@@ -667,8 +667,6 @@ def test_cap_floor_example_getters_and_new_setters() -> None:
         .day_count(DayCount.ACT_360)
         .stub("none")
         .business_day_convention("following")
-        .exercise_style("european")
-        .settlement("cash")
         .calendar_id("usny")
         .discount_curve_id("USD-OIS")
         .forward_curve_id("USD-SOFR-3M")

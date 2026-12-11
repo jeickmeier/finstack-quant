@@ -140,7 +140,7 @@ fn raw_parameter_wires_validate_against_their_schemas() {
 #[test]
 fn liquidity_profile_and_path_point_validate_against_their_schemas() {
     let profile =
-        LiquidityProfile::new("BOND-1", 100.0, 99.5, 100.5, 1.0e6, 5.0e3, 0.02).expect("profile");
+        LiquidityProfile::new("BOND-1", 100.0, 99.5, 100.5, 1.0e6, 0.02).expect("profile");
     assert_wire_matches_schema("LiquidityProfile", &profile);
     let mut unknown = serde_json::to_value(&profile).expect("serialize");
     unknown["typo"] = json!(1);
@@ -154,7 +154,7 @@ fn liquidity_profile_and_path_point_validate_against_their_schemas() {
     assert!(serde_json::from_value::<LiquidityProfile>(unknown).is_err());
 
     let point: PathPoint = serde_json::from_value(json!({
-        "step": 3, "time": 0.25, "state": [101.0, 0.04], "payoff_value": null, "cashflows": []
+        "step": 3, "time": 0.25, "state": [101.0, 0.04], "payoff_value": null
     }))
     .expect("path point");
     assert_wire_matches_schema("PathPoint", &point);

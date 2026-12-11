@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 /// Each variant provides market-standard defaults for day count, frequency,
 /// settlement days, and other conventions. Use [`BondConvention::settlement_days`]
 /// to get the standard settlement lag for each market.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum BondConvention {

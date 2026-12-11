@@ -95,7 +95,7 @@ fn bench_almgren_chriss(c: &mut Criterion) {
         group.throughput(Throughput::Elements(num_buckets as u64));
         group.bench_with_input(BenchmarkId::from_parameter(label), &num_buckets, |b, &n| {
             let profile =
-                LiquidityProfile::new("BENCH-EQ", 100.0, 99.95, 100.05, 1_000_000.0, 500.0, 0.0005)
+                LiquidityProfile::new("BENCH-EQ", 100.0, 99.95, 100.05, 1_000_000.0, 500.0)
                     .expect("valid liquidity profile");
             let params = TradeParams {
                 quantity: 250_000.0,

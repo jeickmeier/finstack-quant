@@ -1,7 +1,8 @@
 //! Credit factor covariance and idiosyncratic-volatility forecasts.
 //!
-//! Sample and EWMA variance models are supported. `OneStep` and
-//! `Unconditional` map to the calibrated annualized variance unchanged;
+//! Sample and EWMA variance models are supported. `OneStep` maps to the
+//! calibrated annualized variance unchanged (both models have a flat variance
+//! term structure, so this is also the long-run variance);
 //! `NSteps(n)` means `n` annualized model periods and multiplies variance by
 //! `n`; fractional calendar horizons use `Years(y)` or parser input
 //! `{"n_steps": N, "periods_per_year": P}`. `VolHorizon::Custom` is
@@ -15,7 +16,7 @@
 //! - Per-issuer idiosyncratic vol is sourced from
 //!   [`super::hierarchy::VolState::idiosyncratic`].
 //! - The factor universe is taken straight from
-//!   [`CreditFactorModel::config.factors`] in canonical order.
+//!   [`CreditFactorModel`]`.config.factors` in canonical order.
 
 use crate::credit::hierarchy::{CreditFactorModel, VolModel};
 use crate::{FactorCovarianceMatrix, FactorModelConfig, RiskMeasure};
@@ -31,7 +32,8 @@ use finstack_quant_core::{Error, Result};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum VolHorizon {
     /// One-period horizon. Returns the calibrated annualized variance
-    /// unchanged (Sample model).
+    /// unchanged; for the sample and EWMA (martingale) variance models this
+    /// is also the long-run variance.
     OneStep,
     /// `n` annualized model periods. Variance scales linearly with `n`; vol
     /// therefore scales as `sqrt(n)` after the variance → vol conversion.
@@ -40,13 +42,6 @@ pub enum VolHorizon {
     /// Fractional-year horizon. For example, 10 trading days from annualized
     /// variances should use `Years(10.0 / 252.0)` rather than `NSteps(10)`.
     Years(f64),
-    /// Long-run / unconditional horizon. For both sample variance
-    /// and EWMA (a martingale variance forecast) the
-    /// long-run variance equals the calibrated variance, so this is
-    /// numerically identical to [`Self::OneStep`]. The variant is kept
-    /// distinct so future mean-reverting estimators can override the
-    /// behaviour without breaking existing call sites.
-    Unconditional,
 }
 
 #[derive(serde::Deserialize)]
@@ -78,7 +73,6 @@ impl VolHorizon {
     ///
     /// Accepted forms (leading/trailing whitespace is trimmed):
     /// - `"one_step"` → [`VolHorizon::OneStep`]
-    /// - `"unconditional"` → [`VolHorizon::Unconditional`]
     /// - a JSON object string `'{"n_steps": N}'` → [`VolHorizon::NSteps`]
     /// - a JSON object string `'{"years": Y}'` → [`VolHorizon::Years`]
     /// - a JSON object string `'{"n_steps": N, "periods_per_year": P}'`
@@ -98,12 +92,11 @@ impl VolHorizon {
     pub fn parse(s: &str) -> Result<VolHorizon> {
         match s.trim() {
             "one_step" => Ok(VolHorizon::OneStep),
-            "unconditional" => Ok(VolHorizon::Unconditional),
             other => {
                 let spec: HorizonObjectSpec = serde_json::from_str(other).map_err(|_| {
                     Error::Validation(format!(
-                        "invalid horizon {other:?}: expected \"one_step\", \"unconditional\", \
-                         {{\"years\": Y}}, or {{\"n_steps\": N}}"
+                        "invalid horizon {other:?}: expected \"one_step\", {{\"years\": Y}}, or \
+                         {{\"n_steps\": N}}"
                     ))
                 })?;
                 match spec {
@@ -162,24 +155,21 @@ impl VolHorizon {
 
     /// Canonical descriptor string of this horizon: the inverse of `parse`.
     ///
-    /// `"one_step"`, `"unconditional"`, `{"n_steps": N}` or `{"years": Y}`.
+    /// `"one_step"`, `{"n_steps": N}` or `{"years": Y}`.
     #[must_use]
     pub fn descriptor(self) -> String {
         match self {
             Self::OneStep => "one_step".to_owned(),
-            Self::Unconditional => "unconditional".to_owned(),
             Self::NSteps(n) => format!("{{\"n_steps\": {n}}}"),
             Self::Years(years) => format!("{{\"years\": {years}}}"),
         }
     }
 
-    /// Variant label: `"one_step"`, `"unconditional"`, `"n_steps"` or
-    /// `"years"`.
+    /// Variant label: `"one_step"`, `"n_steps"` or `"years"`.
     #[must_use]
     pub fn kind(self) -> &'static str {
         match self {
             Self::OneStep => "one_step",
-            Self::Unconditional => "unconditional",
             Self::NSteps(_) => "n_steps",
             Self::Years(_) => "years",
         }
@@ -188,7 +178,7 @@ impl VolHorizon {
     /// Validated multiplier for annualized variances and covariances.
     fn variance_scale(self) -> finstack_quant_core::Result<f64> {
         let scale = match self {
-            Self::OneStep | Self::Unconditional => 1.0,
+            Self::OneStep => 1.0,
             // `n as f64` is exact for the small `n` we expect here. Casting
             // is intentional and lossless within usize values that fit in
             // f64 mantissa precision (53 bits ≈ 9e15).
@@ -231,7 +221,7 @@ impl<'a> FactorCovarianceForecast<'a> {
     /// Sample and EWMA forecasts have flat variance term structures. Every
     /// calibrated covariance entry is multiplied by the horizon in years,
     /// preserving ridge regularization and Ledoit-Wolf shrinkage. `OneStep`
-    /// and `Unconditional` return the calibrated annualized covariance unchanged.
+    /// returns the calibrated annualized covariance unchanged.
     ///
     /// # Errors
     ///
@@ -309,7 +299,7 @@ impl<'a> FactorCovarianceForecast<'a> {
         let variance = match model {
             // Both Sample and Ewma use the same horizon scaling
             // (see covariance_at for rationale).
-            VolModel::Sample { variance } | VolModel::Ewma { variance, .. } => scale * variance,
+            VolModel::Sample { variance } | VolModel::Ewma { variance } => scale * variance,
         };
         if !variance.is_finite() || variance < 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -526,7 +516,6 @@ mod tests {
             assert!((model.config.covariance.variance_at(0) - expected).abs() < 1e-10);
             for (horizon, scale) in [
                 (VolHorizon::OneStep, 1.0),
-                (VolHorizon::Unconditional, 1.0),
                 (VolHorizon::Years(0.25), 0.25),
                 (VolHorizon::NSteps(2), 2.0),
             ] {

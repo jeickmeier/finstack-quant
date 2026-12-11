@@ -49,8 +49,8 @@ use finstack_quant_valuations_core::instruments::SettlementType;
     serde::Serialize,
     serde::Deserialize,
     finstack_quant_valuations_macros::FinancialBuilder,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct Swaption {
     /// Unique instrument identifier
@@ -60,10 +60,7 @@ pub struct Swaption {
     /// Notional amount of underlying swap
     pub notional: Money,
     /// Option expiry date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Settlement method (physical or cash)
     pub settlement: SettlementType,
@@ -228,11 +225,6 @@ impl Swaption {
         self.underlying_fixed_leg.frequency
     }
 
-    /// Floating-leg payment frequency.
-    pub fn get_float_frequency(&self) -> Tenor {
-        self.underlying_float_leg.frequency
-    }
-
     /// Fixed-leg accrual convention.
     pub fn get_fixed_day_count(&self) -> DayCount {
         self.underlying_fixed_leg.day_count
@@ -246,11 +238,6 @@ impl Swaption {
     /// Forward curve selected by the floating leg.
     pub fn get_forward_curve_id(&self) -> &CurveId {
         &self.underlying_float_leg.forward_curve_id
-    }
-
-    /// Schedule calendar selected by the fixed leg.
-    pub fn get_calendar_id(&self) -> Option<&str> {
-        self.underlying_fixed_leg.calendar_id.as_deref()
     }
 
     pub(crate) fn strike_f64(&self) -> Result<f64> {
@@ -425,9 +412,7 @@ impl Swaption {
             return Ok(Some(0.0));
         }
 
-        let disc = curves.get_discounting(self.get_discount_curve_id().as_ref())?;
-        let forward = self.forward_swap_rate(curves, as_of)?;
-        let annuity = self.annuity(disc.as_ref(), as_of, forward)?;
+        let (forward, annuity) = self.forward_and_annuity(curves, as_of)?;
         let strike = self.strike_f64()?;
         let intrinsic = match self.option_type {
             OptionType::Call => (forward - strike).max(0.0),
@@ -437,35 +422,15 @@ impl Swaption {
         Ok(Some(intrinsic * annuity * self.notional.amount()))
     }
 
-    /// Pre-expiry PV from a resolved quote, with the forward swap rate and the
-    /// ACT/365F expiry time already computed by the caller.
-    fn price_quote_at(
-        &self,
-        curves: &MarketContext,
-        quote: ResolvedVolatility,
-        as_of: Date,
-        forward_rate: f64,
-        time_to_expiry: f64,
-    ) -> Result<Money> {
-        let pv = self.price_quote_at_raw(curves, quote, as_of, forward_rate, time_to_expiry)?;
-        Money::from_model_value(pv, self.notional.currency())
-    }
-
-    pub(crate) fn price_quote_at_raw(
-        &self,
-        curves: &MarketContext,
-        quote: ResolvedVolatility,
-        as_of: Date,
-        forward_rate: f64,
-        time_to_expiry: f64,
-    ) -> Result<f64> {
+    /// Price on the same settlement annuity and dated quote used for risk.
+    pub(crate) fn price_quote_at_raw(&self, inputs: GreekInputs) -> Result<f64> {
         use finstack_quant_models::closed_form::bachelier_price_with_annuity;
         use finstack_quant_models::closed_form::{black_call, black_put};
 
-        let sigma = validate_sigma(quote.sigma)?;
-        let disc = curves.get_discounting(self.get_discount_curve_id().as_ref())?;
-        let annuity = self.annuity(disc.as_ref(), as_of, forward_rate)?;
-        let (forward, strike) = quote.model_rates(forward_rate, self.strike_f64()?)?;
+        let sigma = validate_sigma(inputs.sigma)?;
+        let time_to_expiry = inputs.time_to_expiry;
+        let quote = inputs.quote();
+        let (forward, strike) = quote.model_rates(inputs.forward, self.strike_f64()?)?;
         let unit = match quote.convention {
             VolatilityConvention::Normal => bachelier_price_with_annuity(
                 self.option_type,
@@ -480,7 +445,7 @@ impl Swaption {
                 OptionType::Put => black_put(forward, strike, sigma, time_to_expiry),
             },
         };
-        Ok(unit * annuity * self.notional.amount())
+        Ok(unit * inputs.annuity * self.notional.amount())
     }
 
     /// PV from a resolved quote: the terminal value at or after expiry, else
@@ -495,8 +460,15 @@ impl Swaption {
             return Ok(value);
         }
         let time_to_expiry = self.time_to_expiry(as_of)?;
-        let forward_rate = self.forward_swap_rate(curves, as_of)?;
-        self.price_quote_at(curves, quote, as_of, forward_rate, time_to_expiry)
+        let (forward, annuity) = self.forward_and_annuity(curves, as_of)?;
+        let pv = self.price_quote_at_raw(GreekInputs {
+            forward,
+            annuity,
+            sigma: quote.sigma,
+            convention: quote.convention,
+            time_to_expiry,
+        })?;
+        Money::from_model_value(pv, self.notional.currency())
     }
 
     /// Black quote for an explicit relative volatility, carrying the SABR
@@ -529,27 +501,6 @@ impl Swaption {
                 required_cube_clock: None,
             },
         )
-    }
-
-    /// Pre-expiry SABR PV (callers handle `terminal_value`).
-    pub(crate) fn price_sabr_before_expiry(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> Result<Money> {
-        let pv = self.price_sabr_before_expiry_raw(market, as_of)?;
-        Money::from_model_value(pv, self.notional.currency())
-    }
-
-    pub(crate) fn price_sabr_before_expiry_raw(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> Result<f64> {
-        let forward_rate = self.forward_swap_rate(market, as_of)?;
-        let (quote, time_to_expiry) =
-            self.resolve_volatility_quote_on_date(market, forward_rate, as_of)?;
-        self.price_quote_at_raw(market, quote, as_of, forward_rate, time_to_expiry)
     }
 
     /// Black PV using the configured SABR/cube displacement on both rates.
@@ -603,27 +554,6 @@ impl Swaption {
         )
     }
 
-    /// Price the configured SABR model in the instrument's quote convention.
-    ///
-    /// Explicit implied-volatility overrides take precedence. Normal models use
-    /// the normal SABR expansion directly; Black models preserve displacement.
-    ///
-    /// # Arguments
-    ///
-    /// * `market` - Projection and discount curves for the underlying swap.
-    /// * `as_of` - Valuation date used for remaining option time and cashflow entitlement.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for missing model inputs, incompatible Black/normal-SABR
-    /// configuration, or an undefined expansion.
-    pub fn price_sabr(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
-        if let Some(value) = self.terminal_value(market, as_of)? {
-            return Ok(value);
-        }
-        self.price_sabr_before_expiry(market, as_of)
-    }
-
     /// Calculate annuity based on settlement type and cash settlement method.
     ///
     /// # Settlement Types
@@ -643,22 +573,31 @@ impl Swaption {
     ///   (the closed-form flat-yield annuity). Ignored for physical settlement and other
     ///   cash methods.
     pub fn annuity(&self, disc: &dyn Discounting, as_of: Date, forward_rate: f64) -> Result<f64> {
-        match self.settlement {
-            SettlementType::Physical => self.swap_annuity(disc, as_of),
-            SettlementType::Cash => {
-                match self.cash_settlement_method {
-                    CashSettlementMethod::CollateralizedCashPrice
-                    | CashSettlementMethod::IsdaParPar => self.swap_annuity(disc, as_of),
-                    CashSettlementMethod::ParYield => {
-                        // The cash amount is paid on the settlement date, which is
-                        // the underlying swap's effective date.
-                        let df =
-                        finstack_quant_core::market_data::traits::Discounting::df_between_dates(disc, as_of, self.get_underlying_start_date())?;
-                        Ok(self.cash_annuity_par_yield(forward_rate)? * df)
-                    }
-                    CashSettlementMethod::ZeroCoupon => self.cash_annuity_zero_coupon(disc, as_of),
-                }
+        self.settlement_annuity(disc, as_of, forward_rate, None)
+    }
+
+    fn settlement_annuity(
+        &self,
+        disc: &dyn Discounting,
+        as_of: Date,
+        forward_rate: f64,
+        physical: Option<f64>,
+    ) -> Result<f64> {
+        match (self.settlement, self.cash_settlement_method) {
+            (SettlementType::Cash, CashSettlementMethod::ParYield) => {
+                // The cash amount is paid on the underlying swap's effective date.
+                let df =
+                    Discounting::df_between_dates(disc, as_of, self.get_underlying_start_date())?;
+                Ok(self.cash_annuity_par_yield(forward_rate)? * df)
             }
+            (SettlementType::Cash, CashSettlementMethod::ZeroCoupon) => {
+                self.cash_annuity_zero_coupon(disc, as_of)
+            }
+            (SettlementType::Physical, _)
+            | (
+                SettlementType::Cash,
+                CashSettlementMethod::CollateralizedCashPrice | CashSettlementMethod::IsdaParPar,
+            ) => physical.map_or_else(|| self.swap_annuity(disc, as_of), Ok),
         }
     }
 
@@ -679,6 +618,8 @@ impl Swaption {
     fn fixed_schedule_periods(
         &self,
     ) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
+        #[cfg(test)]
+        crate::swaption::metric_reuse::FIXED_BUILDS.with(|n| n.set(n.get() + 1));
         let fixed = resolve_fixed_leg(
             &self.underlying_fixed_leg,
             &self.underlying_float_leg.index_id,
@@ -796,41 +737,61 @@ impl Swaption {
     ///   linked overnight projection must supply the floating leg's contractual index.
     /// * `as_of` - Valuation date for discounting future coupon cash flows.
     pub fn forward_swap_rate(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
+        let disc = market.get_discounting(self.get_discount_curve_id().as_ref())?;
+        Ok(self
+            .forward_and_physical_annuity(market, as_of, disc.as_ref())?
+            .0)
+    }
+
+    pub(crate) fn forward_and_annuity(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<(f64, f64)> {
+        let disc = market.get_discounting(self.get_discount_curve_id().as_ref())?;
+        let (forward, physical) =
+            self.forward_and_physical_annuity(market, as_of, disc.as_ref())?;
+        let annuity = self.settlement_annuity(disc.as_ref(), as_of, forward, Some(physical))?;
+        Ok((forward, annuity))
+    }
+
+    fn forward_and_physical_annuity(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        disc: &dyn Discounting,
+    ) -> Result<(f64, f64)> {
         let float = &self.underlying_float_leg;
         market.validate_projection_index(&float.forward_curve_id, &float.index_id)?;
-        let disc = market.get_discounting(self.get_discount_curve_id().as_ref())?;
         if self.can_use_single_curve_forward_shortcut(as_of) {
-            return self.single_curve_forward_from_fixed_schedule(disc.as_ref(), as_of);
+            let periods = self.fixed_schedule_periods()?;
+            let (float_pv, annuity) = single_curve_float_leg_pv(disc, as_of, &periods, 0.0)?;
+            let forward = if annuity.abs() < 1e-10 {
+                0.0
+            } else {
+                float_pv / annuity
+            };
+            return Ok((forward, annuity));
         }
 
-        let annuity = self.swap_annuity(disc.as_ref(), as_of)?;
+        let annuity = self.swap_annuity(disc, as_of)?;
         if annuity.abs() < 1e-10 {
-            return Ok(0.0);
+            return Ok((0.0, annuity));
         }
         if as_of <= float.start
             && float.forward_curve_id == self.underlying_fixed_leg.discount_curve_id
             && matches!(float.compounding, FloatingLegCompounding::Simple)
             && market.get_forward(float.forward_curve_id.as_ref()).is_err()
         {
-            return self.single_curve_forward_from_float_schedule(disc.as_ref(), as_of, annuity);
+            let forward = self.single_curve_forward_from_float_schedule(disc, as_of, annuity)?;
+            return Ok((forward, annuity));
         }
 
         let underlier = self.underlier_irs()?;
+        #[cfg(test)]
+        crate::swaption::metric_reuse::FLOAT_PROJECTIONS.with(|n| n.set(n.get() + 1));
         let pv_float = underlier.pv_float_leg(market, as_of)?;
-        Ok(pv_float / (self.notional.amount() * annuity))
-    }
-
-    fn single_curve_forward_from_fixed_schedule(
-        &self,
-        disc: &dyn Discounting,
-        as_of: Date,
-    ) -> Result<f64> {
-        let periods = self.fixed_schedule_periods()?;
-        let (float_pv, annuity) = single_curve_float_leg_pv(disc, as_of, &periods, 0.0)?;
-        if annuity.abs() < 1e-10 {
-            return Ok(0.0);
-        }
-        Ok(float_pv / annuity)
+        Ok((pv_float / (self.notional.amount() * annuity), annuity))
     }
 
     fn single_curve_forward_from_float_schedule(
@@ -980,18 +941,27 @@ impl Swaption {
         if as_of >= self.expiry {
             return Ok(None);
         }
-        let disc = market.get_discounting(self.get_discount_curve_id().as_ref())?;
-        let forward = self.forward_swap_rate(market, as_of)?;
-        let annuity = self.annuity(disc.as_ref(), as_of, forward)?;
-        let (quote, t) = self.resolve_volatility_quote_on_date(market, forward, as_of)?;
+        let (forward, annuity) = self.forward_and_annuity(market, as_of)?;
+        self.resolve_inputs(market, as_of, forward, annuity)
+            .map(Some)
+    }
 
-        Ok(Some(GreekInputs {
+    pub(crate) fn resolve_inputs(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        forward: f64,
+        annuity: f64,
+    ) -> Result<GreekInputs> {
+        let (quote, time_to_expiry) =
+            self.resolve_volatility_quote_on_date(market, forward, as_of)?;
+        Ok(GreekInputs {
             forward,
             annuity,
             sigma: quote.sigma,
             convention: quote.convention,
-            time_to_expiry: t,
-        }))
+            time_to_expiry,
+        })
     }
 }
 
@@ -1063,6 +1033,15 @@ pub struct GreekInputs {
     pub time_to_expiry: f64,
 }
 
+impl GreekInputs {
+    pub(crate) fn quote(self) -> ResolvedVolatility {
+        ResolvedVolatility {
+            sigma: self.sigma,
+            convention: self.convention,
+        }
+    }
+}
+
 impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
@@ -1102,15 +1081,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
             return Ok(value);
         }
 
-        // SABR (if enabled) overrides the basic model choice.
-        if self.sabr_params.is_some() {
-            return self.price_sabr_before_expiry_raw(curves, as_of);
-        }
-
-        let forward = self.forward_swap_rate(curves, as_of)?;
-        let (quote, time_to_expiry) =
-            self.resolve_volatility_quote_on_date(curves, forward, as_of)?;
-        self.price_quote_at_raw(curves, quote, as_of, forward, time_to_expiry)
+        let (forward, annuity) = self.forward_and_annuity(curves, as_of)?;
+        let inputs = self.resolve_inputs(curves, as_of, forward, annuity)?;
+        self.price_quote_at_raw(inputs)
     }
 
     fn theta_observed_state(

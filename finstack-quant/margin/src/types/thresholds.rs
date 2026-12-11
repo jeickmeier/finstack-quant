@@ -41,8 +41,7 @@ use finstack_quant_core::config::FinstackConfig;
 ///     settlement_lag: 1,
 /// };
 /// ```
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VmParameters {
     /// Threshold amount below which no margin is exchanged.
@@ -148,9 +147,8 @@ impl VmParameters {
     /// Required Support    = Excess + Independent_Amount
     /// ```
     ///
-    /// This is the single source of truth used by both
-    /// [`Self::calculate_margin_call`] and
-    /// [`crate::calculators::VmCalculator::calculate`] to avoid silent
+    /// This is the single source of truth used by the margin-call
+    /// calculation behind [`crate::calculators::VmCalculator::calculate`] to avoid silent
     /// formula drift between the net-exposure reporting field and the
     /// margin-call amount.
     ///
@@ -172,7 +170,8 @@ impl VmParameters {
         excess.checked_add(self.independent_amount)
     }
 
-    /// Calculate the credit support amount (margin to be delivered/returned).
+    /// Calculate the credit support amount (margin to be delivered/returned)
+    /// and keep its intermediate amounts.
     ///
     /// # ISDA CSA Formula
     ///
@@ -185,13 +184,17 @@ impl VmParameters {
     ///
     /// When `Credit Support Amount` is negative and `Exposure ≥ 0`, the magnitude is
     /// **excess collateral returned** to the counterparty. When `Exposure < 0`, a
-    /// negative amount means **delivery** of margin to the counterparty (implemented
-    /// in [`crate::calculators::VmCalculator`]).
+    /// negative amount means **delivery** of margin to the counterparty.
     ///
     /// Calls where the unrounded credit support amount is strictly below the
     /// Minimum Transfer Amount return zero. Deliveries round up and returns
     /// round down in magnitude to the CSA increment; an exact multiple stays
     /// unchanged. A zero increment disables rounding.
+    ///
+    /// This is the single implementation behind
+    /// [`crate::calculators::VmCalculator::calculate`], which also reports the
+    /// pre-MTA, pre-rounding amount so the reported steps are the ones
+    /// actually used.
     ///
     /// # Arguments
     ///
@@ -200,28 +203,15 @@ impl VmParameters {
     ///
     /// # Returns
     ///
-    /// Signed credit support amount (positive = collect from them; negative = return
-    /// excess when `Exposure ≥ 0`, or post margin when `Exposure < 0`). Zero if
-    /// below MTA before rounding.
+    /// `MarginCallSteps` whose `call` is the signed credit support amount
+    /// (positive = collect from them; negative = return excess when
+    /// `Exposure ≥ 0`, or post margin when `Exposure < 0`), zero if below MTA
+    /// before rounding.
     ///
     /// # Errors
     ///
     /// Returns an error for invalid CSA terms, mixed currencies, or an
     /// unrepresentable transfer amount.
-    pub fn calculate_margin_call(
-        &self,
-        exposure: Money,
-        current_collateral: Money,
-    ) -> Result<Money> {
-        Ok(self.margin_call_steps(exposure, current_collateral)?.call)
-    }
-
-    /// Run the CSA margin-call calculation and keep its intermediate amounts.
-    ///
-    /// This is the single implementation behind
-    /// [`Self::calculate_margin_call`]; it also hands the pre-MTA,
-    /// pre-rounding amount to [`crate::calculators::VmCalculator::calculate`]
-    /// so the reported steps are the ones actually used.
     pub(crate) fn margin_call_steps(
         &self,
         exposure: Money,
@@ -325,8 +315,7 @@ pub(crate) struct MarginCallSteps {
 ///     segregated: true,
 /// };
 /// ```
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImParameters {
     /// IM calculation methodology.
@@ -341,7 +330,7 @@ pub struct ImParameters {
         deserialize_with = "serde_validation::mpor_days::deserialize",
         serialize_with = "serde_validation::mpor_days::serialize"
     )]
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 1)))]
+    #[schemars(range(min = 1))]
     pub mpor_days: u32,
 
     /// Group-level IM threshold allocated to this CSA by the caller.
@@ -366,8 +355,7 @@ pub struct ImParameters {
 ///
 /// IM remains separate from VM. Segregation determines the custody requirement;
 /// it does not discount gross model risk or allow the account to offset VM.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImCollateralResult {
     /// Gross model IM after MPOR adjustment, before contractual thresholds.
@@ -475,17 +463,13 @@ impl ImParameters {
     }
 
     /// Shared construction path for the methodology-keyed constructors.
-    ///
-    /// [`ImMethodology::InternalModel`] reuses the SIMM defaults because the
-    /// internal-model calculator is a stub — when a dedicated defaults block
-    /// is added to the registry, update this match arm.
     pub(crate) fn from_registry_defaults(
         methodology: ImMethodology,
         currency: Currency,
         registry: &crate::registry::MarginRegistry,
     ) -> Result<Self> {
         let defaults = match methodology {
-            ImMethodology::Simm | ImMethodology::InternalModel => &registry.defaults.im.simm,
+            ImMethodology::Simm => &registry.defaults.im.simm,
             ImMethodology::Schedule => &registry.defaults.im.schedule,
             ImMethodology::ClearingHouse => &registry.defaults.im.cleared,
             ImMethodology::Haircut => &registry.defaults.im.repo_haircut,
@@ -522,22 +506,25 @@ mod tests {
         let exposure = Money::from((500_000_i64, Currency::USD));
         let collateral = Money::from((0_i64, Currency::USD));
         let call = params
-            .calculate_margin_call(exposure, collateral)
-            .expect("matching currencies should succeed");
+            .margin_call_steps(exposure, collateral)
+            .expect("matching currencies should succeed")
+            .call;
         assert_eq!(call, Money::from((0_i64, Currency::USD)));
 
         // Exposure above threshold: margin call
         let exposure = Money::from((2_000_000_i64, Currency::USD));
         let call = params
-            .calculate_margin_call(exposure, collateral)
-            .expect("matching currencies should succeed");
+            .margin_call_steps(exposure, collateral)
+            .expect("matching currencies should succeed")
+            .call;
         assert_eq!(call, Money::from((1_000_000_i64, Currency::USD))); // 2M - 1M threshold
 
         // Amount below MTA: no call
         let exposure = Money::from((1_050_000_i64, Currency::USD));
         let call = params
-            .calculate_margin_call(exposure, collateral)
-            .expect("matching currencies should succeed");
+            .margin_call_steps(exposure, collateral)
+            .expect("matching currencies should succeed")
+            .call;
         assert_eq!(call, Money::from((0_i64, Currency::USD))); // 50K < 100K MTA
     }
 
@@ -557,8 +544,9 @@ mod tests {
         let exposure = Money::from((147_000_i64, Currency::USD));
         let collateral = Money::from((0_i64, Currency::USD));
         let call = params
-            .calculate_margin_call(exposure, collateral)
-            .expect("matching currencies should succeed");
+            .margin_call_steps(exposure, collateral)
+            .expect("matching currencies should succeed")
+            .call;
         assert_eq!(call, Money::from((0_i64, Currency::USD)));
     }
 
@@ -574,27 +562,30 @@ mod tests {
         };
 
         let delivery_to_us = params
-            .calculate_margin_call(
+            .margin_call_steps(
                 Money::from((151_001_i64, Currency::USD)),
                 Money::from((0_i64, Currency::USD)),
             )
-            .expect("delivery call should calculate");
+            .expect("delivery call should calculate")
+            .call;
         assert_eq!(delivery_to_us, Money::from((160_000_i64, Currency::USD)));
 
         let return_to_them = params
-            .calculate_margin_call(
+            .margin_call_steps(
                 Money::from((0_i64, Currency::USD)),
                 Money::from((151_001_i64, Currency::USD)),
             )
-            .expect("return call should calculate");
+            .expect("return call should calculate")
+            .call;
         assert_eq!(return_to_them, Money::from((-150_000_i64, Currency::USD)));
 
         let delivery_to_them = params
-            .calculate_margin_call(
+            .margin_call_steps(
                 Money::from((-151_001_i64, Currency::USD)),
                 Money::from((0_i64, Currency::USD)),
             )
-            .expect("negative exposure delivery call should calculate");
+            .expect("negative exposure delivery call should calculate")
+            .call;
         assert_eq!(delivery_to_them, Money::from((-160_000_i64, Currency::USD)));
     }
 
@@ -613,9 +604,24 @@ mod tests {
         let exposure = Money::from((-2_000_000_i64, Currency::USD));
         let collateral = Money::from((0_i64, Currency::USD));
         let call = params
-            .calculate_margin_call(exposure, collateral)
-            .expect("matching currencies should succeed");
+            .margin_call_steps(exposure, collateral)
+            .expect("matching currencies should succeed")
+            .call;
         assert_eq!(call, Money::from((-1_000_000_i64, Currency::USD))); // −(2M − 1M)
+    }
+
+    #[test]
+    fn vm_margin_call_rejects_cross_currency_independent_amount() {
+        let params = VmParameters {
+            threshold: Money::from((0_i64, Currency::USD)),
+            mta: Money::from((0_i64, Currency::USD)),
+            rounding: Money::from((0_i64, Currency::USD)),
+            independent_amount: Money::from((1_000_000_i64, Currency::EUR)),
+            frequency: MarginTenor::Daily,
+            settlement_lag: 1,
+        };
+        let zero = Money::from((0_i64, Currency::USD));
+        assert!(params.margin_call_steps(zero, zero).is_err());
     }
 
     #[test]

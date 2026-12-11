@@ -1838,13 +1838,13 @@ export const importHarnesses = {
       name: "contract-valuation-result",
       modules: modules.length,
     })),
-  "contract-scenario-spec": () =>
+  "contract-scenario": () =>
     Promise.all([
-      import("@/lib/finstack/generated/schemas/scenario_spec.json"),
-      import("@/lib/finstack/generated/types/scenario_spec"),
-      import("@/lib/finstack/generated/meta/scenario_spec"),
+      import("@/lib/finstack/generated/schemas/scenario.json"),
+      import("@/lib/finstack/generated/types/scenario"),
+      import("@/lib/finstack/generated/meta/scenario"),
     ]).then((modules) => ({
-      name: "contract-scenario-spec",
+      name: "contract-scenario",
       modules: modules.length,
     })),
   "contract-bridge-chart": () =>

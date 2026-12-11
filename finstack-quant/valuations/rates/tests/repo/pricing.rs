@@ -6,7 +6,7 @@ use finstack_quant_core::dates::{BusinessDayConvention, DayCount};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_rates::repo::{Repo, RepoType};
+use finstack_quant_valuations_rates::repo::Repo;
 use rust_decimal::Decimal;
 
 #[test]
@@ -21,8 +21,6 @@ fn test_interest_calculation_act360() {
         .start_date(date(2025, 1, 15))
         .maturity(date(2025, 4, 15)) // 90 days
         .haircut(0.02)
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act360)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))
@@ -54,8 +52,6 @@ fn test_interest_calculation_act365() {
         .start_date(date(2025, 1, 15))
         .maturity(date(2025, 4, 15))
         .haircut(0.02)
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act365F)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))
@@ -88,8 +84,6 @@ fn test_daycount_360_vs_365_difference() {
         .start_date(date(2025, 1, 15))
         .maturity(date(2025, 4, 15))
         .haircut(0.02)
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act360)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))
@@ -106,8 +100,6 @@ fn test_daycount_360_vs_365_difference() {
         .start_date(date(2025, 1, 15))
         .maturity(date(2025, 4, 15))
         .haircut(0.02)
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act365F)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))
@@ -320,8 +312,6 @@ fn test_pv_with_flat_curve() {
         .start_date(date(2025, 1, 15))
         .maturity(date(2025, 4, 15))
         .haircut(0.02)
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act360)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))
@@ -360,8 +350,6 @@ fn test_pv_currency_matches_cash_currency() {
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
         )
         .haircut(0.02)
-        .repo_type(finstack_quant_valuations_rates::repo::RepoType::Term)
-        .triparty(false)
         .discount_curve_id("USD-OIS".into())
         .build()
         .expect("explicit repo terms");

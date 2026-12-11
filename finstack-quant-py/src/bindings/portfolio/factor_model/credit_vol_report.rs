@@ -167,7 +167,7 @@ tabular_methods!(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "build_credit_vol_report")]
 #[pyfunction]
-#[pyo3(signature = (decomposition, model, by_position = false))]
+#[pyo3(signature = (decomposition, model, by_position))]
 pub(super) fn build_credit_vol_report(
     py: Python<'_>,
     decomposition: &PyRiskDecomposition,

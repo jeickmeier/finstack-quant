@@ -4,9 +4,6 @@ import { FxSurfaceChart } from "@/components/finstack/models/components/fx-surfa
 const fx: import("react").ComponentProps<typeof FxSurfaceChart>["surface"] = {
   id: "EURUSD",
   pair: { base: "EUR", quote: "USD" },
-  delta_convention: "forward_unadjusted",
-  atm_convention: "delta_neutral_straddle",
-  butterfly_convention: "smile",
   expiries: [0.25, 0.5, 1, 2],
   atm_vols: [0.092, 0.09, 0.088, 0.09],
   rr_25d: [0.007, 0.008, 0.009, 0.01],

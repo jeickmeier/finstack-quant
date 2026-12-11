@@ -40,8 +40,7 @@ fn default_percentiles() -> Vec<f64> {
 /// The default constructor ([`MonteCarloConfig::new`]) does **not** impose a
 /// minimum—callers choose the path count explicitly so the trade-off between
 /// accuracy and runtime is visible.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MonteCarloConfig {
     /// Number of Monte Carlo paths to simulate: at least one, and at most
@@ -51,7 +50,7 @@ pub struct MonteCarloConfig {
     /// 64-bit integer, a canonical decimal string in JSON (`"42"`, never the
     /// number `42`) so every host carries it exactly.
     #[serde(with = "crate::types::forecast_seed")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub seed: u64,
     /// Node identifiers to report. Required: at least one, each a node of
     /// the model, none repeated. Only these are sampled and stored.
@@ -136,8 +135,7 @@ impl MonteCarloConfig {
 }
 
 /// Direction of a Monte Carlo threshold breach test.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BreachDirection {
     /// Breaches when the sampled value is strictly greater than the threshold
@@ -150,8 +148,7 @@ pub enum BreachDirection {
 
 /// Specification for evaluating directional, step-down, tail-aware Monte Carlo
 /// breaches across forecast periods.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MonteCarloBreachSpec {
     /// Simulated metric / node identifier to test.
@@ -164,10 +161,7 @@ pub struct MonteCarloBreachSpec {
     /// Optional per-period step-down or step-up thresholds overriding
     /// `threshold` for specific forecast periods.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "IndexMap<String, crate::types::AmountOrScalar>")
-    )]
+    #[schemars(with = "IndexMap<String, crate::types::AmountOrScalar>")]
     pub period_thresholds: IndexMap<PeriodId, crate::types::AmountOrScalar>,
     /// When `true`, treat `Unavailable(UndefinedBase)` samples (such as
     /// leverage when EBITDA turns zero or negative) as breaches.
@@ -239,8 +233,7 @@ impl MonteCarloBreachSpec {
 
 /// Aggregated breach probability report returned by
 /// [`MonteCarloResults::evaluate_breach`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MonteCarloBreachResult {
     /// Simulated metric / node identifier tested.
@@ -248,7 +241,7 @@ pub struct MonteCarloBreachResult {
     /// Fraction of simulated paths breaching in at least one forecast period.
     pub overall_probability: f64,
     /// Per-forecast-period breach probability in timeline order.
-    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, f64>"))]
+    #[schemars(with = "IndexMap<String, f64>")]
     pub by_period: IndexMap<PeriodId, f64>,
     /// Number of distinct paths that breached in at least one forecast period.
     pub breached_paths: usize,
@@ -277,8 +270,7 @@ pub struct MonteCarloContext<'a> {
 ///
 /// A run is complete only when every path has a value for every requested
 /// metric in every forecast period.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MonteCarloIncomplete {
     /// First metric, in the requested order, with a sample without a value.
@@ -295,8 +287,7 @@ pub struct MonteCarloIncomplete {
 }
 
 /// Per-metric percentile time series.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PercentileSeries {
     /// Metric / node identifier.
     pub metric: String,
@@ -314,13 +305,12 @@ pub struct PercentileSeries {
     /// period when `undefined_base_as_tail` is enabled. Omitted for periods
     /// with zero undefined-base samples.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, usize>"))]
+    #[schemars(with = "IndexMap<String, usize>")]
     pub undefined_base_counts: IndexMap<PeriodId, usize>,
 }
 
 /// Monte Carlo results for a statement model.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct MonteCarloResults {
     /// Identified model, observation cut and valuation date for every retained path.
     pub provenance: super::RunProvenance,
@@ -336,7 +326,7 @@ pub struct MonteCarloResults {
     /// The run's exact base seed, a decimal string in JSON: an unsigned
     /// 64-bit value does not fit a JavaScript number.
     #[serde(with = "crate::types::forecast_seed")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub seed: u64,
     /// Version of the mapping from the seed, path and node to a random
     /// stream. With the seed it replays any path from the result alone.
@@ -1152,8 +1142,9 @@ impl MonteCarloAccumulator {
         );
 
         for (index, metric) in self.metrics.iter().enumerate() {
+            let series = results.get_node(metric);
             for (period_index, period) in self.forecast_periods.iter().enumerate() {
-                let gap = match results.get_cell(metric, period) {
+                let gap = match series.and_then(|cells| cells.get(period)) {
                     Some(cell) => match (cell.numeric(), cell.reason) {
                         (Some(value), _) if value.is_finite() => {
                             self.samples[index][period_index].push((path, value));

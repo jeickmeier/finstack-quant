@@ -45,8 +45,8 @@ fn dividend_schedule_restoration_uses_validated_builder() {
     wire["events"][0]["amount"]["amount"] = serde_json::json!("-0.25");
     assert!(serde_json::from_value::<DividendSchedule>(wire).is_err());
 }
+use super::hierarchy_json::HierarchyJson;
 use finstack_quant_core::market_data::bumps::MarketDataTarget;
-use finstack_quant_core::market_data::hierarchy::MarketDataHierarchy;
 use finstack_quant_core::market_data::scalars::InflationIndex;
 use finstack_quant_core::market_data::scalars::{
     ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
@@ -320,11 +320,11 @@ fn market_context_roundtrip_preserves_hierarchy() {
         .build()
         .unwrap();
 
-    let hierarchy = MarketDataHierarchy::builder()
+    let hierarchy = HierarchyJson::default()
         .add_node("Rates/USD/OIS")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))])
         .add_node("Rates/EUR/ESTR")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("EUR-ESTR")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("EUR-ESTR"))])
         .build()
         .unwrap();
 
@@ -595,17 +595,12 @@ fn semantic_restore_fixture() -> MarketContextState {
     )
     .expect("valid dividend schedule");
     let fx_delta_vol = {
-        use finstack_quant_core::market_data::surfaces::{
-            FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-        };
+        use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
         use finstack_quant_core::money::fx::CurrencyPair;
         FxDeltaVolSurface::builder(
             "EURUSD-DELTA-VOL",
             CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid currency pair"),
         )
-        .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-        .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-        .butterfly_convention(FxButterflyConvention::Smile)
         .expiries(&[1.0])
         .atm_vols(&[0.08])
         .rr_25d(&[0.01])
@@ -1505,17 +1500,12 @@ fn forward_variance_curve_rejects_invalid_values_on_deserialize() {
 }
 
 fn sample_fx_delta_surface() -> finstack_quant_core::market_data::surfaces::FxDeltaVolSurface {
-    use finstack_quant_core::market_data::surfaces::{
-        FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-    };
+    use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
     use finstack_quant_core::money::fx::CurrencyPair;
     FxDeltaVolSurface::builder(
         "EURUSD-DELTA-VOL",
         CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
     )
-    .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-    .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-    .butterfly_convention(FxButterflyConvention::Smile)
     .expiries(&[0.25, 0.5, 1.0])
     .atm_vols(&[0.08, 0.085, 0.09])
     .rr_25d(&[0.01, 0.012, 0.015])
@@ -1544,17 +1534,12 @@ fn fx_delta_vol_surface_rejects_invalid_data_on_deserialize() {
 
 #[test]
 fn fx_delta_vol_surface_requires_paired_wings_on_deserialize() {
-    use finstack_quant_core::market_data::surfaces::{
-        FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-    };
+    use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
     use finstack_quant_core::money::fx::CurrencyPair;
     let surface = FxDeltaVolSurface::builder(
         "EURUSD",
         CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
     )
-    .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-    .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-    .butterfly_convention(FxButterflyConvention::Smile)
     .expiries(&[1.0])
     .atm_vols(&[0.1])
     .rr_25d(&[0.01])
@@ -1577,19 +1562,13 @@ fn fx_delta_vol_surface_requires_paired_wings_on_deserialize() {
 
 #[test]
 fn fx_delta_vol_surface_constructor_owns_wing_pairing() {
-    use finstack_quant_core::market_data::surfaces::{
-        FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-        FxDeltaVolSurfaceParams,
-    };
+    use finstack_quant_core::market_data::surfaces::{FxDeltaVolSurface, FxDeltaVolSurfaceParams};
     use finstack_quant_core::money::fx::CurrencyPair;
     use finstack_quant_core::types::CurveId;
     let build = |rr: Option<Vec<f64>>, bf: Option<Vec<f64>>| {
         FxDeltaVolSurface::from_params(FxDeltaVolSurfaceParams {
             id: CurveId::new("EURUSD"),
             pair: CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
-            delta_convention: FxDeltaConvention::ForwardUnadjusted,
-            atm_convention: FxAtmConvention::DeltaNeutralStraddle,
-            butterfly_convention: FxButterflyConvention::Smile,
             expiries: vec![1.0],
             atm_vols: vec![0.1],
             rr_25d: vec![0.01],
@@ -1612,26 +1591,27 @@ fn fx_delta_vol_surface_constructor_owns_wing_pairing() {
 }
 
 #[test]
-fn fx_delta_vol_surface_requires_pair_and_conventions_and_roundtrips_clock() {
+fn fx_delta_vol_surface_requires_pair_and_roundtrips_clock() {
     use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
-    use finstack_quant_core::market_data::surfaces::{
-        FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-    };
+    use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
     use finstack_quant_core::money::fx::CurrencyPair;
 
     let surface = sample_fx_delta_surface();
     let json = serde_json::to_value(&surface).unwrap();
-    for field in [
-        "pair",
-        "delta_convention",
-        "atm_convention",
-        "butterfly_convention",
-    ] {
-        let mut missing = json.clone();
-        missing.as_object_mut().unwrap().remove(field);
+    let mut missing = json.clone();
+    missing.as_object_mut().unwrap().remove("pair");
+    assert!(
+        serde_json::from_value::<FxDeltaVolSurface>(missing).is_err(),
+        "missing required field pair must fail"
+    );
+    // The quote profile is fixed (forward-unadjusted delta, DNS ATM, smile
+    // butterfly); convention fields are not part of the wire form.
+    for field in ["delta_convention", "atm_convention", "butterfly_convention"] {
+        let mut extra = json.clone();
+        extra[field] = serde_json::json!("forward_unadjusted");
         assert!(
-            serde_json::from_value::<FxDeltaVolSurface>(missing).is_err(),
-            "missing required field {field} must fail"
+            serde_json::from_value::<FxDeltaVolSurface>(extra).is_err(),
+            "unknown field {field} must be rejected"
         );
     }
 
@@ -1649,9 +1629,6 @@ fn fx_delta_vol_surface_requires_pair_and_conventions_and_roundtrips_clock() {
         "EURUSD-CLOCK",
         CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
     )
-    .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-    .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-    .butterfly_convention(FxButterflyConvention::Smile)
     .expiries(&[1.0])
     .atm_vols(&[0.09])
     .rr_25d(&[0.01])

@@ -17,8 +17,9 @@ use rust_decimal::prelude::ToPrimitive;
 use finstack_quant_valuations_core::impl_instrument_base;
 
 /// Indexation method for inflation adjustment
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum IndexationMethod {
     /// Canadian model (real yield, indexed principal and coupons)
@@ -29,8 +30,6 @@ pub enum IndexationMethod {
     Uk,
     /// French OATi/OAT€i model
     French,
-    /// Japanese JGBi model
-    Japanese,
 }
 
 impl std::fmt::Display for IndexationMethod {
@@ -40,7 +39,6 @@ impl std::fmt::Display for IndexationMethod {
             IndexationMethod::Tips => write!(f, "tips"),
             IndexationMethod::Uk => write!(f, "uk"),
             IndexationMethod::French => write!(f, "french"),
-            IndexationMethod::Japanese => write!(f, "japanese"),
         }
     }
 }
@@ -54,7 +52,6 @@ impl std::str::FromStr for IndexationMethod {
             "tips" => Ok(IndexationMethod::Tips),
             "uk" => Ok(IndexationMethod::Uk),
             "french" => Ok(IndexationMethod::French),
-            "japanese" => Ok(IndexationMethod::Japanese),
             _ => Err(format!("Unknown indexation method: {s}")),
         }
     }
@@ -84,17 +81,17 @@ impl IndexationMethod {
     pub fn standard_lag(&self) -> InflationLag {
         match self {
             IndexationMethod::Uk => InflationLag::months(8), // Legacy UK Gilts (pre-Sep 2005)
-            IndexationMethod::Canadian
-            | IndexationMethod::Tips
-            | IndexationMethod::French
-            | IndexationMethod::Japanese => InflationLag::months(3),
+            IndexationMethod::Canadian | IndexationMethod::Tips | IndexationMethod::French => {
+                InflationLag::months(3)
+            }
         }
     }
 }
 
 /// Deflation protection type
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum DeflationProtection {
     /// No deflation protection
@@ -136,8 +133,8 @@ impl std::str::FromStr for DeflationProtection {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct InflationLinkedBond {
     /// Unique instrument identifier
@@ -146,34 +143,22 @@ pub struct InflationLinkedBond {
     pub notional: Money,
     /// Real coupon rate (as decimal)
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub real_coupon: Decimal,
     /// Coupon frequency
     pub frequency: Tenor,
     /// Day count convention
     pub day_count: DayCount,
     /// Issue date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
     /// Maturity date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Base CPI/index value at issue
     pub base_cpi: f64,
     /// Base date for index (may differ from issue date)
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Indexation method
     pub indexation_method: IndexationMethod,
@@ -804,7 +789,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationLinked
                     .get(&flow.get_date())
                     .copied()
                     .unwrap_or_else(|| flow.get_date());
-                match self.index_ratio_from_market(reference_date, market, as_of) {
+                match self.index_ratio_from_market(reference_date, market) {
                     Ok(ratio) => Some((flow.get_date(), ratio)),
                     Err(err) => {
                         tracing::warn!(

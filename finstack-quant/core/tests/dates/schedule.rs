@@ -1374,6 +1374,50 @@ fn fixing_lag_is_t_minus_from_accrual_start() {
 }
 
 #[test]
+fn fixing_dates_adjust_period_start_to_contractual_reset_date_before_lag() {
+    // Lag 0 on weekend starts rolls to business days (never Saturday/Sunday).
+    let gblo_lag0 = Schedule::builder(make_date(2025, 3, 15), make_date(2025, 9, 15))
+        .unwrap()
+        .stub_rule(StubKind::None)
+        .grid(finstack_quant_core::dates::GridMode::Natural)
+        .frequency(Tenor::quarterly())
+        .adjust_with(BusinessDayConvention::ModifiedFollowing, "gblo")
+        .fixing_lag_business_days(0)
+        .build()
+        .unwrap();
+    assert_eq!(
+        gblo_lag0.get_fixing_dates(),
+        vec![make_date(2025, 3, 17), make_date(2025, 6, 16)]
+    );
+
+    // EOM Saturday 2025-05-31 under ModifiedFollowing rolls back to Fri 2025-05-30,
+    // so T-2 TARGET2 fixing is Wed 2025-05-28 (not Thu 2025-05-29).
+    let eom_sat = Schedule::builder(make_date(2025, 5, 31), make_date(2025, 11, 30))
+        .unwrap()
+        .stub_rule(StubKind::None)
+        .grid(finstack_quant_core::dates::GridMode::EndOfMonth)
+        .frequency(Tenor::semi_annual())
+        .adjust_with(BusinessDayConvention::ModifiedFollowing, "target2")
+        .fixing_lag_business_days(2)
+        .build()
+        .unwrap();
+    assert_eq!(eom_sat.get_fixing_dates(), vec![make_date(2025, 5, 28)]);
+
+    // Easter Sunday 2024-03-31 under ModifiedFollowing rolls back past Good Friday
+    // (2024-03-29) to Thu 2024-03-28, so T-2 TARGET2 fixing is Tue 2024-03-26.
+    let easter = Schedule::builder(make_date(2024, 3, 31), make_date(2024, 9, 30))
+        .unwrap()
+        .stub_rule(StubKind::None)
+        .grid(finstack_quant_core::dates::GridMode::EndOfMonth)
+        .frequency(Tenor::semi_annual())
+        .adjust_with(BusinessDayConvention::ModifiedFollowing, "target2")
+        .fixing_lag_business_days(2)
+        .build()
+        .unwrap();
+    assert_eq!(easter.get_fixing_dates(), vec![make_date(2024, 3, 26)]);
+}
+
+#[test]
 fn nearest_payment_tie_rolls_following() {
     // Wednesday 1 Jan 2025 is a holiday; Tue 31 Dec and Thu 2 Jan are equally
     // close, so Nearest must roll Following.
@@ -1394,60 +1438,4 @@ fn nearest_payment_tie_rolls_following() {
         schedule.get_payment_dates().last().copied(),
         Some(make_date(2025, 1, 2))
     );
-}
-
-/// Record CORE-CONVENTIONS-008 #14: the nominal reference exposes the
-/// original anchor, frequency and grid, including boundaries a long stub
-/// removed from the schedule.
-#[test]
-fn nominal_reference_keeps_the_original_anchor_and_removed_boundaries() {
-    use finstack_quant_core::dates::GridMode;
-    let start = make_date(2025, 1, 15);
-    let end = make_date(2025, 4, 30);
-    let builder = || {
-        Schedule::builder(start, end)
-            .unwrap()
-            .frequency(Tenor::monthly())
-            .grid(GridMode::Natural)
-            .unadjusted()
-    };
-
-    let long_back = builder().stub_rule(StubKind::LongBack);
-    let schedule = long_back.clone().build().unwrap();
-    assert_eq!(
-        schedule.get_dates(),
-        [start, make_date(2025, 2, 15), make_date(2025, 3, 15), end],
-        "the final residual merges into the preceding period"
-    );
-    let reference = long_back.to_spec().unwrap().nominal_reference().unwrap();
-    assert_eq!(
-        (reference.anchor, reference.grid),
-        (start, GridMode::Natural)
-    );
-    // The merged-away Apr 15 boundary and the post-maturity roll stay available.
-    assert_eq!(reference.roll_date(3).unwrap(), make_date(2025, 4, 15));
-    assert_eq!(reference.roll_date(4).unwrap(), make_date(2025, 5, 15));
-
-    let front = builder()
-        .stub_rule(StubKind::ShortFront)
-        .to_spec()
-        .unwrap()
-        .nominal_reference()
-        .unwrap();
-    assert_eq!(front.anchor, end);
-    assert_eq!(front.roll_date(-1).unwrap(), make_date(2025, 3, 30));
-
-    // A roll outside the supported date range is an error, not a clamp.
-    let last = Schedule::builder(make_date(9999, 11, 30), time::Date::MAX)
-        .unwrap()
-        .frequency(Tenor::monthly())
-        .stub_rule(StubKind::None)
-        .grid(GridMode::EndOfMonth)
-        .unadjusted()
-        .to_spec()
-        .unwrap()
-        .nominal_reference()
-        .unwrap();
-    assert_eq!(last.roll_date(1).unwrap(), time::Date::MAX);
-    assert!(last.roll_date(2).is_err());
 }

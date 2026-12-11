@@ -6,7 +6,7 @@ use finstack_quant_core::dates::{BusinessDayConvention, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
-use finstack_quant_valuations_rates::repo::{CollateralSpec, CollateralType, Repo, RepoType};
+use finstack_quant_valuations_rates::repo::{CollateralSpec, CollateralType, Repo};
 use rust_decimal::Decimal;
 
 /// Collateral market value minus the haircut-implied required value.
@@ -154,8 +154,6 @@ fn test_required_collateral_high_haircut() {
         .start_date(date(2025, 1, 15))
         .maturity(date(2025, 4, 15))
         .haircut(0.20) // 20% haircut
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act360)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))
@@ -186,8 +184,6 @@ fn test_required_collateral_zero_haircut() {
         .start_date(date(2025, 1, 15))
         .maturity(date(2025, 4, 15))
         .haircut(0.0)
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act360)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))

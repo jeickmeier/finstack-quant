@@ -4,6 +4,162 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/relative_value_report.schema.json#",
     "description": "Comps table, peer statistics, regression scatter and composite rich/cheap score of a subject against its filtered peers.",
+    "examples": [
+      {
+        "companies": [
+          {
+            "id": "SUBJ",
+            "is_subject": true,
+            "values": [
+              7.8
+            ]
+          },
+          {
+            "id": "A",
+            "is_subject": false,
+            "values": [
+              9
+            ]
+          },
+          {
+            "id": "B",
+            "is_subject": false,
+            "values": [
+              8
+            ]
+          },
+          {
+            "id": "C",
+            "is_subject": false,
+            "values": [
+              6.5
+            ]
+          },
+          {
+            "id": "D",
+            "is_subject": false,
+            "values": [
+              8.5
+            ]
+          }
+        ],
+        "composite": {
+          "company_id": "SUBJ",
+          "composite_score": 10.5535057453,
+          "confidence": 0.996014714899,
+          "dimensions": [
+            {
+              "label": "spread vs leverage",
+              "percentile": 0.75,
+              "r_squared": 0.996014714899,
+              "regression_residual": 58.7142857143,
+              "weight": 1,
+              "z_score": 0.851028158781
+            }
+          ],
+          "peer_count": 4
+        },
+        "composite_excluded_reason": null,
+        "dimensions": [
+          {
+            "direction": "higher_is_cheap",
+            "excluded_reason": null,
+            "label": "spread vs leverage",
+            "peer_stats": {
+              "count": 4,
+              "iqr": 80,
+              "max": 450,
+              "mean": 325,
+              "median": 300,
+              "min": 250,
+              "q1": 272.5,
+              "q3": 352.5,
+              "std_dev": 88.128693776
+            },
+            "percentile": 0.75,
+            "points": [
+              {
+                "company_id": "SUBJ",
+                "fitted_y": 341.285714286,
+                "is_subject": true,
+                "x": 4.2,
+                "y": 400
+              },
+              {
+                "company_id": "A",
+                "fitted_y": 243.571428571,
+                "is_subject": false,
+                "x": 3,
+                "y": 250
+              },
+              {
+                "company_id": "B",
+                "fitted_y": 325,
+                "is_subject": false,
+                "x": 4,
+                "y": 320
+              },
+              {
+                "company_id": "C",
+                "fitted_y": 447.142857143,
+                "is_subject": false,
+                "x": 5.5,
+                "y": 450
+              },
+              {
+                "company_id": "D",
+                "fitted_y": 284.285714286,
+                "is_subject": false,
+                "x": 3.5,
+                "y": 280
+              }
+            ],
+            "regression": {
+              "fitted_value": 341.285714286,
+              "intercept": -0.714285714286,
+              "n": 4,
+              "r_squared": 0.996014714899,
+              "residual": 58.7142857143,
+              "slope": 81.4285714286
+            },
+            "signal": 10.5535057453,
+            "subject_x": 4.2,
+            "subject_y": 400,
+            "weight": 1,
+            "x": {
+              "named": "leverage"
+            },
+            "y": {
+              "named": "oas_bp"
+            },
+            "z_score": 0.851028158781
+          }
+        ],
+        "excluded_count": 1,
+        "multiples": [
+          {
+            "multiple": "ev_ebitda",
+            "peer_stats": {
+              "count": 4,
+              "iqr": 1,
+              "max": 9,
+              "mean": 8,
+              "median": 8.25,
+              "min": 6.5,
+              "q1": 7.625,
+              "q3": 8.625,
+              "std_dev": 1.08012344973
+            },
+            "percentile": 0.25,
+            "subject_value": 7.8,
+            "z_score": -0.185164019955
+          }
+        ],
+        "peer_count": 4,
+        "period_basis": "ltm",
+        "subject_id": "SUBJ"
+      }
+    ],
     "title": "RelativeValueReport"
   },
   {

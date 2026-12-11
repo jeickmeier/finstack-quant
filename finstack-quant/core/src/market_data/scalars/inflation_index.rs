@@ -1,6 +1,6 @@
 //! Observed monthly CPI/RPI fixing snapshots and contractual observation lags.
 //!
-//! Implements the [`CORE-MARKET-11`] separation between:
+//! Implements the `CORE-MARKET-11` separation between:
 //! - Immutable, canonical first-of-month fixing snapshots ([`InflationIndex`])
 //!   at an explicit snapshot cutoff `knowledge_date`, carrying per-observation
 //!   `available_on` dates and distinct [`InflationExpectedRelease`] facts.
@@ -25,8 +25,7 @@ use serde::{Deserialize, Serialize};
 use std::num::{NonZeroU8, NonZeroU16};
 
 /// Publication identity and units of an observed or projected inflation level.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InflationSeries {
     /// Publisher-qualified identifier of the statistical series.
@@ -66,8 +65,9 @@ impl InflationSeries {
 /// assert_eq!(day_lag.to_string(), "90D");
 /// assert_eq!(no_lag.to_string(), "none");
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum InflationLag {
@@ -177,33 +177,31 @@ impl std::str::FromStr for InflationLag {
 }
 
 /// One published monthly CPI/RPI fixing record inside an [`InflationIndex`] snapshot.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InflationObservation {
     /// Canonical first calendar day of the reference inflation month (`day() == 1`).
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub reference_month: Date,
     /// Published finite, strictly positive index level.
     pub value: f64,
     /// Inclusive end-of-day availability date for this selected observation version.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub available_on: Date,
 }
 
 /// One expected-release schedule assumption for a monthly CPI/RPI reference period.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InflationExpectedRelease {
     /// Canonical first calendar day of the reference inflation month (`day() == 1`).
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub reference_month: Date,
     /// Scheduled or expected release date on or after `reference_month`.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub expected_release: Date,
     /// Inclusive date on or before the snapshot `knowledge_date` when this release assumption was known.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub known_on: Date,
 }
 
@@ -248,10 +246,9 @@ pub struct InflationExpectedRelease {
 ///     302.0
 /// );
 /// ```
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "InflationIndexWire", into = "InflationIndexWire")]
-#[cfg_attr(feature = "json-schema", schemars(try_from = "InflationIndexWire"))]
+#[schemars(try_from = "InflationIndexWire")]
 pub struct InflationIndex {
     series: Option<InflationSeries>,
     id: CurveId,
@@ -541,8 +538,7 @@ impl InflationIndex {
 }
 
 /// Canonical serializable wire state of an [`InflationIndex`] snapshot.
-#[derive(Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct InflationIndexWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -552,7 +548,7 @@ struct InflationIndexWire {
     /// Reporting currency association.
     pub currency: Currency,
     /// Inclusive end-of-day snapshot knowledge cutoff date `K`.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub knowledge_date: Date,
     /// Strictly ascending canonical monthly fixing observations.
     pub observations: Vec<InflationObservation>,

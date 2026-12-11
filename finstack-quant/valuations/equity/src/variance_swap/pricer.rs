@@ -703,7 +703,6 @@ mod tests {
             .observation_frequency(Tenor::daily())
             .observation_calendar_id("USNY".into())
             .realized_var_method(finstack_quant_core::math::stats::RealizedVarMethod::CloseToClose)
-            .price_series_policy(crate::variance_swap::EquityPriceSeriesPolicy::Adjusted)
             .side(PayReceive::Receive)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Act365F)
@@ -789,7 +788,6 @@ mod tests {
             .observation_frequency(Tenor::daily())
             .observation_calendar_id("USNY".into())
             .realized_var_method(finstack_quant_core::math::stats::RealizedVarMethod::CloseToClose)
-            .price_series_policy(crate::variance_swap::EquityPriceSeriesPolicy::Adjusted)
             .side(PayReceive::Receive)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Act365F)
@@ -953,7 +951,6 @@ mod tests {
             .observation_frequency(Tenor::daily())
             .observation_calendar_id("USNY".into())
             .realized_var_method(finstack_quant_core::math::stats::RealizedVarMethod::CloseToClose)
-            .price_series_policy(crate::variance_swap::EquityPriceSeriesPolicy::Adjusted)
             .side(PayReceive::Receive)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Act365F)
@@ -966,7 +963,13 @@ mod tests {
         let count_w = swap
             .realized_fraction_by_observations(as_of)
             .expect("observation fraction");
-        let time_w = swap.time_elapsed_fraction(as_of);
+        let final_observation = swap.final_observation_date().expect("final observation");
+        let year_fraction = |end: finstack_quant_core::dates::Date| {
+            swap.day_count
+                .year_fraction(swap.start_date, end, Default::default())
+                .expect("year fraction")
+        };
+        let time_w = year_fraction(as_of) / year_fraction(final_observation);
         assert!(
             (count_w - time_w).abs() > 1e-4,
             "schedule must make count weight ({count_w}) differ from time weight ({time_w})"

@@ -25,7 +25,7 @@ pub(crate) fn register_fx_spot_metrics(
         registry: registry,
         instrument: InstrumentType::FxSpot,
         metrics: [
-            (Fx01, GenericFx01Calculator),
+            (Fx01, GenericFx01Calculator, NativeMoney),
             (SpotRate, SpotRateCalculator),
             (BaseAmount, BaseAmountCalculator),
             (InverseRate, InverseRateCalculator),

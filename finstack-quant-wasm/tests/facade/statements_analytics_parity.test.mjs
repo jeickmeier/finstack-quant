@@ -919,3 +919,88 @@ test('scenario names preserve the original JSON order for numeric names', () => 
   assert.deepEqual(sa.scenarioResultsNames(scenarioResultsJson), ['10', '2', 'base']);
   assert.throws(() => sa.scenarioResultsNames(JSON.parse(scenarioResultsJson)), /string/i);
 });
+
+// Host fixture pinned identically by the Rust request tests
+// (`compute_ecl_applies_the_configured_lgd_methodology`,
+// `compute_cecl_matches_the_engine_and_rejects_missing_evidence`) and
+// finstack-quant-py/tests/test_statements_analytics_ecl.py.
+const HOST_EXPOSURE = {
+  id: 'host',
+  ead: 100.0,
+  lgd: 0.4,
+  eir: 0.0,
+  remaining_maturity_years: 2.0,
+  ccf: 0.0,
+};
+const HOST_SCHEDULE = [
+  [0.0, 0.0],
+  [2.0, 0.2],
+];
+
+test('computeEcl applies the EclConfig LGD methodology', () => {
+  const near = (actual, wanted) => assert.ok(Math.abs(actual - wanted) < 1e-12, `${actual}`);
+  near(sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2').ecl, 8.0);
+  near(sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', {}).ecl, 8.0);
+  const ttc = { lgd_type: 'through_the_cycle', ttc_lgd: 0.5 };
+  near(sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', ttc).ecl, 10.0);
+  near(sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', JSON.stringify(ttc)).ecl, 10.0);
+  assert.throws(
+    () =>
+      sa.computeEclWeighted(
+        HOST_EXPOSURE,
+        [{ id: 'base', weight: '1', pd_schedule: HOST_SCHEDULE, lgd_override: 0.3 }],
+        'stage2',
+        ttc
+      ),
+    (e) => e.kind === 'validation' && /ThroughTheCycle|through/i.test(e.message)
+  );
+  const downturn = {
+    lgd_type: 'downturn',
+    downturn_lgd: { method: { regulatory_floor: { add_on: 0.1, floor: 0.0 } } },
+  };
+  near(sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', downturn).ecl, 10.0);
+  assert.throws(
+    () => sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', { lgd_type: 'downturn' }),
+    (e) => e.kind === 'validation' && /downturn_lgd/.test(e.message)
+  );
+  assert.throws(
+    () => sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', { bucket_width_years: 0 }),
+    (e) => e.kind === 'validation' && /bucket_width_years/.test(e.message)
+  );
+});
+
+test('computeCecl matches the Rust golden and rejects missing evidence', () => {
+  const scenarios = [
+    { id: 'base', weight: '0.75', pd_schedule: HOST_SCHEDULE },
+    {
+      id: 'down',
+      weight: '0.25',
+      pd_schedule: [
+        [0.0, 0.0],
+        [2.0, 0.4],
+      ],
+      lgd_override: 0.5,
+    },
+  ];
+  const result = sa.computeCecl(HOST_EXPOSURE, scenarios);
+  assert.ok(Math.abs(result.ecl - 11.0) < 1e-12, `${result.ecl}`);
+  assert.equal(result.exposure_id, 'host');
+  assert.equal(result.horizon, 2.0);
+  assert.equal(result.methodology, 'pd_lgd_ead');
+
+  const warm = sa.computeCecl(HOST_EXPOSURE, [], {
+    methodology: 'warm',
+    warm_annual_loss_rate: 0.01,
+  });
+  assert.ok(Math.abs(warm.ecl - 2.0) < 1e-12, `${warm.ecl}`);
+  assert.equal(warm.methodology, 'warm');
+
+  assert.throws(
+    () => sa.computeCecl(HOST_EXPOSURE, [{ id: 'base', weight: '1' }]),
+    (e) => e.kind === 'validation' && /no PD schedule/.test(e.message)
+  );
+  assert.throws(
+    () => sa.computeCecl(HOST_EXPOSURE, [], { methodology: 'warm' }),
+    (e) => e.kind === 'validation' && /warm_annual_loss_rate/.test(e.message)
+  );
+});

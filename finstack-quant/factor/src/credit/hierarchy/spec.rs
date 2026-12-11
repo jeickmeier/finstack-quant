@@ -36,8 +36,7 @@ pub fn dimension_key(dim: &HierarchyDimension) -> &str {
 /// - `Auto` — let the calibration decide based on `min_history`.
 /// - `ForceIssuerBeta` — always run per-issuer regression regardless of history.
 /// - `ForceBucketOnly` — never run per-issuer regression for this issuer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum IssuerBetaOverride {
@@ -52,8 +51,7 @@ pub enum IssuerBetaOverride {
 /// Resolved regression mode stored in the calibrated artifact.
 ///
 /// A `BucketOnly` issuer's betas are all 1.0 and carry no fit statistics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum IssuerBetaMode {
@@ -68,8 +66,7 @@ pub enum IssuerBetaMode {
 /// - `Dynamic` — apply a minimum-history threshold and honour per-issuer overrides.
 /// - `GloballyOff` — every issuer is treated as `BucketOnly`; no per-issuer
 ///   regression is run.  Useful for simpler factor models or data-sparse periods.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum IssuerBetaPolicy {
@@ -107,8 +104,9 @@ impl IssuerBetaPolicy {
 /// Built-in variants (`Rating`, `Region`, `Sector`) have canonical tag keys.
 /// `Custom(key)` reads `issuer_tags[key]` for arbitrary user-defined dimensions
 /// such as `"Currency"` or `"AssetType"`.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum HierarchyDimension {
@@ -126,8 +124,7 @@ pub enum HierarchyDimension {
 ///
 /// The ordering is significant: factor IDs and beta vectors are indexed
 /// positionally from level 0 (broadest) to `levels.len()-1` (narrowest).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditHierarchySpec {
     /// Ordered hierarchy levels, broadest first.
@@ -224,8 +221,7 @@ impl CreditHierarchySpec {
 ///
 /// Uses `BTreeMap` so that serialization is deterministic and two artifacts
 /// built from identical inputs produce byte-identical JSON.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct IssuerTags(pub BTreeMap<String, String>);
 
 /// Factor beta loadings for a single issuer.
@@ -246,8 +242,7 @@ pub struct IssuerTags(pub BTreeMap<String, String>);
 /// entry produce identical numbers. The degenerate-regressor guard in
 /// calibration additionally maps near-zero-information fits to the unit-beta
 /// fallback rather than to `0.0`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IssuerBetas {
     /// Beta on the generic credit PC factor.
@@ -273,8 +268,7 @@ impl IssuerBetas {
 }
 
 /// Source provenance of an issuer's idiosyncratic vol estimate.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum AdderVolSource {
@@ -294,8 +288,7 @@ pub enum AdderVolSource {
 /// Regression quality statistics for a single issuer.
 ///
 /// Only present for `IssuerBeta` mode; `None` for `BucketOnly`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FitQuality {
     /// In-sample coefficient of determination (R²).
@@ -312,8 +305,7 @@ pub struct FitQuality {
 /// Rows are stored sorted by `issuer_id` for wire stability: two calibrations
 /// on identical inputs serialize to byte-identical JSON regardless of
 /// iteration order inside the calibration loop.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IssuerBetaRow {
     /// Unique issuer identifier (e.g. LEI or internal code).

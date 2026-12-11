@@ -13,8 +13,7 @@ use serde::{Deserialize, Serialize};
 /// Each sub-spec is optional; when none are present the resolved waterfall is
 /// identical to the base waterfall. The simulation engine applies them to
 /// each period's copy of the waterfall.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WaterfallRules {
     /// Available-funds / net-WAC cap on named tranches' interest.
@@ -217,8 +216,7 @@ impl WaterfallRules {
 }
 
 /// Available-funds cap (net-WAC cap) specification.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AfcSpec {
     /// Ids of tranches whose interest coupon is capped at the collateral's
@@ -240,8 +238,7 @@ pub struct AfcSpec {
 }
 
 /// Target balance of the deal reserve account, re-evaluated every period.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
@@ -316,8 +313,7 @@ impl ReserveTarget {
 /// notes by priority from interest proceeds first and principal proceeds
 /// for the rest; the collections above it are released to the residual
 /// holder.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TargetOcSpec {
     /// Target overcollateralization as a decimal fraction of the current
@@ -371,8 +367,7 @@ impl TargetOcSpec {
 /// covers senior fees and note coupons whenever interest proceeds fall short.
 /// At legal final the balance retires note principal by priority
 /// (`covers_principal_at_final`) or goes straight to the residual holder.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReserveAccountSpec {
     /// Required balance, re-evaluated every period.
@@ -417,8 +412,7 @@ impl ReserveAccountSpec {
 /// spread. At termination it pays deferred debt coupons; a breached loss trap
 /// then applies remaining interest to debt principal before releasing the
 /// surplus to the residual holder.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExcessSpreadSpec {
     /// Target funded balance of the spread account (currency units).
@@ -450,8 +444,7 @@ pub struct ExcessSpreadSpec {
 ///
 /// `MaxDelinquency` reads the delinquent share of the pool, which is zero
 /// unless the deal carries a `credit_model.delinquency` model.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum StepDownTrigger {
@@ -478,15 +471,11 @@ pub enum StepDownTrigger {
 /// subordination to the juniors. While any trigger is breached the deal reverts
 /// to sequential, so the switch is re-evaluated every period (non-sticky). An
 /// empty `triggers` list steps down purely on the date.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StepDownSpec {
     /// Earliest date principal may switch to pro-rata.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub step_down_date: Date,
     /// Performance triggers; all must pass for the step-down to take effect.
     pub triggers: Vec<StepDownTrigger>,
@@ -494,8 +483,7 @@ pub struct StepDownSpec {
 
 /// One step of a shifting-interest schedule: the senior's share of principal
 /// from `months_from_closing` onward (until the next step).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShiftingInterestStep {
     /// Months from closing at which this senior share takes effect.
@@ -505,8 +493,9 @@ pub struct ShiftingInterestStep {
 }
 
 /// How a shifting-interest schedule value is read.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
@@ -533,8 +522,7 @@ pub enum ShiftMode {
 /// [`ShiftMode::SeniorShare`] each step is the senior's share of unscheduled
 /// principal directly. While any of `triggers` fails the shift reverts to the
 /// full lockout regardless of the schedule.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShiftingInterestSpec {
     /// Id of the senior tranche that receives the shifted principal.
@@ -578,8 +566,7 @@ impl ShiftingInterestSpec {
 /// `min_excess_spread_3m`, an early-amortization event is triggered: the
 /// revolving period ends immediately and the deal begins paying principal down
 /// (amortizing) even before its scheduled revolving-period end.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EarlyAmortizationSpec {
     /// Cumulative-loss fraction (decimal, of the original pool balance) at or
@@ -613,20 +600,13 @@ pub struct EarlyAmortizationSpec {
 /// last payment), any residual funding-account balance is swept to the
 /// outstanding tranches senior-first at deal end, so accumulated principal is
 /// never stranded.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ControlledAccumulationSpec {
     /// First date principal is accumulated into the funding account.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
     /// Date the accumulated funding account is released as a bullet payment.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub bullet_date: Date,
 }

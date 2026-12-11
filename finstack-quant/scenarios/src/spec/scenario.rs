@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 /// - `name`: Optional display name for UI or logs.
 /// - `description`: Optional text describing the intent of the scenario.
 /// - `operations`: Ordered list of [`OperationSpec`] values to execute.
-/// - `priority`: Used by [`compose_scenarios`]
-///   to determine merge ordering (lower numbers run first).
+/// - `priority`: Used by [`compose_scenarios`] to order concatenation
+///   (lower numbers run first); it does not override operations.
 /// - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
 ///   levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].
 ///
@@ -38,8 +38,7 @@ use serde::{Deserialize, Serialize};
 ///     resolution_mode: ResolutionMode::default(),
 /// };
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioSpec {
     /// Unique identifier for this scenario.
@@ -56,14 +55,19 @@ pub struct ScenarioSpec {
     /// List of operations to apply.
     pub operations: Vec<OperationSpec>,
 
-    /// Priority for composition (lower value = higher priority).
+    /// Composition order for [`compose_scenarios`]: lower values are
+    /// concatenated first (ties keep input order). It only orders operations;
+    /// it does not let one scenario override another.
     #[serde(default)]
     pub priority: i32,
 
     /// Resolution mode for hierarchy-targeted operations.
     ///
     /// Only relevant when operations use hierarchy targeting.
-    /// Default: [`ResolutionMode::MostSpecificWins`].
+    /// Default: [`ResolutionMode::MostSpecificWins`]. Under it, every
+    /// expansion at the deepest matched depth of a target survives, so two
+    /// operations that reach a curve at the same depth (e.g. two composed
+    /// scenarios each shocking `Rates/USD` by +25bp) both apply and stack.
     #[serde(default)]
     pub resolution_mode: ResolutionMode,
 }

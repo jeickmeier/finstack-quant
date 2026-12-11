@@ -34,10 +34,10 @@
 //! # Tolerances
 //!
 //! - Closed forms (Black-76, BSM, Bachelier): 5e-9 relative. Adjudicated
-//!   against 50-digit mpmath: finstack-quant's `norm_cdf` (statrs erfc) carries up
-//!   to ~1e-9 relative price error at moderate moneyness, while QuantLib's
-//!   CDF carries up to ~2.5e-9 relative error on far-OTM tail prices (where
-//!   finstack is the more accurate side). See `data/gen_vol_golden.py`.
+//!   against 50-digit mpmath: `norm_cdf` uses full-precision `libm::erfc`,
+//!   while QuantLib's CDF carries up to ~2.5e-9 relative error on far-OTM
+//!   tail prices (where finstack is the more accurate side). See
+//!   `data/gen_vol_golden.py`.
 //! - SABR: 1e-10 relative. Lognormal vol, and normal vol for beta > 0, are
 //!   the same Hagan (2002) formulas as QuantLib. Normal vol at beta = 0 is
 //!   not: QuantLib's `sabrVolatility(..., Normal)` has no beta = 0 special
@@ -454,7 +454,7 @@ fn test_vol_models_quantlib_parity() {
                             q: *dividend_yield,
                             model: params,
                         };
-                    finstack_quant_models::closed_form::heston_call_price_fourier(
+                    finstack_quant_models::closed_form::heston_price(
                         &finstack_quant_models::types::OptionContractParams {
                             spot: *spot,
                             strike: *strike,

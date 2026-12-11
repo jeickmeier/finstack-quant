@@ -1,6 +1,6 @@
 //! Bond constructors, factory methods, and schedule building.
 
-use finstack_quant_cashflows::builder::CashFlowSchedule;
+use finstack_quant_cashflows::builder::{CashFlowSchedule, CompiledCashFlowPlan};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, StubKind};
@@ -15,14 +15,19 @@ use super::CashflowSpec;
 use super::definitions::{Bond, BondSettlementConvention, CallPut, CallPutSchedule};
 use super::return_floor::ReturnFloorSpec;
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static SCHEDULE_COMPILES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static SCHEDULE_PROJECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Terms of a floating-rate note built by [`Bond::floating`] and
 /// [`Bond::floating_with_convention`].
 ///
 /// The coupon pays the projected index rate plus `spread_bp`, accrued with
 /// `day_count` over periods of `frequency`; settlement, calendar and
 /// business-day convention come from the regional bond convention.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FloatingBondParams {
     /// Unique identifier for the bond.
@@ -33,22 +38,13 @@ pub struct FloatingBondParams {
     pub forward_curve_id: CurveId,
     /// Exact spread over the index in basis points (200 = 2%).
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub spread_bp: Decimal,
     /// Issue date: start of the first coupon period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
     /// Maturity date: end of the last coupon period and redemption date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Coupon payment and reset frequency, e.g. `3M`.
     pub frequency: finstack_quant_core::dates::Tenor,
@@ -831,21 +827,37 @@ impl Bond {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> Result<CashFlowSchedule> {
-        use finstack_quant_cashflows::builder::CashFlowSchedule;
-
-        // If custom cashflows are set, return them directly
-        if let Some(ref custom) = self.custom_cashflows {
+        if let Some(custom) = &self.custom_cashflows {
             return Ok(custom.clone());
         }
+        Self::project_cashflow_plan(&self.compile_cashflow_plan()?, curves, as_of)
+    }
 
-        // Build the schedule using the cashflow builder and cashflow_spec
-        let mut b = CashFlowSchedule::builder();
-        let _ = b.principal(self.notional, self.issue_date, self.maturity);
+    /// Compile the contractual terms of a bond without a schedule override.
+    pub(crate) fn compile_cashflow_plan(&self) -> Result<CompiledCashFlowPlan> {
+        let mut builder = CashFlowSchedule::builder();
+        let _ = builder.principal(self.notional, self.issue_date, self.maturity);
+        self.cashflow_spec.add_to_builder(&mut builder)?;
+        #[cfg(test)]
+        SCHEDULE_COMPILES.with(|n| n.set(n.get() + 1));
+        builder.compile_plan()
+    }
 
-        self.cashflow_spec.add_to_builder(&mut b)?;
-
-        // Build the schedule with market curves for floating rate computation
-        b.build_as_of(curves, as_of)
+    /// Project amounts for one scenario using the bond's contractual dates.
+    ///
+    /// # Arguments
+    ///
+    /// * `plan` - Contractual dates and amounts compiled from the original bond.
+    /// * `curves` - Projection curves and published benchmark fixings for this scenario.
+    /// * `as_of` - Observation cutoff for the fixing history.
+    pub(crate) fn project_cashflow_plan(
+        plan: &CompiledCashFlowPlan,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> Result<CashFlowSchedule> {
+        #[cfg(test)]
+        SCHEDULE_PROJECTIONS.with(|n| n.set(n.get() + 1));
+        plan.project_as_of(curves, as_of)
     }
 
     /// Create an example floating-rate note (FRN) for testing and documentation.

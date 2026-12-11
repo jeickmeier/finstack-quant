@@ -88,11 +88,9 @@ References: Black & Scholes (1973); Merton (1973); Garman & Kohlhagen (1983).
 |------|-------|
 | `geometric_asian_price` | Exact under geometric averaging (Kemna-Vorst) |
 | `arithmetic_asian_tw_price` | Turnbull-Wakeman two-moment lognormal match |
-| `geometric_asian_price_times` | Arbitrary (unequally spaced) fixing schedule (`AsianFixingSchedule`: expiry, discount factor, fixing times), `-> Result<f64>` |
-| `arithmetic_asian_tw_price_times` | Same, Turnbull-Wakeman |
 
 Equal-spacing entry points take `(spot, strike, time, rate, div_yield, vol,
-num_fixings, option_type)`; the `_times` variants also end in `option_type`. `num_fixings == 0` selects the continuous-monitoring limit for
+num_fixings, option_type)`. `num_fixings == 0` selects the continuous-monitoring limit for
 the geometric forms; for the arithmetic forms it returns `0.0` (no average can
 be formed).
 
@@ -227,7 +225,7 @@ P_j = 0.5 + (1/π) ∫₀^∞ Re[e^(-iφ·ln K) · ψ_j(φ) / (iφ)] dφ
 
 | Item | Notes |
 |------|-------|
-| `heston_call_price_fourier` | `(&OptionContractParams, &HestonParams, Option<&HestonFourierSettings>) -> Result<f64>` |
+| `heston_price` | `(&OptionContractParams, &HestonParams, Option<&HestonFourierSettings>) -> Result<f64>`; call or put by `option_type` |
 | `heston_put_price_fourier` | same, via put-call parity |
 | `HestonParams` | Canonical variance dynamics with checked construction |
 | `HestonFourierSettings` | `u_max`, `panels`, `gl_order`; `new()` / `validate()` |
@@ -331,7 +329,7 @@ use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use finstack_quant_models::closed_form::{
     barrier::{barrier_price, BarrierParams},
     bs_greeks, bs_price,
-    heston_call_price_fourier,
+    heston_price,
     implied_vol::bs_implied_vol,
 };
 
@@ -365,7 +363,7 @@ assert!(ko < price);
 
 // Heston with adaptive quadrature settings.
 let model = finstack_quant_models::volatility::heston::HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7)?;
-let heston = heston_call_price_fourier(&market.contract(), &model, None)?;
+let heston = heston_price(&market.contract(), &model, None)?;
 assert!(heston > 0.0 && heston < spot);
 # Ok::<(), finstack_quant_core::Error>(())
 ```

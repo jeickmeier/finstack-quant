@@ -25,6 +25,40 @@ mod schema_roundtrip {
         assert_eq!(json, json2, "{label}: roundtrip should be stable");
     }
 
+    /// Sequential A/B deal with an accrual (Z) tranche, exercising the
+    /// `accrual` tranche type that the registry examples do not cover.
+    fn accrual_cmo() -> AgencyCmo {
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::money::Money;
+        use finstack_quant_core::types::{CurveId, InstrumentId};
+        use finstack_quant_valuations::instruments::fixed_income::cmo::{
+            CmoTranche, CmoTrancheType, CmoWaterfall,
+        };
+        use finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::AgencyProgram;
+        use time::macros::date;
+
+        let mut z =
+            CmoTranche::sequential("Z", Money::from((30_000_000_i64, Currency::USD)), 0.04, 3);
+        z.tranche_type = CmoTrancheType::Accrual;
+        let tranches = vec![
+            CmoTranche::sequential("A", Money::from((40_000_000_i64, Currency::USD)), 0.035, 1),
+            CmoTranche::sequential("B", Money::from((30_000_000_i64, Currency::USD)), 0.04, 2),
+            z,
+        ];
+        AgencyCmo::builder()
+            .id(InstrumentId::new("FNR-2024-3-Z"))
+            .deal_name("FNR 2024-3".into())
+            .agency(AgencyProgram::Fnma)
+            .issue_date(date!(2024 - 01 - 01))
+            .waterfall(CmoWaterfall::new(tranches))
+            .reference_tranche_id("Z".to_string())
+            .collateral_wac(0.045)
+            .collateral_wam_months(360)
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .build()
+            .expect("cmo accrual example")
+    }
+
     #[test]
     #[allow(clippy::expect_used)]
     fn every_registry_example_envelope_roundtrips_stably() {
@@ -46,9 +80,7 @@ mod schema_roundtrip {
 
         let accrual = InstrumentEnvelope {
             schema: InstrumentSchema::CURRENT,
-            instrument: InstrumentJson::AgencyCmo(
-                AgencyCmo::example_accrual().expect("cmo accrual example"),
-            ),
+            instrument: InstrumentJson::AgencyCmo(accrual_cmo()),
         };
         assert_envelope_roundtrip_stable("agency_cmo_accrual", &accrual);
     }
@@ -989,15 +1021,6 @@ mod instrument_schema_drift {
                 Some(1),
                 "{context}: IM MPOR must be at least one day"
             );
-            assert_eq!(
-                schema
-                    .pointer(
-                        "/$defs/MarginCallTiming/properties/notification_deadline_hours/maximum",
-                    )
-                    .and_then(Value::as_u64),
-                Some(23),
-                "{context}: notification deadline must be a valid hour"
-            );
         }
     }
 
@@ -1006,12 +1029,10 @@ mod instrument_schema_drift {
         for (category, name, has_csa_fields) in [
             ("credit_derivatives", "cds_index", true),
             ("credit_derivatives", "credit_default_swap", true),
-            ("equity", "levered_real_estate_equity", false),
             ("equity", "trs_equity", true),
             ("fixed_income", "structured_credit", true),
             ("fixed_income", "trs_fixed_income_index", true),
             ("rates", "interest_rate_swap", true),
-            ("rates", "repo", false),
         ] {
             let schema = checked_in_schema(category, name);
             assert_margin_metadata(&schema, &format!("{category}/{name}"), has_csa_fields);

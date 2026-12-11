@@ -9,7 +9,6 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use finstack_quant_core::types::UnderlyingId;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::market::conventions::ids::SwaptionConventionId;
 
 /// Volatility quotes for option and swaption surface calibration.
@@ -24,7 +23,6 @@ use finstack_quant_valuations_core::market::conventions::ids::SwaptionConvention
 /// ```rust
 /// use finstack_quant_calibration::quotes::VolQuote;
 /// use finstack_quant_calibration::quotes::QuoteId;
-/// use finstack_quant_models::types::OptionType;
 /// use finstack_quant_core::dates::Date;
 /// use finstack_quant_core::types::UnderlyingId;
 ///
@@ -34,7 +32,6 @@ use finstack_quant_valuations_core::market::conventions::ids::SwaptionConvention
 ///     expiry: Date::from_calendar_date(2024, time::Month::December, 20).unwrap(),
 ///     strike: 4500.0,
 ///     vol: 0.20, // 20% implied volatility
-///     option_type: OptionType::Call,
 /// };
 /// ```
 ///
@@ -58,8 +55,7 @@ use finstack_quant_valuations_core::market::conventions::ids::SwaptionConvention
 /// ```
 // The externally tagged shape makes each quote payload's concrete kind
 // explicit while keeping every nested field fully typed.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[allow(clippy::large_enum_variant)]
 pub enum VolQuote {
@@ -70,33 +66,25 @@ pub enum VolQuote {
         /// Underlying identifier
         underlying: UnderlyingId,
         /// Option expiry
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         expiry: Date,
         /// Strike
         strike: f64,
         /// Implied volatility in decimal units (for example, `0.20` for 20%).
+        ///
+        /// Calls and puts at one strike share a Black implied volatility
+        /// under put-call parity, so the quote carries no payoff direction.
         vol: f64,
-        /// Option type (Call or Put).
-        option_type: OptionType,
     },
     /// Interest rate swaption implied volatility quote.
     SwaptionVol {
         /// Unique identifier for the quote.
         id: QuoteId,
         /// Option expiry
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         expiry: Date,
         /// Underlying swap maturity date
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         maturity: Date,
         /// Strike rate
         strike: f64,
@@ -116,10 +104,7 @@ pub enum VolQuote {
         /// Unique identifier for the quote.
         id: QuoteId,
         /// Cap/floor maturity or caplet expiry.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         expiry: Date,
         /// Strike rate.
         strike: f64,

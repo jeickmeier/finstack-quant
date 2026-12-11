@@ -43,8 +43,9 @@ use crate::types::{OptionMarketParams, OptionType};
 use crate::volatility::implied_vol_bachelier;
 
 /// A closed-form model and the option terms it reads.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum OptionModel {
     /// Black-Scholes-Merton on spot with continuous rate and dividend yield.
@@ -93,8 +94,9 @@ pub enum OptionModel {
 }
 
 /// What the calculation solves for.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum OptionSolve {
     /// Price the option at a volatility.
@@ -113,8 +115,9 @@ pub enum OptionSolve {
 }
 
 /// One option calculation request: a model with its terms and what to solve.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct OptionCalculation {
     /// Closed-form model and option terms.
@@ -124,8 +127,9 @@ pub struct OptionCalculation {
 }
 
 /// Greeks of the calculated option, by model family.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OptionGreeks {
     /// Black-Scholes Greeks.
@@ -135,10 +139,11 @@ pub enum OptionGreeks {
 }
 
 /// Result of an [`OptionCalculation`].
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(feature="json-schema", schemars(extend("required"=["price","implied_vol","greeks"])))]
+#[schemars(extend("required"=["price","implied_vol","greeks"]))]
 pub struct OptionCalculationResult {
     /// Option price per unit: computed for a price solve, the supplied price
     /// for an implied-volatility solve.

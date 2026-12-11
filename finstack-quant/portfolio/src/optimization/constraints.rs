@@ -5,8 +5,7 @@ use super::universe::PositionFilter;
 use serde::{Deserialize, Serialize};
 
 /// Inequality/equality operator.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Inequality {
     /// Less‑than or equal: `lhs <= rhs`.
@@ -44,13 +43,15 @@ impl std::str::FromStr for Inequality {
 }
 
 /// Declarative constraint specification.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Constraint {
     /// General metric bound, e.g. duration `<= 4.0`.
     MetricBound {
-        /// Human‑readable label for debugging/diagnostics.
+        /// Name the bound's slack is reported under. Unlabeled bounds report
+        /// as `metric_bound[<index>]` (their index in the constraint list);
+        /// two constraints reporting under one name (including `budget` and
+        /// the turnover cap's name) are rejected.
         label: Option<String>,
         /// Metric expression on the left‑hand side.
         metric: MetricExpr,
@@ -61,6 +62,14 @@ pub enum Constraint {
     },
 
     /// Weight bounds for all positions matching the filter.
+    ///
+    /// For an existing position the first matching bound replaces the
+    /// weighting scheme's default box (long `[0, 1]`, short or negative-PV
+    /// `[-1, 0]`, `UnitScaling` `[0, ∞)`), so a bound may widen it: a 130/30
+    /// `[-0.3, 1.3]` allows leverage and a sign flip, and a cap on a
+    /// negative-PV holding is the range the solver uses. Further matching
+    /// bounds, and a candidate's own `min_weight`/`max_weight`, intersect;
+    /// an empty intersection is an error naming the position.
     WeightBounds {
         /// Human‑readable label for debugging/diagnostics.
         label: Option<String>,
@@ -81,6 +90,9 @@ pub enum Constraint {
     },
 
     /// Budget/normalization constraint: usually `∑ w_i == 1.0`.
+    ///
+    /// Without one, the optimizer keeps the starting book's net share,
+    /// `∑ w_i == ∑ w0_i` (net / gross: 1 for a long-only book).
     Budget {
         /// Right‑hand side constant (typically 1.0 for normalization).
         rhs: f64,

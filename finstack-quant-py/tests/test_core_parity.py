@@ -94,11 +94,7 @@ from finstack_quant.models.credit import RatingFactorTable
         (
             FxDeltaVolSurface,
             ("curve", ("EUR", Currency("USD")), [1.0], [0.09], [0.015], [0.007]),
-            {
-                "delta_convention": "forward_unadjusted",
-                "atm_convention": "delta_neutral_straddle",
-                "butterfly_convention": "smile",
-            },
+            {},
         ),
     ],
 )
@@ -157,9 +153,6 @@ def test_fx_delta_vol_surface_rejects_boolean_quotes(field: str, boolean: bool |
         FxDeltaVolSurface(
             "EURUSD",
             "EUR/USD",
-            delta_convention="forward_unadjusted",
-            atm_convention="delta_neutral_straddle",
-            butterfly_convention="smile",
             **{**quotes, field: [boolean]},  # type: ignore[arg-type]
         )
 
@@ -999,9 +992,6 @@ class TestMarketContextParity:
                 [0.12],
                 [0.01],
                 [0.002],
-                delta_convention="forward_unadjusted",
-                atm_convention="delta_neutral_straddle",
-                butterfly_convention="smile",
             )
         )
         assert mc.get_fx_delta_vol_surface("SHARED").id == "SHARED"

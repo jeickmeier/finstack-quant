@@ -14239,7 +14239,6 @@ export type Id249 = string;
  */
 export type Function =
   | "lag"
-  | "lead"
   | "diff"
   | "pct_change"
   | "cum_sum"
@@ -14507,17 +14506,6 @@ export type BasketExpense =
       amount: Money99;
       type: "accrued";
     };
-/**
- * Co-terminal vs non-co-terminal Bermudan exercise.
- *
- * This distinction affects pricing methodology and calibration:
- * - Co-terminal: All exercise dates lead to the same swap end date
- * - Non-co-terminal: Each exercise date may have a different remaining swap tenor
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "BermudanType".
- */
-export type BermudanType = "co_terminal" | "non_co_terminal";
 /**
  * Binary operators for expressions.
  *
@@ -15380,20 +15368,6 @@ export type DynamicRecoveryModel =
       };
     };
 /**
- * Explicit stochastic model policy for path-dependent equity structures.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "EquityPathModel".
- */
-export type EquityPathModel = "atm_term_gbm";
-/**
- * Corporate-action treatment of historical equity price observations.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "EquityPriceSeriesPolicy".
- */
-export type EquityPriceSeriesPolicy = "adjusted" | "raw";
-/**
  * Exercise schedule convention for option models.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
@@ -15600,13 +15574,6 @@ export type FutureOptionSettlement =
  */
 export type FxConversionPolicy = "cashflow_date" | "period_end";
 /**
- * Pair/venue FX delta quoting convention selected by the contract.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "FxDeltaConventionKind".
- */
-export type FxDeltaConventionKind = "spot" | "forward" | "premium_adjusted_spot" | "premium_adjusted_forward";
-/**
  * Settlement profile of the FX option.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
@@ -15664,7 +15631,7 @@ export type FxSpotBasis =
  * This interface was referenced by `SharedDefs`'s JSON-Schema
  * via the `definition` "ImMethodology".
  */
-export type ImMethodology = "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+export type ImMethodology = "haircut" | "simm" | "schedule" | "clearing_house";
 /**
  * Pricing mode for CDS indices.
  *
@@ -15678,7 +15645,7 @@ export type IndexPricing = "single_curve" | "constituents";
  * This interface was referenced by `SharedDefs`'s JSON-Schema
  * via the `definition` "IndexationMethod".
  */
-export type IndexationMethod = "canadian" | "tips" | "uk" | "french" | "japanese";
+export type IndexationMethod = "canadian" | "tips" | "uk" | "french";
 /**
  * Expiry convention of the annualized inflation-option volatility surface.
  *
@@ -16097,8 +16064,9 @@ export type PikSchedule =
 /**
  * Pool type classification.
  *
- * Distinguishes between generic (TBA-eligible) pools and specified pools
- * with known characteristics.
+ * Labels a pool as generic (TBA-eligible) or specified. The label is
+ * informational metadata carried with the instrument: pricing, prepayment
+ * and metrics treat both variants identically.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
  * via the `definition` "PoolType".
@@ -16268,23 +16236,6 @@ export type RecipientType =
  * via the `definition` "RepoDayCountWire".
  */
 export type RepoDayCountWire = "act_360" | "act_365f";
-/**
- * Repo margin type.
- *
- * Different margin mechanisms offer varying levels of protection
- * and operational complexity.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "RepoMarginType".
- */
-export type RepoMarginType = "none" | "mark_to_market" | "net_exposure" | "triparty";
-/**
- * Type of repurchase agreement.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "RepoType".
- */
-export type RepoType = "term" | "open" | "overnight";
 /**
  * Where the interest earned on the deal reserve account is paid.
  *
@@ -17546,10 +17497,9 @@ export interface SharedDefs {
   BasketConstituent?: BasketConstituent;
   BasketExpense?: BasketExpense;
   BasketPricingConfig?: BasketPricingConfig1;
-  BermudanCallProvision?: BermudanCallProvision;
+  BermudanCallProvision?: BermudanCallProvision1;
   BermudanSchedule?: BermudanSchedule1;
   BermudanSwaption?: BermudanSwaption;
-  BermudanType?: BermudanType;
   BinOp?: BinOp;
   Bond?: Bond;
   BondFuture?: BondFuture;
@@ -17677,8 +17627,6 @@ export interface SharedDefs {
   EquityFutureOption?: EquityFutureOption;
   EquityOption?: EquityOption;
   EquityOptionExercise?: EquityOptionExercise;
-  EquityPathModel?: EquityPathModel;
-  EquityPriceSeriesPolicy?: EquityPriceSeriesPolicy;
   EquityTotalReturnFuture?: EquityTotalReturnFuture;
   EquityTotalReturnSwap?: EquityTotalReturnSwap;
   EquityUnderlyingParams?: EquityUnderlyingParams1;
@@ -17713,7 +17661,6 @@ export interface SharedDefs {
   FxBarrierOption?: FxBarrierOption;
   FxConversionPolicy?: FxConversionPolicy;
   FxDeltaConvention?: FxDeltaConvention1;
-  FxDeltaConventionKind?: FxDeltaConventionKind;
   FxDigitalOption?: FxDigitalOption;
   FxForward?: FxForward;
   FxFuture?: FxFuture;
@@ -17765,7 +17712,6 @@ export interface SharedDefs {
   LossRecognition?: LossRecognition;
   MakeWholeSpec?: MakeWholeSpec;
   ManagementFeeType?: ManagementFeeType;
-  MarginCallTiming?: MarginCallTiming1;
   MarginStep?: MarginStep;
   MarginTenor?: MarginTenor;
   MarketConditions?: MarketConditions1;
@@ -17845,9 +17791,6 @@ export interface SharedDefs {
   RepLine?: RepLine;
   Repo?: Repo;
   RepoDayCountWire?: RepoDayCountWire;
-  RepoMarginSpec?: RepoMarginSpec;
-  RepoMarginType?: RepoMarginType;
-  RepoType?: RepoType;
   ReserveAccountSpec?: ReserveAccountSpec;
   ReserveInterestDestination?: ReserveInterestDestination;
   ReserveTarget?: ReserveTarget;
@@ -18754,7 +18697,8 @@ export interface AgencyMbsPassthrough {
   original_face: Money4;
   pool_id: Id2;
   /**
-   * Pool type (generic or specified).
+   * Pool type label (generic or specified). Informational only: no
+   * pricing, prepayment or metric calculation reads it.
    */
   pool_type?: "generic" | "specified";
   prepayment_spec: PrepaymentModelSpec;
@@ -31176,13 +31120,6 @@ export interface Autocallable {
    */
   past_fixings?: [Date1, number][];
   /**
-   * Explicit path model selection.
-   *
-   * `AtmTermGbm` is an ATM-term-structure approximation and does not model
-   * equity strike skew; callers must opt into that limitation.
-   */
-  path_model: "atm_term_gbm";
-  /**
    * Contractual payment dates for coupons and early redemption.
    *
    * Each entry corresponds to `observation_dates` at the same index.
@@ -33294,7 +33231,7 @@ export interface InflationLinkedBond {
   /**
    * Indexation method
    */
-  indexation_method: "canadian" | "tips" | "uk" | "french" | "japanese";
+  indexation_method: "canadian" | "tips" | "uk" | "french";
   inflation_index_id: Id49;
   instrument_pricing_overrides?: InstrumentPricingOverrides12;
   issue_date: Date59;
@@ -34323,7 +34260,6 @@ export interface CsaSpec {
    * Contractual business-day calendar for calls and settlements.
    */
   calendar_id: string;
-  call_timing: MarginCallTiming;
   collateral_curve_id: Id54;
   eligible_collateral: EligibleCollateralSchedule;
   /**
@@ -34338,27 +34274,6 @@ export interface CsaSpec {
    */
   im_params?: ImParameters | null;
   vm_params: VmParameters;
-}
-/**
- * Margin call timing parameters.
- */
-export interface MarginCallTiming {
-  /**
-   * Grace period for collateral delivery (business days)
-   */
-  delivery_grace_days: number;
-  /**
-   * Dispute resolution window (business days)
-   */
-  dispute_resolution_days: number;
-  /**
-   * Notification deadline (hours after valuation, e.g., 13:00 local time)
-   */
-  notification_deadline_hours: number;
-  /**
-   * Response deadline (hours after notification)
-   */
-  response_deadline_hours: number;
 }
 /**
  * Eligible collateral schedule.
@@ -34376,13 +34291,6 @@ export interface EligibleCollateralSchedule {
    * List of eligible collateral types with haircuts
    */
   eligible: CollateralEligibility[];
-  /**
-   * Whether rehypothecation of posted collateral is permitted
-   *
-   * For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-   * For VM, rehypothecation may be permitted by bilateral agreement.
-   */
-  rehypothecation_allowed?: boolean;
 }
 /**
  * Single collateral eligibility entry.
@@ -34489,7 +34397,7 @@ export interface ImParameters {
    *
    * Options include SIMM, regulatory schedule, or CCP methodology.
    */
-  methodology: "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+  methodology: "haircut" | "simm" | "schedule" | "clearing_house";
   /**
    * Margin Period of Risk in business days.
    *
@@ -38018,7 +37926,7 @@ export interface FloatLegSpec4 {
  *
  * ```
  * use finstack_quant_valuations_rates::swaption::{
- *     BermudanSwaption, BermudanSchedule, BermudanType,
+ *     BermudanSwaption, BermudanSchedule,
  * };
  * use finstack_quant_valuations_core::instruments::SettlementType;
  *
@@ -38031,10 +37939,6 @@ export interface FloatLegSpec4 {
  */
 export interface BermudanSwaption {
   attributes: Attributes22;
-  /**
-   * Co-terminal or non-co-terminal exercise
-   */
-  bermudan_type: "co_terminal" | "non_co_terminal";
   exercise_schedule: BermudanSchedule;
   id: Id71;
   instrument_pricing_overrides?: InstrumentPricingOverrides21;
@@ -38954,6 +38858,9 @@ export interface FutureOptionExercise {
 /**
  * Interest rate option instrument.
  *
+ * Every caplet and floorlet is European and cash-settled; the contract has no
+ * exercise-style or settlement election.
+ *
  * # Pre-1.0 API evolution
  *
  * Compounded-RFR contractual terms and contractual spread are typed public
@@ -38974,10 +38881,6 @@ export interface CapFloor {
   calendar_id?: Id9 | null;
   day_count: DayCount24;
   discount_curve_id: Id78;
-  /**
-   * Exercise style (defaults to European; caps/floors are virtually always European)
-   */
-  exercise_style?: "european" | "american" | "bermudan";
   forward_curve_id: Id79;
   frequency: Tenor13;
   id: Id80;
@@ -39014,10 +38917,6 @@ export interface CapFloor {
    */
   rate_option_type: "cap" | "floor" | "caplet" | "floorlet";
   scenario_pricing_overrides?: ScenarioPricingOverrides24;
-  /**
-   * Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)
-   */
-  settlement?: "physical" | "cash";
   spread_bp?: Decimal25;
   start_date: Date80;
   strike: Decimal26;
@@ -40480,26 +40379,11 @@ export interface Repo {
   haircut: number;
   id: Id96;
   instrument_pricing_overrides?: InstrumentPricingOverrides28;
-  /**
-   * Optional margin specification for mark-to-market margining.
-   *
-   * When present, enables margin call generation, collateral valuation,
-   * and margin interest calculations. See [`RepoMarginSpec`] for details.
-   */
-  margin_spec?: RepoMarginSpec | null;
   maturity: Date87;
   metric_pricing_overrides?: MetricPricingOverrides28;
   repo_rate: Decimal31;
-  /**
-   * Type of repo
-   */
-  repo_type: "term" | "open" | "overnight";
   scenario_pricing_overrides?: ScenarioPricingOverrides28;
   start_date: Date88;
-  /**
-   * Whether this is a tri-party repo
-   */
-  triparty: boolean;
 }
 /**
  * Attributes for scenario selection and tagging
@@ -40723,134 +40607,6 @@ export interface CollateralSpec {
 export interface InstrumentPricingOverrides28 {
   market_quotes?: DB0A5Fc543381Da6A5722;
   model_config?: D_572Ad1Befb7D94914652;
-}
-/**
- * GMRA 2011 compliant repo margin specification.
- *
- * Defines margin maintenance parameters for repurchase agreements
- * following GMRA 2011 standards.
- *
- * # Example
- *
- * ```
- * use finstack_quant_margin::types::{EligibleCollateralSchedule, MarginTenor, RepoMarginSpec, RepoMarginType};
- *
- * let margin_spec = RepoMarginSpec {
- *     margin_type: RepoMarginType::MarkToMarket,
- *     margin_ratio: 1.02,           // 2% over-collateralization
- *     margin_call_threshold: 0.01,  // 1% deviation triggers call
- *     call_frequency: MarginTenor::Daily,
- *     settlement_lag: 1,
- *     pays_margin_interest: true,
- *     margin_interest_rate: Some(0.05),
- *     substitution_allowed: true,
- *     eligible_substitutes: Some(EligibleCollateralSchedule::us_treasuries()?),
- * };
- * # Ok::<(), finstack_quant_core::Error>(())
- * ```
- *
- * # GMRA 2011 References
- *
- * - Paragraph 4: Margin Maintenance
- * - Paragraph 5: Income Payments
- * - Paragraph 8: Substitution
- * - Annex I: Margin Ratio and Haircut
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "RepoMarginSpec".
- */
-export interface RepoMarginSpec {
-  /**
-   * Tenor of margin valuation and calls.
-   */
-  call_frequency: "daily" | "weekly" | "monthly" | "on_demand";
-  /**
-   * Eligible collateral for substitution (if allowed).
-   */
-  eligible_substitutes?: EligibleCollateralSchedule1 | null;
-  /**
-   * Percentage deviation that triggers a margin call.
-   *
-   * E.g., 0.01 = 1% deviation from margin ratio triggers a call.
-   * If the current ratio falls below `margin_ratio * (1 - threshold)`,
-   * a margin call is generated.
-   */
-  margin_call_threshold: number;
-  /**
-   * Margin interest rate (if applicable).
-   *
-   * Typically tied to overnight rates (Fed Funds, SONIA, ESTR).
-   */
-  margin_interest_rate?: number | null;
-  /**
-   * Margin ratio (e.g., 1.02 = 102% collateralization required).
-   *
-   * GMRA typically expresses this as the ratio of Market Value
-   * of Securities to Purchase Price.
-   */
-  margin_ratio: number;
-  /**
-   * Type of margin mechanism.
-   */
-  margin_type: "none" | "mark_to_market" | "net_exposure" | "triparty";
-  /**
-   * Whether margin interest is paid on cash margin transfers.
-   *
-   * Under GMRA, the parties may agree to pay interest on
-   * cash margin transfers.
-   */
-  pays_margin_interest: boolean;
-  /**
-   * Settlement lag for margin transfers (business days).
-   *
-   * GMRA standard is typically same-day (0) or next-day (1).
-   */
-  settlement_lag: number;
-  /**
-   * Whether collateral substitution is permitted.
-   *
-   * GMRA Paragraph 8 governs substitution rights.
-   */
-  substitution_allowed: boolean;
-}
-/**
- * Eligible collateral schedule with haircuts.
- *
- * Defines the complete set of collateral types accepted under a CSA
- * or margin agreement, along with associated haircuts and constraints.
- *
- * # Example
- *
- * ```
- * use finstack_quant_margin::types::{CollateralEligibility, EligibleCollateralSchedule};
- *
- * // Start from a standard schedule (BCBS-IOSCO compliant)
- * let schedule = EligibleCollateralSchedule::bcbs_standard()?;
- * # let _ = schedule;
- * # Ok::<(), finstack_quant_core::Error>(())
- * ```
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "EligibleCollateralSchedule".
- */
-export interface EligibleCollateralSchedule1 {
-  /**
-   * Default haircut for unlisted collateral (if accepted)
-   *
-   * If None, only explicitly listed collateral types are accepted.
-   */
-  default_haircut?: number | null;
-  /**
-   * List of eligible collateral types with haircuts
-   */
-  eligible: CollateralEligibility[];
-  /**
-   * Whether rehypothecation of posted collateral is permitted
-   *
-   * For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-   * For VM, rehypothecation may be permitted by bilateral agreement.
-   */
-  rehypothecation_allowed?: boolean;
 }
 /**
  * Metric-time pricing configuration.
@@ -43182,15 +42938,6 @@ export interface VarianceSwap {
    */
   previous_close_date?: Date1 | null;
   /**
-   * Corporate-action policy applied to all historical price series.
-   *
-   * The selected policy is declarative: input series must already conform to
-   * it. `Adjusted` is appropriate for single-stock variance where splits
-   * must not create artificial returns; `Raw` is explicit for official index
-   * levels or contracts whose calculation agent retains raw observations.
-   */
-  price_series_policy: "adjusted" | "raw";
-  /**
    * Method for calculating realized variance (defaults to CloseToClose)
    */
   realized_var_method?: "close_to_close" | "parkinson" | "garman_klass" | "rogers_satchell" | "yang_zhang";
@@ -45299,18 +45046,10 @@ export interface Attributes44 {
   tags?: string[];
 }
 /**
- * Pair/venue delta convention and premium currency.
+ * Premium-currency convention for the premium-adjusted delta metrics.
  */
 export interface FxDeltaConvention {
-  /**
-   * Delta convention quoted by the venue.
-   */
-  kind: "spot" | "forward" | "premium_adjusted_spot" | "premium_adjusted_forward";
   premium_currency: Currency21;
-  /**
-   * Non-empty market venue or quoting-source identifier.
-   */
-  venue: string;
 }
 /**
  * Instrument-owned pricing inputs.
@@ -49941,13 +49680,6 @@ export interface CliquetOption {
    */
   past_fixings?: [Date1, number][];
   /**
-   * Explicit path model selection.
-   *
-   * `AtmTermGbm` is an ATM-term-structure approximation and does not model
-   * equity strike skew; callers must opt into that limitation.
-   */
-  path_model: "atm_term_gbm";
-  /**
    * Payoff aggregation type (default: Additive)
    */
   payoff_type?: "additive" | "multiplicative";
@@ -50644,10 +50376,6 @@ export interface Tarn {
    * future coupon date without coupon accrual.
    */
   target_coupon: number;
-  /**
-   * Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-   */
-  vol_surface_id?: Id9 | null;
 }
 /**
  * Attributes for scenario selection.
@@ -50952,10 +50680,6 @@ export interface ScenarioPricingOverrides64 {
 export interface Snowball {
   attributes: Attributes66;
   /**
-   * Optional Bermudan call provision.
-   */
-  call_provision?: BermudanCallProvision | null;
-  /**
    * Optional cap on each period coupon.
    */
   coupon_cap?: number | null;
@@ -50992,10 +50716,6 @@ export interface Snowball {
    * Snowball or inverse floater variant.
    */
   variant: "snowball" | "inverse_floater";
-  /**
-   * Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-   */
-  vol_surface_id?: Id9 | null;
 }
 /**
  * Attributes.
@@ -51011,31 +50731,6 @@ export interface Attributes66 {
    * User-defined tags for categorization.
    */
   tags?: string[];
-}
-/**
- * Bermudan call provision for callable exotics.
- *
- * Allows the issuer to terminate the note on specified call dates
- * at a specified call price (typically par).
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "BermudanCallProvision".
- */
-export interface BermudanCallProvision {
-  /**
-   * Dates on which the issuer can call (must be sorted ascending).
-   */
-  call_dates: Date1[];
-  /**
-   * End of the no-call (lockout) period. Call dates on or before this
-   * date are dropped (exclusive bound); `None` means no lockout.
-   */
-  lockout_end?: Date1 | null;
-  /**
-   * Redemption price in percent of par (`100.0` = par). The pricer pays
-   * `notional * price_pct_of_par / 100` at exercise.
-   */
-  price_pct_of_par: number;
 }
 /**
  * Parsed financial tenor.
@@ -53535,7 +53230,7 @@ export interface ValuationDiscounts {
  */
 export interface CallableRangeAccrual {
   attributes: Attributes73;
-  call_provision: BermudanCallProvision1;
+  call_provision: BermudanCallProvision;
   id: Id235;
   instrument_pricing_overrides?: InstrumentPricingOverrides72;
   metric_pricing_overrides?: MetricPricingOverrides72;
@@ -53558,12 +53253,9 @@ export interface Attributes73 {
   tags?: string[];
 }
 /**
- * Bermudan call provision for callable exotics.
- *
- * Allows the issuer to terminate the note on specified call dates
- * at a specified call price (typically par).
+ * Bermudan call provision.
  */
-export interface BermudanCallProvision1 {
+export interface BermudanCallProvision {
   /**
    * Dates on which the issuer can call (must be sorted ascending).
    */
@@ -59289,6 +58981,31 @@ export interface BasketPricingConfig1 {
   fx_policy: "cashflow_date" | "period_end";
 }
 /**
+ * Bermudan call provision for callable exotics.
+ *
+ * Allows the issuer to terminate the note on specified call dates
+ * at a specified call price (typically par).
+ *
+ * This interface was referenced by `SharedDefs`'s JSON-Schema
+ * via the `definition` "BermudanCallProvision".
+ */
+export interface BermudanCallProvision1 {
+  /**
+   * Dates on which the issuer can call (must be sorted ascending).
+   */
+  call_dates: Date1[];
+  /**
+   * End of the no-call (lockout) period. Call dates on or before this
+   * date are dropped (exclusive bound); `None` means no lockout.
+   */
+  lockout_end?: Date1 | null;
+  /**
+   * Redemption price in percent of par (`100.0` = par). The pricer pays
+   * `notional * price_pct_of_par / 100` at exercise.
+   */
+  price_pct_of_par: number;
+}
+/**
  * Bermudan exercise schedule specification.
  *
  * Defines the exercise dates and constraints for a Bermudan swaption.
@@ -59688,7 +59405,7 @@ export interface CreditParams1 {
  * # Example
  *
  * ```
- * use finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, MarginCallTiming, ImMethodology, MarginTenor};
+ * use finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, ImMethodology, MarginTenor};
  * use finstack_quant_core::currency::Currency;
  * use finstack_quant_core::money::Money;
  *
@@ -59699,7 +59416,6 @@ export interface CreditParams1 {
  *     vm_params: VmParameters::regulatory_standard(Currency::USD)?,
  *     im_params: Some(ImParameters::for_methodology(finstack_quant_margin::types::ImMethodology::Simm, Currency::USD)?),
  *     eligible_collateral: EligibleCollateralSchedule::bcbs_standard()?,
- *     call_timing: MarginCallTiming::regulatory_standard()?,
  *     collateral_curve_id: "USD-OIS".into(),
  *     calendar_id: "usny".into(),
  * };
@@ -59716,7 +59432,6 @@ export interface CsaSpec1 {
    * Contractual business-day calendar for calls and settlements.
    */
   calendar_id: string;
-  call_timing: MarginCallTiming;
   collateral_curve_id: Id54;
   eligible_collateral: EligibleCollateralSchedule;
   /**
@@ -59803,6 +59518,38 @@ export interface EligibilityRule1 {
    * Collateral maturing after this date is ineligible.
    */
   max_maturity?: Date1 | null;
+}
+/**
+ * Eligible collateral schedule with haircuts.
+ *
+ * Defines the complete set of collateral types accepted under a CSA
+ * or margin agreement, along with associated haircuts and constraints.
+ *
+ * # Example
+ *
+ * ```
+ * use finstack_quant_margin::types::{CollateralEligibility, EligibleCollateralSchedule};
+ *
+ * // Start from a standard schedule (BCBS-IOSCO compliant)
+ * let schedule = EligibleCollateralSchedule::bcbs_standard()?;
+ * # let _ = schedule;
+ * # Ok::<(), finstack_quant_core::Error>(())
+ * ```
+ *
+ * This interface was referenced by `SharedDefs`'s JSON-Schema
+ * via the `definition` "EligibleCollateralSchedule".
+ */
+export interface EligibleCollateralSchedule1 {
+  /**
+   * Default haircut for unlisted collateral (if accepted)
+   *
+   * If None, only explicitly listed collateral types are accepted.
+   */
+  default_haircut?: number | null;
+  /**
+   * List of eligible collateral types with haircuts
+   */
+  eligible: CollateralEligibility[];
 }
 /**
  * Structured equity bridge for converting Enterprise Value to Equity Value.
@@ -60211,21 +59958,17 @@ export interface FutureOptionTerms5 {
   underlying_price_change_per_bp?: number | null;
 }
 /**
- * Explicit venue and premium-currency convention for FX delta reporting.
+ * Premium-currency convention for FX delta reporting.
+ *
+ * The premium currency decides whether premium-adjusted deltas apply; the
+ * delta metrics report every quoting convention (spot, forward and their
+ * premium-adjusted forms) as separate metrics.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
  * via the `definition` "FxDeltaConvention".
  */
 export interface FxDeltaConvention1 {
-  /**
-   * Delta convention quoted by the venue.
-   */
-  kind: "spot" | "forward" | "premium_adjusted_spot" | "premium_adjusted_forward";
   premium_currency: Currency21;
-  /**
-   * Non-empty market venue or quoting-source identifier.
-   */
-  venue: string;
 }
 /**
  * Index underlying parameters for total return swaps and index-linked instruments.
@@ -60299,33 +60042,6 @@ export interface ListedFutureTerms7 {
    * Optional official final settlement price, in price points.
    */
   settlement_price?: number | null;
-}
-/**
- * Margin call timing parameters.
- *
- * Specifies the operational timing for margin calls including
- * notification and dispute resolution windows.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "MarginCallTiming".
- */
-export interface MarginCallTiming1 {
-  /**
-   * Grace period for collateral delivery (business days)
-   */
-  delivery_grace_days: number;
-  /**
-   * Dispute resolution window (business days)
-   */
-  dispute_resolution_days: number;
-  /**
-   * Notification deadline (hours after valuation, e.g., 13:00 local time)
-   */
-  notification_deadline_hours: number;
-  /**
-   * Response deadline (hours after notification)
-   */
-  response_deadline_hours: number;
 }
 /**
  * Market conditions that affect prepayment behavior.

@@ -54,9 +54,6 @@ getters!(JsBermudanSwaption, "BermudanSwaption", |i| {
     /// Read the contract's exercise schedule.
     /// @returns Bermudan exercise schedule
     exercise_schedule as exerciseSchedule: "generated.valuations.BermudanSwaption['exercise_schedule']" => json(i.exercise_schedule),
-    /// Read the contract's bermudan type.
-    /// @returns Co-terminal or non-co-terminal exercise
-    bermudan_type as bermudanType: "generated.valuations.BermudanSwaption['bermudan_type']" => json(i.bermudan_type),
     /// Read the contract's underlying fixed leg.
     /// @returns Complete fixed leg of the underlying swap.
     underlying_fixed_leg as underlyingFixedLeg: "generated.valuations.BermudanSwaption['underlying_fixed_leg']" => json(i.underlying_fixed_leg),
@@ -116,11 +113,6 @@ setters!(JsBermudanSwaptionBuilder, "BermudanSwaptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     exercise_schedule as exerciseSchedule: "generated.valuations.BermudanSwaption['exercise_schedule']" => js_wire,
-    /// Set the contract's bermudan type.
-    /// @param value - Co-terminal or non-co-terminal exercise
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    bermudan_type as bermudanType: "generated.valuations.BermudanSwaption['bermudan_type']" => js_wire,
     /// Set the contract's underlying fixed leg.
     /// @param value - Complete fixed leg of the underlying swap.
     /// @returns The active builder.

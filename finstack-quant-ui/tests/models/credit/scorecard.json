@@ -125,13 +125,13 @@
       "result": {
         "score": -2.5077,
         "zone": "safe",
-        "implied_pd": 0.006075989496763018,
+        "implied_pd": 0.006075989497021209,
         "model": "Zmijewski Probit (1984)"
       },
       "grade": {
         "grade": "BB",
         "central_pd": 0.01,
-        "input_pd": 0.006075989496763018,
+        "input_pd": 0.006075989497021209,
         "grade_index": 4
       }
     }

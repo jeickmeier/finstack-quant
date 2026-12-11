@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::types::LiquidityProfile;
 
 /// Input parameters for a market impact calculation.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TradeParams {
     /// Total quantity to execute (positive = buy, negative = sell).
@@ -76,8 +75,7 @@ impl TradeParams {
 /// the executed quantity, e.g. `½·γ·Q²` for a linear permanent impact), not
 /// per-share price displacements. The field names keep their historical
 /// `*_impact` spelling for wire stability.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImpactEstimate {
     /// Permanent-impact component of the expected execution cost, in
@@ -201,8 +199,7 @@ impl ImpactEstimate {
 }
 
 /// Optimal execution schedule for a trade.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExecutionTrajectory {
     /// Quantity to trade in each time bucket.

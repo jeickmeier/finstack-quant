@@ -24,16 +24,15 @@ use serde_json::{Map, Value};
 /// count. Optional metadata can record domain-specific hints such as which
 /// column is a metric, what a numeric field represents, or how a host-language
 /// binding should interpret the data.
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct TableEnvelope {
     /// Number of rows in the table.
     pub row_count: usize,
     /// Ordered set of columns.
     pub columns: Vec<TableColumn>,
     /// Table-level metadata for downstream bindings and documentation.
-    #[cfg_attr(feature = "json-schema", schemars(default))]
+    #[schemars(default)]
     pub metadata: IndexMap<String, serde_json::Value>,
 }
 
@@ -180,8 +179,7 @@ impl TableEnvelope {
 }
 
 /// A single named column in a [`TableEnvelope`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TableColumn {
     /// Column name.
@@ -335,8 +333,7 @@ impl TableColumn {
 }
 
 /// Column storage variants supported by the table envelope.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(
     tag = "type",
     content = "values",
@@ -351,19 +348,13 @@ pub enum TableColumnData {
     /// Non-null floating-point column.
     Float64(
         #[serde(with = "crate::wire::non_finite_f64_seq")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<crate::wire::NonFiniteF64Wire>")
-        )]
+        #[schemars(with = "Vec<crate::wire::NonFiniteF64Wire>")]
         Vec<f64>,
     ),
     /// Nullable floating-point column.
     NullableFloat64(
         #[serde(with = "crate::wire::nullable_non_finite_f64_seq")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<Option<crate::wire::NonFiniteF64Wire>>")
-        )]
+        #[schemars(with = "Vec<Option<crate::wire::NonFiniteF64Wire>>")]
         Vec<Option<f64>>,
     ),
     /// Non-null unsigned 32-bit integer column.
@@ -379,18 +370,9 @@ pub enum TableColumnData {
     /// Nullable boolean column. A missing flag is distinct from `false`.
     NullableBoolean(Vec<Option<bool>>),
     /// Non-null civil calendar date column, encoded as ISO dates in JSON.
-    Date(
-        #[cfg_attr(feature = "json-schema", schemars(with = "Vec<crate::wire::DateWire>"))]
-        Vec<Date>,
-    ),
+    Date(#[schemars(with = "Vec<crate::wire::DateWire>")] Vec<Date>),
     /// Nullable civil calendar date column, with missing dates represented by `None`.
-    NullableDate(
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<Option<crate::wire::DateWire>>")
-        )]
-        Vec<Option<Date>>,
-    ),
+    NullableDate(#[schemars(with = "Vec<Option<crate::wire::DateWire>>")] Vec<Option<Date>>),
 }
 
 impl TableColumnData {
@@ -421,8 +403,7 @@ impl TableColumnData {
 }
 
 /// Optional semantic hint for a column.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TableColumnRole {
     /// Row identifier or primary grouping field.
@@ -460,8 +441,6 @@ pub enum JsonColumnKind {
     Float64,
     /// Integers representable as signed 64-bit values.
     Int64,
-    /// Integers representable as unsigned 32-bit values.
-    UInt32,
     /// True and false.
     Boolean,
 }
@@ -505,11 +484,6 @@ impl JsonColumnKind {
             )?),
             Self::Int64 => {
                 TableColumnData::NullableInt64(project_cells(values, name, "int64", to_i64)?)
-            }
-            Self::UInt32 => {
-                TableColumnData::NullableUInt32(project_cells(values, name, "uint32", |value| {
-                    value.as_u64().and_then(|number| u32::try_from(number).ok())
-                })?)
             }
             Self::Boolean => TableColumnData::NullableBoolean(project_cells(
                 values,

@@ -5,18 +5,14 @@ use crate::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
 use crate::instruments::pricing_overrides::MetricPricingOverrides;
 use crate::results::composite::{CompositeExposureReport, PrimitiveAggregate, PrimitiveExposure};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{Error, Result};
-use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 /// Primitive execution delta produced by initialization or rebalance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompositeTrade {
     /// Primitive instrument identifier.
@@ -32,14 +28,13 @@ pub struct CompositeTrade {
 /// On the wire, `instrument` is the canonical `finstack_quant.instrument/1`
 /// envelope, so it can be passed straight back to any composite or pricing
 /// entry point that takes an instrument envelope.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompositeRebalanceResult {
     /// Newly resolved, immutable, priceable composite, serialized as its
     /// canonical instrument envelope.
     #[serde(with = "composite_envelope")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "InstrumentEnvelope"))]
+    #[schemars(with = "InstrumentEnvelope")]
     pub instrument: CompositeInstrument,
     /// Net primitive execution deltas required to reach the new state.
     pub trades: Vec<CompositeTrade>,
@@ -129,13 +124,21 @@ mod composite_envelope {
     }
 }
 
-pub(super) fn flatten_composite(
-    composite: &CompositeInstrument,
+/// Visit the same holdings, in the same order, for eligibility, basis and
+/// valuation. Keep the definition borrowed until a live exposure needs it.
+pub(super) fn visit_primitives<'a>(
+    composite: &'a CompositeInstrument,
     multiplier: f64,
     inherited_metric_defaults: &MetricPricingOverrides,
-    path: &mut Vec<String>,
-    out: &mut Vec<PrimitiveExposure>,
+    path: &mut Vec<&'a str>,
+    visit: &mut impl FnMut(&'a InstrumentJson, f64, &MetricPricingOverrides, &[&str]) -> Result<()>,
 ) -> Result<()> {
+    // Eligibility may be queried before pricing validates the resolution.
+    if path.len() > super::MAX_COMPOSITE_DEPTH {
+        return Err(Error::Validation(
+            "composite exceeds maximum nesting depth".into(),
+        ));
+    }
     let mut metric_defaults = composite.metric_pricing_overrides.clone();
     metric_defaults.apply_defaults(inherited_metric_defaults);
     for (leg, state) in composite
@@ -144,105 +147,47 @@ pub(super) fn flatten_composite(
         .iter()
         .zip(&composite.state.resolved_legs)
     {
-        path.push(leg.instrument_id.to_string());
+        path.push(leg.instrument_id.as_str());
         let quantity = multiplier * state.quantity;
         match leg.instrument.as_ref() {
             InstrumentJson::Composite(nested) => {
-                flatten_composite(nested, quantity, &metric_defaults, path, out)?;
+                visit_primitives(nested, quantity, &metric_defaults, path, visit)?;
             }
-            primitive => out.push(PrimitiveExposure {
-                path: path.clone(),
-                instrument_id: leg.instrument_id.clone(),
-                instrument_type: primitive.type_tag().to_string(),
-                quantity,
-                value: Money::from((0_i64, composite.spec.reporting_currency)),
-                measures: IndexMap::new(),
-                instrument: Some(Arc::from(primitive.clone().into_boxed_unchecked())),
-                metric_defaults: metric_defaults.clone(),
-            }),
+            primitive => visit(primitive, quantity, &metric_defaults, path)?,
         }
         let _ = path.pop();
     }
     Ok(())
 }
 
-pub(super) fn register_execution_definition(
-    definitions: &mut BTreeMap<String, String>,
-    exposure: &PrimitiveExposure,
-) -> Result<()> {
-    let definition = exposure
-        .instrument()
-        .and_then(crate::instruments::json_loader::instrument_json_of)
-        .ok_or_else(|| {
-            Error::Internal("primitive exposure lost its runtime instrument".to_string())
-        })?;
-    let hash = InstrumentEnvelope::new(definition).content_hash()?;
-    register_definition(definitions, exposure.instrument_id.as_str(), hash, || {
-        format!(
-            "primitive instrument id '{}' has conflicting definitions across composite states",
-            exposure.instrument_id
-        )
-    })
-}
-
-/// Record `hash` as the definition of instrument `id`.
-///
-/// # Errors
-///
-/// Returns `Error::Validation` with the `conflict` message when `id` is
-/// already recorded with a different definition hash.
-pub(super) fn register_definition(
-    definitions: &mut BTreeMap<String, String>,
-    id: &str,
-    hash: String,
-    conflict: impl FnOnce() -> String,
-) -> Result<()> {
-    match definitions.get(id) {
-        Some(existing) if existing != &hash => Err(Error::Validation(conflict())),
-        Some(_) => Ok(()),
-        None => {
-            definitions.insert(id.to_string(), hash);
-            Ok(())
-        }
-    }
-}
-
 pub(super) fn aggregate_primitive_paths(
     reporting_currency: Currency,
     paths: Vec<PrimitiveExposure>,
 ) -> finstack_quant_core::Result<CompositeExposureReport> {
-    let mut aggregate = BTreeMap::<String, PrimitiveAggregate>::new();
+    let mut groups = BTreeMap::<&str, Vec<&PrimitiveExposure>>::new();
     for path in &paths {
-        let entry = aggregate
-            .entry(path.instrument_id.to_string())
-            .or_insert_with(|| PrimitiveAggregate {
-                instrument_id: path.instrument_id.clone(),
-                instrument_type: path.instrument_type.clone(),
-                net_quantity: 0.0,
-                gross_quantity: 0.0,
-                net_value: Money::from((0_i64, reporting_currency)),
-                gross_value: Money::from((0_i64, reporting_currency)),
-                net_measures: IndexMap::new(),
-                gross_measures: IndexMap::new(),
-            });
-        entry.net_quantity += path.quantity;
-        entry.gross_quantity += path.quantity.abs();
-        entry.net_value = Money::from_model_value(
-            entry.net_value.amount() + path.value.amount(),
-            reporting_currency,
-        )?;
-        entry.gross_value = Money::from_model_value(
-            entry.gross_value.amount() + path.value.amount().abs(),
-            reporting_currency,
-        )?;
-        for (metric, value) in &path.measures {
-            *entry.net_measures.entry(metric.clone()).or_default() += *value;
-            *entry.gross_measures.entry(metric.clone()).or_default() += value.abs();
-        }
+        groups
+            .entry(path.instrument_id.as_str())
+            .or_default()
+            .push(path);
     }
+    let aggregates = groups
+        .into_values()
+        .map(|group| {
+            let first = group[0];
+            PrimitiveAggregate::from_paths(
+                first.instrument_id.clone(),
+                first.instrument_type.clone(),
+                reporting_currency,
+                group
+                    .into_iter()
+                    .map(|path| (path.quantity, path.value, &path.measures)),
+            )
+        })
+        .collect::<Result<Vec<_>>>()?;
     Ok(CompositeExposureReport {
         reporting_currency,
         paths,
-        aggregates: aggregate.into_values().collect(),
+        aggregates,
     })
 }

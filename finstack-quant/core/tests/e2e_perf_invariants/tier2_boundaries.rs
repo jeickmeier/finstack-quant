@@ -7,6 +7,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::market_data::hierarchy_json::HierarchyJson;
 use finstack_quant_core::canonical::{content_hash, to_canonical_bytes};
 use finstack_quant_core::cashflow::{flat_discount_factor, irr, npv, npv_amounts, xirr};
 use finstack_quant_core::config::{ConfigExtensions, FinstackConfig, RoundingMode};
@@ -55,6 +56,13 @@ use serde_json::json;
 use time::{Duration, Month};
 
 type Res = Result<(), Box<dyn std::error::Error>>;
+
+/// Freshly allocated binomial PMF for `n` trials with success probability `p`.
+fn dense_pmf(n: usize, p: f64) -> finstack_quant_core::Result<Vec<f64>> {
+    let mut out = Vec::new();
+    binomial_pmf_all_into(&mut out, n, p)?;
+    Ok(out)
+}
 fn dt(y: i32, m: u8, d: u8) -> Date {
     Date::from_calendar_date(y, Month::try_from(m).expect("m"), d).expect("d")
 }
@@ -234,10 +242,10 @@ fn push_diag(rep: &mut ValidationReport, lim: &LoadLimits, code: &'static str, s
     rep.push_bounded(lim, Diagnostic::new(code, LoadPhase::Semantic, sev, code));
 }
 fn mk_hier_fixture() -> finstack_quant_core::Result<MarketDataHierarchy> {
-    MarketDataHierarchy::builder()
+    HierarchyJson::default()
         .add_node("Rates/USD")
         .tag("region", "US")
-        .target(MarketDataTarget::DiscountCurve(CurveId::new("OIS")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::new("OIS"))])
         .build()
 }
 fn assert_state_err(v: &serde_json::Value) {
@@ -1181,54 +1189,28 @@ fn fa5_t2_realized_variance_ohlc_and_ols_rejections_and_shift() -> Res {
 // =============================================================================
 
 #[test]
-fn fa6_t2_sobol_and_brownian_bridge_invalid_domains_and_immutability() -> Res {
+fn fa6_t2_sobol_invalid_domains_and_immutability() -> Res {
     is_val(SobolRng::new(0, None));
     is_val(SobolRng::new(MAX_SOBOL_DIMENSION + 1, None));
     let mut s = SobolRng::new(3, None)?;
     let mut buf = [99.0; 5];
-    is_val(s.fill_u01(&mut buf));
+    is_val(s.fill_std_normals(&mut buf));
     assert!(buf == [99.0; 5]);
-    s.skip(SOBOL_PERIOD - 1)?;
-    let mut two = [77.0; 6];
-    is_val(s.fill_u01(&mut two));
-    assert!(two == [77.0; 6]);
     let mut one = [0.0; 3];
-    s.fill_u01(&mut one)?;
-    is_val(s.fill_u01(&mut one));
-    s.fill_u01(&mut [])?;
-    s.skip(0)?;
-
-    is_val(BrownianBridge::new(100_001));
-    let mut w0 = [42.0];
-    BrownianBridge::new(0)?.construct_path(&[], &mut w0, &[0.0])?;
-    assert!(w0 == [0.0]);
-    let bb = BrownianBridge::new(2)?;
-    let sent = [123.0, 456.0, 789.0];
-    let bad_bb: &[(&[f64], &[f64])] = &[
-        (&[0.0], &[0.0, 0.5, 1.0]),
-        (&[0.0, 0.0], &[0.1, 0.5, 1.0]),
-        (&[0.0, 0.0], &[0.0, 0.5, 0.5]),
-        (&[f64::NAN, 0.0], &[0.0, 0.5, 1.0]),
-    ];
-    for &(z, ts) in bad_bb {
-        let mut out = sent;
-        is_val(bb.construct_path(z, &mut out, ts));
-        assert!(out == sent);
-    }
+    s.fill_std_normals(&mut one)?;
+    s.fill_std_normals(&mut [])?;
     Ok(())
 }
 
 #[test]
 fn fa6_t2_binomial_pmf_and_special_functions_edge_domains() -> Res {
-    assert!(
-        binomial_pmf_all(0, 0.3)? == [1.0] && binomial_pmf_all(3, 0.0)? == [1.0, 0.0, 0.0, 0.0]
-    );
-    assert!(binomial_pmf_all(3, 1.0)? == [0.0, 0.0, 0.0, 1.0]);
+    assert!(dense_pmf(0, 0.3)? == [1.0] && dense_pmf(3, 0.0)? == [1.0, 0.0, 0.0, 0.0]);
+    assert!(dense_pmf(3, 1.0)? == [0.0, 0.0, 0.0, 1.0]);
     for p in [1e-12, 1.0 - 1e-12] {
-        assert!((neumaier_sum(binomial_pmf_all(1_000, p)?)? - 1.0).abs() <= 8.0 * f64::EPSILON);
+        assert!((neumaier_sum(dense_pmf(1_000, p)?)? - 1.0).abs() <= 8.0 * f64::EPSILON);
     }
-    assert!(binomial_pmf_all(1, f64::from_bits(1))?[1].to_bits() == 1);
-    assert!(binomial_pmf_all(1_000, 2.0_f64.powi(-276))?[4].to_bits() == 39);
+    assert!(dense_pmf(1, f64::from_bits(1))?[1].to_bits() == 1);
+    assert!(dense_pmf(1_000, 2.0_f64.powi(-276))?[4].to_bits() == 39);
     let mut scr = vec![1.25, 2.5];
     let bad_b = [
         (10, -0.01),
@@ -1326,7 +1308,7 @@ fn fa6_t2_linalg_error_variants_and_empty_matrices() -> Res {
         cholesky_correlation(&[1.0, 1.5, 1.5, 1.0], 2, 1e-12),
         Err(Ce::NotPositiveDefinite { .. })
     ));
-    let f = CorrelationFactor::from_parts(vec![1.0, 0.0, 0.0, 1.0], 2)?;
+    let f = cholesky_correlation(&[1.0, 0.0, 0.0, 1.0], 2, 0.0)?;
     let mut out = [9.0, 8.0];
     assert!(matches!(
         f.apply(&[f64::NAN, 1.0], &mut out),
@@ -1702,28 +1684,18 @@ fn fa7_t2_scratch_bump_safety_lifo_and_series_fixing_immutability() -> Res {
 
 #[test]
 fn fa7_t2_hierarchy_and_context_state_contract_validation_failures() -> Res {
-    is_val(
-        MarketDataHierarchy::builder()
-            .add_node("Rates//USD")
-            .build(),
-    );
-    is_val(
-        MarketDataHierarchy::builder()
-            .tag("k", "v")
-            .add_node("Rates")
-            .build(),
-    );
+    is_val(HierarchyJson::default().add_node("Rates//USD").build());
     let dup = MarketDataTarget::DiscountCurve(CurveId::new("OIS"));
-    let hb = MarketDataHierarchy::builder()
+    let hb = HierarchyJson::default()
         .add_node("A")
-        .target(dup.clone())
+        .targets([dup.clone()])
         .add_node("B")
-        .target(dup);
+        .targets([dup]);
     is_val(hb.build());
 
     let h = mk_hier_fixture()?;
-    is_val(HierarchyTarget::unfiltered(vec![]));
-    is_val(h.resolve_matches(&HierarchyTarget::unfiltered(vec!["Missing".into()])?));
+    is_val(HierarchyTarget::new(vec![], None));
+    is_val(h.resolve_matches(&HierarchyTarget::new(vec!["Missing".into()], None)?));
     let fil = TagFilter {
         predicates: vec![TagPredicate::In {
             key: "region".into(),

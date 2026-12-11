@@ -80,9 +80,9 @@ use finstack_quant_valuations_core::instruments::Instrument;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[schemars(deny_unknown_fields)]
 #[serde(remote = "Self")]
 pub struct CommoditySpreadOption {
     /// Unique instrument identifier.
@@ -92,10 +92,7 @@ pub struct CommoditySpreadOption {
     /// Option type (call or put on the spread S1 - S2).
     pub option_type: OptionType,
     /// Option expiry date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Spread strike price K in the payoff max(S1 - S2 - K, 0).
     pub strike: f64,
@@ -104,10 +101,7 @@ pub struct CommoditySpreadOption {
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub quantity: f64,
     /// Forward/price curve ID for leg 1 (the "long" commodity).
     pub leg1_forward_curve_id: CurveId,
@@ -124,10 +118,7 @@ pub struct CommoditySpreadOption {
         serialize_with = "finstack_quant_core::wire::serialize_correlation",
         deserialize_with = "finstack_quant_core::wire::deserialize_correlation"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::CorrelationWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::CorrelationWire")]
     pub correlation: f64,
     /// Day count convention for time to expiry.
     #[serde(default = "finstack_quant_valuations_core::serde_defaults::day_count_act365f")]
@@ -164,7 +155,7 @@ pub struct CommoditySpreadOption {
     /// Rejects unknown JSON fields (restores `deny_unknown_fields` despite the
     /// `#[serde(flatten)]` on `underlying`).
     #[serde(flatten)]
-    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    #[schemars(skip)]
     #[builder(default)]
     pub(crate) unknown_fields: finstack_quant_core::serde_guard::UnknownFieldGuard,
 }

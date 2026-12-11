@@ -280,6 +280,50 @@ mod unit_tests {
     }
 
     #[test]
+    fn cholesky_factors_on_the_triangular_path_match_dense_multiply_bit_for_bit() {
+        // 4x4 (n % 4 == 0) and 5x5 block-diagonal (remainder tiling plus
+        // zero skipping) lower-triangular factors.
+        let a4 = [
+            4.0, 1.0, 0.5, 0.2, 1.0, 3.0, 0.4, 0.1, 0.5, 0.4, 2.5, 0.3, 0.2, 0.1, 0.3, 2.0,
+        ];
+        let blk5 = [
+            4.0, 1.0, 0.0, 0.0, 0.0, 1.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0, 1.0, 0.5, 0.0, 0.0,
+            1.0, 4.0, 0.2, 0.0, 0.0, 0.5, 0.2, 3.0,
+        ];
+        let cases: [(&[f64], usize, &[f64]); 2] = [
+            (&a4, 4, &[0.5, -1.2, 0.3, 0.8]),
+            (&blk5, 5, &[0.4, -1.1, 0.7, -0.3, 1.5]),
+        ];
+        for (matrix, n, z) in cases {
+            let l = cholesky_decomposition(matrix, n).expect("SPD matrix");
+            let factor = CorrelationFactor::from_parts(l, n).expect("finite square factor");
+            assert!(factor.is_triangular());
+            let mut fast = vec![0.0; n];
+            factor.apply(z, &mut fast).expect("matching dimensions");
+            let mut reference = vec![0.0; n];
+            dense_apply(&factor, z, &mut reference);
+            assert!(
+                fast.iter()
+                    .zip(&reference)
+                    .all(|(u, v)| u.to_bits() == v.to_bits()),
+                "apply must be bit-identical at n={n}"
+            );
+        }
+    }
+
+    #[test]
+    fn equicorrelation_factor_keeps_index_order_and_takes_the_triangular_path() {
+        // The correlation_apply bench relies on this to time the half-matrix path.
+        for n in [2usize, 8, 32, 64] {
+            let matrix: Vec<f64> = (0..n * n)
+                .map(|k| if k / n == k % n { 1.0 } else { 0.5 })
+                .collect();
+            let factor = cholesky_correlation(&matrix, n, 1e-10).expect("valid correlation");
+            assert!(factor.is_triangular(), "n={n}");
+        }
+    }
+
+    #[test]
     fn test_cholesky_identity() {
         let identity = vec![1.0, 0.0, 0.0, 1.0];
         let chol = cholesky_decomposition(&identity, 2)
@@ -320,6 +364,50 @@ mod unit_tests {
                 col: 1,
             } if value.is_nan()
         ));
+    }
+
+    #[test]
+    fn symmetric_eigen_rejects_eigenvalue_overflow_as_computation_error() {
+        let error = symmetric_eigen(&[1e308, 9e307, 9e307, 1e308], 2)
+            .expect_err("the eigenvalue 1.9e308 is not representable");
+        assert!(matches!(
+            error,
+            CholeskyError::EigenDecompositionFailed { .. }
+        ));
+        assert!(error.to_string().contains("non-finite eigenvalue"));
+        assert_eq!(error.kind(), crate::ErrorKind::Computation);
+        let core_error: crate::Error = error.into();
+        assert_eq!(core_error.kind(), crate::ErrorKind::Computation);
+    }
+
+    #[test]
+    fn symmetric_eigen_convergence_failure_preserves_computation_kind() {
+        let error = CholeskyError::EigenDecompositionFailed {
+            reason: "did not converge within 1000 QR iterations".into(),
+        };
+        assert_eq!(error.kind(), crate::ErrorKind::Computation);
+        let core_error: crate::Error = error.into();
+        assert_eq!(core_error.kind(), crate::ErrorKind::Computation);
+    }
+
+    #[test]
+    fn symmetric_eigen_preserves_representable_large_and_small_eigenpairs() {
+        for scale in [1e-300, 1.0, 1e307] {
+            let matrix = [scale, 0.9 * scale, 0.9 * scale, scale];
+            let (values, vectors) = symmetric_eigen(&matrix, 2).expect("finite eigenpairs");
+            assert!(values.iter().chain(&vectors).all(|v| v.is_finite()));
+            let mut normalized = values.iter().map(|value| value / scale).collect::<Vec<_>>();
+            normalized.sort_by(f64::total_cmp);
+            assert!((normalized[0] - 0.1).abs() < 1e-14);
+            assert!((normalized[1] - 1.9).abs() < 1e-14);
+            for (k, &value) in values.iter().enumerate() {
+                let v = [vectors[k], vectors[2 + k]];
+                for i in 0..2 {
+                    let av = (matrix[2 * i] / scale) * v[0] + (matrix[2 * i + 1] / scale) * v[1];
+                    assert!((av - (value / scale) * v[i]).abs() < 1e-14);
+                }
+            }
+        }
     }
 
     #[test]

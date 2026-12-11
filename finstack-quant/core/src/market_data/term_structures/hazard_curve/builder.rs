@@ -1,6 +1,8 @@
 //! Validated construction for [`HazardCurve`].
 
-use super::super::common::{signed_curve_year_fraction, validate_curve_clock};
+use super::super::common::{
+    PiecewiseLinearAdjustment, signed_curve_year_fraction, validate_curve_clock,
+};
 use super::*;
 use crate::InputError;
 use crate::currency::Currency;
@@ -45,6 +47,7 @@ pub struct HazardCurveBuilder {
         Option<crate::market_data::term_structures::HazardCalibrationRecipe>,
     pub(super) fx_policy: Option<String>,
     pub(super) source: Option<HazardConditionSource>,
+    pub(super) adjustment: PiecewiseLinearAdjustment,
 }
 
 impl HazardCurveBuilder {
@@ -318,6 +321,17 @@ impl HazardCurveBuilder {
             }
         }
 
+        if let Some(src) = &source {
+            HazardCurve::validate_pairs_with_adjustment(
+                &src.knot_points,
+                src.offset,
+                &self.adjustment,
+            )?;
+        } else {
+            let pairs: Vec<(f64, f64)> = kvec.iter().copied().zip(lvec.iter().copied()).collect();
+            HazardCurve::validate_pairs_with_adjustment(&pairs, 0.0, &self.adjustment)?;
+        }
+
         let knots = kvec.into_boxed_slice();
         let lambdas = lvec.into_boxed_slice();
         let cum_hazard = HazardCurve::compute_cum_hazard(&knots, &lambdas);
@@ -335,6 +349,7 @@ impl HazardCurveBuilder {
             hazard_calibration: self.hazard_calibration,
             fx_policy: self.fx_policy,
             source,
+            adjustment: self.adjustment,
             cum_hazard,
         })
     }

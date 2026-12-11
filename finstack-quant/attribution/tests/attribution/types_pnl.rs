@@ -19,7 +19,7 @@ fn test_pnl_attribution_new() {
     assert_eq!(attr.total_pnl, total);
     assert_eq!(attr.carry.amount(), 0.0);
     assert_eq!(attr.residual, total);
-    assert_eq!(attr.meta.residual_pct, 100.0);
+    assert_eq!(attr.meta.residual_pct, Some(100.0));
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn test_compute_residual() {
         .expect("Residual computation should succeed in test");
 
     assert_eq!(attr.residual.amount(), 10.0);
-    assert!((attr.meta.residual_pct - 1.0).abs() < 1e-10);
+    assert!((attr.meta.residual_pct.expect("defined share") - 1.0).abs() < 1e-10);
 }
 
 #[test]
@@ -104,9 +104,8 @@ fn test_zero_total_pnl_with_nonzero_factors() {
         .expect("Residual computation should succeed with zero total P&L");
 
     assert_eq!(attr.residual.amount(), 0.0);
-    assert!(!attr.meta.residual_pct.is_nan());
-    assert!(!attr.meta.residual_pct.is_infinite());
-    assert_eq!(attr.meta.residual_pct, 0.0);
+    // A zero total has no share: the residual is judged on its absolute size.
+    assert_eq!(attr.meta.residual_pct, None);
     assert!(attr.residual_within_tolerance(Some(0.01), Some(0.01)));
 }
 
@@ -128,8 +127,7 @@ fn test_zero_total_pnl_with_nonzero_residual() {
         .expect("Residual computation should succeed");
 
     assert_eq!(attr.residual.amount(), -50.0);
-    assert!(!attr.meta.residual_pct.is_nan());
-    assert_eq!(attr.meta.residual_pct, 0.0);
+    assert_eq!(attr.meta.residual_pct, None);
     assert!(!attr.residual_within_tolerance(Some(0.01), Some(10.0)));
     assert!(attr.residual_within_tolerance(Some(0.01), Some(100.0)));
 }

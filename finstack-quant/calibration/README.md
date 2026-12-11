@@ -25,7 +25,7 @@ Public modules:
 - `recalibration`: cached implementations of the valuations replay port.
 - `hull_white`: explicit Hull-White parameter calibration.
 - `validation`: curve/surface validators and validation policy types.
-- `schema` (with the default `json-schema` feature): published schema registry.
+- `schema`: published schema registry.
 
 The crate root exports `calibrate_bermudan_lmm_base_vol`.
 Its implementation module and methodology-version constants are private.

@@ -141,7 +141,6 @@ impl<'a> DependencyTracer<'a> {
     ///
     /// assert_eq!(tree.node_id, "c");
     /// assert_eq!(tree.children.len(), 2);
-    /// assert_eq!(tree.depth(), 2);
     /// # Ok(())
     /// # }
     /// ```
@@ -310,8 +309,7 @@ impl<'a> DependencyTracer<'a> {
 ///
 /// Represents the complete dependency hierarchy for a node, suitable for
 /// visualization and analysis.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DependencyTree {
     /// Node identifier
@@ -322,30 +320,6 @@ pub struct DependencyTree {
 
     /// Child dependencies
     pub children: Vec<DependencyTree>,
-}
-
-impl DependencyTree {
-    /// Get the maximum depth of the tree.
-    ///
-    /// # Returns
-    ///
-    /// Maximum depth (0 for a leaf node, 1 for a node with children, etc.)
-    pub fn depth(&self) -> usize {
-        if self.children.is_empty() {
-            0
-        } else {
-            1 + self.children.iter().map(|c| c.depth()).max().unwrap_or(0)
-        }
-    }
-
-    /// Count total number of nodes in the tree.
-    ///
-    /// # Returns
-    ///
-    /// Total node count including this node and all descendants
-    pub fn node_count(&self) -> usize {
-        1 + self.children.iter().map(|c| c.node_count()).sum::<usize>()
-    }
 }
 
 // Tree visualization
@@ -693,8 +667,7 @@ fn collect_additive_terms(
 }
 
 /// Detailed explanation of a node's calculation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Explanation {
     /// Node identifier
     pub node_id: String,
@@ -705,10 +678,7 @@ pub struct Explanation {
     /// Final calculated value; non-finite values serialize as `"nan"`,
     /// `"inf"` or `"-inf"`.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub final_value: f64,
 
     /// Type of node (Value, Calculated, etc.)
@@ -851,8 +821,7 @@ impl Explanation {
 }
 
 /// Step in a calculation breakdown.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ExplanationStep {
     /// Component identifier (e.g., "revenue")
     pub component: String,
@@ -860,10 +829,7 @@ pub struct ExplanationStep {
     /// Value of the component; non-finite values serialize as `"nan"`,
     /// `"inf"` or `"-inf"`.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub value: f64,
 
     /// Sign with which the component enters the formula: `"+"` or `"-"`.
@@ -882,6 +848,7 @@ impl finstack_quant_core::wire::NonFiniteFields for ExplanationStep {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::HandSetResult;
     use finstack_quant_core::wire::NonFiniteFields;
     use finstack_quant_statements::builder::ModelBuilder;
     use finstack_quant_statements::evaluator::Evaluator;
@@ -1023,8 +990,13 @@ mod tests {
             .expect("should build dependency tree");
         assert_eq!(tree.node_id, "gross_profit");
         assert_eq!(tree.children.len(), 2);
-        assert_eq!(tree.depth(), 2);
-        assert_eq!(tree.node_count(), 4);
+        let grandchildren: Vec<&DependencyTree> = tree
+            .children
+            .iter()
+            .flat_map(|child| &child.children)
+            .collect();
+        assert_eq!(grandchildren.len(), 1);
+        assert!(grandchildren[0].children.is_empty());
     }
 
     #[test]

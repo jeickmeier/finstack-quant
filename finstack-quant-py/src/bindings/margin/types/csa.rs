@@ -6,9 +6,7 @@ use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::extract_typed_or_serde;
-use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
-};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
 use finstack_quant_core::money::Money;
@@ -78,11 +76,6 @@ py_getters!(PyCsaSpec("CsaSpec", module = "finstack_quant.margin._types.csa") |s
         inner: s.inner.eligible_collateral.clone(),
     };
 });
-serde_getters!(
-    PyCsaSpec("CsaSpec", module = "finstack_quant.margin._types.csa") | s | {
-        call_timing = &s.inner.call_timing;
-    }
-);
 
 impl PyCsaSpecBuilder {
     fn take(&mut self) -> PyResult<fm::types::CsaSpecBuilder> {
@@ -160,16 +153,6 @@ impl PyCsaSpecBuilder {
     ) -> PyResult<PyRefMut<'py, Self>> {
         let term = crate::bindings::json_bridge::py_to_serde(value.py(), value, "im_params")?;
         slf.inner = Some(slf.take()?.im_params(term));
-        Ok(slf)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpecBuilder.call_timing")]
-    fn call_timing<'py>(
-        mut slf: PyRefMut<'py, Self>,
-        value: &Bound<'_, PyAny>,
-    ) -> PyResult<PyRefMut<'py, Self>> {
-        let term = crate::bindings::json_bridge::py_to_serde(value.py(), value, "call_timing")?;
-        slf.inner = Some(slf.take()?.call_timing(term));
         Ok(slf)
     }
 }
@@ -288,7 +271,6 @@ wire_methods!(
     module = "finstack_quant.margin._types.csa"
 );
 py_getters!(PyEligibleCollateralSchedule("EligibleCollateralSchedule", module = "finstack_quant.margin._types.csa") |s| {
-    rehypothecation_allowed -> bool = s.inner.rehypothecation_allowed;
     eligible_count -> usize = s.inner.eligible.len();
     default_haircut -> Option<f64> = s.inner.default_haircut;
 });

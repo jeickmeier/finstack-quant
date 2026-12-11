@@ -128,7 +128,7 @@ impl AttributionInputs {
         contain_panic("execute", || {
             let (market_t0, market_t1) = self.evaluation_markets()?;
             self.options
-                .execute_instrument(prepare()?, &market_t0, &market_t1)
+                .execute_instrument(prepare()?, &market_t0, &market_t1, None)
         })
     }
 
@@ -193,10 +193,14 @@ impl AttributionOptions {
         market_t0: &MarketContext,
         market_t1: &MarketContext,
     ) -> Result<Vec<PnlAttribution>> {
+        // One quote-replay cache for the batch: every instrument prices on
+        // the same two markets.
+        let recalibration =
+            finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default();
         instruments
             .into_iter()
             .map(|instrument| {
-                self.execute_instrument(instrument, market_t0, market_t1)
+                self.execute_instrument(instrument, market_t0, market_t1, Some(&recalibration))
                     .map(|result| result.attribution)
             })
             .collect()
@@ -207,6 +211,9 @@ impl AttributionOptions {
         instrument: ParsedInstrument,
         market_t0: &MarketContext,
         market_t1: &MarketContext,
+        recalibration: Option<
+            &finstack_quant_calibration::recalibration::CachedRecalibrationProvider,
+        >,
     ) -> Result<AttributionResult> {
         let instrument_arc: Arc<dyn Instrument> = Arc::from(instrument.into_boxed());
         let rounding_probe = probe_rounding_currency(
@@ -229,9 +236,25 @@ impl AttributionOptions {
             .as_deref()
             .map(parse_metric_names)
             .transpose()?;
+        // The rounding probe already valued the opening instrument. The
+        // repricing and Taylor methods take it as their T₀ endpoint when no
+        // opening model-parameter snapshot changes that instrument;
+        // metrics-based prices its own T₀ metrics.
+        let reuses_probe = !matches!(self.method, crate::AttributionMethod::MetricsBased)
+            && matches!(
+                self.model_params_t0,
+                None | Some(crate::model_params::ModelParamsSnapshot::None)
+            );
+        let prepared_endpoints = match (reuses_probe, rounding_probe.value) {
+            (true, Some(value_t0)) => {
+                Some((value_t0, instrument_arc.value(market_t1, self.as_of_t1)?))
+            }
+            _ => None,
+        };
         let request = crate::AttributionRequest {
             execution_policy,
             strict_validation,
+            prepared_endpoints,
             full_cross_attribution: self.full_cross_attribution,
             model_params_t0: self.model_params_t0.as_ref(),
             credit_factor_model: self.credit_factor_model.as_deref(),
@@ -240,6 +263,7 @@ impl AttributionOptions {
             tolerance_abs: self.tolerance_abs,
             tolerance_pct: self.tolerance_pct,
             metrics: metrics.as_deref(),
+            recalibration,
             ..crate::AttributionRequest::new(
                 &instrument_arc,
                 market_t0,
@@ -251,7 +275,10 @@ impl AttributionOptions {
         };
 
         let mut attribution = crate::attribute_pnl(&self.method, &request)?;
-        attribution.meta.num_repricings += rounding_probe.successful_valuations();
+        // Prepared endpoints are the method's own two endpoint valuations.
+        if prepared_endpoints.is_none() {
+            attribution.meta.num_repricings += rounding_probe.successful_valuations();
+        }
 
         let results_meta = finstack_quant_core::config::results_meta(&config);
 

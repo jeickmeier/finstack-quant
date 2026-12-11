@@ -19,8 +19,7 @@ use super::pool::{
 
 /// Balance held by one obligor, industry or rating, as a row of a [`PoolReport`]
 /// concentration table.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PoolConcentrationEntry {
     /// Obligor id, industry or rating wire form (`"BB+"`) this row groups, or
@@ -42,8 +41,7 @@ pub struct PoolConcentrationEntry {
 
 /// Statistics, WARF and concentration of a collateral pool at one date; the
 /// return value of [`pool_report`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PoolReport {
     /// Current balance of every asset row, defaulted assets included, in the

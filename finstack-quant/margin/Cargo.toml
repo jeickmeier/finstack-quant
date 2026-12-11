@@ -11,16 +11,12 @@ description = "Margin, collateral, and XVA primitives for Finstack Quant"
 autotests = false
 
 [dependencies]
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", default-features = false }
-schemars = { workspace = true, optional = true }
+finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
+schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true }
 tracing = { version = "0.1", default-features = false, features = ["attributes"] }
-
-[features]
-default = ["json-schema", "finstack-quant-core/default"]
-json-schema = ["dep:schemars", "finstack-quant-core/json-schema"]
 
 [dev-dependencies]
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
@@ -30,7 +26,6 @@ time = { workspace = true, features = ["macros"] }
 [[bin]]
 name = "gen_margin_schema"
 path = "src/bin/gen_schemas.rs"
-required-features = ["json-schema"]
 test = false
 
 [lints]

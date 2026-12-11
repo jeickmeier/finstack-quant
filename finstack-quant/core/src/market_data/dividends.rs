@@ -9,14 +9,13 @@ use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct EventWire {
     event_id: String,
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     ex_date: Date,
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pay_date: Date,
     amount: Money,
 }
@@ -24,11 +23,8 @@ struct EventWire {
 /// One gross cash distribution per entitled share on its schedule's share basis.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "EventWire")]
-#[cfg_attr(
-    feature = "json-schema",
-    derive(schemars::JsonSchema),
-    schemars(with = "EventWire")
-)]
+#[derive(schemars::JsonSchema)]
+#[schemars(with = "EventWire")]
 pub struct DividendEvent(EventWire);
 
 impl TryFrom<EventWire> for DividendEvent {
@@ -89,8 +85,7 @@ impl DividendEvent {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ScheduleWire {
     id: CurveId,
@@ -103,11 +98,8 @@ struct ScheduleWire {
 /// Validated distributions for one security, share basis and currency.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(try_from = "ScheduleWire")]
-#[cfg_attr(
-    feature = "json-schema",
-    derive(schemars::JsonSchema),
-    schemars(with = "ScheduleWire")
-)]
+#[derive(schemars::JsonSchema)]
+#[schemars(with = "ScheduleWire")]
 pub struct DividendSchedule(ScheduleWire);
 
 impl TryFrom<ScheduleWire> for DividendSchedule {

@@ -1,20 +1,5 @@
 {
   "$defs": {
-    "OptionType": {
-      "description": "Option payoff direction used by analytical and numerical model engines.",
-      "oneOf": [
-        {
-          "const": "call",
-          "description": "Call option.",
-          "type": "string"
-        },
-        {
-          "const": "put",
-          "description": "Put option.",
-          "type": "string"
-        }
-      ]
-    },
     "QuoteId": {
       "description": "A stable identifier for a market quote (e.g., \"USD-OIS-SWAP-5Y\").\n\nThis ID is used for human readability, logging, and potentially matching against external\ndata sources. Quote IDs should be unique within a calibration set and follow a consistent\nnaming convention (e.g., \"{currency}-{index}-{type}-{pillar}\").\n\n[`QuoteId::new`] is infallible, including for empty strings. Empty or\nwhitespace-only IDs are rejected when this type is deserialized from the\nwire, and again by [`MarketQuote::validate`](super::market_quote::MarketQuote::validate).\n\n# Examples\n\n```rust\nuse finstack_quant_calibration::quotes::QuoteId;\n\nlet id = QuoteId::new(\"USD-SOFR-DEP-1M\");\nassert_eq!(id.as_str(), \"USD-SOFR-DEP-1M\");\n```",
       "minLength": 1,
@@ -54,7 +39,6 @@
       "option_vol": {
         "expiry": "2026-01-16",
         "id": "SPX-1Y-5000-C",
-        "option_type": "call",
         "strike": 5000.0,
         "underlying": "SPX",
         "vol": 0.18
@@ -77,10 +61,6 @@
               "$ref": "#/$defs/QuoteId",
               "description": "Unique identifier for the quote."
             },
-            "option_type": {
-              "$ref": "#/$defs/OptionType",
-              "description": "Option type (Call or Put)."
-            },
             "strike": {
               "description": "Strike",
               "format": "double",
@@ -91,7 +71,7 @@
               "description": "Underlying identifier"
             },
             "vol": {
-              "description": "Implied volatility in decimal units (for example, `0.20` for 20%).",
+              "description": "Implied volatility in decimal units (for example, `0.20` for 20%).\n\nCalls and puts at one strike share a Black implied volatility\nunder put-call parity, so the quote carries no payoff direction.",
               "format": "double",
               "type": "number"
             }
@@ -101,8 +81,7 @@
             "underlying",
             "expiry",
             "strike",
-            "vol",
-            "option_type"
+            "vol"
           ],
           "type": "object"
         }

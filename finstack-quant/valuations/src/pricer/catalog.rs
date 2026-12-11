@@ -124,8 +124,7 @@ fn display_group(metric: &MetricId) -> Option<crate::metrics::MetricGroup> {
 }
 
 /// Canonical per-key metric interpretation for host presentation.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MetricMetadata {
     /// Original canonical wire key, retained without renaming.
@@ -150,8 +149,7 @@ pub struct MetricMetadata {
 ///
 /// A host sorts by `group` and then by `value`, so maturity and strike order
 /// is not recovered by parsing label text.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MetricCoordinate {
     /// Text the value is scoped by: the `{surface}::` of a vega row, empty for

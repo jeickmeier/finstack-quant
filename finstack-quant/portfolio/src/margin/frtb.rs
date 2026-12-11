@@ -13,8 +13,7 @@ use finstack_quant_valuations::pricer::InstrumentType;
 use serde::{Deserialize, Serialize};
 
 /// Exact source coordinates for the portfolio's two qualified ordinary delta grids.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioFrtbConfig {
     /// One admitted rate quote coordinate per required ordinary GIRR vertex and curve role.
@@ -24,19 +23,22 @@ pub struct PortfolioFrtbConfig {
 }
 
 /// Availability reason for a position that contributes no supported ordinary quote rows.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OrdinaryDeltaStatus {
     /// The selected instrument family needs a different qualified regulatory bridge.
     UnsupportedInstrument,
     /// The position has zero signed size.
     ZeroQuantity,
+    /// A bond admitted for GIRR whose non-securitisation CSR delta (MAR21
+    /// applies it to every bond) has no source here: the only CSR route is
+    /// single-name CDS. The position still contributes GIRR and is counted in
+    /// `positions_mapped`; its CSR delta is missing from the result.
+    MissingCsrBridge,
 }
 
 /// Position reported outside the admitted ordinary delta grids.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct FrtbUnmappedPosition {
     /// Original position identifier in the portfolio.
     pub position_id: PositionId,
@@ -45,8 +47,7 @@ pub struct FrtbUnmappedPosition {
 }
 
 /// Evidence and amounts for the admitted ordinary delta slice of FRTB.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PortfolioFrtbSensitivitiesResult {
     /// Ordinary GIRR and non-securitisation CSR deltas in reporting currency per percentage point.
     pub sensitivities: FrtbSensitivities,
@@ -56,16 +57,22 @@ pub struct PortfolioFrtbSensitivitiesResult {
     pub csr: CsrQuoteDelta,
     /// Active positions considered for at least one supported ordinary delta family.
     #[serde(with = "finstack_quant_core::wire::count")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub positions_mapped: usize,
-    /// Positions that were outside this workflow in portfolio order.
+    /// Positions with a delta family missing from this result, in portfolio
+    /// order: positions outside the workflow entirely, and admitted bonds whose
+    /// CSR delta has no source ([`OrdinaryDeltaStatus::MissingCsrBridge`];
+    /// these are also counted in `positions_mapped` for GIRR).
     pub positions_unmapped: Vec<FrtbUnmappedPosition>,
 }
 
 /// Extract the ordinary GIRR and single-name CDS CSR quote grids for a trading book.
 ///
 /// The route admits bonds with ordinary rate curves, money-market deposits,
-/// interest-rate swaps, and ordinary single-name CDS. Dependent credit curves
+/// interest-rate swaps, and ordinary single-name CDS. A bond contributes GIRR
+/// only: its non-securitisation CSR delta has no source here, so it is also
+/// listed in `positions_unmapped` as
+/// [`OrdinaryDeltaStatus::MissingCsrBridge`]. Dependent credit curves
 /// on instruments besides single-name CDS and inflation-linked cashflows use
 /// other regulatory bridges. This result covers only the two named delta
 /// families. Pass other required factors separately to the aggregation engine.
@@ -78,7 +85,8 @@ pub struct PortfolioFrtbSensitivitiesResult {
 ///
 /// # Errors
 /// Propagates mapping, market data, calibration and repricing errors for
-/// admitted positions. Unsupported instrument families are reported separately.
+/// admitted positions, including a GIRR or CSR source calibrated with an
+/// off-vertex quote. Unsupported instrument families are reported separately.
 pub fn portfolio_frtb_sensitivities(
     portfolio: &Portfolio,
     market: &MarketContext,
@@ -113,6 +121,12 @@ pub fn portfolio_frtb_sensitivities(
                 reason,
             });
         } else {
+            if key == InstrumentType::Bond {
+                positions_unmapped.push(FrtbUnmappedPosition {
+                    position_id: position.position_id.clone(),
+                    reason: OrdinaryDeltaStatus::MissingCsrBridge,
+                });
+            }
             active.push(position.clone());
         }
     }

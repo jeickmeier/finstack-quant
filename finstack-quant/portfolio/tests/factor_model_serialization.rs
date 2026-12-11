@@ -47,6 +47,7 @@ fn sample_decomposition() -> RiskDecomposition {
             risk_contribution: 60.0,
         }],
         position_residual_contributions: vec![],
+        unmodelled_risk: Vec::new(),
     }
 }
 

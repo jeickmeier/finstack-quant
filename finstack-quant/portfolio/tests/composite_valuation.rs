@@ -1,0 +1,289 @@
+//! Portfolio admission must preserve compatible primitive risk across nesting.
+
+use finstack_quant_core::config::FinstackConfig;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::{Date, DayCount, StubKind};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+use finstack_quant_core::money::Money;
+use finstack_quant_core::types::Rate;
+use finstack_quant_portfolio::Portfolio;
+use finstack_quant_portfolio::metrics::aggregate_metrics;
+use finstack_quant_portfolio::position::{Position, PositionUnit};
+use finstack_quant_portfolio::types::Entity;
+use finstack_quant_portfolio::valuation::{
+    PortfolioValuationOptions, RequestedMetrics, value_portfolio,
+};
+use finstack_quant_valuations::instruments::composite::{
+    CompositeInstrument, CompositeLegSpec, CompositeSpec, RebalanceRule, WeightingMethod,
+};
+use finstack_quant_valuations::instruments::equity::spot::Equity;
+use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
+use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations::metrics::{MetricAggregation, MetricId};
+use finstack_quant_valuations::results::{ValuationDetails, ValuationResult};
+use rust_decimal_macros::dec;
+use std::sync::Arc;
+use time::macros::date;
+
+const AS_OF: Date = date!(2025 - 01 - 01);
+
+fn market() -> MarketContext {
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(AS_OF)
+        .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.78), (10.0, 0.6)])
+        .interp(InterpStyle::Linear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .day_count(DayCount::Act365F)
+        .build()
+        .expect("discount curve");
+    MarketContext::new().insert(curve).expect("market")
+}
+
+fn deposit() -> CompositeLegSpec {
+    let deposit = Deposit::builder()
+        .id("CASH".into())
+        .notional(Money::from((1_000_000_i64, Currency::USD)))
+        .start_date(AS_OF)
+        .maturity(date!(2027 - 01 - 01))
+        .day_count(DayCount::Act360)
+        .discount_curve_id("USD-OIS".into())
+        .fixed_rate_opt(Some(dec!(0.04)))
+        .build()
+        .expect("deposit");
+    CompositeLegSpec::new("CASH", InstrumentJson::Deposit(deposit), 1.0)
+}
+
+fn composite(id: &str, legs: Vec<CompositeLegSpec>) -> CompositeInstrument {
+    CompositeSpec::new(
+        id,
+        Currency::USD,
+        Money::from((1_000_000_i64, Currency::USD)),
+        legs,
+        WeightingMethod::FixedQuantity,
+        RebalanceRule::Manual,
+    )
+    .initialize_fixed(AS_OF)
+    .expect("fixed quantities")
+    .instrument
+}
+
+fn book(instrument: CompositeInstrument) -> Portfolio {
+    let id = instrument.id().to_owned();
+    Portfolio::builder("BOOK")
+        .base_currency(Currency::USD)
+        .as_of(AS_OF)
+        .entity(Entity::new("FUND"))
+        .position(
+            Position::new(
+                "P",
+                "FUND",
+                id,
+                Arc::new(instrument),
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("position"),
+        )
+        .build()
+        .expect("portfolio")
+}
+
+#[test]
+fn nesting_does_not_hide_qualified_equity_delta() {
+    let market = market();
+    let equity = |id: &str| {
+        CompositeLegSpec::new(
+            id,
+            InstrumentJson::Equity(Equity::new(id, "AAPL", Currency::USD).with_quoted_spot(150.0)),
+            1.0,
+        )
+    };
+    let inner = composite("INNER", vec![equity("A"), equity("B")]);
+    let flat = composite("FLAT", vec![equity("A"), equity("B"), deposit()]);
+    let nested = composite(
+        "NESTED",
+        vec![
+            CompositeLegSpec::new("INNER", InstrumentJson::Composite(Box::new(inner)), 1.0),
+            deposit(),
+        ],
+    );
+    let delta = MetricId::composite(&MetricId::Delta, &["AAPL"]);
+    for instrument in [flat, nested] {
+        let direct = instrument
+            .price_with_metrics(
+                &market,
+                AS_OF,
+                &[MetricId::Delta],
+                PricingOptions::default(),
+            )
+            .expect("direct delta");
+        // Two shares plus the 730-day simple deposit discounted at DF(2) = 0.915.
+        let pv = 300.0 + 1_000_000.0 * (1.0 + 0.04 * 730.0 / 360.0) * 0.915;
+        assert!((direct.value.amount() - pv).abs() < 1e-8);
+        assert_eq!(direct.measures.get(&delta), Some(&2.0));
+        let saved = serde_json::to_vec(&direct).expect("save standalone composite");
+        let decoded: ValuationResult =
+            serde_json::from_slice(&saved).expect("restore standalone composite");
+        let Some(ValuationDetails::Composite(details)) = decoded.details else {
+            panic!("missing composite details");
+        };
+        assert_eq!(
+            details.metric_bases[&delta].aggregation,
+            MetricAggregation::FactorQuantity
+        );
+        assert_eq!(decoded.measures[&delta].to_bits(), 2.0_f64.to_bits());
+        let portfolio = book(instrument);
+        for strict_risk in [true, false] {
+            let options = PortfolioValuationOptions {
+                strict_risk,
+                metrics: RequestedMetrics::Only(vec![MetricId::Delta]),
+            };
+            let valuation =
+                value_portfolio(&portfolio, &market, &FinstackConfig::default(), &options)
+                    .expect("portfolio delta");
+            let row = valuation.get_position_value("P").expect("position result");
+            let result = row.valuation_result.as_ref().expect("priced");
+            assert_eq!(result.value, direct.value);
+            assert_eq!(result.measures.get(&delta), Some(&2.0));
+            assert!(row.inapplicable_metrics.is_empty() && row.risk_metrics_complete);
+            let totals = aggregate_metrics(&valuation).expect("aggregate composite");
+            assert_eq!(totals.get_total(delta.as_str()), Some(2.0));
+            let saved = serde_json::to_vec(&valuation).expect("save portfolio");
+            let restored = serde_json::from_slice(&saved).expect("restore portfolio");
+            let restored_totals = aggregate_metrics(&restored).expect("aggregate restored book");
+            assert_eq!(restored_totals.get_total(delta.as_str()), Some(2.0));
+            assert_eq!(
+                *restored.position_values["P"].metric_bases,
+                details.metric_bases
+            );
+        }
+    }
+}
+
+fn deposit_and_bullet(quoted: bool) -> CompositeInstrument {
+    let mut bond = Bond::fixed(
+        "BULLET",
+        Money::from((1_000_000_i64, Currency::USD)),
+        Rate::from_decimal(0.05).expect("coupon"),
+        AS_OF,
+        date!(2030 - 01 - 01),
+        StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .expect("fixed bullet");
+    if quoted {
+        bond.instrument_pricing_overrides = bond
+            .instrument_pricing_overrides
+            .with_quoted_clean_price_pct(100.0);
+    }
+    composite(
+        "MIXED",
+        vec![
+            deposit(),
+            CompositeLegSpec::new("BULLET", InstrumentJson::Bond(bond), -1.0),
+        ],
+    )
+}
+
+#[test]
+fn direct_curve_risk_combines_a_deposit_and_fixed_bullet() {
+    let market = market();
+    let mixed = deposit_and_bullet(false);
+    let signed_legs = mixed
+        .spec
+        .legs
+        .iter()
+        .map(|leg| {
+            let instrument = leg
+                .instrument
+                .as_ref()
+                .clone()
+                .into_boxed()
+                .expect("primitive");
+            let result = instrument
+                .price_with_metrics(&market, AS_OF, &[MetricId::Dv01], PricingOptions::default())
+                .expect("leg DV01");
+            result.measures[&MetricId::Dv01] * leg.score
+        })
+        .sum::<f64>();
+    let shifted = |bp| {
+        let shocked = market
+            .bump([MarketBump::DiscountCurve {
+                id: "USD-OIS".into(),
+                spec: BumpSpec::parallel_bp(bp),
+            }])
+            .expect("discount shift");
+        mixed.value(&shocked, AS_OF).expect("full PV").amount()
+    };
+    let dv01 = (shifted(1.0) - shifted(-1.0)) * 0.5;
+    assert!(dv01.abs() > 1.0);
+    assert!(
+        (dv01 - signed_legs).abs() < 1e-7,
+        "repriced {dv01}, legs {signed_legs}"
+    );
+    let portfolio = book(mixed);
+    for strict_risk in [true, false] {
+        let options = PortfolioValuationOptions {
+            strict_risk,
+            metrics: RequestedMetrics::Only(vec![MetricId::Dv01]),
+        };
+        let valuation = value_portfolio(&portfolio, &market, &FinstackConfig::default(), &options)
+            .expect("mixed portfolio");
+        let row = valuation.get_position_value("P").expect("position result");
+        assert!(row.risk_metrics_complete && row.inapplicable_metrics.is_empty());
+        let result = row.valuation_result.as_ref().expect("priced");
+        assert!((result.measures[&MetricId::Dv01] - dv01).abs() < 1e-7);
+        let total = aggregate_metrics(&valuation)
+            .expect("aggregate mixed portfolio")
+            .require_total("dv01")
+            .expect("compatible basis");
+        assert!((total - dv01).abs() < 1e-7);
+    }
+}
+
+#[test]
+fn incompatible_workout_and_direct_dv01_remain_a_risk_failure() {
+    let market = market();
+    let mixed = deposit_and_bullet(true);
+    let base = mixed.value(&market, AS_OF).expect("mixed PV");
+    let portfolio = book(mixed);
+    let price = |strict_risk| {
+        value_portfolio(
+            &portfolio,
+            &market,
+            &FinstackConfig::default(),
+            &PortfolioValuationOptions {
+                strict_risk,
+                metrics: RequestedMetrics::Only(vec![MetricId::Dv01]),
+            },
+        )
+    };
+    let failure = price(true).expect_err("incompatible bases");
+    assert!(
+        failure
+            .to_string()
+            .contains("incompatible aggregation bases"),
+        "{failure}"
+    );
+    let partial = price(false).expect("admitted PV without risk");
+    let row = partial.get_position_value("P").expect("position result");
+    assert_eq!(row.value_native, base);
+    assert!(!row.risk_metrics_complete);
+    assert!(row.inapplicable_metrics.is_empty());
+    assert!(
+        row.risk_error
+            .as_deref()
+            .is_some_and(|message| message.contains("incompatible aggregation bases"))
+    );
+    let result = row.valuation_result.as_ref().expect("priced");
+    assert!(result.details.is_some());
+    assert!(!result.measures.contains_key(&MetricId::Dv01));
+    let failure = result.metric_failure.as_ref().expect("failed DV01");
+    assert_eq!(failure.metric_id, Some(MetricId::Dv01));
+    assert!(failure.withheld_metrics.is_empty());
+}

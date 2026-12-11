@@ -124,6 +124,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Configuration for a single rich/cheap scoring dimension.",
+  "examples": [
+    {
+      "direction": "higher_is_cheap",
+      "label": "spread vs leverage",
+      "weight": 1.0,
+      "x_extractor": {
+        "named": "leverage"
+      },
+      "y_extractor": {
+        "named": "oas_bp"
+      }
+    }
+  ],
   "properties": {
     "direction": {
       "$ref": "#/$defs/ScoreDirection",

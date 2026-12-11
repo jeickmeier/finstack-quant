@@ -40,12 +40,11 @@ fn test_time_roll_1_day() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -92,12 +91,11 @@ fn test_time_roll_negative_period_is_rejected() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -140,12 +138,11 @@ fn test_time_roll_1_month() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -186,12 +183,11 @@ fn test_time_roll_1_year() {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -288,12 +284,11 @@ fn test_time_roll_with_bond_carry() {
             priority: 0,
             resolution_mode: Default::default(),
         };
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         let mut ctx = ExecutionContext {
             market: &mut market,
             model: Some(&mut model),
             instruments: Some(&mut instruments),
-            rate_bindings: None,
             calendar: None,
             as_of: base_date,
         };
@@ -332,5 +327,63 @@ fn test_time_roll_with_bond_carry() {
     assert!(
         theta.is_finite(),
         "theta should be computed at rolled as_of"
+    );
+}
+
+/// Horizon return over a forward-start deposit's opening draw.
+///
+/// 100k USD at 4.5% ACT/360, drawn 2024-01-04 and repaid with 1,137.50 of
+/// interest on 2024-04-04, valued 2024-01-02 and rolled one week to
+/// 2024-01-09 on a log-linear curve with DF = 0.96^(days/365) from its base
+/// date. The draw is in the opening PV and paid inside the horizon:
+///   PV(t0) = 101,137.50 * 0.96^(93/365) - 100,000 * 0.96^(2/365) = 113.3642
+///   PV(t1) = 101,137.50 * 0.96^(86/365)                         = 100,169.3891
+///   total P&L = PV(t1) + (-100,000) - PV(t0) = 56.0250
+#[test]
+fn horizon_return_counts_forward_start_deposit_draw_as_period_cash() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_core::money::Money;
+    use finstack_quant_scenarios::compute_horizon_return;
+    use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+    use std::sync::Arc;
+
+    let as_of = Date::from_calendar_date(2024, Month::January, 2).unwrap();
+    // The example deposit is 100k USD at 4.5% ACT/360 discounted on USD-OIS.
+    let mut deposit = Deposit::example().expect("deposit");
+    deposit.start_date = Date::from_calendar_date(2024, Month::January, 4).unwrap();
+    deposit.maturity = Date::from_calendar_date(2024, Month::April, 4).unwrap();
+    assert_eq!(deposit.notional, Money::from((100_000_i64, Currency::USD)));
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.8)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .expect("curve");
+    let market = MarketContext::new().insert(curve).expect("market");
+    let scenario = ScenarioSpec {
+        id: "roll_1w".into(),
+        name: None,
+        description: None,
+        operations: vec![OperationSpec::TimeRollForward {
+            period: "1W".into(),
+            apply_shocks: false,
+            roll_mode: TimeRollMode::BusinessDays,
+        }],
+        priority: 0,
+        resolution_mode: Default::default(),
+    };
+    let instrument: Arc<dyn Instrument> = Arc::new(deposit);
+    let result = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)
+        .expect("horizon return");
+
+    let df = |days: f64| 0.96_f64.powf(days / 365.0);
+    let expected = 101_137.5 * df(86.0) - 100_000.0 - (101_137.5 * df(93.0) - 100_000.0 * df(2.0));
+    let total = result.attribution.total_pnl.amount();
+    assert!(
+        (total - expected).abs() < 1e-6,
+        "total P&L {total}, expected {expected}"
     );
 }

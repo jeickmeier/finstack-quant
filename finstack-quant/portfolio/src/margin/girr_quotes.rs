@@ -22,8 +22,7 @@ use std::collections::BTreeSet;
 use std::collections::HashSet;
 
 /// The held and rebuilt views of an ordinary GIRR yield curve.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GirrQuoteSource {
     /// An independent discount curve, holding its pricing dependencies fixed.
@@ -46,8 +45,7 @@ pub enum GirrQuoteSource {
 }
 
 /// Source and grouping for one qualified ordinary GIRR delta vertex.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GirrQuoteTarget {
     /// Risk currency used to bucket the factor, independent of PV currency.
@@ -161,8 +159,7 @@ impl GirrQuoteSource {
 }
 
 /// Signed FRTB GIRR contributions for one qualified quote and their position reprices.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GirrQuoteRisk {
     /// Exact regulatory target and source binding for every included reprice.
     pub target: GirrQuoteTarget,
@@ -171,14 +168,10 @@ pub struct GirrQuoteRisk {
 }
 
 /// Exact quote yield-delta input and auditable position evidence.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GirrQuoteDelta {
     /// Valuation date held fixed across all reprices.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Identifier of the trading book whose positions and sign were priced.
     pub portfolio_id: String,
@@ -202,6 +195,8 @@ pub struct GirrQuoteDelta {
 ///
 /// # Errors
 /// Rejects duplicate coordinates, missing curves or regulated vertices, and incomplete repricing.
+/// Also rejects a source whose accepted calibration includes a quote with no vertex target (for
+/// example a 7Y swap): that quote stays fixed in every bump, so its risk would appear in no row.
 /// Other components such as inflation and cross-currency basis require separately qualified inputs.
 pub fn girr_quote_delta(
     portfolio: &Portfolio,
@@ -212,9 +207,14 @@ pub fn girr_quote_delta(
     let groups = validate_targets(targets)?;
     for source in &groups {
         let recipe = source.recipe(market)?;
-        for target in targets.iter().filter(|target| &target.source == *source) {
+        let source_targets: Vec<_> = targets
+            .iter()
+            .filter(|target| &target.source == *source)
+            .collect();
+        for target in &source_targets {
             validate_quote_vertex(target, &recipe)?;
         }
+        validate_quote_coverage(source.primary_curve(), &source_targets, &recipe)?;
     }
     let dependencies = portfolio
         .positions
@@ -370,6 +370,37 @@ fn girr_frtb_sensitivities(
     Ok(sensitivities)
 }
 
+/// Every quote of the source's accepted calibration must be a vertex target.
+///
+/// A bump re-bootstraps the curve with every other quote held, so a quote on
+/// no regulatory vertex (a 7Y swap, a 1M deposit) pins its pillar in every
+/// scenario and the risk around it appears in no GIRR row. Such a source is
+/// rejected rather than allowed to under-report (MAR21 allocation of
+/// off-vertex risk to adjacent vertices is not implemented).
+fn validate_quote_coverage(
+    curve_id: &CurveId,
+    targets: &[&GirrQuoteTarget],
+    recipe: &RateCalibrationRecipe,
+) -> Result<()> {
+    let Some(execution) = recipe.execution.as_ref() else {
+        return Ok(());
+    };
+    for binding in &execution.bindings {
+        let targeted = targets.iter().any(|target| {
+            target.quote.quote_id == binding.quote_id
+                && target.quote.pillar_date == binding.pillar_date
+        });
+        if !targeted {
+            return Err(Error::invalid_input(format!(
+                "Quote '{}' calibrates GIRR curve '{curve_id}' but maps to no regulated \
+                 vertex; its risk would be held fixed in every vertex bump",
+                binding.quote_id
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn validate_quote_vertex(target: &GirrQuoteTarget, recipe: &RateCalibrationRecipe) -> Result<()> {
     let invalid = || {
         Error::invalid_input(format!(
@@ -434,6 +465,218 @@ mod tests {
     use serde_json::json;
     use std::sync::Arc;
     use time::macros::date;
+
+    /// GBP-SONIA discount curve bootstrapped from 5.7% deposits at `pillars`.
+    fn gbp_deposit_market(pillars: &[(&str, u32, &str)]) -> MarketContext {
+        let market_data: Vec<_> = pillars
+            .iter()
+            .map(|(label, count, unit)| {
+                json!({
+                    "kind": "rate_quote", "type": "deposit", "id": label, "index": "GBP-SONIA-OIS",
+                    "pillar": {"tenor": {"count": count, "unit": unit}}, "rate": 0.057
+                })
+            })
+            .collect();
+        let labels: Vec<_> = pillars.iter().map(|(label, _, _)| *label).collect();
+        let calibration: CalibrationEnvelope = serde_json::from_value(json!({
+            "schema": "finstack_quant.calibration/1",
+            "plan": {
+                "id": "gbp", "quote_sets": {"gbp": labels},
+                "steps": [{
+                    "id": "GBP-SONIA", "quote_set": "gbp", "kind": "discount",
+                    "curve_id": "GBP-SONIA", "currency": "GBP", "base_date": "2025-01-02",
+                    "method": "bootstrap", "interpolation": "log_linear", "extrapolation": "extend",
+                    "conventions": {"curve_day_count": "act_365f"}
+                }],
+                "settings": {}
+            },
+            "market_data": market_data
+        }))
+        .expect("valid schema");
+        MarketContext::try_from(
+            calibrate(&calibration)
+                .expect("qualified deposit fit")
+                .result
+                .final_market,
+        )
+        .expect("market context")
+    }
+
+    /// S10 (audit F3-2): a curve calibrated with a quote that sits on no
+    /// regulatory vertex (here 7Y) keeps that pillar fixed in every vertex
+    /// bump, so the risk near 7Y lands in no GIRR row at all. A source whose
+    /// accepted calibration has an untargeted quote must be rejected, not
+    /// silently under-report.
+    #[test]
+    fn off_vertex_calibration_quote_is_rejected() {
+        let as_of = date!(2025 - 01 - 02);
+        let market = gbp_deposit_market(&[
+            ("0.25Y", 3, "months"),
+            ("0.5Y", 6, "months"),
+            ("1Y", 1, "years"),
+            ("2Y", 2, "years"),
+            ("3Y", 3, "years"),
+            ("5Y", 5, "years"),
+            ("7Y", 7, "years"),
+            ("10Y", 10, "years"),
+            ("15Y", 15, "years"),
+            ("20Y", 20, "years"),
+            ("30Y", 30, "years"),
+        ]);
+        let discount = market.get_discount("GBP-SONIA").expect("discount");
+        let execution = discount
+            .rate_calibration()
+            .expect("recipe")
+            .execution
+            .as_ref()
+            .expect("execution");
+        let targets = execution
+            .bindings
+            .iter()
+            .filter(|binding| binding.quote_id != "7Y")
+            .map(|binding| GirrQuoteTarget {
+                risk_currency: Currency::GBP,
+                risk_curve_id: "GBP-SONIA".into(),
+                vertex: binding.quote_id.clone(),
+                source: GirrQuoteSource::Discount {
+                    curve_id: "GBP-SONIA".into(),
+                },
+                quote: CalibrationQuoteCoordinate {
+                    quote_id: binding.quote_id.clone(),
+                    pillar_date: binding.pillar_date,
+                },
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(targets.len(), 10);
+        let bond = Bond::zero_coupon(
+            "ZC7",
+            Money::new(100_000.0, Currency::GBP).expect("principal"),
+            as_of,
+            date!(2032 - 01 - 02),
+            Compounding::Periodic(std::num::NonZeroU32::MIN),
+            "GBP-SONIA",
+        )
+        .expect("bond");
+        let portfolio = Portfolio::builder("rates")
+            .base_currency(Currency::GBP)
+            .as_of(as_of)
+            .entity(Entity::new("RATES"))
+            .position(
+                Position::new(
+                    "LONG",
+                    "RATES",
+                    "ZC7",
+                    Arc::new(bond),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("position"),
+            )
+            .build()
+            .expect("book");
+
+        let error = girr_quote_delta(&portfolio, &market, &FinstackConfig::default(), &targets)
+            .expect_err("the 7Y quote has no GIRR vertex target");
+        assert!(error.to_string().contains("7Y"), "{error}");
+    }
+
+    /// S10 (audit F3-1): every bond carries non-securitisation CSR under
+    /// MAR21, but the only CSR source here is single-name CDS. A bond admitted
+    /// for GIRR must therefore be reported as missing its CSR bridge, not
+    /// counted as fully mapped with CSR capital silently zero.
+    #[test]
+    fn admitted_bond_is_reported_missing_csr() {
+        use crate::margin::frtb::{
+            OrdinaryDeltaStatus, PortfolioFrtbConfig, portfolio_frtb_sensitivities,
+        };
+        let as_of = date!(2025 - 01 - 02);
+        let market = gbp_deposit_market(&[
+            ("0.25Y", 3, "months"),
+            ("0.5Y", 6, "months"),
+            ("1Y", 1, "years"),
+            ("2Y", 2, "years"),
+            ("3Y", 3, "years"),
+            ("5Y", 5, "years"),
+            ("10Y", 10, "years"),
+            ("15Y", 15, "years"),
+            ("20Y", 20, "years"),
+            ("30Y", 30, "years"),
+        ]);
+        let discount = market.get_discount("GBP-SONIA").expect("discount");
+        let girr_targets = discount
+            .rate_calibration()
+            .expect("recipe")
+            .execution
+            .as_ref()
+            .expect("execution")
+            .bindings
+            .iter()
+            .map(|binding| GirrQuoteTarget {
+                risk_currency: Currency::GBP,
+                risk_curve_id: "GBP-SONIA".into(),
+                vertex: binding.quote_id.clone(),
+                source: GirrQuoteSource::Discount {
+                    curve_id: "GBP-SONIA".into(),
+                },
+                quote: CalibrationQuoteCoordinate {
+                    quote_id: binding.quote_id.clone(),
+                    pillar_date: binding.pillar_date,
+                },
+            })
+            .collect();
+        let bond = Bond::zero_coupon(
+            "ZC",
+            Money::new(100_000.0, Currency::GBP).expect("principal"),
+            as_of,
+            date!(2030 - 01 - 02),
+            Compounding::Periodic(std::num::NonZeroU32::MIN),
+            "GBP-SONIA",
+        )
+        .expect("bond");
+        let portfolio = Portfolio::builder("rates")
+            .base_currency(Currency::GBP)
+            .as_of(as_of)
+            .entity(Entity::new("RATES"))
+            .position(
+                Position::new(
+                    "BOND",
+                    "RATES",
+                    "ZC",
+                    Arc::new(bond),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("position"),
+            )
+            .build()
+            .expect("book");
+        let report = portfolio_frtb_sensitivities(
+            &portfolio,
+            &market,
+            &FinstackConfig::default(),
+            &PortfolioFrtbConfig {
+                girr_targets,
+                csr_sources: Vec::new(),
+            },
+        )
+        .expect("GIRR route");
+        // GIRR is computed for the bond...
+        assert_eq!(report.positions_mapped, 1);
+        assert!(!report.sensitivities.girr_delta.is_empty());
+        // ...and its missing CSR is disclosed.
+        let unmapped: Vec<_> = report
+            .positions_unmapped
+            .iter()
+            .map(|entry| (entry.position_id.as_str(), &entry.reason))
+            .collect();
+        assert!(
+            matches!(
+                unmapped.as_slice(),
+                [("BOND", OrdinaryDeltaStatus::MissingCsrBridge)]
+            ),
+            "{unmapped:?}"
+        );
+    }
 
     #[test]
     fn one_year_quote_reprices_a_signed_position_and_preserves_the_market() {

@@ -1,9 +1,9 @@
 //! Python bindings for `finstack_quant::schema`, the whole-workspace registry.
 //!
-//! The eleven per-domain `finstack_quant.<domain>.schema` namespaces each list
-//! only their own crate's contracts, which means a caller wanting to advertise
-//! every contract has to already know the domain list. This namespace is the
-//! one that does not: it merges all eleven registries and labels every row with
+//! The per-domain `finstack_quant.<domain>.schema` namespaces each list only
+//! their own crate's contracts, which means a caller wanting to advertise every
+//! contract has to already know the domain list. This namespace is the one that
+//! does not: it merges all fourteen domain registries and labels every row with
 //! the domain that owns it.
 
 use pyo3::prelude::*;

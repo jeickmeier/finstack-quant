@@ -283,6 +283,57 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Specification for a panel transform pipeline.",
+  "examples": [
+    {
+      "entity": [
+        "AAA",
+        "AAA",
+        "AAA",
+        "BBB",
+        "BBB",
+        "BBB"
+      ],
+      "operations": [
+        {
+          "family": "timeseries",
+          "name": "ret_1d",
+          "op": "returns",
+          "params": {
+            "periods": 1
+          }
+        },
+        {
+          "family": "cross_sectional",
+          "name": "ret_1d_z",
+          "op": "zscore"
+        }
+      ],
+      "order": [
+        "2026-01-05",
+        "2026-01-06",
+        "2026-01-07",
+        "2026-01-05",
+        "2026-01-06",
+        "2026-01-07"
+      ],
+      "time_key": [
+        "2026-01-05",
+        "2026-01-06",
+        "2026-01-07",
+        "2026-01-05",
+        "2026-01-06",
+        "2026-01-07"
+      ],
+      "values": [
+        100.0,
+        102.0,
+        101.0,
+        50.0,
+        50.5,
+        51.5
+      ]
+    }
+  ],
   "properties": {
     "entity": {
       "description": "Entity key for time-series operations.",

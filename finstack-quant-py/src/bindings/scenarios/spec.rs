@@ -37,17 +37,18 @@ impl PyScenarioSpec {
         operations,
         name=None,
         description=None,
-        priority=0,
-        resolution_mode="most_specific_wins"
+        priority=None,
+        resolution_mode=None
     ))]
     fn new(
         id: &str,
         operations: Vec<PyOperationSpec>,
         name: Option<&str>,
         description: Option<&str>,
-        priority: i32,
-        resolution_mode: &str,
+        priority: Option<i32>,
+        resolution_mode: Option<&str>,
     ) -> PyResult<Self> {
+        let defaults = finstack_quant_scenarios::ScenarioSpec::default();
         let inner = finstack_quant_scenarios::ScenarioSpec {
             id: id.to_string(),
             name: name.map(str::to_string),
@@ -56,10 +57,16 @@ impl PyScenarioSpec {
                 .into_iter()
                 .map(|operation| operation.inner)
                 .collect(),
-            priority,
-            resolution_mode: parse_label::<
-                finstack_quant_core::market_data::hierarchy::ResolutionMode,
-            >(resolution_mode, "resolution_mode")?,
+            priority: priority.unwrap_or(defaults.priority),
+            resolution_mode: resolution_mode
+                .map(|label| {
+                    parse_label::<finstack_quant_core::market_data::hierarchy::ResolutionMode>(
+                        label,
+                        "resolution_mode",
+                    )
+                })
+                .transpose()?
+                .unwrap_or(defaults.resolution_mode),
         };
         inner.validate().map_err(scenarios_to_py)?;
         Ok(Self { inner })

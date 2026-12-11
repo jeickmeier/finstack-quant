@@ -80,7 +80,7 @@ pub(super) fn weighted_shock(a: f64, parent: f64, b: f64, innovation: f64) -> f6
 }
 
 /// Per-path [`RandomStream`] adapter that feeds pre-computed standard normals
-/// from a Sobol draw into the generic [`McEngine`] step loop while routing
+/// from a Sobol draw into the generic [`McEngine`](crate::monte_carlo::engine::McEngine) step loop while routing
 /// uniform draws to a separate Philox stream.
 ///
 /// The adapter cannot be split: each path gets a fresh adapter constructed by

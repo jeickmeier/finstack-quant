@@ -7,8 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Primary structured credit deal classification
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
@@ -57,8 +56,7 @@ impl core::fmt::Display for DealType {
 }
 
 /// Asset type classification for pool composition (flattened hierarchy)
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type")]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
@@ -252,8 +250,7 @@ impl AssetType {
 }
 
 /// Consequences when triggers are breached
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
@@ -282,8 +279,7 @@ pub enum TriggerConsequence {
 /// Under `ParPreserving` a subordinated note keeps accruing its full coupon
 /// ahead of the residual holder; the OC numerator carries each defaulted
 /// asset at its modeled recovery value until the recovery cash arrives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
@@ -322,8 +318,7 @@ impl LossAllocationPolicy {
 /// [`LossAllocationPolicy::WriteDown`], the step-down and early-amortization
 /// loss triggers and the excess-spread trap. The OC tests carry defaulted
 /// collateral at its recovery value from the default date under both.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]

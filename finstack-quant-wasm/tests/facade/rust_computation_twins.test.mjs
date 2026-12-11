@@ -367,7 +367,7 @@ test('FxOption.european and impliedVol recover the surface vol', () => {
     option_type: 'call',
     spot_basis: { type: 'cash' },
     delivery: { type: 'cash_at_expiry' },
-    delta_convention: { kind: 'spot', premium_currency: 'USD', venue: 'desk' },
+    delta_convention: { premium_currency: 'USD' },
   };
   const option = FxOption.european(optionParams);
   const price = Number(option.price(FX_MARKET, '2025-01-15').value.amount);
@@ -385,7 +385,7 @@ test('FxOption.european and impliedVol recover the surface vol', () => {
         ...optionParams,
         spot_basis: { type: 'cash' },
         delivery: { type: 'cash_at_expiry' },
-        delta_convention: { kind: 'sideways', premium_currency: 'USD', venue: 'desk' },
+        delta_convention: { premium_currency: 'USD', kind: 'forward' },
       }),
     (e) => e.kind === 'validation'
   );
@@ -471,10 +471,7 @@ test('FxSwap, Ndf, CmsSwap and Repo convention constructors match Rust', () => {
   const overnight = spec(
     Repo.overnight('REPO-ON', cash, collateral, 0.0525, '2024-01-06', 'usny', 'USD-OIS')
   );
-  assert.deepEqual(
-    [overnight.start_date, overnight.maturity, overnight.repo_type],
-    ['2024-01-08', '2024-01-09', 'overnight']
-  );
+  assert.deepEqual([overnight.start_date, overnight.maturity], ['2024-01-08', '2024-01-09']);
   const term = Repo.term(
     'REPO-GC-7D',
     cash,
@@ -488,7 +485,7 @@ test('FxSwap, Ndf, CmsSwap and Repo convention constructors match Rust', () => {
   const open = spec(
     Repo.open('REPO-OPEN', cash, collateral, 0.0525, '2024-01-02', '2024-01-03', 'USD-OIS')
   );
-  assert.deepEqual([open.maturity, open.repo_type], ['2024-01-03', 'open']);
+  assert.equal(open.maturity, '2024-01-03');
   assert.throws(
     () =>
       Repo.term(
@@ -610,13 +607,16 @@ test('portfolioMetricsSeries decodes bucketed metrics', () => {
     ['bucketed_dv01']
   );
   const metrics = portfolio.aggregateMetrics(
-    JSON.stringify(valuation, (_, v) => (typeof v === 'bigint' ? Number(v) : v)),
-    core.MarketContext.fromJson(FLAT_USD_MARKET)
+    JSON.stringify(valuation, (_, v) => (typeof v === 'bigint' ? Number(v) : v))
   );
   const series = portfolio.portfolioMetricsSeries(metrics, 'bucketed_dv01');
   assert.equal(series.length, 11);
   assert.deepEqual(series[0].components, ['USD-OIS', '10y']);
   assert.deepEqual(Object.keys(series[0].by_entity), ['E']);
+  assert.deepEqual(series[0].basis, { aggregation: 'native_money', shock: 'direct_rate' });
+  assert.equal(series[0].complete, true);
+  assert.deepEqual(series[0].missing_positions, []);
+  assert.equal(series[0].currency, 'USD');
 });
 
 test('rebalanceFromSpec applies the optimizer solution to the spec portfolio', () => {
@@ -639,11 +639,41 @@ test('rebalanceFromSpec applies the optimizer solution to the spec portfolio', (
     ]
   );
   rebalanced.free();
+  // A NaN slack (an undefined average) is a JavaScript number in the result;
+  // passing the result back must still read.
+  const undefinedSlack = structuredClone(result);
+  undefinedSlack.constraint_slacks.budget = NaN;
+  portfolio.rebalanceFromSpec(spec, undefinedSlack).free();
   const foreign = structuredClone(result);
   foreign.implied_quantities.ZZZ = 1;
   assert.throws(
     () => portfolio.rebalanceFromSpec(spec, foreign),
     (e) => e.kind === 'validation' && /ZZZ/.test(e.message)
+  );
+});
+
+test('optimizePortfolio returns an infeasible solve as NaN numbers, as Python does', () => {
+  // Two positions each held at weight >= 0.6 cannot sum to a budget of 1.
+  const spec = JSON.stringify({
+    portfolio: BOOK,
+    objective: { maximize: { weighted_sum: { metric: { constant: 1.0 } } } },
+    constraints: [
+      { budget: { rhs: 1.0 } },
+      { weight_bounds: { label: null, filter: 'all', min: 0.6, max: 1.0 } },
+    ],
+    weighting: 'notional_weight',
+    missing_metric_policy: 'zero',
+    label: null,
+  });
+  const result = portfolio.optimizePortfolio(spec, FLAT_USD_MARKET);
+  assert.equal(result.status, 'infeasible');
+  assert.equal(typeof result.objective_value, 'number');
+  assert.ok(Number.isNaN(result.objective_value));
+  assert.ok(Number.isNaN(result.turnover));
+  // Passed back, it is rejected for being infeasible, not for its NaNs.
+  assert.throws(
+    () => portfolio.rebalanceFromSpec(spec, result),
+    (e) => e.kind === 'validation' && /infeasible/i.test(e.message)
   );
 });
 
@@ -861,7 +891,7 @@ test('calibration content hashes match the Python/Rust hashes', () => {
   const envelopeHash = calibration.calibrationEnvelopeContentHash(envelope);
   assert.equal(
     envelopeHash,
-    'sha256:2deac7c580535b610d633462a310b49f2806148ad97af128f1e9b7be190ef904'
+    'sha256:2eb559861e2a42b3f82ecff8d40b494a4315728a310c814d98002fdbe3edc181'
   );
   const bumped = JSON.parse(envelope);
   bumped.market_data[0].rate += 0.0001;
@@ -951,10 +981,10 @@ test('pnlBridge and attributePnlMany run the Rust attribution entry points', () 
 });
 
 test('attributeReturnContribution runs the Rust return-contribution engine', () => {
-  const spec = { as_of: '2026-01-02', positions: [{ id: 'A', market_value: 100.0, return: 0.02 }] };
+  const spec = { positions: [{ id: 'A', market_value: 100.0, return: 0.02 }] };
   assert.equal(attribution.attributeReturnContribution(spec).portfolio_return, 0.02);
   assert.throws(
-    () => attribution.attributeReturnContribution({ as_of: '2026-01-02', positions: [] }),
+    () => attribution.attributeReturnContribution({ positions: [] }),
     (e) => e.kind === 'validation'
   );
 });

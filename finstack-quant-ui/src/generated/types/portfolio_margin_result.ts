@@ -171,6 +171,47 @@ export type D_6314E719Da96C7D5F5Cd =
   | "ZWG"
   | "ZWL";
 /**
+ * A phantom-typed identifier that prevents mixing different kinds of IDs.
+ *
+ * This type wraps a string identifier with a phantom type parameter to ensure
+ * type safety at compile time. Different `Id<T>` types with different `T`
+ * cannot be compared or mixed accidentally, preventing entire classes of bugs.
+ *
+ * # Type Parameters
+ *
+ * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
+ *
+ * # Invariants
+ *
+ * - Storage uses `Arc<str>` for efficient cloning
+ * - The phantom marker has zero size and runtime cost
+ * - Two `Id<T>` values are equal if their string values are equal
+ * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
+ *
+ * # Examples
+ *
+ * ```rust
+ * use finstack_quant_core::types::{CurveId, InstrumentId};
+ *
+ * // Create IDs with different type tags
+ * let curve = CurveId::from("USD-SOFR");
+ * let bond = InstrumentId::from("ISIN:US912828XG60");
+ *
+ * // Can compare IDs of the same type
+ * assert_eq!(curve, CurveId::from("USD-SOFR"));
+ * assert_ne!(curve, CurveId::from("EUR-ESTR"));
+ *
+ * // Cannot compare IDs of different types (compile error):
+ * // let _ = curve == bond;  // Error: mismatched types
+ * ```
+ *
+ * # Thread Safety
+ *
+ * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
+ * safely share and clone IDs with minimal synchronization overhead.
+ */
+export type DA53269F7F4E59581D652 = string;
+/**
  * Initial margin calculation methodology.
  *
  * Different methodologies are used depending on regulatory requirements,
@@ -182,7 +223,7 @@ export type D_6314E719Da96C7D5F5Cd =
  * schedule approach may be used. SIMM is the industry standard for large
  * dealers due to its risk-sensitivity.
  */
-export type DBa856Fef8Baff656E7Ef = "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+export type DBa856Fef8Baff656E7Ef = "haircut" | "simm" | "schedule" | "clearing_house";
 /**
  * Identifies a margin netting set.
  *
@@ -244,6 +285,7 @@ export interface PortfolioMarginResultWire {
   };
   degraded_positions: D_5E419836737Da524669D[];
   netting_sets: D_7Ff3D1C265Bde4B8C7D3[];
+  notes?: D_5E419836737Da524669D[];
   positions_without_margin: number;
   total_im_transfer: D_5Dda37218F207E54719D4;
   total_initial_margin: D_5Dda37218F207E54719D4;
@@ -986,6 +1028,7 @@ export interface D_5E419836737Da524669D {
 export interface D_7Ff3D1C265Bde4B8C7D3 {
   as_of: DA29157Cc2C9Dba69F438;
   csa_id?: string | null;
+  degraded_position_ids?: DA53269F7F4E59581D652[];
   im_breakdown: {
     [k: string]: D_5Dda37218F207E54719D4;
   };

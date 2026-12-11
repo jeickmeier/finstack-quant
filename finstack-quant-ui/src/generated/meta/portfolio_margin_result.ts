@@ -1211,6 +1211,16 @@ export default [
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/$defs/NettingSetMargin/properties/csa_id"
   },
   {
+    "path": "#/$defs/d_7ff3d1c265bde4b8c7d3/properties/degraded_position_ids",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/$defs/NettingSetMargin/properties/degraded_position_ids"
+  },
+  {
+    "path": "#/$defs/d_7ff3d1c265bde4b8c7d3/properties/degraded_position_ids/items",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/$defs/NettingSetMargin/properties/degraded_position_ids/items",
+    "ref": "#/$defs/Id",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/$defs/Id"
+  },
+  {
     "path": "#/$defs/d_7ff3d1c265bde4b8c7d3/properties/im_breakdown",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/$defs/NettingSetMargin/properties/im_breakdown"
   },
@@ -1583,6 +1593,11 @@ export default [
     "format": "date"
   },
   {
+    "path": "#/$defs/d_a53269f7f4e59581d652",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/$defs/Id",
+    "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead."
+  },
+  {
     "path": "#/$defs/d_ae144b3c79b54d8e0f5c",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/$defs/ImCollateralResult",
     "description": "One-way IM collateral account after applying the CSA's allocated threshold.\n\nIM remains separate from VM. Segregation determines the custody requirement;\nit does not discount gross model risk or allow the account to offset VM."
@@ -1646,12 +1661,6 @@ export default [
   {
     "path": "#/$defs/d_ba856fef8baff656e7ef/oneOf/3",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/$defs/ImMethodology/oneOf/3",
-    "const": "internal_model",
-    "description": "Internal model approved by regulator\n\nBank's proprietary VaR or ES-based model approved by supervisor.\nMust meet regulatory backtesting and validation requirements."
-  },
-  {
-    "path": "#/$defs/d_ba856fef8baff656e7ef/oneOf/4",
-    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/$defs/ImMethodology/oneOf/4",
     "const": "clearing_house",
     "description": "Clearing house methodology\n\nCCP-specific IM calculation (typically VaR or SPAN-based).\nExamples: LCH SwapClear, CME, ICE Clear Credit"
   },
@@ -1779,6 +1788,16 @@ export default [
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/properties/netting_sets/items",
     "ref": "#/$defs/NettingSetMargin",
     "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/$defs/NettingSetMargin"
+  },
+  {
+    "path": "#/properties/notes",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/properties/notes"
+  },
+  {
+    "path": "#/properties/notes/items",
+    "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/properties/notes/items",
+    "ref": "#/$defs/DegradedPosition",
+    "resolvedRef": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json#/$defs/DegradedPosition"
   },
   {
     "path": "#/properties/positions_without_margin",

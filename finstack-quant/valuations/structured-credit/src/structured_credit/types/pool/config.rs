@@ -15,15 +15,11 @@ use super::super::enums::AssetType;
 /// instead of repaying the notes. Every note is held flat except those listed
 /// in `amortizing_tranches`, which are paid down first; only the principal
 /// left after their paydown is reinvested.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReinvestmentPeriod {
     /// Inclusive end date of the reinvestment period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end: Date,
     /// Whether reinvestment is currently active.
     pub is_active: bool,
@@ -47,8 +43,7 @@ pub struct ReinvestmentPeriod {
 /// after the purchase date, accruing ACT/360 at `forward_curve_id` plus `spread_bp`
 /// (or at `spread_bp` as a fixed coupon when no index is given), bought at
 /// `price_pct` percent of par. A discount price builds par.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReinvestmentAssumptions {
     /// Spread over the index in basis points (the whole coupon in basis
@@ -72,8 +67,7 @@ pub struct ReinvestmentAssumptions {
 }
 
 /// Criteria for reinvestment during revolving period
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReinvestmentCriteria {
     /// Maximum purchase price in percent of par (`100.0` = par).
@@ -95,8 +89,7 @@ impl Default for ReinvestmentCriteria {
 }
 
 /// AssetPool-level performance statistics
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PoolStats {
     /// Weighted-average coupon (annual decimal) of the performing fixed-rate
@@ -176,8 +169,7 @@ impl PoolStats {
 }
 
 /// Representative line for aggregated pool modeling
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RepLine {
     /// Unique identifier for the rep line
@@ -201,10 +193,7 @@ pub struct RepLine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_lag_days: Option<i32>,
     /// Weighted average maturity date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Weighted average seasoning in months
     pub seasoning_months: u32,
@@ -316,8 +305,7 @@ impl RepLine {
 /// assert_eq!(pool.collection_account, collected);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PoolAccounts {
     /// Cumulative defaults to date

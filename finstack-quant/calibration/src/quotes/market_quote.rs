@@ -39,8 +39,7 @@ use finstack_quant_core::{Error, Result};
 /// # }
 /// ```
 ///
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "class", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MarketQuote {
     /// Interest rate instruments

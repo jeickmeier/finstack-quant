@@ -147,13 +147,13 @@ mod tests {
         rho: f64,
         v0: f64,
     ) -> f64 {
-        use crate::closed_form::heston_call_price_fourier;
+        use crate::closed_form::heston_price;
         use crate::monte_carlo::process::heston::HestonProcessParams;
         let params = HestonProcessParams::new(r, q, kappa, theta, vol_of_vol, rho, v0)
             .expect("valid heston params");
         {
             let dynamics = &params;
-            heston_call_price_fourier(
+            heston_price(
                 &crate::types::OptionContractParams {
                     spot,
                     strike,

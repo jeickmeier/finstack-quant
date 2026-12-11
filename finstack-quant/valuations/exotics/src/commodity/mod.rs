@@ -64,7 +64,6 @@ pub(crate) mod black76_greeks;
 mod bumps;
 /// Commodity Asian option module.
 pub mod commodity_asian_option;
-/// Commodity forward module.
 pub mod commodity_forward;
 /// Exchange-listed commodity and price-index futures.
 pub mod commodity_future;
@@ -74,9 +73,7 @@ pub mod commodity_future_option;
 pub mod commodity_spot_option;
 /// Commodity spread option module.
 pub mod commodity_spread_option;
-/// Commodity swap module.
 pub mod commodity_swap;
-/// Commodity swaption module.
 pub mod commodity_swaption;
 /// Market conventions for commodities.
 pub(crate) mod conventions;

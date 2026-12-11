@@ -16,7 +16,7 @@ use crate::api::core::market_scalars::{JsInflationIndex, JsScalarTimeSeries};
 use crate::api::core::money::JsMoney;
 use crate::api::core::surfaces::{JsFxDeltaVolSurface, JsVolCube, JsVolSurface};
 use crate::utils::input::{
-    js_f64, js_opt_currency, js_string, js_string_seq, json_text, opt_json_text,
+    from_js_json, js_f64, js_opt_currency, js_string, js_string_seq, json_text, opt_json_text,
 };
 use crate::utils::wire::js_date;
 use crate::utils::{contract_to_js_err, to_js_err, to_js_value};
@@ -179,6 +179,57 @@ impl JsMarketContext {
     pub fn insert_discount_curve(&mut self, curve: &JsDiscountCurve) -> Result<(), JsValue> {
         self.context_mut()
             .insert_mut(Arc::clone(&curve.inner))
+            .map(|_| ())
+            .map_err(to_js_err)
+    }
+
+    /// Store a discount curve and set or clear its overnight projection
+    /// (Rust `MarketContext::insert_discount_with_projection`).
+    ///
+    /// `insert` keeps a discount curve's existing overnight projection when the
+    /// new curve carries no calibration recipe; this method chooses the
+    /// projection explicitly, including removing it.
+    ///
+    /// # Arguments
+    ///
+    /// * `curve` - Discount curve stored under its own id, replacing any
+    ///   discount curve with that id.
+    /// * `projection` - `{ index_id, projection_curve_id }`: the exact overnight
+    ///   fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:`
+    ///   prefix) and the forward-curve id under which the projection derived
+    ///   from `curve` is published; `null` or omitted removes the curve's
+    ///   projection and its derived forward curve. Unknown keys are rejected.
+    ///
+    /// @param curve - Discount curve stored under its own id, replacing any discount curve with that id.
+    /// @param projection - `{ index_id, projection_curve_id }`: the exact overnight fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:` prefix) and the forward-curve id under which the projection derived from `curve` is published; `null` or omitted removes the projection and its derived forward curve. Unknown keys are rejected.
+    /// @returns This context, updated in place, so calls can be chained.
+    /// @throws `TypeError` (kind `invalid_type`) if `projection` is not a plain object or JSON string; `FinstackError` (kind `validation`) if `projection` is malformed, its `index_id` is empty or carries the `FIXING:` prefix, its `projection_curve_id` names another existing curve, it disagrees with the overnight role in `curve`'s calibration recipe, or the insert invalidates a bound credit index. The context is unchanged on error.
+    /// @example
+    /// ```typescript
+    /// import init, { core } from "finstack-quant-wasm";
+    /// await init();
+    /// const curve = core.DiscountCurve.flat("OIS", "2025-01-01", 0.04, "act_365f");
+    /// const market = new core.MarketContext();
+    /// market.insertDiscountWithProjection(curve, { index_id: "USD-SOFR-OIS", projection_curve_id: "SOFR" });
+    /// console.log(market.curveIds()); // ["OIS", "SOFR"]
+    /// market.insertDiscountWithProjection(curve, null);
+    /// console.log(market.curveIds()); // ["OIS"]
+    /// ```
+    #[wasm_bindgen(js_name = insertDiscountWithProjection)]
+    pub fn insert_discount_with_projection(
+        &mut self,
+        curve: &JsDiscountCurve,
+        #[wasm_bindgen(unchecked_optional_param_type = "OvernightProjection | string | null")]
+        projection: Option<JsValue>,
+    ) -> Result<(), JsValue> {
+        let projection = match projection {
+            Some(value) if !value.is_null() && !value.is_undefined() => {
+                Some(from_js_json(&value, "projection")?)
+            }
+            _ => None,
+        };
+        self.context_mut()
+            .insert_discount_with_projection(Arc::clone(&curve.inner), projection)
             .map(|_| ())
             .map_err(to_js_err)
     }

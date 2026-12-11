@@ -638,6 +638,50 @@ fn test_portfolio_var_with_diversification() -> Result<()> {
 }
 
 #[test]
+fn taylor_distinguishes_rate_grids_and_clears_shifts_between_scenarios() -> Result<()> {
+    let as_of = sample_as_of();
+    let bond = standard_bond("GRID", as_of, date!(2034 - 01 - 01));
+    let market = usd_ois_market(as_of)?;
+    let run = |scenarios: Vec<MarketScenario>| {
+        calculate_var_with_dispatch(
+            &[&bond],
+            &market,
+            &MarketHistory::new(as_of, scenarios.len() as u32, scenarios),
+            as_of,
+            &VarConfig::var_95().with_method(VarMethod::TaylorApproximation),
+            PricingDispatch::InstrumentDefault,
+            None,
+        )
+    };
+    let narrow = usd_ois_rate_scenario(as_of, 0.0001);
+    // Same 5Y centre, but now the 10Y discount knot is inside the right wing.
+    let wide = MarketScenario::new(
+        as_of,
+        vec![RiskFactorShift {
+            factor: RiskFactorType::DiscountRate {
+                curve_id: "USD-OIS".into(),
+                tenor_years: 5.0,
+                grid_years: vec![1.0, 5.0, 15.0],
+            },
+            shift: 0.0001,
+        }],
+    );
+    let a = run(vec![narrow.clone()])?.pnl_distribution[0];
+    let b = run(vec![wide.clone()])?.pnl_distribution[0];
+    assert!((a - b).abs() > 1.0);
+    let combined = run(vec![
+        narrow.clone(),
+        wide,
+        MarketScenario::new(as_of, vec![]),
+        narrow,
+    ])?;
+    let mut expected = [a, b, 0.0, a];
+    expected.sort_by(f64::total_cmp);
+    assert_eq!(combined.pnl_distribution, expected);
+    Ok(())
+}
+
+#[test]
 fn directional_taylor_keeps_nonstandard_tenor_and_unrelated_curves() -> Result<()> {
     let as_of = sample_as_of();
     let mut usd = standard_bond("USD", as_of, date!(2028 - 01 - 01));

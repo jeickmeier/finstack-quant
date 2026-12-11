@@ -142,11 +142,7 @@ fn aggregate_metrics_returns_a_structured_object() {
         .unwrap()
         .as_string()
         .unwrap();
-    let metrics = aggregate_metrics(
-        JsValue::from(&valuation_json),
-        &JsMarketContext::from_json(JsValue::from(&market)).expect("market"),
-    )
-    .unwrap();
+    let metrics = aggregate_metrics(JsValue::from(&valuation_json)).unwrap();
     assert!(as_json(&metrics).is_object());
 }
 

@@ -28,8 +28,9 @@ use finstack_quant_core::{InputError, Result};
 /// Haircuts represent the discount from book value realized in a
 /// forced-sale / workout scenario. Values are in \[0, 1\] where 0 means
 /// full recovery of book value and 1 means total loss.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkoutCollateralType {
     /// Cash and cash equivalents. Typical haircut: 0-5%.
@@ -51,8 +52,7 @@ pub enum WorkoutCollateralType {
 }
 
 /// A single piece of collateral in the recovery waterfall.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "CollateralPieceWire")]
 pub struct CollateralPiece {
     /// Collateral asset class.
@@ -63,8 +63,7 @@ pub struct CollateralPiece {
     pub haircut: f64,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CollateralPieceWire {
     /// Collateral asset class.
@@ -123,8 +122,7 @@ impl CollateralPiece {
 /// Workout and resolution costs.
 ///
 /// These reduce the net recovery available to creditors.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "WorkoutCostsWire")]
 pub struct WorkoutCosts {
     /// Direct costs as fraction of EAD (legal fees, administrative). Typical: 3-8%.
@@ -133,8 +131,7 @@ pub struct WorkoutCosts {
     pub indirect_cost_rate: f64,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct WorkoutCostsWire {
     /// Direct costs as fraction of EAD (legal fees, administrative). Typical: 3-8%.
@@ -215,8 +212,7 @@ impl WorkoutCosts {
 /// and costs include both direct (legal, administrative) and indirect
 /// (opportunity cost) components. Costs are discounted to the default date
 /// with the same factor as recoveries (Basel workout-LGD methodology).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "WorkoutLgdWire")]
 pub struct WorkoutLgd {
     /// Ordered collateral waterfall (highest priority first).
@@ -233,8 +229,9 @@ pub struct WorkoutLgd {
 ///
 /// All three fields are consistent with each other: `lgd = 1 - net_recovery / ead`
 /// clamped to `[0, 1]` and `recovery_rate = 1 - lgd`.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 pub struct WorkoutLgdResult {
     /// Net recovery amount in the same monetary units as the EAD, after the
     /// collateral cap, workout costs, and discounting to the default date.
@@ -245,8 +242,7 @@ pub struct WorkoutLgdResult {
     pub recovery_rate: f64,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct WorkoutLgdWire {
     /// Ordered collateral waterfall (highest priority first).

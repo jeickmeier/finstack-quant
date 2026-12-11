@@ -3,9 +3,7 @@
 //! Comprehensive tests for all CDS metrics including CS01, DV01,
 //! expected loss, jump-to-default, par spread, and risk sensitivities.
 
-use finstack_quant_calibration::recalibration::{
-    bump_discount_curve_from_rate_calibration, bump_hazard_spreads,
-};
+use finstack_quant_calibration::recalibration::{CachedRecalibrationProvider, bump_hazard_spreads};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::bumps::BumpSpec;
@@ -20,7 +18,10 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefau
 use finstack_quant_valuations::market::conventions::CdsValuationConvention;
 use finstack_quant_valuations::market::conventions::ids::CdsDocClause;
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::recalibration::QuoteBump;
+use finstack_quant_valuations::recalibration::{
+    DiscountCurveRecalibrationRequest, QuoteBump, RecalibrationProvider,
+};
+use std::sync::Arc;
 use time::macros::date;
 
 fn sum_bucketed_cs01(result: &finstack_quant_valuations::results::ValuationResult) -> f64 {
@@ -67,13 +68,17 @@ fn bump_quote_calibrated_discount(
     market: &MarketContext,
     bump_bp: f64,
 ) -> DiscountCurve {
-    bump_discount_curve_from_rate_calibration(
-        curve,
-        calibration,
-        market,
-        &QuoteBump::ParallelBp(bump_bp),
-    )
-    .unwrap()
+    let request = DiscountCurveRecalibrationRequest {
+        curve: Arc::new(curve.clone()),
+        recipe: calibration.clone(),
+        market: Arc::new(market.clone()),
+        bump: QuoteBump::ParallelBp(bump_bp),
+    };
+    CachedRecalibrationProvider::default()
+        .rebuild_discount_curve(&request)
+        .unwrap()
+        .as_ref()
+        .clone()
 }
 
 fn build_test_hazard(hz: f64, rec: f64, base: Date, id: &str) -> HazardCurve {
@@ -1133,6 +1138,15 @@ fn test_cds_dv01_keeps_unreplayable_hazard_curve_frozen() {
         .unwrap();
     let dv01 = *result.measures.get("dv01").unwrap();
 
+    assert_eq!(
+        cds.family()
+            .metrics()
+            .metric_basis_in_market(&MetricId::Dv01, &cds, &market)
+            .unwrap()
+            .shock,
+        finstack_quant_valuations::metrics::ShockBasis::DirectRate,
+    );
+
     let bumped_pv = |bump_bp: f64| {
         let mut bumped_market = market.clone();
         bumped_market
@@ -1175,6 +1189,15 @@ fn test_cds_dv01_uses_discount_quote_bump_when_calibration_exists() {
         )
         .unwrap();
     let dv01 = *result.measures.get("dv01").unwrap();
+
+    assert_eq!(
+        cds.family()
+            .metrics()
+            .metric_basis_in_market(&MetricId::Dv01, &cds, &market)
+            .unwrap()
+            .shock,
+        finstack_quant_valuations::metrics::ShockBasis::RateQuote,
+    );
 
     let bumped_pv = |bump_bp: f64| {
         let base_discount = market.get_discount(discount_id.as_str()).unwrap();

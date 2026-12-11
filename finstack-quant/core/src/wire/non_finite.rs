@@ -118,8 +118,7 @@ pub mod non_finite_f64 {
 /// `#[serde(with = "finstack_quant_core::wire::non_finite_f64")]` and name this
 /// type in `#[schemars(with = ...)]`, so the generated schema describes the
 /// sentinel strings the serializer actually writes.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum NonFiniteF64Wire {
     /// A finite value, written as a JSON number.
@@ -133,9 +132,8 @@ pub enum NonFiniteF64Wire {
 /// Use `f64` for an unrestricted JSON number, or a validated numeric wire type
 /// such as [`super::ClosedUnitIntervalF64Wire`] to retain its range constraints.
 /// Unlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "FiniteOrNanWireFor{T}"))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "FiniteOrNanWireFor{T}")]
 #[serde(untagged)]
 pub enum FiniteOrNanWire<T = f64> {
     /// A JSON number in the domain of the selected numeric representation.
@@ -145,8 +143,9 @@ pub enum FiniteOrNanWire<T = f64> {
 }
 
 /// The undefined-result token accepted by [`FiniteOrNanWire`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum NanSentinel {
     /// An undefined result, written as `"nan"`.
@@ -154,8 +153,7 @@ pub enum NanSentinel {
 }
 
 /// Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NonFiniteSentinel {
     /// `+∞`, written as `"inf"`.

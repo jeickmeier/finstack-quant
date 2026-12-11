@@ -20,8 +20,8 @@ pub(crate) fn register_cds_index_metrics(
             (PremiumLegPv, super::simple::PremiumLegPvCalculator),
             (ExpectedLoss, super::expected_loss::ExpectedLossCalculator),
             (JumpToDefault, super::jump_to_default::JumpToDefaultCalculator),
-            (Dv01, super::dv01::CdsIndexDv01Calculator(false)),
-            (BucketedDv01, super::dv01::CdsIndexDv01Calculator(true)),
+            (Dv01, super::dv01::CdsIndexDv01Calculator(false), NativeMoney),
+            (BucketedDv01, super::dv01::CdsIndexDv01Calculator(true), NativeMoney),
             (RiskyPv01, super::simple::RiskyPv01Calculator),
             // Recovery01 (custom metric - recovery rate sensitivity)
             (Recovery01, super::recovery01::Recovery01Calculator),

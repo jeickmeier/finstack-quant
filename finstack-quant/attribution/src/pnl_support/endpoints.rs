@@ -17,6 +17,50 @@ use finstack_quant_core::money::fx::{FxConversionPolicy, FxPolicyMeta};
 use finstack_quant_valuations::instruments::{Instrument, MarketDependencies};
 use std::sync::Arc;
 
+/// The single vol move of a parallel surface shift, measured over the union of
+/// both surfaces' grid points.
+///
+/// Used when a vega has no contractual reference point (no expiry or strike):
+/// such a vega can only be paired with a move that is the same everywhere.
+///
+/// # Arguments
+///
+/// * `id` - Volatility surface identifier present in both markets.
+/// * `opening` - Market holding the T₀ surface.
+/// * `closing` - Market holding the T₁ surface.
+///
+/// # Errors
+///
+/// Returns a validation error naming `id` when the move is not uniform across
+/// the grid, and propagates surface lookup or measurement errors.
+pub(crate) fn uniform_vol_surface_shift(
+    id: &str,
+    opening: &MarketContext,
+    closing: &MarketContext,
+) -> Result<f64> {
+    let surface = opening.get_surface(id)?;
+    let closing_surface = closing.get_surface(id)?;
+    let mut uniform: Option<f64> = None;
+    for &tenor in surface.expiries().iter().chain(closing_surface.expiries()) {
+        for &strike in surface
+            .secondary_values()
+            .iter()
+            .chain(closing_surface.secondary_values())
+        {
+            let movement = finstack_quant_models::volatility::measure_vol_surface_shift(
+                id, opening, closing, tenor, tenor, strike,
+            )?;
+            if uniform.is_some_and(|first| (first - movement).abs() > 1e-11) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Vega for '{id}' requires reference expiry/strike or bucketed risk for a non-parallel surface move"
+                )));
+            }
+            uniform = Some(movement);
+        }
+    }
+    Ok(uniform.unwrap_or(0.0))
+}
+
 /// Resolve the same contract expiry on the two observed surface clocks.
 /// Numeric-only grids use a shared ACT/365F opening tenor so that an
 /// unchanged grid cannot contribute a market move through passage of time.
@@ -40,11 +84,48 @@ pub(crate) fn volatility_expiry_times(
     Ok((resolve(opening)?, resolve(closing)?))
 }
 
+/// The instrument's market dependencies with each declared credit index
+/// resolved to the hazard curves its pricing consumes.
+///
+/// A credit index carries either a complete issuer-curve pool or one index
+/// hazard curve; those curves are appended to `curves.credit_curves` so every
+/// credit factor (restore families, sensitivities, cascades) sees them. An
+/// index absent from `market` is left unresolved: pricing on that market
+/// fails on its own.
+///
+/// # Arguments
+///
+/// * `instrument` - Instrument whose declared dependencies are resolved.
+/// * `market` - Market holding the instrument's credit indices; its hazard
+///   curve ids are the ones added.
+pub(crate) fn attribution_dependencies(
+    instrument: &dyn Instrument,
+    market: &MarketContext,
+) -> Result<MarketDependencies> {
+    let mut deps = instrument.market_dependencies()?;
+    let index_ids = deps.credit_index_ids.clone();
+    for index_id in index_ids {
+        let Ok(index) = market.get_credit_index(index_id.as_str()) else {
+            continue;
+        };
+        match index.issuer_credit_curves() {
+            Some(issuers) => {
+                for curve in issuers.values() {
+                    deps.add_credit_curve(curve.id().clone());
+                }
+            }
+            None => deps.add_credit_curve(index.index_credit_curve().id().clone()),
+        }
+    }
+    Ok(deps)
+}
+
 /// Families the instrument declares a pricing dependency on.
 ///
-/// [`MarketDependencies`] has no correlation field, so correlation restores
-/// stay snapshot-gated. A failed dependency lookup fails open (treat every
-/// family as used) so a missing declaration cannot drop a live factor.
+/// A declared credit index counts as a hazard dependency. [`MarketDependencies`]
+/// has no correlation field, so correlation restores stay snapshot-gated. A
+/// failed dependency lookup fails open (treat every family as used) so a
+/// missing declaration cannot drop a live factor.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct InstrumentFactorUse(MarketRestoreFlags);
 
@@ -63,7 +144,7 @@ impl InstrumentFactorUse {
                 MarketRestoreFlags::RATES,
             ),
             (
-                !deps.curves.credit_curves.is_empty(),
+                !deps.curves.credit_curves.is_empty() || !deps.credit_index_ids.is_empty(),
                 MarketRestoreFlags::HAZARD,
             ),
             (
@@ -89,7 +170,9 @@ impl InstrumentFactorUse {
         if families.iter().all(|(used, _)| !used) {
             return Self(MarketRestoreFlags::all());
         }
-        // Correlations are not declared as dependencies, so they always count.
+        // Correlation curves are not declared (a custom instrument may read
+        // base correlation directly), so they always count; the restore is
+        // still skipped when neither market holds correlation data.
         Self(
             families
                 .into_iter()
@@ -145,9 +228,9 @@ where
 /// A missing curve cannot move, so it is skipped; any other measurement
 /// failure (a non-finite curve sample, an empty tenor grid) is returned so the
 /// attribution fails rather than silently averaging over fewer curves.
-pub(crate) fn measured_unless_missing(
-    measurement: finstack_quant_core::Result<f64>,
-) -> finstack_quant_core::Result<Option<f64>> {
+pub(crate) fn measured_unless_missing<T>(
+    measurement: finstack_quant_core::Result<T>,
+) -> finstack_quant_core::Result<Option<T>> {
     use finstack_quant_core::InputError;
     match measurement {
         Ok(shift) => Ok(Some(shift)),
@@ -394,7 +477,10 @@ pub(crate) fn factor_money_or_invalid(
     notes: &mut Vec<String>,
     result_invalid: &mut bool,
 ) -> Money {
-    match Money::new(amount, currency) {
+    // A factor P&L is a model output: round to Decimal's scale rather than
+    // reject sub-1e-28 float noise (e.g. a reprice difference of 1e-13 with a
+    // long binary expansion) as unrepresentable.
+    match Money::from_model_value(amount, currency) {
         Ok(money) => money,
         Err(error) => {
             notes.push(format!(
@@ -510,7 +596,7 @@ pub(crate) fn sensitivity_step(
 /// `Money` for a row component whose non-finite case is already flagged
 /// through the factor total it belongs to; falls back to zero without a note.
 pub(crate) fn money_or_zero(amount: f64, currency: Currency) -> Money {
-    Money::new(amount, currency).unwrap_or_else(|_| Money::from((0_i64, currency)))
+    Money::from_model_value(amount, currency).unwrap_or_else(|_| Money::from((0_i64, currency)))
 }
 
 /// Validate that the attribution period is well-formed: `as_of_t1 >= as_of_t0`.

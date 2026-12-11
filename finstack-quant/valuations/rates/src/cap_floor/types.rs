@@ -10,8 +10,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::IndexId;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
-use finstack_quant_models::types::ExerciseStyle;
-use finstack_quant_valuations_core::instruments::SettlementType;
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use finstack_quant_valuations_core::market::conventions::RateIndexKind;
 use rust_decimal::Decimal;
@@ -46,8 +44,17 @@ use finstack_quant_valuations_core::impl_instrument_base;
 ///
 /// Always verify the vol convention with your data provider as using
 /// the wrong type will produce materially incorrect prices.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum CapFloorVolType {
@@ -113,8 +120,9 @@ impl std::str::FromStr for CapFloorVolType {
 }
 
 /// Type of interest rate option
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum RateOptionType {
@@ -168,8 +176,17 @@ impl std::str::FromStr for RateOptionType {
 /// ISDA-standard RFR coupons normally compound only the overnight index and add
 /// any spread as simple interest after compounding. `Include` represents the
 /// less common contract where the spread enters every daily compound factor.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum OvernightSpreadCompounding {
     /// Add the spread after compounding the overnight index.
@@ -185,15 +202,14 @@ pub enum OvernightSpreadCompounding {
 /// observation-shift, and rate-cutoff semantics cannot drift from IRS pricing.
 /// Payment and fixing calendars are separate because operational payment
 /// delays need not use the index publication calendar.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OvernightCouponConvention {
     /// Daily overnight compounding convention.
     pub compounding: FloatingLegCompounding,
     /// Payment lag in business days after the accrual end date.
     #[serde(default)]
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 0, max = 31)))]
+    #[schemars(range(min = 0, max = 31))]
     pub payment_lag_days: i32,
     /// Calendar used for overnight observations and fixings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -207,6 +223,9 @@ pub struct OvernightCouponConvention {
 }
 
 /// Interest rate option instrument.
+///
+/// Every caplet and floorlet is European and cash-settled; the contract has no
+/// exercise-style or settlement election.
 ///
 /// # Pre-1.0 API evolution
 ///
@@ -222,8 +241,8 @@ pub struct OvernightCouponConvention {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CapFloor {
     /// Unique instrument identifier
@@ -234,10 +253,7 @@ pub struct CapFloor {
     pub notional: Money,
     /// Strike (as decimal, e.g., 0.05 for 5%)
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub strike: Decimal,
     /// Contractual margin added to the referenced rate, in basis points (10 = 10bp).
     ///
@@ -247,22 +263,13 @@ pub struct CapFloor {
     #[serde(default, skip_serializing_if = "Decimal::is_zero")]
     #[builder(default)]
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub spread_bp: Decimal,
     /// Start date of underlying period
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// End date of underlying period
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Payment frequency for caps/floors
     pub frequency: Tenor,
@@ -278,14 +285,6 @@ pub struct CapFloor {
     pub business_day_convention: BusinessDayConvention,
     /// Optional holiday calendar identifier for schedule and roll conventions
     pub calendar_id: Option<CalendarId>,
-    /// Exercise style (defaults to European; caps/floors are virtually always European)
-    #[serde(default)]
-    #[builder(default)]
-    pub exercise_style: ExerciseStyle,
-    /// Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::settlement_cash")]
-    #[builder(default = SettlementType::Cash)]
-    pub settlement: SettlementType,
     /// Discount curve identifier
     pub discount_curve_id: CurveId,
     /// Forward curve identifier
@@ -339,10 +338,7 @@ pub struct CapFloor {
     /// match the notional currency.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[builder(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")]
     pub premium: Option<(Date, Money)>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
@@ -377,10 +373,8 @@ finstack_quant_valuations_core::validate_on_deserialize!(CapFloor);
 /// Inputs of [`CapFloor::new`].
 ///
 /// The constructor fixes the remaining terms: short-front stub, Modified
-/// Following, no holiday calendar, European exercise, cash settlement and
-/// zero index spread.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+/// Following, no holiday calendar and zero index spread.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CapFloorParams {
     /// Unique instrument identifier.
@@ -392,16 +386,10 @@ pub struct CapFloorParams {
     /// Strike as a decimal rate (0.03 = 3%).
     pub strike: f64,
     /// Accrual start of the first period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Final payment date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Payment frequency generating the period schedule. `None` infers a
     /// single period spanning `[start_date, maturity]` (the caplet/floorlet
@@ -519,7 +507,7 @@ impl CapFloor {
 
     /// Create a cap, floor, caplet or floorlet with the standard schedule
     /// conventions (short-front stub, modified-following, no holiday calendar,
-    /// European exercise, cash settlement, zero spread).
+    /// zero spread).
     ///
     /// # Arguments
     ///
@@ -559,8 +547,6 @@ impl CapFloor {
             stub: StubKind::ShortFront,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
             calendar_id: None,
-            exercise_style: ExerciseStyle::European,
-            settlement: SettlementType::Cash,
             discount_curve_id,
             forward_curve_id,
             index_id,
@@ -899,18 +885,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
                 }
                 _ => {}
             }
-        }
-        if !matches!(self.exercise_style, ExerciseStyle::European) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CapFloor '{}' supports European exercise only; got {}",
-                self.id, self.exercise_style
-            )));
-        }
-        if !matches!(self.settlement, SettlementType::Cash) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CapFloor '{}' supports cash settlement only",
-                self.id
-            )));
         }
         Ok(())
     }

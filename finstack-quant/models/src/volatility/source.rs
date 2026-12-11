@@ -130,7 +130,7 @@ impl VolSource {
     ///
     /// Surface sources select `tenor` or `strike` according to their stored
     /// secondary-axis metadata. FX-delta sources require an explicit FX forward
-    /// rate and must be queried via [`Self::get_fx_vol`] or [`Self::get_fx_vol_clamped`].
+    /// rate and must be queried via [`Self::get_fx_vol_clamped`].
     /// Shifted-Black sources retain their displaced quote; callers must use
     /// [`Self::get_convention`] (or [`Self::get_cube_convention`] for a cube)
     /// and apply its displacement to both forward and strike when pricing. The returned number is not converted to unshifted Black.
@@ -164,7 +164,7 @@ impl VolSource {
                 get_cube_vol(cube, expiry, tenor, strike, VolatilityConvention::Lognormal)
             }
             Self::FxDelta(_) => Err(Error::Validation(
-                "FX delta volatility sources require an explicit FX forward; use VolSource::get_fx_vol".into(),
+                "FX delta volatility sources require an explicit FX forward; use VolSource::get_fx_vol_clamped".into(),
             )),
         }
     }
@@ -184,37 +184,6 @@ impl VolSource {
     pub fn get_vol_clamped(&self, expiry: f64, tenor: f64, strike: f64) -> Result<f64> {
         let (expiry, tenor, strike) = self.clamped_coordinates(expiry, tenor, strike)?;
         self.get_vol(expiry, tenor, strike)
-    }
-
-    /// Evaluate FX Black/lognormal volatility with an explicit FX forward rate.
-    ///
-    /// # Arguments
-    ///
-    /// * `expiry` - Positive option expiry in years within the stored expiry grid.
-    /// * `strike` - Positive strike in domestic-per-foreign FX units.
-    /// * `forward` - Positive FX forward rate in the same units as `strike`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for non-positive or out-of-grid coordinates, non-Black or
-    /// tenor-indexed surfaces, SABR cubes (which require an underlying tenor), or
-    /// invalid FX smile wing volatilities.
-    pub fn get_fx_vol(&self, expiry: f64, strike: f64, forward: f64) -> Result<f64> {
-        if !forward.is_finite() || forward <= 0.0 {
-            return Err(InputError::NonPositiveValue.into());
-        }
-        match self {
-            Self::FxDelta(surface) => get_fx_delta_vol(surface, expiry, strike, forward),
-            Self::Surface(surface) => {
-                surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
-                require_black_quotes(surface.quote_type())?;
-                get_surface_vol(surface, expiry, strike)
-            }
-            Self::Cube(_) | Self::CubeExpirySlice(_) => Err(Error::Validation(
-                "SABR cube volatility sources require an underlying tenor; use VolSource::get_vol"
-                    .into(),
-            )),
-        }
     }
 
     /// Evaluate FX Black/lognormal volatility with flat strike extrapolation and an explicit FX forward rate.

@@ -194,6 +194,39 @@ fn bench_bond_pv(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_street_coupon_slots(c: &mut Criterion) {
+    let mut group = c.benchmark_group("bond_street_coupon_slots");
+    for years in [1, 5, 30] {
+        group.bench_function(BenchmarkId::from_parameter(years * 12), |b| {
+            let market = create_market();
+            let mut bond = create_test_bond(years);
+            bond.cashflow_spec = CashflowSpec::fixed(0.05, Tenor::monthly(), DayCount::Thirty360)
+                .expect("monthly fixed cash");
+            bond.quote_compounding = finstack_quant_core::math::Compounding::MONTHLY;
+            bond.settlement_convention = None;
+            bond.instrument_pricing_overrides =
+                InstrumentPricingOverrides::default().with_quoted_clean_price_pct(100.0);
+            support::bench(
+                b,
+                || {
+                    bond.price_with_metrics(
+                        &market,
+                        bond.issue_date,
+                        &[MetricId::Ytm],
+                        Default::default(),
+                    )
+                    .expect("par monthly Street yield")
+                },
+                |result| {
+                    check_valuation(result, Currency::USD, &[MetricId::Ytm]);
+                    assert!((result.measures[&MetricId::Ytm] - 0.05).abs() < 1e-8);
+                },
+            );
+        });
+    }
+    group.finish();
+}
+
 fn bench_bond_ytm(c: &mut Criterion) {
     let mut group = c.benchmark_group("bond_ytm_solve");
     for tenor in [2, 5, 10, 30] {
@@ -724,6 +757,7 @@ fn bench_call_window(c: &mut Criterion) {
 
 criterion_group!(
     benches,
+    bench_street_coupon_slots,
     bench_bond_pv,
     bench_bond_ytm,
     bench_bond_duration,

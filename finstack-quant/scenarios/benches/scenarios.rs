@@ -34,7 +34,7 @@ use finstack_quant_scenarios::{
 };
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeType};
-use indexmap::{IndexMap, indexmap};
+use indexmap::IndexMap;
 use std::hint::black_box;
 use std::sync::Arc;
 use time::macros::date;
@@ -207,7 +207,10 @@ fn create_financial_model() -> FinancialModelSpec {
             AmountOrScalar::Scalar(1_000_000.0 * (1.0 + i as f64 * 0.05)),
         );
     }
-    model.add_node(NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values));
+    model.nodes.insert(
+        "Revenue".into(),
+        NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values),
+    );
 
     // COGS node
     let mut cogs_values = IndexMap::new();
@@ -217,14 +220,20 @@ fn create_financial_model() -> FinancialModelSpec {
             AmountOrScalar::Scalar(600_000.0 * (1.0 + i as f64 * 0.04)),
         );
     }
-    model.add_node(NodeSpec::new("COGS", NodeType::Value).with_values(cogs_values));
+    model.nodes.insert(
+        "COGS".into(),
+        NodeSpec::new("COGS", NodeType::Value).with_values(cogs_values),
+    );
 
     // Interest rate node
     let mut rate_values = IndexMap::new();
     for period in &periods {
         rate_values.insert(period.id, AmountOrScalar::Scalar(0.045));
     }
-    model.add_node(NodeSpec::new("InterestRate", NodeType::Value).with_values(rate_values));
+    model.nodes.insert(
+        "InterestRate".into(),
+        NodeSpec::new("InterestRate", NodeType::Value).with_values(rate_values),
+    );
 
     model
 }
@@ -303,7 +312,7 @@ fn bench_curve_parallel_shock(c: &mut Criterion) {
     };
 
     group.bench_function("single_curve", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
@@ -318,7 +327,6 @@ fn bench_curve_parallel_shock(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -366,7 +374,7 @@ fn bench_curve_node_shock(c: &mut Criterion) {
             BenchmarkId::from_parameter(format!("{}_nodes", num_nodes)),
             &scenario,
             |b, scenario| {
-                let engine = ScenarioEngine::new();
+                let engine = ScenarioEngine::default();
                 b.iter(|| {
                     let mut market = create_base_market();
                     let mut model = FinancialModelSpec::new(
@@ -381,7 +389,6 @@ fn bench_curve_node_shock(c: &mut Criterion) {
                         market: &mut market,
                         model: Some(&mut model),
                         instruments: None,
-                        rate_bindings: None,
                         calendar: None,
                         as_of: base_date,
                     };
@@ -416,7 +423,7 @@ fn bench_fx_shock(c: &mut Criterion) {
     };
 
     group.bench_function("single_pair", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
@@ -431,7 +438,6 @@ fn bench_fx_shock(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -468,7 +474,7 @@ fn bench_equity_shock(c: &mut Criterion) {
             BenchmarkId::from_parameter(format!("{}_equities", num_equities)),
             &scenario,
             |b, scenario| {
-                let engine = ScenarioEngine::new();
+                let engine = ScenarioEngine::default();
                 b.iter(|| {
                     let mut market = create_base_market();
                     let mut model = FinancialModelSpec::new(
@@ -483,7 +489,6 @@ fn bench_equity_shock(c: &mut Criterion) {
                         market: &mut market,
                         model: Some(&mut model),
                         instruments: None,
-                        rate_bindings: None,
                         calendar: None,
                         as_of: base_date,
                     };
@@ -519,7 +524,7 @@ fn bench_vol_surface_shock(c: &mut Criterion) {
     };
 
     group.bench_function("parallel", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
@@ -534,7 +539,6 @@ fn bench_vol_surface_shock(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -562,7 +566,7 @@ fn bench_vol_surface_shock(c: &mut Criterion) {
     };
 
     group.bench_function("bucket", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
@@ -577,7 +581,6 @@ fn bench_vol_surface_shock(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -611,7 +614,7 @@ fn bench_base_correlation_shock(c: &mut Criterion) {
     };
 
     group.bench_function("parallel", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
@@ -626,7 +629,6 @@ fn bench_base_correlation_shock(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -653,7 +655,7 @@ fn bench_base_correlation_shock(c: &mut Criterion) {
     };
 
     group.bench_function("bucket", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
@@ -668,7 +670,6 @@ fn bench_base_correlation_shock(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -702,7 +703,7 @@ fn bench_statement_operations(c: &mut Criterion) {
     };
 
     group.bench_function("forecast_percent", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = create_financial_model();
@@ -710,7 +711,6 @@ fn bench_statement_operations(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -736,7 +736,7 @@ fn bench_statement_operations(c: &mut Criterion) {
     };
 
     group.bench_function("forecast_assign", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = create_financial_model();
@@ -744,7 +744,6 @@ fn bench_statement_operations(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -814,7 +813,7 @@ fn bench_complex_multi_operation(c: &mut Criterion) {
             BenchmarkId::from_parameter(format!("{}_operations", num_ops)),
             &scenario,
             |b, scenario| {
-                let engine = ScenarioEngine::new();
+                let engine = ScenarioEngine::default();
                 b.iter(|| {
                     let mut market = create_base_market();
                     let mut model = create_financial_model();
@@ -822,7 +821,6 @@ fn bench_complex_multi_operation(c: &mut Criterion) {
                         market: &mut market,
                         model: Some(&mut model),
                         instruments: None,
-                        rate_bindings: None,
                         calendar: None,
                         as_of: base_date,
                     };
@@ -938,32 +936,33 @@ fn bench_rate_bindings(c: &mut Criterion) {
 
     let base_date = date!(2025 - 01 - 01);
 
-    let rate_bindings = Some(indexmap! {
-        "InterestRate".into() => RateBindingSpec {
-            node_id: "InterestRate".into(),
-            curve_id: "USD_SOFR".into(),
-            tenor: "1Y".to_string(),
-            compounding: Compounding::Continuous,
-            day_count: None,
-        },
-    });
-
     let scenario = ScenarioSpec {
         id: "rate_bindings".into(),
         name: None,
         description: None,
-        operations: vec![OperationSpec::CurveParallelBp {
-            curve_kind: CurveKind::Discount,
-            curve_id: "USD_SOFR".into(),
-            discount_curve_id: None,
-            bp: 100.0,
-        }],
+        operations: vec![
+            OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::Discount,
+                curve_id: "USD_SOFR".into(),
+                discount_curve_id: None,
+                bp: 100.0,
+            },
+            OperationSpec::RateBinding {
+                binding: RateBindingSpec {
+                    node_id: "InterestRate".into(),
+                    curve_id: "USD_SOFR".into(),
+                    tenor: "1Y".to_string(),
+                    compounding: Compounding::Continuous,
+                    day_count: None,
+                },
+            },
+        ],
         priority: 0,
         resolution_mode: Default::default(),
     };
 
     group.bench_function("with_rate_bindings", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = create_financial_model();
@@ -971,7 +970,6 @@ fn bench_rate_bindings(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: rate_bindings.clone(),
                 calendar: None,
                 as_of: base_date,
             };
@@ -1007,7 +1005,7 @@ fn bench_hazard_curve_shock(c: &mut Criterion) {
     };
 
     group.bench_function("parallel_ig", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
@@ -1022,7 +1020,6 @@ fn bench_hazard_curve_shock(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -1051,7 +1048,7 @@ fn bench_hazard_curve_shock(c: &mut Criterion) {
     };
 
     group.bench_function("node_hy", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
@@ -1066,7 +1063,6 @@ fn bench_hazard_curve_shock(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -1100,7 +1096,7 @@ fn bench_credit_vol_shock(c: &mut Criterion) {
     };
 
     group.bench_function("parallel", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
@@ -1115,7 +1111,6 @@ fn bench_credit_vol_shock(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -1143,7 +1138,7 @@ fn bench_credit_vol_shock(c: &mut Criterion) {
     };
 
     group.bench_function("bucket", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
@@ -1158,7 +1153,6 @@ fn bench_credit_vol_shock(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -1198,7 +1192,7 @@ fn bench_instrument_spread_shock(c: &mut Criterion) {
     };
 
     group.bench_function("by_type", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
@@ -1214,7 +1208,6 @@ fn bench_instrument_spread_shock(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: Some(&mut inventory),
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };
@@ -1274,7 +1267,7 @@ fn bench_comprehensive_credit_scenario(c: &mut Criterion) {
     };
 
     group.bench_function("credit_stress", |b| {
-        let engine = ScenarioEngine::new();
+        let engine = ScenarioEngine::default();
         b.iter(|| {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
@@ -1290,7 +1283,6 @@ fn bench_comprehensive_credit_scenario(c: &mut Criterion) {
                 market: &mut market,
                 model: Some(&mut model),
                 instruments: Some(&mut inventory),
-                rate_bindings: None,
                 calendar: None,
                 as_of: base_date,
             };

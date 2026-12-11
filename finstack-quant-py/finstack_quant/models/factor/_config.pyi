@@ -382,7 +382,10 @@ class FactorModelConfig(_FactoryOnly):
         Raises
         ------
         ValueError
-            If JSON is malformed or matching rules reference undeclared factors.
+            If JSON is malformed, matching rules reference undeclared factors,
+            or a factor's market mapping names no market object (an empty
+            curve, ticker, surface or tenor-weight list; a credit hierarchy
+            factor's empty curve list is allowed).
 
         Examples
         --------
@@ -424,7 +427,9 @@ class FactorModelConfig(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a matcher references an undeclared factor or duplicates issuer rows.
+            If a matcher references an undeclared factor or duplicates issuer
+            rows, or a factor's market mapping names no market object (a credit
+            hierarchy factor's empty curve list is allowed).
         """
         ...
 

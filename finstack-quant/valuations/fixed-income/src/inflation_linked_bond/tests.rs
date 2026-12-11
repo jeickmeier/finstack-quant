@@ -43,17 +43,10 @@ fn stored_cpi_is_not_known_before_publication() {
         .expect("insert market curve")
         .insert_inflation_index(index);
     assert_eq!(
-        bond.index_ratio_from_market(date!(2025 - 06 - 01), &market, date!(2025 - 04 - 14))
+        bond.index_ratio_from_market(date!(2025 - 06 - 01), &market)
             .expect("projected"),
         1.2
     );
-    for as_of in [date!(2025 - 04 - 15), date!(2025 - 04 - 16)] {
-        assert_eq!(
-            bond.index_ratio_from_market(date!(2025 - 06 - 01), &market, as_of)
-                .expect("unchanged explicit snapshot"),
-            1.2
-        );
-    }
     let published = InflationIndex::new(
         "US-CPI",
         vec![InflationObservation {
@@ -69,7 +62,6 @@ fn stored_cpi_is_not_known_before_publication() {
         bond.index_ratio_from_market(
             date!(2025 - 06 - 01),
             &market.insert_inflation_index(published),
-            date!(2025 - 04 - 15),
         )
         .unwrap(),
         1.5
@@ -626,7 +618,7 @@ fn hybrid_ref_cpi_resolves_published_and_projected_anchors_independently() {
         .insert_inflation_index(index);
 
     let ratio = bond
-        .index_ratio_from_market(d(2025, Month::June, 15), &market, d(2025, Month::March, 1))
+        .index_ratio_from_market(d(2025, Month::June, 15), &market)
         .expect("hybrid RefCPI");
     let expected = (110.0 + (14.0 / 30.0) * (120.0 - 110.0)) / bond.base_cpi;
     assert!((ratio - expected).abs() < 1e-12);
@@ -818,7 +810,7 @@ fn uk_step_lag_reads_first_of_month_from_curve_and_hybrid() {
         .expect("insert market curve")
         .insert_inflation_index(index);
     let hybrid = bond
-        .index_ratio_from_market(date, &market, d(2024, Month::September, 1))
+        .index_ratio_from_market(date, &market)
         .expect("hybrid ratio");
     assert!((hybrid - 1.0).abs() < 1e-12, "hybrid ratio {hybrid}");
 }
@@ -826,7 +818,7 @@ fn uk_step_lag_reads_first_of_month_from_curve_and_hybrid() {
 /// Regression test for the UK gilt lag validation that was previously
 /// `debug_assert!`-only (a release-build silent miscalc). A non-standard
 /// lag (anything other than 3 or 8 months) must now fail explicitly when
-/// `index_ratio` is called.
+/// `index_ratio_from_market` is called.
 #[test]
 fn uk_gilt_non_standard_lag_returns_err() {
     let as_of = d(2024, Month::January, 15);
@@ -852,7 +844,8 @@ fn uk_gilt_non_standard_lag_returns_err() {
     )
     .expect("index builds");
 
-    let result = bond.index_ratio(as_of, &index);
+    let market = MarketContext::new().insert_inflation_index(index);
+    let result = bond.index_ratio_from_market(as_of, &market);
     let err = result.expect_err("non-standard UK lag must fail at runtime");
     assert!(
         err.to_string().contains("UK gilt indexation"),
@@ -888,7 +881,8 @@ fn uk_gilt_standard_lags_pass_validation() {
 
     // Modern (3-month) lag must succeed; we don't care about the exact ratio,
     // just that the validation didn't reject the bond.
-    bond.index_ratio(as_of, &index)
+    let market = MarketContext::new().insert_inflation_index(index);
+    bond.index_ratio_from_market(as_of, &market)
         .expect("3-month UK gilt lag is valid");
 }
 #[test]

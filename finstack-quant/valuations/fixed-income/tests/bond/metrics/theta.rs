@@ -225,3 +225,86 @@ fn theta_receives_coupon_and_redemption_once_at_maturity() {
     assert_eq!(settled.measures["theta"], 0.0);
     assert_eq!(settled.measures["theta_carry"], 0.0);
 }
+
+/// £100mm 4% semi-annual gilt issued 2024-07-31, maturing 2025-07-31: a
+/// £2mm coupon on Fri 2025-01-31 (ex-dividend from Thu 2025-01-23) and
+/// £102mm on 2025-07-31. Discount factors are 0.96^(days/365) from the
+/// valuation date (log-linear, ACT/365F); theta rolls the base date with the
+/// valuation date, so the rolled curve keeps that shape.
+fn ex_coupon_gilt_and_market(
+    as_of: finstack_quant_core::dates::Date,
+) -> (
+    Bond,
+    finstack_quant_core::market_data::context::MarketContext,
+) {
+    use finstack_quant_core::dates::{DayCount, Tenor};
+    use finstack_quant_core::market_data::{
+        context::MarketContext, term_structures::DiscountCurve,
+    };
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    let mut gilt = Bond::with_convention(
+        "GILT-4-2025",
+        Money::from((100_000_000_i64, Currency::GBP)),
+        finstack_quant_core::types::Rate::from_percent(4.0).expect("coupon"),
+        date!(2024 - 07 - 31),
+        date!(2025 - 07 - 31),
+        finstack_quant_valuations_fixed_income::BondConvention::UkGilt,
+        "GBP-SONIA",
+    )
+    .expect("gilt");
+    gilt.metric_pricing_overrides.theta_period = Some(Tenor::parse("1W").expect("1W"));
+    let curve = DiscountCurve::builder("GBP-SONIA")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.8)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .expect("curve");
+    (gilt, MarketContext::new().insert(curve).expect("market"))
+}
+
+fn gilt_df(days: f64) -> f64 {
+    0.96_f64.powf(days / 365.0)
+}
+
+fn one_week_gilt_theta(as_of: finstack_quant_core::dates::Date) -> f64 {
+    let (gilt, market) = ex_coupon_gilt_and_market(as_of);
+    gilt.price_with_metrics(&market, as_of, &[MetricId::Theta], Default::default())
+        .expect("theta")
+        .measures["theta"]
+}
+
+#[test]
+fn theta_across_the_ex_date_counts_the_coupon_the_holder_is_entitled_to() {
+    // 2025-01-20 -> 2025-01-27 crosses the ex-date (23 Jan) but not the
+    // payment (31 Jan). The holder on 20 Jan keeps the coupon: it leaves PV
+    // on 23 Jan as a receivable, so it is period cash of this window.
+    //   PV(20 Jan) = 2mm * df(11) + 102mm * df(192)   (cum: coupon in PV)
+    //   PV(27 Jan) =                102mm * df(185)   (ex: coupon out of PV)
+    //   theta = PV(27 Jan) - PV(20 Jan) + 2mm
+    //         = 102mm * (df(185) - df(192)) + 2mm * (1 - df(11))  = 80,647.65
+    // About one week of carry at ~4%; master gives about -1,919,352 (coupon lost).
+    let expected =
+        102_000_000.0 * (gilt_df(185.0) - gilt_df(192.0)) + 2_000_000.0 * (1.0 - gilt_df(11.0));
+    let theta = one_week_gilt_theta(date!(2025 - 01 - 20));
+    assert!(
+        (theta - expected).abs() < 1e-4,
+        "theta {theta}, expected {expected}"
+    );
+}
+
+#[test]
+fn theta_after_the_ex_date_does_not_count_the_coupon_again() {
+    // 2025-01-27 -> 2025-02-03 contains the 31 Jan payment, but the coupon
+    // was already ex on 27 Jan: neither PV holds it and it belongs to the
+    // previous window, so it is not period cash here.
+    //   theta = 102mm * (df(178) - df(185))  = 78,249.90
+    // Master adds the +2mm payment.
+    let expected = 102_000_000.0 * (gilt_df(178.0) - gilt_df(185.0));
+    let theta = one_week_gilt_theta(date!(2025 - 01 - 27));
+    assert!(
+        (theta - expected).abs() < 1e-4,
+        "theta {theta}, expected {expected}"
+    );
+}

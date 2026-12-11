@@ -246,8 +246,57 @@ fn bench_metrics_portfolio(c: &mut Criterion) {
     });
 }
 
+fn bench_bond_yield_risk(c: &mut Criterion) {
+    use finstack_quant_core::dates::{DateExt, DayCount, Tenor};
+    use finstack_quant_valuations_fixed_income::bond::CashflowSpec;
+
+    let mut group = c.benchmark_group("bond_yield_risk");
+    let metrics = [
+        MetricId::Ytm,
+        MetricId::DurationMac,
+        MetricId::DurationMod,
+        MetricId::Convexity,
+        MetricId::YieldDv01,
+    ];
+    for months in [12, 60, 360] {
+        group.bench_function(BenchmarkId::from_parameter(months), |b| {
+            let market = create_benchmark_market();
+            let issue = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+            let mut bond = create_benchmark_bond(issue);
+            bond.maturity = issue.add_months(months).unwrap();
+            bond.cashflow_spec = CashflowSpec::fixed(0.05, Tenor::monthly(), DayCount::Thirty360)
+                .expect("monthly fixed cash");
+            bond.quote_compounding = finstack_quant_core::math::Compounding::MONTHLY;
+            bond.settlement_convention = None;
+            bond.instrument_pricing_overrides
+                .market_quotes
+                .quoted_clean_price_pct = Some(100.0);
+            let price = |menu: &[MetricId]| {
+                bond.price_with_metrics(&market, issue, menu, Default::default())
+                    .expect("monthly Street yield risk")
+            };
+            support::bench(
+                b,
+                || price(&metrics),
+                |result| {
+                    validate_metrics(result, &metrics);
+                    assert!((result.measures[&MetricId::Ytm] - 0.05).abs() < 1e-8);
+                    for id in &metrics {
+                        assert_eq!(
+                            result.measures[id],
+                            price(std::slice::from_ref(id)).measures[id]
+                        );
+                    }
+                },
+            );
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    bench_bond_yield_risk,
     bench_metrics_bond_standard,
     bench_metrics_pricing_only,
     bench_metrics_scaling,

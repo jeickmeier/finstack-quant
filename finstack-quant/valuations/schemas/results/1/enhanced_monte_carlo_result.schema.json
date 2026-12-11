@@ -717,56 +717,6 @@
         }
       ]
     },
-    "CashflowType": {
-      "description": "Classifies captured cashflows by economic meaning.\n\nThese tags are diagnostic metadata only. They do not change pricing logic by\nthemselves.",
-      "oneOf": [
-        {
-          "const": "principal",
-          "description": "Principal deployment (draws) or repayment",
-          "type": "string"
-        },
-        {
-          "const": "interest",
-          "description": "Interest payment on drawn amounts",
-          "type": "string"
-        },
-        {
-          "const": "commitment_fee",
-          "description": "Commitment fee on undrawn amounts",
-          "type": "string"
-        },
-        {
-          "const": "usage_fee",
-          "description": "Usage fee on drawn amounts",
-          "type": "string"
-        },
-        {
-          "const": "facility_fee",
-          "description": "Facility fee on total commitment",
-          "type": "string"
-        },
-        {
-          "const": "upfront_fee",
-          "description": "One-time upfront fee",
-          "type": "string"
-        },
-        {
-          "const": "recovery",
-          "description": "Recovery proceeds on default",
-          "type": "string"
-        },
-        {
-          "const": "mark_to_market",
-          "description": "Mark-to-market P&L at timestep",
-          "type": "string"
-        },
-        {
-          "const": "other",
-          "description": "Other/generic cashflow",
-          "type": "string"
-        }
-      ]
-    },
     "CouponType": {
       "description": "Coupon cashflow type for fixed/floating coupons.\n\n- `Cash`: 100% paid in cash.\n- `PIK`: 100% capitalized into principal.\n- `Split { cash_fraction, pik_fraction }`: decimal shares (summing to 1) of\n  the coupon amount paid in cash and capitalized.",
       "oneOf": [
@@ -1430,31 +1380,8 @@
       "type": "object"
     },
     "PathPoint": {
-      "description": "A single captured point along a Monte Carlo path.\n\nCaptures the process state at a specific time step, together with any\ncashflows emitted at that step and, optionally, a payoff snapshot.\n\n# State Vector Layout\n\nThe `state` vector contains the raw state variables in process-defined order.\nInterpret every layout using\n[`PathDataset::process_params.factor_names`](PathDataset::process_params) or\n[`PathDataset::state_var_keys`].",
+      "description": "A single captured point along a Monte Carlo path.\n\nCaptures the process state at a specific time step and, optionally, a\npayoff snapshot.\n\n# State Vector Layout\n\nThe `state` vector contains the raw state variables in process-defined order.\nInterpret every layout using\n[`PathDataset::process_params.factor_names`](PathDataset::process_params) or\n[`PathDataset::state_var_keys`].",
       "properties": {
-        "cashflows": {
-          "default": [],
-          "description": "Typed cashflows generated at this time step as `(time, amount, type)`.\n\nAmounts follow the sign convention `positive = inflow`,\n`negative = outflow`.",
-          "items": {
-            "maxItems": 3,
-            "minItems": 3,
-            "prefixItems": [
-              {
-                "format": "double",
-                "type": "number"
-              },
-              {
-                "format": "double",
-                "type": "number"
-              },
-              {
-                "$ref": "#/$defs/CashflowType"
-              }
-            ],
-            "type": "array"
-          },
-          "type": "array"
-        },
         "payoff_value": {
           "description": "Optional payoff snapshot at this point.\n\nThis is populated only when path capture requested payoff snapshots. It\nuses the payoff's native amount units and is not additionally discounted\ninside `PathPoint`.",
           "format": "double",

@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import init, { core, models, portfolio } from '../../index.js';
+import init, { core, models, portfolio, valuations } from '../../index.js';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
@@ -160,6 +160,35 @@ test('attributePortfolioPnl and its result methods match Python', () => {
   );
 });
 
+test('attributePortfolioPnlWithReport forwards config and names its tolerance', () => {
+  const args = [
+    book,
+    marketT0,
+    marketT1,
+    inputs.as_of_t0,
+    inputs.as_of_t1,
+    inputs.attribution_method,
+  ];
+  const report = portfolio.attributePortfolioPnlWithReport(...args, {
+    reconciliationTolerance: inputs.reconciliation_tolerance,
+  });
+  assert.deepEqual(wire(report.attribution), wire(portfolio.attributePortfolioPnl(...args)));
+  assertClose(wire(report.reconciliation), expected.attribution_reconciliation_check);
+  // The config reaches the attribution: a malformed one is rejected.
+  assert.throws(
+    () =>
+      portfolio.attributePortfolioPnlWithReport(...args, {
+        reconciliationTolerance: inputs.reconciliation_tolerance,
+        config: { rounding: 'nope' },
+      }),
+    (error) => error.kind === 'validation'
+  );
+  assert.throws(
+    () => portfolio.attributePortfolioPnlWithReport(...args, {}),
+    (error) => error instanceof TypeError && /reconciliationTolerance/.test(error.message)
+  );
+});
+
 test('FactorModel handle reuses one model and matches Python', () => {
   const model = portfolio.FactorModel.fromConfig(inputs.factor_model_config);
   try {
@@ -261,7 +290,24 @@ test('valuation and metrics lookups match Python', () => {
   );
   assert.equal(portfolio.portfolioValuationGetEntityValue(valuation, 'NOPE'), undefined);
 
-  const metrics = portfolio.aggregateMetrics(valuation, marketT0);
+  const metrics = portfolio.aggregateMetrics(valuation);
+  const report = portfolio.portfolioResultNew(valuation);
+  assert.deepEqual(report.valuation, valuation);
+  assert.deepEqual(report.metrics, metrics);
+  assert.equal(report.meta.fx_policy_applied, valuation.fx_collapse_policy);
+  assert.equal(report.meta.timestamp, undefined);
+  const config = new core.FinstackConfig('floor');
+  try {
+    const stamped = portfolio.portfolioResultNew(valuation, config, '2025-01-15T17:30:00Z');
+    assert.equal(stamped.meta.rounding.mode, 'floor');
+    assert.equal(stamped.meta.timestamp, '+002025-01-15T17:30:00.000000000Z');
+    assert.throws(() => portfolio.portfolioResultNew(valuation, config, '2025-01-15T17:30:00'), {
+      kind: 'validation',
+      message: /timestamp/,
+    });
+  } finally {
+    config.free();
+  }
   assertClose(portfolio.portfolioMetricsGetTotal(metrics, 'dv01'), expected.metrics_total_dv01);
   assert.equal(portfolio.portfolioMetricsGetTotal(metrics, 'nope'), undefined);
   assertClose(
@@ -276,7 +322,91 @@ test('valuation and metrics lookups match Python', () => {
   assert.equal(portfolio.portfolioMetricsGetPositionMetrics(metrics, 'NOPE'), undefined);
 });
 
-test('valuePortfolioWithMetrics preserves native aggregation and JavaScript position order', () => {
+test('scenario preserves direct risk and fixed coupon eligibility', () => {
+  const market = core.MarketContext.fromJson(inputs.market_t0);
+  const usd = new core.Currency('USD');
+  const amount = new core.Money(1_000_000, usd);
+  const rate = new core.Rate(0.05);
+  const bond = valuations.instruments.Bond.fixed(
+    'BOND-1',
+    amount,
+    rate,
+    '2024-01-15',
+    '2034-01-15',
+    'none',
+    'USD-OIS'
+  );
+  const position = new portfolio.Position('holding', bond.toJson(), 1);
+  const fixed = portfolio.Portfolio.builder('book', 'USD', inputs.as_of_t0)
+    .position(position)
+    .build();
+  try {
+    const menu = ['dv01', 'discount_margin'];
+    const base = portfolio.valuePortfolio(fixed, market, true, menu);
+    const stressed = portfolio.applyScenarioAndRevalue(fixed, inputs.scenarios[0], market, {
+      strict_risk: true,
+      metrics: { mode: 'only', metrics: menu },
+    }).valuation;
+    assertClose(Number(base.total_base_currency.amount), 1_071_479.7583255707);
+    assertClose(Number(stressed.total_base_currency.amount), 1_063_551.8488836857);
+    for (const valuation of [base, stressed]) {
+      const metrics = portfolio.aggregateMetrics(valuation);
+      assert.equal(metrics.degraded_positions, undefined);
+      assert.deepEqual(metrics.inapplicable_positions, { discount_margin: ['holding'] });
+      assert.equal(metrics.aggregated.dv01.basis.shock, 'direct_rate');
+      assert.ok(portfolio.portfolioMetricsRequireTotal(metrics, 'dv01') < 0);
+      assert.throws(() => portfolio.portfolioMetricsRequireTotal(metrics, 'discount_margin'), {
+        kind: 'validation',
+        message: /unavailable/,
+      });
+    }
+  } finally {
+    for (const handle of [fixed, position, bond, rate, amount, usd, market]) handle.free();
+  }
+});
+
+test('monetary risk uses the frozen conversion even at zero PV', () => {
+  const spec = structuredClone(inputs.portfolio_spec);
+  spec.positions = spec.positions.slice(0, 1);
+  spec.positions[0].instrument_spec.spec.notional.currency = 'EUR';
+  const market = core.MarketContext.fromJson(inputs.market_t0);
+  const fx = new core.FxMatrix(null);
+  const deposit = portfolio.Portfolio.fromSpec(spec);
+  try {
+    fx.setQuotes([['EUR', 'USD', 1.25]]);
+    market.insertFx(fx);
+    const wire = portfolio.valuePortfolio(deposit, market, true, ['dv01']);
+    fx.setQuotes([['EUR', 'USD', 1.1]]);
+    assertClose(portfolio.valuePortfolio(deposit, market).position_values['POS-0'].fx_rate, 1.1);
+    const row = wire.position_values['POS-0'];
+    assert.equal(row.fx_rate, 1.25);
+    // Isolate the conversion contract from the particular deposit price.
+    for (const value of [
+      row.value_native,
+      row.value_base,
+      row.valuation_result.value,
+      wire.total_base_currency,
+      wire.by_entity.FUND,
+    ]) {
+      value.amount = '0';
+    }
+    row.valuation_result.measures.dv01 = 10;
+    const metrics = portfolio.aggregateMetrics(wire);
+    assert.equal(portfolio.portfolioMetricsRequireTotal(metrics, 'dv01'), 12.5);
+    assert.equal(metrics.aggregated.dv01.currency, 'USD');
+    delete row.fx_rate;
+    assert.throws(() => portfolio.aggregateMetrics(wire), {
+      kind: 'not_found',
+      message: /FX conversion/,
+    });
+  } finally {
+    fx.free();
+    deposit.free();
+    market.free();
+  }
+});
+
+test('valuePortfolioWithMetrics aggregates the same in any position order', () => {
   const spec = structuredClone(inputs.portfolio_spec);
   const position = spec.positions[0];
   spec.entities = {
@@ -291,8 +421,16 @@ test('valuePortfolioWithMetrics preserves native aggregation and JavaScript posi
   try {
     const { valuation, metrics } = portfolio.valuePortfolioWithMetrics(numericBook, marketT0);
     assert.deepEqual(valuation, portfolio.valuePortfolio(numericBook, marketT0));
-    assert.deepEqual(metrics, portfolio.aggregateMetrics(valuation, marketT0));
-    assert.deepEqual(Object.keys(metrics.aggregated.dv01.by_entity), ['EARLIER', 'LATER']);
+    assert.deepEqual(metrics, portfolio.aggregateMetrics(valuation));
+    // Rust folds by position id ("10" < "2"), whatever order the host lists
+    // positions in, so the entity met first is LATER on every host.
+    assert.deepEqual(Object.keys(metrics.aggregated.dv01.by_entity), ['LATER', 'EARLIER']);
+    assert.equal(
+      metrics.aggregated.dv01.total,
+      portfolio.aggregateMetrics(
+        JSON.stringify(valuation, (_, v) => (typeof v === 'bigint' ? Number(v) : v))
+      ).aggregated.dv01.total
+    );
   } finally {
     numericBook.free();
   }

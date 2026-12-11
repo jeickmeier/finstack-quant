@@ -4,8 +4,6 @@ use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CreditRating, CurveId, InstrumentId};
-use finstack_quant_valuations_fixed_income::bond::Bond;
-use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 
 use super::super::cmbs::{BalloonSpec, PrepaymentPenalty, SpecialServicingSpec};
@@ -16,8 +14,7 @@ use super::super::npl::LiquidationSpec;
 ///
 /// Monetary fields use the asset's native currency. Rates are annual decimal
 /// rates unless a field explicitly says basis points.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PoolAsset {
     /// Stable identifier used to match the asset to diagnostics and scenarios.
@@ -46,10 +43,7 @@ pub struct PoolAsset {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_lag_days: Option<i32>,
     /// Contractual maturity date of the asset.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Optional agency credit rating of the obligor or asset; drives WARF,
     /// the CCC bucket and `CoverageRules.rating_haircuts`.
@@ -65,29 +59,20 @@ pub struct PoolAsset {
     pub recovery_amount: Option<Money>,
     /// Economic default date for the outstanding recovery claim; required for defaulted assets.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub default_date: Option<Date>,
     /// Acquisition price in the asset currency, used for trading gain/loss.
     pub purchase_price: Option<Money>,
     /// Date on which the pool acquired the asset, if known.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub acquisition_date: Option<Date>,
     /// Origination date of the loan or receivable, if known: the anchor for
     /// the seasoning-dependent prepayment/default curves (PSA, SDA, ABS,
     /// vector) and the amortization schedule. Falls back to
     /// `acquisition_date`, then to the deal closing date (new collateral).
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub origination_date: Option<Date>,
     /// Day-count convention used for coupon and accrual calculations.
     pub day_count: DayCount,
@@ -165,84 +150,6 @@ impl PoolAsset {
     #[must_use]
     pub fn seasoning_anchor(&self) -> Option<Date> {
         self.origination_date.or(self.acquisition_date)
-    }
-
-    /// Create new pool asset from existing bond
-    pub fn from_bond(bond: &Bond, industry: Option<String>) -> finstack_quant_core::Result<Self> {
-        fn economics(
-            spec: &finstack_quant_valuations_fixed_income::bond::CashflowSpec,
-        ) -> finstack_quant_core::Result<(f64, Option<f64>, Option<String>, DayCount)> {
-            match spec {
-                finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(spec) => Ok((
-                    spec.rate.to_f64().ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(
-                            "bond fixed coupon cannot be represented as f64".into(),
-                        )
-                    })?,
-                    None,
-                    None,
-                    spec.schedule.day_count,
-                )),
-                finstack_quant_valuations_fixed_income::bond::CashflowSpec::Floating(spec) => {
-                    Err(finstack_quant_core::Error::Validation(format!(
-                        "PoolAsset::from_bond cannot faithfully flatten floating-rate bond '{}' into the simplified pool asset schema: reset lag/frequency, fixing calendars, gearing, floors/caps, and overnight conventions would be lost; construct an explicit PoolAsset with supported pool-rate terms instead",
-                        spec.rate_spec.forward_curve_id
-                    )))
-                }
-                finstack_quant_valuations_fixed_income::bond::CashflowSpec::Amortizing {
-                    base,
-                    ..
-                } => economics(base),
-                finstack_quant_valuations_fixed_income::bond::CashflowSpec::StepUp(_) => {
-                    Err(finstack_quant_core::Error::Validation(
-                        "PoolAsset cannot faithfully represent a step-up bond coupon schedule"
-                            .into(),
-                    ))
-                }
-            }
-        }
-
-        let (rate, spread_bp, forward_curve_id, day_count) = economics(&bond.cashflow_spec)?;
-        Ok(Self {
-            id: bond.id.to_owned(),
-            asset_type: AssetType::HighYieldBond {},
-            balance: bond.notional,
-            rate,
-            spread_bp,
-            forward_curve_id,
-            maturity: bond.maturity,
-            index_floor_bp: None,
-            reset_lag_days: None,
-            rating: None,
-            industry,
-            obligor_id: None,
-            defaulted: false,
-            recovery_amount: None,
-            default_date: None,
-            purchase_price: bond
-                .instrument_pricing_overrides
-                .market_quotes
-                .quoted_clean_price_pct
-                .map(|p| Money::new(p * bond.notional.amount() / 100.0, bond.notional.currency()))
-                .transpose()?,
-            acquisition_date: None,
-            origination_date: Some(bond.issue_date),
-            day_count,
-            smm_override: None,
-            mdr_override: None,
-            recovery_rate: None,
-            commitment: None,
-            contractual_payment: None,
-            amortization_term_months: None,
-            io_months: None,
-            market_price_pct: None,
-            delinquency_buckets: None,
-            balloon: None,
-            prepayment_penalty: None,
-            special_servicing: None,
-            noi: None,
-            liquidation: None,
-        })
     }
 
     /// Create a floating rate loan asset with explicit spread tracking

@@ -51,6 +51,9 @@ from finstack_quant.margin._xva import (
     MvaResult as MvaResult,
     XvaResult as XvaResult,
     compute_bilateral_xva as compute_bilateral_xva,
+    compute_cva as compute_cva,
+    compute_dva as compute_dva,
+    compute_fva as compute_fva,
     compute_mva as compute_mva,
     im_profile_from_simm as im_profile_from_simm,
 )
@@ -106,6 +109,9 @@ __all__ = [
     "MarginFundingSpread",
     "MvaResult",
     "compute_bilateral_xva",
+    "compute_cva",
+    "compute_dva",
+    "compute_fva",
     "compute_mva",
     "im_profile_from_simm",
     "MarginUtilization",
@@ -124,9 +130,8 @@ __all__ = [
 
 # Rust ``finstack_quant_margin::constants`` plus the registry/calculator
 # constants needed to interpret results. Keys: ``CALENDAR_DAYS_PER_YEAR``,
-# ``DURATION_APPROXIMATION_FACTOR``, ``ONE_BP``, ``STANDARD_CDS_MATURITY_YEARS``,
-# ``tenor_buckets`` (dict of
-# ``BUCKET_3M`` .. ``BUCKET_20Y`` -> years), ``BCBS_IOSCO_SCHEDULE_ID`` (str),
+# ``ONE_BP``, ``tenor_buckets`` (dict ``{"BUCKET_3M": 0.25}``, years),
+# ``BCBS_IOSCO_SCHEDULE_ID`` (str),
 # ``HAIRCUT_MPOR_DAYS`` (business days), ``SIMM_TENORS`` (the valid SIMM tenor
 # labels, ``"2W"`` .. ``"30Y"``) and ``SIMM_COMMODITY_BUCKET_COUNT`` (17).
 CONSTANTS: Final[dict[str, Any]] = ...

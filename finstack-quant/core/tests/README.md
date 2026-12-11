@@ -25,10 +25,9 @@ tests/
 ├── types.rs                + types/       Rate / Bps
 ├── golden_tests.rs         + golden/      reference-value fixtures (see golden/README.md)
 ├── canonical_api.rs                       npv/irr/quadrature result and error consistency
-├── sobol_golden.rs                        Sobol direction numbers vs Joe & Kuo (2008)
 └── data/                                  fixture data (see data/README_sobol.md)
     ├── canonical/                         MarketContextState canonical bytes + sha256 pin
-    └── sobol_joe_kuo_d2_40.txt
+    └── sobol_joe_kuo_d2_40.txt            read by the Sobol unit tests in src/math/random/sobol.rs
 ```
 
 ## Helpers

@@ -113,8 +113,8 @@ use crate::irs::cashflow::float_leg_coupon_spec;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct BasisSwap {
     /// Unique identifier for this instrument.
@@ -683,6 +683,26 @@ impl BasisSwap {
 
 // Use the macro to implement Instrument with pricing
 impl finstack_quant_valuations_core::instruments::Instrument for BasisSwap {
+    fn metric_basis(
+        &self,
+        registry: &finstack_quant_valuations_core::metrics::MetricRegistry,
+        id: &finstack_quant_valuations_core::metrics::MetricId,
+    ) -> Option<finstack_quant_valuations_core::metrics::MetricBasis> {
+        use finstack_quant_valuations_core::metrics::{MetricId, ShockBasis};
+
+        let mut basis = registry.declared_basis(id, self.key())?;
+        // The scalar owner publishes each parallel curve total at
+        // bucketed_dv01::<curve>. Tenor rows come from the triangular owner.
+        if basis.shock == ShockBasis::DirectRate
+            && let Some((base, coordinate)) = id.as_str().split_once("::")
+            && base == MetricId::BucketedDv01.as_str()
+            && !coordinate.contains("::")
+        {
+            basis.shock = ShockBasis::PerCurveRate;
+        }
+        Some(basis)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }

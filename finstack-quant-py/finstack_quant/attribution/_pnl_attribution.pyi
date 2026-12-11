@@ -486,14 +486,17 @@ class PnlAttribution(_FactoryOnly):
         ...
 
     @property
-    def residual_pct(self) -> float:
+    def residual_pct(self) -> float | None:
         """
         Residual as percentage of total P&L.
 
         Returns
         -------
-        float
-            Residual as percentage of total P&L.
+        float or None
+            Residual as a percentage of total P&L (``25.0`` = 25%), or
+            ``None`` when total P&L is effectively zero (the share is
+            undefined; judge the absolute ``residual``) or the residual could
+            not be computed.
 
         Notes
         -----
@@ -708,109 +711,6 @@ class PnlAttribution(_FactoryOnly):
         ...
 
     @property
-    def rates_detail(self) -> dict[str, Any] | None:
-        """
-        Rates-curves detail payload.
-
-        Returns
-        -------
-        dict[str, Any] or None
-            Serde-shaped ``RatesCurvesAttribution`` (``by_curve``,
-            ``by_tenor``, ``discount_total``, ``forward_total``), or ``None``
-            when not populated.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
-        """
-        ...
-
-    @property
-    def credit_detail(self) -> dict[str, Any] | None:
-        """
-        Credit-curves detail payload.
-
-        Returns
-        -------
-        dict[str, Any] or None
-            Serde-shaped ``CreditCurvesAttribution`` (``by_curve``,
-            ``by_tenor``), or ``None`` when not populated.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
-        """
-        ...
-
-    @property
-    def inflation_detail(self) -> dict[str, Any] | None:
-        """
-        Inflation-curves detail payload.
-
-        Returns
-        -------
-        dict[str, Any] or None
-            Serde-shaped ``InflationCurvesAttribution`` (``by_curve``,
-            optional ``by_tenor``), or ``None`` when not populated.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
-        """
-        ...
-
-    @property
-    def correlations_detail(self) -> dict[str, Any] | None:
-        """
-        Base-correlation detail payload.
-
-        Returns
-        -------
-        dict[str, Any] or None
-            Serde-shaped ``CorrelationsAttribution`` (``by_curve``), or
-            ``None`` when not populated.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
-        """
-        ...
-
-    @property
-    def fx_detail(self) -> dict[str, Any] | None:
-        """
-        Per-pair FX contribution detail for this attribution result.
-
-        Returns
-        -------
-        dict[str, Any] or None
-            Serde-shaped ``FxAttribution`` (``by_pair`` keyed ``"FROM/TO"``),
-            or ``None`` when not populated.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
-        """
-        ...
-
-    @property
-    def vol_detail(self) -> dict[str, Any] | None:
-        """
-        Volatility surface detail payload.
-
-        Returns
-        -------
-        dict[str, Any] or None
-            Serde-shaped ``VolAttribution`` (``by_surface``), or ``None``
-            when not populated.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
-        """
-        ...
-
-    @property
     def cross_factor_detail(self) -> dict[str, Any] | None:
         """
         Cross-factor interaction detail payload.
@@ -819,42 +719,6 @@ class PnlAttribution(_FactoryOnly):
         -------
         dict[str, Any] or None
             Serde-shaped ``CrossFactorDetail`` (``total``, ``by_pair``), or
-            ``None`` when not populated.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
-        """
-        ...
-
-    @property
-    def model_params_detail(self) -> dict[str, Any] | None:
-        """
-        Model-parameter detail payload.
-
-        Returns
-        -------
-        dict[str, Any] or None
-            Serde-shaped ``ModelParamsAttribution`` (``prepayment``,
-            ``default_rate``, ``recovery_rate``, ``conversion_ratio``,
-            ``other``), or ``None`` when not populated.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
-        """
-        ...
-
-    @property
-    def scalars_detail(self) -> dict[str, Any] | None:
-        """
-        Market-scalars detail payload.
-
-        Returns
-        -------
-        dict[str, Any] or None
-            Serde-shaped ``ScalarsAttribution`` (``dividends``,
-            ``inflation``, ``equity_prices``, ``commodity_prices``), or
             ``None`` when not populated.
 
         Notes
@@ -1136,23 +1000,22 @@ class PnlAttribution(_FactoryOnly):
         Export every populated detail breakdown as one long-format :class:`~finstack_quant.core.table.ArrowTable`.
 
         Columns:
-            kind: dotted-path identifier (e.g. ``"rates.by_curve"``,
-                ``"rates.by_tenor"``, ``"credit.by_curve"``, ``"fx.by_pair"``,
-                ``"vol.by_surface"``, ``"cross_factor.by_pair"``,
-                ``"scalars.dividends"``, ``"credit_factor.generic"``,
-                ``"credit_factor.level"``, ``"credit_factor.adder"``,
-                ``"credit_factor.curve_shape"``,
-                ``"carry.coupon_income"``, ...).
-            factor: parent factor family (``"rates"``, ``"credit"``, ``"fx"``,
-                ``"vol"``, ``"cross_factor"``, ``"scalars"``,
-                ``"credit_factor"``, ``"carry"``, ``"inflation"``,
-                ``"correlations"``, ``"model_params"``).
+            kind: dotted-path identifier (e.g. ``"cross_factor.by_pair"``,
+                ``"credit_factor.generic"``, ``"credit_factor.level"``,
+                ``"credit_factor.adder"``, ``"credit_factor.curve_shape"``,
+                ``"carry.coupon_income"``, ``"credit_carry.rates_total"``,
+                ``"credit_carry.credit_total"``, ``"credit_carry.level"``, ...).
+            factor: parent factor family (``"cross_factor"``,
+                ``"credit_factor"``, ``"credit_carry"``, ``"carry"``).
             sub: ``kind`` with the ``factor.`` prefix removed
-                (``"by_curve"``, ``"coupon_income.rates"``).
-            key_a: primary identifier (curve_id, pair label, vol_surface_id,
-                equity_id, level_name, sub-component name).
-            key_b: secondary key when present (tenor, ``to``-currency, bucket
-                path); ``None`` otherwise.
+                (``"by_pair"``, ``"coupon_income.rates"``).
+            key_a: primary identifier (pair label, level_name, sub-component
+                name).
+            key_b: secondary key when present (bucket path, issuer);
+                ``None`` otherwise.
+            level: ``"leaf"`` for the factor's additive rows (the leaf rows of
+                a factor sum to its aggregate field) or ``"breakdown"`` for a
+                drill-down that must not be summed with them.
             amount: float P&L amount.
             currency: 3-letter currency code.
 
@@ -1231,7 +1094,7 @@ class PnlAttribution(_FactoryOnly):
         Export the carry decomposition as a typed long :class:`~finstack_quant.core.table.ArrowTable`.
 
         Columns (``kind``, ``factor``, ``sub``, ``key_a``, ``key_b``,
-        ``amount``, ``currency``) are the same as :meth:`to_long_table`
+        ``level``, ``amount``, ``currency``) are the same as :meth:`to_long_table`
         but the kind values are limited to the ``"carry.*"`` family.
 
         Returns an empty table when ``carry_detail`` is not populated.

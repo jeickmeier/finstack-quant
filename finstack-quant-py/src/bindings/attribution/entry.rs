@@ -1,6 +1,6 @@
 //! P&L attribution entry points and JSON helpers.
 
-use crate::bindings::attribution::pnl_attribution::{PyPnlAttribution, wide_attribution_table};
+use crate::bindings::attribution::pnl_attribution::PyPnlAttribution;
 use crate::bindings::attribution::result_envelope::PyAttributionResultEnvelope;
 use crate::bindings::attribution::return_contribution::{
     PyReturnContributionResult, extract_return_contribution_spec,
@@ -8,7 +8,6 @@ use crate::bindings::attribution::return_contribution::{
 use crate::bindings::core::currency::{PyCurrency, extract_currency};
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::{extract_instrument, parse_label};
 use crate::bindings::json_bridge::{extract_typed_or_serde, opt_py_to_serde, py_to_serde};
@@ -328,7 +327,7 @@ pub(super) fn attribute_pnl_many(
     py: Python<'_>,
     inputs: &PyAttributionInputs,
     instruments: Vec<Bound<'_, PyAny>>,
-) -> PyResult<PyArrowTable> {
+) -> PyResult<Vec<PyPnlAttribution>> {
     let payloads = instruments
         .iter()
         .map(prepare_instrument)
@@ -343,7 +342,10 @@ pub(super) fn attribute_pnl_many(
             )
         })
         .map_err(core_to_py)?;
-    wide_attribution_table(&attributions)
+    Ok(attributions
+        .into_iter()
+        .map(|inner| PyPnlAttribution { inner })
+        .collect())
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "pnl_bridge")]
@@ -395,15 +397,14 @@ pub(super) fn attribute_pnl_envelope(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "attribute_return_contribution")]
 #[pyfunction]
-#[pyo3(signature = (spec, as_of=None, weighting=None, factors=None))]
+#[pyo3(signature = (spec, weighting=None, factors=None))]
 pub(crate) fn attribute_return_contribution(
     py: Python<'_>,
     spec: &Bound<'_, PyAny>,
-    as_of: Option<&Bound<'_, PyAny>>,
     weighting: Option<&str>,
     factors: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyReturnContributionResult> {
-    let spec = extract_return_contribution_spec(py, spec, as_of, weighting, factors)?;
+    let spec = extract_return_contribution_spec(py, spec, weighting, factors)?;
     let inner = py
         .detach(|| finstack_quant_attribution::attribute_return_contribution(&spec))
         .map_err(core_to_py)?;

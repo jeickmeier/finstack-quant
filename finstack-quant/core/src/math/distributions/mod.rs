@@ -18,7 +18,8 @@
 //! - Log-space calculations prevent overflow for large parameters
 //! - Binomial PMF via mode-centered outward ratios and compensated normalization
 //! - Defensive checks for boundary conditions (p=0, p=1, k>n)
-//! - Gamma-function and incomplete-gamma evaluation delegates to the `statrs` crate
+//! - Log-Gamma evaluation delegates to `libm::lgamma`; regularized incomplete-gamma
+//!   log tails use an owned Stirling-stabilized, iteration-bounded kernel
 //!
 //! # Use Cases
 //!
@@ -32,10 +33,11 @@
 //! ## Binomial probability mass function
 //!
 //! ```
-//! use finstack_quant_core::math::distributions::binomial_pmf_all;
+//! use finstack_quant_core::math::distributions::binomial_pmf_all_into;
 //!
 //! // P(X = k) for every k where X ~ Binomial(10, 0.5)
-//! let pmf = binomial_pmf_all(10, 0.5).expect("valid probability");
+//! let mut pmf = Vec::new();
+//! binomial_pmf_all_into(&mut pmf, 10, 0.5).expect("valid probability");
 //! assert!((pmf[5] - 0.24609375).abs() < 1e-6);
 //! ```
 //!
@@ -79,13 +81,15 @@
 //!     Variables." *ACM Transactions on Mathematical Software*, 26(3), 363-372. `docs/REFERENCES.md#press-numerical-recipes`
 
 mod binomial;
-pub use binomial::{binomial_pmf_all, binomial_pmf_all_into};
+pub use binomial::binomial_pmf_all_into;
 
 mod beta_gamma;
 pub use beta_gamma::sample_beta;
 
 mod chi_squared;
 pub use chi_squared::{MAX_CHI_SQUARED_DF, chi_squared_quantile};
+
+pub(crate) mod incomplete_gamma;
 
 #[cfg(test)]
 mod tests;

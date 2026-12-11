@@ -41,7 +41,9 @@ fn test_statement_forecast_percent() {
 
     let revenue_node = NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values);
 
-    model.add_node(revenue_node);
+    model
+        .nodes
+        .insert(revenue_node.node_id.clone(), revenue_node);
 
     // Verify initial values
     let initial_values: Vec<f64> = model
@@ -72,12 +74,11 @@ fn test_statement_forecast_percent() {
     };
 
     // Apply scenario
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -128,7 +129,7 @@ fn test_statement_forecast_assign() {
     }
 
     let node = NodeSpec::new("TestNode", NodeType::Value).with_values(values);
-    model.add_node(node);
+    model.nodes.insert(node.node_id.clone(), node);
 
     // Create scenario to assign fixed value
     let scenario = ScenarioSpec {
@@ -144,12 +145,11 @@ fn test_statement_forecast_assign() {
     };
 
     // Apply scenario
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: base_date,
     };
@@ -191,7 +191,8 @@ fn forecast_assignment_preserves_currency_and_actual_values() {
             )
             .expect("valid period plan"),
         );
-        model.add_node(
+        model.nodes.insert(
+            "Revenue".into(),
             NodeSpec::new("Revenue", NodeType::Value).with_values(IndexMap::from([
                 (
                     periods[0].id,
@@ -220,11 +221,10 @@ fn forecast_assignment_preserves_currency_and_actual_values() {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
-        let report = ScenarioEngine::new()
+        let report = ScenarioEngine::default()
             .apply(&scenario, &mut ctx)
             .expect("apply forecast assignment");
         assert_eq!(report.operations_applied, 1);
@@ -296,7 +296,10 @@ fn invalid_rate_conversion_reports_failure_without_mutating_forecasts() {
             )
             .expect("valid period plan"),
         );
-        model.add_node(NodeSpec::new("Rate", NodeType::Value).with_values(initial_values.clone()));
+        model.nodes.insert(
+            "Rate".into(),
+            NodeSpec::new("Rate", NodeType::Value).with_values(initial_values.clone()),
+        );
         model.validate_semantics().expect("valid original model");
 
         let scenario = ScenarioSpec {
@@ -319,11 +322,10 @@ fn invalid_rate_conversion_reports_failure_without_mutating_forecasts() {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
-        let report = ScenarioEngine::new()
+        let report = ScenarioEngine::default()
             .apply(&scenario, &mut ctx)
             .expect("binding failure is reported as a warning");
         assert_eq!(report.operations_applied, 0);
@@ -375,7 +377,8 @@ fn rate_binding_rejects_monetary_nodes_without_mutating_values() {
             )
             .expect("valid period plan"),
         );
-        model.add_node(
+        model.nodes.insert(
+            "InterestExpense".into(),
             NodeSpec::new("InterestExpense", NodeType::Value).with_values(initial_values.clone()),
         );
         if validated {
@@ -398,11 +401,10 @@ fn rate_binding_rejects_monetary_nodes_without_mutating_values() {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of,
         };
-        let report = ScenarioEngine::new()
+        let report = ScenarioEngine::default()
             .apply(&scenario, &mut ctx)
             .expect("binding failure is reported as a warning");
         assert_eq!(report.operations_applied, 0);
@@ -422,5 +424,231 @@ fn rate_binding_rejects_monetary_nodes_without_mutating_values() {
             Some(&initial_values)
         );
         model.validate_semantics().expect("unchanged valid model");
+    }
+}
+
+/// M3: a node with an actual in `values` and a growth `ForecastSpec` must take
+/// a forecast shock on its evaluated forecast periods. Q1 actual 100, 5%
+/// growth per quarter: Q2 105, Q3 110.25, Q4 115.7625. +10% gives 115.5,
+/// 121.275 and 127.33875; the Q1 actual stays 100.
+#[test]
+fn forecast_percent_reaches_spec_driven_forecast_periods() {
+    use finstack_quant_statements::evaluator::Evaluator;
+    use finstack_quant_statements::types::ForecastSpec;
+
+    let periods = build_periods("2025Q1..Q4", Some("2025Q1"))
+        .expect("periods")
+        .into_periods();
+    let mut model = FinancialModelSpec::new(
+        "growth",
+        finstack_quant_core::dates::PeriodPlan::new(
+            finstack_quant_core::dates::PeriodCalendar::Gregorian,
+            periods.clone(),
+        )
+        .expect("valid period plan"),
+    );
+    model.nodes.insert(
+        "Revenue".into(),
+        NodeSpec::new("Revenue", NodeType::Mixed)
+            .with_values(IndexMap::from([(
+                periods[0].id,
+                AmountOrScalar::Scalar(100.0),
+            )]))
+            .with_forecast(ForecastSpec::growth(0.05)),
+    );
+    let mut market = MarketContext::new();
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: Some(&mut model),
+        instruments: None,
+        calendar: None,
+        as_of: Date::from_calendar_date(2025, Month::January, 1).unwrap(),
+    };
+    let report = ScenarioEngine::default()
+        .apply(
+            &ScenarioSpec {
+                id: "growth_shock".into(),
+                operations: vec![OperationSpec::StmtForecastPercent {
+                    node_id: "Revenue".into(),
+                    pct: 10.0,
+                }],
+                ..Default::default()
+            },
+            &mut ctx,
+        )
+        .expect("apply");
+    assert_eq!(report.operations_applied, 1);
+
+    let results = Evaluator::new().evaluate(&model).expect("evaluate");
+    let expected = [100.0, 115.5, 121.275, 127.33875];
+    for (period, want) in periods.iter().zip(expected) {
+        let seen = results.get("Revenue", &period.id).expect("value");
+        assert!(
+            (seen - want).abs() < 1e-9,
+            "{}: seen {seen}, expected {want}",
+            period.id
+        );
+    }
+}
+
+/// A forecast shock on a node with no explicit forecast value and no forecast
+/// spec has nothing to change: a validation error before any mutation. A rate
+/// binding with no forecast period to assign is reported and not counted.
+#[test]
+fn forecast_shock_with_nothing_to_change_errors_and_empty_binding_is_not_counted() {
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+
+    let periods = build_periods("2025Q1..Q2", Some("2025Q2"))
+        .expect("periods")
+        .into_periods();
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let mut model = FinancialModelSpec::new(
+        "actuals_only",
+        finstack_quant_core::dates::PeriodPlan::new(
+            finstack_quant_core::dates::PeriodCalendar::Gregorian,
+            periods.clone(),
+        )
+        .expect("valid period plan"),
+    );
+    let actuals: IndexMap<_, _> = periods
+        .iter()
+        .map(|p| (p.id, AmountOrScalar::Scalar(0.05)))
+        .collect();
+    model.nodes.insert(
+        "Rate".into(),
+        NodeSpec::new("Rate", NodeType::Value).with_values(actuals),
+    );
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots(vec![(0.0, 1.0), (1.0, 0.96), (5.0, 0.82)])
+        .build()
+        .expect("curve");
+    let mut market = MarketContext::new().insert(curve).expect("market");
+
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: Some(&mut model),
+        instruments: None,
+        calendar: None,
+        as_of,
+    };
+    let error = ScenarioEngine::default()
+        .apply(
+            &ScenarioSpec {
+                id: "nothing_to_shock".into(),
+                operations: vec![OperationSpec::StmtForecastPercent {
+                    node_id: "Rate".into(),
+                    pct: 10.0,
+                }],
+                ..Default::default()
+            },
+            &mut ctx,
+        )
+        .expect_err("all periods are actuals");
+    assert!(error.to_string().contains("no forecast period"), "{error}");
+
+    let report = ScenarioEngine::default()
+        .apply(
+            &ScenarioSpec {
+                id: "empty_binding".into(),
+                operations: vec![OperationSpec::RateBinding {
+                    binding: RateBindingSpec {
+                        node_id: "Rate".into(),
+                        curve_id: "USD-OIS".into(),
+                        tenor: "1Y".into(),
+                        compounding: Compounding::Continuous,
+                        day_count: None,
+                    },
+                }],
+                ..Default::default()
+            },
+            &mut ctx,
+        )
+        .expect("binding with nothing to assign is reported");
+    assert_eq!(report.operations_applied, 0);
+    assert!(matches!(
+        report.warnings.as_slice(),
+        [Warning::RateBindingNoForecastValues { .. }]
+    ));
+}
+
+/// S7 move: a rate binding now also assigns the spec-driven forecast periods
+/// of a node with a forecast spec. DF(1Y) = 0.96 on Act/365F gives a 1Y
+/// continuous zero of -ln(0.96) = 0.040821994520255; Q2..Q4 take it, the Q1
+/// actual stays 0.05.
+#[test]
+fn rate_binding_assigns_spec_driven_forecast_periods() {
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_statements::evaluator::Evaluator;
+    use finstack_quant_statements::types::ForecastSpec;
+
+    let periods = build_periods("2025Q1..Q4", Some("2025Q1"))
+        .expect("periods")
+        .into_periods();
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let mut model = FinancialModelSpec::new(
+        "rates",
+        finstack_quant_core::dates::PeriodPlan::new(
+            finstack_quant_core::dates::PeriodCalendar::Gregorian,
+            periods.clone(),
+        )
+        .expect("valid period plan"),
+    );
+    model.nodes.insert(
+        "Rate".into(),
+        NodeSpec::new("Rate", NodeType::Mixed)
+            .with_values(IndexMap::from([(
+                periods[0].id,
+                AmountOrScalar::Scalar(0.05),
+            )]))
+            .with_forecast(ForecastSpec::forward_fill()),
+    );
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots(vec![(0.0, 1.0), (1.0, 0.96), (5.0, 0.82)])
+        .build()
+        .expect("curve");
+    let mut market = MarketContext::new().insert(curve).expect("market");
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: Some(&mut model),
+        instruments: None,
+        calendar: None,
+        as_of,
+    };
+    let report = ScenarioEngine::default()
+        .apply(
+            &ScenarioSpec {
+                id: "bind".into(),
+                operations: vec![OperationSpec::RateBinding {
+                    binding: RateBindingSpec {
+                        node_id: "Rate".into(),
+                        curve_id: "USD-OIS".into(),
+                        tenor: "1Y".into(),
+                        compounding: Compounding::Continuous,
+                        day_count: None,
+                    },
+                }],
+                ..Default::default()
+            },
+            &mut ctx,
+        )
+        .expect("apply");
+    assert_eq!(report.operations_applied, 1);
+    let results = Evaluator::new().evaluate(&model).expect("evaluate");
+    let zero = -(0.96_f64).ln();
+    for (period, want) in periods.iter().zip([0.05, zero, zero, zero]) {
+        let seen = results.get("Rate", &period.id).expect("value");
+        assert!(
+            (seen - want).abs() < 1e-12,
+            "{}: seen {seen}, expected {want}",
+            period.id
+        );
     }
 }

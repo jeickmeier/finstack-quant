@@ -179,8 +179,7 @@
             "underlying": "AAPL",
             "expiry": "2026-08-08",
             "strike": 155.0,
-            "vol": 0.28,
-            "option_type": "call"
+            "vol": 0.28
           }
         },
         {
@@ -190,8 +189,7 @@
             "underlying": "AAPL",
             "expiry": "2026-08-08",
             "strike": 175.0,
-            "vol": 0.25,
-            "option_type": "call"
+            "vol": 0.25
           }
         },
         {
@@ -201,8 +199,7 @@
             "underlying": "AAPL",
             "expiry": "2026-08-08",
             "strike": 195.0,
-            "vol": 0.22,
-            "option_type": "call"
+            "vol": 0.22
           }
         },
         {
@@ -212,8 +209,7 @@
             "underlying": "AAPL",
             "expiry": "2026-11-08",
             "strike": 155.0,
-            "vol": 0.27,
-            "option_type": "call"
+            "vol": 0.27
           }
         },
         {
@@ -223,8 +219,7 @@
             "underlying": "AAPL",
             "expiry": "2026-11-08",
             "strike": 175.0,
-            "vol": 0.24,
-            "option_type": "call"
+            "vol": 0.24
           }
         },
         {
@@ -234,8 +229,7 @@
             "underlying": "AAPL",
             "expiry": "2026-11-08",
             "strike": 195.0,
-            "vol": 0.21,
-            "option_type": "call"
+            "vol": 0.21
           }
         },
         {
@@ -245,8 +239,7 @@
             "underlying": "AAPL",
             "expiry": "2027-05-08",
             "strike": 155.0,
-            "vol": 0.26,
-            "option_type": "call"
+            "vol": 0.26
           }
         },
         {
@@ -256,8 +249,7 @@
             "underlying": "AAPL",
             "expiry": "2027-05-08",
             "strike": 175.0,
-            "vol": 0.23,
-            "option_type": "call"
+            "vol": 0.23
           }
         },
         {
@@ -267,8 +259,7 @@
             "underlying": "AAPL",
             "expiry": "2027-05-08",
             "strike": 195.0,
-            "vol": 0.2,
-            "option_type": "call"
+            "vol": 0.2
           }
         },
         {

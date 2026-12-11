@@ -587,7 +587,7 @@ class CreditVolReport(_FactoryOnly):
 def build_credit_vol_report(
     decomposition: RiskDecomposition,
     model: CreditFactorModel,
-    by_position: bool = False,
+    by_position: bool,
 ) -> CreditVolReport:
     """
     Build a credit volatility report from decomposition outputs.
@@ -603,8 +603,9 @@ def build_credit_vol_report(
     model : CreditFactorModel
         Credit factor model whose hierarchy and factor taxonomy label
         the report levels and buckets.
-    by_position : bool, default False
-        Include per-position contribution rows when ``True``.
+    by_position : bool
+        Include per-position contribution rows when ``True``; required, as in
+        Rust and WASM.
 
     Returns
     -------
@@ -629,7 +630,7 @@ def build_credit_vol_report(
     ...     '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[]}'
     ... )
     >>> try:
-    ...     build_credit_vol_report(risk, object())
+    ...     build_credit_vol_report(risk, object(), False)
     ... except TypeError as exc:
     ...     print("CreditFactorModel" in str(exc))
     True

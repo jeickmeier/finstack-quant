@@ -11,8 +11,9 @@ use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::MarketDependencies;
 
 /// Payout type for digital (binary) options.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum DigitalPayoutType {
@@ -74,8 +75,8 @@ impl std::str::FromStr for DigitalPayoutType {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 #[builder(validate = FxDigitalOption::validate)]
 pub struct FxDigitalOption {
@@ -95,10 +96,7 @@ pub struct FxDigitalOption {
     /// is the notional of foreign currency delivered)
     pub payout_amount: Money,
     /// Option expiry date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Day count convention (defaults to ACT/365F).
     #[serde(default = "finstack_quant_valuations_core::serde_defaults::day_count_act365f")]

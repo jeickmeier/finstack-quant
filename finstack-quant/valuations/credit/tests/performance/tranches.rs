@@ -12,10 +12,10 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_models::correlation::{Copula, CopulaSpec, FactorPairIntegrand};
+use finstack_quant_core::math::integration::GaussHermiteQuadrature;
+use finstack_quant_models::correlation::{Copula, CopulaSpec, StudentTCopula};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -174,20 +174,6 @@ impl Copula for CountedCopula {
             )
     }
 
-    fn integrate_fn(
-        &self,
-        f: &dyn Fn(&[f64]) -> finstack_quant_core::Result<f64>,
-    ) -> finstack_quant_core::Result<f64> {
-        self.inner.integrate_fn(f)
-    }
-
-    fn try_integrate_pair(
-        &self,
-        f: &FactorPairIntegrand<'_>,
-    ) -> finstack_quant_core::Result<(f64, f64)> {
-        self.inner.try_integrate_pair(f)
-    }
-
     fn num_factors(&self) -> usize {
         self.inner.num_factors()
     }
@@ -208,7 +194,7 @@ struct FactorNode {
 }
 
 fn factor_nodes(pricer: &CdsTranchePricer) -> Vec<FactorNode> {
-    match pricer.get_copula_spec() {
+    match &pricer.copula_spec {
         CopulaSpec::Gaussian => [-9.0, -6.0, -3.0, -1.0, 0.0, 1.0, 3.0, 6.0, 9.0]
             .into_iter()
             .map(|z| FactorNode {
@@ -216,36 +202,22 @@ fn factor_nodes(pricer: &CdsTranchePricer) -> Vec<FactorNode> {
                 weight: None,
             })
             .collect(),
-        CopulaSpec::StudentT { .. } => {
-            let collected = RefCell::new(Vec::new());
-            pricer
-                .copula()
-                .integrate_fn(&|factors| {
-                    collected.borrow_mut().push(factors.to_vec());
-                    Ok(0.0)
-                })
-                .expect("fixed Student-t nodes");
-            let factors = collected.into_inner();
-            let nodes: Vec<_> = factors
-                .into_iter()
-                .map(|point| {
-                    // Query the unchanged finite rule's basis weight once;
-                    // no private model fields or production getters needed.
-                    let weight = pricer
-                        .copula()
-                        .integrate_fn(&|candidate| {
-                            Ok(if candidate == point.as_slice() {
-                                1.0
-                            } else {
-                                0.0
-                            })
-                        })
-                        .expect("fixed Student-t node weight");
-                    assert!(weight.is_finite() && weight >= 0.0);
-                    FactorNode {
-                        factors: point,
-                        weight: Some(weight),
-                    }
+        CopulaSpec::StudentT { degrees_of_freedom } => {
+            // The fixed 20 x 20 product rule: Gauss-Hermite over the common
+            // normal and the 20-node Gamma(ν/2, ν/2) scale rule.
+            let hermite = GaussHermiteQuadrature::new(20).expect("20-point Hermite rule");
+            let inv_sqrt_pi = 1.0 / std::f64::consts::PI.sqrt();
+            let scale_rule = StudentTCopula::mixing_quadrature(*degrees_of_freedom, 20)
+                .expect("fixed Student-t scale rule");
+            let nodes: Vec<_> = scale_rule
+                .iter()
+                .flat_map(|&(scale, scale_weight)| {
+                    hermite.get_points().iter().zip(hermite.get_weights()).map(
+                        move |(&z, &hermite_weight)| FactorNode {
+                            factors: vec![std::f64::consts::SQRT_2 * z, scale],
+                            weight: Some((hermite_weight * inv_sqrt_pi) * scale_weight),
+                        },
+                    )
                 })
                 .collect();
             let mass: f64 = nodes.iter().map(|node| node.weight.expect("weight")).sum();

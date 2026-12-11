@@ -54,8 +54,7 @@ use finstack_quant_valuations_core::market::conventions::ids::InflationSwapConve
 /// ```
 // Keep this enum externally tagged. Market quote schemas, golden calibration
 // payloads, and Python envelope payloads already depend on this shape.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[allow(clippy::large_enum_variant)]
 pub enum InflationQuote {
@@ -64,10 +63,7 @@ pub enum InflationQuote {
         /// Unique identifier for the quote.
         id: QuoteId,
         /// Swap maturity
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         maturity: Date,
         /// Fixed rate (decimal)
         rate: f64,
@@ -82,10 +78,7 @@ pub enum InflationQuote {
         /// Unique identifier for the quote.
         id: QuoteId,
         /// Swap maturity
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         maturity: Date,
         /// Fixed rate (decimal)
         rate: f64,

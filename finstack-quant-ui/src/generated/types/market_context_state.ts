@@ -127,6 +127,10 @@ export type DA33B682660A7Dfa1Ea09 =
     }
   | {
       /**
+       * Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
+       */
+      adjustment?: D_2A71F59Be0C75Aa6F4272 | null;
+      /**
        * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
        */
       base: string;
@@ -1467,6 +1471,20 @@ export interface D_2A71F59Be0C75Aa6F4271 {
   segments: D_683Ec38B8D36Db5534Bc[];
 }
 /**
+ * A flat function representation: repeated shocks merge on a breakpoint union
+ * rather than forming a recursively nested transformation history.
+ */
+export interface D_2A71F59Be0C75Aa6F4272 {
+  /**
+   * Constant value before the first breakpoint.
+   */
+  initial_value: number;
+  /**
+   * Sorted, merged linear segments.
+   */
+  segments: D_683Ec38B8D36Db5534Bc[];
+}
+/**
  * Exact valuation-layer inputs required to replay a hazard-curve calibration.
  *
  * The core market-data crate stores these payloads without interpreting them;
@@ -1547,20 +1565,6 @@ export interface DF411B3891Ba92Dd52290 {
    * Publisher-qualified identifier of the statistical series.
    */
   series_id: string;
-}
-/**
- * A flat function representation: repeated shocks merge on a breakpoint union
- * rather than forming a recursively nested transformation history.
- */
-export interface D_2A71F59Be0C75Aa6F4272 {
-  /**
-   * Constant value before the first breakpoint.
-   */
-  initial_value: number;
-  /**
-   * Sorted, merged linear segments.
-   */
-  segments: D_683Ec38B8D36Db5534Bc[];
 }
 /**
  * Validated distributions for one security, share basis and currency.
@@ -1829,23 +1833,24 @@ export interface D_7Fbd5A62C7C39Ad98666 {
  *
  * Stores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,
  * 25-delta arithmetic smile butterfly, optional 10-delta wings) together with
- * explicit currency pair, quote profile conventions, and optional [`VolatilityClock`].
- * Models-layer functions perform delta conversion and volatility evaluation.
+ * an explicit currency pair and optional [`VolatilityClock`]. Models-layer
+ * functions perform delta conversion and volatility evaluation.
+ *
+ * The quote profile is fixed: wing deltas are premium-unadjusted forward
+ * deltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral
+ * straddle, and butterflies are arithmetic smile butterflies
+ * (`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another
+ * convention must be converted before construction.
  *
  * # Examples
  *
  * ```rust
  * use finstack_quant_core::currency::Currency;
- * use finstack_quant_core::market_data::surfaces::{
- *     FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
- * };
+ * use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
  * use finstack_quant_core::money::fx::CurrencyPair;
  *
  * let pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;
  * let surface = FxDeltaVolSurface::builder("EURUSD-DELTA-VOL", pair)
- *     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
- *     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
- *     .butterfly_convention(FxButterflyConvention::Smile)
  *     .expiries(&[0.25, 0.5, 1.0])
  *     .atm_vols(&[0.08, 0.085, 0.09])
  *     .rr_25d(&[0.01, 0.012, 0.015])
@@ -1859,10 +1864,6 @@ export interface D_7Fbd5A62C7C39Ad98666 {
  */
 export interface DA154A0F59B6758A0E791 {
   /**
-   * At-the-money strike convention.
-   */
-  atm_convention: "delta_neutral_straddle";
-  /**
    * ATM delta-neutral straddle vols per expiry.
    */
   atm_vols: number[];
@@ -1874,14 +1875,6 @@ export interface DA154A0F59B6758A0E791 {
    * 25-delta arithmetic smile butterfly per expiry.
    */
   bf_25d: number[];
-  /**
-   * Butterfly quote convention.
-   */
-  butterfly_convention: "smile";
-  /**
-   * Delta convention governing wing delta-to-strike conversion.
-   */
-  delta_convention: "forward_unadjusted";
   /**
    * Expiry times in years.
    */

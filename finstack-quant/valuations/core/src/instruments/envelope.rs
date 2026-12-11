@@ -44,8 +44,7 @@ pub fn instrument_load_error(error: ContractError) -> finstack_quant_core::Error
 }
 
 /// Canonical schema marker for persisted instrument envelopes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum InstrumentSchema {
     /// The sole supported instrument contract.
     #[serde(rename = "finstack_quant.instrument/1")]

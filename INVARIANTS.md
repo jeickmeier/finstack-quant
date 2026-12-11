@@ -4544,8 +4544,8 @@ multi-start calibration is deterministic by construction.
 **Evidence:** the [Philox stream](finstack-quant/models/src/monte_carlo/rng/philox.rs),
 [engine partition and merge logic](finstack-quant/models/src/monte_carlo/engine/pricing.rs),
 and [serial/parallel and thread-count tests](finstack-quant/models/src/monte_carlo/engine/tests.rs)
-support the named same-target conditions. The tests also reject quasi-random
-streams in the generic engine; this is not a claim of support for every RNG
+support the named same-target conditions. No quasi-random `RandomStream`
+implementation exists for the generic engine; this is not a claim of support for every RNG
 or proof of cross-machine or native/WASM bit identity.
 
 ### 2.3 Map ordering

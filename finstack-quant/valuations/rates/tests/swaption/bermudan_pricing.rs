@@ -361,31 +361,6 @@ fn test_bermudan_schedule_with_lockout() {
     }
 }
 
-#[test]
-fn test_bermudan_to_european_conversion() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
-    let swap_start = as_of;
-    let swap_end = Date::from_calendar_date(2030, Month::January, 1).expect("Valid date");
-    let first_exercise = Date::from_calendar_date(2026, Month::January, 1).expect("Valid date");
-
-    let bermudan =
-        test_bermudan_swaption(swap_start, swap_end, first_exercise, 0.03, OptionType::Call);
-
-    // Convert to European
-    let european = bermudan.to_european().expect("Conversion should succeed");
-
-    // Check European parameters match Bermudan
-    assert_eq!(european.get_strike(), bermudan.get_strike());
-    assert_eq!(european.notional.amount(), bermudan.notional.amount());
-    assert_eq!(
-        european.get_underlying_maturity(),
-        bermudan.get_underlying_maturity()
-    );
-
-    // European expiry should be the first Bermudan exercise date
-    assert_eq!(european.expiry, first_exercise);
-}
-
 // LSMC Tests (requires "mc" feature)
 
 fn build_market_context() -> MarketContext {

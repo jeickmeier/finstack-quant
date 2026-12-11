@@ -162,7 +162,7 @@ test('bare string returns are named or allowlisted', () => {
     'calibrationEnvelopeContentHash',
     'calibrationResultContentHash',
     'financialModelContentHash',
-    // Canonical horizon descriptor ("one_step", "unconditional", "years:<n>").
+    // Canonical horizon descriptor ("one_step", "years:<n>").
     'VolHorizon#toString',
     // Rating label of a simulated path at a time / of a WARF factor.
     'RatingPath#labelAt',

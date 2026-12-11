@@ -8,11 +8,27 @@ name: Full checks
 # runs it locally, without coverage; scripts/tests/test_gate_parity.py keeps the
 # two equal.
 #
+# nightly.yml sets `fast-tests-in-full-tier` here and on checks.yml, so the
+# coverage jobs are the run's only fast Rust and Python test runs (see the
+# input below).
+#
 # No workflow-level `concurrency`: as a called workflow it would share the
 # caller's group and cancel or deadlock the caller's run.
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      # Set only together with the same input on checks.yml in the same run,
+      # which skips Test Rust and Test Python there. This workflow then does
+      # what those two jobs do besides running the fast tests: Python coverage
+      # runs the example notebooks and saves the `test-python` Rust cache and
+      # the uv cache, and the ignored Rust suite saves the `test-rust` Rust
+      # cache (Rust coverage cannot: its build is instrumented). Pull requests
+      # restore those caches.
+      fast-tests-in-full-tier:
+        description: Stand in for Test Rust and Test Python, which checks.yml skips in this run
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,7 +51,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Provision toolchain (mise)
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache: true
           cache_save: false
@@ -68,7 +84,7 @@ jobs:
           swap-size-gb: 10
 
       - name: Provision toolchain (mise)
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache: true
           cache_save: false
@@ -101,7 +117,9 @@ jobs:
           retention-days: 7
 
   # ============================================
-  # Python coverage — maturin build + the fast pytest suite, Cobertura for SonarQube
+  # Python coverage — maturin build + the fast pytest suite, Cobertura for
+  # SonarQube. Under `fast-tests-in-full-tier` it stands in for checks.yml's
+  # Test Python: it also runs the example notebooks and saves that job's caches.
   # ============================================
   coverage-python:
     name: Python coverage
@@ -125,7 +143,7 @@ jobs:
           swap-size-gb: 10
 
       - name: Provision toolchain (mise)
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache: true
           cache_save: false
@@ -136,17 +154,18 @@ jobs:
       - name: Remove the runner image's Rust toolchain
         run: rustup toolchain uninstall stable
 
-      # checks.yml's Test Python is the single writer of these keys; concurrent saves of one key race.
+      # checks.yml's Test Python is the single writer of these keys (concurrent
+      # saves of one key race); this job is when that one is skipped.
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: test-python
-          save-if: false
+          save-if: ${{ inputs.fast-tests-in-full-tier == true && github.ref == 'refs/heads/master' }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          save-cache: false
+          save-cache: ${{ inputs.fast-tests-in-full-tier == true && github.ref == 'refs/heads/master' }}
 
       - name: Set up Python environment
         run: |
@@ -156,6 +175,12 @@ jobs:
 
       - name: Build extension and run fast Python tests with coverage
         run: mise run python-test --coverage
+
+      # Test Python's second stage. Uses the extension the step above built;
+      # the notebooks run on a copy under target/.
+      - name: Run the example notebooks
+        if: ${{ inputs.fast-tests-in-full-tier }}
+        run: mise run python-examples
 
       - name: Report Python test and coverage results
         if: always()
@@ -249,7 +274,7 @@ jobs:
           swap-size-gb: 10
 
       - name: Provision toolchain (mise)
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache: true
           cache_save: false
@@ -275,9 +300,10 @@ jobs:
       - name: Ensure nightly for rustdoc JSON
         run: rustup toolchain install nightly --profile minimal
 
-      # checks.yml's Test Python is the single writer of the uv cache.
+      # checks.yml's Test Python is the single writer of the uv cache (Python
+      # coverage when that job is skipped).
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: false
 
@@ -309,7 +335,9 @@ jobs:
         run: mise run wasm-test --doctest
 
   # ============================================
-  # Slow Rust — the ignored and slow tests, outside nextest's `ci` profile
+  # Slow Rust — the ignored and slow tests, outside nextest's `ci` profile.
+  # Under `fast-tests-in-full-tier` it saves the Rust cache of checks.yml's
+  # Test Rust, which builds the same test binaries.
   # ============================================
   slow-rust:
     name: Test ignored Rust suite
@@ -333,7 +361,7 @@ jobs:
           swap-size-gb: 10
 
       - name: Provision toolchain (mise)
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache: true
           cache_save: false
@@ -344,12 +372,13 @@ jobs:
       - name: Remove the runner image's Rust toolchain
         run: rustup toolchain uninstall stable
 
-      # checks.yml's Test Rust builds the same artifacts and is the single writer of this key.
+      # checks.yml's Test Rust builds the same artifacts and is the single
+      # writer of this key; this job is when that one is skipped.
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: test-rust
-          save-if: false
+          save-if: ${{ inputs.fast-tests-in-full-tier == true && github.ref == 'refs/heads/master' }}
 
       - name: Run ignored and slow Rust tests
         run: mise run rust-test --slow
@@ -380,7 +409,7 @@ jobs:
           swap-size-gb: 10
 
       - name: Provision toolchain (mise)
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache: true
           cache_save: false
@@ -391,7 +420,8 @@ jobs:
       - name: Remove the runner image's Rust toolchain
         run: rustup toolchain uninstall stable
 
-      # checks.yml's Test Python builds the same extension and is the single writer of these keys.
+      # checks.yml's Test Python builds the same extension and is the single
+      # writer of these keys (Python coverage when that job is skipped).
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -399,7 +429,7 @@ jobs:
           save-if: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: false
 

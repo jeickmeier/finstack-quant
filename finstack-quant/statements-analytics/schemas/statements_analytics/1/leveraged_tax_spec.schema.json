@@ -853,6 +853,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "IRC 163(j) interest-limitation and NOL carryforward cash-tax schedule configuration.",
+  "examples": [
+    {
+      "ati_node": "ebitda",
+      "ebit_node": "ebit",
+      "interest_expense_node": "interest_expense",
+      "interest_limit_pct": 0.3,
+      "nol_utilization_cap_pct": 0.8,
+      "statutory_tax_rate": 0.21
+    }
+  ],
   "properties": {
     "ati_node": {
       "description": "Statement node ID holding Adjusted Taxable Income (ATI) used as the base\nfor the §163(j) interest deductibility cap (e.g., `\"ebitda\"` or `\"ebit\"`).",

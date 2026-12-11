@@ -439,8 +439,7 @@ def test_attribution_many_typed_equal_envelope() -> None:
         ),
         [_envelope(i) for i in instruments],
     )
-    assert typed.to_records() == via_json.to_records()
-    assert typed.to_pandas().equals(via_json.to_pandas())
+    assert [a.to_json() for a in typed] == [a.to_json() for a in via_json]
     _assert_text_refused(
         lambda: attribute_pnl_many(
             AttributionInputs(

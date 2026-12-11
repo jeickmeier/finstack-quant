@@ -17,8 +17,7 @@ use serde::{Deserialize, Serialize};
 /// bound is no constraint, so `{}` (the [`Default`]) accepts every company.
 /// Unknown keys are rejected, so a misspelt criterion is an error rather than
 /// a silently dropped screen.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct PeerFilter {
     /// GICS sector codes to include (meta key: "gics_sector").
@@ -116,8 +115,7 @@ impl PeerFilter {
 /// Constructed from a universe of `CompanyMetrics` with optional filtering.
 /// The subject company (the one being analyzed) is stored separately from
 /// the peers for clarity in downstream calculations.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PeerSet {
     /// The subject company being evaluated.
     pub subject: CompanyMetrics,

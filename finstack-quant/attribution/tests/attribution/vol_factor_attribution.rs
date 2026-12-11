@@ -425,7 +425,16 @@ fn equity_carry_holds_the_opening_quote_and_vol_restore_uses_its_own_date() {
             (pnl.carry.amount() - expected_carry).abs() < 1e-6,
             "{method:?}"
         );
-        if !matches!(method, AttributionMethod::Taylor(_)) {
+        if matches!(method, AttributionMethod::Taylor(_)) {
+            // Vega is measured at the horizon with the opening quote held
+            // and bumped, so one vol point of move is first-order exact up
+            // to volga.
+            assert!(
+                ((pnl.vol_pnl.amount() - expected_vol) / expected_vol).abs() < 0.01,
+                "Taylor vol {} vs {expected_vol}",
+                pnl.vol_pnl.amount()
+            );
+        } else {
             // Curves and spot are unchanged economically across the snapshots.
             assert!(
                 (pnl.vol_pnl.amount() - expected_vol).abs() < 1e-5,
@@ -498,14 +507,331 @@ fn swaption_carry_and_vol_restore_hold_opening_cube_coordinates() {
         let pnl = attribute_pnl(&method, &request).unwrap();
         assert!(!pnl.result_invalid, "{method:?}: {:?}", pnl.meta.notes);
         assert!((pnl.carry.amount() - carry).abs() < 1e-6, "{method:?}");
-        if !matches!(method, AttributionMethod::Taylor(_)) {
-            assert!(
-                (pnl.vol_pnl.amount() - volatility).abs() < 1e-6,
-                "{method:?}"
-            );
-        }
+        // Every method, Taylor included, attributes the SABR cube move.
+        // Taylor reprices cube stores (no cube-vega sensitivity), so it matches
+        // the waterfall's last step exactly here (rates do not interact with the
+        // cube restore because the T1 rates are held in both legs).
+        assert!(
+            (pnl.vol_pnl.amount() - volatility).abs() < 1e-6,
+            "{method:?}: vol {} vs hand {volatility}; notes {:?}",
+            pnl.vol_pnl.amount(),
+            pnl.meta.notes
+        );
         if matches!(method, AttributionMethod::Waterfall(_)) {
             assert!((pnl.rates_curves_pnl.amount() - rates).abs() < 1e-6);
         }
     }
+}
+
+/// An FX option priced off an `FxDeltaVolSurface` (delta-quoted smile, its
+/// own store in `MarketContext`). Only the ATM vols move (+1 vol point) between
+/// T0 and T1; curves and spot are flat. Before the audit fix Taylor filtered
+/// the dependency out (`get_surface` misses the delta store); after it, no
+/// method could value the option at T1 on the opening surface.
+#[test]
+fn fx_delta_vol_surface_option_is_attributed_by_every_repricing_method() {
+    use finstack_quant_core::dates::{DayCountContextState, VolatilityClock};
+    use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
+    use finstack_quant_core::money::fx::{CurrencyPair, FxMatrix, SimpleFxProvider};
+    use finstack_quant_core::types::{CurveId, InstrumentId};
+    use finstack_quant_valuations::instruments::fx::FxSpotBasis;
+    use finstack_quant_valuations::instruments::fx::fx_option::{
+        FxDeltaConvention, FxOption, FxOptionDelivery,
+    };
+
+    let start = date!(2025 - 01 - 02);
+    let end = date!(2025 - 01 - 09);
+    let eurusd = CurrencyPair::new(Currency::EUR, Currency::USD).unwrap();
+    let curve = |id: &str, base: Date, rate: f64| {
+        DiscountCurve::builder(id)
+            .base_date(base)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, (-rate).exp()), (5.0, (-rate * 5.0).exp())])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .unwrap()
+    };
+    let surface = |base: Date, atm: f64| {
+        FxDeltaVolSurface::builder("EURUSD-DELTA", eurusd)
+            .expiries(&[0.10, 0.25, 0.50, 1.0])
+            .atm_vols(&[atm; 4])
+            .rr_25d(&[0.025; 4])
+            .bf_25d(&[0.008; 4])
+            .expiry_clock(
+                VolatilityClock::new(base, DayCount::Act365F, DayCountContextState::default())
+                    .unwrap(),
+            )
+            .build()
+            .unwrap()
+    };
+    let market = |base: Date, atm: f64| {
+        let provider = SimpleFxProvider::new();
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.20)])
+            .unwrap();
+        MarketContext::new()
+            .insert(curve("USD-OIS", base, 0.03))
+            .unwrap()
+            .insert(curve("EUR-OIS", base, 0.01))
+            .unwrap()
+            .insert_fx(FxMatrix::new(Arc::new(provider), None))
+            .insert_fx_delta_vol_surface(surface(base, atm))
+    };
+    let opening = market(start, 0.10);
+    let closing = market(end, 0.11);
+
+    let option = FxOption::builder()
+        .spot_basis(FxSpotBasis::Cash)
+        .delivery(FxOptionDelivery::CashAtExpiry)
+        .id(InstrumentId::new("FX-DELTA-OPT"))
+        .base_currency(Currency::EUR)
+        .quote_currency(Currency::USD)
+        .strike(1.22)
+        .option_type(OptionType::Call)
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
+        .expiry(date!(2025 - 07 - 02))
+        .day_count(DayCount::Act365F)
+        .notional(Money::new(1_000_000.0, Currency::EUR).unwrap())
+        .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+        .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+        .vol_surface_id(CurveId::new("EURUSD-DELTA"))
+        .attributes(Default::default())
+        .build()
+        .unwrap();
+    let instrument: Arc<dyn Instrument> = Arc::new(option);
+    let config = finstack_quant_core::config::FinstackConfig::default();
+    let request = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
+    // An `FxDeltaVolSurface` prices only on its own clock date. Theta holds
+    // the opening effective volatility (as for an equity option), so every
+    // method can value the option at T1 on the opening state, and restoring
+    // the T0 delta surface reprices it the same way.
+    let reference = attribute_pnl(&AttributionMethod::Parallel, &request)
+        .unwrap_or_else(|e| panic!("Parallel on a delta-quoted surface: {e}"));
+    assert!(
+        reference.vol_pnl.amount() > 1_000.0,
+        "a +1 vol point move on a long call must gain: {:?}",
+        reference.vol_pnl
+    );
+    for method in [
+        AttributionMethod::Waterfall(finstack_quant_attribution::default_waterfall_order()),
+        AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+    ] {
+        let pnl = attribute_pnl(&method, &request)
+            .unwrap_or_else(|e| panic!("{method:?} on a delta-quoted surface: {e}"));
+        assert!(!pnl.result_invalid, "{method:?}: {:?}", pnl.meta.notes);
+        assert!(
+            (pnl.vol_pnl.amount() - reference.vol_pnl.amount()).abs()
+                <= 0.01 * reference.vol_pnl.amount(),
+            "{method:?}: vol {} vs Parallel {}",
+            pnl.vol_pnl.amount(),
+            reference.vol_pnl.amount()
+        );
+        assert!(
+            (pnl.carry.amount() - reference.carry.amount()).abs() < 1e-6,
+            "{method:?}: carry {} vs Parallel {}",
+            pnl.carry.amount(),
+            reference.carry.amount()
+        );
+    }
+}
+
+/// A range accrual declares its vol surface twice (lower and upper bound) and
+/// has no contractual `expiry()`. Before the audit fix Taylor ran the vol factor
+/// once per declaration and each run failed ("requires a reference expiry and
+/// strike"), so the result was flagged invalid with vol P&L in residual; had
+/// the runs succeeded, each would have bumped the whole surface (double vega).
+/// Now the surface is attributed once: with no usable reference point it is
+/// restored to T0 and repriced. Reference: the Parallel method's full reprice
+/// of the same +1 vol point shift.
+#[test]
+fn taylor_range_accrual_attributes_its_surface_once() {
+    use finstack_quant_valuations::instruments::exotics::range_accrual::{
+        BoundsType, RangeAccrual, RangeAccrualTerms,
+    };
+    let start = date!(2025 - 01 - 02);
+    let end = date!(2025 - 01 - 09);
+    let opening = build_market(start, VOL_BASE);
+    let closing = build_market(end, VOL_BASE + VOL_SHIFT_ABS);
+    let observation_dates = (2..=12)
+        .map(|month| {
+            Date::from_calendar_date(2025, time::Month::try_from(month).unwrap(), 28).unwrap()
+        })
+        .collect::<Vec<_>>();
+    let range = RangeAccrual::builder()
+        .id("RANGE-EQ-1Y".into())
+        .terms(
+            RangeAccrualTerms::builder()
+                .underlying_ticker("EQ".to_string())
+                .observation_dates(observation_dates)
+                .start_date(start)
+                .lower_bound(90.0)
+                .upper_bound(110.0)
+                .bounds_type(BoundsType::Absolute)
+                .coupon_rate(0.08)
+                .notional(Money::new(10_000_000.0, Currency::USD).unwrap())
+                .day_count(DayCount::Act365F)
+                .discount_curve_id("USD-OIS".into())
+                .spot_id("EQ-SPOT".into())
+                .vol_surface_id("EQ-VOL".into())
+                .div_yield_id_opt(Some("EQ-DIV".into()))
+                .payment_date_opt(None)
+                .past_observations_in_range_opt(None)
+                .total_past_observations_opt(None)
+                .build()
+                .unwrap(),
+        )
+        .attributes(Default::default())
+        .build()
+        .unwrap();
+    let deps = range.market_dependencies().unwrap();
+    assert_eq!(
+        deps.volatility_dependencies.len(),
+        2,
+        "two declarations, one surface"
+    );
+
+    let instrument: Arc<dyn Instrument> = Arc::new(range);
+    let config = finstack_quant_core::config::FinstackConfig::default();
+    let request = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
+    let parallel = attribute_pnl(&AttributionMethod::Parallel, &request).unwrap();
+    let reference = parallel.vol_pnl.amount();
+    assert!(
+        reference.abs() > 100.0,
+        "fixture must move vol P&L: {reference}"
+    );
+
+    // The surface has no contractual reference point, so Taylor restores and
+    // reprices it: equal to the Parallel reprice. A double count would be ~2x.
+    let taylor = attribute_pnl(
+        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+        &request,
+    )
+    .unwrap();
+    assert!(!taylor.result_invalid, "{:?}", taylor.meta.notes);
+    assert!(
+        (taylor.vol_pnl.amount() - reference).abs() <= 1e-6 * reference.abs(),
+        "Taylor vol {} vs Parallel reprice {reference}; notes {:?}",
+        taylor.vol_pnl.amount(),
+        taylor.meta.notes
+    );
+}
+
+/// An option priced from an implied-vol override still declares its surface.
+/// With the surface in neither market there is no market vol move: Taylor
+/// notes the dependency and stays valid.
+#[test]
+fn taylor_override_priced_option_without_surface_stays_valid() {
+    let start = date!(2025 - 01 - 02);
+    let end = date!(2025 - 01 - 09);
+    let without_surface = |as_of: Date| {
+        let full = build_market(as_of, VOL_BASE);
+        MarketContext::new()
+            .insert(full.get_discount("USD-OIS").unwrap().as_ref().clone())
+            .unwrap()
+            .insert_price(
+                "EQ-SPOT",
+                MarketScalar::price(Money::new(SPOT, Currency::USD).unwrap()),
+            )
+            .insert_price("EQ-DIV", MarketScalar::unitless(DIV_YIELD).unwrap())
+    };
+    let mut option = build_option();
+    option.instrument_pricing_overrides =
+        InstrumentPricingOverrides::default().with_implied_volatility(VOL_BASE);
+    let instrument: Arc<dyn Instrument> = Arc::new(option);
+    let config = finstack_quant_core::config::FinstackConfig::default();
+    let opening = without_surface(start);
+    let closing = without_surface(end);
+    let request = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
+    let pnl = attribute_pnl(
+        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+        &request,
+    )
+    .unwrap();
+    assert!(!pnl.result_invalid, "{:?}", pnl.meta.notes);
+    assert_eq!(pnl.vol_pnl.amount(), 0.0);
+    assert!(
+        pnl.meta
+            .notes
+            .iter()
+            .any(|n| n.contains("'EQ-VOL' is in no volatility store")),
+        "{:?}",
+        pnl.meta.notes
+    );
+}
+
+/// The same range accrual under a strike-tilted vol move (+1pt at 80, +2pt at
+/// 120). With no contractual reference point Taylor restores and reprices the
+/// surface, so it matches Parallel exactly however the surface moves.
+#[test]
+fn taylor_range_accrual_tilted_vol_move_is_repriced() {
+    use finstack_quant_valuations::instruments::exotics::range_accrual::{
+        BoundsType, RangeAccrual, RangeAccrualTerms,
+    };
+    let start = date!(2025 - 01 - 02);
+    let end = date!(2025 - 01 - 09);
+    let opening = build_market(start, VOL_BASE);
+    let tilted = VolSurface::builder("EQ-VOL")
+        .expiry_clock(VolatilityClock::new(end, DayCount::Act365F, Default::default()).unwrap())
+        .expiries(&[0.5, 1.0, 2.0])
+        .secondary_values(&[80.0, 100.0, 120.0])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&[0.21, 0.215, 0.22])
+        .row(&[0.21, 0.215, 0.22])
+        .row(&[0.21, 0.215, 0.22])
+        .build()
+        .unwrap();
+    let closing = build_market(end, VOL_BASE).insert_surface(tilted);
+    let observation_dates = (2..=12)
+        .map(|month| {
+            Date::from_calendar_date(2025, time::Month::try_from(month).unwrap(), 28).unwrap()
+        })
+        .collect::<Vec<_>>();
+    let range = RangeAccrual::builder()
+        .id("RANGE-EQ-1Y".into())
+        .terms(
+            RangeAccrualTerms::builder()
+                .underlying_ticker("EQ".to_string())
+                .observation_dates(observation_dates)
+                .start_date(start)
+                .lower_bound(90.0)
+                .upper_bound(110.0)
+                .bounds_type(BoundsType::Absolute)
+                .coupon_rate(0.08)
+                .notional(Money::new(10_000_000.0, Currency::USD).unwrap())
+                .day_count(DayCount::Act365F)
+                .discount_curve_id("USD-OIS".into())
+                .spot_id("EQ-SPOT".into())
+                .vol_surface_id("EQ-VOL".into())
+                .div_yield_id_opt(Some("EQ-DIV".into()))
+                .payment_date_opt(None)
+                .past_observations_in_range_opt(None)
+                .total_past_observations_opt(None)
+                .build()
+                .unwrap(),
+        )
+        .attributes(Default::default())
+        .build()
+        .unwrap();
+    let instrument: Arc<dyn Instrument> = Arc::new(range);
+    let config = finstack_quant_core::config::FinstackConfig::default();
+    let request = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
+    let parallel = attribute_pnl(&AttributionMethod::Parallel, &request).unwrap();
+    assert!(!parallel.result_invalid, "{:?}", parallel.meta.notes);
+    assert!(parallel.vol_pnl.amount().abs() > 100.0);
+    let taylor = attribute_pnl(
+        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+        &request,
+    )
+    .unwrap();
+    assert!(!taylor.result_invalid, "{:?}", taylor.meta.notes);
+    assert!(
+        (taylor.vol_pnl.amount() - parallel.vol_pnl.amount()).abs()
+            <= 1e-6 * parallel.vol_pnl.amount().abs(),
+        "Taylor vol {} vs Parallel {}",
+        taylor.vol_pnl.amount(),
+        parallel.vol_pnl.amount()
+    );
 }

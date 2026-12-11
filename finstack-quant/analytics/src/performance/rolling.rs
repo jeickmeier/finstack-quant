@@ -2,7 +2,7 @@
 
 use super::Performance;
 use crate::risk_metrics::{
-    DatedSeries, rolling_returns, rolling_sharpe, rolling_sortino, rolling_volatility,
+    DatedSeries, rolling_returns, rolling_sharpe_prevalidated, rolling_sortino, rolling_volatility,
 };
 
 impl Performance {
@@ -128,7 +128,7 @@ impl Performance {
     ) -> finstack_quant_core::Result<DatedSeries> {
         self.ensure_ticker_idx(ticker_idx)?;
         Self::ensure_window(window)?;
-        rolling_sharpe(
+        rolling_sharpe_prevalidated(
             self.active_returns(ticker_idx),
             self.active_dates_for_ticker_unchecked(ticker_idx),
             window,

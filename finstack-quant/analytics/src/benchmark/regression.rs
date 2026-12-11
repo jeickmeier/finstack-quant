@@ -5,13 +5,22 @@ use finstack_quant_core::math::special_functions::student_t_inv_cdf;
 use finstack_quant_core::math::stats::exact::{
     exact_pair, rational, rational_sqrt, rational_to_f64 as rational_output,
 };
-use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
+use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::validation::{require_with, validate_f64_slice_finite};
 use finstack_quant_core::wire::NonFiniteFields;
 use finstack_quant_core::{Error, Result};
 use num_traits::{Signed, ToPrimitive, Zero};
 
 pub(super) const ROLLING_GREEKS_RECOMPUTE_INTERVAL: usize = 64;
+
+#[inline(always)]
+fn neumaier_step(sum: &mut f64, comp: &mut f64, value: f64) {
+    let a = *sum;
+    let t = a + value;
+    let v = t - a;
+    *comp += (a - (t - v)) + (value - v);
+    *sum = t;
+}
 
 pub(super) fn calculation(message: &str) -> Error {
     Error::Internal(format!("benchmark calculation: {message}"))
@@ -65,13 +74,19 @@ pub(super) struct Centered {
 
 pub(super) fn centered(values: &[f64]) -> Result<Centered> {
     let origin = values.first().copied().unwrap_or(0.0);
-    let raw: Vec<f64> = values.iter().map(|&x| x - origin).collect();
-    let use_shift = raw.iter().all(|x| x.is_finite());
-    let scale = if use_shift {
-        raw.iter().map(|x| x.abs()).fold(0.0, f64::max)
-    } else {
-        values.iter().map(|x| x.abs()).fold(0.0, f64::max)
-    };
+    let mut use_shift = true;
+    let mut max_shift = 0.0_f64;
+    let mut max_raw = 0.0_f64;
+    for &x in values {
+        let shifted = x - origin;
+        if shifted.is_finite() {
+            max_shift = max_shift.max(shifted.abs());
+        } else {
+            use_shift = false;
+        }
+        max_raw = max_raw.max(x.abs());
+    }
+    let scale = if use_shift { max_shift } else { max_raw };
     if scale == 0.0 {
         return Ok(Centered {
             mean: origin,
@@ -80,12 +95,34 @@ pub(super) fn centered(values: &[f64]) -> Result<Centered> {
             sum_squares: 0.0,
         });
     }
-    let normalized: Vec<f64> = if use_shift {
-        raw.iter().map(|x| x / scale).collect()
+    let len_f = values.len() as f64;
+    let inv_scale = 1.0 / scale;
+    let inv_scale_ok = inv_scale.is_normal();
+    let mut deviations = Vec::with_capacity(values.len());
+    let mut mean_sum = 0.0_f64;
+    let mut mean_comp = 0.0_f64;
+    if use_shift {
+        for &x in values {
+            let norm = if inv_scale_ok {
+                (x - origin) * inv_scale
+            } else {
+                (x - origin) / scale
+            };
+            deviations.push(norm);
+            neumaier_step(&mut mean_sum, &mut mean_comp, norm / len_f);
+        }
     } else {
-        values.iter().map(|x| x / scale).collect()
-    };
-    let mean_normalized = neumaier_sum(normalized.iter().map(|x| x / values.len() as f64))?;
+        for &x in values {
+            let norm = if inv_scale_ok {
+                x * inv_scale
+            } else {
+                x / scale
+            };
+            deviations.push(norm);
+            neumaier_step(&mut mean_sum, &mut mean_comp, norm / len_f);
+        }
+    }
+    let mean_normalized = finite(mean_sum + mean_comp)?;
     let mean = if use_shift {
         origin + scale * mean_normalized
     } else {
@@ -94,12 +131,16 @@ pub(super) fn centered(values: &[f64]) -> Result<Centered> {
     let mean = if mean.is_finite() {
         mean
     } else {
-        finite(neumaier_sum(
-            values.iter().map(|x| x / values.len() as f64),
-        )?)?
+        finite(neumaier_sum(values.iter().map(|x| x / len_f))?)?
     };
-    let deviations: Vec<f64> = normalized.iter().map(|x| x - mean_normalized).collect();
-    let sum_squares = neumaier_sum(deviations.iter().map(|x| x * x))?;
+    let mut ss_sum = 0.0_f64;
+    let mut ss_comp = 0.0_f64;
+    for v in &mut deviations {
+        let d = *v - mean_normalized;
+        *v = d;
+        neumaier_step(&mut ss_sum, &mut ss_comp, d * d);
+    }
+    let sum_squares = finite(ss_sum + ss_comp)?;
     if sum_squares <= 0.0 || !sum_squares.is_finite() {
         return Err(calculation("nonconstant centered variation collapsed"));
     }
@@ -139,6 +180,15 @@ pub(super) fn fit(
     fit_stats: bool,
 ) -> Result<Fit> {
     validate_pairs(portfolio, benchmark)?;
+    fit_validated(portfolio, benchmark, uncertainty, fit_stats)
+}
+
+fn fit_validated(
+    portfolio: &[f64],
+    benchmark: &[f64],
+    uncertainty: bool,
+    fit_stats: bool,
+) -> Result<Fit> {
     let n = portfolio.len();
     let undefined = Fit {
         beta: f64::NAN,
@@ -152,8 +202,17 @@ pub(super) fn fit(
     }
     let b = centered(benchmark)?;
     let p = centered(portfolio)?;
-    let cross = neumaier_sum(p.values.iter().zip(&b.values).map(|(x, y)| x * y))?;
-    let cross_size = neumaier_sum(p.values.iter().zip(&b.values).map(|(x, y)| (x * y).abs()))?;
+    let mut cross_sum = 0.0_f64;
+    let mut cross_comp = 0.0_f64;
+    let mut size_sum = 0.0_f64;
+    let mut size_comp = 0.0_f64;
+    for (&x, &y) in p.values.iter().zip(&b.values) {
+        let xy = x * y;
+        neumaier_step(&mut cross_sum, &mut cross_comp, xy);
+        neumaier_step(&mut size_sum, &mut size_comp, xy.abs());
+    }
+    let cross = finite(cross_sum + cross_comp)?;
+    let cross_size = finite(size_sum + size_comp)?;
     if cross.abs() <= f64::EPSILON.sqrt() * cross_size {
         return exact_fit(portfolio, benchmark, uncertainty, fit_stats);
     }
@@ -396,39 +455,26 @@ pub(crate) fn r_squared(returns: &[f64], benchmark: &[f64]) -> Result<f64> {
 ///
 /// Floating-point estimates are [`f64::NAN`] when fewer than two paired observations are
 /// available or the benchmark is constant; uncertainty additionally needs three pairs.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BetaResult {
     /// Estimated beta coefficient, or [`f64::NAN`] when fewer than two pairs or a constant benchmark makes it unidentified.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub beta: f64,
     /// Standard error of the beta estimate, or [`f64::NAN`] when undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub std_err: f64,
     /// Lower bound of the 95% confidence interval, or [`f64::NAN`] when
     /// undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub ci_lower: f64,
     /// Upper bound of the 95% confidence interval, or [`f64::NAN`] when
     /// undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub ci_upper: f64,
     /// Number of paired observations the regression used: the exact equal-length position-paired sample. Reported even when the
     /// estimates are [`f64::NAN`]. Required in the serialized result.
@@ -501,38 +547,25 @@ pub(super) fn jensen_alpha(
 /// zero-variance benchmark. R-squared fields are also `NaN` for a
 /// zero-variance portfolio, and adjusted R-squared is `NaN` with fewer than
 /// three observations.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GreeksResult {
     /// Annualized Jensen alpha, or [`f64::NAN`] when the regression slope is
     /// undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub alpha: f64,
     /// Beta (slope) of portfolio vs benchmark, or [`f64::NAN`] when undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub beta: f64,
     /// R-squared of the regression, or [`f64::NAN`] when undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub r_squared: f64,
     /// Adjusted R-squared of the regression, or [`f64::NAN`] when undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub adjusted_r_squared: f64,
     /// Number of paired observations the regression used: the exact equal-length position-paired sample. Reported even when the
     /// estimates are [`f64::NAN`]. Required in the serialized result.
@@ -572,29 +605,19 @@ pub(crate) fn greeks(
 }
 
 /// Complete-window OLS/Jensen point estimates, labelled by window end dates.
-#[derive(Debug, Clone, serde::Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RollingGreeks {
     /// Strictly increasing return-ending dates, one per completed window.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub dates: Vec<Date>,
     /// Annual arithmetic Jensen alpha; undefined windows serialize as `"nan"`.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64_seq")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::FiniteOrNanWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::FiniteOrNanWire>")]
     pub alphas: Vec<f64>,
     /// Dimensionless OLS beta; unavailability matches alpha at every date.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64_seq")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::FiniteOrNanWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::FiniteOrNanWire>")]
     pub betas: Vec<f64>,
 }
 
@@ -639,24 +662,31 @@ pub(super) fn recompute_rolling_greeks_sums(
     shift_r: f64,
     shift_b: f64,
 ) -> Option<(f64, f64, f64, f64)> {
-    Some((
-        neumaier_sum(returns.iter().map(|r| r - shift_r)).ok()?,
-        neumaier_sum(benchmark.iter().map(|b| b - shift_b)).ok()?,
-        neumaier_sum(
-            returns
-                .iter()
-                .zip(benchmark)
-                .map(|(r, b)| (r - shift_r) * (b - shift_b)),
-        )
-        .ok()?,
-        neumaier_sum(benchmark.iter().map(|b| (b - shift_b) * (b - shift_b))).ok()?,
-    ))
-}
-
-pub(super) fn seeded_accumulator(value: f64) -> Option<NeumaierAccumulator> {
-    let mut sum = NeumaierAccumulator::new();
-    sum.add(value).ok()?;
-    Some(sum)
+    let mut sr_sum = 0.0_f64;
+    let mut sr_comp = 0.0_f64;
+    let mut sb_sum = 0.0_f64;
+    let mut sb_comp = 0.0_f64;
+    let mut srb_sum = 0.0_f64;
+    let mut srb_comp = 0.0_f64;
+    let mut sb2_sum = 0.0_f64;
+    let mut sb2_comp = 0.0_f64;
+    for (&r, &b) in returns.iter().zip(benchmark) {
+        let dr = r - shift_r;
+        let db = b - shift_b;
+        neumaier_step(&mut sr_sum, &mut sr_comp, dr);
+        neumaier_step(&mut sb_sum, &mut sb_comp, db);
+        neumaier_step(&mut srb_sum, &mut srb_comp, dr * db);
+        neumaier_step(&mut sb2_sum, &mut sb2_comp, db * db);
+    }
+    let sr = sr_sum + sr_comp;
+    let sb = sb_sum + sb_comp;
+    let srb = srb_sum + srb_comp;
+    let sb2 = sb2_sum + sb2_comp;
+    if sr.is_finite() && sb.is_finite() && srb.is_finite() && sb2.is_finite() {
+        Some((sr, sb, srb, sb2))
+    } else {
+        None
+    }
 }
 
 pub(crate) fn rolling_greeks(
@@ -698,7 +728,7 @@ pub(crate) fn rolling_greeks(
             "rolling greeks using incremental updates with periodic window rebuilds"
         );
     }
-    let mut out_dates = Vec::with_capacity(count);
+    let out_dates = dates[window - 1..].to_vec();
     let mut alphas = Vec::with_capacity(count);
     let mut betas = Vec::with_capacity(count);
 
@@ -706,25 +736,31 @@ pub(crate) fn rolling_greeks(
     //
     // Recenter on rebuilds so that observations which have left the window
     // cannot set the scale of cancellation indefinitely.
-    //
-    // They accumulate differences (`new − old`) and pass near zero when returns
-    // cancel, so the increment can exceed the running total in magnitude — the
-    // case Kahan handles worse than Neumaier. Every read therefore goes through
-    // `current()`, which returns `sum + compensation`; reading the bare sum
-    // would discard the correction.
     let w = window as f64;
+    let inv_w = 1.0 / w;
+    let eps_sqrt = f64::EPSILON.sqrt();
+    let alpha_tol_base = eps_sqrt * ann_factor;
     let mut shift_r = returns[0];
     let mut shift_b = benchmark[0];
-    let mut accs =
+    let mut sr_sum = 0.0_f64;
+    let mut sr_comp = 0.0_f64;
+    let mut sb_sum = 0.0_f64;
+    let mut sb_comp = 0.0_f64;
+    let mut srb_sum = 0.0_f64;
+    let mut srb_comp = 0.0_f64;
+    let mut sb2_sum = 0.0_f64;
+    let mut sb2_comp = 0.0_f64;
+    let mut acc_valid = if let Some((sr, sb, srb, sb2)) =
         recompute_rolling_greeks_sums(&returns[..window], &benchmark[..window], shift_r, shift_b)
-            .and_then(|(sr, sb, srb, sb2)| {
-                Some((
-                    seeded_accumulator(sr)?,
-                    seeded_accumulator(sb)?,
-                    seeded_accumulator(srb)?,
-                    seeded_accumulator(sb2)?,
-                ))
-            });
+    {
+        sr_sum = sr;
+        sb_sum = sb;
+        srb_sum = srb;
+        sb2_sum = sb2;
+        true
+    } else {
+        false
+    };
     let mut steps_since_recompute = 0usize;
     let mut variance_scale = 0.0_f64;
     let mut cov_scale = 0.0_f64;
@@ -732,18 +768,16 @@ pub(crate) fn rolling_greeks(
     let mut b_scale = 0.0_f64;
 
     for i in window..=n {
-        // Shifted sums: correct for beta (shift-invariant) as they stand.
-        let (mut sr, mut sb, mut srb, mut sb2) = accs
-            .as_ref()
-            .and_then(|(a, b, c, d)| {
-                Some((
-                    a.get_total().ok()?,
-                    b.get_total().ok()?,
-                    c.get_total().ok()?,
-                    d.get_total().ok()?,
-                ))
-            })
-            .unwrap_or((f64::NAN, f64::NAN, f64::NAN, f64::NAN));
+        let (mut sr, mut sb, mut srb, mut sb2) = if acc_valid {
+            (
+                sr_sum + sr_comp,
+                sb_sum + sb_comp,
+                srb_sum + srb_comp,
+                sb2_sum + sb2_comp,
+            )
+        } else {
+            (f64::NAN, f64::NAN, f64::NAN, f64::NAN)
+        };
         let mut denom = w * sb2 - sb * sb;
         // Remember the largest power-sum scale since the last rebuild:
         // removing an outlier can leave rounding residue even when the
@@ -753,14 +787,14 @@ pub(crate) fn rolling_greeks(
         cov_scale = cov_scale.max((w * srb).abs() + (sb * sr).abs());
         r_scale = r_scale.max(sr.abs());
         b_scale = b_scale.max(sb.abs());
-        let cancellation = (variance_scale > 0.0 && denom <= f64::EPSILON.sqrt() * variance_scale)
-            || (cov_scale > 0.0 && (w * srb - sb * sr).abs() <= f64::EPSILON.sqrt() * cov_scale)
+        let cancellation = (variance_scale > 0.0 && denom <= eps_sqrt * variance_scale)
+            || (cov_scale > 0.0 && (w * srb - sb * sr).abs() <= eps_sqrt * cov_scale)
             || (r_scale > 0.0
-                && (sr.abs() <= f64::EPSILON.sqrt() * r_scale
-                    || (sr + w * shift_r).abs() <= f64::EPSILON.sqrt() * sr.abs()))
+                && (sr.abs() <= eps_sqrt * r_scale
+                    || (sr + w * shift_r).abs() <= eps_sqrt * sr.abs()))
             || (b_scale > 0.0
-                && (sb.abs() <= f64::EPSILON.sqrt() * b_scale
-                    || (sb + w * shift_b).abs() <= f64::EPSILON.sqrt() * sb.abs()));
+                && (sb.abs() <= eps_sqrt * b_scale
+                    || (sb + w * shift_b).abs() <= eps_sqrt * sb.abs()));
         let sums_non_finite =
             !(sr.is_finite() && sb.is_finite() && srb.is_finite() && sb2.is_finite());
         if cancellation
@@ -770,21 +804,32 @@ pub(crate) fn rolling_greeks(
             let start = i - window;
             shift_r = returns[start];
             shift_b = benchmark[start];
-            let rebuilt = recompute_rolling_greeks_sums(
+            if let Some((r, b, rb, b2)) = recompute_rolling_greeks_sums(
                 &returns[start..i],
                 &benchmark[start..i],
                 shift_r,
                 shift_b,
-            );
-            (sr, sb, srb, sb2) = rebuilt.unwrap_or((f64::NAN, f64::NAN, f64::NAN, f64::NAN));
-            accs = rebuilt.and_then(|(r, b, rb, b2)| {
-                Some((
-                    seeded_accumulator(r)?,
-                    seeded_accumulator(b)?,
-                    seeded_accumulator(rb)?,
-                    seeded_accumulator(b2)?,
-                ))
-            });
+            ) {
+                sr = r;
+                sb = b;
+                srb = rb;
+                sb2 = b2;
+                sr_sum = r;
+                sr_comp = 0.0;
+                sb_sum = b;
+                sb_comp = 0.0;
+                srb_sum = rb;
+                srb_comp = 0.0;
+                sb2_sum = b2;
+                sb2_comp = 0.0;
+                acc_valid = true;
+            } else {
+                sr = f64::NAN;
+                sb = f64::NAN;
+                srb = f64::NAN;
+                sb2 = f64::NAN;
+                acc_valid = false;
+            }
             steps_since_recompute = 0;
             variance_scale = (w * sb2).abs() + sb * sb;
             cov_scale = (w * srb).abs() + (sb * sr).abs();
@@ -795,13 +840,9 @@ pub(crate) fn rolling_greeks(
         // A cancelled power-sum state is rebuilt using bounded centered
         // coordinates before a field is classified as unavailable.
         let raw_beta = (w * srb - sb * sr) / denom;
-        let raw_alpha = jensen_alpha(
-            sr / w + shift_r,
-            sb / w + shift_b,
-            raw_beta,
-            ann_factor,
-            rf_period,
-        );
+        let mean_r = sr * inv_w + shift_r;
+        let mean_b = sb * inv_w + shift_b;
+        let raw_alpha = jensen_alpha(mean_r, mean_b, raw_beta, ann_factor, rf_period);
         let (alpha, beta) = if window < 2 {
             (f64::NAN, f64::NAN)
         } else if cancellation
@@ -809,15 +850,11 @@ pub(crate) fn rolling_greeks(
             || denom <= 0.0
             || raw_beta == 0.0
             || raw_alpha.abs()
-                <= f64::EPSILON.sqrt()
-                    * ann_factor
-                    * ((sr / w + shift_r).abs()
-                        + (raw_beta * (sb / w + shift_b)).abs()
-                        + rf_period.abs())
+                <= alpha_tol_base * (mean_r.abs() + (raw_beta * mean_b).abs() + rf_period.abs())
             || !raw_beta.is_finite()
             || !raw_alpha.is_finite()
         {
-            let estimate = fit(
+            let estimate = fit_validated(
                 &returns[i - window..i],
                 &benchmark[i - window..i],
                 false,
@@ -840,29 +877,34 @@ pub(crate) fn rolling_greeks(
         } else {
             (raw_alpha, raw_beta)
         };
-        out_dates.push(dates[i - 1]);
         alphas.push(alpha);
         betas.push(beta);
 
         if i < n {
-            let old_r = returns[i - window];
-            let old_b = benchmark[i - window];
-            let new_r = returns[i];
-            let new_b = benchmark[i];
-            // Increments are formed from shifted values so they stay on the
-            // same footing as the seeded sums.
-            let (old_r, old_b) = (old_r - shift_r, old_b - shift_b);
-            let (new_r, new_b) = (new_r - shift_r, new_b - shift_b);
-            let step_ok = if let Some((acc_sr, acc_sb, acc_srb, acc_sb2)) = accs.as_mut() {
-                acc_sr.add(new_r - old_r).is_ok()
-                    && acc_sb.add(new_b - old_b).is_ok()
-                    && acc_srb.add(new_r * new_b - old_r * old_b).is_ok()
-                    && acc_sb2.add(new_b * new_b - old_b * old_b).is_ok()
-            } else {
-                false
-            };
-            if !step_ok {
-                accs = None;
+            let old_r = returns[i - window] - shift_r;
+            let old_b = benchmark[i - window] - shift_b;
+            let new_r = returns[i] - shift_r;
+            let new_b = benchmark[i] - shift_b;
+            if acc_valid {
+                let d_sr = new_r - old_r;
+                let d_sb = new_b - old_b;
+                let d_srb = new_r * new_b - old_r * old_b;
+                let d_sb2 = new_b * new_b - old_b * old_b;
+                if d_sr.is_finite() && d_sb.is_finite() && d_srb.is_finite() && d_sb2.is_finite() {
+                    neumaier_step(&mut sr_sum, &mut sr_comp, d_sr);
+                    neumaier_step(&mut sb_sum, &mut sb_comp, d_sb);
+                    neumaier_step(&mut srb_sum, &mut srb_comp, d_srb);
+                    neumaier_step(&mut sb2_sum, &mut sb2_comp, d_sb2);
+                    if !(sr_sum.is_finite()
+                        && sb_sum.is_finite()
+                        && srb_sum.is_finite()
+                        && sb2_sum.is_finite())
+                    {
+                        acc_valid = false;
+                    }
+                } else {
+                    acc_valid = false;
+                }
             }
             steps_since_recompute += 1;
         }

@@ -12,8 +12,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// Status of an optimization run.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OptimizationStatus {
     /// Found optimal solution.
@@ -47,8 +46,7 @@ impl OptimizationStatus {
 }
 
 /// Direction of a trade.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TradeDirection {
     /// Increase the signed instrument quantity, including covering a short.
@@ -60,8 +58,7 @@ pub enum TradeDirection {
 }
 
 /// Whether a trade is for an existing position or a new candidate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TradeType {
     /// Adjusting an existing portfolio position.
@@ -73,8 +70,7 @@ pub enum TradeType {
 }
 
 /// Trade specification for a single position.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TradeSpec {
     /// Position identifier in the optimized portfolio.
@@ -102,8 +98,7 @@ pub struct TradeSpec {
 /// Built by [`super::optimize`]: the trade list, turnover and binding
 /// constraint names are computed from the solve when the result is built, so
 /// the result needs no echo of the problem and round-trips through serde.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioOptimizationResult {
     /// Configuration and numerical provenance from the solve.
@@ -117,10 +112,7 @@ pub struct PortfolioOptimizationResult {
     /// `NaN` when the solve is not feasible; non-finite values travel as the
     /// string sentinels `"nan"`, `"inf"` and `"-inf"` so the result round-trips.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub objective_value: f64,
     /// Gross turnover (sum of absolute weight changes).
     ///
@@ -128,10 +120,7 @@ pub struct PortfolioOptimizationResult {
     /// turnover" would be indistinguishable from "already optimal"; encoded
     /// like `objective_value`.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub turnover: f64,
     /// Optimal weights per position (for positions in the universe).
     /// Non‑universe positions implicitly keep weight = current_weight.
@@ -149,8 +138,8 @@ pub struct PortfolioOptimizationResult {
     ///   (base PV per 1.0 of `scale_factor()`) and map scale back to quantity
     /// - `NotionalWeight`: convert the target notional share through
     ///   `|instrument.notional().amount()|` and map scale back to quantity
-    /// - `UnitScaling`: treat the optimized weight as a quantity multiplier for
-    ///   existing positions, or as the direct target quantity for new candidates
+    /// - `UnitScaling`: treat the optimized weight as a quantity multiplier of
+    ///   the existing position (the scheme admits no candidates)
     ///
     /// Held existing positions retain their exact current quantity under every
     /// scheme, including positions with zero or negligible present value.
@@ -163,18 +152,37 @@ pub struct PortfolioOptimizationResult {
     pub trades: Vec<TradeSpec>,
     /// Constraint slack values (positive = slack, zero ≈ binding); undefined
     /// averages use the `"nan"` sentinel.
+    ///
+    /// Keyed by the constraint's label; an unlabeled metric bound reports as
+    /// `metric_bound[<index>]` (its index in the problem's constraint list),
+    /// the budget as `budget` and an unlabeled turnover cap as `turnover`.
     #[serde(with = "slack_values")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "IndexMap<String, finstack_quant_core::wire::NonFiniteF64Wire>")
-    )]
+    #[schemars(with = "IndexMap<String, finstack_quant_core::wire::NonFiniteF64Wire>")]
     pub constraint_slacks: IndexMap<String, f64>,
     /// Names of the approximately binding constraints (slack ≈ 0), in slack
     /// order; empty for an infeasible solve.
     pub binding_constraints: Vec<String>,
+    /// Positions whose pricing failed, so that their PV came from the PV-only
+    /// fallback and they reported no metrics: any metric the problem reads
+    /// entered as missing (see [`Self::missing_metric_positions`]). Only under
+    /// the `Zero` and `Exclude` policies; `Strict` fails instead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub degraded_positions: Vec<PositionId>,
+    /// Positions missing an input the objective or a metric bound reads, in
+    /// decision order: under `Zero` the coefficient was filled with 0, under
+    /// `Exclude` the position was frozen at its current weight. A position on
+    /// [`Self::degraded_positions`] is listed here when it lacks such an input.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_metric_positions: Vec<PositionId>,
     /// Optional user-supplied problem label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+}
+
+impl finstack_quant_core::wire::NonFiniteFields for PortfolioOptimizationResult {
+    // Top-level scalars only; the `constraint_slacks` map values use the same
+    // encoding and are decoded by hosts separately.
+    const NON_FINITE_FIELDS: &'static [&'static str] = &["objective_value", "turnover"];
 }
 
 impl PortfolioOptimizationResult {
@@ -449,6 +457,8 @@ mod tests {
             ],
             constraint_slacks,
             binding_constraints: vec!["budget".to_string()],
+            degraded_positions: Vec::new(),
+            missing_metric_positions: Vec::new(),
             label: None,
         }
     }
@@ -487,6 +497,28 @@ mod tests {
         let json = serde_json::to_value(&solved).expect("serialize");
         assert_eq!(json["status"], serde_json::json!("infeasible"));
         assert!(json.get("is_feasible").is_none());
+    }
+
+    #[test]
+    fn non_finite_fields_name_exactly_the_sentinel_scalars() {
+        use finstack_quant_core::wire::NonFiniteFields;
+        let mut infeasible = result();
+        infeasible.objective_value = f64::NAN;
+        infeasible.turnover = f64::NAN;
+        let json = serde_json::to_value(&infeasible).expect("serialize");
+        let mut sentinels: Vec<&str> = json
+            .as_object()
+            .expect("object")
+            .iter()
+            .filter(|(_, v)| {
+                v.as_str()
+                    .and_then(finstack_quant_core::wire::non_finite_f64::parse_sentinel)
+                    .is_some()
+            })
+            .map(|(k, _)| k.as_str())
+            .collect();
+        sentinels.sort_unstable();
+        assert_eq!(sentinels, PortfolioOptimizationResult::NON_FINITE_FIELDS);
     }
 
     #[test]

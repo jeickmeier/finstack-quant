@@ -38,7 +38,7 @@ ALLOWED = (
     f"{CALIBRATION_SRC}recalibration/provider.rs",
     f"{CALIBRATION_SRC}recalibration/mod.rs",
 )
-_PROVIDER = re.compile(r"\w*RecalibrationProvider\w*|\w*recalibration_provider\w*|\bpricing_options\s*\(")
+_PROVIDER = re.compile(r"RecalibrationProvider|recalibration_provider|\bpricing_options\s*\(")
 _PROVIDER_TOKENS = ("RecalibrationProvider", "recalibration_provider", "pricing_options")
 
 

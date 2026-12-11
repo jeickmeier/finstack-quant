@@ -1,7 +1,7 @@
 //! Tests for CDS Option metrics framework integration.
 
 use super::common::*;
-use finstack_quant_calibration::recalibration::bump_discount_curve_from_rate_calibration;
+use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
@@ -10,8 +10,11 @@ use finstack_quant_core::market_data::term_structures::{
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::metrics::{MetricContext, MetricId};
 use finstack_quant_valuations::pricer::STANDARD;
-use finstack_quant_valuations::recalibration::QuoteBump;
+use finstack_quant_valuations::recalibration::{
+    DiscountCurveRecalibrationRequest, QuoteBump, RecalibrationProvider,
+};
 use finstack_quant_valuations_test_support::assertions::assert_finite;
+use std::sync::Arc;
 use time::macros::date;
 
 fn quote_calibrated_discount(rate: f64, as_of: finstack_quant_core::dates::Date) -> DiscountCurve {
@@ -24,13 +27,17 @@ fn bump_quote_calibrated_discount(
     market: &MarketContext,
     bump_bp: f64,
 ) -> DiscountCurve {
-    bump_discount_curve_from_rate_calibration(
-        curve,
-        calibration,
-        market,
-        &QuoteBump::ParallelBp(bump_bp),
-    )
-    .unwrap()
+    let request = DiscountCurveRecalibrationRequest {
+        curve: Arc::new(curve.clone()),
+        recipe: calibration.clone(),
+        market: Arc::new(market.clone()),
+        bump: QuoteBump::ParallelBp(bump_bp),
+    };
+    CachedRecalibrationProvider::default()
+        .rebuild_discount_curve(&request)
+        .unwrap()
+        .as_ref()
+        .clone()
 }
 
 #[test]

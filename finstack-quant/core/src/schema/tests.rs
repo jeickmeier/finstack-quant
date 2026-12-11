@@ -7,6 +7,15 @@ use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
+/// Index a registry by rendering each artifact first.
+fn index_of(artifacts: &[SchemaArtifact]) -> crate::Result<Value> {
+    let documents = artifacts
+        .iter()
+        .map(SchemaArtifact::generate)
+        .collect::<crate::Result<Vec<_>>>()?;
+    build_schema_index(artifacts.iter().zip(&documents))
+}
+
 #[allow(dead_code)]
 #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(transparent)]
@@ -270,7 +279,7 @@ const INDEX_PROBE_ARTIFACTS: &[SchemaArtifact] = &[
 
 #[test]
 fn schema_index_is_sorted_by_path_and_carries_kind_and_summary() {
-    let index = build_schema_index(INDEX_PROBE_ARTIFACTS).expect("index builds");
+    let index = index_of(INDEX_PROBE_ARTIFACTS).expect("index builds");
     let rows = index["artifacts"].as_array().expect("artifacts array");
 
     assert_eq!(index["schema_index_version"], json!(SCHEMA_INDEX_VERSION));
@@ -764,7 +773,7 @@ fn schema_index_defaults_to_component() {
         "Referenced by roots, never submitted alone.",
         title = "Component"
     )];
-    let index = build_schema_index(COMPONENT).expect("index builds");
+    let index = index_of(COMPONENT).expect("index builds");
     assert_eq!(index["artifacts"][0]["kind"], json!("component"));
 }
 
@@ -794,7 +803,7 @@ fn registry_selection_and_index_use_the_published_contract() {
         );
     }
     let schema = artifact.generate().expect("schema");
-    let index = build_schema_index(REGISTRY).expect("index");
+    let index = index_of(REGISTRY).expect("index");
     assert_eq!(
         index["artifacts"][0]["bytes"],
         json!(

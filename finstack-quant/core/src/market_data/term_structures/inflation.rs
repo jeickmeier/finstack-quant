@@ -76,8 +76,7 @@ use crate::types::CurveId;
 /// supports [`InterpStyle::Linear`], [`InterpStyle::CubicHermite`], and
 /// [`InterpStyle::LogLinear`], with literal [`ExtrapolationPolicy`] tails
 /// (`Flat`, `Extend`, `Error`).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawInflationCurve", into = "RawInflationCurve")]
 pub struct InflationCurve {
     series: Option<InflationSeries>,
@@ -97,8 +96,7 @@ pub struct InflationCurve {
 }
 
 /// Raw canonical JSON/wire state of an [`InflationCurve`].
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawInflationCurve {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,7 +104,7 @@ struct RawInflationCurve {
     /// Curve identifier.
     pub id: String,
     /// Anchor date represented by the `t = 0.0` CPI pillar.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub base_date: Date,
     /// Explicit day-count convention.
     pub day_count: DayCount,

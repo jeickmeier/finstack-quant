@@ -23,8 +23,7 @@ use crate::types::NodeId;
 ///
 /// A required node the model does not know, or one listed twice, is a
 /// configuration error.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct MissingValueCheck {
     /// Nodes that must have a value in every in-scope period.
     pub required_nodes: Vec<NodeId>,

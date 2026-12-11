@@ -9,7 +9,8 @@ mod audit_regressions;
 mod correctness_regressions;
 #[path = "performance_smoke.rs"]
 mod performance_smoke;
-#[cfg(feature = "json-schema")]
+#[path = "result_tables.rs"]
+mod result_tables;
 #[path = "schema_contract.rs"]
 mod schema_contract;
 #[path = "support.rs"]

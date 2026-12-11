@@ -35,8 +35,7 @@ use finstack_quant_core::dates::Date;
 ///
 /// - Gregory XVA Challenge: `docs/REFERENCES.md#gregory-xva-challenge`
 /// - Green XVA: `docs/REFERENCES.md#green-xva`
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FundingConfig {
     /// Funding spread in basis points (cost on positive exposure).
@@ -153,8 +152,7 @@ impl FundingConfig {
 ///
 /// Each profile entry is a `(time, value)` pair where time is in years
 /// from the valuation date and value is in the portfolio's base currency.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct XvaResult {
     /// Unilateral CVA (positive = cost to the desk).
@@ -295,8 +293,7 @@ pub struct XvaResult {
 /// For CVA the defaulting party is the counterparty and the exposure is EPE;
 /// for DVA the defaulting party is the institution and the exposure is ENE
 /// net of any posted initial margin, floored at zero.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditXvaRow {
     /// Bucket end in years from the valuation date.
@@ -336,8 +333,7 @@ pub struct CreditXvaRow {
 /// contribution = (epe_mid × funding_spread − ene_mid × funding_benefit_spread)
 ///              × discount_factor_mid × dt × joint_survival_mid
 /// ```
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FundingXvaRow {
     /// Bucket end in years from the valuation date.
@@ -372,8 +368,7 @@ pub struct FundingXvaRow {
 ///
 /// Populated by the exposure computation engine to let callers distinguish
 /// genuine zero exposure from missing data.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExposureDiagnostics {
     /// Number of time grid points where market data could not be rolled forward.
@@ -387,8 +382,7 @@ pub struct ExposureDiagnostics {
 }
 
 /// Provenance and basis of all observations in an XVA exposure profile.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ExposureBasis {
     /// External complete exposure observations, supplied on a documented common basis.
@@ -404,7 +398,7 @@ pub enum ExposureBasis {
         source_id: String,
         /// Number of complete simulated paths including any antithetic partners.
         #[serde(with = "finstack_quant_core::wire::count")]
-        #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+        #[schemars(with = "u32")]
         path_count: usize,
     },
     /// Repriced paths with elected contractual cash variation margin.
@@ -413,7 +407,7 @@ pub enum ExposureBasis {
         source_id: String,
         /// Number of complete paths including antithetic partners.
         #[serde(with = "finstack_quant_core::wire::count")]
-        #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+        #[schemars(with = "u32")]
         path_count: usize,
     },
 }
@@ -423,15 +417,11 @@ pub enum ExposureBasis {
 /// All marks and exposures use major units of the reporting currency.
 /// Integrators query each discount or survival curve using the calendar
 /// dates. Exposure year fractions define the profile's own integration clock.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExposureProfile {
     /// Valuation cut and required opening observation date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
 
     /// Reporting currency shared by all marks, exposures and adjustments.
@@ -441,10 +431,7 @@ pub struct ExposureProfile {
     pub basis: ExposureBasis,
 
     /// Strictly increasing calendar observations starting on the valuation cut.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub dates: Vec<Date>,
 
     /// Aligned model year fractions, starting at zero and strictly increasing.

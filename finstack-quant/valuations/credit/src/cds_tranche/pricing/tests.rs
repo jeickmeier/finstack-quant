@@ -117,7 +117,7 @@ fn sample_tranche() -> CdsTranche {
 #[test]
 fn test_model_creation() {
     let model = CdsTranchePricer::new();
-    assert_eq!(*model.get_copula_spec(), CopulaSpec::Gaussian);
+    assert_eq!(model.copula_spec, CopulaSpec::Gaussian);
 }
 
 #[test]
@@ -248,6 +248,293 @@ fn price_matches_discounted_projected_rows() {
         .expect("tranche pv");
 
     assert!((pv.amount() - discounted_total).abs() < 1e-8);
+}
+
+#[test]
+fn direct_dv01_reuses_one_loss_projection_for_all_discount_shocks() {
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::metrics::MetricId;
+    let mut tranche = sample_tranche();
+    tranche.attach_pct = 0.0;
+    tranche.detach_pct = 3.0;
+    let market = sample_market_context();
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let run = |metrics: &[MetricId]| {
+        super::sensitivities::take_pmf_evaluations();
+        let result = tranche
+            .price_with_metrics(&market, as_of, metrics, Default::default())
+            .expect("canonical tranche pricing");
+        (result, super::sensitivities::take_pmf_evaluations())
+    };
+    let (base, pv_work) = run(&[]);
+    let (parallel, parallel_work) = run(&[MetricId::Dv01]);
+    let (combined, combined_work) = run(&[MetricId::Dv01, MetricId::BucketedDv01]);
+    assert_eq!(base.value, parallel.value);
+    assert_eq!(base.value, combined.value);
+    let dv01 = parallel
+        .metric(MetricId::Dv01)
+        .expect("parallel sensitivity");
+    assert!(dv01.abs() > 0.01);
+    assert_eq!(combined.metric(MetricId::Dv01), Some(dv01));
+    assert!(pv_work > 0);
+    assert_eq!(
+        (parallel_work, combined_work),
+        (pv_work, pv_work),
+        "a discount change must not repeat the loss distribution"
+    );
+}
+
+#[test]
+fn direct_dv01_matches_full_valuation_for_every_discount_bucket() {
+    let mut tranche = sample_tranche();
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    tranche.upfront = Some((
+        time::macros::date!(2025 - 01 - 08),
+        Money::from((125_000_i64, Currency::USD)),
+    ));
+    tranche.side = PayReceive::Pay;
+    tranche.scenario_pricing_overrides = tranche
+        .scenario_pricing_overrides
+        .with_scenario_price_shock_decimal(-0.05);
+    tranche.credit_events = vec![crate::cds_tranche::TrancheCreditEvent {
+        date: time::macros::date!(2024 - 12 - 20),
+        exited_issuers: Vec::new(),
+        loss: 0.60 / 125.0,
+        recovered: 0.40 / 125.0,
+    }];
+    let discount = DiscountCurve::flat(
+        "USD-OIS",
+        time::macros::date!(2024 - 12 - 30),
+        0.05,
+        finstack_quant_core::dates::DayCount::Act360,
+    )
+    .expect("different discount clock");
+    let market = sample_market_context()
+        .insert(discount)
+        .expect("update discount curve");
+    assert!(check_discount_risk(&tranche, &market, as_of).abs() > 0.01);
+    tranche.attach_pct = 0.0;
+    tranche.detach_pct = 3.0;
+    tranche.credit_events.clear();
+    assert!(check_discount_risk(&tranche, &market, as_of).abs() > 0.01);
+}
+
+fn check_discount_risk(tranche: &CdsTranche, market: &MarketContext, as_of: Date) -> f64 {
+    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::metrics::{
+        MetricId, STANDARD_BUCKET_LABELS, STANDARD_BUCKETS_YEARS,
+    };
+    let pricer = CdsTranchePricer::for_tranche(tranche, market).expect("contract model");
+    let (_, rows) = pricer
+        .price_with_rows(tranche, market, as_of)
+        .expect("base rows");
+    let projection = BaseProjection(rows.into());
+    let price = |source: &MarketContext, spec| {
+        let bumped = source
+            .bump([MarketBump::DiscountCurve {
+                id: tranche.discount_curve_id.clone(),
+                spec,
+            }])
+            .expect("independent shock");
+        let independent = tranche.value_raw(&bumped, as_of).expect("full repricing");
+        assert_eq!(
+            projection
+                .reprice(&pricer, tranche, &bumped, as_of)
+                .expect("rediscount"),
+            independent
+        );
+        independent
+    };
+    let result = tranche
+        .price_with_metrics(
+            market,
+            as_of,
+            &[MetricId::BucketedDv01, MetricId::Dv01],
+            Default::default(),
+        )
+        .expect("discount risk");
+    assert_eq!(
+        result.value,
+        tranche.value(market, as_of).expect("independent mark")
+    );
+    let expected = (price(market, BumpSpec::parallel_bp(1.0))
+        - price(market, BumpSpec::parallel_bp(-1.0)))
+        / 2.0;
+    assert_eq!(result.metric(MetricId::Dv01), Some(expected));
+    let grid = STANDARD_BUCKETS_YEARS;
+    let conditioned = market.condition(as_of).expect("rebase discount clock");
+    for (i, &label) in STANDARD_BUCKET_LABELS.iter().enumerate() {
+        let shift = |bp| {
+            BumpSpec::triangular_key_rate_bucket_bp(
+                grid[..i].last().copied(),
+                grid[i],
+                grid.get(i + 1).copied(),
+                bp,
+            )
+        };
+        let expected = (price(&conditioned, shift(1.0)) - price(&conditioned, shift(-1.0))) / 2.0;
+        let key = MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", label]);
+        assert_eq!(result.metric(key), Some(expected), "{label}");
+    }
+    expected
+}
+
+#[test]
+fn direct_dv01_bucket_state_is_pristine_after_success_and_error() {
+    use crate::cds::metrics::dv01::{DiscountShock, rate_bumped_market_with_hazard_replay};
+    use finstack_quant_core::market_data::bumps::BumpSpec;
+    use finstack_quant_valuations_core::metrics::MetricContext;
+
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let tranche = sample_tranche();
+    let id = tranche.discount_curve_id.clone();
+    let ctx = MetricContext::new(
+        Arc::new(tranche),
+        Arc::new(sample_market_context()),
+        as_of,
+        Money::from((0_i64, Currency::USD)),
+        Default::default(),
+    );
+    let conditioned = ctx.curves.condition(as_of).expect("conditioned market");
+    let mark = |market: &MarketContext| {
+        market
+            .get_discount(&id)
+            .expect("discount")
+            .df(5.0)
+            .expect("5y df")
+    };
+    let base = mark(&conditioned);
+    let shock = |bp| {
+        rate_bumped_market_with_hazard_replay(
+            &ctx,
+            &id,
+            DiscountShock::Direct(
+                &conditioned,
+                BumpSpec::triangular_key_rate_bucket_bp(Some(3.0), 5.0, Some(7.0), bp),
+            ),
+            [],
+        )
+    };
+    let up = mark(&shock(1.0).expect("up shock"));
+    assert!(up < base);
+    assert_eq!(mark(&conditioned), base);
+    assert!(shock(f64::NAN).is_err());
+    assert_eq!(mark(&conditioned), base);
+    assert_eq!(mark(&ctx.curves), base);
+    assert_eq!(mark(&shock(1.0).expect("repeat shock")), up);
+}
+
+#[test]
+fn direct_dv01_preserves_pool_copula_and_residual_cashflows() {
+    use time::macros::date;
+
+    let mut tranche = sample_tranche();
+    let as_of = date!(2025 - 01 - 01);
+    tranche.maturity = date!(2025 - 03 - 20);
+    let market = sample_market_context();
+    let index = concentration_test_index(2, 0.90);
+    let named = market
+        .clone()
+        .insert(Arc::clone(index.index_credit_curve()))
+        .expect("issuer curve")
+        .insert(Arc::clone(index.base_correlation_curve()))
+        .expect("correlation")
+        .insert_credit_index("CDX.NA.IG.42", index)
+        .expect("concentrated pool");
+    assert_ne!(check_discount_risk(&tranche, &named, as_of), 0.0);
+
+    let small_index = market
+        .get_credit_index("CDX.NA.IG.42")
+        .expect("index")
+        .to_builder()
+        .num_constituents(4)
+        .build()
+        .expect("small pool");
+    let small = market
+        .clone()
+        .insert_credit_index("CDX.NA.IG.42", small_index)
+        .expect("small market");
+    tranche.copula = crate::cds_tranche::TrancheCopula::Explicit {
+        spec: CopulaSpec::StudentT {
+            degrees_of_freedom: 48.0,
+        },
+    };
+    assert_ne!(check_discount_risk(&tranche, &small, as_of), 0.0);
+
+    tranche.copula = crate::cds_tranche::TrancheCopula::gaussian();
+    tranche.upfront = Some((
+        date!(2025 - 03 - 27),
+        Money::from((125_000_i64, Currency::USD)),
+    ));
+    assert_ne!(
+        check_discount_risk(&tranche, &market, date!(2025 - 03 - 21)),
+        0.0
+    );
+    assert_eq!(
+        check_discount_risk(&tranche, &market, date!(2025 - 03 - 31)),
+        0.0
+    );
+    tranche.credit_events = vec![crate::cds_tranche::TrancheCreditEvent {
+        date: date!(2024 - 12 - 27),
+        exited_issuers: Vec::new(),
+        loss: 0.08,
+        recovered: 0.0,
+    }];
+    let residual = MarketContext::new()
+        .insert(market.get_discount("USD-OIS").expect("residual discount"))
+        .expect("discount-only market");
+    assert_ne!(check_discount_risk(&tranche, &residual, as_of), 0.0);
+}
+
+#[test]
+fn direct_dv01_does_not_bypass_custom_model_dispatch() {
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::pricer::{
+        InstrumentType, ModelKey, Pricer, PricerKey, PricerRegistry, PricingError,
+    };
+    use finstack_quant_valuations_core::results::ValuationResult;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CustomMark(Arc<AtomicUsize>);
+    impl Pricer for CustomMark {
+        fn key(&self) -> PricerKey {
+            PricerKey::new(InstrumentType::CdsTranche, ModelKey::HazardRate)
+        }
+
+        fn price_dyn(
+            &self,
+            instrument: &dyn Instrument,
+            _: &MarketContext,
+            as_of: Date,
+        ) -> std::result::Result<ValuationResult, PricingError> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(ValuationResult::stamped(
+                instrument.id(),
+                as_of,
+                Money::from((123_i64, Currency::USD)),
+            ))
+        }
+    }
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut registry = PricerRegistry::default();
+    registry
+        .register(CustomMark(Arc::clone(&calls)))
+        .expect("custom tranche pricer");
+    let result = sample_tranche()
+        .price_with_metrics(
+            &sample_market_context(),
+            time::macros::date!(2025 - 01 - 01),
+            &[MetricId::Dv01, MetricId::BucketedDv01],
+            PricingOptions::default().with_registry(Arc::new(registry)),
+        )
+        .expect("replacement pricer valuation");
+    assert_eq!(result.value.amount(), 123.0);
+    assert_eq!(result.metric(MetricId::Dv01), Some(0.0));
+    assert_eq!(result.metric(MetricId::BucketedDv01), Some(0.0));
+    assert_eq!(calls.load(Ordering::Relaxed), 25);
 }
 
 #[test]

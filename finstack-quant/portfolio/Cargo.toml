@@ -11,15 +11,15 @@ autobenches = false
 autotests = false
 
 [dependencies]
-finstack-quant-models = { path = "../models", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-attribution = { path = "../attribution", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-calibration = { path = "../calibration", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-margin = { path = "../margin", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-factor = { path = "../factor", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations = { path = "../valuations", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-scenarios = { path = "../scenarios", version = "0.11.0-dev.202610210600", default-features = false }
+finstack-quant-models = { path = "../models", version = "0.11.0-dev.202610210600" }
+finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
+finstack-quant-attribution = { path = "../attribution", version = "0.11.0-dev.202610210600" }
+finstack-quant-calibration = { path = "../calibration", version = "0.11.0-dev.202610210600" }
+finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600" }
+finstack-quant-margin = { path = "../margin", version = "0.11.0-dev.202610210600" }
+finstack-quant-factor = { path = "../factor", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations = { path = "../valuations", version = "0.11.0-dev.202610210600" }
+finstack-quant-scenarios = { path = "../scenarios", version = "0.11.0-dev.202610210600" }
 thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -27,42 +27,15 @@ libm = "0.2"
 num-rational = { version = "0.4", features = ["num-bigint"] }
 num-traits = "0.2"
 rust_decimal = { workspace = true }
-schemars = { workspace = true, optional = true }
+schemars = { workspace = true }
 indexmap = { workspace = true, features = ["serde"] }
 tracing = { version = "0.1", default-features = false }
 time = { workspace = true, features = ["macros", "serde", "parsing", "formatting"] }
 good_lp = { version = "1.15", default-features = false, features = ["microlp"] }
 
-[features]
-default = [
-    "json-schema",
-    "finstack-quant-models/default",
-    "finstack-quant-core/default",
-    "finstack-quant-attribution/default",
-    "finstack-quant-calibration/default",
-    "finstack-quant-cashflows/default",
-    "finstack-quant-margin/default",
-    "finstack-quant-factor/default",
-    "finstack-quant-valuations/default",
-    "finstack-quant-scenarios/default",
-]
-json-schema = [
-    "dep:schemars",
-    "finstack-quant-core/json-schema",
-    "finstack-quant-attribution/json-schema",
-    "finstack-quant-calibration/json-schema",
-    "finstack-quant-cashflows/json-schema",
-    "finstack-quant-margin/json-schema",
-    "finstack-quant-models/json-schema",
-    "finstack-quant-factor/json-schema",
-    "finstack-quant-valuations/json-schema",
-    "finstack-quant-scenarios/json-schema",
-]
-
 [[bin]]
 name = "gen_portfolio_schemas"
 path = "src/bin/gen_schemas.rs"
-required-features = ["json-schema"]
 test = false
 
 [dev-dependencies]

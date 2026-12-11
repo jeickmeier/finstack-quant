@@ -11,9 +11,17 @@ use finstack_quant_core::money::Money;
 /// Policy controlling how [`AmortizationSpec::LevelPayment`] responds to
 /// coupon rate changes (floating-rate resets or step-up coupon steps).
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum LevelPaymentResetPolicy {
@@ -37,9 +45,17 @@ pub enum LevelPaymentResetPolicy {
 /// cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
 /// scheduled amortization installments.
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum PrepaymentApplicationOrder {
@@ -70,8 +86,9 @@ impl PrepaymentApplicationOrder {
 ///
 /// Describes how principal amortizes or is exchanged during the life of the contract.
 /// Used by instruments (e.g., bonds, term loans) and cashflow legs for consistent behavior.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum AmortizationSpec {
@@ -90,10 +107,7 @@ pub enum AmortizationSpec {
     /// Each pair stores `(date, remaining_principal_after_date)`.
     StepRemaining {
         /// Ordered list of `(date, remaining_principal_after_date)`.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-        )]
+        #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
         schedule: Vec<(Date, Money)>,
     },
     /// Fixed percentage of **original** notional paid each period (capped by remaining outstanding).
@@ -122,18 +136,12 @@ pub enum AmortizationSpec {
     LinearBetween {
         /// Economic amortization start, on or after issue; installments fall
         /// on coupon accrual boundaries strictly after it.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         start: Date,
         /// Economic end of amortization (full repayment), which must be an
         /// actual coupon accrual boundary on or before the effective terminal
         /// accrual date. Cash settlement may follow this date due to payment lag.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         end: Date,
     },
     /// Custom principal exchanges on specific dates (absolute cash amounts).
@@ -142,10 +150,7 @@ pub enum AmortizationSpec {
     /// and PIK. Lifetime repayments may therefore exceed initial principal.
     CustomPrincipal {
         /// List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-        )]
+        #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
         items: Vec<(Date, Money)>,
     },
     /// Annuity / level total debt service (principal plus cash interest) over
@@ -163,18 +168,12 @@ pub enum AmortizationSpec {
         /// on `start`; installments fall on coupon boundaries strictly after it).
         /// Defaults to the issue date.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
         start: Option<Date>,
         /// Optional economic end of level-payment amortization (defaults to the
         /// terminal coupon accrual boundary).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
         end: Option<Date>,
         /// Optional target remaining balloon principal at `end`. Mutually
         /// exclusive with `amortization_periods`. Defaults to zero when neither
@@ -203,18 +202,12 @@ pub enum AmortizationSpec {
         /// weights apply to coupon boundaries strictly after it). Defaults to
         /// the issue date.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
         start: Option<Date>,
         /// Optional economic end of weighted amortization (defaults to the
         /// terminal coupon accrual boundary).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
         end: Option<Date>,
         /// Non-negative period weights aligned 1-to-1 with active coupon
         /// boundaries in `(start, end]`. Must be non-empty with strictly
@@ -281,8 +274,7 @@ impl Hash for AmortizationSpec {
 ///
 /// Combines initial principal with amortization behavior for complete
 /// notional lifecycle management.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Notional {
     /// Initial principal amount outstanding at leg inception.

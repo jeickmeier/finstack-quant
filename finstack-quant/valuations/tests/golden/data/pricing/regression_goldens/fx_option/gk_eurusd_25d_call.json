@@ -19,9 +19,7 @@
         },
         "base_currency": "EUR",
         "delta_convention": {
-          "kind": "premium_adjusted_forward",
-          "premium_currency": "EUR",
-          "venue": "golden_reference"
+          "premium_currency": "EUR"
         },
         "domestic_discount_curve_id": "USD-OIS",
         "expiry": "2026-10-30",

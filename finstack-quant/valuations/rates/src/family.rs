@@ -10,7 +10,7 @@ use finstack_quant_valuations_core::register_generic;
 pub static RATES: Family = Family::new("rates", register_pricers, register_metrics);
 
 fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
-    register_generic!(registry, InstrumentType::Irs, crate::irs::InterestRateSwap);
+    registry.register(crate::irs::pricer::IrsPricer)?;
     register_generic!(
         registry,
         InstrumentType::Fra,

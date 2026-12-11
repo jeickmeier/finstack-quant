@@ -926,3 +926,161 @@ fn request_path_back_solves_credit_detail_for_linear_methods() {
         );
     }
 }
+
+/// Audit 2026-12-06 Q5 / decision D4: a credit-detail failure is soft in every
+/// repricing method. A hand-built hazard curve has no calibration recipe, so
+/// the par-spread cascade cannot replay it. Parallel and Waterfall must still
+/// return their attribution, with `credit_factor_detail = None`, a note, and
+/// the same `credit_curves_pnl` as the run without a model (the linear methods
+/// already behaved this way).
+#[test]
+fn credit_detail_failure_is_soft_in_every_method() {
+    let (as_of_t0, as_of_t1) = standard_period();
+    let hand_built = |base, lambda: f64| {
+        HazardCurve::builder("ISSUER-A-HAZ")
+            .base_date(base)
+            .recovery_rate(0.4)
+            .knots([(1.0, lambda), (10.0, lambda)])
+            .day_count(DayCount::Act365F)
+            .build()
+            .expect("hand-built hazard")
+    };
+    let market_t0 = make_market_state(flat_discount(as_of_t0), hand_built(as_of_t0, 0.010));
+    let market_t1 = make_market_state(flat_discount(as_of_t1), hand_built(as_of_t1, 0.015));
+    let run = |method: AttributionMethod, with_model: bool| {
+        let spec = AttributionSpec {
+            instrument: InstrumentJson::Bond(make_bond()),
+            inputs: finstack_quant_attribution::AttributionInputs {
+                market_t0: market_t0.clone(),
+                market_t1: market_t1.clone(),
+                options: finstack_quant_attribution::AttributionOptions {
+                    credit_factor_model: with_model.then(|| {
+                        Box::new(make_model(vec![
+                            HierarchyDimension::Rating,
+                            HierarchyDimension::Region,
+                        ]))
+                    }),
+                    ..finstack_quant_attribution::AttributionOptions::new(
+                        as_of_t0, as_of_t1, method,
+                    )
+                },
+            },
+        };
+        attribute_pnl_envelope(&AttributionEnvelope::new(spec))
+            .unwrap_or_else(|e| panic!("attribution with a hand-built hazard: {e}"))
+            .result
+            .attribution
+    };
+    for method in [
+        AttributionMethod::Parallel,
+        AttributionMethod::Waterfall(default_waterfall_order()),
+    ] {
+        let without = run(method.clone(), false);
+        let with = run(method.clone(), true);
+        assert!(with.credit_factor_detail.is_none(), "{method:?}");
+        assert!(
+            with.meta
+                .notes
+                .iter()
+                .any(|note| note.contains("credit_factor_detail computation failed")),
+            "{method:?}: {:?}",
+            with.meta.notes
+        );
+        assert!(
+            (with.credit_curves_pnl.amount() - without.credit_curves_pnl.amount()).abs() < 1e-9,
+            "{method:?}: credit {} with model vs {} without",
+            with.credit_curves_pnl.amount(),
+            without.credit_curves_pnl.amount()
+        );
+    }
+}
+
+/// Audit minor (repricing methods): the first cascade step absorbed the
+/// replay effect of a rates move. With the same CDS quotes on both dates and
+/// only the discount curve moving, the hazard curve still changes (the quotes
+/// re-bootstrap on the new rates), so `credit_curves_pnl` is non-zero, but no
+/// spread moved: the generic, level and adder steps must book nothing and the
+/// curve-shape step holds the replay effect.
+#[test]
+fn cascade_keeps_the_rates_replay_out_of_the_spread_steps() {
+    let (as_of_t0, as_of_t1) = standard_period();
+    let discount = |base, rate: f64| {
+        DiscountCurve::builder("USD-OIS")
+            .base_date(base)
+            .day_count(DayCount::Act365F)
+            .knots([
+                (0.0_f64, 1.0_f64),
+                (1.0_f64, (-rate).exp()),
+                (10.0_f64, (-rate * 10.0).exp()),
+                (30.0_f64, (-rate * 30.0).exp()),
+            ])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("discount curve")
+    };
+    let state = |base, rate: f64| {
+        let curve = discount(base, rate);
+        let hazard = calibrated_hazard_curve(
+            &curve,
+            base,
+            "ISSUER-A-HAZ",
+            "ISSUER-A",
+            0.4,
+            CdsConventionKey {
+                currency: Currency::USD,
+                doc_clause: CdsDocClause::IsdaNa,
+            },
+            &[(1, 150.0), (3, 150.0), (5, 150.0), (10, 150.0)],
+        )
+        .expect("replayable hazard curve");
+        make_market_state(curve, hazard)
+    };
+    for method in [
+        AttributionMethod::Parallel,
+        AttributionMethod::Waterfall(default_waterfall_order()),
+    ] {
+        let spec = AttributionSpec {
+            instrument: InstrumentJson::Bond(make_bond()),
+            inputs: finstack_quant_attribution::AttributionInputs {
+                market_t0: state(as_of_t0, 0.05),
+                market_t1: state(as_of_t1, 0.08),
+                options: finstack_quant_attribution::AttributionOptions {
+                    credit_factor_model: Some(Box::new(make_model(vec![
+                        HierarchyDimension::Rating,
+                    ]))),
+                    ..finstack_quant_attribution::AttributionOptions::new(
+                        as_of_t0,
+                        as_of_t1,
+                        method.clone(),
+                    )
+                },
+            },
+        };
+        let attribution = attribute_pnl_envelope(&AttributionEnvelope::new(spec))
+            .unwrap_or_else(|e| panic!("{method:?}: {e}"))
+            .result
+            .attribution;
+        let detail = attribution
+            .credit_factor_detail
+            .as_ref()
+            .unwrap_or_else(|| panic!("{method:?}: {:?}", attribution.meta.notes));
+        let credit = attribution.credit_curves_pnl.amount();
+        assert!(
+            credit.abs() > 1.0,
+            "{method:?}: the replay must move credit: {credit}"
+        );
+        let spread_steps = detail.generic_pnl.amount()
+            + detail.levels.iter().map(|l| l.total.amount()).sum::<f64>()
+            + detail.adder_pnl_total.amount();
+        assert!(
+            spread_steps.abs() < 1e-6 * credit.abs().max(1.0),
+            "{method:?}: no spread moved, but the spread steps booked {spread_steps}"
+        );
+        assert!(
+            (detail.curve_shape_pnl.amount() - credit).abs() < 1e-8,
+            "{method:?}: curve shape {} vs credit {credit}",
+            detail.curve_shape_pnl.amount()
+        );
+    }
+}

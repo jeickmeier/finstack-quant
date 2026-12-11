@@ -24,8 +24,7 @@ use super::registry::{RatingFactorTableParts, embedded_registry};
 /// let table = RatingFactorTable::default_calibration().expect("embedded table");
 /// assert_eq!(table.get_factor(CreditRating::B).expect("B factor"), 2720.0);
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RatingFactorTable {
     /// Factors in rating-ladder order (`NR` first); ratings have no total
     /// order, so the map keeps a deterministic storage order instead.

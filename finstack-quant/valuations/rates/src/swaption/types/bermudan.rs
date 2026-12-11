@@ -3,10 +3,10 @@
 use crate::irs::InterestRateSwap;
 use crate::{FixedLegSpec, FloatLegSpec};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
-use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
+use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::impl_instrument_base;
@@ -14,9 +14,8 @@ use finstack_quant_valuations_core::instruments::PayReceive;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
-use super::definitions::{BermudanSchedule, BermudanType, CashSettlementMethod};
-use super::swaption::{Swaption, VanillaSwaptionUnderlier, vanilla_underlier};
-use crate::VolatilityModel;
+use super::definitions::BermudanSchedule;
+use super::swaption::{VanillaSwaptionUnderlier, vanilla_underlier};
 use finstack_quant_valuations_core::instruments::SettlementType;
 
 // Bermudan Swaption Instrument
@@ -44,7 +43,7 @@ use finstack_quant_valuations_core::instruments::SettlementType;
 ///
 /// ```
 /// use finstack_quant_valuations_rates::swaption::{
-///     BermudanSwaption, BermudanSchedule, BermudanType,
+///     BermudanSwaption, BermudanSchedule,
 /// };
 /// use finstack_quant_valuations_core::instruments::SettlementType;
 ///
@@ -57,8 +56,8 @@ use finstack_quant_valuations_core::instruments::SettlementType;
     Clone,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct BermudanSwaption {
     /// Unique instrument identifier
@@ -73,8 +72,6 @@ pub struct BermudanSwaption {
     pub vol_surface_id: CurveId,
     /// Bermudan exercise schedule
     pub exercise_schedule: BermudanSchedule,
-    /// Co-terminal or non-co-terminal exercise
-    pub bermudan_type: BermudanType,
     /// Complete fixed leg of the underlying swap.
     pub underlying_fixed_leg: FixedLegSpec,
     /// Complete floating leg of the underlying swap.
@@ -114,8 +111,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(BermudanSwaption);
 /// The underlying swap uses the USD-standard legs: semi-annual 30/360 fixed
 /// versus quarterly ACT/360 floating, with no holiday calendar; settlement is
 /// physical.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BermudanSwaptionParams {
     /// Unique instrument identifier.
@@ -128,16 +124,10 @@ pub struct BermudanSwaptionParams {
     /// Fixed rate of the underlying swap as a decimal (0.03 = 3%).
     pub strike: f64,
     /// Effective date of the underlying swap.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub underlying_start_date: Date,
     /// Maturity of the underlying swap (co-terminal for every exercise).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub underlying_maturity: Date,
     /// Exercise dates.
     pub exercise_schedule: BermudanSchedule,
@@ -309,7 +299,6 @@ impl BermudanSwaption {
                 swap_end,
                 Tenor::semi_annual(),
             )?,
-            bermudan_type: BermudanType::CoTerminal,
             underlying_fixed_leg,
             underlying_float_leg,
             instrument_pricing_overrides: Default::default(),
@@ -361,7 +350,6 @@ impl BermudanSwaption {
             settlement: SettlementType::Physical,
             vol_surface_id,
             exercise_schedule,
-            bermudan_type: BermudanType::CoTerminal,
             underlying_fixed_leg,
             underlying_float_leg,
             instrument_pricing_overrides: Default::default(),
@@ -388,16 +376,6 @@ impl BermudanSwaption {
         self.underlying_fixed_leg.end
     }
 
-    /// Fixed-leg payment frequency.
-    pub fn get_fixed_frequency(&self) -> Tenor {
-        self.underlying_fixed_leg.frequency
-    }
-
-    /// Fixed-leg accrual convention.
-    pub fn get_fixed_day_count(&self) -> DayCount {
-        self.underlying_fixed_leg.day_count
-    }
-
     /// Discount curve selected by the underlying legs.
     pub fn get_discount_curve_id(&self) -> &CurveId {
         &self.underlying_fixed_leg.discount_curve_id
@@ -406,45 +384,6 @@ impl BermudanSwaption {
     /// Forward curve selected by the floating leg.
     pub fn get_forward_curve_id(&self) -> &CurveId {
         &self.underlying_float_leg.forward_curve_id
-    }
-
-    /// Set fixed leg frequency.
-    pub fn with_fixed_frequency(mut self, frequency: Tenor) -> Self {
-        self.underlying_fixed_leg.frequency = frequency;
-        self
-    }
-
-    /// Set floating leg frequency.
-    pub fn with_float_frequency(mut self, frequency: Tenor) -> Self {
-        self.underlying_float_leg.frequency = frequency;
-        self
-    }
-
-    /// Set the fixed-leg day count convention.
-    pub fn with_fixed_day_count(mut self, day_count: DayCount) -> Self {
-        self.underlying_fixed_leg.day_count = day_count;
-        self
-    }
-
-    /// Set the floating-leg day count convention.
-    pub fn with_float_day_count(mut self, day_count: DayCount) -> Self {
-        self.underlying_float_leg.day_count = day_count;
-        self
-    }
-
-    /// Set settlement method.
-    pub fn with_settlement(mut self, settlement: SettlementType) -> Self {
-        self.settlement = settlement;
-        self
-    }
-
-    /// Set the holiday calendar for schedule generation.
-    pub fn with_calendar(mut self, calendar_id: impl Into<CalendarId>) -> Self {
-        let calendar_id = calendar_id.into().to_string();
-        self.underlying_fixed_leg.calendar_id = Some(calendar_id.clone().into());
-        self.underlying_float_leg.calendar_id = Some(calendar_id.clone().into());
-        self.underlying_float_leg.fixing_calendar_id = Some(calendar_id.into());
-        self
     }
 
     /// Get the first exercise date.
@@ -519,40 +458,6 @@ impl BermudanSwaption {
     pub(crate) fn strike_f64(&self) -> Result<f64> {
         self.get_strike().to_f64().ok_or_else(|| {
             Error::Validation("BermudanSwaption strike could not be converted to f64".into())
-        })
-    }
-
-    /// Convert to European swaption for the first exercise date.
-    ///
-    /// Useful for calibration and testing.
-    pub fn to_european(&self) -> Result<Swaption> {
-        let first_ex = self
-            .first_exercise()
-            .ok_or_else(|| Error::Validation("No exercise dates".into()))?;
-        let mut underlying_fixed_leg = self.underlying_fixed_leg.clone();
-        underlying_fixed_leg.start = first_ex;
-        let mut underlying_float_leg = self.underlying_float_leg.clone();
-        underlying_float_leg.start = first_ex;
-        underlying_fixed_leg.validate()?;
-        underlying_float_leg.validate()?;
-
-        Ok(Swaption {
-            id: InstrumentId::new(format!("{}-EURO", self.id.as_str())),
-            option_type: self.option_type,
-            notional: self.notional,
-            expiry: first_ex,
-            settlement: self.settlement,
-            cash_settlement_method: CashSettlementMethod::default(),
-            vol_model: VolatilityModel::Black,
-            vol_surface_id: self.vol_surface_id.clone(),
-            underlying_fixed_leg,
-            underlying_float_leg,
-            instrument_pricing_overrides: self.instrument_pricing_overrides.clone(),
-            metric_pricing_overrides: self.metric_pricing_overrides.clone(),
-            scenario_pricing_overrides: self.scenario_pricing_overrides.clone(),
-            sabr_params: None,
-            attributes: self.attributes.clone(),
-            theta_cube_source_date: None,
         })
     }
 }

@@ -18,8 +18,7 @@ use serde::{Deserialize, Serialize};
 /// [`FactorContribution::relative_risk`] is always a dimensionless share and
 /// stays non-negative for a long-risk portfolio because numerator and denominator
 /// carry the same sign.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RiskDecomposition {
     /// Total portfolio risk under the selected `measure`. Sign follows the
@@ -40,6 +39,52 @@ pub struct RiskDecomposition {
     /// per-issuer idiosyncratic vol estimates. Empty when the decomposer has no
     /// position-level residual allocation.
     pub position_residual_contributions: Vec<PositionResidualContribution>,
+    /// Risk the decomposition leaves out, per position, and why.
+    ///
+    /// Each entry is exposure the model could not measure: a dependency no
+    /// factor matched, a factor the matcher named that the model does not
+    /// declare (both only under `UnmatchedPolicy::Warn`; `Strict` fails), or a
+    /// credit position whose issuer has no calibrated idiosyncratic vol, whose
+    /// specific risk is therefore absent from `residual_risk`. Empty when the
+    /// decomposition covers every position completely.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unmodelled_risk: Vec<UnmodelledRisk>,
+}
+
+/// One position's risk that a decomposition leaves out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UnmodelledRisk {
+    /// Portfolio position identifier.
+    pub position_id: String,
+    /// Which part of the position's risk is missing.
+    pub reason: UnmodelledReason,
+}
+
+/// Why part of a position's risk is not in a decomposition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum UnmodelledReason {
+    /// A market dependency of the position that no factor matched; its
+    /// exposure is in no factor column.
+    UnmatchedDependency {
+        /// The unmatched dependency, as its debug description.
+        dependency: String,
+    },
+    /// The matcher named a factor the model does not declare (typically a
+    /// runtime issuer tagged into a bucket outside the calibrated universe);
+    /// that credit exposure is dropped.
+    UndeclaredFactor {
+        /// The undeclared factor identifier.
+        factor_id: FactorId,
+    },
+    /// A credit position whose issuer has no calibrated idiosyncratic
+    /// (adder) vol, or carries no issuer id, so its specific risk is not in
+    /// the residual.
+    UncalibratedIssuer {
+        /// The position's issuer id; `None` when the instrument carries none.
+        issuer_id: Option<String>,
+    },
 }
 
 /// Source of a per-position residual variance contribution.
@@ -47,8 +92,7 @@ pub struct RiskDecomposition {
 /// Distinguishes residuals derived from a credit factor model (where the
 /// idiosyncratic adder is calibrated per issuer) from generic / unattributed
 /// residual sources used by other decomposers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ResidualContributionSource {
     /// Residual variance sourced from a `CreditFactorModel`'s idiosyncratic
@@ -68,8 +112,7 @@ pub enum ResidualContributionSource {
 /// per-position residuals add linearly into a portfolio-level total. Callers
 /// that want per-position residual *vol* should take the square root of this
 /// field after summing the relevant subset.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionResidualContribution {
     /// Portfolio position identifier.
@@ -85,8 +128,7 @@ pub struct PositionResidualContribution {
 /// Contribution of a single factor to portfolio risk.
 ///
 /// See [`RiskDecomposition`] for the sign convention applied to each field.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorContribution {
     /// Identifier of the factor being reported.
@@ -104,8 +146,7 @@ pub struct FactorContribution {
 }
 
 /// Contribution of a single position to a specific factor bucket.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionFactorContribution {
     /// Portfolio position identifier.
@@ -143,6 +184,7 @@ mod tests {
             residual_risk: 0.0,
             position_factor_contributions: vec![],
             position_residual_contributions: vec![],
+            unmodelled_risk: Vec::new(),
         };
 
         let sum: f64 = decomp
@@ -175,6 +217,7 @@ mod tests {
             residual_risk: 0.0,
             position_factor_contributions: vec![],
             position_residual_contributions: vec![],
+            unmodelled_risk: Vec::new(),
         };
 
         let sum_rel: f64 = decomp
@@ -219,6 +262,7 @@ mod tests {
             residual_risk: 0.0,
             position_factor_contributions: vec![],
             position_residual_contributions: vec![],
+            unmodelled_risk: Vec::new(),
         };
         let json = serde_json::to_value(&decomp).expect("serialize");
         assert_eq!(

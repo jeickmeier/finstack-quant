@@ -418,62 +418,6 @@ pub fn bump_scalar_price(
     Ok(bumped)
 }
 
-/// Compute a central finite difference of an instrument's PV with respect to
-/// a single scalar price (typically a spot rate / underlying level), using a
-/// **relative** bump.
-///
-/// Returns `(PV(s * (1 + h)) - PV(s * (1 - h))) / (2 * s * h)`.
-///
-/// Used by FX/equity delta calculators that share the "look up scalar, bump
-/// up/down by relative %, central difference" pattern.
-///
-/// # Arguments
-///
-/// * `inst` - Instrument repriced in each bumped market.
-/// * `market` - Base market context holding the scalar quote.
-/// * `as_of` - Valuation date of each reprice.
-/// * `scalar_id` - Identifier of the scalar quote (spot or price) bumped
-///   relatively up and down.
-/// * `bump_pct` - Relative bump as a decimal (`0.01` for 1%); the result is
-///   per unit of the scalar.
-///
-/// # Errors
-///
-/// Returns [`InputError::NonPositiveValue`](finstack_quant_core::InputError::NonPositiveValue)
-/// if the implied bump width `s * h` is non-finite or non-positive (e.g. when
-/// the spot `s` is zero). A degenerate bump width cannot yield a meaningful
-/// sensitivity, so it is surfaced as an error rather than a silent `0.0`.
-pub fn central_diff_scalar_relative<I>(
-    inst: &I,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    as_of: finstack_quant_core::dates::Date,
-    scalar_id: &str,
-    bump_pct: f64,
-) -> finstack_quant_core::Result<f64>
-where
-    I: crate::instruments::Instrument + ?Sized,
-{
-    let scalar = market.get_price(scalar_id)?;
-    let current = scalar_numeric_value(scalar);
-    let bump_size = current * bump_pct;
-    if !bump_size.is_finite() || bump_size <= 0.0 {
-        tracing::warn!(
-            scalar_id,
-            spot = current,
-            bump_pct,
-            bump_size,
-            "relative finite-difference bump width is degenerate (zero/negative spot?); \
-             cannot compute sensitivity"
-        );
-        return Err(finstack_quant_core::InputError::NonPositiveValue.into());
-    }
-    let up = bump_scalar_price(market, scalar_id, bump_pct)?;
-    let down = bump_scalar_price(market, scalar_id, -bump_pct)?;
-    let pv_up = inst.value_raw(&up, as_of)?;
-    let pv_dn = inst.value_raw(&down, as_of)?;
-    central_diff_by_width(pv_up, pv_dn, 2.0 * bump_size)
-}
-
 /// Helper to bump a discount curve with parallel shift.
 ///
 /// Creates a new MarketContext with a bumped discount curve using a parallel shift.

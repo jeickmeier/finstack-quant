@@ -10,7 +10,7 @@ The comparison is lexical. It reads non-test source for public declarations,
 inherent methods, trait implementation methods, and named fields. A class
 that implements a trait inherits that trait's public vocabulary. The
 ``FinancialBuilder`` derive contributes its builder type, setters and shared
-methods, with ``builder(skip)`` and ``builder(no_to_builder)`` respected. Enum
+methods, with ``builder(skip)`` respected. Enum
 variant names use snake_case for Python factories and constants.
 
 Host-standard members are not Rust items: the wire exits ``to_json`` /
@@ -230,8 +230,7 @@ def _index_struct(index: _RustNames, name: str, attrs: str, body: str) -> None:
     if uses_builder:
         index.types.add(builder)
         index.members[name].add("builder")
-        if not re.search(r"builder\([^)]*\bno_to_builder\b", attrs):
-            index.members[name].add("to_builder")
+        index.members[name].add("to_builder")
         index.members[builder].add("build")
     for chunk in _split_fields(body):
         if not (match := _FIELD.match(chunk)):

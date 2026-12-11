@@ -1,6 +1,6 @@
 //! IFRS 9 staging and expected-credit-loss bindings.
 
-use crate::utils::input::{from_js_json, js_f64, js_opt_f64};
+use crate::utils::input::{from_js_json, js_f64};
 use crate::utils::wire::js_wire;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_statements_analytics::analysis as ecl;
@@ -59,14 +59,14 @@ pub fn classify_stage(
 /// @param exposure - `Exposure` supplying EAD, undrawn amount and CCF, LGD, EIR, remaining maturity and any EAD schedule (object or JSON).
 /// @param pdSchedule - Cumulative PD knots as `[timeYears, cumulativePd]` pairs, ascending in time and non-decreasing in PD (decimals).
 /// @param stage - `"stage1"` (12-month horizon), `"stage2"` (lifetime).
-/// @param bucketWidthYears - Integration bucket width in years (`0.25` = quarterly); omitted uses the Rust policy default.
+/// @param config - Optional `EclConfig`: integration `bucket_width_years` and the LGD methodology (`lgd_type` `"point_in_time"`, `"through_the_cycle"` with `ttc_lgd`, or `"downturn"` with `downturn_lgd`). Omitted fields, or an omitted config, take the Rust policy defaults (quarterly, point-in-time) (object or JSON).
 /// @returns `WeightedEclResult`: the ECL in the exposure's currency units, the stage and the per-scenario bucket audit trail.
 ///
 /// # Errors
 ///
 /// Throws with kind `validation` if an input is malformed, `stage` is not a
-/// stage name, the schedule violates the cumulative-PD invariants, or the
-/// exposure fails validation.
+/// stage name, the schedule violates the cumulative-PD invariants, the
+/// config is invalid, or the exposure fails validation.
 #[wasm_bindgen(js_name = computeEcl, unchecked_return_type = "generated.statements_analytics.WeightedEclResult")]
 pub fn compute_ecl(
     #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.Exposure | string")]
@@ -78,10 +78,9 @@ pub fn compute_ecl(
     pd_schedule: JsValue,
     #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.Stage")] stage: JsValue,
     #[wasm_bindgen(
-        js_name = "bucketWidthYears",
-        unchecked_optional_param_type = "number | null"
+        unchecked_optional_param_type = "generated.statements_analytics.EclConfig | string | null"
     )]
-    bucket_width_years: Option<JsValue>,
+    config: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let exposure: ecl::Exposure = from_js_json(&exposure, "exposure")?;
     let pd_schedule: Vec<(f64, f64)> = from_js_json(&pd_schedule, "pdSchedule")?;
@@ -89,7 +88,7 @@ pub fn compute_ecl(
         &exposure,
         js_wire::<ecl::Stage>(&stage, "stage")?,
         pd_schedule,
-        js_opt_f64(bucket_width_years.as_ref(), "bucketWidthYears")?,
+        &ecl_config(config)?,
     )
     .map_err(to_js_err)?;
     to_js_value(&result)
@@ -100,9 +99,9 @@ pub fn compute_ecl(
 /// @param scenarios - Unique scenario identifiers, exact decimal weights summing to one,
 ///   optional cumulative-PD schedules anchored at (0,0), and optional LGD fractions.
 /// @param stage - Already resolved IFRS 9 impairment stage.
-/// @param bucketWidthYears - Integration width in years, defaulting to the Rust policy.
+/// @param config - Optional `EclConfig` with the integration width and LGD methodology; a `"through_the_cycle"` config pins every scenario to `ttc_lgd`, a `"downturn"` config stresses each scenario's base LGD. Omitted uses the Rust policy defaults (object or JSON).
 /// @returns Scenario evidence and total allowance. The total is null if required evidence is unavailable.
-/// @throws Validation error for invalid exposure, stage, scenario weights, or supplied PD or LGD data.
+/// @throws Validation error for invalid exposure, stage, config, scenario weights, or supplied PD or LGD data, or a `"through_the_cycle"` config combined with a scenario `lgd_override`.
 #[wasm_bindgen(js_name = computeEclWeighted, unchecked_return_type = "generated.statements_analytics.WeightedEclResult")]
 pub fn compute_ecl_weighted(
     #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.Exposure | string")]
@@ -113,10 +112,9 @@ pub fn compute_ecl_weighted(
     scenarios: JsValue,
     #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.Stage")] stage: JsValue,
     #[wasm_bindgen(
-        js_name = "bucketWidthYears",
-        unchecked_optional_param_type = "number | null"
+        unchecked_optional_param_type = "generated.statements_analytics.EclConfig | string | null"
     )]
-    bucket_width_years: Option<JsValue>,
+    config: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let exposure: ecl::Exposure = from_js_json(&exposure, "exposure")?;
     let scenarios: Vec<ecl::EclScenario> = from_js_json(&scenarios, "scenarios")?;
@@ -124,9 +122,52 @@ pub fn compute_ecl_weighted(
         &exposure,
         js_wire::<ecl::Stage>(&stage, "stage")?,
         &scenarios,
-        js_opt_f64(bucket_width_years.as_ref(), "bucketWidthYears")?,
+        &ecl_config(config)?,
     )
     .map_err(to_js_err)?;
+    to_js_value(&result)
+}
+
+fn ecl_config(config: Option<JsValue>) -> Result<ecl::EclConfig, JsValue> {
+    match config.filter(|c| !c.is_null() && !c.is_undefined()) {
+        Some(config) => from_js_json(&config, "config"),
+        None => Ok(ecl::EclConfig::default()),
+    }
+}
+
+/// Compute US GAAP CECL (ASC 326) lifetime expected credit loss for one exposure.
+///
+/// Twin of Python and Rust `compute_cecl`. Each positive-weight scenario's
+/// cumulative-PD schedule drives the forecast period; past
+/// `forecast_horizon_years` conditional PDs revert to `historical_annual_pd`
+/// (immediately or linearly). Credit-impaired exposures are measured as
+/// `EAD - (1 - LGD) * EAD * DF(time_to_recovery)`; the `"warm"` methodology
+/// applies `warm_annual_loss_rate` to the EAD-years and reads no scenario.
+/// @param exposure - `Exposure` supplying EAD (drawn plus `undrawn * ccf`), LGD, EIR, remaining maturity (the lifetime horizon), days past due and flags (object or JSON).
+/// @param scenarios - Uniquely named `EclScenario`s with exact decimal weights summing to one; every positive-weight scenario needs a `[timeYears, cumulativePd]` schedule from `(0, 0)` covering `min(maturity, forecast_horizon_years)`. May be empty under `"warm"`.
+/// @param config - Optional `CeclConfig` policy; omitted fields, or an omitted config, take the Rust policy defaults (object or JSON).
+/// @returns `CeclResult`: the lifetime allowance in the exposure's currency units, the horizon in years and the methodology.
+/// @throws Error with kind `validation` if an input is malformed, the config is invalid, the weights do not sum to one, a positive-weight scenario lacks a valid covering schedule, or the exposure fails validation.
+#[wasm_bindgen(js_name = computeCecl, unchecked_return_type = "generated.statements_analytics.CeclResult")]
+pub fn compute_cecl(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.Exposure | string")]
+    exposure: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "readonly generated.statements_analytics.EclScenario[] | string"
+    )]
+    scenarios: JsValue,
+    #[wasm_bindgen(
+        unchecked_optional_param_type = "generated.statements_analytics.CeclConfig | string | null"
+    )]
+    config: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let exposure: ecl::Exposure = from_js_json(&exposure, "exposure")?;
+    let scenarios: Vec<ecl::EclScenario> = from_js_json(&scenarios, "scenarios")?;
+    let config: ecl::CeclConfig = match config.filter(|c| !c.is_null() && !c.is_undefined()) {
+        Some(config) => from_js_json(&config, "config")?,
+        None => ecl::CeclConfig::default(),
+    };
+    let result = ecl::compute_cecl(&exposure, &scenarios, &config).map_err(to_js_err)?;
     to_js_value(&result)
 }
 

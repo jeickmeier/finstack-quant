@@ -28,8 +28,6 @@ pub(crate) mod pricing;
 pub(crate) mod types;
 pub(crate) mod utils;
 
-pub use utils::validation::validate_tiers;
-
 pub use types::borrowing_base::{
     AdvanceRate, BorrowingBaseReport, BorrowingBaseRules, ConcentrationLimit, ConcentrationScope,
     EligibilityRule, LiveCollateral,

@@ -82,11 +82,6 @@
           "unit": "months"
         },
         "discount_curve_id": "USD-OIS",
-        "method": {
-          "global_solve": {
-            "use_analytical_jacobian": false
-          }
-        },
         "interpolation": "linear",
         "conventions": {}
       },

@@ -481,3 +481,18 @@ where
         }
     }
 }
+
+/// Rejection for an option-greek Theta request on an FX family whose Theta is
+/// served only by the universal Theta metric (no `OptionGreekCalculator::theta`
+/// registration).
+///
+/// # Arguments
+///
+/// * `instrument` - Instrument family name used in the diagnostic.
+/// * `id` - Instrument identifier used in the diagnostic.
+pub(crate) fn theta_not_an_option_greek(instrument: &str, id: &str) -> finstack_quant_core::Error {
+    finstack_quant_core::Error::Validation(format!(
+        "{instrument} {id}: Theta is not provided as an option greek; use the universal \
+         Theta metric"
+    ))
+}

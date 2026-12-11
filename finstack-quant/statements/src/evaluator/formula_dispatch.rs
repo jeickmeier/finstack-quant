@@ -32,7 +32,7 @@ pub(crate) fn evaluate_function(
     node_id: Option<&str>,
 ) -> Result<Value> {
     use crate::evaluator::formula_timeseries::{
-        eval_diff, eval_growth_rate, eval_lag, eval_lead, eval_pct_change, eval_shift,
+        eval_diff, eval_growth_rate, eval_lag, eval_pct_change, eval_shift,
         evaluate_period_aggregate_function,
     };
 
@@ -43,7 +43,6 @@ pub(crate) fn evaluate_function(
     match func {
         // Time-series functions
         Function::Lag => eval_lag(args, context, node_id),
-        Function::Lead => eval_lead(node_id),
         Function::Diff => eval_diff(args, context, node_id),
         Function::PctChange => eval_pct_change(args, context, node_id),
         Function::GrowthRate => eval_growth_rate(args, context, node_id),

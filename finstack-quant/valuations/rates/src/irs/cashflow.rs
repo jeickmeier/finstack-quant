@@ -16,7 +16,7 @@
 use finstack_quant_core::Result;
 #[cfg(test)]
 use finstack_quant_core::dates::BusinessDayConvention;
-use finstack_quant_core::dates::{Date, DateExt, StubKind, TenorUnit};
+use finstack_quant_core::dates::{Date, DateExt, DayCount, StubKind, TenorUnit};
 use finstack_quant_core::market_data::context::MarketContext;
 #[cfg(test)]
 use finstack_quant_core::market_data::fixings::fixing_series_id;
@@ -35,6 +35,16 @@ use finstack_quant_cashflows::builder::{
     merge_cashflow_schedules,
 };
 use finstack_quant_valuations_core::instruments::PayReceive;
+use finstack_quant_valuations_core::instruments::pricing::overnight::{
+    OvernightCouponProjectionInput, OvernightProjectionCurve, adjust_overnight_accrual_boundaries,
+    project_overnight_coupon_daily, resolve_overnight_fixing_calendar,
+};
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static FIXED_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static FLOAT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// Coupon spec for one floating leg with the requested schedule calendar and accrual adjustment.
 pub(crate) fn float_leg_coupon_spec(
@@ -158,7 +168,7 @@ fn resolve_compounded_fixing_calendar(
         .fixing_calendar_id
         .as_deref()
         .or(float.calendar_id.as_deref());
-    finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
+    resolve_overnight_fixing_calendar(
         calendar_id,
         irs.notional.currency(),
         &format!("compounded RFR swap '{}'", irs.id),
@@ -178,6 +188,8 @@ fn resolve_compounded_fixing_calendar(
 /// * `as_of` - Valuation date; earlier observations require exact historical
 ///   fixings and coupons paid on or before this date are excluded.
 /// * `fixings` - Exact historical index observations in decimal rate units.
+/// * `published_today` - Whether observations due for publication on `as_of`
+///   must already be present in the fixing series.
 /// * `include_projected_fixings` - When true, retain every raw overnight
 ///   observation for export and fixing materialization. When false, omit that
 ///   metadata while preserving the same canonical daily coupon calculation.
@@ -215,19 +227,11 @@ pub(crate) fn projected_compounded_float_leg_schedule(
     }
 
     let cal = resolve_compounded_fixing_calendar(irs)?;
-    let projection_curve = match proj {
-        Some(forward) => {
-            finstack_quant_valuations_core::instruments::pricing::overnight::OvernightProjectionCurve::Forward(
-                forward,
-            )
-        }
-        None => {
-            finstack_quant_valuations_core::instruments::pricing::overnight::OvernightProjectionCurve::Discount(
-                disc,
-            )
-        }
-    };
-
+    let projection_curve = proj.map_or(
+        OvernightProjectionCurve::Discount(disc),
+        OvernightProjectionCurve::Forward,
+    );
+    let spread = float.spread_bp.as_f64() * finstack_quant_core::math::units::ONE_BASIS_POINT;
     let mut flows = Vec::with_capacity(periods.len());
     let mut projected_fixings = Vec::new();
     // The final period ends on the leg's termination date (30E/360 ISDA).
@@ -243,56 +247,45 @@ pub(crate) fn projected_compounded_float_leg_schedule(
         // business-day window — otherwise the inner loop can step onto weekends/holidays
         // and the observation-shift back-roll can collapse two adjacent steps onto the
         // same date (see `seek_business_day` semantics from a non-business day).
-        let (accrual_start, accrual_end) =
-            finstack_quant_valuations_core::instruments::pricing::overnight::adjust_overnight_accrual_boundaries(
-                period.accrual_start,
-                period.accrual_end,
-                float.business_day_convention,
-                cal,
-            )?;
+        let (accrual_start, accrual_end) = adjust_overnight_accrual_boundaries(
+            period.accrual_start,
+            period.accrual_end,
+            float.business_day_convention,
+            cal,
+        )?;
         if accrual_end <= accrual_start {
             continue;
         }
-        let projection =
-            finstack_quant_valuations_core::instruments::pricing::overnight::project_overnight_coupon(
-                finstack_quant_valuations_core::instruments::pricing::overnight::OvernightCouponProjectionInput {
-                    published_today,
-                    curve: projection_curve,
-                    fixings,
-                    fixing_id: float.index_id.as_str(),
-                    as_of,
-                    accrual_start,
-                    accrual_end,
-                    end_is_termination_date: Some(
-                        Some(period.accrual_end) == final_period_end,
-                    ),
-                    day_count: float.day_count,
-                    coupon_frequency: Some(float.frequency),
-                    coupon_period: if float.day_count == finstack_quant_core::dates::DayCount::Act365L { (period.accrual_start, period.accrual_end) } else { (accrual_start, accrual_end) },
-                    compounding: &float.compounding,
-                    fixing_calendar: cal,
-                    compounded_spread: 0.0,
-                    // Preserve the daily-product rounding used by exported cashflows.
-                    // Valuation omits only the separate projected-fixing metadata below.
-                    need_observation_exposures: true,
+        let projection = project_overnight_coupon_daily(
+            OvernightCouponProjectionInput {
+                published_today,
+                curve: projection_curve,
+                fixings,
+                fixing_id: float.index_id.as_str(),
+                as_of,
+                accrual_start,
+                accrual_end,
+                end_is_termination_date: Some(Some(period.accrual_end) == final_period_end),
+                day_count: float.day_count,
+                coupon_frequency: Some(float.frequency),
+                coupon_period: if float.day_count == DayCount::Act365L {
+                    (period.accrual_start, period.accrual_end)
+                } else {
+                    (accrual_start, accrual_end)
                 },
-            )?;
-        if include_projected_fixings {
-            projected_fixings.extend(projection.projected_fixings(float.index_id.as_str()));
-        }
-        let compound_factor = projection.compound_factor;
+                compounding: &float.compounding,
+                fixing_calendar: cal,
+                compounded_spread: 0.0,
+                need_observation_exposures: false,
+            },
+            include_projected_fixings.then_some(&mut projected_fixings),
+        )?;
         let accrual_year_fraction = projection.accrual_year_fraction;
-
-        let spread_bp = float.spread_bp.as_f64();
-        let coupon_amount = projection.coupon_amount(
-            irs.notional.amount(),
-            spread_bp * finstack_quant_core::math::units::ONE_BASIS_POINT,
-        );
+        let coupon_amount = projection.coupon_amount(irs.notional.amount(), spread);
         let all_in_rate = if accrual_year_fraction.abs() > f64::EPSILON {
-            (compound_factor - 1.0) / accrual_year_fraction
-                + spread_bp * finstack_quant_core::math::units::ONE_BASIS_POINT
+            projection.rate + spread
         } else {
-            spread_bp * finstack_quant_core::math::units::ONE_BASIS_POINT
+            spread
         };
         flows.push(
             CashFlowParams::new(
@@ -341,6 +334,8 @@ pub(crate) fn projected_compounded_float_leg_schedule(
 pub(crate) fn fixed_leg_schedule(irs: &InterestRateSwap) -> Result<CashFlowSchedule> {
     use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 
+    #[cfg(test)]
+    FIXED_BUILDS.set(FIXED_BUILDS.get() + 1);
     let fixed = irs.resolved_fixed_leg()?;
     let periods = build_periods(fixed.schedule_params(irs.adjust_fixed_accrual_dates))?;
     let period_count = periods.len();
@@ -408,6 +403,8 @@ pub(crate) fn float_leg_schedule_with_curves_as_of(
     as_of: Option<Date>,
     include_projected_fixings: bool,
 ) -> Result<CashFlowSchedule> {
+    #[cfg(test)]
+    FLOAT_BUILDS.set(FLOAT_BUILDS.get() + 1);
     let float = irs.resolved_float_leg()?;
     if let Some(market) = curves {
         market.validate_projection_index(&float.forward_curve_id, &float.index_id)?;
@@ -600,6 +597,36 @@ mod tests {
     }
 
     #[test]
+    fn future_ois_pv_uses_the_exact_daily_product_of_the_exported_coupon() {
+        let as_of = date!(2023 - 12 - 20);
+        let market = MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0375, DayCount::Act365F).unwrap())
+            .unwrap();
+        let mut swap = InterestRateSwap::example().unwrap();
+        swap.float_leg.forward_curve_id = swap.fixed_leg.discount_curve_id.clone();
+        swap.float_leg.index_id = "USD-OIS".into();
+        swap.float_leg.reset_lag_days = 0;
+        swap.float_leg.payment_lag_days = 2;
+        for compounding in [
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 },
+            FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 },
+            FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
+        ] {
+            swap.float_leg.compounding = compounding;
+            let schedule = |export| {
+                float_leg_schedule_with_curves_as_of(&swap, Some(&market), Some(as_of), export)
+                    .expect("project overnight coupons")
+            };
+            let pv_only = schedule(false);
+            let full = schedule(true);
+            assert!(full.get_meta().projected_fixings.len() > 1000);
+            assert!(pv_only.get_meta().projected_fixings.is_empty());
+            assert_eq!(pv_only.get_flows(), full.get_flows(), "{compounding:?}");
+        }
+    }
+
+    #[test]
     fn ois_economics_mode_omits_only_projected_fixings() {
         use finstack_quant_cashflows::CashflowProvider;
         use finstack_quant_core::currency::Currency;
@@ -730,8 +757,11 @@ mod tests {
                 fixing.series_id == fixing_series_id(irs.float_leg.index_id.as_str())
                     && fixing.value.is_some_and(f64::is_finite)
             }));
+            let mut expected_fixings = full.get_meta().projected_fixings.clone();
+            expected_fixings.dedup();
             let _ = irs.value(&market, as_of).expect("economics-only value");
             let after = irs.cashflow_schedule(&market, as_of).expect("full export");
+            assert_eq!(after.get_meta().projected_fixings, expected_fixings);
             assert_eq!(
                 serde_json::to_value(&before).expect("serialize before export"),
                 serde_json::to_value(&after).expect("serialize after export")

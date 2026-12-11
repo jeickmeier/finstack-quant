@@ -64,12 +64,11 @@ fn test_discount_curve_df_monotonic_after_parallel_shock() {
         )
         .expect("valid period plan"),
     );
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
@@ -141,12 +140,11 @@ fn test_discount_curve_df_monotonic_after_node_shock() {
         )
         .expect("valid period plan"),
     );
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
@@ -241,12 +239,11 @@ fn test_forward_curve_rates_finite_after_parallel_shock() {
         )
         .expect("valid period plan"),
     );
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
@@ -290,12 +287,11 @@ fn test_forward_curve_rates_finite_after_node_shock() {
         )
         .expect("valid period plan"),
     );
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
@@ -345,13 +341,12 @@ fn test_base_correlation_bounds_after_parallel_shock() {
         )
         .expect("valid period plan"),
     );
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let as_of = date!(2025 - 01 - 01);
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
@@ -396,12 +391,15 @@ fn parallel_base_correlation_shock_rejects_invalid_replacement() {
         market: &mut market,
         model: None,
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of: date!(2025 - 01 - 01),
     };
 
-    assert!(ScenarioEngine::new().apply(&scenario, &mut ctx).is_err());
+    assert!(
+        ScenarioEngine::default()
+            .apply(&scenario, &mut ctx)
+            .is_err()
+    );
     assert_eq!(
         market
             .get_base_correlation("CDX_IG")
@@ -451,13 +449,12 @@ fn test_base_correlation_bounds_after_bucket_shock() {
         )
         .expect("valid period plan"),
     );
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let as_of = date!(2025 - 01 - 01);
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
@@ -519,13 +516,12 @@ fn test_vol_surface_non_negative_after_parallel_shock() {
         )
         .expect("valid period plan"),
     );
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let as_of = date!(2025 - 01 - 01);
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };
@@ -618,12 +614,11 @@ fn test_vol_surface_non_negative_after_bucket_shock() {
         )
         .expect("valid period plan"),
     );
-    let engine = ScenarioEngine::new();
+    let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
-        rate_bindings: None,
         calendar: None,
         as_of,
     };

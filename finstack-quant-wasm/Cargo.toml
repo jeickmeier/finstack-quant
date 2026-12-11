@@ -31,8 +31,7 @@ finstack-quant-factor = { path = "../finstack-quant/factor", version = "0.11.0-d
 finstack-quant-scenarios = { path = "../finstack-quant/scenarios", version = "0.11.0-dev.202610210600" }
 finstack-quant-portfolio = { path = "../finstack-quant/portfolio", version = "0.11.0-dev.202610210600" }
 # The umbrella crate owns the whole-workspace schema registry and the JSON Schema
-# validator behind every `*.schema` namespace. Its `default` feature includes
-# `jsonschema-validate` and forwards `default` to each domain crate above.
+# validator behind every `*.schema` namespace.
 finstack-quant = { path = "../finstack-quant", version = "0.11.0-dev.202610210600" }
 wasm-bindgen = "0.2.130"
 finstack-quant-wasm-macros = { path = "macros" }
@@ -59,29 +58,20 @@ getrandom = { version = "0.3", features = ["wasm_js"] }
 # facade builds in `mise run wasm-test` resolve `num-traits` without `libm`,
 # get a different metadata hash for it and everything downstream (nalgebra,
 # rust_decimal, every workspace crate), and recompile the graph that
-# `wasm-pack test` just built. See `syn` under `[build-dependencies]`.
+# `wasm-pack test` just built.
 num-traits = { version = "0.2", features = ["libm"] }
-
-# Host-side feature pin, same reason as `num-traits` above: `wasm-bindgen-test`
-# pulls `async-trait`, a proc-macro that enables `syn/full` and `syn/visit-mut`
-# on the host. Without the pin the lib-only build compiles `syn` with fewer
-# features, so every derive crate built on it (serde_derive, thiserror-impl,
-# schemars_derive, ref-cast-impl) changes hash and the crates using those
-# derives recompile. Native builds already resolve these `syn` features.
-[build-dependencies]
-syn = { version = "3", features = ["full", "visit-mut"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 finstack-quant-test-utils = { path = "../finstack-quant/test-utils", version = "0.11.0-dev.202610210600" }
+# `boundary_signatures.rs` parses the `src/api` exports from disk (native
+# only). These are the feature sets the proc-macro side already compiles, so
+# the test reuses those builds instead of adding target-side copies.
+syn = { version = "3", features = ["extra-traits", "full", "visit", "visit-mut"] }
+quote = "1"
+proc-macro2 = "1"
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"
-# `Currency::iter()` in the currency-statics coverage test
-strum = { workspace = true }
-# `boundary_signatures.rs` parses the `src/api` exports
-syn = { version = "2", default-features = false, features = ["full", "parsing", "printing"] }
-quote = { version = "1", default-features = false }
-proc-macro2 = { version = "1", default-features = false }
 
 # Features
 #

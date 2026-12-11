@@ -13,8 +13,7 @@ use crate::monte_carlo::traits::ProcessMetadata;
 use finstack_quant_core::math::linalg::validate_correlation_matrix;
 
 /// Parameters for a multi-dimensional Ornstein-Uhlenbeck process.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MultiOuParams {
     /// Mean-reversion speeds `κ_i` per year.

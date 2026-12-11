@@ -132,7 +132,7 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
     use crate::bindings::scenarios::operation_spec::{
         PyCurveKind, PyTenorMatchMode, PyTimeRollMode,
     };
-    use crate::bindings::statements::types::{PyForecastMethod, PyNodeType, PyNumericMode};
+    use crate::bindings::statements::types::{PyForecastMethod, PyNodeType};
     use crate::bindings::statements_analytics::corkscrew::PyAccountType;
     use crate::bindings::statements_analytics::ecl::PyStage;
     use crate::bindings::statements_analytics::templates_real_estate::{
@@ -181,7 +181,6 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
         PyTimeRollMode,
         PyNodeType,
         PyForecastMethod,
-        PyNumericMode,
         PyStage,
         PyAccountType,
         PyLeaseGrowthConvention,

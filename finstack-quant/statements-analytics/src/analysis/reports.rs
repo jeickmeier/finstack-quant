@@ -378,8 +378,7 @@ pub(crate) fn trailing_sum_at(
 }
 
 /// Explicit node mapping for [`credit_assessment`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditAssessmentConfig {
     /// Statement node holding period-end gross debt (e.g., `"total_debt"`).
@@ -582,8 +581,7 @@ fn infer_assessment_currency(
 /// One period's structured credit metrics. Each metric is `None` when it
 /// cannot be computed for that period (e.g. an incomplete TTM window, mixed
 /// scalar/monetary representations, or different input currencies).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreditAssessmentPoint {
     /// Period identifier rendered as a string (e.g. `"2025Q4"`).
     pub period: String,
@@ -701,7 +699,7 @@ fn credit_assessment_period_index(
 /// # Examples
 ///
 /// ```rust
-/// # use finstack_quant_statements::evaluator::StatementResult;
+/// # use finstack_quant_statements::evaluator::{ResultCell, StatementResult};
 /// # use finstack_quant_core::dates::{Period, PeriodCalendar, PeriodId, PeriodPlan};
 /// # use finstack_quant_statements_analytics::analysis::{credit_assessment, CreditAssessmentConfig};
 /// let q4 = PeriodId::quarter(2025, 4)?;
@@ -713,7 +711,7 @@ fn credit_assessment_period_index(
 ///     is_actual: false,
 /// };
 /// results.periods = Some(PeriodPlan::new(PeriodCalendar::Gregorian, vec![period])?);
-/// results.set_scalar("total_debt", q4, 300.0)?;
+/// results.set_cell("total_debt", q4, ResultCell::scalar(300.0)?);
 /// let cfg = CreditAssessmentConfig::standard();
 /// let assessment = credit_assessment(&results, q4, &cfg)?;
 /// assert_eq!(assessment.period, "2025Q4");
@@ -721,8 +719,7 @@ fn credit_assessment_period_index(
 /// assert!(credit_assessment(&results, PeriodId::annual(2025).expect("valid annual period"), &cfg).is_err());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreditAssessment {
     /// Assessment period rendered as a string (e.g. `"2025Q4"`).
     pub period: String,
@@ -922,6 +919,7 @@ impl CreditAssessment {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::HandSetResult;
     use finstack_quant_core::dates::PeriodKind;
 
     /// Record every period a node has a value in as a result period; only the

@@ -1267,6 +1267,48 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
 /// betas, `adder_vol_annualized = 3.0`) used by the idiosyncratic
 /// residual-variance tests.
 fn credit_hierarchy_model() -> FactorModel {
+    credit_hierarchy_model_with(UnmatchedPolicy::Warn)
+}
+
+fn credit_hierarchy_model_with(unmatched_policy: UnmatchedPolicy) -> FactorModel {
+    FactorModel::from_config(credit_hierarchy_config(unmatched_policy)).unwrap()
+}
+
+/// The hierarchy config plus a rates factor on USD-OIS, cascaded ahead of
+/// the credit matcher, so a Strict run matches every dependency of
+/// `canonical_credit_bond`.
+fn credit_hierarchy_model_with_rates(unmatched_policy: UnmatchedPolicy) -> FactorModel {
+    let mut config = credit_hierarchy_config(unmatched_policy);
+    let rates = FactorDefinition {
+        id: FactorId::new("rates"),
+        factor_type: FactorType::Rates,
+        market_mapping: MarketMapping::CurveParallel {
+            curve_ids: vec![CurveId::new("USD-OIS")],
+            units: BumpUnits::RateBp,
+        },
+        description: None,
+    };
+    config.matching = MatchingConfig::Cascade(vec![
+        MatchingConfig::MappingTable(vec![MappingRule {
+            dependency_filter: DependencyFilter {
+                id: Some("USD-OIS".into()),
+                ..Default::default()
+            },
+            attribute_filter: Default::default(),
+            factor_id: rates.id.clone(),
+        }]),
+        config.matching,
+    ]);
+    config.factors.push(rates);
+    config.covariance = FactorCovarianceMatrix::new(
+        config.factors.iter().map(|f| f.id.clone()).collect(),
+        vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    )
+    .unwrap();
+    FactorModel::from_config(config).unwrap()
+}
+
+fn credit_hierarchy_config(unmatched_policy: UnmatchedPolicy) -> FactorModelConfig {
     use finstack_quant_factor::CreditHierarchicalConfig;
     use finstack_quant_factor::credit::hierarchy::{
         AdderVolSource, CreditHierarchySpec, HierarchyDimension, IssuerBetaMode, IssuerBetaRow,
@@ -1316,7 +1358,7 @@ fn credit_hierarchy_model() -> FactorModel {
         vec![1.0, 0.0, 0.0, 1.0],
     )
     .unwrap();
-    FactorModel::from_config(FactorModelConfig {
+    FactorModelConfig {
         factors,
         covariance,
         matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
@@ -1330,9 +1372,8 @@ fn credit_hierarchy_model() -> FactorModel {
 
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
-        unmatched_policy: Some(UnmatchedPolicy::Warn),
-    })
-    .unwrap()
+        unmatched_policy: Some(unmatched_policy),
+    }
 }
 
 /// Portfolio holding `canonical_credit_bond` positions with the given
@@ -1492,12 +1533,11 @@ fn credit_idiosyncratic_variance_is_zero_for_flat_issuer_book() {
 }
 
 #[test]
-fn credit_index_factor_routing_matches_full_hazard_and_correlation_repricing() {
+fn credit_index_factor_routing_matches_full_correlation_repricing() {
     use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
     let (tranche, market, as_of) = crate::dependencies::tests::credit_index_fixture();
     let factors: Vec<_> = [
         ("discount", "USD-OIS", FactorType::Rates),
-        ("hazard", "INDEX-HZ", FactorType::Credit),
         (
             "correlation",
             "INDEX-BC",
@@ -1518,31 +1558,29 @@ fn credit_index_factor_routing_matches_full_hazard_and_correlation_repricing() {
     let model = FactorModel::from_config(FactorModelConfig {
         covariance: FactorCovarianceMatrix::new(
             factors.iter().map(|factor| factor.id.clone()).collect(),
-            vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            vec![1.0, 0.0, 0.0, 1.0],
         )
         .expect("covariance"),
         matching: MatchingConfig::MappingTable(
-            [
-                ("discount", "USD-OIS"),
-                ("hazard", "INDEX-HZ"),
-                ("correlation", "INDEX-BC"),
-            ]
-            .into_iter()
-            .map(|(factor, curve)| MappingRule {
-                dependency_filter: DependencyFilter {
-                    id: Some(curve.into()),
-                    ..Default::default()
-                },
-                attribute_filter: Default::default(),
-                factor_id: FactorId::new(factor),
-            })
-            .collect(),
+            [("discount", "USD-OIS"), ("correlation", "INDEX-BC")]
+                .into_iter()
+                .map(|(factor, curve)| MappingRule {
+                    dependency_filter: DependencyFilter {
+                        id: Some(curve.into()),
+                        ..Default::default()
+                    },
+                    attribute_filter: Default::default(),
+                    factor_id: FactorId::new(factor),
+                })
+                .collect(),
         ),
         factors: factors.clone(),
 
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
-        unmatched_policy: None,
+        // INDEX-HZ is a knot-built curve with no par spreads, so a credit
+        // factor cannot map it (see `curve_mapped_credit_factor_without_a_recipe_fails`).
+        unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .expect("factor model");
     let portfolio = Portfolio::builder("tranche-book")
@@ -1564,8 +1602,8 @@ fn credit_index_factor_routing_matches_full_hazard_and_correlation_repricing() {
     let assignments = model
         .assign_factors(&portfolio, &market)
         .expect("assignment");
-    assert!(assignments.unmatched.is_empty());
-    assert_eq!(assignments.assignments[0].mappings.len(), 3);
+    assert_eq!(assignments.unmatched.len(), 1);
+    assert_eq!(assignments.assignments[0].mappings.len(), 2);
     let matrix = model
         .compute_sensitivities(&portfolio, &market, as_of)
         .expect("sensitivities");
@@ -1574,26 +1612,16 @@ fn credit_index_factor_routing_matches_full_hazard_and_correlation_repricing() {
     let full_matrix = engine
         .compute_sensitivities(&positions, &factors, &market, as_of, Currency::USD)
         .expect("full matrix");
-    for (factor_idx, bump_fn) in [
-        (
-            1,
-            (|spec| MarketBump::HazardCurve {
-                id: "INDEX-HZ".into(),
-                spec,
-            }) as fn(BumpSpec) -> MarketBump,
-        ),
-        (
-            2,
-            (|spec: BumpSpec| MarketBump::BaseCorrelation {
-                id: "INDEX-BC".into(),
-                spec: BumpSpec {
-                    units: BumpUnits::Fraction,
-                    value: spec.value / 10_000.0,
-                    ..spec
-                },
-            }) as fn(BumpSpec) -> MarketBump,
-        ),
-    ] {
+    let factor_idx = 1;
+    let bump_fn = |spec: BumpSpec| MarketBump::BaseCorrelation {
+        id: "INDEX-BC".into(),
+        spec: BumpSpec {
+            units: BumpUnits::Fraction,
+            value: spec.value / 10_000.0,
+            ..spec
+        },
+    };
+    {
         let up = market
             .bump(vec![bump_fn(BumpSpec::parallel_bp(1.0))])
             .expect("up market");
@@ -1646,4 +1674,248 @@ fn default_unmatched_policy_rejects_unmapped_risk() {
         .analyze(&portfolio, &MarketContext::new(), date!(2025 - 01 - 01))
         .expect_err("unmapped risk must not be returned as zero risk");
     assert!(error.to_string().contains("No factor matched"));
+}
+
+/// S15 (S-2, D6). A credit factor mapped to an explicit hazard curve bumps
+/// the curve's CDS par spreads by 1bp and recalibrates, the same "credit
+/// 1bp" the hierarchy factors use. On the flat 100bp, R = 40% issuer curve a
+/// 1bp par-spread move is about a 1/(1 − R) ≈ 1.67bp intensity move, so the
+/// curve-mapped exposure is ≈ 1.67× the intensity-bump exposure.
+/// (Before: the curve-mapped exposure WAS the intensity-bump exposure.)
+#[test]
+fn curve_mapped_credit_factor_is_a_par_spread_bp() {
+    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    let as_of = date!(2024 - 01 - 01);
+    let curve_id = CurveId::new("ISSUER-B-HAZ");
+    let market = credit_market(as_of, curve_id.clone());
+    let bond = canonical_credit_bond(curve_id.clone());
+    let pv = |market: &MarketContext| bond.value_raw(market, as_of).expect("PV");
+
+    // Independent par-spread reprice: shock the stored quotes, re-solve.
+    let with_curve = |curve| market.clone().insert(curve).expect("insert curve");
+    let par_spread = (pv(&with_curve(
+        bump_credit_spreads(&market, &curve_id, 1.0).unwrap(),
+    )) - pv(&with_curve(
+        bump_credit_spreads(&market, &curve_id, -1.0).unwrap(),
+    ))) / 2.0;
+    let intensity_bump = |bp: f64| {
+        market
+            .bump(vec![MarketBump::HazardCurve {
+                id: curve_id.clone(),
+                spec: BumpSpec::parallel_bp(bp),
+            }])
+            .expect("intensity bump")
+    };
+    let intensity = (pv(&intensity_bump(1.0)) - pv(&intensity_bump(-1.0))) / 2.0;
+    let ratio = par_spread / intensity;
+    assert!(
+        (ratio - 1.0 / 0.6).abs() < 0.1,
+        "a par-spread bp is ~1/(1-R) intensity bp, got ratio {ratio}"
+    );
+
+    let factor = FactorDefinition {
+        id: FactorId::new("credit::issuer-b"),
+        factor_type: FactorType::Credit,
+        market_mapping: MarketMapping::CurveParallel {
+            curve_ids: vec![curve_id.clone()],
+            units: BumpUnits::RateBp,
+        },
+        description: None,
+    };
+    let engine = DeltaBasedEngine::new(BumpSizeConfig::default());
+    let positions = [("bond".into(), &bond as &dyn Instrument, 1.0)];
+    let curve_mapped = engine
+        .compute_sensitivities(&positions, &[factor], &market, as_of, Currency::USD)
+        .expect("sensitivities")
+        .delta(0, 0)
+        .expect("in range");
+    assert!(
+        (curve_mapped - par_spread).abs() < 1e-8 * par_spread.abs(),
+        "curve-mapped credit exposure {curve_mapped} must be the par-spread exposure \
+         {par_spread} (intensity exposure {intensity})"
+    );
+
+    // The hierarchy path with β = 1 reports the same number.
+    let hierarchy = credit_hierarchy_model()
+        .compute_sensitivities(
+            &credit_bond_portfolio(as_of, &curve_id, &[("bond", 1.0)]),
+            &market,
+            as_of,
+        )
+        .expect("hierarchy sensitivities")
+        .delta(0, 0)
+        .expect("in range");
+    assert!(
+        (hierarchy - curve_mapped).abs() < 1e-8 * par_spread.abs(),
+        "hierarchy {hierarchy} vs curve-mapped {curve_mapped}"
+    );
+}
+
+/// S15 (D6). A hazard curve with no calibration recipe has no par spreads to
+/// bump, so a curve-mapped credit factor on it fails, naming the curve,
+/// instead of silently bumping intensity.
+#[test]
+fn curve_mapped_credit_factor_without_a_recipe_fails() {
+    let (tranche, market, as_of) = crate::dependencies::tests::credit_index_fixture();
+    let factor = FactorDefinition {
+        id: FactorId::new("hazard"),
+        factor_type: FactorType::Credit,
+        market_mapping: MarketMapping::CurveParallel {
+            curve_ids: vec![CurveId::new("INDEX-HZ")],
+            units: BumpUnits::RateBp,
+        },
+        description: None,
+    };
+    let engine = DeltaBasedEngine::new(BumpSizeConfig::default());
+    let positions = [("tranche".into(), &tranche as &dyn Instrument, 1.0)];
+    let err = engine
+        .compute_sensitivities(&positions, &[factor], &market, as_of, Currency::USD)
+        .expect_err("no recipe, no par spreads");
+    assert!(err.to_string().contains("INDEX-HZ"), "{err}");
+}
+
+/// S15 (S-3). The free sensitivity entry point takes factors with no config:
+/// an equity factor with no tickers bumps nothing and would report a zero
+/// column, so it is rejected naming the factor.
+#[test]
+fn free_sensitivities_reject_a_factor_naming_no_market_object() {
+    let as_of = date!(2024 - 01 - 01);
+    let curve_id = CurveId::new("ISSUER-B-HAZ");
+    let market = credit_market(as_of, curve_id.clone());
+    let portfolio = credit_bond_portfolio(as_of, &curve_id, &[("bond", 1.0)]);
+    let factor = FactorDefinition {
+        id: FactorId::new("equity::typo"),
+        factor_type: FactorType::Equity,
+        market_mapping: MarketMapping::EquitySpot { tickers: vec![] },
+        description: None,
+    };
+    let err = crate::sensitivity::compute_factor_sensitivities(
+        &portfolio,
+        &[factor],
+        &market,
+        as_of,
+        None,
+    )
+    .expect_err("empty mapping");
+    assert!(err.to_string().contains("equity::typo"), "{err}");
+}
+
+/// A bond on issuer `issuer_id` (a name the hierarchy model has no calibrated
+/// row for unless it is ISSUER-B), on the calibrated ISSUER-B-HAZ curve.
+fn issuer_bond_portfolio(as_of: Date, curve_id: &CurveId, issuer_id: &str) -> Portfolio {
+    use finstack_quant_factor::ISSUER_ID_META_KEY;
+    let mut bond = canonical_credit_bond(curve_id.clone());
+    bond.attributes = Attributes::new()
+        .with_meta(ISSUER_ID_META_KEY, issuer_id)
+        .with_meta("rating", "B");
+    Portfolio::builder("portfolio")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(
+            Position::new(
+                "pos-new-issuer",
+                DUMMY_ENTITY_ID,
+                "inst",
+                Arc::new(bond),
+                1.0,
+                PositionUnit::Units,
+            )
+            .unwrap(),
+        )
+        .build()
+        .unwrap()
+}
+
+/// S15 (F4-4). An issuer added after calibration loads on the systematic
+/// credit factors but has no calibrated idiosyncratic vol, so its specific
+/// risk is missing from the residual. Under Warn the decomposition lists the
+/// position and issuer as unmodelled; under Strict the run fails naming them.
+#[test]
+fn uncalibrated_issuer_specific_risk_is_reported_or_rejected() {
+    use finstack_quant_factor::risk::UnmodelledReason;
+    let as_of = date!(2024 - 01 - 01);
+    let curve_id = CurveId::new("ISSUER-B-HAZ");
+    let market = credit_market(as_of, curve_id.clone());
+    let portfolio = issuer_bond_portfolio(as_of, &curve_id, "ISSUER-NEW");
+
+    let decomposition = credit_hierarchy_model()
+        .analyze(&portfolio, &market, as_of)
+        .expect("Warn run");
+    assert!(
+        decomposition.unmodelled_risk.iter().any(|entry| {
+            entry.position_id == "pos-new-issuer"
+                && entry.reason
+                    == UnmodelledReason::UncalibratedIssuer {
+                        issuer_id: Some("ISSUER-NEW".to_string()),
+                    }
+        }),
+        "{:?}",
+        decomposition.unmodelled_risk
+    );
+
+    let err = credit_hierarchy_model_with_rates(UnmatchedPolicy::Strict)
+        .analyze(&portfolio, &market, as_of)
+        .expect_err("Strict run");
+    assert!(err.to_string().contains("ISSUER-NEW"), "{err}");
+
+    // A calibrated issuer leaves nothing unmodelled.
+    let calibrated = credit_hierarchy_model_with_rates(UnmatchedPolicy::Strict)
+        .analyze(
+            &issuer_bond_portfolio(as_of, &curve_id, "ISSUER-B"),
+            &market,
+            as_of,
+        )
+        .expect("calibrated issuer");
+    assert!(calibrated.unmodelled_risk.is_empty());
+}
+
+/// S15 (F4-8). Under Warn a dependency no factor matches is dropped from the
+/// risk; the decomposition lists it instead of only logging it.
+#[test]
+fn warn_policy_lists_unmatched_dependencies_in_the_decomposition() {
+    use finstack_quant_factor::risk::UnmodelledReason;
+    let as_of = date!(2024 - 01 - 01);
+    let curve_id = CurveId::new("ISSUER-B-HAZ");
+    let market = credit_market(as_of, curve_id.clone());
+    // A rates-only model: the bond's hazard curve matches no factor.
+    let factor = FactorDefinition {
+        id: FactorId::new("rates"),
+        factor_type: FactorType::Rates,
+        market_mapping: MarketMapping::CurveParallel {
+            curve_ids: vec![CurveId::new("USD-OIS")],
+            units: BumpUnits::RateBp,
+        },
+        description: None,
+    };
+    let model = FactorModel::from_config(FactorModelConfig {
+        covariance: FactorCovarianceMatrix::new(vec![factor.id.clone()], vec![1.0]).unwrap(),
+        matching: MatchingConfig::MappingTable(vec![MappingRule {
+            dependency_filter: DependencyFilter {
+                id: Some("USD-OIS".into()),
+                ..Default::default()
+            },
+            attribute_filter: Default::default(),
+            factor_id: factor.id.clone(),
+        }]),
+        factors: vec![factor],
+        risk_measure: RiskMeasure::Variance,
+        bump_config: None,
+        unmatched_policy: Some(UnmatchedPolicy::Warn),
+    })
+    .unwrap();
+    let portfolio = credit_bond_portfolio(as_of, &curve_id, &[("bond", 1.0)]);
+
+    let decomposition = model.analyze(&portfolio, &market, as_of).expect("Warn run");
+    assert!(
+        decomposition.unmodelled_risk.iter().any(|entry| {
+            entry.position_id == "bond"
+                && matches!(
+                    &entry.reason,
+                    UnmodelledReason::UnmatchedDependency { dependency }
+                        if dependency.contains("ISSUER-B-HAZ")
+                )
+        }),
+        "{:?}",
+        decomposition.unmodelled_risk
+    );
 }

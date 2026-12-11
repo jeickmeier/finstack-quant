@@ -954,7 +954,7 @@ def test_factor_assignment_report_to_unmatched_dataframe() -> None:
 
 def test_credit_vol_report_to_level_dataframe() -> None:
     """One row per hierarchy level; columns built explicitly, not via serde."""
-    report = build_credit_vol_report(_credit_vol_decomposition(), _credit_model())
+    report = build_credit_vol_report(_credit_vol_decomposition(), _credit_model(), by_position=False)
     df = report.to_level_table().to_pandas()
 
     assert isinstance(df, pd.DataFrame)
@@ -1183,6 +1183,10 @@ def test_portfolio_valuation_to_dataframe_matches_arrow_columns() -> None:
         "fx_triangulated",
         "risk_metrics_complete",
         "risk_error",
+        "risk_error_kind",
+        "failed_metric",
+        "withheld_metrics",
+        "inapplicable_metrics",
     ]
     assert len(df) == len(valuation) == 1
     assert df.iloc[0]["position_id"] == "USD-POS"
@@ -1268,12 +1272,35 @@ def _portfolio_metrics() -> PortfolioMetrics:
     return PortfolioMetrics.from_json(
         json.dumps({
             "aggregated": {
-                "pv_base": {"metric_id": "pv_base", "total": 300.0, "by_entity": {"FUND": 300.0}},
-                "dv01": {"metric_id": "dv01", "total": -12.0, "by_entity": {"FUND": -12.0}},
+                "pv_base": {
+                    "metric_id": "pv_base",
+                    "basis": {"aggregation": "native_money", "shock": "none"},
+                    "currency": "USD",
+                    "total": 300.0,
+                    "by_entity": {"FUND": 300.0},
+                },
+                "dv01": {
+                    "metric_id": "dv01",
+                    "basis": {"aggregation": "native_money", "shock": "direct_rate"},
+                    "currency": "USD",
+                    "total": -12.0,
+                    "by_entity": {"FUND": -12.0},
+                },
             },
             "by_position": {
-                "P1": {"currency": "USD", "metrics": {"pv_base": 200.0, "dv01": -8.0}},
-                "P2": {"currency": "EUR", "metrics": {"pv_base": 100.0}},
+                "P1": {
+                    "currency": "USD",
+                    "metrics": {"pv_base": 200.0, "dv01": -8.0},
+                    "metric_bases": {
+                        "pv_base": {"aggregation": "native_money", "shock": "none"},
+                        "dv01": {"aggregation": "native_money", "shock": "direct_rate"},
+                    },
+                },
+                "P2": {
+                    "currency": "EUR",
+                    "metrics": {"pv_base": 100.0},
+                    "metric_bases": {"pv_base": {"aggregation": "native_money", "shock": "none"}},
+                },
             },
         })
     )
@@ -1283,7 +1310,20 @@ def test_portfolio_metrics_to_dataframe_is_aggregated_table() -> None:
     df = _portfolio_metrics().to_pandas()
 
     assert isinstance(df, pd.DataFrame)
-    assert list(df.columns) == ["metric_id", "total"]
+    assert list(df.columns) == [
+        "metric_id",
+        "total",
+        "positions_degraded",
+        "positions_inapplicable",
+        "values_skipped",
+        "basis",
+        "currency",
+        "theta_period_days",
+        "missing_positions",
+        "complete",
+    ]
+    assert df["complete"].all()
+    assert json.loads(df.iloc[1]["basis"])["shock"] == "direct_rate"
     assert len(df) == 2
     assert list(df["metric_id"]) == ["pv_base", "dv01"]
 
@@ -1293,7 +1333,7 @@ def test_portfolio_metrics_to_position_dataframe_is_long_format() -> None:
     df = _portfolio_metrics().to_position_table().to_pandas()
 
     assert isinstance(df, pd.DataFrame)
-    assert list(df.columns) == ["metric_id", "position_id", "currency", "value"]
+    assert list(df.columns) == ["metric_id", "position_id", "currency", "value", "unit", "basis"]
     assert len(df) == 3
     assert list(df["position_id"]) == ["P1", "P1", "P2"]
     assert df[df["position_id"] == "P2"].iloc[0]["currency"] == "EUR"

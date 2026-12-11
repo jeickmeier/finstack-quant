@@ -60,6 +60,8 @@ fn optimization_result_schema_matches_serde_wire_type() {
             "trades",
             "constraint_slacks",
             "binding_constraints",
+            "degraded_positions",
+            "missing_metric_positions",
             "label",
         ])
     );

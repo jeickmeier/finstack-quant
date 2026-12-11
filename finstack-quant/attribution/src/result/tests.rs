@@ -1,9 +1,6 @@
 use super::pnl::PnlAttribution;
 use super::types::{AttributionMethod, PnlBucket};
-use crate::{
-    CarryDetail, CreditFactorAttribution, CrossFactorDetail, LevelPnl, RatesCurvesAttribution,
-    SourceLine,
-};
+use crate::{CarryDetail, CreditFactorAttribution, CrossFactorDetail, LevelPnl, SourceLine};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 use indexmap::IndexMap;
@@ -92,18 +89,7 @@ fn attribution_with_all_details() -> serde_json::Value {
     let details = serde_json::json!({
         "carry_detail": {"total": money, "coupon_income": source,
             "pull_to_par": money, "roll_down": source, "funding_cost": money},
-        "rates_detail": {"by_curve": {"USD-OIS": money},
-            "by_tenor": {"USD-OIS|1Y": money}, "discount_total": money, "forward_total": money},
-        "credit_detail": {"by_curve": {"ACME-HZD": money}, "by_tenor": {"ACME-HZD|1Y": money}},
-        "inflation_detail": {"by_curve": {"US-CPI": money}, "by_tenor": {"US-CPI|1Y": money}},
-        "correlations_detail": {"by_curve": {"CDX-BC": money}},
-        "fx_detail": {"by_pair": {"EUR/USD": money}},
-        "vol_detail": {"by_surface": {"SPX-VOL": money}},
         "cross_factor_detail": {"total": money, "by_pair": {"Rates×Credit": money}},
-        "model_params_detail": {"prepayment": money, "default_rate": money,
-            "recovery_rate": money, "conversion_ratio": money, "other": {"parameter": money}},
-        "scalars_detail": {"dividends": {"SPX": money}, "inflation": {"US-CPI": money},
-            "equity_prices": {"SPX": money}, "commodity_prices": {"OIL": money}},
         "credit_factor_detail": {"model_id": "test/0", "generic_pnl": money,
             "levels": [level], "adder_pnl_total": money, "curve_shape_pnl": money,
             "adder_pnl_by_issuer": {"ACME": money}, "adder_magnitude": money},
@@ -311,12 +297,6 @@ fn explain_renders_nonzero_factors_with_their_children() {
         funding_cost: Some(usd(5)),
     });
     attribution.rates_curves_pnl = usd(50);
-    attribution.rates_detail = Some(RatesCurvesAttribution {
-        by_curve: IndexMap::from([(finstack_quant_core::types::CurveId::new("USD-OIS"), usd(50))]),
-        by_tenor: IndexMap::new(),
-        discount_total: usd(50),
-        forward_total: usd(0),
-    });
     attribution
         .compute_residual()
         .expect("same-currency residual");
@@ -327,7 +307,6 @@ fn explain_renders_nonzero_factors_with_their_children() {
         format!("  │   ├─ Coupon Income: {}", usd(30)),
         format!("  │   └─ Funding Cost: {}", usd(5)),
         format!("  ├─ Rates Curves: {} (50.0%)", usd(50)),
-        format!("  │   ├─ USD-OIS: {}", usd(50)),
         format!("  └─ Residual: {} (10.0%)", usd(10)),
     ]
     .join("\n");

@@ -729,6 +729,41 @@ class PortfolioAttribution(_FactoryOnly):
         """
         ...
 
+    @property
+    def fx_policy(self) -> dict[str, object] | None:
+        """
+        FX policy applied translating positions into the base currency.
+
+        Returns
+        -------
+        dict[str, object] | None
+            ``{"strategy": str, "target_currency": str | None, "notes": str}``
+            (factors at T1 FX, the opening principal's FX move in
+            ``fx_translation_pnl``); ``None`` when every position is already in
+            the base currency.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def notes(self) -> list[str]:
+        """
+        Diagnostic notes merged from the position attributions.
+
+        Returns
+        -------
+        list[str]
+            Notes in position order; empty when no position recorded one.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
     def __repr__(self) -> str: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the reconstruction callable and its arguments for pickle.
@@ -785,8 +820,15 @@ def attribute_portfolio_pnl(
     ValueError
         If either ISO date, or the attribution method or configuration is
         invalid.
+    KeyError
+        If a curve or other market datum a position prices from is missing
+        at either date, or an FX rate needed for the base currency is
+        unavailable.
+    RuntimeError
+        If valuation or attribution fails in computation.
     PortfolioError
-        If valuation, FX conversion, or attribution fails.
+        A ``ValueError`` subclass raised when the attribution fails
+        validation.
 
     Examples
     --------

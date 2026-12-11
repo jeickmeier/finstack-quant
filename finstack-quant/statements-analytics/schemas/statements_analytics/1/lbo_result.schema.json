@@ -1449,6 +1449,88 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Reconciled sources and uses and qualified sponsor returns.",
+  "examples": [
+    {
+      "checks": null,
+      "entry_date": "2025-12-31",
+      "entry_earnings": {
+        "amount": "100",
+        "currency": "USD"
+      },
+      "entry_enterprise_value": {
+        "amount": "800",
+        "currency": "USD"
+      },
+      "exit": {
+        "common_equity_residual": {
+          "amount": "680",
+          "currency": "USD"
+        },
+        "enterprise_value": {
+          "amount": "1080",
+          "currency": "USD"
+        },
+        "funded_irr": 0.285346096817,
+        "funded_moic": 2.125,
+        "net_debt": {
+          "amount": "400",
+          "currency": "USD"
+        },
+        "other_claims": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "sized_irr": 0.285346096817,
+        "sized_moic": 2.125,
+        "sponsor_proceeds": {
+          "amount": "680",
+          "currency": "USD"
+        }
+      },
+      "exit_earnings": {
+        "amount": "120",
+        "currency": "USD"
+      },
+      "exit_valuation_date": "2028-12-31",
+      "funding": {
+        "cash_uses": {
+          "amount": "820",
+          "currency": "USD"
+        },
+        "committed_cash_sources": {
+          "amount": "820",
+          "currency": "USD"
+        },
+        "debt_cash_proceeds": {
+          "amount": "500",
+          "currency": "USD"
+        },
+        "funding_gap": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "opening_debt_face": {
+          "amount": "520",
+          "currency": "USD"
+        },
+        "required_sponsor_cash": {
+          "amount": "320",
+          "currency": "USD"
+        }
+      },
+      "run": {
+        "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
+        "model_content_hash": "sha256:bcf80f099ef1cd01f467ea0f02ef7672572391e8369915149364447dcc44804d",
+        "model_id": "dated-buyout",
+        "observation_cutoff": {
+          "through": "2025-12-31"
+        },
+        "run_id": "sha256:cc81e5663b804726d609e598318f78117de96d191879ff3b0c862fe8c6617be2",
+        "source_snapshot": "actuals-2025-12-31",
+        "valuation_date": "2025-12-31"
+      }
+    }
+  ],
   "properties": {
     "checks": {
       "anyOf": [

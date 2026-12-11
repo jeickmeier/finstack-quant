@@ -896,6 +896,34 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Named covenants, result periods, publication cutoff and units.",
+  "examples": [
+    {
+      "bindings": {
+        "dscr_metric": {
+          "node": "dscr",
+          "unit": {
+            "kind": "ratio"
+          }
+        },
+        "lev_metric": {
+          "node": "leverage",
+          "unit": {
+            "kind": "ratio"
+          }
+        }
+      },
+      "covenant_ids": [
+        "max_lev",
+        "min_dscr"
+      ],
+      "observed_through": "2024-12-31",
+      "periods": [
+        "2025Q1",
+        "2025Q2"
+      ],
+      "scope": "maintenance"
+    }
+  ],
   "properties": {
     "bindings": {
       "additionalProperties": {

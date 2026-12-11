@@ -8,7 +8,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId, PriceId};
 use finstack_quant_core::{Error, Result};
-use finstack_quant_margin::types::RepoMarginSpec;
 use finstack_quant_valuations_core::instruments::Instrument;
 use rust_decimal::Decimal;
 
@@ -25,7 +24,6 @@ struct RepoDefaultSpecs {
     calendar_id: &'static str,
     day_count: DayCount,
     business_day_convention: BusinessDayConvention,
-    triparty: bool,
 }
 
 fn repo_defaults_for_currency(
@@ -37,7 +35,6 @@ fn repo_defaults_for_currency(
             calendar_id: "usny",
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::Following,
-            triparty: false,
         }),
         _ => Err(Error::Validation(format!(
             "No repo defaults for {currency}; use Repo::builder with explicit contract conventions"
@@ -45,47 +42,10 @@ fn repo_defaults_for_currency(
     }
 }
 
-/// Type of repurchase agreement.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[non_exhaustive]
-#[serde(rename_all = "snake_case")]
-pub enum RepoType {
-    /// Term repo with fixed maturity date
-    #[default]
-    Term,
-    /// Open repo that can be terminated with notice
-    Open,
-    /// Overnight repo maturing next business day
-    Overnight,
-}
-
-impl std::fmt::Display for RepoType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            RepoType::Term => write!(f, "term"),
-            RepoType::Open => write!(f, "open"),
-            RepoType::Overnight => write!(f, "overnight"),
-        }
-    }
-}
-
-impl std::str::FromStr for RepoType {
-    type Err = String;
-
-    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
-        match s {
-            "term" => Ok(RepoType::Term),
-            "open" => Ok(RepoType::Open),
-            "overnight" => Ok(RepoType::Overnight),
-            _ => Err(format!("Unknown repo type: {s}")),
-        }
-    }
-}
-
 /// Classification of collateral for repos.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum CollateralType {
@@ -102,8 +62,7 @@ pub enum CollateralType {
 }
 
 /// Specification of collateral backing a repo.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CollateralSpec {
     /// Type of collateral (general vs special)
@@ -183,8 +142,8 @@ impl CollateralSpec {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 #[builder(validate = Repo::validate)]
 pub struct Repo {
@@ -196,29 +155,16 @@ pub struct Repo {
     pub collateral: CollateralSpec,
     /// Repo rate (annual, as decimal)
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub repo_rate: Decimal,
     /// Start date of the repo
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Maturity date of the repo
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Haircut percentage (as decimal, e.g., 0.02 = 2%)
     pub haircut: f64,
-    /// Type of repo
-    pub repo_type: RepoType,
-    /// Whether this is a tri-party repo
-    pub triparty: bool,
     /// Day count convention for interest calculations
     pub day_count: DayCount,
     /// Business day convention
@@ -229,12 +175,6 @@ pub struct Repo {
     pub calendar_id: Option<CalendarId>,
     /// Discount curve identifier for valuation
     pub discount_curve_id: CurveId,
-    /// Optional margin specification for mark-to-market margining.
-    ///
-    /// When present, enables margin call generation, collateral valuation,
-    /// and margin interest calculations. See [`RepoMarginSpec`] for details.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub margin_spec: Option<RepoMarginSpec>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -386,13 +326,10 @@ impl Repo {
             .start_date(adj_start)
             .maturity(maturity)
             .haircut(defaults.haircut)
-            .repo_type(RepoType::Overnight)
-            .triparty(defaults.triparty)
             .day_count(defaults.day_count)
             .business_day_convention(defaults.business_day_convention)
             .calendar_id_opt(Some(cal_id))
             .discount_curve_id(discount_curve_id.into())
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build()
     }
@@ -418,13 +355,10 @@ impl Repo {
             .start_date(start_date)
             .maturity(maturity)
             .haircut(defaults.haircut)
-            .repo_type(RepoType::Term)
-            .triparty(defaults.triparty)
             .day_count(defaults.day_count)
             .business_day_convention(defaults.business_day_convention)
             .calendar_id_opt(Some(defaults.calendar_id.into()))
             .discount_curve_id(discount_curve_id.into())
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build()
     }
@@ -450,13 +384,10 @@ impl Repo {
             .start_date(start_date)
             .maturity(initial_maturity)
             .haircut(defaults.haircut)
-            .repo_type(RepoType::Open)
-            .triparty(defaults.triparty)
             .day_count(defaults.day_count)
             .business_day_convention(defaults.business_day_convention)
             .calendar_id_opt(Some(defaults.calendar_id.into()))
             .discount_curve_id(discount_curve_id.into())
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build()
     }
@@ -595,7 +526,9 @@ impl Repo {
         Money::from_model_value(interest, self.cash_amount.currency())
     }
 
-    /// Calculate total repayment amount (principal + interest).
+    /// Calculate total repayment amount (principal + interest over the
+    /// business-day adjusted term), the amount the cash lender receives at
+    /// the adjusted maturity.
     pub fn total_repayment(&self) -> Result<Money> {
         let interest = self.interest_amount()?;
         self.cash_amount.checked_add(interest)
@@ -709,9 +642,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Repo {
         let (adj_start, adj_maturity) = self.adjusted_dates()?;
 
         let cash_outflow = Money::new(-self.cash_amount.amount(), self.cash_amount.currency())?;
-        let total_repayment = self
-            .cash_amount
-            .checked_add(self.interest_between(adj_start, adj_maturity)?)?;
+        let total_repayment = self.total_repayment()?;
         let interest = total_repayment.checked_sub(self.cash_amount)?;
         let flows = vec![
             {
@@ -885,13 +816,10 @@ mod tests {
             .start_date(start_saturday)
             .maturity(maturity_saturday)
             .haircut(0.02)
-            .repo_type(RepoType::Term)
-            .triparty(false)
             .day_count(DayCount::Act360)
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(Some("target2".into()))
             .discount_curve_id(CurveId::from("USD-OIS"))
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build()
             .expect("Builder should succeed");
@@ -966,13 +894,10 @@ mod tests {
             .start_date(date(2025, 1, 4)) // Saturday
             .maturity(date(2025, 1, 11)) // Saturday
             .haircut(0.02)
-            .repo_type(RepoType::Term)
-            .triparty(false)
             .day_count(DayCount::Act360)
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(None) // No calendar - should cause error
             .discount_curve_id(CurveId::from("USD-OIS"))
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build();
 
@@ -1001,13 +926,10 @@ mod tests {
             .start_date(date(2025, 1, 4))
             .maturity(date(2025, 1, 11))
             .haircut(0.02)
-            .repo_type(RepoType::Term)
-            .triparty(false)
             .day_count(DayCount::Act360)
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(Some("NONEXISTENT_CALENDAR".into()))
             .discount_curve_id(CurveId::from("USD-OIS"))
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build();
         assert!(result.is_err(), "Unknown calendar should error");
@@ -1048,13 +970,10 @@ mod tests {
             .start_date(start_saturday)
             .maturity(maturity_saturday)
             .haircut(0.02)
-            .repo_type(RepoType::Term)
-            .triparty(false)
             .day_count(DayCount::Act360)
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(Some("target2".into()))
             .discount_curve_id(CurveId::from("USD-OIS"))
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build()
             .expect("Weekend repo should build");
@@ -1068,13 +987,10 @@ mod tests {
             .start_date(start_monday)
             .maturity(maturity_monday)
             .haircut(0.02)
-            .repo_type(RepoType::Term)
-            .triparty(false)
             .day_count(DayCount::Act360)
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(Some("target2".into()))
             .discount_curve_id(CurveId::from("USD-OIS"))
-            .margin_spec_opt(None)
             .attributes(Attributes::default())
             .build()
             .expect("Adjusted repo should build");
@@ -1250,7 +1166,6 @@ mod tests {
             usd.business_day_convention,
             BusinessDayConvention::Following
         );
-        assert!(!usd.triparty);
 
         let eur = repo_defaults_for_currency(Currency::EUR);
         assert!(

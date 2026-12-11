@@ -26,21 +26,14 @@ use finstack_quant_valuations_core::impl_instrument_base;
 /// earned but unpaid coupon must be included in `cash`. Shares are delivered
 /// ex-dividend on `delivery_date`. Same-day completed exercise needs no record;
 /// use this state to retain a delayed delivery without replaying the option.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct ConvertibleSettlement {
     /// Date the holder's exercise decision extinguished the debt.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub exercise_date: Date,
     /// Contractual delivery/payment date; not earlier than exercise.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub delivery_date: Date,
     /// Fixed number of shares to deliver, finite and nonnegative.
     pub shares: f64,
@@ -120,8 +113,8 @@ impl<'de> serde::Deserialize<'de> for ConvertibleSettlement {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct ConvertibleBond {
     /// Unique identifier for the instrument.
@@ -129,16 +122,10 @@ pub struct ConvertibleBond {
     /// Principal amount.
     pub notional: Money,
     /// Issue date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
     /// Maturity date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Discount curve identifier for the debt component (risk-free or funding).
     pub discount_curve_id: CurveId,
@@ -246,8 +233,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(ConvertibleBond);
 ///   for credit-curve convertibles rho isolates the equity-leg discounting and
 ///   drift sensitivity while the implied credit spread narrows by the bump;
 ///   the DV01 metric (parallel, all curves) is the full parallel-rate number.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ConvertibleGreeks {
     /// Instrument price
     pub price: f64,
@@ -819,6 +805,18 @@ impl ConvertibleBond {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for ConvertibleBond {
+    fn credit_spread_basis(
+        &self,
+        _id: &finstack_quant_valuations_core::metrics::MetricId,
+    ) -> finstack_quant_valuations_core::metrics::ShockBasis {
+        use finstack_quant_valuations_core::metrics::ShockBasis;
+        if self.credit_curve_id.is_some() {
+            ShockBasis::ParSpread
+        } else {
+            ShockBasis::ZSpread
+        }
+    }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::Convertible,
         crate::FIXED_INCOME
@@ -835,10 +833,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for ConvertibleBond
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
         finstack_quant_valuations_core::pricer::ModelKey::Tree
-    }
-
-    fn notional_draw_date(&self) -> Option<finstack_quant_core::dates::Date> {
-        Some(self.issue_date)
     }
 
     fn includes_valuation_date_cashflows(&self) -> bool {

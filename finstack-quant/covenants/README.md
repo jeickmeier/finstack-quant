@@ -51,9 +51,9 @@ use finstack_quant_covenants::{
 fn main() -> finstack_quant_core::Result<()> {
     let covenant = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        Tenor::quarterly(),
         "max_total_leverage", // the instance label — also the report key
-    );
+    )
+    .with_test_frequency(Tenor::quarterly());
     let mut engine = CovenantEngine::default();
     engine.add_spec(CovenantSpec::with_metric(covenant, "debt_to_ebitda"));
 
@@ -69,8 +69,9 @@ fn main() -> finstack_quant_core::Result<()> {
 }
 ```
 
-`Covenant::new` takes the covenant type, a nominal test frequency, and a
-**label**. The label is the covenant's identity: `Covenant::label`
+`Covenant::new` takes the covenant type and a **label**; an optional nominal
+test frequency (`with_test_frequency`) is descriptive metadata the engine does
+not enforce. The label is the covenant's identity: `Covenant::label`
 holds it, and `evaluate` returns `IndexMap<String, CovenantReport>` keyed by
 it, as does breach history, forecast output, and consequence lookup. Two
 covenants of the same type must carry different labels or they overwrite each
@@ -161,8 +162,8 @@ captured from the effective specification, including window-only covenants.
 
 ## Forward projection
 
-`forecast_covenant_generic(covenant, model, periods, config)` projects one
-covenant across reporting periods; `forecast_breaches_generic(engine, model,
+`forecast_covenant(covenant, series, config)` projects one covenant across
+the dates of a `DatedMetricSeries`; `forecast_breaches_generic(engine, model,
 periods, config)` sweeps a whole engine and returns `Vec<FutureBreach>`. The
 `model` argument is any `ModelTimeSeries` — a two-method trait
 (`get_scalar`, `period_end_date`) — so the crate has no dependency on the

@@ -5,44 +5,43 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_core::money::Money;
 use finstack_quant_margin::Marginable;
-use finstack_quant_margin::constants::DURATION_APPROXIMATION_FACTOR;
 use finstack_quant_margin::types::NettingSetId;
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_margin::types::SimmCreditClassification;
 use finstack_quant_margin::types::SimmSensitivities;
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
-use finstack_quant_valuations_core::margin::netting_set_id_from_spec;
+use finstack_quant_valuations_core::margin::{netting_set_id_from_spec, split_credit_tenor};
 
+/// Reprice `metric` on `instrument`.
+///
+/// # Errors
+///
+/// Propagates the pricing error (for example a missing curve) and fails when
+/// the result does not carry the metric.
 fn repriced_metric(
     instrument: &dyn Instrument,
     market: &MarketContext,
     as_of: Date,
     metric: finstack_quant_valuations_core::metrics::MetricId,
-) -> Option<f64> {
-    let result = instrument
-        .price_with_metrics(
-            market,
-            as_of,
-            std::slice::from_ref(&metric),
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .ok()?;
-    result.measures.get(metric.as_str()).copied()
-}
-
-fn assign_credit_tenor_bucket(years_to_maturity: f64) -> &'static str {
-    use finstack_quant_margin::constants::tenor_buckets::*;
-    match years_to_maturity {
-        y if y <= BUCKET_1Y => "1Y",
-        y if y <= BUCKET_2Y => "2Y",
-        y if y <= BUCKET_3Y => "3Y",
-        y if y <= BUCKET_5Y => "5Y",
-        y if y <= BUCKET_10Y => "10Y",
-        _ => "15Y",
-    }
+) -> Result<f64> {
+    let result = instrument.price_with_metrics(
+        market,
+        as_of,
+        std::slice::from_ref(&metric),
+        finstack_quant_valuations_core::instruments::PricingOptions::default(),
+    )?;
+    result
+        .measures
+        .get(metric.as_str())
+        .copied()
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "SIMM credit delta for '{}': pricing produced no {metric}",
+                instrument.id()
+            ))
+        })
 }
 
 fn extract_reference_entity(credit_curve_id: &str) -> Result<&str> {
@@ -126,8 +125,10 @@ pub(crate) struct CreditSimmTerms<'a> {
 }
 
 /// SIMM credit delta of a CDS or CDS index: the repriced `RiskyPv01` metric
-/// signed by protection side in its tenor bucket, or a flat risky-duration
-/// proxy when curves are unavailable.
+/// signed by protection side in its tenor bucket.
+///
+/// A pricing failure (missing curve) is an error, not a proxy, so portfolio
+/// margin degrades the position instead of reporting a duration estimate.
 pub(crate) fn credit_simm_sensitivities<I: Instrument + Marginable>(
     instrument: &I,
     market: &MarketContext,
@@ -142,49 +143,31 @@ pub(crate) fn credit_simm_sensitivities<I: Instrument + Marginable>(
     }
 
     let years_to_maturity = (raw_days_to_maturity as f64) / CALENDAR_DAYS_PER_YEAR;
-    let tenor = assign_credit_tenor_bucket(years_to_maturity);
+    let tenors = split_credit_tenor(years_to_maturity);
     let side_sign = match terms.side {
         PayReceive::Pay => 1.0,
         PayReceive::Receive => -1.0,
     };
 
-    // Preferred path: repriced RiskyPv01 (respects survival curve, discount
-    // curve, recovery and premium schedule without requiring a recalibration
-    // provider).
-    if let Some(rpv01) = repriced_metric(
+    // Repriced RiskyPv01 respects the survival curve, discount curve,
+    // recovery and premium schedule without a recalibration provider.
+    let rpv01 = repriced_metric(
         instrument,
         market,
         as_of,
         finstack_quant_valuations_core::metrics::MetricId::RiskyPv01,
-    ) {
-        add_classified_credit_delta(
-            &mut sens,
-            Marginable::margin_spec(instrument),
-            terms.qualifier,
-            tenor,
-            side_sign * rpv01,
-        )?;
-        return Ok(sens);
-    }
-
-    // Fallback: flat risky-duration proxy when curves are unavailable.
-    // For par-spread sensitivity CS01, (1 - R) cancels between hazard
-    // calibration and protection PV, leaving duration * notional * 1bp.
-    tracing::warn!(
-        instrument_id = Marginable::id(instrument),
-        "SIMM credit delta falling back to risky-duration proxy: repriced \
-         RiskyPv01 unavailable"
-    );
-    let risky_duration = years_to_maturity * DURATION_APPROXIMATION_FACTOR;
-    let signed_cs01 = side_sign * terms.notional.amount().abs() * risky_duration * ONE_BASIS_POINT;
-    add_classified_credit_delta(
-        &mut sens,
-        instrument.margin_spec(),
-        terms.qualifier,
-        tenor,
-        signed_cs01,
     )?;
-
+    for (tenor, weight) in tenors {
+        if weight > 0.0 {
+            add_classified_credit_delta(
+                &mut sens,
+                Marginable::margin_spec(instrument),
+                terms.qualifier,
+                tenor,
+                weight * side_sign * rpv01,
+            )?;
+        }
+    }
     Ok(sens)
 }
 
@@ -227,6 +210,29 @@ mod tests {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_valuations_test_support::discount_forward_curves as discount_forward_curve_support;
 
+    /// Flat 3% discount curve and a 1.5%-2% hazard curve for `cds`.
+    fn cds_market(cds: &CreditDefaultSwap, as_of: Date) -> MarketContext {
+        use finstack_quant_core::market_data::term_structures::HazardCurve;
+        MarketContext::new()
+            .insert(discount_forward_curve_support::flat_discount_with_tenor(
+                cds.premium_leg.discount_curve_id.as_str(),
+                as_of,
+                0.03,
+                10.0,
+            ))
+            .expect("discount")
+            .insert(
+                HazardCurve::builder(cds.protection_leg.credit_curve_id.as_str())
+                    .base_date(as_of)
+                    .recovery_rate(cds.protection_leg.recovery_rate)
+                    .knots([(1.0, 0.015), (10.0, 0.02)])
+                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                    .build()
+                    .expect("hazard"),
+            )
+            .expect("hazard insert")
+    }
+
     #[test]
     fn cds_marginable_uses_explicit_sector_classification() {
         use finstack_quant_margin::types::{SimmCreditClassification, SimmCreditSector};
@@ -242,7 +248,7 @@ mod tests {
         let as_of = cds.premium_leg.start;
 
         let sensitivities = cds
-            .simm_sensitivities(&MarketContext::new(), as_of)
+            .simm_sensitivities(&cds_market(&cds, as_of), as_of)
             .expect("CDS sensitivities");
 
         assert!(
@@ -400,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn live_cds_simm_uses_repriced_risky_pv01_and_proxy_drops_one_minus_r() {
+    fn live_cds_simm_uses_repriced_risky_pv01_and_fails_without_curves() {
         use finstack_quant_core::market_data::term_structures::HazardCurve;
         use finstack_quant_margin::types::{SimmCreditClassification, SimmCreditSector};
 
@@ -440,27 +446,22 @@ mod tests {
         )
         .expect("repriced RiskyPv01 must succeed without recalibration provider");
         let sens = cds.simm_sensitivities(&market, as_of).expect("simm");
-        let (&(_, _, _), &delta) = sens
-            .credit_qualifying_delta
-            .iter()
-            .next()
-            .expect("delta entry");
+        // The delta is split between the two bracketing credit vertices
+        // (S8); the parts sum to the repriced RiskyPv01.
+        assert!(!sens.credit_qualifying_delta.is_empty());
+        assert!(sens.credit_qualifying_delta.len() <= 2);
+        let delta: f64 = sens.credit_qualifying_delta.values().sum();
         assert!(
             (delta - expected_rpv01).abs() < 1e-10,
             "expected repriced RiskyPv01 {expected_rpv01}, got {delta}"
         );
 
-        // Curve-less fallback must ignore recovery_rate (1 - R cancels in spread CS01).
-        let sens_r40 = cds
-            .simm_sensitivities(&MarketContext::new(), as_of)
-            .expect("fallback r=0.40");
-        cds.protection_leg.recovery_rate = 0.20;
-        let sens_r20 = cds
-            .simm_sensitivities(&MarketContext::new(), as_of)
-            .expect("fallback r=0.20");
-        assert_eq!(
-            sens_r40.credit_qualifying_delta, sens_r20.credit_qualifying_delta,
-            "CS01 fallback proxy must not depend on recovery rate"
+        // S7 (audit F3-4): without curves there is no SIMM credit delta. It
+        // used to be a risky-duration proxy behind a log warning; it must fail
+        // so portfolio margin degrades the position.
+        assert!(
+            cds.simm_sensitivities(&MarketContext::new(), as_of)
+                .is_err()
         );
     }
 }

@@ -11,6 +11,22 @@ use std::any::Any;
 
 use super::pricing_options::PricingOptions;
 
+/// Borrow a concrete instrument as a trait object from an object-safe default method.
+///
+/// The blanket implementation performs the unsizing coercion where the
+/// concrete type is known. Implementors of [`Instrument`] supply no extra code.
+#[doc(hidden)]
+pub trait AsInstrument {
+    /// Return a borrowed view of this same instrument for registered pricing.
+    fn as_instrument(&self) -> &dyn Instrument;
+}
+
+impl<T: Instrument> AsInstrument for T {
+    fn as_instrument(&self) -> &dyn Instrument {
+        self
+    }
+}
+
 /// Unified instrument trait: identity, attributes, and pricing.
 ///
 /// [`value`](Instrument::value) is the rounded NPV. [`value_raw`](Instrument::value_raw)
@@ -107,7 +123,7 @@ use super::pricing_options::PricingOptions;
 /// assert_eq!(boxed.clone_box().id(), "NOTE-1");
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-pub trait Instrument: CashflowProvider + Send + Sync {
+pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     /// Get the instrument's unique identifier.
     ///
     /// Returns a stable string identifier that uniquely identifies this
@@ -311,6 +327,50 @@ pub trait Instrument: CashflowProvider + Send + Sync {
     /// used to change the economic basis of PV itself or unrelated risk measures.
     fn metrics_equivalent(&self) -> Option<Box<dyn Instrument>> {
         None
+    }
+
+    /// Resolve the registered basis under this product's structural conventions.
+    ///
+    /// # Arguments
+    ///
+    /// * `registry` - Active metric registry whose declarations govern sizing and aggregation.
+    /// * `id` - Full metric key, preserving factor and tenor coordinates.
+    fn metric_basis(
+        &self,
+        registry: &crate::metrics::MetricRegistry,
+        id: &MetricId,
+    ) -> Option<crate::metrics::MetricBasis> {
+        let mut basis = registry.declared_basis(id, self.key())?;
+        if basis.shock == crate::metrics::ShockBasis::ParSpread {
+            basis.shock = self.credit_spread_basis(id);
+        }
+        Some(basis)
+    }
+
+    /// Spread being moved by a registered parallel or bucketed CS01 owner.
+    ///
+    /// # Arguments
+    ///
+    /// * `_id` - Emitted key, including any issuer and tenor coordinates.
+    ///   A product may use a different spread for a parallel and a key-rate shock.
+    fn credit_spread_basis(&self, _id: &MetricId) -> crate::metrics::ShockBasis {
+        crate::metrics::ShockBasis::ParSpread
+    }
+
+    /// Resolve a priced basis when child instruments depend on market state.
+    ///
+    /// # Arguments
+    ///
+    /// * `registry` - Active metric registry used by the reporting calculation.
+    /// * `id` - Emitted metric key, preserving factor and tenor coordinates.
+    /// * `_market` - Original pricing market used to resolve child shock conventions.
+    fn metric_basis_in_market(
+        &self,
+        registry: &crate::metrics::MetricRegistry,
+        id: &MetricId,
+        _market: &MarketContext,
+    ) -> Option<crate::metrics::MetricBasis> {
+        self.metric_basis(registry, id)
     }
 
     /// Narrow a metric menu to the entries this instrument can compute.
@@ -604,7 +664,10 @@ pub trait Instrument: CashflowProvider + Send + Sync {
     ///
     /// PV is always returned in [`crate::results::ValuationResult::value`].
     /// Requested metrics are stored in `ValuationResult::measures` and must be
-    /// interpreted using their [`crate::metrics::MetricId`] contracts.
+    /// interpreted using their [`crate::metrics::MetricId`] contracts. With
+    /// [`PricingOptions::retain_base_on_metric_failure`], a failed enrichment
+    /// batch publishes only the model's measures and records the failure in
+    /// [`crate::results::ValuationResult::metric_failure`].
     ///
     /// # Arguments
     ///
@@ -625,7 +688,7 @@ pub trait Instrument: CashflowProvider + Send + Sync {
     ///
     /// Returns error if:
     /// - Required market data is missing
-    /// - Metric calculation fails
+    /// - Metric calculation fails under the default strict policy
     /// - Instrument configuration is invalid
     fn price_with_metrics(
         &self,
@@ -634,36 +697,13 @@ pub trait Instrument: CashflowProvider + Send + Sync {
         metrics: &[MetricId],
         options: PricingOptions,
     ) -> std::result::Result<crate::results::ValuationResult, crate::pricer::PricingError> {
-        let PricingOptions {
-            config,
-            market_history,
-            model,
-            registry,
-            metric_registry,
-            recalibration_provider,
-            explain,
-        } = options;
-        let model = model.unwrap_or_else(|| self.default_model());
-        let registry = registry.unwrap_or_else(|| self.family().shared_pricers());
-        let instrument = self.clone_box();
-        let registry_options = PricingOptions {
-            config,
-            market_history,
-            model: None,
-            registry: None,
-            metric_registry,
-            recalibration_provider,
-            explain,
-        };
-
-        registry.price_with_metrics(
-            instrument.as_ref(),
-            model,
-            market,
-            as_of,
-            metrics,
-            registry_options,
-        )
+        let mut options = options;
+        let model = options.model.take().unwrap_or_else(|| self.default_model());
+        let registry = options
+            .registry
+            .take()
+            .unwrap_or_else(|| self.family().shared_pricers());
+        registry.price_with_metrics(self.as_instrument(), model, market, as_of, metrics, options)
     }
 
     /// Unified market data dependencies for this instrument.
@@ -814,16 +854,44 @@ pub trait Instrument: CashflowProvider + Send + Sync {
         None
     }
 
-    /// Date of the opening notional draw, when the instrument's cashflows
-    /// carry one.
+    /// Date of an opening notional draw that the cashflow schedule carries
+    /// but the PV leaves out.
     ///
-    /// A negative notional flow on this date is the trade-level purchase or
-    /// funding cash that starts the position (a bond's issue date, a
-    /// deposit's effective start): it is not in PV and not buy-and-hold
-    /// period income, so theta and carry exclude it. The default is `None`:
-    /// no opening draw to exclude.
+    /// Period cash (theta, carry, horizon P&L) counts every economic flow
+    /// that leaves PV inside the window. A negative notional flow on this
+    /// date is skipped instead, because it never entered PV: a fixed bond's
+    /// schedule opens with the purchase price on its issue date, while its PV
+    /// values coupons and redemption only. Override only when both hold.
+    /// An instrument whose PV includes the draw before it settles (a
+    /// forward-start deposit, a convertible priced before issue) keeps the
+    /// default `None`, so the draw counts as cash once it is paid.
     fn notional_draw_date(&self) -> Option<Date> {
         None
+    }
+
+    /// Date on which the holder's claim to `flow` leaves PV.
+    ///
+    /// Period cash (theta, carry, horizon P&L) counts a flow in the window
+    /// that contains this date, so the cash enters the window in which PV
+    /// drops it. The default is the payment date. An instrument whose PV
+    /// drops a flow before it is paid overrides this: a bond with an
+    /// ex-coupon rule drops the coupon on its ex-date, and the holder on that
+    /// date keeps the coupon as a receivable. FX conversion of the flow still
+    /// uses its payment date.
+    ///
+    /// # Arguments
+    ///
+    /// * `flow` - Scheduled cashflow from [`CashflowProvider::cashflow_schedule`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the entitlement date cannot be resolved, for
+    /// example an ex-date on an unknown calendar.
+    fn cash_entitlement_date(
+        &self,
+        flow: &finstack_quant_core::cashflow::CashFlow,
+    ) -> finstack_quant_core::Result<Date> {
+        Ok(flow.get_date())
     }
 
     /// Copy of the instrument with its own quoted FX level moved by
@@ -845,43 +913,20 @@ pub trait Instrument: CashflowProvider + Send + Sync {
         None
     }
 
-    /// Value the instrument's legs and report their details, for an
-    /// instrument composed of other instruments.
-    ///
-    /// Metric enrichment calls this before the generic calculators. A
-    /// composite prices each leg with `metrics` through `options`, aggregates
-    /// the additive measures over its holdings and returns the per-leg detail
-    /// for the result envelope; the generic path is then skipped, and the
-    /// details are attached even when `metrics` is empty. The default is
-    /// `Ok(None)`: the instrument is valued as one unit.
+    /// Price the unshocked composite headline, mandatory leg details and actual dependencies.
+    /// Atomic instruments delegate to their registered model by returning `None`.
     ///
     /// # Arguments
     ///
-    /// * `market` - Market the legs are priced in.
-    /// * `as_of` - Valuation date, already resolved through the pricing
-    ///   lifecycle.
-    /// * `metrics` - Metric identifiers requested for the instrument as a
-    ///   whole, in caller order.
-    /// * `options` - Pricing options forwarded to each leg; they carry the
-    ///   pricer and metric registries the instrument itself was priced with.
-    ///
-    /// # Returns
-    ///
-    /// The aggregated measures keyed by metric, with the structured details to
-    /// attach to the valuation result.
+    /// * `pricing` - Scoped access to a single market, date and child registry.
+    /// * `metrics` - Parent menu in request order. An empty menu still requires leg details.
     fn composite_valuation(
         &self,
-        market: &MarketContext,
-        as_of: Date,
+        pricing: &mut crate::pricer::CompositePricing<'_>,
         metrics: &[MetricId],
-        options: PricingOptions,
-    ) -> finstack_quant_core::Result<
-        Option<(
-            indexmap::IndexMap<MetricId, f64>,
-            crate::results::ValuationDetails,
-        )>,
-    > {
-        let _ = (market, as_of, metrics, options);
+    ) -> finstack_quant_core::Result<Option<(crate::results::ValuationResult, MarketDependencies)>>
+    {
+        let _ = (pricing, metrics);
         Ok(None)
     }
 

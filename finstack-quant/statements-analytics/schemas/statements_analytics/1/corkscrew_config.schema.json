@@ -66,6 +66,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Configuration for corkscrew analysis.",
+  "examples": [
+    {
+      "accounts": [
+        {
+          "account_type": "liability",
+          "changes": [
+            "net_borrowing"
+          ],
+          "node_id": "debt"
+        }
+      ],
+      "fail_on_error": false,
+      "tolerance": 0.01
+    }
+  ],
   "properties": {
     "accounts": {
       "default": [],

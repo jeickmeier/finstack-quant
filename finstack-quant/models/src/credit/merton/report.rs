@@ -14,8 +14,7 @@ use super::MertonModel;
 use crate::credit::pd::{MasterScale, MasterScaleResult};
 
 /// Where a [`merton_report`] takes its model from.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MertonReportSource {
     /// A model already specified; it is used as supplied.
@@ -45,8 +44,7 @@ pub enum MertonReportSource {
 }
 
 /// Inputs of one [`merton_report`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MertonReportRequest {
     /// Where the model comes from.
@@ -62,8 +60,7 @@ pub struct MertonReportRequest {
 }
 
 /// Implied equity of a Merton model at the report's maturity.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MertonImpliedEquity {
     /// Implied market value of equity, in the firm's monetary unit.
@@ -74,8 +71,19 @@ pub struct MertonImpliedEquity {
 
 /// A [`MertonReport`] measure that Rust can reject for a model, keyed in
 /// [`MertonReport::errors`] by its field name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum MertonReportMeasure {
     /// [`MertonReport::cds_par_spread`].
@@ -107,8 +115,7 @@ impl MertonReportMeasure {
 /// endogenous debt spread and a CreditGrades model fixes its own CDS recovery, so
 /// a measure Rust rejects for the model is `None`, with its message in `errors`,
 /// and the rest of the report stands.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MertonReport {
     /// The model the report was computed from.

@@ -5,31 +5,34 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_core::money::Money;
 use finstack_quant_margin::Marginable;
-use finstack_quant_margin::constants::DURATION_APPROXIMATION_FACTOR;
 use finstack_quant_margin::types::NettingSetId;
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_margin::types::SimmSensitivities;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::margin::assign_ir_tenor_bucket;
 use finstack_quant_valuations_core::margin::netting_set_id_from_spec;
+use finstack_quant_valuations_core::margin::split_ir_tenor;
 
+/// Repriced key-rate DV01 `(tenor_years, dv01)` of `instrument` across every
+/// curve in `curve_ids`, from the bucketed-DV01 metric.
+///
+/// # Errors
+///
+/// Propagates the pricing error (for example a missing curve) and fails when
+/// pricing produced no bucket for any of the curves.
 fn repriced_bucketed_dv01(
     instrument: &dyn Instrument,
     market: &MarketContext,
     as_of: Date,
     curve_ids: &[finstack_quant_core::types::CurveId],
-) -> Vec<(f64, f64)> {
-    let Ok(result) = instrument.price_with_metrics(
+) -> Result<Vec<(f64, f64)>> {
+    let result = instrument.price_with_metrics(
         market,
         as_of,
         &[finstack_quant_valuations_core::metrics::MetricId::BucketedDv01],
         finstack_quant_valuations_core::instruments::PricingOptions::default(),
-    ) else {
-        return Vec::new();
-    };
+    )?;
     let mut out = Vec::new();
     for curve_id in curve_ids {
         for (&tenor, label) in finstack_quant_valuations_core::metrics::STANDARD_BUCKETS_YEARS
@@ -45,7 +48,13 @@ fn repriced_bucketed_dv01(
             }
         }
     }
-    out
+    if out.is_empty() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "SIMM IR delta for '{}': pricing produced no bucketed DV01 on its rate curves",
+            instrument.id()
+        )));
+    }
+    Ok(out)
 }
 
 impl Marginable for InterestRateSwap {
@@ -66,100 +75,38 @@ impl Marginable for InterestRateSwap {
         let mut sens = SimmSensitivities::new(currency);
 
         let days_to_maturity = (self.float_leg.end - as_of).whole_days().max(0) as f64;
-        let years_to_maturity = days_to_maturity / CALENDAR_DAYS_PER_YEAR;
-
-        if years_to_maturity <= 0.0 {
+        if days_to_maturity / CALENDAR_DAYS_PER_YEAR <= 0.0 {
             return Ok(sens);
         }
 
-        // Preferred path: repriced per-tenor (key-rate) DV01 across every rate
-        // curve the swap depends on. This respects the actual discount curve,
-        // coupon schedule and curve shape rather than a flat
-        // `duration ≈ maturity` proxy. The repriced DV01 sign already reflects
-        // the swap's `side` (the pricer prices the actual swap).
-        let mut rate_curves: Vec<finstack_quant_core::types::CurveId> = self
-            .market_dependencies()
-            .map(|deps| {
-                deps.curves
-                    .discount_curves
-                    .iter()
-                    .chain(deps.curves.forward_curves.iter())
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
-
+        // Repriced per-tenor (key-rate) DV01 across every rate curve the swap
+        // depends on. The sign already reflects the swap's `side`. A pricing
+        // failure (missing curve) is an error: there is no proxy fallback, so
+        // portfolio margin degrades the position instead of reporting a
+        // duration-based estimate as SIMM delta.
+        let deps = self.market_dependencies()?;
+        let mut rate_curves: Vec<finstack_quant_core::types::CurveId> = deps
+            .curves
+            .discount_curves
+            .iter()
+            .chain(deps.curves.forward_curves.iter())
+            .cloned()
+            .collect();
         rate_curves.sort();
         rate_curves.dedup();
 
         let mut bucket_totals: std::collections::BTreeMap<&'static str, f64> =
             std::collections::BTreeMap::new();
-        let mut any_repriced = false;
-        for (tenor, dv01) in repriced_bucketed_dv01(self, market, as_of, &rate_curves) {
-            any_repriced = true;
-            *bucket_totals
-                .entry(assign_ir_tenor_bucket(tenor))
-                .or_insert(0.0) += dv01;
-        }
-
-        if any_repriced {
-            for (bucket, dv01) in bucket_totals {
-                sens.add_ir_delta(currency, bucket, dv01);
-            }
-            return Ok(sens);
-        }
-
-        // Fallback (no market data / pricer unavailable): the flat
-        // duration-proxy DV01 distributed by maturity-overlap weights.
-        tracing::warn!(
-            instrument_id = self.id.as_str(),
-            "SIMM IR delta falling back to duration ≈ maturity proxy: repriced \
-             bucketed DV01 unavailable (missing rate curves?)"
-        );
-        let total_dv01 = self.notional.amount().abs()
-            * years_to_maturity
-            * DURATION_APPROXIMATION_FACTOR
-            * ONE_BASIS_POINT;
-
-        let sign = match self.side {
-            finstack_quant_valuations_core::instruments::PayReceive::Pay => 1.0,
-            finstack_quant_valuations_core::instruments::PayReceive::Receive => -1.0,
-        };
-
-        let buckets: &[(&str, f64, f64)] = &[
-            ("6M", 0.0, 0.5),
-            ("1Y", 0.5, 1.0),
-            ("2Y", 1.0, 2.0),
-            ("3Y", 2.0, 3.0),
-            ("5Y", 3.0, 5.0),
-            ("10Y", 5.0, 10.0),
-            ("15Y", 10.0, 15.0),
-            ("20Y", 15.0, 20.0),
-            ("30Y", 20.0, 50.0),
-        ];
-
-        let mut total_weight = 0.0f64;
-        let mut bucket_weights: Vec<(&str, f64)> = Vec::new();
-        for &(name, lo, hi) in buckets {
-            if years_to_maturity <= lo {
-                break;
-            }
-            let effective_hi = hi.min(years_to_maturity);
-            let weight = effective_hi - lo;
-            if weight > 0.0 {
-                bucket_weights.push((name, weight));
-                total_weight += weight;
+        for (tenor, dv01) in repriced_bucketed_dv01(self, market, as_of, &rate_curves)? {
+            for (vertex, weight) in split_ir_tenor(tenor) {
+                if weight > 0.0 {
+                    *bucket_totals.entry(vertex).or_insert(0.0) += weight * dv01;
+                }
             }
         }
-
-        if total_weight > 0.0 {
-            for (name, weight) in bucket_weights {
-                let fraction = weight / total_weight;
-                let bucket_dv01 = sign * total_dv01 * fraction;
-                sens.add_ir_delta(currency, name, bucket_dv01);
-            }
+        for (bucket, dv01) in bucket_totals {
+            sens.add_ir_delta(currency, bucket, dv01);
         }
-
         Ok(sens)
     }
 
@@ -187,88 +134,9 @@ mod tests {
         Date::from_calendar_date(2024, Month::June, 15).expect("valid date")
     }
 
-    #[test]
-    fn test_irs_marginable() {
-        let start = test_date();
-        let end = Date::from_calendar_date(2029, Month::June, 15).expect("valid date");
-
-        let swap = rates_support::usd_irs_swap(
-            "TEST_IRS",
-            Money::from((100_000_000_i64, Currency::USD)),
-            0.035,
-            start,
-            end,
-            finstack_quant_valuations_core::instruments::PayReceive::Pay,
-        )
-        .expect("swap creation");
-
-        // Without margin spec
-        assert!(swap.margin_spec().is_none());
-        assert!(!swap.has_margin());
-
-        // Calculate sensitivities
-        let market = MarketContext::new();
-        let sens = swap
-            .simm_sensitivities(&market, start)
-            .expect("sensitivities");
-
-        // Should have IR delta
-        assert!(!sens.ir_delta.is_empty());
-        assert!(sens.total_ir_delta().abs() > 0.0);
-    }
-
-    #[test]
-    fn test_irs_multi_tenor_decomposition() {
-        let start = test_date();
-        let end = Date::from_calendar_date(2034, Month::June, 15).expect("valid date");
-
-        let swap = rates_support::usd_irs_swap(
-            "TEST_IRS_10Y",
-            Money::from((100_000_000_i64, Currency::USD)),
-            0.035,
-            start,
-            end,
-            finstack_quant_valuations_core::instruments::PayReceive::Pay,
-        )
-        .expect("swap creation");
-
-        let market = MarketContext::new();
-        let sens = swap
-            .simm_sensitivities(&market, start)
-            .expect("sensitivities");
-
-        assert!(
-            sens.ir_delta.len() > 1,
-            "Expected multi-tenor decomposition"
-        );
-        assert!(
-            sens.total_ir_delta() > 0.0,
-            "Pay fixed gains when floating rates rise"
-        );
-    }
-
-    /// Audit item #10: with a real market the SIMM IR delta must come from a
-    /// repriced (curve-aware) bucketed DV01, not the flat `duration ≈ maturity`
-    /// proxy. We assert the repriced path is taken and that it disagrees with
-    /// the proxy (the proxy ignores discounting / coupon / curve shape).
-    #[test]
-    fn test_irs_simm_uses_repriced_dv01_with_market() {
-        let start = test_date();
-        let end = Date::from_calendar_date(2034, Month::June, 15).expect("valid date");
-        let notional = Money::from((100_000_000_i64, Currency::USD));
-
-        let swap = rates_support::usd_irs_swap(
-            "TEST_IRS_REPRICED",
-            notional,
-            0.035,
-            start,
-            end,
-            finstack_quant_valuations_core::instruments::PayReceive::Pay,
-        )
-        .expect("swap creation");
-
-        // Real market: USD-OIS discount + USD-SOFR-3M forward, both flat at 3%.
-        let market = MarketContext::new()
+    /// USD-OIS discount and USD-SOFR-3M forward curves, both flat at 3%.
+    fn flat_usd_market(start: Date) -> MarketContext {
+        MarketContext::new()
             .insert(discount_forward_curve_support::flat_discount_with_tenor(
                 "USD-OIS", start, 0.03, 30.0,
             ))
@@ -279,28 +147,71 @@ mod tests {
                 0.03,
                 30.0,
             ))
-            .expect("insert market curve");
+            .expect("insert market curve")
+    }
+
+    fn usd_swap(id: &str, end: Date) -> InterestRateSwap {
+        rates_support::usd_irs_swap(
+            id,
+            Money::from((100_000_000_i64, Currency::USD)),
+            0.035,
+            test_date(),
+            end,
+            finstack_quant_valuations_core::instruments::PayReceive::Pay,
+        )
+        .expect("swap creation")
+    }
+
+    #[test]
+    fn test_irs_marginable() {
+        let start = test_date();
+        let swap = usd_swap(
+            "TEST_IRS",
+            Date::from_calendar_date(2029, Month::June, 15).expect("valid date"),
+        );
+        assert!(swap.margin_spec().is_none());
 
         let sens = swap
-            .simm_sensitivities(&market, start)
-            .expect("repriced SIMM sensitivities");
+            .simm_sensitivities(&flat_usd_market(start), start)
+            .expect("sensitivities");
+        assert!(!sens.ir_delta.is_empty());
+        assert!(sens.total_ir_delta().abs() > 0.0);
+    }
 
-        assert!(!sens.ir_delta.is_empty(), "must produce IR delta buckets");
-        let repriced_total = sens.total_ir_delta();
-        assert!(
-            repriced_total.is_finite() && repriced_total.abs() > 0.0,
-            "repriced IR delta must be finite and non-zero, got {repriced_total}"
+    /// S7 (audit F3-4): without its curves a swap has no SIMM IR delta. It
+    /// used to return a `duration ≈ maturity` proxy behind a log warning, so
+    /// portfolio margin reported an estimate as SIMM; it must fail so the
+    /// position is degraded instead.
+    #[test]
+    fn missing_curves_are_an_error_not_a_proxy() {
+        let start = test_date();
+        let swap = usd_swap(
+            "TEST_IRS_NO_CURVES",
+            Date::from_calendar_date(2034, Month::June, 15).expect("valid date"),
         );
+        let error = swap
+            .simm_sensitivities(&MarketContext::new(), start)
+            .expect_err("no curves, no SIMM delta");
+        assert!(error.to_string().contains("USD-OIS"), "{error}");
+    }
 
-        // The flat duration ≈ maturity proxy total (the OLD behavior) for a
-        // ~10y swap: notional × 10 × 0.0001 (DURATION_APPROXIMATION_FACTOR) ×
-        // ONE_BASIS_POINT, signed positive for Pay-fixed. The repriced curve-aware DV01
-        // genuinely differs from this crude proxy.
-        let proxy_total =
-            notional.amount().abs() * 10.0 * DURATION_APPROXIMATION_FACTOR * ONE_BASIS_POINT;
+    #[test]
+    fn test_irs_multi_tenor_decomposition() {
+        let start = test_date();
+        let swap = usd_swap(
+            "TEST_IRS_10Y",
+            Date::from_calendar_date(2034, Month::June, 15).expect("valid date"),
+        );
+        let sens = swap
+            .simm_sensitivities(&flat_usd_market(start), start)
+            .expect("sensitivities");
         assert!(
-            (repriced_total - proxy_total).abs() > 1e-6,
-            "repriced DV01 ({repriced_total}) must differ from the duration proxy ({proxy_total})"
+            sens.ir_delta.len() > 1,
+            "Expected multi-tenor decomposition"
+        );
+        assert!(
+            sens.total_ir_delta() > 0.0,
+            "Pay fixed gains when floating rates rise"
         );
     }
 

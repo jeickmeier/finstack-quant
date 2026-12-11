@@ -417,8 +417,6 @@ fn test_cashflows_currency_consistency() {
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
         )
         .haircut(0.02)
-        .repo_type(finstack_quant_valuations_rates::repo::RepoType::Term)
-        .triparty(false)
         .discount_curve_id("USD-OIS".into())
         .build()
         .expect("explicit repo terms");

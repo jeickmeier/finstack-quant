@@ -25,17 +25,6 @@ fn default_trading_days_per_year() -> f64 {
     finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR
 }
 
-/// Corporate-action treatment of historical equity price observations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum EquityPriceSeriesPolicy {
-    /// Input series is adjusted for splits and contractually relevant distributions.
-    Adjusted,
-    /// Input series contains raw official levels; corporate actions are intentionally retained.
-    Raw,
-}
-
 /// Variance swap instrument.
 ///
 /// A variance swap is a forward contract on realized variance with payoff:
@@ -86,8 +75,8 @@ pub enum EquityPriceSeriesPolicy {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct VarianceSwap {
     /// Unique instrument identifier
@@ -109,23 +98,14 @@ pub struct VarianceSwap {
     /// Strike variance (annualized)
     pub strike_variance: f64,
     /// Start date of observation period
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Contractual end of the observation period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Optional cash-settlement date. Defaults to the adjusted final observation date.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub settlement_date: Option<Date>,
     /// Observation frequency
     pub observation_frequency: Tenor,
@@ -152,13 +132,6 @@ pub struct VarianceSwap {
     #[serde(default = "default_trading_days_per_year")]
     #[builder(default = finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR)]
     pub trading_days_per_year: f64,
-    /// Corporate-action policy applied to all historical price series.
-    ///
-    /// The selected policy is declarative: input series must already conform to
-    /// it. `Adjusted` is appropriate for single-stock variance where splits
-    /// must not create artificial returns; `Raw` is explicit for official index
-    /// levels or contracts whose calculation agent retains raw observations.
-    pub price_series_policy: EquityPriceSeriesPolicy,
     /// Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     #[serde(default)]
     pub open_series_id: Option<String>,
@@ -174,10 +147,7 @@ pub struct VarianceSwap {
     /// Contractual closing fixing immediately before the first Yang–Zhang target bar.
     /// Resolved exactly in the same close series as the target bars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub previous_close_date: Option<Date>,
     /// Pay/receive variance
     pub side: PayReceive,
@@ -286,66 +256,6 @@ impl VarianceSwap {
         Ok(())
     }
 
-    /// Convert vega notional to variance notional.
-    ///
-    /// Traders often quote positions in **vega notional** (sensitivity to 1 vol point change).
-    /// This converts to the variance notional used internally:
-    ///
-    /// ```text
-    /// Notional_variance = Notional_vega / (2 × σ_strike × 0.01)
-    /// ```
-    ///
-    /// where `σ_strike` is the strike volatility (square root of strike variance).
-    ///
-    /// # Arguments
-    ///
-    /// * `vega_notional` - Vega notional amount (P&L per 1 vol point move)
-    /// * `strike_vol` - Strike volatility as a decimal (e.g., 0.20 for 20%)
-    ///
-    /// # Returns
-    ///
-    /// Variance notional amount (P&L per unit of variance)
-    ///
-    /// # Panics
-    ///
-    /// Returns 0.0 if `strike_vol <= 0.0` to avoid division by zero.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use finstack_quant_valuations_equity::variance_swap::VarianceSwap;
-    ///
-    /// // $100,000 vega notional at 20% strike vol → $25,000,000 variance notional
-    /// let var_notional = VarianceSwap::vega_to_variance_notional(100_000.0, 0.20);
-    /// assert!((var_notional - 25_000_000.0).abs() < 1e-6);
-    /// ```
-    pub fn vega_to_variance_notional(vega_notional: f64, strike_vol: f64) -> f64 {
-        if strike_vol <= 0.0 {
-            return 0.0;
-        }
-        vega_notional / (2.0 * strike_vol * 0.01)
-    }
-
-    /// Convert variance notional to vega notional.
-    ///
-    /// Inverse of [`vega_to_variance_notional`](Self::vega_to_variance_notional):
-    ///
-    /// ```text
-    /// Notional_vega = Notional_variance × 2 × σ_strike × 0.01
-    /// ```
-    ///
-    /// # Arguments
-    ///
-    /// * `variance_notional` - Variance notional amount
-    /// * `strike_vol` - Strike volatility as a decimal (e.g., 0.20 for 20%)
-    ///
-    /// # Returns
-    ///
-    /// Vega notional amount (P&L per 1 vol point move)
-    pub fn variance_to_vega_notional(variance_notional: f64, strike_vol: f64) -> f64 {
-        variance_notional * 2.0 * strike_vol * 0.01
-    }
-
     /// Close-price series id: `close_series_id`, else `spot_id`.
     pub(crate) fn close_series_id(&self) -> &str {
         self.close_series_id
@@ -374,7 +284,6 @@ impl VarianceSwap {
             .side(PayReceive::Receive)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Act365F)
-            .price_series_policy(EquityPriceSeriesPolicy::Adjusted)
             .attributes(Attributes::new())
             .build()
     }
@@ -437,32 +346,6 @@ impl VarianceSwap {
             self.notional.amount() * variance_diff * sign,
             self.notional.currency(),
         )
-    }
-
-    /// Calculate the fraction of time elapsed in the observation period.
-    pub fn time_elapsed_fraction(&self, as_of: Date) -> f64 {
-        if as_of <= self.start_date {
-            return 0.0;
-        }
-        let final_observation = self.final_observation_date().unwrap_or(self.maturity);
-        if as_of >= final_observation {
-            return 1.0;
-        }
-
-        // Use day-count to compute precise fractions rather than raw day counts
-        let total = self
-            .day_count
-            .year_fraction(self.start_date, final_observation, Default::default())
-            .unwrap_or(0.0);
-        if total <= 0.0 {
-            return 0.0;
-        }
-        let elapsed = self
-            .day_count
-            .year_fraction(self.start_date, as_of, Default::default())
-            .unwrap_or(0.0)
-            .clamp(0.0, total);
-        (elapsed / total).clamp(0.0, 1.0)
     }
 }
 

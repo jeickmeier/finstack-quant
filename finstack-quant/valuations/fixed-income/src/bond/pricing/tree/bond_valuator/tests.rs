@@ -250,12 +250,14 @@ fn explicit_grid_day_count_controls_event_mapping_when_curve_basis_differs() {
     // basis it would be 0.5, which would snap to step 2 on this grid.
     let grid = vec![0.0, 0.49, 0.497, horizon];
 
+    let schedule = bond.full_cashflow_schedule(&market, as_of).unwrap();
     let valuator = BondValuator::new_with_time_steps_and_day_count(
         bond,
         &market,
         as_of,
         grid,
         DayCount::Act365F,
+        &schedule,
     )
     .expect("valuator");
 

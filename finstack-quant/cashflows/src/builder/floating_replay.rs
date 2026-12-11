@@ -174,14 +174,16 @@ pub struct FloatingCouponSettlement {
 }
 
 impl CompiledFloatingCoupon {
-    /// Validate and compile one floating coupon.
+    /// Validate and compile one floating coupon with the ICMA grid retained by
+    /// its source cashflow.
     ///
     /// # Arguments
     ///
-    /// * `period` - Contractual accrual/payment dates, day count, and coupon
-    ///   or balance-segment accrual factor in years.
-    /// * `economics` - Cash/PIK split plus decimal-rate adjustment rules.
-    /// * `observation` - Term fixing or compiled overnight observation rule.
+    /// * `period` - Accrual dates, payment date, contractual day count and full accrual factor.
+    /// * `economics` - Cash and PIK shares and index rate adjustments.
+    /// * `observation` - Term fixing or overnight observation rule.
+    /// * `nominal_dates` - Consecutive nominal coupon boundaries for a multi-period ICMA
+    ///   accrual. An empty list uses the reference in `period.day_count_context`.
     ///
     /// # Returns
     ///
@@ -196,30 +198,9 @@ impl CompiledFloatingCoupon {
     /// ACT/365L instead validates the stored factor's implied actual-day
     /// denominator as 365 or 366, preserving a larger coupon's convention
     /// when this descriptor represents only one balance segment.
-    /// An ICMA period crossing a nominal boundary requires
-    /// [`Self::compile_with_nominal_dates`].
-    pub fn compile(
-        period: FloatingCouponPeriod,
-        economics: FloatingCouponEconomics,
-        observation: FloatingRateObservation,
-    ) -> Result<Self> {
-        Self::compile_with_nominal_dates(period, economics, observation, Vec::new())
-    }
-
-    /// Compile a floating coupon with the ICMA grid retained by its source cashflow.
-    ///
-    /// # Arguments
-    ///
-    /// * `period` - Accrual dates, payment date, contractual day count and full accrual factor.
-    /// * `economics` - Cash and PIK shares and index rate adjustments.
-    /// * `observation` - Term fixing or overnight observation rule.
-    /// * `nominal_dates` - Consecutive nominal coupon boundaries for a multi-period ICMA
-    ///   accrual. An empty list uses the reference in `period.day_count_context`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the validation errors from [`Self::compile`] and rejects an explicit
-    /// grid incompatible with the accrual's dates, frequency, or convention.
+    /// An ICMA period crossing a nominal boundary requires a non-empty
+    /// `nominal_dates`; an explicit grid incompatible with the accrual's dates,
+    /// frequency, or convention is rejected.
     pub fn compile_with_nominal_dates(
         period: FloatingCouponPeriod,
         mut economics: FloatingCouponEconomics,
@@ -494,7 +475,7 @@ impl CompiledFloatingCoupon {
     ///
     /// Returns [`Error::Validation`] when an input or calculated amount is
     /// non-finite or when `notional` or `accrual_factor` is negative.
-    pub fn settle_index_rate(
+    pub(crate) fn settle_index_rate(
         &self,
         notional: f64,
         constrained_index_rate: f64,
@@ -667,7 +648,7 @@ mod tests {
 
     #[test]
     fn term_fixing_precedes_and_does_not_capture_accrual_notional() {
-        let coupon = CompiledFloatingCoupon::compile(
+        let coupon = CompiledFloatingCoupon::compile_with_nominal_dates(
             FloatingCouponPeriod {
                 accrual_start: date!(2025 - 01 - 15),
                 accrual_end: date!(2025 - 04 - 15),
@@ -680,6 +661,7 @@ mod tests {
             FloatingRateObservation::Term {
                 reset_date: date!(2025 - 01 - 13),
             },
+            Vec::new(),
         )
         .expect("term coupon compiles");
         let mut state = FloatingCouponReplayState::default();
@@ -706,7 +688,7 @@ mod tests {
 
     #[test]
     fn adjusted_payment_may_precede_unadjusted_accrual_end() {
-        let coupon = CompiledFloatingCoupon::compile(
+        let coupon = CompiledFloatingCoupon::compile_with_nominal_dates(
             FloatingCouponPeriod {
                 accrual_start: date!(2024 - 01 - 31),
                 accrual_end: date!(2024 - 03 - 31),
@@ -719,6 +701,7 @@ mod tests {
             FloatingRateObservation::Term {
                 reset_date: date!(2024 - 01 - 29),
             },
+            Vec::new(),
         )
         .expect("business-day-adjusted payment compiles");
 
@@ -763,7 +746,7 @@ mod tests {
         let mut overnight_economics = economics();
         overnight_economics.rate_params.index_floor_bp = constraints.index_floor_bp;
         overnight_economics.rate_params.index_cap_bp = constraints.index_cap_bp;
-        let coupon = CompiledFloatingCoupon::compile(
+        let coupon = CompiledFloatingCoupon::compile_with_nominal_dates(
             FloatingCouponPeriod {
                 accrual_start: start,
                 accrual_end: end,
@@ -778,13 +761,15 @@ mod tests {
                 day_count_basis: 360.0,
                 constraints,
             },
+            Vec::new(),
         )
         .expect("overnight coupon compiles");
         let observed = |slice: &OvernightObservationSlice| {
             Ok(0.02 + f64::from(slice.observation_date.day()) * 0.001)
         };
         let one_shot = observations
-            .replay(end, 360.0, constraints, observed)
+            .accumulator(360.0, constraints)
+            .and_then(|mut acc| observations.advance(&mut acc, end, observed))
             .expect("one-shot replay");
         let mut state = FloatingCouponReplayState::default();
         coupon
@@ -813,7 +798,7 @@ mod tests {
         params: FloatingRateParams,
         application: OvernightIndexConstraintApplication,
     ) -> CompiledFloatingCoupon {
-        CompiledFloatingCoupon::compile(
+        CompiledFloatingCoupon::compile_with_nominal_dates(
             FloatingCouponPeriod {
                 accrual_start: date!(2025 - 01 - 06),
                 accrual_end: date!(2025 - 01 - 13),
@@ -842,6 +827,7 @@ mod tests {
                     index_cap_bp: params.index_cap_bp,
                 },
             },
+            Vec::new(),
         )
         .expect("coupon")
     }
@@ -993,20 +979,22 @@ mod tests {
         let mut economics = coupon.economics().clone();
         economics.rate_params.index_cap_bp = Some(400.0);
         assert!(
-            CompiledFloatingCoupon::compile(
+            CompiledFloatingCoupon::compile_with_nominal_dates(
                 coupon.period(),
                 economics,
-                coupon.observation().clone()
+                coupon.observation().clone(),
+                Vec::new(),
             )
             .is_err()
         );
         let mut period = coupon.period();
         period.accrual_factor *= 2.0;
         assert!(
-            CompiledFloatingCoupon::compile(
+            CompiledFloatingCoupon::compile_with_nominal_dates(
                 period,
                 coupon.economics().clone(),
-                coupon.observation().clone()
+                coupon.observation().clone(),
+                Vec::new(),
             )
             .is_err()
         );
@@ -1014,7 +1002,7 @@ mod tests {
 
     #[test]
     fn duplicate_fixing_and_notional_errors_preserve_locked_state() {
-        let coupon = CompiledFloatingCoupon::compile(
+        let coupon = CompiledFloatingCoupon::compile_with_nominal_dates(
             FloatingCouponPeriod {
                 accrual_start: date!(2025 - 01 - 06),
                 accrual_end: date!(2025 - 01 - 13),
@@ -1027,6 +1015,7 @@ mod tests {
             FloatingRateObservation::Term {
                 reset_date: date!(2025 - 01 - 06),
             },
+            Vec::new(),
         )
         .expect("coupon");
         let mut state = FloatingCouponReplayState::default();
@@ -1065,9 +1054,13 @@ mod tests {
         let observation = FloatingRateObservation::Term {
             reset_date: period.accrual_start,
         };
-        let coupon =
-            CompiledFloatingCoupon::compile(period, economics.clone(), observation.clone())
-                .expect("stored contractual leap denominator");
+        let coupon = CompiledFloatingCoupon::compile_with_nominal_dates(
+            period,
+            economics.clone(),
+            observation.clone(),
+            Vec::new(),
+        )
+        .expect("stored contractual leap denominator");
         let mut state = FloatingCouponReplayState::default();
         coupon.observe_term(&mut state, 0.05).expect("fixing");
         coupon
@@ -1083,7 +1076,15 @@ mod tests {
         );
         let mut invalid_period = period;
         invalid_period.accrual_factor = 14.0 / 364.0;
-        assert!(CompiledFloatingCoupon::compile(invalid_period, economics, observation).is_err());
+        assert!(
+            CompiledFloatingCoupon::compile_with_nominal_dates(
+                invalid_period,
+                economics,
+                observation,
+                Vec::new(),
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -1110,7 +1111,7 @@ mod tests {
                 coupon_period: Some((start, end)),
                 ..Default::default()
             };
-            let coupon = CompiledFloatingCoupon::compile(
+            let coupon = CompiledFloatingCoupon::compile_with_nominal_dates(
                 FloatingCouponPeriod {
                     accrual_start: start,
                     accrual_end: end,
@@ -1127,6 +1128,7 @@ mod tests {
                     rate_params: Default::default(),
                 },
                 FloatingRateObservation::Term { reset_date: start },
+                Vec::new(),
             )
             .expect("coupon");
             let mut state = FloatingCouponReplayState::default();
@@ -1175,10 +1177,11 @@ mod tests {
         let mut incomplete = coupon.period();
         incomplete.day_count_context.coupon_period = Some((start, mid));
         assert!(
-            CompiledFloatingCoupon::compile(
+            CompiledFloatingCoupon::compile_with_nominal_dates(
                 incomplete,
                 coupon.economics().clone(),
-                coupon.observation().clone()
+                coupon.observation().clone(),
+                Vec::new(),
             )
             .is_err()
         );
@@ -1208,7 +1211,7 @@ mod tests {
             ..Default::default()
         };
         for day_count in [DayCount::Act365L, DayCount::ActActIsma, DayCount::Bus252] {
-            let coupon = CompiledFloatingCoupon::compile(
+            let coupon = CompiledFloatingCoupon::compile_with_nominal_dates(
                 FloatingCouponPeriod {
                     accrual_start: start,
                     accrual_end: end,
@@ -1225,6 +1228,7 @@ mod tests {
                     rate_params: Default::default(),
                 },
                 FloatingRateObservation::Term { reset_date: start },
+                Vec::new(),
             )
             .expect("coupon");
             let mut state = FloatingCouponReplayState::default();

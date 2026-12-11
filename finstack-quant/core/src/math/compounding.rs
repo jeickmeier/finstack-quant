@@ -67,8 +67,7 @@ use std::num::NonZeroU32;
 /// the continuous rate. Their ordering depends on the maturity `t` in years:
 /// `r_annual > r_simple` for `0 < t < 1`, they agree at `t = 1`, and
 /// `r_simple > r_annual` for `t > 1`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Compounding {
     /// Continuous compounding: r = -ln(DF) / t

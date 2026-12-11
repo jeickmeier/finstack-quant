@@ -2,7 +2,7 @@
 //!
 //! There is no embedded scale and no default (record CORE-CONVENTIONS-019
 //! #7–#11): every registry is supplied by the caller, directly or through the
-//! [`RATING_SCALES_EXTENSION_KEY`](crate::rating_scales::RATING_SCALES_EXTENSION_KEY) configuration extension, and validated on
+//! [`RATING_SCALES_EXTENSION_KEY`] configuration extension, and validated on
 //! every construction and restore path. A scale's numbers are the scorecard
 //! author's utility policy, not an agency calibration.
 
@@ -25,10 +25,9 @@ const RESERVED_UNRATED_LABELS: [&str; 4] = ["nr", "notrated", "not rated", "unra
 
 /// One band of a scorecard scale: a label, its representative score and the
 /// band's lower bound.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(try_from = "RatingLevelWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct RatingLevel {
     /// Band label, for example `AAA` or `Aaa`; outer whitespace trimmed.
     name: String,
@@ -105,10 +104,9 @@ impl RatingLevel {
 /// Named `ScorecardScale` (rather than just `RatingScale`) to disambiguate
 /// from `finstack_quant_models::credit::migration::RatingScale`, which models
 /// the ordered state set of a credit-migration / transition matrix.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(try_from = "ScorecardScaleWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct ScorecardScale {
     /// Scale name, for example `Internal corporate`; outer whitespace trimmed.
     scale_name: String,
@@ -272,10 +270,9 @@ impl ScorecardScale {
 }
 
 /// One registered scale with its identifier and provenance.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(try_from = "RatingScaleEntryWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct RatingScaleEntry {
     /// Scale identifier, outer-trimmed and ASCII-lowercased.
     id: String,

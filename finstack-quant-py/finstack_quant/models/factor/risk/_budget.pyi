@@ -238,7 +238,9 @@ class PositionBudgetEntry(_FactoryOnly):
         Returns
         -------
         float
-            Actual-to-target utilization ratio.
+            Actual-to-target utilization ratio on the consuming side; ``inf``
+            for a position using risk with a zero target, and ``0.0`` for one
+            with neither a target nor any use (never a breach).
 
         Notes
         -----

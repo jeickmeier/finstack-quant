@@ -21,7 +21,8 @@ from typing import Any
 
 import pytest
 
-from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.market_data import DiscountCurve, FxMatrix, MarketContext
+from finstack_quant.core.money import Money
 from finstack_quant.models.factor import FactorModelConfig, SensitivityMatrix
 from finstack_quant.models.factor.credit import CreditFactorModel
 from finstack_quant.models.factor.risk import RiskDecomposition
@@ -30,10 +31,12 @@ from finstack_quant.portfolio import (
     FactorModel,
     Portfolio,
     PortfolioError,
+    PortfolioValuation,
     Position,
     StressPnl,
     aggregate_metrics,
     allocate_weights,
+    apply_scenario_and_revalue,
     attribute_portfolio_pnl,
     brinson_linked,
     build_credit_vol_report,
@@ -42,6 +45,7 @@ from finstack_quant.portfolio import (
     value_portfolio,
 )
 from finstack_quant.scenarios import ScenarioSpec
+from finstack_quant.valuations.instruments import Bond
 
 FIXTURE = Path(__file__).parents[2] / "finstack-quant/portfolio/tests/fixtures/host_parity.json"
 AS_OF_T0 = "2025-01-15"
@@ -239,7 +243,7 @@ def _compute(inputs: dict[str, Any]) -> dict[str, Any]:
         by_position=True,
     )
     valuation = value_portfolio(portfolio, market_t0, metrics=["dv01"])
-    metrics = aggregate_metrics(valuation, market_t0)
+    metrics = aggregate_metrics(valuation)
     position_metrics = metrics.get_position_metrics("POS-1")
     return {
         "allocate_weights": json.loads(allocate_weights(allocation).to_json()),
@@ -316,6 +320,63 @@ def test_python_matches_the_shared_host_parity_fixture() -> None:
         FIXTURE.write_text(json.dumps({"inputs": inputs, "expected": _compute(inputs)}, indent=2) + "\n")
     fixture = json.loads(FIXTURE.read_text())
     _assert_close(_compute(fixture["inputs"]), fixture["expected"])
+
+
+def test_scenario_preserves_direct_risk_and_fixed_coupon_eligibility() -> None:
+    inputs = json.loads(FIXTURE.read_text())["inputs"]
+    market = MarketContext.from_json(json.dumps(inputs["market_t0"]))
+    bond = Bond.fixed("BOND-1", Money(1_000_000, "USD"), 0.05, date(2024, 1, 15), date(2034, 1, 15), "none", "USD-OIS")
+    book = Portfolio.builder("book", "USD", AS_OF_T0).position(Position("holding", bond, 1.0)).build()
+    menu = ["dv01", "discount_margin"]
+    base = value_portfolio(book, market, strict_risk=True, metrics=menu)
+    scenario = ScenarioSpec.from_json(json.dumps(inputs["scenarios"][0]))
+    stressed = apply_scenario_and_revalue(
+        book, scenario, market, options={"strict_risk": True, "metrics": {"mode": "only", "metrics": menu}}
+    ).valuation
+    assert base.total_value == pytest.approx(1_071_479.7583255707, abs=0.01)
+    assert stressed.total_value == pytest.approx(1_063_551.8488836857, abs=0.01)
+    for valuation in (base, stressed):
+        metrics = aggregate_metrics(valuation)
+        assert not metrics.degraded_positions
+        assert metrics.inapplicable_positions == {"discount_margin": ["holding"]}
+        assert metrics.aggregated["dv01"]["basis"]["shock"] == "direct_rate"
+        assert metrics.require_total("dv01") < 0
+        with pytest.raises(ValueError, match="unavailable"):
+            metrics.require_total("discount_margin")
+
+
+def test_monetary_risk_uses_the_frozen_conversion_even_at_zero_pv() -> None:
+    inputs = json.loads(FIXTURE.read_text())["inputs"]
+    spec = inputs["portfolio_spec"]
+    spec["positions"] = spec["positions"][:1]
+    spec["positions"][0]["instrument_spec"]["spec"]["notional"]["currency"] = "EUR"
+    market = MarketContext.from_json(json.dumps(inputs["market_t0"]))
+    fx = FxMatrix(None)
+    fx.set_quotes([("EUR", "USD", 1.25)])
+    market.insert_fx(fx)
+    book = Portfolio.from_json(json.dumps(spec))
+    valuation = value_portfolio(book, market, metrics=["dv01"])
+    fx.set_quotes([("EUR", "USD", 1.10)])
+    assert value_portfolio(book, market).position_values["POS-0"].fx_rate == pytest.approx(1.10)
+    wire = json.loads(valuation.to_json())
+    row = wire["position_values"]["POS-0"]
+    assert row["fx_rate"] == 1.25
+    # Isolate the conversion contract from the particular deposit price.
+    for amount in (
+        row["value_native"],
+        row["value_base"],
+        row["valuation_result"]["value"],
+        wire["total_base_currency"],
+        wire["by_entity"]["FUND"],
+    ):
+        amount["amount"] = "0"
+    row["valuation_result"]["measures"]["dv01"] = 10.0
+    result = aggregate_metrics(PortfolioValuation.from_json(json.dumps(wire)))
+    assert result.require_total("dv01") == 12.50
+    assert result.aggregated["dv01"]["currency"] == "USD"
+    del row["fx_rate"]
+    with pytest.raises(KeyError, match="FX conversion"):
+        aggregate_metrics(PortfolioValuation.from_json(json.dumps(wire)))
 
 
 def test_require_metric_and_what_if_errors_come_from_rust() -> None:

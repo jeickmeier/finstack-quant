@@ -8,7 +8,6 @@ use pyo3::IntoPyObjectExt;
 use pyo3::basic::CompareOp;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule, PyType};
-use strum::IntoEnumIterator;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.currency", "Currency")]
 #[pyclass(

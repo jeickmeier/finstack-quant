@@ -11,38 +11,18 @@ autobenches = false
 autotests = false
 
 [dependencies]
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-calibration = { path = "../calibration", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-models = { path = "../models", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-factor = { path = "../factor", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations = { path = "../valuations", version = "0.11.0-dev.202610210600", default-features = false }
+finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
+finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600" }
+finstack-quant-calibration = { path = "../calibration", version = "0.11.0-dev.202610210600" }
+finstack-quant-models = { path = "../models", version = "0.11.0-dev.202610210600" }
+finstack-quant-factor = { path = "../factor", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations = { path = "../valuations", version = "0.11.0-dev.202610210600" }
 indexmap = { workspace = true, features = ["serde"] }
-schemars = { workspace = true, optional = true }
+schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true }
 tracing = { version = "0.1", default-features = false, features = ["attributes"] }
-
-[features]
-default = [
-    "json-schema",
-    "finstack-quant-core/default",
-    "finstack-quant-cashflows/default",
-    "finstack-quant-calibration/default",
-    "finstack-quant-models/default",
-    "finstack-quant-factor/default",
-    "finstack-quant-valuations/default",
-]
-json-schema = [
-    "dep:schemars",
-    "finstack-quant-core/json-schema",
-    "finstack-quant-cashflows/json-schema",
-    "finstack-quant-calibration/json-schema",
-    "finstack-quant-models/json-schema",
-    "finstack-quant-factor/json-schema",
-    "finstack-quant-valuations/json-schema",
-]
 
 [dev-dependencies]
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
@@ -56,7 +36,6 @@ time = { workspace = true, features = ["macros"] }
 [[bin]]
 name = "gen_attribution_schemas"
 path = "src/bin/gen_schemas.rs"
-required-features = ["json-schema"]
 test = false
 
 [[bench]]

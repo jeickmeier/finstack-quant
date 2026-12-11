@@ -34,8 +34,17 @@ def optimize_portfolio(
         constraint is invalid (non-finite inputs, a negative budget or turnover
         cap, ``min > max`` weight bounds), ``unit_scaling`` weighting has no
         explicit budget, candidate IDs collide with existing positions or one
-        another, or an operational optimization failure occurs before a result
-        is available.
+        another, an expression sums a measure that grows with size but is not
+        a currency amount (``"delta"``, ``"delta::AAPL"``), a currency measure
+        sits on a position whose weight cannot carry it (zero PV under
+        ``value_weight``), ``value_weight`` or ``notional_weight`` has
+        positions to trade but the starting book's gross PV or notional is
+        zero (an empty book of candidates), the ``strict`` policy meets a
+        missing input (the message names the position and input),
+        ``unit_scaling`` meets a trade-universe candidate, a candidate's
+        weight bounds are not finite with ``min_weight <= max_weight``, two
+        constraints report under one name, or an operational optimization
+        failure occurs before a result is available.
     KeyError
         If a required position metric cannot be valued for lack of market
         data, or a required base-currency conversion is unavailable.

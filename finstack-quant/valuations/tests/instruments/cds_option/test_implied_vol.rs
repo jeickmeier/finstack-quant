@@ -118,10 +118,8 @@ fn test_implied_vol_moneyness_independence() {
             .implied_volatility = None;
         let solved_iv = option_solve.implied_vol(&market, as_of, pv, None).unwrap();
 
-        // For far OTM/ITM strikes, tolerance is slightly relaxed
-        // Note: statrs provides more accurate implementations than custom approximations,
-        // causing slight differences in numerical precision for edge cases
-        // Updated tolerance to account for small differences introduced by ISDA Standard Model
+        // For far OTM/ITM strikes, tolerance is slightly relaxed to account for
+        // small numerical differences introduced by the ISDA Standard Model.
         let tolerance = if !(150.0..=220.0).contains(&strike) {
             1.5e-5
         } else {

@@ -19,7 +19,7 @@ use crate::bond::Bond;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::bumps::BumpSpec;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
+use finstack_quant_valuations_core::metrics::MetricContext;
 
 const DEFAULT_SHOCK_BPS: f64 = 25.0;
 
@@ -49,8 +49,9 @@ pub(crate) fn effective_duration_convexity_cached(
     {
         return Ok(cached.result);
     }
-    let bond = context.instrument_as::<Bond>()?.clone();
-    let result = effective_duration_convexity(&bond, context, shock_bp)?;
+    let result = super::risk_view::with_bond_risk_view(context, |ctx| {
+        effective_duration_convexity(ctx, shock_bp)
+    })?;
     context.set_ext(CachedEffectiveDuration { shock_bp, result });
     Ok(result)
 }
@@ -61,15 +62,15 @@ pub(crate) fn effective_duration_convexity_cached(
 /// For bonds without embedded options, the duration is very close to
 /// modified duration. For bonds with call, put, or return-floor rights, the
 /// option model captures the change in exercise behavior as rates shift.
-pub(crate) fn effective_duration_convexity(
-    bond: &Bond,
+fn effective_duration_convexity(
     context: &MetricContext,
     shock_bp: Option<f64>,
 ) -> Result<EffectiveDurationResult> {
     let shock_bp = shock_bp.unwrap_or(DEFAULT_SHOCK_BPS);
     let shock = shock_bp / 10_000.0;
 
-    let (risk_bond, base_price) = option_risk_bond_and_base_price(bond, context)?;
+    let risk_bond: &Bond = context.instrument_as()?;
+    let base_price = context.reprice_instrument_raw(risk_bond, &context.curves, context.as_of)?;
 
     if base_price.abs() < 1e-10 {
         return Ok(EffectiveDurationResult {
@@ -78,7 +79,7 @@ pub(crate) fn effective_duration_convexity(
         });
     }
 
-    let curve_id = option_risk_curve_id(&risk_bond);
+    let curve_id = option_risk_curve_id(risk_bond);
     let target = context.curves.curve_target(&curve_id)?;
     let market_up = context
         .curves
@@ -87,8 +88,8 @@ pub(crate) fn effective_duration_convexity(
         .curves
         .bump([target.into_bump(BumpSpec::parallel_bp(-shock_bp))])?;
 
-    let price_up = context.reprice_instrument_raw(&risk_bond, &market_up, context.as_of)?;
-    let price_down = context.reprice_instrument_raw(&risk_bond, &market_down, context.as_of)?;
+    let price_up = context.reprice_instrument_raw(risk_bond, &market_up, context.as_of)?;
+    let price_down = context.reprice_instrument_raw(risk_bond, &market_down, context.as_of)?;
 
     let duration = (price_down - price_up) / (2.0 * base_price * shock);
     let convexity = (price_up + price_down - 2.0 * base_price) / (base_price * shock * shock);
@@ -97,47 +98,6 @@ pub(crate) fn effective_duration_convexity(
         duration,
         convexity,
     })
-}
-
-pub(crate) fn option_risk_bond_and_base_price(
-    bond: &Bond,
-    context: &MetricContext,
-) -> Result<(Bond, f64)> {
-    if let Some(oas) = bond.instrument_pricing_overrides.market_quotes.quoted_oas {
-        let risk_bond = super::oas_pinned(bond.clone(), oas);
-        let base =
-            context.reprice_instrument_raw(&risk_bond, context.curves.as_ref(), context.as_of)?;
-        return Ok((risk_bond, base));
-    }
-
-    if !bond
-        .instrument_pricing_overrides
-        .market_quotes
-        .has_price_driver()
-    {
-        let risk_bond = bond.clone();
-        let base =
-            context.reprice_instrument_raw(&risk_bond, context.curves.as_ref(), context.as_of)?;
-        return Ok((risk_bond, base));
-    }
-
-    // Reuse the OAS metric when it was computed in this request (as CS01
-    // does); otherwise solve it from the quote.
-    let oas_decimal = match context.computed.get(&MetricId::Oas).copied() {
-        Some(oas) => oas,
-        None => super::price_yield_spread::oas::oas_decimal_from_quote_overrides(bond, context)?
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Internal(
-                    "bond option risk found a price-driving quote but could not resolve its OAS"
-                        .into(),
-                )
-            })?,
-    };
-
-    let risk_bond = super::oas_pinned(bond.clone(), oas_decimal);
-    let base =
-        context.reprice_instrument_raw(&risk_bond, context.curves.as_ref(), context.as_of)?;
-    Ok((risk_bond, base))
 }
 
 pub(crate) fn option_risk_curve_id(bond: &Bond) -> CurveId {
@@ -151,6 +111,7 @@ pub(crate) fn option_risk_curve_id(bond: &Bond) -> CurveId {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bond::metrics::risk_view::bond_risk_view;
     use crate::bond::{Bond, CallPut, CallPutSchedule, CashflowSpec};
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{DayCount, Tenor};
@@ -378,13 +339,13 @@ mod tests {
         bond.call_put = Some(schedule);
 
         let shock_bp = 25.0;
-        let context = test_context(&bond, &market, as_of);
-        let result = effective_duration_convexity(&bond, &context, Some(shock_bp))
+        let mut context = test_context(&bond, &market, as_of);
+        let result = effective_duration_convexity_cached(&mut context, Some(shock_bp))
             .expect("effective duration/convexity");
 
         // Reconstruct the expected finite difference with all three prices on
         // the single `as_of` valuation date.
-        let (risk_bond, _) = option_risk_bond_and_base_price(&bond, &context).expect("risk bond");
+        let risk_bond = bond_risk_view(&context).unwrap().expect("risk bond");
         let curve_id = option_risk_curve_id(&risk_bond);
         let market_up = market
             .bump([MarketBump::DiscountCurve {
@@ -474,11 +435,11 @@ mod tests {
         bond.call_put = Some(schedule);
 
         let shock_bp = 25.0;
-        let context = test_context(&bond, &market, as_of);
-        let result = effective_duration_convexity(&bond, &context, Some(shock_bp))
+        let mut context = test_context(&bond, &market, as_of);
+        let result = effective_duration_convexity_cached(&mut context, Some(shock_bp))
             .expect("effective duration/convexity");
 
-        let (risk_bond, _) = option_risk_bond_and_base_price(&bond, &context).expect("risk bond");
+        let risk_bond = bond_risk_view(&context).unwrap().expect("risk bond");
         let curve_id = option_risk_curve_id(&risk_bond);
         let market_up = market
             .bump([MarketBump::DiscountCurve {
@@ -559,8 +520,12 @@ mod tests {
             .expect("insert market curve");
 
         let context = test_context(&bond, &market, as_of);
-        let (risk_bond, base) = option_risk_bond_and_base_price(&bond, &context)
-            .expect("quoted OAS risk setup must not invoke an unused post-maturity kernel");
+        let risk_bond = bond_risk_view(&context)
+            .expect("quoted OAS risk setup must not invoke an unused post-maturity kernel")
+            .expect("risk bond");
+        let base = context
+            .reprice_instrument_raw(risk_bond.as_ref(), &market, as_of)
+            .unwrap();
         let direct = risk_bond
             .value(&market, as_of)
             .expect("direct as-of price")
@@ -576,9 +541,9 @@ mod tests {
         let market = test_market(as_of);
         let bond = bullet_bond(as_of);
 
-        let risk_context = test_context(&bond, &market, as_of);
-        let eff =
-            effective_duration_convexity(&bond, &risk_context, Some(25.0)).expect("effective calc");
+        let mut risk_context = test_context(&bond, &market, as_of);
+        let eff = effective_duration_convexity_cached(&mut risk_context, Some(25.0))
+            .expect("effective calc");
 
         // Compute modified duration via the metrics registry
         let base_pv = bond.value(&market, as_of).expect("value");
@@ -627,13 +592,13 @@ mod tests {
 
         let bullet = bullet_bond(as_of);
         let callable = callable_bond(as_of);
-        let bullet_context = test_context(&bullet, &market, as_of);
-        let callable_context = test_context(&callable, &market, as_of);
+        let mut bullet_context = test_context(&bullet, &market, as_of);
+        let mut callable_context = test_context(&callable, &market, as_of);
 
-        let eff_bullet = effective_duration_convexity(&bullet, &bullet_context, Some(25.0))
+        let eff_bullet = effective_duration_convexity_cached(&mut bullet_context, Some(25.0))
             .expect("bullet eff dur")
             .duration;
-        let eff_callable = effective_duration_convexity(&callable, &callable_context, Some(25.0))
+        let eff_callable = effective_duration_convexity_cached(&mut callable_context, Some(25.0))
             .expect("callable eff dur")
             .duration;
 
@@ -654,12 +619,12 @@ mod tests {
 
         let bullet = bullet_bond(as_of);
         let callable = callable_bond(as_of);
-        let bullet_context = test_context(&bullet, &market, as_of);
-        let callable_context = test_context(&callable, &market, as_of);
+        let mut bullet_context = test_context(&bullet, &market, as_of);
+        let mut callable_context = test_context(&callable, &market, as_of);
 
         let eff_bullet =
-            effective_duration_convexity(&bullet, &bullet_context, Some(25.0)).expect("bullet");
-        let eff_callable = effective_duration_convexity(&callable, &callable_context, Some(25.0))
+            effective_duration_convexity_cached(&mut bullet_context, Some(25.0)).expect("bullet");
+        let eff_callable = effective_duration_convexity_cached(&mut callable_context, Some(25.0))
             .expect("callable");
 
         // Callable convexity should be lower (possibly negative) relative to bullet
@@ -687,7 +652,7 @@ mod tests {
             })
             .expect("unique custom pricer");
         let mut context = MetricContext::new(
-            Arc::new(bond.clone()),
+            Arc::new(bond),
             Arc::new(market),
             as_of,
             Money::from((900_i64, Currency::USD)),
@@ -698,7 +663,7 @@ mod tests {
             Arc::new(registry),
         ));
 
-        let result = effective_duration_convexity(&bond, &context, Some(25.0))
+        let result = effective_duration_convexity_cached(&mut context, Some(25.0))
             .expect("selected-model effective risk");
         assert!(result.duration > 0.0);
         assert!(result.convexity > 0.0);
@@ -743,8 +708,8 @@ mod tests {
             assert!(result.measures[&metric].is_finite());
             assert_eq!(
                 calls.load(Ordering::SeqCst),
-                4,
-                "{metric} must use the selected Tree pricer for base, risk base, up, and down only"
+                if metric == MetricId::Dv01 { 3 } else { 4 },
+                "{metric} needs the original base and two shocks, plus a risk base only for duration and convexity"
             );
         }
     }

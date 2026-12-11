@@ -153,8 +153,11 @@ class DiscountCurve:
         Raises
         ------
         ValueError
-            If the rate is non-finite or has magnitude greater than ``1.0``,
-            or ``day_count`` is invalid or requires an absent calendar.
+            If the rate is non-finite, its one-year factor overflows or
+            underflows, or ``day_count`` is invalid or requires a calendar.
+        TypeError
+            If ``continuous_rate`` is a Python or NumPy boolean or another
+            non-real value.
 
         Examples
         --------

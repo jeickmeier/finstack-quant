@@ -487,9 +487,8 @@ handles correlation itself, and `scheme_id()` for dedicated-scheme pairing.
 
 **New payoff** — implement `Payoff`: `on_event()` to consume each path state
 (set `needs_uniform_random()` to read the per-step uniform), `value()` for the final undiscounted
-amount, `reset()` to clear per-path state. Emit diagnostics with
-`state.add_cashflow()` / `state.add_typed_cashflow()`, and report the last fixing
-via `max_event_step()` so grid mismatches are caught up front.
+amount, `reset()` to clear per-path state, and report the last fixing via
+`max_event_step()` so grid mismatches are caught up front.
 
 ## Bindings
 

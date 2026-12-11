@@ -12,13 +12,12 @@ use finstack_quant_core::money::Money;
 use tracing::debug;
 
 /// Variation margin calculation result.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VmResult {
     /// Call date: the requested valuation date rolled to the next business
     /// day of the CSA calendar (Following) when it is not one.
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub date: Date,
 
     /// Gross mark-to-market exposure
@@ -34,7 +33,7 @@ pub struct VmResult {
     pub collect_amount: Money,
 
     /// Settlement date for the margin transfer
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub settlement_date: Date,
 
     /// CSA threshold applied symmetrically to `|gross_exposure|`, in the CSA
@@ -97,13 +96,10 @@ impl VmResult {
 ///
 /// # ISDA CSA Formula
 ///
-/// Credit support follows [`crate::types::VmParameters::calculate_margin_call`] (symmetric
-/// threshold in `|Exposure|`, bilateral handling of signed exposure). Delivery
-/// and collection amounts split that signed amount by cashflow direction.
-///
-/// Implementation delegates CSA/MTA/rounding logic to
-/// `VmParameters::calculate_margin_call` to ensure consistent behavior
-/// across margin utilities.
+/// Credit support follows the CSA terms in [`crate::types::VmParameters`]
+/// (symmetric threshold in `|Exposure|`, bilateral handling of signed
+/// exposure, then MTA and rounding). Delivery and collection amounts split
+/// that signed amount by cashflow direction.
 ///
 /// # Example
 ///
@@ -370,12 +366,6 @@ mod tests {
             ),
             im_params: None,
             eligible_collateral: EligibleCollateralSchedule::default(),
-            call_timing: crate::registry::embedded_registry()
-                .expect("registry should load")
-                .defaults
-                .timing
-                ._standard
-                .clone(),
             collateral_curve_id: CurveId::new("USD-OIS"),
         }
     }
@@ -490,8 +480,9 @@ mod tests {
 
         let params_call = csa
             .vm_params
-            .calculate_margin_call(exposure, posted)
-            .expect("matching currencies should succeed");
+            .margin_call_steps(exposure, posted)
+            .expect("matching currencies should succeed")
+            .call;
         let result = calc.calculate(exposure, posted, as_of).expect("calc ok");
 
         assert_eq!(result.collect_amount, params_call);
@@ -503,8 +494,9 @@ mod tests {
 
         let params_call = csa
             .vm_params
-            .calculate_margin_call(exposure, posted)
-            .expect("matching currencies should succeed");
+            .margin_call_steps(exposure, posted)
+            .expect("matching currencies should succeed")
+            .call;
         let result = calc.calculate(exposure, posted, as_of).expect("calc ok");
 
         assert_eq!(result.collect_amount.amount(), 0.0);

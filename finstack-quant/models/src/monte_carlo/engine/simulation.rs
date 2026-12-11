@@ -137,7 +137,7 @@ pub(crate) fn fill_shocks<R: RandomStream>(
     fill_shocks_hook(rng, z, z_raw, step, hook)
 }
 
-/// Shared per-path simulation loop used by [`McEngine::simulate_path`] and the
+/// Shared per-path simulation loop used by [`McEngine::simulate_discounted`] and the
 /// fractional-noise wrapper [`super::simulate_path_fractional`].
 ///
 /// Drives a single path through `time_grid`, generating shocks via `hook`,
@@ -276,15 +276,12 @@ impl McEngine {
         }
         payoff.on_event(&mut path_state)?;
 
-        // Initialize simulated path after the initial event so step-0 payoff and
-        // cashflow state are captured consistently.
+        // Initialize simulated path after the initial event so the step-0 payoff
+        // snapshot is captured consistently.
         let num_steps = n_steps + 1; // +1 for initial point
         let mut simulated_path = SimulatedPath::with_capacity(path_id, num_steps);
         let initial_state_vec = SmallVec::from_slice(state);
         let mut initial_point = PathPoint::with_state(0, 0.0, initial_state_vec);
-        path_state.drain_cashflows(|time, amount, cf_type| {
-            initial_point.add_typed_cashflow(time, amount, cf_type);
-        });
         if self.config.path_capture.capture_payoffs {
             initial_point.set_payoff(payoff.value_amount(currency)?);
         }
@@ -308,10 +305,6 @@ impl McEngine {
 
             let state_vec = SmallVec::from_slice(state);
             let mut point = PathPoint::with_state(step + 1, next_t, state_vec);
-
-            path_state.drain_cashflows(|time, amount, cf_type| {
-                point.add_typed_cashflow(time, amount, cf_type);
-            });
 
             if self.config.path_capture.capture_payoffs {
                 // Undiscounted intermediate payoff.

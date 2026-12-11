@@ -131,11 +131,9 @@ pub(super) fn financing_period_projection(
         collect_fixings,
     } = leg;
     match financing.compounding {
-        FloatingLegCompounding::SimpleAverage => Err(finstack_quant_core::Error::Validation(
-            "financing_leg.compounding = simple_average is not supported; use simple or a \
-             compounded_* variant"
-                .to_string(),
-        )),
+        FloatingLegCompounding::SimpleAverage => {
+            Err(FinancingLegSpec::simple_average_unsupported("TRS"))
+        }
         FloatingLegCompounding::Simple => {
             let index_id = financing.forward_curve_id.as_str();
             // Fix the benchmark's contractual lag before the period so its

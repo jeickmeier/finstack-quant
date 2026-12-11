@@ -49,9 +49,6 @@ mod replay_tests {
         let tl = result.unwrap();
         assert_eq!(tl.len(), 1);
         assert!(!tl.is_empty());
-        let (start, end) = tl.date_range();
-        assert_eq!(start, date!(2024 - 01 - 01));
-        assert_eq!(end, date!(2024 - 01 - 01));
     }
 
     #[test]
@@ -64,9 +61,6 @@ mod replay_tests {
         assert!(result.is_ok());
         let tl = result.unwrap();
         assert_eq!(tl.len(), 3);
-        let (start, end) = tl.date_range();
-        assert_eq!(start, date!(2024 - 01 - 01));
-        assert_eq!(end, date!(2024 - 01 - 03));
     }
 
     #[test]
@@ -85,17 +79,6 @@ mod replay_tests {
             (date!(2024 - 01 - 01), empty_market()),
         ]);
         assert!(result.is_err());
-    }
-
-    #[test]
-    fn timeline_iter_yields_all_snapshots() {
-        let tl = ReplayTimeline::new(vec![
-            (date!(2024 - 01 - 01), empty_market()),
-            (date!(2024 - 01 - 02), empty_market()),
-        ])
-        .unwrap();
-        let dates: Vec<_> = tl.iter().map(|(d, _)| *d).collect();
-        assert_eq!(dates, vec![date!(2024 - 01 - 01), date!(2024 - 01 - 02)]);
     }
 
     fn build_test_portfolio() -> Portfolio {
@@ -633,29 +616,31 @@ mod replay_tests {
                 self.metric_calls.fetch_add(1, Ordering::SeqCst);
             }
             self.check_snapshot(as_of)?;
-            if self.fail_metrics && !metrics.is_empty() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "configured replay metric failure on {as_of}"
-                ))
-                .into());
-            }
             let config = options.config.as_deref().ok_or_else(|| {
                 finstack_quant_core::Error::Validation(
                     "replay test expected the executor request config".to_string(),
                 )
             })?;
+            let result = ValuationResult::stamped_with_meta(
+                self.id(),
+                as_of,
+                Self::value_for_date(as_of),
+                finstack_quant_core::config::results_meta(config),
+            );
+            if self.fail_metrics && !metrics.is_empty() {
+                return crate::common::failed_metric_batch(
+                    result,
+                    metrics,
+                    &options,
+                    format!("configured replay metric failure on {as_of}"),
+                );
+            }
             let measures: IndexMap<MetricId, f64> = metrics
                 .iter()
                 .cloned()
                 .map(|metric| (metric, 0.0))
                 .collect();
-            Ok(ValuationResult::stamped_with_meta(
-                self.id(),
-                as_of,
-                Self::value_for_date(as_of),
-                finstack_quant_core::config::results_meta(config),
-            )
-            .with_measures(measures))
+            Ok(result.with_measures(measures))
         }
     }
 
@@ -865,7 +850,7 @@ mod replay_tests {
                 strict_risk: false,
                 ..Default::default()
             },
-            on_error: ReplayErrorPolicy::BestEffort,
+            on_error: ReplayErrorPolicy::Strict,
         };
         let error = finstack_quant_portfolio::replay::replay_portfolio(
             &portfolio,
@@ -880,12 +865,47 @@ mod replay_tests {
                 .to_string()
                 .contains("configured replay metric failure on 2024-01-01")
         );
-        assert_eq!(base_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(base_calls.load(Ordering::SeqCst), 0);
         assert_eq!(pv_only_calls.load(Ordering::SeqCst), 0);
         assert_eq!(
             metric_calls.load(Ordering::SeqCst),
             4,
             "two degraded Phase-A calls and two strict endpoint retries are expected"
+        );
+    }
+
+    /// S18 (F5-5). Under BestEffort a date that values but whose attribution
+    /// fails keeps its step (valuation and P&L, no attribution) and is listed
+    /// on `skipped_attributions`; the rest of the timeline survives.
+    #[test]
+    fn best_effort_replay_records_a_failed_attribution_and_continues() {
+        let (portfolio, _, _, _) = build_replay_probe_portfolio(Vec::new(), true);
+        let config = ReplayConfig {
+            mode: ReplayMode::FullAttribution,
+            attribution_method: AttributionMethod::MetricsBased,
+            valuation_options: PortfolioValuationOptions {
+                strict_risk: false,
+                ..Default::default()
+            },
+            on_error: ReplayErrorPolicy::BestEffort,
+        };
+        let result = finstack_quant_portfolio::replay::replay_portfolio(
+            &portfolio,
+            &empty_timeline(2),
+            &config,
+            &FinstackConfig::default(),
+        )
+        .expect("best effort keeps the timeline");
+
+        assert_eq!(result.steps.len(), 2);
+        assert!(result.steps[1].attribution.is_none());
+        assert!(result.steps[1].daily_mtm_pnl.is_some());
+        assert_eq!(result.skipped_attributions.len(), 1);
+        let (date, message) = &result.skipped_attributions[0];
+        assert_eq!(*date, result.steps[1].date);
+        assert!(
+            message.contains("configured replay metric failure on 2024-01-01"),
+            "{message}"
         );
     }
 
@@ -966,16 +986,18 @@ mod replay_tests {
                 "{method} must reuse Phase-A endpoints across adjacent intervals"
             );
 
-            let snapshots: Vec<_> = timeline.iter().collect();
-            for index in 1..snapshots.len() {
-                let (as_of_t0, market_t0) = snapshots[index - 1];
-                let (as_of_t1, market_t1) = snapshots[index];
+            // `empty_timeline` holds an empty market at every date.
+            let market_t0 = MarketContext::new();
+            let market_t1 = MarketContext::new();
+            for index in 1..timeline.len() {
+                let as_of_t0 = result.steps[index - 1].date;
+                let as_of_t1 = result.steps[index].date;
                 let expected = finstack_quant_portfolio::attribution::attribute_portfolio_pnl(
                     &portfolio,
-                    market_t0,
-                    market_t1,
-                    *as_of_t0,
-                    *as_of_t1,
+                    &market_t0,
+                    &market_t1,
+                    as_of_t0,
+                    as_of_t1,
                     &finstack_config,
                     method.clone(),
                 )

@@ -4,6 +4,16 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/forecast_metrics.schema.json#",
     "description": "Forecast accuracy metrics.",
+    "examples": [
+      {
+        "mae": 2.25,
+        "mape": 1.94813519814,
+        "mape_effective_n": 4,
+        "n": 4,
+        "rmse": 2.29128784748,
+        "smape": 1.94601122805
+      }
+    ],
     "title": "ForecastMetrics"
   },
   {

@@ -28,8 +28,13 @@ impl MetricCalculator for ThetaCalculator {
 
         let rolled_date = calculate_theta_date(context.as_of, period, expiry_date)?;
 
+        let horizon = (rolled_date - context.as_of).whole_days().max(0);
         // If already expired or rolling to same date, theta is zero
         if rolled_date <= context.as_of {
+            context.computed.insert(
+                finstack_quant_valuations_core::metrics::MetricId::ThetaPeriodDays,
+                0.0,
+            );
             return Ok(0.0);
         }
 
@@ -43,6 +48,10 @@ impl MetricCalculator for ThetaCalculator {
             rolled_date,
         )?;
         let rolled = context.reprice_money(&rolled_market, rolled_date)?;
+        context.computed.insert(
+            finstack_quant_valuations_core::metrics::MetricId::ThetaPeriodDays,
+            horizon as f64,
+        );
 
         Ok(rolled.amount() - base_pv)
     }
@@ -338,15 +347,19 @@ mod tests {
                 .value(&with_history, as_of)
                 .expect("base PV")
                 .amount();
-        let actual = option
+        let result = option
             .price_with_metrics(
                 &with_history,
                 as_of,
                 &[MetricId::Theta],
                 PricingOptions::default(),
             )
-            .expect("monthly caplet theta")
-            .measures["theta"];
+            .expect("monthly caplet theta");
+        assert_eq!(
+            result.metric(MetricId::ThetaPeriodDays),
+            Some((rolled_date - as_of).whole_days() as f64)
+        );
+        let actual = result.measures["theta"];
         assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
 
         assert!(

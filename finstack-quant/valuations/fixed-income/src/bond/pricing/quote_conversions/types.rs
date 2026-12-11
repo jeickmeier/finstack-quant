@@ -10,8 +10,7 @@ use serde::{Deserialize, Serialize};
 /// - Every optional field is `None` when it does not apply to the bond or its
 ///   metric has no finite value, so an infinite or NaN value never crosses the
 ///   wire; JSON writes `None` as `null`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BondQuoteSet {
     /// Clean price in the bond's currency, for its whole notional.

@@ -11,7 +11,7 @@ keeps benchmark runtime an explicit decision.
 
 ## Suites
 
-The 22 targets register 509 cases in source. Each is `harness = false`
+The 21 targets register 493 cases in source. Each is `harness = false`
 (Criterion owns `main`). Registration counts do not establish successful
 execution or a timing baseline.
 
@@ -25,13 +25,12 @@ execution or a timing baseline.
 | `fx_matrix`              |     5 | Separate direct, reciprocal, pinned and warm-cache FX paths, plus an explicitly cold cross-currency workflow.                                                                                                                                      |
 | `cashflow_operations`    |    16 | Curve-based `npv` (`Money`) and `npv_amounts` (`f64`) across 10/60/360 cashflows on flat and shaped curves, plus shifted `as_of != base_date` and duplicate-date edge paths.                                                                      |
 | `interpolation`          |    17 | Linear, log-linear, cubic Hermite, monotone convex, and piecewise-quadratic-forward interpolation; per-strategy comparison; extrapolation.                                                                                                         |
-| `curve_operations`       |    45 | `DiscountCurve` `df`/`zero`/`forward` and date queries, parallel/key-rate bumped `df`, `ForwardCurve`, `HazardCurve` survival/default intervals, `ParametricCurve` (NS/NSS), `InflationCurve`, `PriceCurve`, `BaseCorrelationCurve`, `ScalarTimeSeries`, interpolation-style comparison, and curve construction across linear and non-linear styles. |
+| `curve_operations`       |    43 | `DiscountCurve` `df`/`zero`/`forward` and date queries, parallel/key-rate bumped `df`, `ForwardCurve`, `HazardCurve` survival/default intervals, `ParametricCurve` (NS/NSS), `InflationCurve`, `PriceCurve`, `BaseCorrelationCurve`, `ScalarTimeSeries`, interpolation-style comparison, and curve construction across linear and non-linear styles. |
 | `context_bump`           |    22 | Fresh +1bp curve bumps at 8/64/256 curves; mixed-store bumps up to 1024 unrelated curves; in-place scratch bump + revert; `condition`; typed lookups; `MarketContextState` snapshot and JSON roundtrip; `MarketDataHierarchy` unfiltered and tag-filtered resolution. |
 | `rate_conversions`       |    40 | Simple / periodic / continuous compounding conversions, round trips, fixed 100-rate allocated batches, market-quote aliases, negative rates, `rate_from_df`, `df_from_rate`, and `z_spread_discount_factor`.                                       |
 | `solver_operations`      |    17 | Brent (`solve` and `solve_in_bracket`), periodic IRR, sorted/unsorted XIRR up to 120 flows, finite-difference and analytical-Jacobian full-rank nonlinear LM fits (`10x4`, `20x15`, `100x50`), and a degenerate termination control.                |
 | `expr_eval`              |    13 | `CompiledExpr::new` compilation plus compile-excluded evaluation of arithmetic chains, `IfThenElse`/`Div`/comparisons, scalar functions (`Abs`, `Sqrt`, `Exp`, `Ln`, `Clamp`, `Round` 0dp/2dp), and 10%-NaN columns; separate from the statements evaluator. |
-| `brownian_bridge`        |     8 | Allocation-excluded whole-path construction on uniform grids of 1/8/16/32/40/64/256 steps and an irregular 17-step grid, including per-call validation and coefficient arithmetic.                                                                 |
-| `sobol`                  |    12 | Advancing-state seeded Sobol uniform/normal generation; 1,024 points per call, with scalar count proportional to dimension.                                                                                                                        |
+| `sobol`                  |     6 | Advancing-state seeded and unscrambled Sobol standard-normal generation; 1,024 points per call, with scalar count proportional to dimension.                                                                                                       |
 | `correlation_apply`      |     8 | Allocation-excluded triangular and pivoted-dense covariance-factor application; factorization is untimed.                                                                                                                                          |
 | `binomial_pmf`           |     5 | Allocation-excluded dense binomial PMF evaluation into a reusable output buffer across ordinary and extreme-tail probabilities.                                                                                                                    |
 | `special_functions`      |    35 | Scalar and 1024-element normal `cdf`/`cdf_unchecked`/`pdf`/`log_norm_cdf`/`inv_cdf`, `erf`, `ln_gamma`, Student-t CDF/inv-CDF, chi-squared quantiles, lower/upper-tail Poisson inverse CDF, and `PiecewiseConstantCurve::integrate`.               |
@@ -52,10 +51,8 @@ case is not an end-to-end performance claim. Sobol intentionally advances the
 same RNG through timed calls; preflight uses separate RNG state.
 
 The 1024-curve mixed context is a large-context stress case. Its target stores
-stay fixed as unrelated curves grow. Brownian bridge kernels at 64/256 steps
-are core-math stress cases; the production single-factor Sobol pricing route
-supports at most 40 dimensions. Setup-inclusive QMC pricing rows live in the
-models suite and include grid and run preparation.
+stay fixed as unrelated curves grow. Setup-inclusive QMC pricing rows live in
+the models suite and include grid and run preparation.
 
 ## Running
 

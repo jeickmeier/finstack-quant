@@ -690,7 +690,7 @@ fn flat_surface_answers_every_checked_lookup_with_its_level() {
     let source = VolSource::Surface(Arc::new(flat.clone()));
     assert_eq!(source.get_vol(7.0, 3.0, 4_200.0).unwrap(), 0.25);
     assert_eq!(source.get_vol_clamped(7.0, 3.0, 4_200.0).unwrap(), 0.25);
-    assert_eq!(source.get_fx_vol(0.1, 1.31, 1.29).unwrap(), 0.25);
+    assert_eq!(source.get_fx_vol_clamped(0.1, 1.31, 1.29).unwrap(), 0.25);
 
     // The level is still refused where no surface has a volatility.
     for (expiry, strike) in [

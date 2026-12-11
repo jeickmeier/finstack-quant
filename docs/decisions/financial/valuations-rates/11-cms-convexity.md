@@ -2,7 +2,7 @@
 
 - ID: VALUATIONS-RATES-11-CMS-CONVEXITY
 - Decision status: **Accepted — complete checked CMS convexity pricing and risk package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
+- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation. The unregistered `cross_gamma_rates_vol` metric id was removed 2026-12-10; implementing this decision re-adds it with its calculator.
 - Validation status: Source, published references and independent arithmetic reviewed. Runtime, model and host qualification pending.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.

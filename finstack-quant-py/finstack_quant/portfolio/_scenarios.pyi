@@ -448,7 +448,6 @@ class ScenarioPnlBatchItem(_FactoryOnly):
     ...             "market_targets": [],
     ...             "changed_instrument_indices": [],
     ...             "as_of_changed": False,
-    ...             "portfolio_shape_changed": False,
     ...             "all_dirty": False,
     ...         },
     ...         "warnings": [],
@@ -624,7 +623,7 @@ class ScenarioPnlBatchItem(_FactoryOnly):
         ...     ' {"operations_applied": 0, "user_operations": 0,'
         ...     ' "expanded_operations": 0, "changes": {"market_targets": [],'
         ...     ' "changed_instrument_indices": [], "as_of_changed": false,'
-        ...     ' "portfolio_shape_changed": false, "all_dirty": false},'
+        ...     ' "all_dirty": false},'
         ...     ' "warnings": []}}'
         ... )
         >>> ScenarioPnlBatchItem.from_json(doc).scenario_id
@@ -769,7 +768,7 @@ def apply_scenario_and_revalue(
     options : PortfolioValuationOptions | None
         Portfolio valuation options as a mapping. Omit for
         standard metrics and strict risk. Use ``{"metrics": {"mode": "only", "metrics": []}}`` for PV
-        only, or ``{"strict_risk": False}`` to permit PV-only fallback on error.
+        only, or ``{"strict_risk": False}`` to retain admitted PV after an isolated risk error.
 
     Returns
     -------
@@ -782,9 +781,14 @@ def apply_scenario_and_revalue(
         If ``portfolio``, ``scenario`` or ``market`` is not its typed class.
     ValueError
         If an option is malformed.
+    KeyError
+        If a curve or other market datum a position prices from is missing,
+        or an FX rate needed for the base currency is unavailable.
+    RuntimeError
+        If valuation fails in computation.
     PortfolioError
-        If portfolio construction, scenario application, market lookup, FX
-        conversion, or valuation fails.
+        A ``ValueError`` subclass raised when portfolio construction or
+        scenario application fails validation.
 
     Examples
     --------
@@ -842,10 +846,18 @@ def scenario_pnl(
         If ``portfolio`` or ``market`` is not its typed class, or
         ``scenarios`` is not a list of ``ScenarioSpec`` objects (a bare
         ``ScenarioSpec`` or JSON text included).
+    KeyError
+        If a curve or other market datum a position prices from is missing,
+        or an FX rate needed for the base currency is unavailable.
+    RuntimeError
+        If a valuation fails in computation.
     PortfolioError
-        If scenario application or a valuation fails, including for missing
-        market data or mismatched base and shocked currencies. The reported
-        error is for the earliest failing input scenario.
+        A ``ValueError`` subclass raised when scenario application fails
+        validation, including mismatched base and shocked currencies.
+
+    Notes
+    -----
+    The reported error is for the earliest failing input scenario.
 
     Examples
     --------

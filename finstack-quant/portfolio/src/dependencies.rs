@@ -10,10 +10,11 @@
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::FxHashSet;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::MarketDependencies;
 use finstack_quant_valuations::instruments::RatesCurveKind;
+use std::sync::Arc;
 
 /// Normalized market factor key for portfolio-level dependency tracking.
 ///
@@ -21,8 +22,9 @@ use finstack_quant_valuations::instruments::RatesCurveKind;
 /// market data input.  The key space is intentionally broader than curves
 /// alone so the index can route spot, vol, FX, and series changes without
 /// a second abstraction layer.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum MarketFactorKey {
     /// A curve-like factor identified by ID and kind.
@@ -187,6 +189,12 @@ pub(crate) fn credit_index_keys(
     keys.push(MarketFactorKey::BaseCorrelation(
         index.base_correlation_curve().id().clone(),
     ));
+    for binding in index.correlation_bindings() {
+        let key = MarketFactorKey::BaseCorrelation(binding.curve_id.clone());
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
     Ok(keys)
 }
 
@@ -213,6 +221,119 @@ pub(crate) fn resolved_dependencies(
     Ok(keys)
 }
 
+/// Add the derived curves a change to `keys` also moves in `market`.
+///
+/// A discount curve registered with a linked overnight projection rebuilds
+/// that projection's forward curve whenever it changes, so a change to the
+/// discount source `Curve{source, Discount}` also reaches every position that
+/// projects off `Curve{projection, Forward}`, even one discounting elsewhere.
+///
+/// # Arguments
+///
+/// * `keys` - Changed market inputs.
+/// * `market` - Market whose overnight-projection links decide the aliases.
+///
+/// # Returns
+///
+/// `keys` followed by the alias forward keys they reach, without duplicates.
+pub(crate) fn with_overnight_aliases(
+    mut keys: Vec<MarketFactorKey>,
+    market: &MarketContext,
+) -> Vec<MarketFactorKey> {
+    for i in 0..keys.len() {
+        let MarketFactorKey::Curve {
+            id,
+            kind: RatesCurveKind::Discount,
+        } = &keys[i]
+        else {
+            continue;
+        };
+        // A link under the source's own id still adds the forward key: a
+        // position declaring the projection as a forward dependency reads the
+        // source curve through it.
+        if let Some(link) = market.get_overnight_projections().get(id) {
+            let alias =
+                MarketFactorKey::curve(link.projection_curve_id.clone(), RatesCurveKind::Forward);
+            if !keys.contains(&alias) {
+                keys.push(alias);
+            }
+        }
+    }
+    keys
+}
+
+/// Provider revisions are scoped to a matrix instance. An unversioned
+/// provider can change even when the opening and target matrices are shared.
+pub(crate) fn fx_changed(
+    opening: &MarketContext,
+    revision: Option<(u64, u64)>,
+    target: &MarketContext,
+) -> bool {
+    match (opening.fx(), target.fx()) {
+        (None, None) => false,
+        (Some(before), Some(after)) => {
+            !Arc::ptr_eq(before, after)
+                || revision.is_none()
+                || revision != after.get_quote_revision()
+        }
+        _ => true,
+    }
+}
+
+/// Only the same immutable curve allocation proves reuse. A reconstructed
+/// curve can have different interpolation, calibration or transformations
+/// even if its displayed knots are identical.
+fn same_curve(opening: &MarketContext, target: &MarketContext, id: &CurveId) -> bool {
+    use CurveStorage::*;
+    match (opening.curve(id), target.curve(id)) {
+        (Some(Discount(a)), Some(Discount(b))) => Arc::ptr_eq(a, b),
+        (Some(Forward(a)), Some(Forward(b))) => Arc::ptr_eq(a, b),
+        (Some(Parametric(a)), Some(Parametric(b))) => Arc::ptr_eq(a, b),
+        (Some(Hazard(a)), Some(Hazard(b))) => Arc::ptr_eq(a, b),
+        (Some(Inflation(a)), Some(Inflation(b))) => Arc::ptr_eq(a, b),
+        (Some(BaseCorrelation(a)), Some(BaseCorrelation(b))) => Arc::ptr_eq(a, b),
+        (Some(Price(a)), Some(Price(b))) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn unchanged(key: &MarketFactorKey, opening: &MarketContext, target: &MarketContext) -> bool {
+    match key {
+        MarketFactorKey::Curve { id, .. } | MarketFactorKey::BaseCorrelation(id) => {
+            same_curve(opening, target, id)
+        }
+        MarketFactorKey::CreditIndex(id) => {
+            match (opening.get_credit_index(id), target.get_credit_index(id)) {
+                // Curve bumps rebind every index, including unrelated ones.
+                // Secondary correlation sources are checked separately below.
+                (Ok(a), Ok(b)) => {
+                    Arc::ptr_eq(&a, &b)
+                        || (a.num_constituents() == b.num_constituents()
+                            && a.recovery_rate().to_bits() == b.recovery_rate().to_bits()
+                            && a.correlation_bindings() == b.correlation_bindings()
+                            && a.issuer_credit_curves().is_none()
+                            && b.issuer_credit_curves().is_none()
+                            && Arc::ptr_eq(a.index_credit_curve(), b.index_credit_curve())
+                            && a.base_correlation_curve().id() == b.base_correlation_curve().id())
+                }
+                _ => false,
+            }
+        }
+        MarketFactorKey::Spot(id) => opening.get_price(id).ok() == target.get_price(id).ok(),
+        MarketFactorKey::VolSurface(id) => {
+            match (opening.get_surface(id), target.get_surface(id)) {
+                (Ok(a), Ok(b)) => Arc::ptr_eq(&a, &b),
+                (Err(_), Err(_)) => true,
+                _ => false,
+            }
+        }
+        MarketFactorKey::Series(id) => opening.get_series(id).ok() == target.get_series(id).ok(),
+        // Matrix and provider revisions are checked separately at admission.
+        MarketFactorKey::Fx { .. } => true,
+    }
+}
+
 /// Inverted index mapping market factor keys to affected position indices.
 ///
 /// Stored alongside the `position_index` on [`Portfolio`](crate::Portfolio)
@@ -220,13 +341,19 @@ pub(crate) fn resolved_dependencies(
 /// to the position indices whose instruments depend on that key.
 ///
 /// Positions whose `market_dependencies()` returned an error are tracked
-/// separately in [`unresolved`](Self::unresolved) and are conservatively
+/// separately as unresolved positions and are conservatively
 /// included in every `affected_positions` query. An empty dependency set is
 /// no longer treated as unresolved: `market_dependencies` is a required trait
 /// method, so empty means the instrument genuinely reads no market data.
 #[derive(Debug, Clone, Default)]
 pub struct DependencyIndex {
     inner: FxHashMap<MarketFactorKey, Vec<usize>>,
+    /// Composite keys need live market lookups even when only a constituent
+    /// changed. Track their IDs so a spot query never scans unrelated keys.
+    credit_indices: Vec<CurveId>,
+    /// Direct, explicit-copula tranches have enough contractual information
+    /// to select one fitted curve. Nested and opaque users stay conservative.
+    tranche_contracts: FxHashMap<usize, TrancheContract>,
     /// Position indices whose instruments failed to report dependencies.
     /// These are always included in any affected-position query as a
     /// conservative fallback.
@@ -237,7 +364,84 @@ pub struct DependencyIndex {
     indexed_positions: usize,
 }
 
+#[derive(Clone, Debug)]
+struct TrancheContract {
+    series: u16,
+    version: u16,
+    maturity: finstack_quant_core::dates::Date,
+}
+
 impl DependencyIndex {
+    /// Engine manifests are authoritative, but an instrument can stop using
+    /// an old alias or credit-index constituent in the target snapshot.
+    pub(crate) fn affected_between(
+        &self,
+        keys: &[MarketFactorKey],
+        opening: &MarketContext,
+        target: &MarketContext,
+    ) -> finstack_quant_core::Result<Vec<usize>> {
+        let mut changed = self.affected_positions(keys, target)?;
+        if !self.credit_indices.is_empty() || !opening.get_overnight_projections().is_empty() {
+            changed.extend(self.affected_positions(keys, opening)?);
+            changed.sort_unstable();
+            changed.dedup();
+        }
+        Ok(changed)
+    }
+
+    /// Direct callers supply hints, not a certified market change manifest.
+    /// Verify each distinct declared dependency against the opening snapshot.
+    /// Unknown changes need fresh pricing, including its ordered error reporting.
+    pub(crate) fn verified_positions(
+        &self,
+        hints: &[MarketFactorKey],
+        opening: &MarketContext,
+        target: &MarketContext,
+        fx_changed: bool,
+    ) -> Option<Vec<usize>> {
+        if !opening.has_same_auxiliary_inputs(target) {
+            return None;
+        }
+        let mut keys: FxHashSet<_> = hints.iter().cloned().collect();
+        for id in &self.credit_indices {
+            let index = opening.get_credit_index(id).ok()?;
+            for curve_id in std::iter::once(index.base_correlation_curve().id()).chain(
+                index
+                    .correlation_bindings()
+                    .iter()
+                    .map(|binding| &binding.curve_id),
+            ) {
+                if !same_curve(opening, target, curve_id) {
+                    keys.insert(MarketFactorKey::BaseCorrelation(curve_id.clone()));
+                }
+            }
+        }
+        for (a, b) in [(opening, target), (target, opening)] {
+            for (source, link) in a.get_overnight_projections() {
+                if b.get_overnight_projections().get(source) != Some(link) {
+                    keys.insert(MarketFactorKey::curve(
+                        source.clone(),
+                        RatesCurveKind::Discount,
+                    ));
+                    keys.insert(MarketFactorKey::curve(
+                        link.projection_curve_id.clone(),
+                        RatesCurveKind::Forward,
+                    ));
+                }
+            }
+        }
+        for key in self.inner.keys() {
+            if !keys.contains(key)
+                && ((fx_changed && matches!(key, MarketFactorKey::Fx { .. }))
+                    || !unchanged(key, opening, target))
+            {
+                keys.insert(key.clone());
+            }
+        }
+        self.affected_between(&keys.into_iter().collect::<Vec<_>>(), opening, target)
+            .ok()
+    }
+
     /// Build the dependency index from a slice of positions.
     ///
     /// Iterates all positions, calls `instrument.market_dependencies()`,
@@ -287,6 +491,23 @@ impl DependencyIndex {
 
         let keys = flatten_dependencies(&deps);
 
+        use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
+            CdsTranche, TrancheCopula,
+        };
+        if !deps.credit_index_ids.is_empty()
+            && let Some(tranche) = position.instrument.as_any().downcast_ref::<CdsTranche>()
+            && matches!(tranche.copula, TrancheCopula::Explicit { .. })
+        {
+            self.tranche_contracts.insert(
+                idx,
+                TrancheContract {
+                    series: tranche.series,
+                    version: tranche.index_version,
+                    maturity: tranche.maturity,
+                },
+            );
+        }
+
         // `idx` is the new, strictly-increasing appended index (enforced by the
         // append-only contract asserted above) and `flatten_dependencies` yields
         // each key at most once per call, so `idx` can never already be present
@@ -295,6 +516,11 @@ impl DependencyIndex {
         // calls O(n²) for a widely-shared factor. Each entry therefore stays
         // sorted and duplicate-free, matching the bulk construction path.
         for key in keys {
+            if let MarketFactorKey::CreditIndex(id) = &key
+                && !self.inner.contains_key(&key)
+            {
+                self.credit_indices.push(id.clone());
+            }
             self.inner.entry(key).or_default().push(idx);
         }
     }
@@ -323,7 +549,7 @@ impl DependencyIndex {
     /// # Returns
     ///
     /// Slice of matching position indices, or an empty slice when the key is absent.
-    pub fn positions_for_key(&self, key: &MarketFactorKey) -> &[usize] {
+    pub(crate) fn positions_for_key(&self, key: &MarketFactorKey) -> &[usize] {
         self.inner.get(key).map_or(&[], |v| v.as_slice())
     }
 
@@ -331,8 +557,9 @@ impl DependencyIndex {
     /// any of the supplied keys, plus all unresolved positions.
     ///
     /// Composite credit-index dependencies are resolved against `market`, so
-    /// changing an index hazard, issuer hazard, or base correlation reprices
-    /// every position that consumes the index.
+    /// changing an index or issuer hazard reaches every consumer. Correlation
+    /// changes follow the selected tranche tenor, or all index users when the
+    /// contract is unknown. Linked discount sources include their forward aliases.
     ///
     /// # Arguments
     ///
@@ -353,41 +580,72 @@ impl DependencyIndex {
         keys: &[MarketFactorKey],
         market: &MarketContext,
     ) -> finstack_quant_core::Result<Vec<usize>> {
-        let mut seen = FxHashSet::default();
-        let mut result = Vec::new();
-
-        for &idx in &self.unresolved {
-            if seen.insert(idx) {
-                result.push(idx);
-            }
+        let expanded;
+        let keys = if market.get_overnight_projections().is_empty() {
+            keys
+        } else {
+            expanded = with_overnight_aliases(keys.to_vec(), market);
+            &expanded
+        };
+        let mut matches = Vec::new();
+        if !self.unresolved.is_empty() {
+            matches.push(self.unresolved.as_slice());
         }
 
-        let has_fx_change = keys
-            .iter()
-            .any(|key| matches!(key, MarketFactorKey::Fx { .. }));
+        let mut has_fx_change = false;
         for key in keys {
-            for &idx in self.positions_for_key(key) {
-                if seen.insert(idx) {
-                    result.push(idx);
+            if matches!(key, MarketFactorKey::Fx { .. }) {
+                has_fx_change = true;
+            } else if let Some(indices) = self.inner.get(key) {
+                matches.push(indices.as_slice());
+            }
+        }
+        let mut selected = Vec::new();
+        for index_id in &self.credit_indices {
+            let index_key = MarketFactorKey::CreditIndex(index_id.clone());
+            // Direct replacements were already included and need no lookup.
+            if keys.contains(&index_key) {
+                continue;
+            }
+            let constituents = credit_index_keys(market, index_id)?;
+            let mut changed = constituents
+                .iter()
+                .filter(|key| keys.contains(key))
+                .peekable();
+            if changed.peek().is_none() {
+                continue;
+            }
+            let users = self.positions_for_key(&index_key);
+            if changed.any(|key| !matches!(key, MarketFactorKey::BaseCorrelation(_))) {
+                matches.push(users);
+                continue;
+            }
+            // Only correlation moved. The pricing selector is authoritative
+            // for series, version and maturity. An unknown selection stays dirty.
+            for &i in users {
+                let curve = self.tranche_contracts.get(&i).and_then(|contract| {
+                    market
+                        .get_tranche_index(
+                            index_id,
+                            contract.series,
+                            contract.version,
+                            contract.maturity,
+                        )
+                        .ok()
+                });
+                if curve.is_none_or(|index| {
+                    keys.contains(&MarketFactorKey::BaseCorrelation(
+                        index.base_correlation_curve().id().clone(),
+                    ))
+                }) {
+                    selected.push(i);
                 }
             }
         }
-        for (indexed_key, indices) in &self.inner {
-            let MarketFactorKey::CreditIndex(index_id) = indexed_key else {
-                continue;
-            };
-            if !keys.contains(indexed_key)
-                && !credit_index_keys(market, index_id)?
-                    .iter()
-                    .any(|key| keys.contains(key))
-            {
-                continue;
-            }
-            for &idx in indices {
-                if seen.insert(idx) {
-                    result.push(idx);
-                }
-            }
+        if !selected.is_empty() {
+            selected.sort_unstable();
+            selected.dedup();
+            matches.push(selected.as_slice());
         }
         if has_fx_change {
             // An observed FX quote can feed any triangulated cross through the
@@ -398,45 +656,44 @@ impl DependencyIndex {
             // stress manifest contains multiple FX pairs.
             for (indexed_key, indices) in &self.inner {
                 if matches!(indexed_key, MarketFactorKey::Fx { .. }) {
-                    for &idx in indices {
-                        if seen.insert(idx) {
-                            result.push(idx);
-                        }
-                    }
+                    matches.push(indices.as_slice());
                 }
             }
         }
 
-        result.sort_unstable();
-        Ok(result)
+        Ok(union_positions(&matches, self.indexed_positions))
+    }
+}
+
+/// Each posting is sorted and unique. Sparse unions only touch matching
+/// indices. A dense mask bounds temporary storage when many factors overlap.
+fn union_positions(postings: &[&[usize]], position_count: usize) -> Vec<usize> {
+    match postings {
+        [] => return Vec::new(),
+        [only] => return only.to_vec(),
+        _ => {}
+    }
+    let count = postings
+        .iter()
+        .fold(0usize, |count, indices| count.saturating_add(indices.len()));
+    if count <= position_count {
+        let mut indices = postings.concat();
+        indices.sort_unstable();
+        indices.dedup();
+        return indices;
     }
 
-    /// Position indices whose instruments failed to report dependencies.
-    ///
-    /// # Returns
-    ///
-    /// Slice of unresolved position indices.
-    pub fn unresolved(&self) -> &[usize] {
-        &self.unresolved
+    let mut marked = vec![false; position_count];
+    for &indices in postings {
+        for &index in indices {
+            marked[index] = true;
+        }
     }
-
-    /// Total number of distinct market factor keys tracked.
-    ///
-    /// # Returns
-    ///
-    /// Number of normalized factor keys stored in the index.
-    pub fn factor_count(&self) -> usize {
-        self.inner.len()
-    }
-
-    /// Check whether the index is empty (no resolved keys and no unresolved positions).
-    ///
-    /// # Returns
-    ///
-    /// `true` when the index contains no keys and no unresolved positions.
-    pub fn is_empty(&self) -> bool {
-        self.inner.is_empty() && self.unresolved.is_empty()
-    }
+    marked
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, hit)| hit.then_some(index))
+        .collect()
 }
 
 #[cfg(test)]
@@ -501,6 +758,194 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn two_tenors_follow_the_pricers_selected_correlation_and_survive_relinks() {
+        use crate::position::{Position, PositionUnit};
+        use crate::types::Entity;
+        use crate::valuation::{
+            PortfolioValuationOptions, RequestedMetrics, revalue_affected, value_portfolio,
+        };
+        use finstack_quant_core::config::FinstackConfig;
+        use finstack_quant_core::market_data::term_structures::{
+            BaseCorrelationCurve, TrancheCorrelationBinding,
+        };
+        use finstack_quant_valuations::instruments::Instrument;
+        use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::TrancheCopula;
+        use finstack_quant_valuations::instruments::equity::spot::Equity;
+
+        let (long, market, as_of) = credit_index_fixture();
+        let mut short = long.clone();
+        short.id = "SHORT".into();
+        short.maturity = time::macros::date!(2027 - 12 - 20);
+        let TrancheCopula::Explicit { spec } = &long.copula else {
+            unreachable!()
+        };
+        let fingerprint = finstack_quant_core::canonical::content_hash(spec).expect("copula");
+        let binding = |maturity, curve_id: &str| TrancheCorrelationBinding {
+            series: long.series,
+            index_version: long.index_version,
+            maturity,
+            copula_fingerprint: fingerprint.clone(),
+            curve_id: curve_id.into(),
+        };
+        let short_curve = |id: &str, rho| {
+            BaseCorrelationCurve::builder(id)
+                .knots([
+                    (3.0, rho),
+                    (7.0, 0.45),
+                    (10.0, 0.47),
+                    (15.0, 0.48),
+                    (30.0, 0.50),
+                ])
+                .build()
+                .expect("tenor correlation")
+        };
+        let index = market.get_credit_index("INDEX").expect("index");
+        let bind = |id: &str| {
+            index
+                .to_builder()
+                .correlation_bindings(vec![
+                    binding(long.maturity, "INDEX-BC"),
+                    binding(short.maturity, id),
+                ])
+                .build()
+                .expect("two bindings")
+        };
+        let opening = market
+            .clone()
+            .insert(short_curve("SHORT-BC", 0.26))
+            .expect("short")
+            .insert_credit_index("INDEX", bind("SHORT-BC"))
+            .expect("two tenors");
+        let book = crate::Portfolio::builder("CREDIT")
+            .as_of(as_of)
+            .base_currency(Currency::USD)
+            .entity(Entity::new("E"))
+            .position(
+                Position::new(
+                    "LONG",
+                    "E",
+                    long.id(),
+                    Arc::new(long.clone()),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("long"),
+            )
+            .position(
+                Position::new(
+                    "SHORT",
+                    "E",
+                    short.id(),
+                    Arc::new(short.clone()),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("short"),
+            )
+            .position(
+                Position::new(
+                    "OTHER",
+                    "E",
+                    "OTHER",
+                    Arc::new(
+                        Equity::new("OTHER", "OTHER", Currency::USD)
+                            .with_quantity(1.0)
+                            .with_quoted_spot(100.0),
+                    ),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("other"),
+            )
+            .build()
+            .expect("credit book");
+        let child = MarketFactorKey::BaseCorrelation("SHORT-BC".into());
+        assert_eq!(
+            opening
+                .get_tranche_index("INDEX", short.series, short.index_version, short.maturity)
+                .expect("short index")
+                .base_correlation_curve()
+                .id()
+                .as_str(),
+            "SHORT-BC"
+        );
+        assert_eq!(
+            book.dependency_index()
+                .affected_positions(std::slice::from_ref(&child), &opening)
+                .expect("short binding"),
+            [1]
+        );
+        assert_eq!(
+            book.dependency_index()
+                .affected_positions(
+                    &[MarketFactorKey::BaseCorrelation("INDEX-BC".into())],
+                    &opening
+                )
+                .expect("default binding"),
+            [0]
+        );
+        let cfg = FinstackConfig::default();
+        let opts = PortfolioValuationOptions {
+            metrics: RequestedMetrics::Only(vec![]),
+            strict_risk: true,
+        };
+        let prior = value_portfolio(&book, &opening, &cfg, &opts).expect("prior");
+        let changed = opening
+            .clone()
+            .insert(short_curve("SHORT-BC", 0.35))
+            .expect("replace short");
+        let relinked = market
+            .insert(short_curve("OTHER-BC", 0.38))
+            .expect("new short")
+            .insert_credit_index("INDEX", bind("OTHER-BC"))
+            .expect("relink short");
+        for target in [&changed, &relinked] {
+            let fresh = value_portfolio(&book, target, &cfg, &opts).expect("fresh");
+            assert_ne!(
+                prior.position_values["SHORT"].value_native,
+                fresh.position_values["SHORT"].value_native
+            );
+            assert_eq!(
+                prior.position_values["LONG"].value_native,
+                fresh.position_values["LONG"].value_native
+            );
+            for changes in [std::slice::from_ref(&child), &[]] {
+                let next = revalue_affected(&book, target, &cfg, &opts, &prior, changes)
+                    .expect("selective");
+                assert_eq!(next.total_base_currency, fresh.total_base_currency);
+                assert_eq!(next.by_entity, fresh.by_entity);
+                for (id, row) in &fresh.position_values {
+                    assert_eq!(next.position_values[id].value_native, row.value_native);
+                    assert_eq!(next.position_values[id].value_base, row.value_base);
+                }
+                assert!(Arc::ptr_eq(
+                    prior.position_values["OTHER"]
+                        .valuation_result
+                        .as_ref()
+                        .expect("old"),
+                    next.position_values["OTHER"]
+                        .valuation_result
+                        .as_ref()
+                        .expect("new")
+                ));
+            }
+        }
+        let mut missing_state =
+            finstack_quant_core::market_data::context::MarketContextState::try_from(&opening)
+                .expect("state");
+        missing_state.credit_indices.clear();
+        let missing = MarketContext::try_from(missing_state).expect("market without index");
+        let actual = revalue_affected(&book, &missing, &cfg, &opts, &prior, &[child])
+            .expect_err("missing index");
+        assert_eq!(
+            actual.to_string(),
+            value_portfolio(&book, &missing, &cfg, &opts)
+                .expect_err("fresh error")
+                .to_string()
+        );
+    }
+
+    #[test]
     fn credit_index_routing_resolves_hazard_issuer_and_correlation_on_request_market() {
         use crate::position::{Position, PositionUnit};
         use finstack_quant_core::market_data::term_structures::HazardCurve;
@@ -516,6 +961,15 @@ pub(crate) mod tests {
         )
         .expect("position");
         let dependency_index = DependencyIndex::build(&[position]);
+        assert_eq!(
+            dependency_index
+                .affected_positions(
+                    &[MarketFactorKey::CreditIndex("INDEX".into())],
+                    &MarketContext::new()
+                )
+                .expect("direct replacement needs no credit-index lookup"),
+            vec![0]
+        );
         let issuer = HazardCurve::builder("ISSUER-HZ")
             .base_date(as_of)
             .recovery_rate(0.4)
@@ -615,9 +1069,31 @@ pub(crate) mod tests {
     #[test]
     fn dependency_index_empty_portfolio() {
         let index = DependencyIndex::build(&[]);
-        assert!(index.is_empty());
-        assert_eq!(index.factor_count(), 0);
-        assert!(index.unresolved().is_empty());
+        assert!(index.inner.is_empty());
+        assert!(index.unresolved.is_empty());
+    }
+
+    #[test]
+    fn affected_positions_unions_sparse_and_heavily_overlapping_keys_in_order() {
+        let a = MarketFactorKey::spot("A");
+        let b = MarketFactorKey::spot("B");
+        let index = DependencyIndex {
+            inner: FxHashMap::from_iter([(a.clone(), vec![1, 4]), (b.clone(), vec![0, 4])]),
+            unresolved: vec![3],
+            indexed_positions: 6,
+            ..Default::default()
+        };
+        let market = MarketContext::new();
+        assert_eq!(
+            index.affected_positions(&[], &market).expect("unresolved"),
+            vec![3]
+        );
+        for keys in [vec![a.clone(), b.clone()], vec![b.clone(), a.clone(), b, a]] {
+            assert_eq!(
+                index.affected_positions(&keys, &market).expect("union"),
+                vec![0, 1, 3, 4],
+            );
+        }
     }
 
     #[test]
@@ -629,6 +1105,7 @@ pub(crate) mod tests {
             inner,
             unresolved: Vec::new(),
             indexed_positions: 12,
+            ..Default::default()
         };
 
         assert_eq!(

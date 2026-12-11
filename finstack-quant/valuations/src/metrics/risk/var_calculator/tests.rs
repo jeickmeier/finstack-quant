@@ -209,13 +209,14 @@ fn taylor_keeps_fx_shocks_to_a_reporting_cross_leg() -> Result<()> {
     use finstack_quant_core::money::fx::FxMatrix;
 
     let as_of = sample_as_of();
-    let matrix = FxMatrix::from_quotes(
-        &[
-            (Currency::EUR, Currency::USD, 1.1),
-            (Currency::USD, Currency::JPY, 140.0),
-        ],
+    let matrix = FxMatrix::new(
+        Arc::new(finstack_quant_core::money::fx::SimpleFxProvider::new()),
         Some(Currency::USD),
-    )?;
+    );
+    matrix.set_quotes(&[
+        (Currency::EUR, Currency::USD, 1.1),
+        (Currency::USD, Currency::JPY, 140.0),
+    ])?;
     let cross = FxQuery::new(
         Currency::EUR,
         Currency::JPY,

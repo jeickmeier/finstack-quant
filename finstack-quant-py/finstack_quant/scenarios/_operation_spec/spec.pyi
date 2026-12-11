@@ -78,9 +78,11 @@ class OperationSpec(_FactoryOnly):
         Parameters
         ----------
         ids : list[str]
-            Equity identifier strings.
+            Equity identifier strings, with no leading or trailing whitespace.
+            An id absent from the market is reported as an
+            ``unresolved_target`` warning and not counted.
         pct : float
-            Percent shock applied to each price.
+            Percent shock applied to each price; ``-100`` wipes it to zero.
 
         Returns
         -------
@@ -89,7 +91,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -110,7 +112,7 @@ class OperationSpec(_FactoryOnly):
         ----------
         attrs : Mapping[str, str] | Sequence[tuple[str, str]]
             Attribute key-value pairs that must all match; insertion order is
-            preserved. Must be non-empty (validated on apply).
+            preserved. Must be non-empty (validated when the ``ScenarioSpec`` is built).
         pct : float
             Percent shock applied to matched instruments (``-5.0`` = -5%).
 
@@ -121,7 +123,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -154,8 +156,9 @@ class OperationSpec(_FactoryOnly):
             Additive rate shift in basis points applied to every node.
         discount_curve_id : str, optional
             Discount curve used when re-bootstrapping shocked ParCDS
-            quotes. ``None`` (the default) leaves the curve's own
-            discounting unchanged.
+            quotes; accepted only for ``"par_cds"`` (scenario validation
+            rejects it for any other family). ``None`` (the default)
+            resolves the discount curve from the market.
 
         Returns
         -------
@@ -201,7 +204,9 @@ class OperationSpec(_FactoryOnly):
             Defaults to ``"interpolate"`` (key-rate bump at the requested
             tenor); ``"exact"`` requires a matching pillar.
         discount_curve_id : str, optional
-            Discount curve used when re-bootstrapping shocked ParCDS quotes.
+            Discount curve used when re-bootstrapping shocked ParCDS quotes;
+            accepted only for ``"par_cds"`` (scenario validation rejects it
+            for any other family).
 
         Returns
         -------
@@ -240,7 +245,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -308,7 +313,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -377,7 +382,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -413,7 +418,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -442,7 +447,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -481,7 +486,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -495,6 +500,13 @@ class OperationSpec(_FactoryOnly):
     def stmt_forecast_percent(cls, node_id: str, pct: float) -> OperationSpec:
         """
         Statement forecast percent change.
+
+        Scales every forecast period of the node: explicit forecast values in
+        place and, for a node with a forecast spec, each spec-driven period's
+        evaluated value, written back as an explicit value. Actual periods are
+        never changed. Applying a scenario raises ``ValueError`` when the node
+        has neither explicit forecast values nor a forecast spec, and
+        ``KeyError`` when the node does not exist.
 
         Parameters
         ----------
@@ -510,7 +522,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -524,6 +536,11 @@ class OperationSpec(_FactoryOnly):
     def stmt_forecast_assign(cls, node_id: str, value: float) -> OperationSpec:
         """
         Statement forecast value assignment.
+
+        Assigns the value to every forecast period of the node, including the
+        spec-driven periods of a node with a forecast spec. Applying a scenario
+        raises ``ValueError`` when the node has neither explicit forecast values
+        nor a forecast spec, and ``KeyError`` when the node does not exist.
 
         Parameters
         ----------
@@ -541,7 +558,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -559,7 +576,9 @@ class OperationSpec(_FactoryOnly):
         Parameters
         ----------
         binding : RateBindingSpec
-            Rate binding configuration.
+            Rate binding configuration. Applying a scenario raises
+            ``KeyError`` when its node is missing from the model or its curve
+            from both the discount and forward collections.
 
         Returns
         -------
@@ -568,7 +587,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -586,6 +605,12 @@ class OperationSpec(_FactoryOnly):
         """
         Instrument spread shock (additive basis points) by exact attribute match.
 
+        Only instruments whose pricer reads a scenario spread take the shock
+        (today a bond with no options, no credit curve and no price-pinning
+        quote). Any other matched instrument is left unchanged, is not counted
+        in ``operations_applied`` and is reported by an
+        ``instrument_shock_not_applied`` warning.
+
         Parameters
         ----------
         attrs : Mapping[str, str] | Sequence[tuple[str, str]]
@@ -601,7 +626,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -646,6 +671,12 @@ class OperationSpec(_FactoryOnly):
         """
         Instrument spread shock by ``InstrumentType`` (snake_case strings).
 
+        Only instruments whose pricer reads a scenario spread take the shock
+        (today a bond with no options, no credit curve and no price-pinning
+        quote). Any other matched instrument is left unchanged, is not counted
+        in ``operations_applied`` and is reported by an
+        ``instrument_shock_not_applied`` warning.
+
         Parameters
         ----------
         instrument_types : list[str]
@@ -689,7 +720,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -718,7 +749,7 @@ class OperationSpec(_FactoryOnly):
 
         Notes
         -----
-        This factory constructs a spec object and does not raise; validation occurs when the spec is applied.
+        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
 
         Examples
         --------
@@ -750,7 +781,9 @@ class OperationSpec(_FactoryOnly):
             Additive basis-point shift applied to every node of every curve
             in the targeted subtree.
         discount_curve_id : str, optional
-            Discount curve used when re-bootstrapping shocked ParCDS quotes.
+            Discount curve used when re-bootstrapping shocked ParCDS quotes;
+            accepted only for ``"par_cds"`` (scenario validation rejects it
+            for any other family).
 
         Returns
         -------

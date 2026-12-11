@@ -19,8 +19,7 @@ use finstack_quant_valuations::instruments::equity::dcf_equity::{
 /// Monetary outputs are returned in the model currency inferred from
 /// `FinancialModelSpec::meta["currency"]`. Ratios such as
 /// `equity_value_per_share` are plain scalars.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct CorporateValuationResult {
     /// Equity value (EV - Net Debt, after discounts)
     pub equity_value: Money,
@@ -154,17 +153,13 @@ impl CorporateValuationResult {
 ///
 /// Amounts are unrounded `f64` values in the model currency of the owning
 /// [`CorporateValuationResult`].
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DcfPeriodRow {
     /// Statement period the flow was read from.
     pub period_id: PeriodId,
     /// Date the flow is discounted from: the last day of the period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Unlevered free cash flow of the period, in the model currency.
     pub free_cash_flow: f64,
@@ -198,8 +193,7 @@ fn default_ufcf_node() -> String {
 /// [`DEFAULT_UFCF_NODE`] and `net_debt_override` to `None`; an unknown field
 /// is rejected. For example
 /// `{"wacc": 0.10, "terminal_value": {"type": "gordon_growth", "stable_growth_rate": 0.02}}`.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DcfInputs {
     /// Weighted average cost of capital as a decimal (`0.10` means `10%`).
@@ -247,8 +241,7 @@ impl DcfInputs {
 /// Percentage-style inputs use decimal form, so `0.10` means `10%`.
 /// Every field is optional. Missing fields take their defaults and unknown
 /// fields are rejected. Elect a stable-growth ceiling in [`DcfProjection`].
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct DcfOptions {
     /// Enable mid-year discounting convention (default: false).
@@ -276,21 +269,16 @@ pub struct DcfOptions {
 }
 
 /// Explicit timing basis for a point-in-time corporate valuation.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct StatementValuationCut {
     /// Effective calendar date from which projected cash receipts are discounted.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Latest publication date eligible for the statement run, inclusive.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub observed_through: Date,
     /// Single reporting currency shared by authored cashflows, bridges and the model.
     pub currency: Currency,
@@ -353,8 +341,7 @@ impl StatementValuationCut {
 }
 
 /// Explicit source of normalized annual FCFF for a perpetual-growth terminal.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TerminalFcffBasis {
     /// Same-currency annualized FCFF authored directly for the terminal date.
@@ -367,15 +354,11 @@ pub enum TerminalFcffBasis {
 }
 
 /// Authored terminal horizon and optional normalized annual FCFF election.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DcfProjection {
     /// Terminal value is discounted to the same cut on its own ACT/365.25 tenor.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub terminal_date: Date,
     /// Required for a growth terminal and absent for an exit multiple.
     pub normalized_annual_fcff: Option<TerminalFcffBasis>,
@@ -387,8 +370,7 @@ pub struct DcfProjection {
 }
 
 /// A complete point-in-time corporate valuation request.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CorporateDcfRequest {
     /// Explicit effective valuation date, observation cutoff and currency.

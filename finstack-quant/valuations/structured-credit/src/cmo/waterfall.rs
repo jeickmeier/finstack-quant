@@ -33,8 +33,6 @@ pub struct TrancheAllocation {
     /// funded accrual is added to the tranche balance and an equal amount of
     /// interest collections is redirected as accretion-directed principal.
     pub accreted_interest: f64,
-    /// Beginning balance
-    pub beginning_balance: f64,
     /// Ending balance
     pub ending_balance: f64,
 }
@@ -44,14 +42,6 @@ pub struct TrancheAllocation {
 pub struct CmoWaterfallPeriodResult {
     /// Allocations by tranche
     pub allocations: Vec<TrancheAllocation>,
-    /// Total principal distributed
-    pub total_principal: f64,
-    /// Total scheduled principal distributed
-    pub total_scheduled_principal: f64,
-    /// Total prepayment principal distributed
-    pub total_prepayment_principal: f64,
-    /// Total interest distributed
-    pub total_interest: f64,
     /// Residual principal (if any)
     pub residual_principal: f64,
     /// Residual interest (if any)
@@ -305,10 +295,6 @@ pub fn execute_waterfall_with_principal_breakdown(
         payment_date,
     );
 
-    let mut total_principal = 0.0;
-    let mut total_scheduled_principal = 0.0;
-    let mut total_prepayment_principal = 0.0;
-    let mut total_interest = 0.0;
     let mut allocations = Vec::with_capacity(n);
 
     // Output in deterministic priority order.
@@ -340,22 +326,12 @@ pub fn execute_waterfall_with_principal_breakdown(
             interest,
             interest_shortfall: interest_shortfalls[i],
             accreted_interest,
-            beginning_balance: beginning,
             ending_balance: ending,
         });
-
-        total_principal += principal;
-        total_scheduled_principal += scheduled_principal;
-        total_prepayment_principal += prepayment_principal;
-        total_interest += interest;
     }
 
     Ok(CmoWaterfallPeriodResult {
         allocations,
-        total_principal,
-        total_scheduled_principal,
-        total_prepayment_principal,
-        total_interest,
         residual_principal: remaining_principal,
         residual_interest: remaining_interest,
     })
@@ -547,6 +523,24 @@ fn attribute_scheduled_principal(
     }
 
     result
+}
+
+#[cfg(test)]
+impl CmoWaterfallPeriodResult {
+    fn total_principal(&self) -> f64 {
+        self.allocations.iter().map(|a| a.principal).sum()
+    }
+
+    fn total_scheduled_principal(&self) -> f64 {
+        self.allocations.iter().map(|a| a.scheduled_principal).sum()
+    }
+
+    fn total_prepayment_principal(&self) -> f64 {
+        self.allocations
+            .iter()
+            .map(|a| a.prepayment_principal)
+            .sum()
+    }
 }
 
 #[cfg(test)]
@@ -932,14 +926,14 @@ mod tests {
 
         // The per-tranche totals should also agree with the pool buckets.
         assert!(
-            (result_a.total_scheduled_principal - 6_000.0).abs() < 1e-9,
+            (result_a.total_scheduled_principal() - 6_000.0).abs() < 1e-9,
             "total scheduled should equal pool's 6,000, got {}",
-            result_a.total_scheduled_principal
+            result_a.total_scheduled_principal()
         );
         assert!(
-            (result_a.total_prepayment_principal - 3_000.0).abs() < 1e-9,
+            (result_a.total_prepayment_principal() - 3_000.0).abs() < 1e-9,
             "total prepayment should equal pool's 3,000, got {}",
-            result_a.total_prepayment_principal
+            result_a.total_prepayment_principal()
         );
     }
 
@@ -1231,9 +1225,9 @@ mod tests {
                 .map(|a| a.scheduled_principal + a.prepayment_principal)
                 .sum();
             assert!(
-                (breakdown - r.total_principal).abs() < 1e-6,
+                (breakdown - r.total_principal()).abs() < 1e-6,
                 "period {period}: scheduled+prepay {breakdown} != principal {}",
-                r.total_principal
+                r.total_principal()
             );
         }
     }
@@ -1278,40 +1272,40 @@ mod tests {
             result.residual_principal
         );
 
-        let total_distributed = result.total_principal;
+        let total_distributed = result.total_principal();
         let tol = 1e-9;
 
         // Conservation: scheduled + prepayment == total distributed.
         assert!(
-            (result.total_scheduled_principal + result.total_prepayment_principal
+            (result.total_scheduled_principal() + result.total_prepayment_principal()
                 - total_distributed)
                 .abs()
                 < tol,
             "scheduled {} + prepayment {} != distributed {total_distributed}",
-            result.total_scheduled_principal,
-            result.total_prepayment_principal
+            result.total_scheduled_principal(),
+            result.total_prepayment_principal()
         );
 
         // Each bucket must not exceed the pool amount.
         assert!(
-            result.total_scheduled_principal <= scheduled_pool + tol,
+            result.total_scheduled_principal() <= scheduled_pool + tol,
             "distributed scheduled {} exceeds pool scheduled {scheduled_pool}",
-            result.total_scheduled_principal
+            result.total_scheduled_principal()
         );
         assert!(
-            result.total_prepayment_principal <= prepayment_pool + tol,
+            result.total_prepayment_principal() <= prepayment_pool + tol,
             "distributed prepayment {} exceeds pool prepayment {prepayment_pool}",
-            result.total_prepayment_principal
+            result.total_prepayment_principal()
         );
 
         // Both buckets are strictly positive (since 1,500 < 10,000 total the
         // distribution is non-trivial in both dimensions).
         assert!(
-            result.total_scheduled_principal > 0.0,
+            result.total_scheduled_principal() > 0.0,
             "expected some scheduled principal distributed"
         );
         assert!(
-            result.total_prepayment_principal > 0.0,
+            result.total_prepayment_principal() > 0.0,
             "expected some prepayment principal distributed"
         );
     }
@@ -1393,11 +1387,12 @@ mod tests {
         // Both pool buckets conserved.
         let tol = 1e-9;
         assert!(
-            (result.total_scheduled_principal + result.total_prepayment_principal - 12_000.0).abs()
+            (result.total_scheduled_principal() + result.total_prepayment_principal() - 12_000.0)
+                .abs()
                 < tol,
             "scheduled {} + prepayment {} should equal 12,000",
-            result.total_scheduled_principal,
-            result.total_prepayment_principal
+            result.total_scheduled_principal(),
+            result.total_prepayment_principal()
         );
     }
 
@@ -1457,9 +1452,9 @@ mod tests {
         );
         // Conservation: every dollar of pool principal reaches a tranche.
         assert!(
-            (result.total_principal - 10_000.0).abs() < 1e-9,
+            (result.total_principal() - 10_000.0).abs() < 1e-9,
             "tranche principal must equal collateral principal, got {}",
-            result.total_principal
+            result.total_principal()
         );
         assert!(
             result.residual_principal.abs() < 1e-9,
@@ -1557,14 +1552,14 @@ mod tests {
             sr.scheduled_principal
         );
         assert!(
-            (result.total_scheduled_principal - 6_000.0).abs() < 1.0,
+            (result.total_scheduled_principal() - 6_000.0).abs() < 1.0,
             "total scheduled principal should equal the pool's 6,000, got {}",
-            result.total_scheduled_principal
+            result.total_scheduled_principal()
         );
         assert!(
-            (result.total_prepayment_principal - 3_000.0).abs() < 1.0,
+            (result.total_prepayment_principal() - 3_000.0).abs() < 1.0,
             "total prepayment principal should equal the pool's 3,000, got {}",
-            result.total_prepayment_principal
+            result.total_prepayment_principal()
         );
     }
 }
@@ -1636,8 +1631,8 @@ mod dated_pac_regressions {
         assert_eq!(result.allocations[0].principal, 10.0);
         assert_eq!(result.allocations[1].principal, 30.0);
         assert_eq!(result.allocations[2].principal, 10.0);
-        assert!((result.total_scheduled_principal - 40.0).abs() < 1e-12);
-        assert!((result.total_prepayment_principal - 10.0).abs() < 1e-12);
+        assert!((result.total_scheduled_principal() - 40.0).abs() < 1e-12);
+        assert!((result.total_prepayment_principal() - 10.0).abs() < 1e-12);
         for allocation in &result.allocations {
             assert!(
                 (allocation.scheduled_principal + allocation.prepayment_principal

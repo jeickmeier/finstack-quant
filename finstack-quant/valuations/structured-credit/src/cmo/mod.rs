@@ -1,6 +1,6 @@
 //! Agency CMO (Collateralized Mortgage Obligation) module.
 //!
-//! This module provides the [`AgencyCmo`](crate::cmo::AgencyCmo) instrument for modeling CMO deals
+//! This module provides the [`AgencyCmo`] instrument for modeling CMO deals
 //! backed by agency MBS collateral with multiple tranches.
 //!
 //! # Overview
@@ -71,7 +71,7 @@
 //!
 //! ```rust
 //! use finstack_quant_valuations_structured_credit::cmo::{
-//!     AgencyCmo, CmoTranche, CmoWaterfall,
+//!     AgencyCmo, CmoTranche, CmoTrancheType, CmoWaterfall,
 //! };
 //! use finstack_quant_valuations_fixed_income::mbs_passthrough::AgencyProgram;
 //! use finstack_quant_core::currency::Currency;
@@ -80,10 +80,12 @@
 //! use finstack_quant_core::types::{CurveId, InstrumentId};
 //! use time::Month;
 //!
+//! let mut z = CmoTranche::sequential("Z", Money::from((30_000_000_i64, Currency::USD)), 0.04, 3);
+//! z.tranche_type = CmoTrancheType::Accrual;
 //! let tranches = vec![
 //!     CmoTranche::sequential("A", Money::from((40_000_000_i64, Currency::USD)), 0.035, 1),
 //!     CmoTranche::sequential("B", Money::from((30_000_000_i64, Currency::USD)), 0.04, 2),
-//!     CmoTranche::accrual("Z", Money::from((30_000_000_i64, Currency::USD)), 0.04, 3),
+//!     z,
 //! ];
 //!
 //! let cmo = AgencyCmo::builder()

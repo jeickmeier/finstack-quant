@@ -6,6 +6,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics;
+use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext, expect_inst,
 };
@@ -38,6 +39,38 @@ impl BondPricer {
 impl Pricer for BondPricer {
     fn key(&self) -> PricerKey {
         PricerKey::new(InstrumentType::Bond, self.model)
+    }
+
+    fn price_for_metrics_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+        metrics: &[MetricId],
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        use crate::bond::metrics::dv01::BondRateView;
+        let bond = expect_inst::<Bond>(instrument, InstrumentType::Bond)?;
+        if self.model != ModelKey::Discounting
+            || !(metrics.contains(&MetricId::BucketedDv01) || metrics.contains(&MetricId::Dv01))
+            || bond.custom_cashflows.is_some()
+            || bond
+                .instrument_pricing_overrides
+                .market_quotes
+                .has_price_driver()
+            || bond
+                .scenario_pricing_overrides
+                .scenario_spread_shock_bp
+                .is_some()
+        {
+            return self.price_dyn(instrument, market, as_of);
+        }
+        let view = bond
+            .validate_model_contract(self.model, market)
+            .and_then(|()| bond.instrument_pricing_overrides.market_quotes.validate())
+            .and_then(|()| BondRateView::prepare(bond, market, as_of))
+            .map_err(|error| PricingError::from_core(error, self.error_context(bond)))?;
+        let result = self.price_dyn(view.base.as_ref(), market, as_of)?;
+        Ok(result.with_metric_seed(std::sync::Arc::new(view)))
     }
 
     fn price_dyn(

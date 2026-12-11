@@ -63,9 +63,9 @@ use finstack_quant_valuations_core::instruments::PayReceive;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[schemars(deny_unknown_fields)]
 #[serde(remote = "Self")]
 pub struct CommoditySwap {
     /// Unique instrument identifier.
@@ -78,10 +78,7 @@ pub struct CommoditySwap {
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub quantity: f64,
     /// Fixed price per commodity unit, in the notional currency (finite).
     pub fixed_price: f64,
@@ -92,16 +89,10 @@ pub struct CommoditySwap {
     #[serde(default = "default_pay_receive")]
     pub side: PayReceive,
     /// Start date of the swap.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// End date of the swap.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Payment frequency as a Tenor.
     pub frequency: Tenor,
@@ -131,10 +122,7 @@ pub struct CommoditySwap {
     /// after the valuation date project from the price curve.
     #[builder(default)]
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
     pub past_fixings: Vec<(Date, f64)>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
@@ -166,7 +154,7 @@ pub struct CommoditySwap {
     pub attributes: Attributes,
     /// Rejects unknown JSON fields despite the flattened underlying.
     #[serde(flatten)]
-    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    #[schemars(skip)]
     #[builder(default)]
     pub(crate) unknown_fields: finstack_quant_core::serde_guard::UnknownFieldGuard,
 }
@@ -242,48 +230,6 @@ impl CommoditySwap {
             .build()
     }
 
-    /// Calculate the fixed-price leg's present value before applying the pay/receive side.
-    ///
-    /// # Arguments
-    /// * `market` - Market snapshot containing the quote-currency discount curve.
-    /// * `as_of` - Valuation date; payments on this date remain outstanding.
-    pub fn fixed_leg_pv(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        let disc = market.get_discount(self.discount_curve_id.as_str())?;
-        let mut pv = 0.0;
-        for period in self
-            .periods()?
-            .into_iter()
-            .filter(|p| p.payment_date >= as_of)
-        {
-            pv += self.quantity
-                * self.fixed_price
-                * disc.df_between_dates(as_of, period.payment_date)?;
-        }
-        Ok(pv)
-    }
-
-    /// Calculate the floating-price leg's present value before applying the pay/receive side.
-    ///
-    /// Contractual observation windows remain unadjusted when payment dates roll.
-    /// Observations strictly before valuation require instrument-owned past fixings;
-    /// later observations project from the commodity price curve.
-    ///
-    /// # Arguments
-    /// * `market` - Market snapshot containing the commodity price and discount curves.
-    /// * `as_of` - Valuation date; payments on this date remain outstanding.
-    pub fn floating_leg_pv(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        let disc = market.get_discount(self.discount_curve_id.as_str())?;
-        let periods = self
-            .periods()?
-            .into_iter()
-            .filter(|p| p.payment_date >= as_of);
-        let mut pv = 0.0;
-        for (period, price) in self.projected_period_prices(market, as_of, periods)? {
-            pv += self.quantity * price * disc.df_between_dates(as_of, period.payment_date)?;
-        }
-        Ok(pv)
-    }
-
     pub(crate) fn periods(&self) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
         self.validate()?;
         super::super::averaging::commodity_periods(
@@ -317,15 +263,6 @@ impl CommoditySwap {
             ))
         })?;
         Ok((obs_start, obs_end))
-    }
-
-    /// Generate adjusted payment dates, retaining contractual averaging dates internally.
-    pub fn payment_schedule(&self) -> Result<Vec<Date>> {
-        Ok(self
-            .periods()?
-            .into_iter()
-            .map(|period| period.payment_date)
-            .collect())
     }
 
     // Prepare curve, calendar and historical fixings once for the requested periods.
@@ -1036,7 +973,7 @@ mod tests {
 
         // The period containing the curve base (March) straddles it: some
         // observation days precede the base. The lookup error must propagate.
-        let result = swap.floating_leg_pv(&market, as_of);
+        let result = swap.value(&market, as_of);
         assert!(
             result.is_err(),
             "a floating-leg observation window straddling the curve base must \

@@ -100,6 +100,13 @@ observed implementation is retained separately below.
    binary64-to-selected-decimal difference. Contract rounding remains an explicit
    owner-selected scale/mode, not an NPV default or universal pricing tolerance.
 
+   **Accepted amendment (2026-12-09, Core Stepwise Audit Slice 8):** Per the
+   2026-12-09 amendment to 012 #4/#7, `npv` evaluates each future `Money`
+   product through direct `BigInt` single-round `repr_mul_f64` using the
+   discount factor's shortest round-trip decimal text, eliminating the
+   non-monotonic `~4.19e-13` `ConversionOverflow` cliff while preserving strict
+   overflow and nonzero product underflow (`< 0.5e-28`) rejection.
+
 7. **Define scalar NPV by checked products and ordered Neumaier accumulation.**
    Multiply each selected nonzero future amount by its positive returned factor
    in binary64, then accumulate those products and included same-day amounts

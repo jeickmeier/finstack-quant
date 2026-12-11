@@ -129,15 +129,15 @@ mod tests {
         index.premium_leg.end = date!(2026 - 01 - 01);
         index.index_factor = 0.75;
         index.pricing = IndexPricing::Constituents;
-        let mut first = CreditParams::corporate_standard("FIRST", "FIRST-HZ");
+        let mut first = CreditParams::new("FIRST", 0.40, "FIRST-HZ");
         first.recovery_rate = 0.2;
-        let mut second = CreditParams::corporate_standard("SECOND", "SECOND-HZ");
+        let mut second = CreditParams::new("SECOND", 0.40, "SECOND-HZ");
         second.recovery_rate = 0.5;
         index.constituents = vec![
             CdsIndexConstituent::active(first, 0.2),
             CdsIndexConstituent::active(second, 0.6),
             CdsIndexConstituent {
-                credit: CreditParams::corporate_standard("DEFAULTED", "MISSING-HZ"),
+                credit: CreditParams::new("DEFAULTED", 0.40, "MISSING-HZ"),
                 weight: 0.2,
                 defaulted: true,
             },

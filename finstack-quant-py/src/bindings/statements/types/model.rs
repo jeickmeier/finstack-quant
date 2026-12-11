@@ -87,31 +87,6 @@ impl PyNodeId {
     }
 }
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NumericMode")]
-#[pyclass(
-    name = "NumericMode",
-    module = "finstack_quant.statements",
-    frozen,
-    eq,
-    hash,
-    skip_from_py_object
-)]
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub struct PyNumericMode {
-    pub(crate) inner: finstack_quant_statements::evaluator::NumericMode,
-}
-
-crate::bindings::macros::label_enum!(
-    PyNumericMode,
-    finstack_quant_statements::evaluator::NumericMode,
-    "NumericMode",
-    module = "finstack_quant.statements._types.model",
-    serde_label,
-    {
-        FLOAT64 => Float64,
-    }
-);
-
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec")]
 #[pyclass(
     name = "NodeSpec",

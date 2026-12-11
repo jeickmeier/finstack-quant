@@ -495,7 +495,9 @@ pub fn neumaier_sum(
 /// which `eigenvectors[i * n + k]` is component `i` of eigenvector `k`.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
 /// `validation`) if `matrix` does not hold exactly `n * n` entries, is not
-/// symmetric, or contains a non-finite value.
+/// symmetric, or contains a non-finite value; kind `computation` if the
+/// decomposition exceeds 1,000 total QR iterations or any eigenvalue or
+/// eigenvector entry is non-finite, including overflow from finite input.
 /// @param matrix - Flat row-major `n * n` entries of a symmetric matrix; it need not be positive definite.
 /// @param n - Positive matrix dimension; `matrix` must contain exactly `n * n` entries.
 #[wasm_bindgen(js_name = symmetricEigen, unchecked_return_type = "[Float64Array, Float64Array]")]

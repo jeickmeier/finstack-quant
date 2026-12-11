@@ -18,8 +18,9 @@ use std::fmt;
 ///
 /// Serializes in `snake_case`, matching the crate-wide wire convention and
 /// this type's own `Display` representation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum UnmatchedPolicy {
@@ -46,8 +47,7 @@ impl fmt::Display for UnmatchedPolicy {
 }
 
 /// Risk measure used when aggregating factor exposures.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[derive(Default)]
 #[non_exhaustive]
@@ -72,7 +72,7 @@ pub enum RiskMeasure {
     #[serde(rename = "var")]
     VaR {
         /// Confidence level in the open interval `(0.5, 1)`.
-        #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum" = 0.5, "exclusiveMaximum" = 1.0)))]
+        #[schemars(extend("exclusiveMinimum" = 0.5, "exclusiveMaximum" = 1.0))]
         confidence: f64,
     },
     /// Aggregate exposures using expected shortfall at a fixed one-sided loss confidence level.
@@ -82,7 +82,7 @@ pub enum RiskMeasure {
     /// **negative** number using the P&L sign convention.
     ExpectedShortfall {
         /// Confidence level in the open interval `(0.5, 1)`.
-        #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum" = 0.5, "exclusiveMaximum" = 1.0)))]
+        #[schemars(extend("exclusiveMinimum" = 0.5, "exclusiveMaximum" = 1.0))]
         confidence: f64,
     },
 }
@@ -173,14 +173,16 @@ impl<'de> Deserialize<'de> for RiskMeasure {
 /// Unknown fields are rejected on deserialization: every field here has a
 /// serde default, so a typo'd key (e.g. `"credit_bp"`) would otherwise be
 /// silently dropped and the bump would silently revert to 1.0.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BumpSizeConfig {
     /// Default rates bump in basis points.
     #[serde(default = "default_one")]
     pub rates_bp: f64,
-    /// Default credit bump in basis points.
+    /// Default credit bump in CDS par-spread basis points: the issuer's stored
+    /// par spreads move by this amount and the hazard curve is re-solved, for
+    /// curve-mapped and hierarchy credit factors alike (never a
+    /// hazard-intensity bp, which is about `(1 − R)` of a spread bp).
     #[serde(default = "default_one")]
     pub credit_bp: f64,
     /// Default equity spot bump in percent.
@@ -245,8 +247,7 @@ impl BumpSizeConfig {
 /// The `factors` vector defines the canonical factor ordering. The covariance
 /// matrix must use the same factor IDs and ordering, and the matching
 /// configuration is expected to emit exposures against that same universe.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorModelConfig {
     /// Factor definitions spanning the model universe.
@@ -276,7 +277,8 @@ impl FactorModelConfig {
     /// # Errors
     ///
     /// Returns a validation error when covariance axes do not exactly match the
-    /// ordered factor definitions, matching rules emit undeclared factor IDs,
+    /// ordered factor definitions, a factor's mapping names no market object
+    /// ([`FactorDefinition::validate_mapping`]), matching rules emit undeclared factor IDs,
     /// issuer rows are duplicated, or a confidence-bearing risk measure is
     /// outside its accepted range.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
@@ -295,6 +297,9 @@ impl FactorModelConfig {
             )));
         }
         self.risk_measure.validate()?;
+        for factor in &self.factors {
+            factor.validate_mapping()?;
+        }
         self.validate_matching_factor_ids()
     }
 
@@ -345,6 +350,72 @@ mod tests {
     };
     use finstack_quant_core::market_data::bumps::BumpUnits;
     use finstack_quant_core::types::CurveId;
+
+    /// S15 (S-3). A mapping that names no market object bumps nothing, so its
+    /// exposure column is silently zero; only a credit hierarchy factor (a
+    /// `Credit` factor with no curves) legitimately has an empty mapping.
+    #[test]
+    fn mappings_that_name_no_market_object_are_rejected() {
+        let config = |factor_type: FactorType, market_mapping: MarketMapping| FactorModelConfig {
+            factors: vec![FactorDefinition {
+                id: FactorId::new("F"),
+                factor_type,
+                market_mapping,
+                description: None,
+            }],
+            covariance: FactorCovarianceMatrix::new(vec![FactorId::new("F")], vec![0.04])
+                .expect("covariance"),
+            matching: MatchingConfig::MappingTable(vec![]),
+            risk_measure: RiskMeasure::Variance,
+            bump_config: None,
+            unmatched_policy: None,
+        };
+        let empty = [
+            (
+                FactorType::Rates,
+                MarketMapping::CurveParallel {
+                    curve_ids: vec![],
+                    units: BumpUnits::RateBp,
+                },
+            ),
+            (
+                FactorType::Rates,
+                MarketMapping::CurveBucketed {
+                    curve_id: CurveId::new("USD-OIS"),
+                    tenor_weights: vec![],
+                },
+            ),
+            (
+                FactorType::Equity,
+                MarketMapping::EquitySpot { tickers: vec![] },
+            ),
+            (
+                FactorType::Volatility,
+                MarketMapping::VolShift {
+                    vol_surface_ids: vec![],
+                    units: BumpUnits::Fraction,
+                },
+            ),
+        ];
+        for (factor_type, mapping) in empty {
+            let err = config(factor_type, mapping.clone())
+                .validate()
+                .expect_err("empty mapping");
+            assert!(err.to_string().contains("'F'"), "{mapping:?}: {err}");
+        }
+        // A credit hierarchy factor takes its curves from the assignment.
+        assert!(
+            config(
+                FactorType::Credit,
+                MarketMapping::CurveParallel {
+                    curve_ids: vec![],
+                    units: BumpUnits::RateBp,
+                },
+            )
+            .validate()
+            .is_ok()
+        );
+    }
 
     #[test]
     fn test_unmatched_policy_default() {

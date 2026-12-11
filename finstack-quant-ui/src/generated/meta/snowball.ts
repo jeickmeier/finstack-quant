@@ -9,7 +9,6 @@ export default [
         "instrument": {
           "spec": {
             "attributes": {},
-            "call_provision": null,
             "coupon_cap": null,
             "coupon_floor": 0,
             "day_count": "act_360",
@@ -35,8 +34,7 @@ export default [
               "2028-12-31"
             ],
             "start_date": "2026-06-30",
-            "variant": "snowball",
-            "vol_surface_id": "USD-SOFR-HW-VOL"
+            "variant": "snowball"
           },
           "type": "snowball"
         },
@@ -266,21 +264,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json#"
   },
   {
-    "path": "#/$defs/d_34c7523897e1e79a3d8c/properties/call_provision",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/Snowball/properties/call_provision",
-    "description": "Optional Bermudan call provision."
-  },
-  {
-    "path": "#/$defs/d_34c7523897e1e79a3d8c/properties/call_provision/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/Snowball/properties/call_provision/anyOf/0",
-    "ref": "#/$defs/BermudanCallProvision",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/BermudanCallProvision"
-  },
-  {
-    "path": "#/$defs/d_34c7523897e1e79a3d8c/properties/call_provision/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/Snowball/properties/call_provision/anyOf/1"
-  },
-  {
     "path": "#/$defs/d_34c7523897e1e79a3d8c/properties/coupon_cap",
     "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/Snowball/properties/coupon_cap",
     "description": "Optional cap on each period coupon.",
@@ -398,21 +381,6 @@ export default [
     "description": "Snowball or inverse floater variant.",
     "ref": "#/$defs/SnowballVariant",
     "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/SnowballVariant"
-  },
-  {
-    "path": "#/$defs/d_34c7523897e1e79a3d8c/properties/vol_surface_id",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/Snowball/properties/vol_surface_id",
-    "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
-  },
-  {
-    "path": "#/$defs/d_34c7523897e1e79a3d8c/properties/vol_surface_id/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/Snowball/properties/vol_surface_id/anyOf/0",
-    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_34c7523897e1e79a3d8c/properties/vol_surface_id/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/Snowball/properties/vol_surface_id/anyOf/1"
   },
   {
     "path": "#/$defs/d_47e5e74524615b78a19f",
@@ -870,43 +838,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/SnowballVariant/oneOf/1",
     "const": "inverse_floater",
     "description": "Inverse floater: c_i = max(fixed - gearing * floating, floor)."
-  },
-  {
-    "path": "#/$defs/d_97331c606d553b2e79d9",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/BermudanCallProvision",
-    "description": "Bermudan call provision for callable exotics.\n\nAllows the issuer to terminate the note on specified call dates\nat a specified call price (typically par)."
-  },
-  {
-    "path": "#/$defs/d_97331c606d553b2e79d9/properties/call_dates",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/BermudanCallProvision/properties/call_dates",
-    "description": "Dates on which the issuer can call (must be sorted ascending)."
-  },
-  {
-    "path": "#/$defs/d_97331c606d553b2e79d9/properties/call_dates/items",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/BermudanCallProvision/properties/call_dates/items",
-    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_97331c606d553b2e79d9/properties/lockout_end",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/BermudanCallProvision/properties/lockout_end",
-    "description": "End of the no-call (lockout) period. Call dates on or before this\ndate are dropped (exclusive bound); `None` means no lockout."
-  },
-  {
-    "path": "#/$defs/d_97331c606d553b2e79d9/properties/lockout_end/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/BermudanCallProvision/properties/lockout_end/anyOf/0",
-    "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_97331c606d553b2e79d9/properties/lockout_end/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/BermudanCallProvision/properties/lockout_end/anyOf/1"
-  },
-  {
-    "path": "#/$defs/d_97331c606d553b2e79d9/properties/price_pct_of_par",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json#/$defs/BermudanCallProvision/properties/price_pct_of_par",
-    "description": "Redemption price in percent of par (`100.0` = par). The pricer pays\n`notional * price_pct_of_par / 100` at exercise.",
-    "format": "double"
   },
   {
     "path": "#/$defs/d_98ec6b0c5b5145da8182",

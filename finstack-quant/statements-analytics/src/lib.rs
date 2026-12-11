@@ -122,10 +122,11 @@
 
 pub mod analysis;
 mod cell;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 pub mod extensions;
 
-#[cfg(feature = "json-schema")]
 pub mod schema;
 /// Templates for common financial model structures.
 pub mod templates;

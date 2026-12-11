@@ -23,8 +23,7 @@ use super::gbm::GbmParams;
 use crate::monte_carlo::traits::ProcessMetadata;
 
 /// Dividend payment specification.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Dividend {
     /// Cash dividend: fixed dollar amount
@@ -152,17 +151,6 @@ impl GbmWithDividends {
             })
             .map(|(div_time, div)| (*div_time, div))
             .collect()
-    }
-
-    /// Apply all dividends in an interval to the spot price.
-    ///
-    /// Dividends are applied in chronological order.
-    pub fn apply_dividends(&self, mut spot: f64, t: f64, dt: f64) -> f64 {
-        let divs = self.dividends_in_interval(t, dt);
-        for (_, div) in divs {
-            spot = div.apply(spot);
-        }
-        spot
     }
 }
 
@@ -301,26 +289,6 @@ mod tests {
         // Interval (0.8, 1.0] should be empty
         let divs = gbm_div.dividends_in_interval(0.8, 0.2);
         assert_eq!(divs.len(), 0);
-    }
-
-    #[test]
-    fn test_apply_dividends() {
-        let dividends = vec![
-            (0.25, Dividend::Cash(1.0)),
-            (0.50, Dividend::Proportional(0.02)), // 2%
-        ];
-
-        let gbm_div =
-            GbmWithDividends::new(GbmParams::new(0.05, 0.0, 0.2).unwrap(), dividends).unwrap();
-
-        let spot = 100.0;
-
-        // Apply dividends in (0.0, 0.6]
-        let adjusted = gbm_div.apply_dividends(spot, 0.0, 0.6);
-
-        // First: S = 100 - 1 = 99
-        // Then: S = 99 * 0.98 = 97.02
-        assert!((adjusted - 97.02).abs() < 1e-10);
     }
 
     #[test]

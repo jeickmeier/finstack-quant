@@ -173,7 +173,7 @@ Heston carries spot and instantaneous variance, with correlated spot/variance Br
 ## Observed algorithm and selection
 
 1. Sample v_next from the shared [QE kernel](08-cir-qe.md) using z[1]. Use independent z[0] for the orthogonal spot innovation; the scheme marks correlation internal.
-2. Approximate integrated variance as I=c0+c1*v+c2*v_next. Trapezoidal uses (0,dt/2,dt/2). `MeanReversionAdjusted` uses c1=c2=(1-exp(-kappa dt))/(2kappa), c0=theta*dt−2theta*c1, reverting to trapezoidal for |kappa dt|<1e-8. `exact_variance()` selects this approximation; it is not an exact integrated CIR path sample.
+2. Approximate integrated variance as I=c0+c1*v+c2*v_next with the trapezoidal coefficients (0,dt/2,dt/2). The mean-reversion-adjusted alternative, `exact_variance()` and the method selector were removed 2026-12-10 (decision 5).
 3. Clamp rho to [-1,1] and I at zero. Define Apre=−c2/2+(rho/sigma_v)(kappa*c2+1), A=Apre+(1-rho²)c2/2. If the QE distribution MGF at A is finite and positive, set K0*=−ln(MGF)−(1-rho²)(c0+c1*v)/2 and log-spot increment to drift_increment+K0*+Apre*v_next+sqrt((1-rho²)I)z[0].
 4. If that MGF does not exist, silently use the uncorrected approximation `drift_increment-I/2+(rho/sigma_v)(v_next-v-kappa*theta*dt+kappa*I)+orthogonal_noise`. For |sigma_v|≤1e-10 use the deterministic-variance lognormal step with full spot noise. Exact/QE drift increments may use the optional cumulative drift schedule; Euler drift ignores that schedule.
 

@@ -38,7 +38,7 @@ for this crate.
 | `statements/` | `pub` | `builder.rs`, `evaluator.rs`, `types.rs`, `capital_structure.rs`, `checks.rs`, `adjustments.rs`, `monte_carlo.rs`, `dsl.rs`, `schema.rs` |
 | `statements_analytics/` | `pub` | `analysis.rs`, `typed.rs`, `covenants.rs`, `corkscrew.rs`, `ecl.rs`, `scorecards.rs`, `comps.rs`, and the `templates_*.rs` family |
 | `valuations/` | `pub` | Instrument wrappers and pricing in `instruments/`, with shared conversion helpers in `convert.rs`, field metadata in `metadata.rs`, market catalogs and conventions in `market.rs`, and schema access in `schema.rs` |
-| `schema.rs` | `pub` | The workspace-wide `finstack_quant.schema` namespace: merges all eleven per-domain registries and labels each row with its owning domain |
+| `schema.rs` | `pub` | The workspace-wide `finstack_quant.schema` namespace: merges all fourteen per-domain registries and labels each row with its owning domain |
 | `schema_registry.rs` | `pub(crate)` | `schema_registry_functions!` macro that generates the identical `index` / `get` / `validate` trio for each `finstack_quant.<domain>.schema` |
 | `module_utils.rs` | `pub(crate)` | Submodule registration (`ROOT_PACKAGE`, `new_submodule`, `attach_submodule`) |
 | `extract.rs` | `pub(crate)` | Shared input extraction: `extract_instrument` (a typed instrument or a decoded envelope mapping), `extract_records` (list / dict / DataFrame records), `parse_label` / `label` / `tag`, exact-Decimal / rate / basis-point / scale / dated-flow coercers. A `str` argument is a value, never JSON text; a class with a typed wrapper is declared as `PyRef<'_, PyX>` / `&PyX` and needs no helper |

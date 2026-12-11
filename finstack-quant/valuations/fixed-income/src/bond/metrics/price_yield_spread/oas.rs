@@ -4,6 +4,18 @@ use crate::bond::Bond;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
+/// OAS root tolerance in basis points (0.01 bp precision on OAS).
+const OAS_TOLERANCE: f64 = 1e-6;
+/// Iteration cap for the Brent OAS solve; Brent typically converges in 10-20.
+const OAS_MAX_ITERATIONS: usize = 50;
+/// Initial bracket width in basis points for the OAS root search.
+const OAS_INITIAL_BRACKET_BP: f64 = 1000.0;
+
+#[cfg(test)]
+thread_local! {
+    static OAS_SOLVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Resolve the bond's OAS from any supported price-driving quote.
 ///
 /// Returns `None` when the bond has no price-driving quote. A quoted OAS is
@@ -69,7 +81,7 @@ pub(crate) fn oas_decimal_from_quote_overrides(
                 TreePricer::with_config(bond_tree_config(bond, context.curves.as_ref())?),
             ),
             finstack_quant_valuations_core::pricer::ModelKey::RatesCredit => {
-                Some(TreePricer::rates_credit(config.clone()))
+                Some(TreePricer::rates_credit(config))
             }
             _ => None,
         }
@@ -100,12 +112,14 @@ pub(crate) fn oas_decimal_from_quote_overrides(
         };
         priced.map(|value| value - dirty_at_quote)
     };
-    let oas_bp = BrentSolver::new(config.tolerance, config.max_iterations)?.solve(
+    #[cfg(test)]
+    OAS_SOLVES.with(|calls| calls.set(calls.get() + 1));
+    let oas_bp = BrentSolver::new(OAS_TOLERANCE, OAS_MAX_ITERATIONS)?.solve(
         objective,
         0.0,
         -10_000.0,
         20_000.0,
-        config.initial_bracket_size_bp.unwrap_or(1000.0),
+        OAS_INITIAL_BRACKET_BP,
         20,
     )?;
     let oas_decimal = oas_bp / 10_000.0;
@@ -152,6 +166,9 @@ pub(crate) struct OasCalculator;
 
 impl MetricCalculator for OasCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        if let Some(oas) = crate::bond::metrics::risk_view::cached_oas(context) {
+            return Ok(oas);
+        }
         let bond: &Bond = context.instrument_as()?;
         oas_decimal_from_quote_overrides(bond, context)?.ok_or_else(|| {
             finstack_quant_core::Error::from(finstack_quant_core::InputError::NotFound {
@@ -392,6 +409,86 @@ mod tests {
             assert!(error.to_string().contains("2024-07-15"), "{error}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn quoted_credit_metrics_share_one_oas_solve_in_any_order() {
+        use finstack_quant_core::dates::{DayCount, StubKind};
+        use finstack_quant_core::market_data::term_structures::HazardCurve;
+        use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
+        use finstack_quant_valuations_core::metrics::MetricId;
+
+        let as_of = date!(2025 - 01 - 15);
+        let mut bond = Bond::fixed(
+            "PIN",
+            Money::from((1_000_i64, Currency::USD)),
+            Rate::from_decimal(0.05).unwrap(),
+            as_of,
+            date!(2030 - 01 - 15),
+            StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .unwrap();
+        bond.credit_curve_id = Some("ACME".into());
+        bond.settlement_convention = None;
+        bond.metric_pricing_overrides = bond
+            .metric_pricing_overrides
+            .with_bond_risk_basis(BondRiskBasis::CallableOas);
+        let market = MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).unwrap())
+            .unwrap()
+            .insert(HazardCurve::flat("ACME", as_of, 0.02, 0.4, DayCount::Act365F).unwrap())
+            .unwrap();
+        for quote in [
+            InstrumentPricingOverrides::default().with_quoted_clean_price_pct(98.0),
+            InstrumentPricingOverrides::default().with_quoted_dirty_price_currency(980.0),
+            InstrumentPricingOverrides::default().with_quoted_oas(0.001),
+        ] {
+            bond.instrument_pricing_overrides = quote;
+            let expected = usize::from(
+                bond.instrument_pricing_overrides
+                    .market_quotes
+                    .quoted_oas
+                    .is_none(),
+            );
+            let mut prior = None;
+            for menu in [
+                vec![MetricId::Dv01, MetricId::Recovery01, MetricId::BucketedDv01],
+                vec![
+                    MetricId::Recovery01,
+                    MetricId::BucketedDv01,
+                    MetricId::Dv01,
+                    MetricId::Oas,
+                ],
+                vec![
+                    MetricId::Oas,
+                    MetricId::BucketedDv01,
+                    MetricId::Dv01,
+                    MetricId::Recovery01,
+                ],
+            ] {
+                OAS_SOLVES.with(|calls| calls.set(0));
+                let result = bond
+                    .price_with_metrics(&market, as_of, &menu, Default::default())
+                    .expect("quoted hazard-rate risk");
+                assert_eq!(OAS_SOLVES.with(std::cell::Cell::get), expected, "{menu:?}");
+                let risks = [MetricId::Dv01, MetricId::BucketedDv01, MetricId::Recovery01]
+                    .map(|id| result.measures[&id]);
+                assert!(
+                    risks
+                        .iter()
+                        .all(|value| value.is_finite() && value.abs() > 1e-6)
+                );
+                assert_eq!(
+                    result.measures.contains_key(&MetricId::Oas),
+                    menu.contains(&MetricId::Oas)
+                );
+                if let Some(previous) = prior {
+                    assert_eq!(risks, previous);
+                }
+                prior = Some(risks);
+            }
+        }
     }
 
     #[test]

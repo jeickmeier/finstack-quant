@@ -503,3 +503,97 @@ fn vol_factor_delta_matches_equity_option_vega() -> Result<()> {
     }
     Ok(())
 }
+
+/// S2 follow-up: `bucketed_vega::<surface>::<expiry>::<strike>` is a money
+/// amount per vol point and keeps its FX-converted portfolio total. The
+/// equity option declares it `native_money`; an undeclared factor-qualified
+/// Greek would be left out of totals.
+///
+/// Hand value: positions of 3 and −1 options net to 2 options, so each bucket
+/// total is 2 × the option's own per-unit bucket × USD→EUR 0.92.
+#[test]
+fn bucketed_vega_totals_are_fx_converted_money() -> Result<()> {
+    use crate::common::StaticFx;
+    use finstack_quant_models::types::{ExerciseStyle, OptionType};
+    use finstack_quant_portfolio::valuation::{PortfolioValuationOptions, RequestedMetrics};
+    use finstack_quant_valuations::instruments::SettlementType;
+    use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
+
+    let as_of = make_date(2025, Month::January, 2)?;
+    let option = EquityOption::builder()
+        .id("EQ-BVEGA".into())
+        .underlying_ticker("SPX".to_string())
+        .strike(100.0)
+        .option_type(OptionType::Call)
+        .exercise_style(ExerciseStyle::European)
+        .expiry(make_date(2025, Month::July, 2)?)
+        .quantity(1.0)
+        .currency(Currency::USD)
+        .day_count(DayCount::Act365F)
+        .settlement(SettlementType::Cash)
+        .discount_curve_id("USD-OIS".into())
+        .spot_id("EQUITY-SPOT".into())
+        .vol_surface_id("EQUITY-VOL".into())
+        .div_yield_id_opt(Some("EQUITY-DIVYIELD".into()))
+        .attributes(Default::default())
+        .build()?;
+    let market =
+        equity_vol_market(as_of)?.insert_fx(FxMatrix::new(Arc::new(StaticFx { rate: 0.92 }), None));
+    let per_unit = option
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::BucketedVega],
+            finstack_quant_valuations::instruments::PricingOptions::default(),
+        )?
+        .measures;
+    let buckets: Vec<(MetricId, f64)> = per_unit
+        .iter()
+        .filter(|(key, _)| key.decode_components(&MetricId::BucketedVega).is_some())
+        .map(|(key, value)| (key.clone(), *value))
+        .collect();
+    assert!(buckets.iter().any(|(_, value)| value.abs() > 1e-6));
+
+    let option: Arc<dyn Instrument> = Arc::new(option);
+    let portfolio = Portfolio::builder("VEGA-BOOK")
+        .base_currency(Currency::EUR)
+        .as_of(as_of)
+        .position(Position::new(
+            "LONG",
+            DUMMY_ENTITY_ID,
+            "EQ-BVEGA",
+            Arc::clone(&option),
+            3.0,
+            PositionUnit::Units,
+        )?)
+        .position(Position::new(
+            "SHORT",
+            DUMMY_ENTITY_ID,
+            "EQ-BVEGA",
+            option,
+            -1.0,
+            PositionUnit::Units,
+        )?)
+        .build()?;
+    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market,
+        &finstack_quant_core::config::FinstackConfig::default(),
+        &PortfolioValuationOptions {
+            metrics: RequestedMetrics::Only(vec![MetricId::BucketedVega]),
+            ..Default::default()
+        },
+    )?;
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation)?;
+    for (key, unit) in buckets {
+        let expected = 2.0 * unit * 0.92;
+        let total = metrics
+            .get_total(key.as_str())
+            .unwrap_or_else(|| panic!("{key} has no portfolio total"));
+        assert!(
+            (total - expected).abs() <= 1e-9 * expected.abs().max(1.0),
+            "{key}: total {total}, expected {expected}"
+        );
+    }
+    Ok(())
+}

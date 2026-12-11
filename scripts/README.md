@@ -72,12 +72,10 @@ document each input. These enforce that on each host surface.
 
 | Script | Enforces | Task (tier) |
 | --- | --- | --- |
-| `check_methodology_coverage.py` | Exact source ownership and record linkage for the [audited crates](../docs/decisions/financial/README.md), and that every document in a scope is a record, an ADR or linked from the scope. `--verify-source` checks audited hashes; `--write` regenerates the readable source map. This is documentation coverage, not numerical certification. | `uv run --no-sync python scripts/check_methodology_coverage.py --verify-source` |
 | `check_public_api_input_docs.py` | Rust `# Arguments` coverage for every publicly reachable function, associated function, trait method, and constructor. Reads the single-pass nightly rustdoc JSON built into `target/rustdoc-json/doc` by `mise run rust-doc` (`--skip-build --doc-dir target/rustdoc-json/doc`), sharing the build with `check_single_path.py`. | `mise run rust-doc` |
 | `check_python_api_input_docs.py` | Substantive summaries plus argument/return/raises/example sections on public classes and callables in `.pyi` stubs and pure-Python modules. NumPy- and Google-style sections both parse. | `mise run python-lint` |
 | `check_pyo3_no_inline_docs.py` | Requires PyO3 documentation to come from stubs and rejects inline prose on bindings, generated methods, and module docstrings. | `mise run python-lint` |
 | `check_python_input_forms.py` | One input form per value, and every dict says what it holds. JSON text stays at the named loaders and `to_json`. Input: a Python `str` argument is a value, never a JSON document, so a `.pyi` parameter annotated with `str` in the same union as a class the package defines fails, after expanding module-level type aliases. Output: a public function, method, property or attribute named `*_json` (other than `to_json` / `from_json`) fails. Dict shape: a public parameter annotated only as a dict of unnamed shape (`dict[str, Any]`, `dict[str, object]`, `Mapping[str, Any]`, with or without `None`) fails; it takes the generated wire type of the Rust type it is read into (`finstack_quant/_wire`, see `generate_python_wire_types.py`). Hand-written shapes: a `TypedDict` declared in a stub fails, because a dict a parameter takes has a generated type. The classes for which a string is a label (`Currency`, `DayCount`, `Tenor`, ...), the two parameters whose subject is the text, the `*_json` names that stay (validators and members with no equal typed form), the dict parameters that stay unnamed (`UNTYPED_DICTS`) and the hand-written `TypedDict`s that stay (`HAND_WRITTEN_TYPED_DICTS`, mostly the shapes of returned dicts) are listed in the script with their reason; a listed entry that matches nothing also fails. Names and annotations only, and `dict \| str` is not judged: `finstack-quant-py/tests/test_json_text_inputs.py` proves the runtime behaviour. | `mise run python-lint` |
-| `check_wasm_api_input_docs.py` | `@param` coverage in the Rust doc comments under `finstack-quant-wasm/src/api/` attached to `#[wasm_bindgen]` exports — the text wasm-bindgen copies into the generated TypeScript declarations. The comment must precede the attribute or it is dropped. The hand-written facade declaration `finstack-quant-wasm/index.d.ts` is checked separately by `npm run docs:check`. | `mise run wasm-doc` |
 | `check_deprecated_annotations.py` | Legacy annotation-format checks: every `#[deprecated]` carries `since = "X.Y.Z"`, a replacement or retention rationale, and a planned removal release. Bare annotations fail. These checks do not implement ADR 0004's development replacement policy; [reconciliation is pending](../docs/decisions/FOLLOW_UPS.md#reconciliation-items). | `mise run rust-doc` |
 | `run_python_stub_doctests.py` | Extracts `>>>` examples from `.pyi` and module docstrings and executes them against the compiled `finstack_quant` package, since stubs are not importable. | `mise run python-test --doctest` (via `finstack-quant-py/tests/test_stub_doctests.py`) |
 
@@ -90,13 +88,14 @@ regenerates every one of them; `mise run gen-check` fails when one is stale.
 
 | Script | Purpose | Task (tier) |
 | --- | --- | --- |
-| `serde_audit/` | Package: audits public Rust contract types for effective `Serialize`/`Deserialize`/`JsonSchema` coverage. A conservative module-aware Rust lexer (`lexer.py`, `resolution.py`, `scanner.py`) resolves modules, re-exports, aliases and `cfg_attr` derives; `registries.py` holds the maintained contract set and reviewed exceptions; `report.py` is the CLI (`--check` fails on missing capabilities or stale exceptions, `--report` lists everything). | `gen-check` (PR) |
+| `serde_audit/` | Package: audits public Rust contract types for effective `Serialize`/`Deserialize`/`JsonSchema` coverage. A conservative module-aware Rust lexer (`lexer.py`, `resolution.py`, `scanner.py`) resolves modules, re-exports, aliases and `cfg_attr` derives; `models.py` holds the shared data types; `registries.py` holds the maintained contract set and reviewed exceptions; `report.py` is the CLI (entered through `__main__.py`) (`--check` fails on missing capabilities or stale exceptions, `--report` lists everything). | `gen-check` (PR) |
 | `check_schema_residue.py` | Rejects obsolete or hand-maintained JSON/serde machinery: hand-written schema files, asymmetric optional wire adapters, non-canonical serde enum naming. | pre-commit `schema-residue` (PR) |
 | `check_schema_generation.py` | Runs the built `gen_*` binaries directly (no `cargo run`). By default it checks that the registries own exactly the generated files on disk (missing artifacts, orphaned schemas or instrument fixtures), validates the `$ref` graph across registries, and regenerates the tree twice into temporary directories, comparing the two and the checked-in files byte-for-byte. `--write` regenerates every registry in place. `--bin-dir` overrides the default `target/debug`. | `gen-check` (PR); `--write` in `gen-write` |
+| `generate_embedded_defaults.py` | Renders typed Rust constant tables (`generated_defaults.rs` in `margin`, `models` and `statements-analytics`) from the embedded JSON registry assets, so `Default` impls and infallible constructors never parse JSON at runtime. The JSON stays the source of truth. | `gen-check` (`--check`, PR); write in `gen-write` |
 | `check_generated_instrument_fixtures.py` | Validates canonical generated instrument fixtures against `finstack-quant/valuations/tests/instruments/coverage_manifest.toml`. | `gen-check` (PR) |
 | `sync_generated_ts_index.py` | Writes (or with `--check`, verifies) the barrels for the schema-generated TypeScript types in `finstack-quant-wasm/types/generated/`: one `<crate>/index.ts` per crate and a root `index.ts` that re-exports each crate as a namespace. The per-crate modules themselves come from `finstack-quant-wasm/scripts/generate-contract-types.mjs`. | `gen-check` (PR); write in `gen-write` |
 | `finstack-quant-wasm/scripts/generate-wire-type-fields.mjs` | Writes or verifies the directly readable property names of the published TypeScript wire declarations. The TypeScript compiler resolves imports, aliases and intersections and keeps only fields shared by every member of a union. Python parity tests read the committed JSON without invoking Node. | `gen-check` (PR) and `gen-write` |
-| `generate_python_wire_types.py` | Writes (or with `--check`, verifies byte for byte) the Python wire types: one private stub module per crate under `finstack-quant-py/finstack_quant/_wire/`, holding a `TypedDict` or alias for every definition in the crate's JSON schemas. It is the Python twin of `finstack-quant-wasm/scripts/generate-contract-types.mjs` and uses the same bundling rules (index-driven, same skipped artifacts, a name defined twice with different assertions is an error, Rust examples removed from descriptions). `datamodel-code-generator` (pinned in the `codegen` dependency group) does the schema-to-type mapping; the script names tagged-union variants by their tag before it and, after it, widens a definition to the host class the bindings also accept (`Money \| MoneyDict`, `datetime.date \| str`) for the names in `finstack-quant-py/wire_host_types.toml`. Two more steps keep the types as wide as the runtime: a fixed-length array is `tuple[A, B] \| list[A \| B]` (a JSON array reaches Python as a list), and aliases are written `X: TypeAlias = ...` because the type checker does not match a dict literal through a `type` alias inside a union such as `Tenor \| None`. Names in a module's `__all__` are Rust type names. | `gen-check` (PR); write in `gen-write` |
+| `generate_python_wire_types.py` | Writes (or with `--check`, verifies byte for byte) the Python wire types: one private stub module per crate under `finstack-quant-py/finstack_quant/_wire/`, holding a `TypedDict` or alias for every definition in the crate's JSON schemas. A definition several crates share (same assertions everywhere, referring only to shared names) is emitted once in `_wire/_common.pyi` and re-exported by each crate module; a crate module is written only when a stub or test under `finstack-quant-py` (or another written module) imports from it. It is the Python twin of `finstack-quant-wasm/scripts/generate-contract-types.mjs` and uses the same bundling rules (index-driven, same skipped artifacts, a name defined twice with different assertions is an error, Rust examples removed from descriptions). `datamodel-code-generator` (pinned in the `codegen` dependency group) does the schema-to-type mapping; the script names tagged-union variants by their tag before it and, after it, widens a definition to the host class the bindings also accept (`Money \| MoneyDict`, `datetime.date \| str`) for the names in `finstack-quant-py/wire_host_types.toml`. Two more steps keep the types as wide as the runtime: a fixed-length array is `tuple[A, B] \| list[A \| B]` (a JSON array reaches Python as a list), and aliases are written `X: TypeAlias = ...` because the type checker does not match a dict literal through a `type` alias inside a union such as `Tenor \| None`. Names in a module's `__all__` are Rust type names. | `gen-check` (PR); write in `gen-write` |
 | `prove_python_wire_host_types.py` | Derives `finstack-quant-py/wire_host_types.toml`, the list of schema definitions whose wire type may also be given as a host object. A definition qualifies only by proof: a real instance of the public class of the same name (from `example()`, an enum-like member, a no-argument factory, the `RECIPES` table, the class's own documented examples, or a schema example through `from_json`) is encoded by the bindings' own JSON hook and validated against the definition in every crate that defines it. Needs the built extension. Without `--write` it exits 1 when the table is out of date. | `python-test` (`tests/test_wire_host_types.py`) |
 | `generation_digest.py` | Computes a stable SHA-256 over the generated artifacts named in the manifest. `--check-manifest` verifies that the file list still matches what is on disk; `gen-check` takes the digest before and after the verification pass and fails if it moved, so a "check" that quietly rewrote the workspace is caught. | `gen-check` (PR); `--write-manifest` in `gen-write` |
 
@@ -158,6 +157,7 @@ in the nightly tier.
 | `check_python_materialization_regressions.py` | The Python-side twin: `guard`, `prepare`, `establish`, `seal`, `compare`, `verify`. Rejects wrong revisions, fixture digests, case sets, and stale measurements before applying the median gate. | `scripts/materialization_bench.sh python-baseline` / `python-compare` |
 | `collect_materialization_results.py` | Combines raw Rust/Python/WASM samples into the tracked `materialization-benchmark-results.json` record: percentiles, independent bootstrap intervals, phase counters, environment, and the exact commands used. | `scripts/materialization_bench.sh record` |
 | `sync_materialization_benchmark_digest.py` | Writes (`--write`) or verifies (`--check`) the record SHA-256 quoted inside the Markdown document. | `scripts/materialization_bench.sh doc-check` / `record` |
+| `baseline_identity.py` | Shared module: identity checks (revision, fixture digest, case set) for the compact baseline documents, imported by the Rust and Python baseline tools and the docs checker. | imported |
 | `check_materialization_benchmark_docs.py` | Verifies the Markdown toolchain lines, baseline artifact paths, identities, and hashes against the machine artifact — without running any measurement. | `scripts/materialization_bench.sh doc-check` |
 
 ## Golden fixtures
@@ -171,13 +171,18 @@ scenarios:
 - **attribution** — T0/T1 plus expected-attribution JSON under
   `finstack-quant/valuations/tests/data/quantlib_parity/`.
 
-Product builders are split by asset class: `basis.py`, `bonds.py`, `carry.py`,
-`commodity.py`, `commodity_swaption.py`, `convertible.py`, `credit.py`,
-`credit_index.py`, `deposits.py`, `future_options.py`, `fx.py`, `fx_exotics.py`, `fx_touch.py`,
-`inflation.py`, `linear.py`, `loans.py`, `monte_carlo.py`, `ndf.py`, `options.py`, `pde.py`,
-`rate_options.py`, `rates.py`,
-`short_rate.py`, `stochastic_vol.py`, `attribution.py`, with shared determinism helpers in `common.py`
-(fixed valuation/capture dates, QuantLib >= 1.41 floor). `generate.py` is the
+Product builders are split by asset class: `basis.py`, `bond_analytics.py`, `bonds.py`,
+`carry.py`, `cds_option.py`, `cms.py`, `cms_spread.py`, `commodity.py`,
+`commodity_swaption.py`, `convertible.py`, `credit.py`, `credit_index.py`, `deposits.py`,
+`early_exercise.py`, `future_options.py`, `fx.py`, `fx_exotics.py`, `fx_touch.py`,
+`heston_monte_carlo.py`, `inflation.py`, `linear.py`, `loans.py`, `monte_carlo.py`, `ndf.py`,
+`options.py`, `pde.py`, `rate_options.py`, `rates.py`, `short_rate.py`,
+`short_rate_monte_carlo.py`, `stochastic_vol.py`, `tranche.py`, `variance.py` and
+`attribution.py`, with shared determinism helpers in `common.py` (fixed valuation/capture
+dates, QuantLib >= 1.41 floor). QuantLib's Python package lacks synthetic CDOs and variance
+swaps, so `tranche.py` and `variance.py` take their references from the C++ programs in
+`cpp/`, which `cpp_reference.py` compiles on demand (`quantlib-config` on `PATH`,
+e.g. `brew install quantlib`). `generate.py` is the
 CLI; `--check` reports generator drift instead of writing.
 
 ```bash
@@ -187,10 +192,25 @@ uv run python -m scripts.golden.quantlib.generate --family attribution --product
 uv run python -m scripts.golden.quantlib.generate --family attribution --product all --check
 ```
 
-QuantLib (`quantlib>=1.41`, Python `dev` dependency group — run
+QuantLib (`quantlib>=1.41`, Python `goldens` dependency group — run
 `mise run python-sync` first) is needed only to *generate* fixtures. The
 generated JSON is checked in, so the Rust and Python golden suites consume it
 without a QuantLib install.
+
+### Single-fixture reference generators
+
+Each of these rebuilds the reference values of one checked-in fixture from an
+independent implementation and names its exact invocation in its module
+docstring. Without `--write` (where offered) they check reproducibility. They
+run by hand when the fixture's inputs change; no gate calls them.
+
+| Script | Fixture |
+| --- | --- |
+| `golden/cms_floorlet_reference.py` | ATM CMS-10Y floorlet (Hagan static replication) |
+| `golden/normal_swaption_reference.py` | normal-vol swaption calibration (Bachelier price, vega, DV01) |
+| `golden/ibm_asw_projection.py` | IBM EUR 2034 callable bond projection curve from the captured SWYC discount factors |
+| `golden/lr_quantlib_reference.py` | `finstack-quant/models/tests/fixtures/production_lr_quantlib.json` (QuantLib Leisen-Reimer) |
+| `golden/tranche_loss_reference.py` | `finstack-quant/valuations/credit/tests/fixtures/production_tranche_loss_reference.json` (SciPy finite-pool Gaussian loss) |
 
 ### Tranche numerical references
 
@@ -231,6 +251,7 @@ gives the scoped Rust command that checks current prices against those pins.
 | `check_mod_rs_purity.py` | Domain `mod.rs` files under `finstack-quant/` stay pure imports/exports/module declarations (no logic, definitions, or inline test blocks) and no mixed `foo.rs` + `foo/` module roots exist. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-mod-purity` (PR) |
 | `check_recalibration_boundary.py` | Calibration's fit path names no recalibration provider: under `finstack-quant/calibration/src`, only `recalibration/provider.rs` and its re-export in `recalibration/mod.rs` may name `RecalibrationProvider`, the `recalibration_provider` option or `pricing_options()`. A fit that held one could request quote-bump risk, which re-enters calibration; Cargo cannot see that loop because it is inverted through the trait. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-recalibration-boundary` (PR) |
 | `check_ui_boundary.py` | The engine never reads the presentation layer: no tracked text file under `finstack-quant/`, `finstack-quant-py/` or `finstack-quant-wasm/` names `finstack-quant-ui` or `docs-site`, in code, comments or prose. Only `finstack-quant-py/tests/parity/test_zero_trace_invariants.py`, the repository-wide retired-name scan, may. Input an engine test and the registry both need lives in the engine tree. | pre-commit `ui-boundary` (PR) |
+| `check_text_format.py` | Tracked text formatting without editing files: no trailing whitespace, and exactly one final line ending (empty files pass). | pre-commit `check-text-format` (PR) |
 | `check_single_path.py` | The one-public-path rule over rustdoc JSON (nightly toolchain): fails on duplicate public paths, renames, and re-exports or globs outside the umbrella crates' mounts; `--compare <base>` also fails when a public item became unnameable. | `rust-doc` (nightly) |
 | `audit_hardcoded_assumptions.py` | Flags source lines carrying market-convention, rating-agency, regulatory, accounting, or product assumptions that belong in a data registry. Reviewed matches live in `hardcoded_assumptions_allowlist.json`. `--format {text,markdown,json}`, `--include-allowed`, `--fail-on-candidates`. | `python3 scripts/audit_hardcoded_assumptions.py` (local) |
 | `ci_report.py` | Formats Rust (`nextest` JUnit + LCOV), Python (`pytest` JUnit + Cobertura), WASM (`wasm-test` log), and SonarQube (`.scannerwork/report-task.txt` + SonarQube Cloud API) results into GitHub Actions `$GITHUB_STEP_SUMMARY` Markdown tables and workflow annotations. | `.github/workflows/checks.yml`, `.github/workflows/full-checks.yml` |
@@ -251,3 +272,7 @@ pytest's `testpaths`, so `mise run python-test` (PR) runs them.
 uv run --no-sync pytest scripts/tests -q                         # just the checker tests
 uv run pytest scripts/golden/quantlib/test_generate.py -q        # needs QuantLib
 ```
+
+`golden/quantlib/test_generate.py` sits beside the generator rather than under
+`tests/` because it needs QuantLib, which only the `goldens` dependency group
+installs; the PR suite does not.

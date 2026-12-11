@@ -113,11 +113,6 @@
           "type": "string"
         },
         {
-          "const": "canonicalize",
-          "description": "The validated artifact was converted to canonical JSON bytes.",
-          "type": "string"
-        },
-        {
           "const": "hash",
           "description": "A content digest was calculated or checked.",
           "type": "string"

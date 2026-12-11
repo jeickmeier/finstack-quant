@@ -16,7 +16,6 @@ use serde::{Deserialize, Serialize};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
-#[cfg(feature = "json-schema")]
 use finstack_quant_core::wire::DateWire;
 use finstack_quant_core::wire::DecimalWire;
 use num_rational::BigRational;
@@ -24,8 +23,7 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::collections::HashSet;
 
 /// The common return, valuation, FX and fee conventions for the two sides.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiReportingBasis {
     /// Identifier of the portfolio realized return series.
@@ -43,15 +41,14 @@ pub struct FiReportingBasis {
 }
 
 /// Effective interval and common valuation policy for both sides of a Campisi report.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiAttributionConfig {
     /// Opening valuation date whose observable holdings and rates set the attribution basis.
-    #[cfg_attr(feature = "json-schema", schemars(with = "DateWire"))]
+    #[schemars(with = "DateWire")]
     pub start: Date,
     /// Closing valuation date strictly after the opening date.
-    #[cfg_attr(feature = "json-schema", schemars(with = "DateWire"))]
+    #[schemars(with = "DateWire")]
     pub end: Date,
     /// Reporting currency of returns, opening marks and annual cash coupon income.
     pub currency: Currency,
@@ -62,8 +59,7 @@ pub struct FiAttributionConfig {
 }
 
 /// Observation used to identify an opening or closing yield or spread quote.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiQuote {
     /// Identifier of the quote experiment including the qualified curve, tenor or claim,
@@ -74,8 +70,7 @@ pub struct FiQuote {
 }
 
 /// Matched observations and opening normalized price sensitivity for one Campisi leg.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiQuoteLeg {
     /// Stable matching basis of the shock used to measure opening duration.
@@ -89,8 +84,7 @@ pub struct FiQuoteLeg {
 }
 
 /// Opening holding and realized period return for one position.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiPositionSnapshot {
     /// Position identifier unique on its side of the report.
@@ -113,8 +107,7 @@ pub struct FiPositionSnapshot {
 
 /// Absolute Campisi component contributions for one side (portfolio or
 /// benchmark), each `Σ_j w_j × component_j`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiComponents {
     /// Coupon income effect `Σ w · (coupon / opening mark) · elapsed days / 365`.
@@ -130,8 +123,7 @@ pub struct FiComponents {
 }
 
 /// Per-sector benchmark-relative effects.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiSectorEffect {
     /// Sector label (mirrors [`FiPositionSnapshot::sector`]).
@@ -161,8 +153,7 @@ pub struct FiSectorEffect {
 }
 
 /// Dated source observations retained to check a persisted single-period result.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiAttributionSource {
     /// Common dated reporting basis and sector axis.
@@ -177,8 +168,7 @@ pub struct FiAttributionSource {
 ///
 /// Replays the recorded position inputs when restored through serde, rejecting
 /// any change to dates, basis or computed output that fails native reconciliation.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct FiAttributionResult {
     /// Source observations and reporting basis used to produce the result.
@@ -275,8 +265,8 @@ fn exact(number: f64, field: &str) -> Result<BigRational> {
 }
 
 fn decimal(number: rust_decimal::Decimal) -> BigRational {
-    BigRational::from_integer(number.mantissa().into())
-        / BigRational::from_integer(10.into()).pow(number.scale() as i32)
+    // Decimal's maximum scale is 28, so the denominator fits in u128.
+    BigRational::new(number.mantissa().into(), 10_u128.pow(number.scale()).into())
 }
 
 fn project(number: &BigRational) -> Result<f64> {
@@ -320,28 +310,38 @@ const RETURN: usize = 4;
 #[derive(Default)]
 struct SideAgg {
     weight: BigRational,
+    /// Gross weight `Σ|wᵢ|`, the scale the net weight is judged against.
+    gross: BigRational,
     has_exposure: bool,
     // Carry, Treasury, spread, residual, independently observed total return.
     components: [BigRational; 5],
 }
 
 impl SideAgg {
-    fn add(&mut self, weight: &BigRational, values: &[BigRational; 5]) -> Result<()> {
+    fn add(&mut self, weight: &BigRational, contributions: &[BigRational; 5]) -> Result<()> {
         self.weight += weight;
+        self.gross += weight.abs();
         self.has_exposure |= !weight.is_zero();
         checked_size(&self.weight)?;
-        for (total, value) in self.components.iter_mut().zip(values) {
-            *total += weight * value;
+        for (total, value) in self.components.iter_mut().zip(contributions) {
+            *total += value;
             checked_size(total)?;
         }
         Ok(())
     }
 
     fn rates(&self, sector: &str, side: &str) -> Result<Option<[BigRational; 5]>> {
-        if self.has_exposure && self.weight.is_zero() {
-            return Err(Error::invalid_input(format!(
-                "Campisi {side} sector '{sector}' has gross exposure and exactly zero net weight"
-            )));
+        // The per-unit rate divides by the net weight; a net weight that is
+        // zero or numerically near zero relative to the gross makes it
+        // explosive. Same relative guard as the grid attribution.
+        if self.has_exposure {
+            crate::brinson::check_net_weight(
+                "sector",
+                sector,
+                self.weight.to_f64().unwrap_or(0.0),
+                self.gross.to_f64().unwrap_or(f64::INFINITY),
+                &format!("Campisi {side}"),
+            )?;
         }
         Ok(self
             .has_exposure
@@ -356,7 +356,7 @@ fn aggregate_side(
     sectors: &mut IndexMap<&str, (SideAgg, SideAgg)>,
     portfolio: bool,
 ) -> Result<SideAgg> {
-    let mut ids = HashSet::new();
+    let mut ids = HashSet::with_capacity(snapshots.len());
     let mut total = SideAgg::default();
     for position in snapshots {
         if position.id.trim().is_empty() || !ids.insert(position.id.as_str()) {
@@ -382,10 +382,11 @@ fn aggregate_side(
         let spread = leg_effect(position.spread.as_ref(), "Z-spread")?;
         let ret = exact(position.total_return, "total return")?;
         let residual = &ret - &carry - &treasury - &spread;
-        let values = [carry, treasury, spread, residual, ret];
         let weight = decimal(position.weight.0);
-        total.add(&weight, &values)?;
-        (if portfolio { long } else { short }).add(&weight, &values)?;
+        // Both sums use the same exact weighted contribution, in input order.
+        let contributions = [carry, treasury, spread, residual, ret].map(|value| value * &weight);
+        total.add(&weight, &contributions)?;
+        (if portfolio { long } else { short }).add(&weight, &contributions)?;
     }
     if !total.weight.is_one() {
         return Err(Error::invalid_input(
@@ -419,7 +420,9 @@ fn project_components(side: &SideAgg) -> Result<FiComponents> {
 ///
 /// # Errors
 /// Rejects inconsistent quote bases, unknown or duplicate identities, invalid values,
-/// improperly normalized weights and an output that cannot be represented.
+/// improperly normalized weights, a sector whose offsetting positions net to a
+/// weight within `1e-6` of its gross weight (the grid attribution's guard), and an
+/// output that cannot be represented.
 pub fn campisi_attribution(
     portfolio: &[FiPositionSnapshot],
     benchmark: &[FiPositionSnapshot],
@@ -568,8 +571,7 @@ fn calculate_campisi(
 }
 
 /// Carino-linked per-sector FI effects summed across periods.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct FiLinkedSectorEffect {
     /// Sector label.
     pub sector: String,
@@ -588,8 +590,7 @@ pub struct FiLinkedSectorEffect {
 }
 
 /// Multi-period Carino-linked Campisi attribution.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct FiCarinoLinkedResult {
     /// Per-period single-period results, in chronological order.
@@ -882,6 +883,22 @@ mod tests {
         assert!(campisi_attribution(&[portfolio], &[comparison], &config()).is_err());
     }
 
+    /// S17 (F5-2). A benchmark sector whose offsetting positions net to
+    /// 1e-12 of a gross weight of 1 has an explosive per-unit rate; Campisi
+    /// rejects it like the grid's relative net-weight guard, naming it.
+    #[test]
+    fn campisi_rejects_a_near_zero_net_sector() {
+        let portfolio = [position("p1", "CORE", dec!(1), 0.03)];
+        let benchmark = [
+            position("b1", "CORE", dec!(0.999999999999), 0.014),
+            position("b2", "BENCHMARK", dec!(0.500000000001), 0.01),
+            position("b3", "BENCHMARK", dec!(-0.5), 0.02),
+        ];
+        let err = campisi_attribution(&portfolio, &benchmark, &config())
+            .expect_err("near-zero net benchmark sector");
+        assert!(err.to_string().contains("BENCHMARK"), "{err}");
+    }
+
     #[test]
     fn campisi_preserves_one_sided_rates_and_report_order() {
         let portfolio = [
@@ -911,21 +928,27 @@ mod tests {
         );
     }
 
+    /// Offsetting positions in one sector: a net weight within 1e-6 of the
+    /// gross (here 1e-12, or exactly zero) is rejected like the grid guard,
+    /// while a net clearly away from zero (0.1 of a 0.9 gross) is attributed.
     #[test]
-    fn campisi_exact_signed_weights_admit_a_small_nonzero_net() {
+    fn campisi_signed_weights_need_a_net_clear_of_the_relative_bound() {
         let mut positions = [
             position("p1", "CORE", dec!(0.5), 0.03),
             position("p2", "CORE", dec!(-0.499999999999), 0.02),
             position("p3", "PORTFOLIO", dec!(0.999999999999), 0.04),
         ];
         let benchmark = [position("b1", "CORE", dec!(1), 0.03)];
-        let report =
-            campisi_attribution(&positions, &benchmark, &config()).expect("exact nonzero net");
-        assert_close(report.sectors[0].portfolio_weight, 1e-12);
-        assert!(report.sectors[0].portfolio_return.is_some());
+        assert!(campisi_attribution(&positions, &benchmark, &config()).is_err());
         positions[1].weight = DecimalWire(dec!(-0.5));
         positions[2].weight = DecimalWire(dec!(1));
         assert!(campisi_attribution(&positions, &benchmark, &config()).is_err());
+        positions[1].weight = DecimalWire(dec!(-0.4));
+        positions[2].weight = DecimalWire(dec!(0.9));
+        let report =
+            campisi_attribution(&positions, &benchmark, &config()).expect("net 0.1 of gross 0.9");
+        assert_close(report.sectors[0].portfolio_weight, 0.1);
+        assert!(report.sectors[0].portfolio_return.is_some());
     }
     /// Hand-worked golden fixture: 2 sectors × 2 positions per side,
     /// with coupon income scaled into a 73-day window.

@@ -26,9 +26,9 @@ pub(crate) fn register_commodity_swap_metrics(
         registry: registry,
         instrument: InstrumentType::CommoditySwap,
         metrics: [
-            (Delta, DeltaCalculator),
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_discount_only())),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_discount_only())),
+            (Delta, DeltaCalculator, PositionOnly),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_discount_only()), NativeMoney),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_discount_only()), NativeMoney),
         ]
     }
     Ok(())
@@ -37,7 +37,7 @@ pub(crate) fn register_commodity_swap_metrics(
 /// Delta calculator for commodity swaps (per 1.0 unit of floating price).
 ///
 /// Uses `df_between_dates(as_of, payment_date)` for base-date-safe discounting,
-/// consistent with the NPV calculation in `CommoditySwap::floating_leg_pv()`.
+/// consistent with the swap's NPV calculation.
 ///
 /// Delta measures the sensitivity of the swap's NPV to changes in the floating price.
 /// For each payment period:

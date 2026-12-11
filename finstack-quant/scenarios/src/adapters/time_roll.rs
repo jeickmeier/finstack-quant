@@ -11,6 +11,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, HolidayCalendar, Tenor, WEEKENDS_ONLY,
 };
+use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
 use indexmap::IndexMap;
@@ -72,9 +73,11 @@ pub(crate) fn resolve_roll_dates(
 /// Apply a time roll-forward operation.
 ///
 /// The function advances the valuation date by the requested period and computes
-/// theta/carry for each instrument (if a portfolio is supplied). Theta is
-/// realized-forward: carry is `PV_rolled(t1) - PV(t0) + CF_(t0,t1]`, where
-/// `t1` is valued on the market after
+/// carry for each instrument (if a portfolio is supplied): one amount per
+/// instrument in its PV currency, `PV_rolled(t1) - PV(t0) + period cash`, the
+/// valuations theta over the same window (see `calculate_instrument_pnl` for
+/// the rolled value, the cap at the last payment and the one fixing-rule
+/// difference from theta). `t1` is valued on the market after
 /// [`MarketContext::condition`](finstack_quant_core::market_data::context::MarketContext::condition)
 /// (discount, forward, parametric, and hazard curves condition onto `new_date`). It is not a frozen-knot lookup of the
 /// unrolled market at a shifted `as_of`. Before rolling curves, raw coupon
@@ -203,11 +206,16 @@ pub(crate) fn apply_time_roll_forward(
         rolled_market.insert_mut(rebuilt.as_ref().clone())?;
     }
 
-    // Carry uses PV(t0) and cashflows on the pre-roll market, and PV(t1) on
-    // the rolled market — the same realized-forward theta as valuations.
+    // Carry uses PV(t0) and period cash on the pre-roll market, and the
+    // theta rolled value on the rolled market.
     let (instrument_carry, total_carry, failed_instruments) =
         if let Some(instruments) = ctx.instruments.as_ref() {
-            calculate_instrument_pnl(instruments, ctx.market, &rolled_market, old_date, new_date)
+            let markets = RollMarkets {
+                opening: ctx.market,
+                projected: &projected_market,
+                rolled: &rolled_market,
+            };
+            calculate_instrument_pnl(instruments, &markets, old_date, new_date)
         } else {
             (Vec::new(), IndexMap::new(), Vec::new())
         };
@@ -226,60 +234,100 @@ pub(crate) fn apply_time_roll_forward(
 }
 
 /// Return type of [`calculate_instrument_pnl`]: `(per-instrument carry,
-/// total carry, failed instruments with reason)`.
+/// total carry by currency, failed instruments with reason)`.
 type InstrumentPnlResult = (
-    Vec<(String, IndexMap<Currency, Money>)>,
+    Vec<(String, Money)>,
     IndexMap<Currency, Money>,
     Vec<(String, String)>,
 );
 
 /// Carry outcome for one instrument.
 enum InstrumentPnlRow {
-    Carry(String, IndexMap<Currency, Money>),
+    Carry(String, Money),
     Failed(String, String),
+}
+
+/// Markets one roll values instruments on.
+struct RollMarkets<'a> {
+    /// Unrolled market at `old_date`: PV(t0), observation state and period cash.
+    opening: &'a MarketContext,
+    /// Opening market with the crossed coupon fixings materialized, before
+    /// its curves are conditioned. Conditioned onto an instrument's last
+    /// payment date when that falls inside the roll.
+    projected: &'a MarketContext,
+    /// Fully rolled market at `new_date`.
+    rolled: &'a MarketContext,
 }
 
 fn one_instrument_pnl(
     instrument: &dyn Instrument,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    rolled: &finstack_quant_core::market_data::context::MarketContext,
-    old_date: finstack_quant_core::dates::Date,
-    new_date: finstack_quant_core::dates::Date,
+    markets: &RollMarkets<'_>,
+    old_date: Date,
+    new_date: Date,
 ) -> InstrumentPnlRow {
     let inst_id = instrument.id().to_string();
-    let pv_old = match instrument.value(market, old_date) {
-        Ok(v) => v,
-        Err(err) => {
-            return InstrumentPnlRow::Failed(inst_id, format!("t0 valuation failed: {err}"));
-        }
-    };
-    let pv_new = match instrument.value(rolled, new_date) {
-        Ok(v) => v,
-        Err(err) => {
-            return InstrumentPnlRow::Failed(inst_id, format!("t1 valuation failed: {err}"));
-        }
-    };
-    let mut carry_by_currency: IndexMap<Currency, Money> = IndexMap::new();
-    match pv_new.checked_sub(pv_old) {
-        Ok(diff) => {
-            carry_by_currency.insert(diff.currency(), diff);
-        }
-        Err(err) => {
-            return InstrumentPnlRow::Failed(inst_id, format!("pv diff failed: {err}"));
-        }
+    match instrument_carry(instrument, markets, old_date, new_date) {
+        Ok(carry) => InstrumentPnlRow::Carry(inst_id, carry),
+        Err(reason) => InstrumentPnlRow::Failed(inst_id, reason),
     }
-    let flows = match collect_instrument_cashflows(instrument, market, old_date, new_date) {
-        Ok(flows) => flows,
-        Err(err) => {
-            return InstrumentPnlRow::Failed(inst_id, format!("cashflow collection failed: {err}"));
-        }
+}
+
+/// `PV(end) - PV(t0) + period cash`, in the PV currency, where `end` is
+/// `new_date` capped at the instrument's last payment date.
+fn instrument_carry(
+    instrument: &dyn Instrument,
+    markets: &RollMarkets<'_>,
+    old_date: Date,
+    new_date: Date,
+) -> std::result::Result<Money, String> {
+    let pv_old = instrument
+        .value(markets.opening, old_date)
+        .map_err(|err| format!("t0 valuation failed: {err}"))?;
+    let end = match instrument
+        .last_payment_date(markets.opening, old_date)
+        .map_err(|err| format!("last payment date failed: {err}"))?
+    {
+        Some(last) if last < new_date => last,
+        _ => new_date,
     };
-    for flow in flows.into_values() {
-        if let Err(err) = add_by_currency(&mut carry_by_currency, flow) {
-            return InstrumentPnlRow::Failed(inst_id, format!("carry aggregation failed: {err}"));
-        }
+    if end <= old_date {
+        // Nothing is left to roll, as in theta.
+        return Money::new(0.0, pv_old.currency()).map_err(|err| err.to_string());
     }
-    InstrumentPnlRow::Carry(inst_id, carry_by_currency)
+    let capped;
+    let rolled = if end < new_date {
+        capped = markets
+            .projected
+            .condition(end)
+            .map_err(|err| format!("market roll to last payment failed: {err}"))?;
+        &capped
+    } else {
+        markets.rolled
+    };
+    let price =
+        |priced: &dyn Instrument, market: &MarketContext, as_of: Date| priced.value(market, as_of);
+    let pv_new = finstack_quant_valuations::metrics::sensitivities::theta::rolled_value(
+        instrument,
+        markets.opening,
+        rolled,
+        old_date,
+        end,
+        instrument.default_model(),
+        &price,
+    )
+    .map_err(|err| format!("t1 valuation failed: {err}"))?;
+    let cash = finstack_quant_valuations::metrics::collect_period_cash(
+        instrument,
+        markets.opening,
+        old_date,
+        end,
+        pv_old.currency(),
+    )
+    .map_err(|err| format!("period cash failed: {err}"))?;
+    pv_new
+        .checked_sub(pv_old)
+        .and_then(|move_| move_.checked_add(cash.total))
+        .map_err(|err| format!("carry aggregation failed: {err}"))
 }
 
 /// Add `money` into the per-currency `totals`, inserting a new entry for an
@@ -298,78 +346,72 @@ fn add_by_currency(totals: &mut IndexMap<Currency, Money>, money: Money) -> Resu
 }
 
 fn fold_instrument_pnl_rows(rows: Vec<InstrumentPnlRow>) -> InstrumentPnlResult {
-    let mut instrument_carry: Vec<(String, IndexMap<Currency, Money>)> = Vec::new();
+    let mut instrument_carry = Vec::new();
     let mut total_carry: IndexMap<Currency, Money> = IndexMap::new();
     let mut failed_instruments = Vec::new();
     for row in rows {
         match row {
             InstrumentPnlRow::Failed(id, reason) => failed_instruments.push((id, reason)),
-            InstrumentPnlRow::Carry(id, carry_by_currency) => {
-                let mut next_total = total_carry.clone();
-                match carry_by_currency
-                    .values()
-                    .try_for_each(|amount| add_by_currency(&mut next_total, *amount))
-                {
-                    Ok(()) => {
-                        total_carry = next_total;
-                        instrument_carry.push((id, carry_by_currency));
-                    }
-                    Err(err) => {
-                        failed_instruments.push((id, format!("carry aggregation failed: {err}")))
-                    }
+            InstrumentPnlRow::Carry(id, carry) => match add_by_currency(&mut total_carry, carry) {
+                Ok(()) => instrument_carry.push((id, carry)),
+                Err(err) => {
+                    failed_instruments.push((id, format!("carry aggregation failed: {err}")))
                 }
-            }
+            },
         }
     }
     (instrument_carry, total_carry, failed_instruments)
 }
 
-/// Calculate P&L breakdown for instruments.
+/// Carry of each instrument over the roll.
 ///
-/// Realized-forward theta (carry) is:
-///   Carry = PV_rolled(end_date) - PV(start_date) + Sum(Cashflows from start to end)
+/// Carry is the valuations theta over the same window, in the instrument's
+/// PV currency:
 ///
-/// `start_date` is valued on the pre-roll market; `end_date` is valued on
-/// the rolled market (curves have realized their forwards). Cashflows in
-/// `(start_date, end_date]` are collected from the pre-roll market.
+/// ```text
+/// carry = PV_rolled(end) - PV(old_date) + period cash (old_date, end)
+/// ```
 ///
-/// This accounts for:
-/// - Pull-to-par and realized-forward roll-down
-/// - Coupon/interest net cashflows during the period
-/// - Principal payments during the period
+/// - `end` is `new_date`, or the instrument's last payment date when that
+///   falls inside the roll (an option expiring in the window is valued at
+///   expiry). An instrument with nothing left to pay at `old_date` carries 0.
+/// - `PV_rolled(end)` comes from
+///   [`rolled_value`](finstack_quant_valuations::metrics::sensitivities::theta::rolled_value): the
+///   instrument with the observation state theta holds over the roll (the
+///   opening spot, the opening volatility of an equity option or swaption),
+///   valued on the rolled market. A capped instrument is valued on the
+///   fixings-projected market conditioned onto `end`, without the hazard
+///   replay.
+/// - Period cash is
+///   [`collect_period_cash`](finstack_quant_valuations::metrics::collect_period_cash)
+///   on the opening market: the instrument's same-day settlement rule sets
+///   both window ends, a bond coupon counts on its ex-date, and each flow is
+///   converted into the PV currency at its payment-date FX rate.
 ///
-/// This matches the valuations theta metric (`compute_theta_breakdown`):
-/// value on the rolled market at `t1`.
+/// Theta itself differs in one input. The roll materializes crossed coupon
+/// fixings with `materialize_fixings`, where an observation already in the
+/// input series wins; theta projects them with `project_fixings`, which
+/// keeps the opening projection even when the series holds the later
+/// release. For an instrument whose crossed fixing is already published,
+/// carry here and theta can differ by that fixing's effect.
 ///
 /// # Failure handling
 ///
-/// If either endpoint valuation or cashflow collection returns an error, the
-/// instrument is recorded in the `failed_instruments` return slot with the
-/// underlying error message and is *excluded* from `instrument_carry` /
-/// `total_carry`. This prevents partial cashflow-only carry lines from
-/// contaminating the aggregate while still surfacing the failure in the
-/// `RollForwardReport`.
-///
-/// # Cashflow window convention
-///
-/// Cashflows are included when their payment date satisfies
-/// `start_date < date <= end_date` (i.e. T+0 excluded, T+N included). A coupon
-/// paid on the roll-forward target date counts toward carry; a coupon paid on
-/// the starting valuation date does not.
+/// If a valuation or the period cash fails, the instrument is recorded in
+/// the `failed_instruments` slot with the error message and excluded from
+/// `instrument_carry` and `total_carry`.
 fn calculate_instrument_pnl(
     instruments: &[Box<dyn Instrument>],
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    rolled: &finstack_quant_core::market_data::context::MarketContext,
-    old_date: finstack_quant_core::dates::Date,
-    new_date: finstack_quant_core::dates::Date,
+    markets: &RollMarkets<'_>,
+    old_date: Date,
+    new_date: Date,
 ) -> InstrumentPnlResult {
     // Rows come back in input order on every target, so the serial fold below
     // produces identical totals whether or not the map ran in parallel.
     let rows = finstack_quant_core::parallel::try_map_ordered(instruments, |instrument| {
         Ok::<_, std::convert::Infallible>(one_instrument_pnl(
             instrument.as_ref(),
-            market,
-            rolled,
+            markets,
             old_date,
             new_date,
         ))
@@ -378,35 +420,6 @@ fn calculate_instrument_pnl(
         Ok(rows) => fold_instrument_pnl_rows(rows),
         Err(never) => match never {},
     }
-}
-
-/// Collect cashflows for an instrument during a period, grouped by currency.
-///
-/// The cashflow window is half-open: `(start_date, end_date]`. Cashflows
-/// exactly at `start_date` are excluded (they are assumed to have been
-/// captured by the previous roll's "end_date" or to have already been paid
-/// at `t = 0`) while cashflows exactly at `end_date` are included. This
-/// keeps successive time rolls conservative under
-/// concatenation and avoids double-counting coupons landing on roll
-/// boundaries.
-fn collect_instrument_cashflows(
-    instrument: &dyn Instrument,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    start_date: finstack_quant_core::dates::Date,
-    end_date: finstack_quant_core::dates::Date,
-) -> Result<IndexMap<Currency, Money>> {
-    let mut result: IndexMap<Currency, Money> = IndexMap::new();
-
-    {
-        let flows = instrument.dated_cashflows(market, start_date)?;
-        for (date, money) in flows.into_iter() {
-            if date > start_date && date <= end_date {
-                add_by_currency(&mut result, money)?;
-            }
-        }
-    }
-
-    Ok(result)
 }
 
 #[cfg(test)]
@@ -528,7 +541,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: Some(&mut instruments),
-            rate_bindings: None,
             calendar: None,
             as_of: origin,
         };
@@ -558,10 +570,14 @@ mod tests {
         let market = MarketContext::new();
         let instruments: Vec<Box<dyn Instrument>> =
             vec![Box::new(MissingCashflows(Attributes::new()))];
+        let markets = RollMarkets {
+            opening: &market,
+            projected: &market,
+            rolled: &market,
+        };
         let (instrument_carry, total_carry, failed_instruments) = calculate_instrument_pnl(
             &instruments,
-            &market,
-            &market,
+            &markets,
             date!(2025 - 01 - 01),
             date!(2025 - 02 - 01),
         );
@@ -570,9 +586,9 @@ mod tests {
         assert_eq!(failed_instruments.len(), 1);
         assert_eq!(failed_instruments[0].0, "missing-cashflows");
         assert!(
-            failed_instruments[0]
-                .1
-                .contains("cashflow collection failed:")
+            failed_instruments[0].1.starts_with("period cash failed:"),
+            "{}",
+            failed_instruments[0].1
         );
         assert!(
             failed_instruments[0]
@@ -654,7 +670,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: Some(&mut instruments),
-            rate_bindings: None,
             calendar: None,
             as_of: base_date,
         };
@@ -673,9 +688,10 @@ mod tests {
             .iter()
             .find(|(id, _)| id == "BOND1")
             .expect("BOND1 should have carry entry");
-        assert!(
-            bond_carry.1.get(&Currency::USD).is_some(),
-            "bond carry should have USD amount"
+        assert_eq!(
+            bond_carry.1.currency(),
+            Currency::USD,
+            "bond carry is in the bond's PV currency"
         );
         assert!(
             report.total_carry.get(&Currency::USD).is_some(),
@@ -755,14 +771,15 @@ mod tests {
 
         // 2025-01-01 + 1M calendar is 2025-02-01 (31 days, unadjusted).
         let new_date = base_date + time::Duration::days(31);
-        let mut cf_sum = Money::from((0_i64, Currency::USD));
-        if let Ok(flows) = instrument.dated_cashflows(&market, base_date) {
-            for (date, money) in flows {
-                if date > base_date && date <= new_date {
-                    cf_sum = cf_sum.checked_add(money).expect("cf sum");
-                }
-            }
-        }
+        let cf_sum = finstack_quant_valuations::metrics::collect_period_cash(
+            instrument,
+            &market,
+            base_date,
+            new_date,
+            Currency::USD,
+        )
+        .expect("period cash")
+        .total;
 
         let rolled = market
             .condition(new_date)
@@ -780,7 +797,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: Some(&mut instruments),
-            rate_bindings: None,
             calendar: None,
             as_of: base_date,
         };
@@ -796,7 +812,7 @@ mod tests {
             .amount();
         assert!(
             (actual - expected_carry).abs() < 1e-10,
-            "total_carry[USD] should equal value(rolled, t1) - value(old, t0) + CF_(t0,t1]: \
+            "total_carry[USD] should equal value(rolled, t1) - value(old, t0) + period cash: \
              actual={actual} expected={expected_carry}"
         );
     }
@@ -808,7 +824,6 @@ mod tests {
             market: &mut market,
             model: None,
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: base_date,
         };
@@ -834,7 +849,6 @@ mod tests {
                 market: &mut market,
                 model: None,
                 instruments: None,
-                rate_bindings: None,
                 calendar: None,
                 as_of: Date::MAX,
             };
@@ -964,7 +978,6 @@ mod tests {
             market: &mut market,
             model: Some(&mut model),
             instruments: None,
-            rate_bindings: None,
             calendar: None,
             as_of: base_date,
         };

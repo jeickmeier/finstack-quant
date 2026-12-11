@@ -450,7 +450,9 @@ it("offers the annual ladder only when one is supplied and tables each currency 
     const table = within(group).getByRole("table", {
       name: `Annual ladder · ${currency}`,
     });
-    expect(within(table).getByRole("columnheader", { name: "Native PV" }));
+    expect(
+      within(table).getByRole("columnheader", { name: "Native PV" }),
+    ).toBeTruthy();
     const body = table.querySelectorAll("tbody tr");
     expect(body).toHaveLength(rows.length);
     for (const [i, row] of rows.entries()) {

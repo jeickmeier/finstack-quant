@@ -298,8 +298,11 @@ impl Bond {
             finstack_quant_core::money::Money,
         )>,
     > {
-        let schedule = self.full_cashflow_schedule(curves, as_of)?;
-        self.pricing_dated_cashflows_from_schedule(&schedule, as_of, entitlement_date)
+        let schedule = match &self.custom_cashflows {
+            Some(schedule) => schedule,
+            None => &self.full_cashflow_schedule(curves, as_of)?,
+        };
+        self.pricing_dated_cashflows_from_schedule(schedule, as_of, entitlement_date)
     }
 
     /// Filter a prebuilt schedule into holder-view pricing cashflows.

@@ -26,6 +26,8 @@ from finstack_quant.portfolio._container import (
 from finstack_quant.portfolio._valuation import (
     PortfolioValuation as PortfolioValuation,
     PositionValue as PositionValue,
+    aggregate_by_book as aggregate_by_book,
+    revalue_affected as revalue_affected,
     value_portfolio as value_portfolio,
 )
 from finstack_quant.portfolio._attribution import (
@@ -304,6 +306,8 @@ __all__ = [
     "schema",
     "twrr_linked",
     "twrr_modified_dietz",
+    "aggregate_by_book",
+    "revalue_affected",
     "value_portfolio",
 ]
 

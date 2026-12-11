@@ -7,9 +7,88 @@
 //! entry with
 //! [`SchemaArtifact::generate`](finstack_quant_core::schema::SchemaArtifact::generate).
 
-use finstack_quant_core::schema::SchemaArtifact;
+use finstack_quant_core::Result;
+use finstack_quant_core::schema::{SchemaArtifact, example};
+use serde_json::Value;
 
-use crate::{CrossSectionalOp, PairwiseOp, PanelTransformResult, PanelTransformSpec, TimeSeriesOp};
+use crate::{
+    CrossSectionalOp, PairwiseOp, PanelOperation, PanelTransformResult, PanelTransformSpec,
+    TimeSeriesOp, transform_panel,
+};
+
+/// Three trading days of closing prices for two tickers, piped through daily
+/// returns and then a cross-sectional z-score of those returns per day.
+///
+/// The result example runs this specification through [`transform_panel`],
+/// so the published output is one the pipeline itself produced.
+fn example_spec() -> PanelTransformSpec {
+    let tickers = ["AAA", "BBB"];
+    let days = ["2026-01-05", "2026-01-06", "2026-01-07"];
+    let entity: Vec<String> = tickers
+        .iter()
+        .flat_map(|ticker| days.iter().map(move |_| (*ticker).to_string()))
+        .collect();
+    let order: Vec<String> = tickers
+        .iter()
+        .flat_map(|_| days.iter().map(|day| (*day).to_string()))
+        .collect();
+    PanelTransformSpec {
+        values: [100.0, 102.0, 101.0, 50.0, 50.5, 51.5]
+            .into_iter()
+            .map(Some)
+            .collect(),
+        entity: Some(entity),
+        time_key: Some(order.clone()),
+        order: Some(order),
+        operations: vec![
+            PanelOperation::Timeseries {
+                name: "ret_1d".into(),
+                op: TimeSeriesOp::Returns,
+                params: Some(serde_json::json!({ "periods": 1 })),
+                input: None,
+            },
+            PanelOperation::CrossSectional {
+                name: "ret_1d_z".into(),
+                op: CrossSectionalOp::Zscore,
+                params: None,
+                input: None,
+            },
+        ],
+    }
+}
+
+/// The two cross-sectional operations most pipelines start with.
+fn cross_sectional_op_examples() -> Result<Vec<Value>> {
+    let mut examples = example(&CrossSectionalOp::Zscore)?;
+    examples.extend(example(&CrossSectionalOp::Rank)?);
+    Ok(examples)
+}
+
+/// Rolling correlation and rolling beta of a series to a second series.
+fn pairwise_op_examples() -> Result<Vec<Value>> {
+    let mut examples = example(&PairwiseOp::RollingCorr)?;
+    examples.extend(example(&PairwiseOp::RollingBeta)?);
+    Ok(examples)
+}
+
+/// The returns and per-day z-score columns of the example pipeline.
+fn panel_transform_result_examples() -> Result<Vec<Value>> {
+    example(&transform_panel(&example_spec())?)
+}
+
+fn panel_transform_spec_examples() -> Result<Vec<Value>> {
+    let spec = example_spec();
+    // Run it once so the published specification is one the pipeline accepts.
+    transform_panel(&spec)?;
+    example(&spec)
+}
+
+/// Simple returns, and a trailing rolling mean.
+fn time_series_op_examples() -> Result<Vec<Value>> {
+    let mut examples = example(&TimeSeriesOp::Returns)?;
+    examples.extend(example(&TimeSeriesOp::RollingMean)?);
+    Ok(examples)
+}
 
 /// The crate's complete schema registry.
 pub const ARTIFACTS: &[SchemaArtifact] = &[
@@ -19,35 +98,40 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "cross_sectional_op",
         Component,
         "Supported cross-sectional transform operation."
-    ),
+    )
+    .with_examples(cross_sectional_op_examples),
     finstack_quant_core::schema_artifact!(
         PairwiseOp,
         "features",
         "pairwise_op",
         Component,
         "Supported pairwise rolling time-series transform operation."
-    ),
+    )
+    .with_examples(pairwise_op_examples),
     finstack_quant_core::schema_artifact!(
         PanelTransformResult,
         "features",
         "panel_transform_result",
         Output,
         "Ordered result columns from a panel transform pipeline."
-    ),
+    )
+    .with_examples(panel_transform_result_examples),
     finstack_quant_core::schema_artifact!(
         PanelTransformSpec,
         "features",
         "panel_transform_spec",
         Input,
         "Specification for a panel transform pipeline."
-    ),
+    )
+    .with_examples(panel_transform_spec_examples),
     finstack_quant_core::schema_artifact!(
         TimeSeriesOp,
         "features",
         "time_series_op",
         Component,
         "Supported time-series transform operation."
-    ),
+    )
+    .with_examples(time_series_op_examples),
 ];
 
 #[cfg(test)]

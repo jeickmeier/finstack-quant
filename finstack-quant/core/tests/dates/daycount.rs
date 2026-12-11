@@ -1173,7 +1173,7 @@ fn actact_isma_rejects_uncontained_long_stub_without_slicing() {
 }
 
 #[test]
-fn actact_isma_accepts_nominal_references_from_a_quarterly_imm_schedule() {
+fn actact_isma_accepts_reference_periods_from_a_quarterly_imm_schedule() {
     use finstack_quant_core::dates::{BusinessDayConvention, GridMode, ScheduleSpec, StubKind};
 
     let spec = ScheduleSpec {
@@ -1187,10 +1187,8 @@ fn actact_isma_accepts_nominal_references_from_a_quarterly_imm_schedule() {
         payment_lag_days: 0,
         fixing_lag_business_days: None,
     };
-    let reference = spec.nominal_reference().unwrap();
-    let start = reference.roll_date(0).unwrap();
-    let end = reference.roll_date(1).unwrap();
-    assert_eq!((start, end), (spec.start, spec.end));
+    spec.validate().unwrap();
+    let (start, end) = (spec.start, spec.end);
     let full = icma_with_period(start, end, spec.frequency, start, end).unwrap();
     assert!((full - 0.25).abs() < TOL);
     let settlement = make_date(2025, 5, 19);

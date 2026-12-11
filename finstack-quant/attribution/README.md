@@ -18,7 +18,7 @@ repricing cost and operational moving parts.
 | Linear       | [`attribute_pnl_metrics_based`](src/metrics_based/)      | Linear (and optional second-order) approximation from precomputed metrics. No extra repricing. `attribute_pnl` + `AttributionMethod::MetricsBased` prices the two endpoints first. |
 | Parallel     | [`attribute_pnl`](src/lib.rs) + `AttributionMethod::Parallel` | Isolate one factor at a time (T₀ for that factor, T₁ elsewhere). Residual carries cross-effects. |
 | Waterfall    | [`attribute_pnl`](src/lib.rs) + `AttributionMethod::Waterfall` | Apply factors in order; per-factor P&Ls sum to total P&L up to tolerance. Order matters.       |
-| Taylor       | [`attribute_pnl`](src/lib.rs) + `AttributionMethod::Taylor` | First- and optional second-order sensitivity expansion from bump-and-reprice Greeks; FX, inflation, correlations, scalars, and model parameters are isolated by restore-and-reprice. |
+| Taylor       | [`attribute_pnl`](src/lib.rs) + `AttributionMethod::Taylor` | First- and optional second-order sensitivity expansion from bump-and-reprice Greeks (measured at the horizon, the opening market rolled to T1; credit moves are par spreads at the opening pillars); FX, inflation, correlations, scalars, and model parameters are isolated by restore-and-reprice. |
 
 `AttributionMethod` selects among the four decomposition methods for
 `attribute_pnl` and for a spec: `Parallel` (the `Default`),
@@ -49,20 +49,21 @@ it never touches instruments or market contexts.
 
 `AttributionFactor` in [`types/result.rs`](src/types/result.rs) enumerates the
 nine factor families. Each populates a top-level field on `PnlAttribution` (`carry`,
-`rates_curves_pnl`, …) and, when requested, an optional `*_detail` struct with
-finer breakdowns:
+`rates_curves_pnl`, …). Finer breakdowns come from `carry_detail`,
+`cross_factor_detail`, the credit-factor detail structs, and the per-factor
+`waterfall_steps` / `sensitivity_steps` rows:
 
 - **Carry** — theta, accrual, pull-to-par, financing.
-- **RatesCurves** — per-curve and optional per-tenor IR risk
-  (`RatesCurvesAttribution`).
+- **RatesCurves** — discount and forward curve moves; key-rate buckets appear
+  in `sensitivity_steps`.
 - **CreditCurves** — per-hazard-curve spread P&L, with optional generic /
   per-level / adder decomposition via a calibrated `CreditFactorModel`
   (`CreditFactorAttribution`).
 - **InflationCurves** — CPI curve moves and published inflation index changes.
 - **Correlations** — base correlation curve changes for structured credit.
 - **Fx** — spot FX revaluation in the target reporting currency.
-- **Volatility** — implied-vol surface moves (`VolAttribution`); parallel and
-  waterfall also classify declared scalar volatility quotes here.
+- **Volatility** — implied-vol surface moves; parallel and waterfall also
+  classify declared scalar volatility quotes here.
 - **ModelParameters** — prepayment, default, recovery, conversion-policy and
   other model inputs snapshotted via
   `finstack_quant_attribution::ModelParamsSnapshot`.
@@ -122,8 +123,7 @@ conventions, lives in the crate rustdoc
 
 Metrics-based attribution needs `ValuationResult`s priced at both dates with
 the metrics in [`default_attribution_metrics`](src/spec.rs) (or a caller-chosen
-subset). When parallel or waterfall runs request curve detail, optional
-`rates_detail` exposes per-`(curve_id, tenor)` P&L.
+subset).
 
 ## JSON specification
 
@@ -168,22 +168,22 @@ Two schema artifacts are checked in under
 | `attribute_pnl_metrics_based`                                                     | `metrics_based`  | Linear approximation from precomputed metrics |
 | `attribute_pnl` + `AttributionMethod::Taylor`, `TaylorAttributionConfig`          | `taylor`         | Sensitivity-based expansion mapped to `PnlAttribution` |
 | `PnlAttribution`, `AttributionFactor`, `AttributionMethod`, `AttributionMeta`     | `types`          | Result envelope and factor enums            |
-| `CarryDetail`, `RatesCurvesAttribution`, `CreditCurvesAttribution`, `CreditFactorAttribution`, `InflationCurvesAttribution`, `CorrelationsAttribution`, `FxAttribution`, `VolAttribution`, `ModelParamsAttribution`, `ScalarsAttribution`, `CrossFactorDetail`, `CreditCarryDecomposition`, `CreditCarryByLevel`, `LevelCarry`, `LevelPnl`, `SourceLine` | `types` | Per-factor detail structs                   |
+| `CarryDetail`, `CreditFactorAttribution`, `CrossFactorDetail`, `CreditCarryDecomposition`, `CreditCarryByLevel`, `LevelCarry`, `LevelPnl`, `SourceLine` | `types` | Per-factor detail structs                   |
 | `translate_to_target_currency`                                                         | `target_currency`     | Post-hoc translation of a native-currency `PnlAttribution` into a reporting currency, adding `fx_translation_pnl` |
 | `attribute_pnl_many` | `spec` | Ordered instrument batch with shared `AttributionInputs` and one market reconstruction |
 | `AttributionInputs` | `spec` | Shared markets, dates and options for instrument batches |
-| `pnl_attribution_wide_row`, `PnlAttributionWideRow` | `long_rows` | Single-row aggregate projection used by Python `to_dataframe` |
 | `CreditFactorDetailOptions` | `credit_factor` | Controls optional per-issuer and per-bucket detail emitted by the canonical attribution methods |
 | `AttributionEnvelope`, `AttributionSpec`, `AttributionInputs`, `AttributionOptions`, `AttributionSchema`, `AttributionResult`, `AttributionResultEnvelope`, `default_attribution_metrics` | `spec` | JSON contract |
 | `attribute_return_contribution`, `ReturnContributionSpec`, `ReturnContributionResult`, `ReturnContributionPosition`, `ReturnContributionFactor`, `ReturnContributionWeighting`, `InstrumentContribution`, `GroupContribution`, `FactorContribution`, `BenchmarkRelativeContribution` | `return_contribution` | Single-period weight × return contribution |
-| `pnl_attribution_long_rows`, `pnl_attribution_carry_rows`, `pnl_attribution_credit_factor_rows`, `LongDetailRow` | `long_rows` | Long-format projection of a `PnlAttribution`, consumed by the Python DataFrame exports |
 | `ARTIFACTS` | `schema` | Published JSON Schema artifacts |
 
-`long_rows` and `schema` are the crate's only public submodules. Every other
-module in the layout above is `pub(crate)`; the `Module` column names where an
-item is defined, not an importable path — those items reach callers through the
-crate-root re-exports in [`lib.rs`](src/lib.rs). The `long_rows` and `schema`
-items are imported from their module.
+`schema` is the crate's only public submodule. Every other module in the
+layout above is `pub(crate)`; the `Module` column names where an item is
+defined, not an importable path — those items reach callers through the
+crate-root re-exports in [`lib.rs`](src/lib.rs). The `schema` items are
+imported from their module. The crate-private `long_rows` projections are
+published as the `PnlAttribution::to_table`, `to_long_table`,
+`to_carry_detail_table` and `to_credit_factor_table` exports.
 
 Sign, carry, currency, and residual conventions are documented in the crate
 rustdoc.
