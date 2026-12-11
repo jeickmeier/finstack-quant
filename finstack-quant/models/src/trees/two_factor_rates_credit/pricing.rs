@@ -79,7 +79,7 @@ impl RatesCreditTree {
                     };
                     let a_hi = p_r.min(p_h);
                     let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
-                    let a = a_target.clamp(a_lo, a_hi);
+                    let a = a_target.max(a_lo).min(a_hi);
                     let expectation = a * w_up[j + 1]
                         + (p_r - a) * w_up[j]
                         + (p_h - a) * w_dn[j + 1]
@@ -128,7 +128,7 @@ impl RatesCreditTree {
                 };
                 let a_hi = p_r.min(p_h);
                 let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
-                let a = a_target.clamp(a_lo, a_hi);
+                let a = a_target.max(a_lo).min(a_hi);
                 let expectation = a * w_up[j + 1]
                     + (p_r - a) * w_up[j]
                     + (p_h - a) * w_dn[j + 1]
@@ -202,22 +202,19 @@ impl RatesCreditTree {
             *slot = valuator.value_at_maturity(&terminal_state)?;
         }
 
-        let mut p_h_buf = vec![0.0; max_nodes];
-        let mut sqrt_var_h_buf = vec![0.0; max_nodes];
-        let mut h_eff_buf = vec![0.0; max_nodes];
+        let mut haz_nodes = vec![(0.0_f64, 0.0_f64, 0.0_f64); max_nodes];
 
         for k in (0..steps).rev() {
             let haz_row = self.calibrated_hazards[k];
-            for j in 0..=k {
+            for (j, slot) in haz_nodes[..=k].iter_mut().enumerate() {
                 let h_t = haz_row.value_unchecked(j);
                 let p_h = Self::up_prob_from_scale(h_t, self.hazard_ref, hazard_scale);
-                p_h_buf[j] = p_h;
-                sqrt_var_h_buf[j] = if rho == 0.0 {
+                let sqrt_var_h = if rho == 0.0 {
                     0.0
                 } else {
                     (p_h * (1.0 - p_h)).sqrt()
                 };
-                h_eff_buf[j] = Self::effective_hazard(h_t);
+                *slot = (p_h, sqrt_var_h, Self::effective_hazard(h_t));
             }
 
             let folded_slice = folded_by_step.get(k).and_then(Option::as_deref);
@@ -240,46 +237,60 @@ impl RatesCreditTree {
                 let folded_row =
                     folded_slice.map(|f| &f[i * folded_stride..(i + 1) * folded_stride]);
 
-                let mut state = NodeState {
-                    step: k,
-                    oas_bp,
-                    interest_rate: Some(r_t),
-                    hazard_rate: None,
-                    df: Some(df),
-                    ..NodeState::default()
-                };
-
                 let one_minus_pr = 1.0 - p_r;
                 if let Some(f) = folded_row {
-                    for j in 0..=k {
-                        let p_h = p_h_buf[j];
-                        let a_target = p_r * p_h + rho_sqrt_r * sqrt_var_h_buf[j];
+                    for ((((dst_val, &(p_h, sqrt_var_h, h_eff)), up_pair), dn_pair), &fold_val) in
+                        dst.iter_mut()
+                            .zip(&haz_nodes[..=k])
+                            .zip(row_up.windows(2))
+                            .zip(row_dn.windows(2))
+                            .zip(f)
+                    {
+                        let a_target = p_r * p_h + rho_sqrt_r * sqrt_var_h;
                         let a_hi = p_r.min(p_h);
                         let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
-                        let a = a_target.clamp(a_lo, a_hi);
+                        let a = a_target.max(a_lo).min(a_hi);
                         let cont = df
-                            * (a * row_up[j + 1]
-                                + (p_r - a) * row_up[j]
-                                + (p_h - a) * row_dn[j + 1]
-                                + (one_minus_pr - p_h + a) * row_dn[j])
-                            + f[j];
-                        state.hazard_rate = Some(h_eff_buf[j]);
-                        dst[j] = valuator.value_at_node(&state, cont, dt)?;
+                            * (a * up_pair[1]
+                                + (p_r - a) * up_pair[0]
+                                + (p_h - a) * dn_pair[1]
+                                + (one_minus_pr - p_h + a) * dn_pair[0])
+                            + fold_val;
+                        let state = NodeState {
+                            step: k,
+                            oas_bp,
+                            interest_rate: Some(r_t),
+                            hazard_rate: Some(h_eff),
+                            df: Some(df),
+                            ..NodeState::default()
+                        };
+                        *dst_val = valuator.value_at_node(&state, cont, dt)?;
                     }
                 } else {
-                    for j in 0..=k {
-                        let p_h = p_h_buf[j];
-                        let a_target = p_r * p_h + rho_sqrt_r * sqrt_var_h_buf[j];
+                    for (((dst_val, &(p_h, sqrt_var_h, h_eff)), up_pair), dn_pair) in dst
+                        .iter_mut()
+                        .zip(&haz_nodes[..=k])
+                        .zip(row_up.windows(2))
+                        .zip(row_dn.windows(2))
+                    {
+                        let a_target = p_r * p_h + rho_sqrt_r * sqrt_var_h;
                         let a_hi = p_r.min(p_h);
                         let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
-                        let a = a_target.clamp(a_lo, a_hi);
+                        let a = a_target.max(a_lo).min(a_hi);
                         let cont = df
-                            * (a * row_up[j + 1]
-                                + (p_r - a) * row_up[j]
-                                + (p_h - a) * row_dn[j + 1]
-                                + (one_minus_pr - p_h + a) * row_dn[j]);
-                        state.hazard_rate = Some(h_eff_buf[j]);
-                        dst[j] = valuator.value_at_node(&state, cont, dt)?;
+                            * (a * up_pair[1]
+                                + (p_r - a) * up_pair[0]
+                                + (p_h - a) * dn_pair[1]
+                                + (one_minus_pr - p_h + a) * dn_pair[0]);
+                        let state = NodeState {
+                            step: k,
+                            oas_bp,
+                            interest_rate: Some(r_t),
+                            hazard_rate: Some(h_eff),
+                            df: Some(df),
+                            ..NodeState::default()
+                        };
+                        *dst_val = valuator.value_at_node(&state, cont, dt)?;
                     }
                 }
             }

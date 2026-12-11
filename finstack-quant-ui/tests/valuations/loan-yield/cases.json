@@ -1570,14 +1570,14 @@
           "metric": "recovery01",
           "value": {
             "ok": true,
-            "value": 7109.563406296535
+            "value": 7109.563406305033
           }
         },
         {
           "metric": "jump_to_default",
           "value": {
             "ok": true,
-            "value": -648686.801779943
+            "value": -648686.801779939
           }
         }
       ]

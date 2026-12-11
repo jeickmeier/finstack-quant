@@ -505,8 +505,6 @@ pub(super) struct NodeTerms {
     pub(super) level: f64,
     /// Marginal up-probability of the factor from this node.
     pub(super) up_prob: f64,
-    /// Marginal Bernoulli standard deviation `sqrt(up_prob * (1 - up_prob))`.
-    pub(super) sqrt_var: f64,
     /// `exp(-level * dt)` to the next slice; `1` on the terminal slice.
     pub(super) decay_to_next: f64,
     /// `1 - decay_to_next`, accurate for small exponents; `0` on the terminal

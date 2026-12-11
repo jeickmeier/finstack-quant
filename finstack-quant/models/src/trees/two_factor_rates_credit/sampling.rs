@@ -150,7 +150,6 @@ impl RatesCreditTree {
             Error::Validation("rates-credit path checkpoint step exceeds Philox range".to_string())
         })?;
         let mut rng = PhiloxRng::with_stream_u01_offset(seed, path_index, draw_offset);
-        let mut uniforms = [0.0_f64; 64];
         let mut rate_node = checkpoint.rate_node;
         let mut hazard_node = checkpoint.hazard_node;
         let rho = self.config.correlation;
@@ -160,68 +159,54 @@ impl RatesCreditTree {
         output.clear();
         output.reserve(end_step - checkpoint.step + 1);
 
-        let mut step = checkpoint.step;
-        while step < end_step {
-            let batch = (end_step - step).min(uniforms.len());
-            let u_slice = &mut uniforms[..batch];
-            rng.fill_u01(u_slice);
+        for (step, &time) in (checkpoint.step..end_step).zip(&times[checkpoint.step..end_step]) {
+            let r_lookup = if rate_zero_vol { 0 } else { rate_node };
+            let h_lookup = if hazard_zero_vol { 0 } else { hazard_node };
+            let rate = match self.rate_terms.get(step, r_lookup) {
+                Some(t) => t,
+                None => self.fallback_rate_terms(step, rate_node, dt),
+            };
+            let hazard = match self.hazard_terms.get(step, h_lookup) {
+                Some(t) => t,
+                None => self.fallback_hazard_terms(step, hazard_node, dt),
+            };
+            output.push(RatesCreditPathState {
+                step,
+                time,
+                rate_node,
+                hazard_node,
+                short_rate: rate.level,
+                hazard_rate: hazard.level,
+                discount_to_next: rate.decay_to_next,
+                survival_to_next: hazard.decay_to_next,
+                default_to_next: hazard.complement_to_next,
+            });
 
-            for &u01 in u_slice.iter() {
-                let time = times[step];
-                let r_lookup = if rate_zero_vol { 0 } else { rate_node };
-                let h_lookup = if hazard_zero_vol { 0 } else { hazard_node };
-                let rate = match self.rate_terms.get(step, r_lookup) {
-                    Some(t) => t,
-                    None => self.rate_node_terms(
-                        step,
-                        self.calibrated_rates[step].value_unchecked(rate_node),
-                        dt,
-                    ),
-                };
-                let hazard = match self.hazard_terms.get(step, h_lookup) {
-                    Some(t) => t,
-                    None => self.hazard_node_terms(
-                        step,
-                        self.calibrated_hazards[step].value_unchecked(hazard_node),
-                        dt,
-                    ),
-                };
-                output.push(RatesCreditPathState {
-                    step,
-                    time,
-                    rate_node,
-                    hazard_node,
-                    short_rate: rate.level,
-                    hazard_rate: hazard.level,
-                    discount_to_next: rate.decay_to_next,
-                    survival_to_next: hazard.decay_to_next,
-                    default_to_next: hazard.complement_to_next,
-                });
-
-                let draw = if antithetic { 1.0 - u01 } else { u01 };
-                let p_r = rate.up_prob;
-                let p_h = hazard.up_prob;
-                let a_target = if rho == 0.0 {
-                    p_r * p_h
-                } else {
-                    p_r * p_h + rho * (rate.sqrt_var * hazard.sqrt_var)
-                };
-                let a_hi = p_r.min(p_h);
-                let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
-                let up_up = a_target.clamp(a_lo, a_hi);
-                let (rate_up, hazard_up) = Self::sampled_moves(
-                    RatesCreditTransition {
-                        up_up,
-                        up_down: p_r - up_up,
-                        down_up: p_h - up_up,
-                        down_down: 1.0 - p_r - p_h + up_up,
-                    },
-                    draw,
-                );
-                rate_node += usize::from(rate_up);
-                hazard_node += usize::from(hazard_up);
-                step += 1;
-            }
+            std::hint::black_box(self.rate_terms.get(step + 1, r_lookup));
+            std::hint::black_box(self.hazard_terms.get(step + 1, h_lookup));
+            let p_r = rate.up_prob;
+            let p_h = hazard.up_prob;
+            let a_target = if rho == 0.0 {
+                p_r * p_h
+            } else {
+                p_r * p_h + rho * ((p_r * (1.0 - p_r)) * (p_h * (1.0 - p_h))).sqrt()
+            };
+            let a_hi = p_r.min(p_h);
+            let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
+            let up_up = a_target.max(a_lo).min(a_hi);
+            let u01 = rng.next_u01();
+            let draw = if antithetic { 1.0 - u01 } else { u01 };
+            let (rate_up, hazard_up) = Self::sampled_moves(
+                RatesCreditTransition {
+                    up_up,
+                    up_down: p_r - up_up,
+                    down_up: p_h - up_up,
+                    down_down: 1.0 - p_r - p_h + up_up,
+                },
+                draw,
+            );
+            rate_node += usize::from(rate_up);
+            hazard_node += usize::from(hazard_up);
         }
 
         // Terminal step `end_step` (no RNG draw or transition needed).
@@ -300,7 +285,6 @@ impl RatesCreditTree {
         NodeTerms {
             level: rate,
             up_prob,
-            sqrt_var: (up_prob * (1.0 - up_prob)).sqrt(),
             decay_to_next: if step < self.config.steps {
                 (-rate * dt).exp()
             } else {
@@ -326,10 +310,29 @@ impl RatesCreditTree {
         NodeTerms {
             level: effective,
             up_prob,
-            sqrt_var: (up_prob * (1.0 - up_prob)).sqrt(),
             decay_to_next,
             complement_to_next,
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn fallback_rate_terms(&self, step: usize, rate_node: usize, dt: f64) -> NodeTerms {
+        self.rate_node_terms(
+            step,
+            self.calibrated_rates[step].value_unchecked(rate_node),
+            dt,
+        )
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn fallback_hazard_terms(&self, step: usize, hazard_node: usize, dt: f64) -> NodeTerms {
+        self.hazard_node_terms(
+            step,
+            self.calibrated_hazards[step].value_unchecked(hazard_node),
+            dt,
+        )
     }
 
     #[inline]
@@ -351,14 +354,15 @@ impl RatesCreditTree {
         let up_up_cutoff = probabilities.up_up;
         let up_down_cutoff = up_up_cutoff + probabilities.up_down;
         let down_up_cutoff = up_down_cutoff + probabilities.down_up;
-        let rate_up = draw < up_down_cutoff;
-        let hazard_cutoff = if rate_up {
-            up_up_cutoff
+        if draw < up_up_cutoff {
+            (true, true)
+        } else if draw < up_down_cutoff {
+            (true, false)
+        } else if draw < down_up_cutoff {
+            (false, true)
         } else {
-            down_up_cutoff
-        };
-        let hazard_up = draw < hazard_cutoff;
-        (rate_up, hazard_up)
+            (false, false)
+        }
     }
 
     /// Couple the two marginal up-probabilities into joint cell probabilities.

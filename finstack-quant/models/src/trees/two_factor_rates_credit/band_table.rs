@@ -2,13 +2,6 @@
 
 use std::ops::Range;
 
-#[derive(Debug, Clone, Copy)]
-struct BandRow {
-    start: usize,
-    low: usize,
-    len: usize,
-}
-
 /// Values of a per-node lattice quantity, held for one contiguous band of
 /// nodes per row.
 ///
@@ -20,8 +13,8 @@ struct BandRow {
 /// and never a value.
 #[derive(Debug, Clone)]
 pub struct BandTable<T> {
-    /// Per-row metadata packed into one contiguous array for single-load lookup.
-    rows: Vec<BandRow>,
+    /// Per-row `(start, low)` metadata plus trailing sentinel `(values.len(), 0)`.
+    rows: Vec<(usize, usize)>,
     /// Row entries, concatenated.
     values: Vec<T>,
 }
@@ -59,8 +52,10 @@ impl<T: Copy> BandTable<T> {
             for node in band {
                 table.values.push(value_at(step, node)?);
             }
-            let len = table.values.len() - start;
-            table.rows.push(BandRow { start, low, len });
+            table.rows.push((start, low));
+        }
+        if !table.rows.is_empty() {
+            table.rows.push((table.values.len(), 0));
         }
         Ok(table)
     }
@@ -78,8 +73,14 @@ impl<T: Copy> BandTable<T> {
     /// outside its band.
     #[inline]
     pub fn get(&self, step: usize, node: usize) -> Option<T> {
-        let row = *self.rows.get(step)?;
-        let offset = node.wrapping_sub(row.low);
-        (offset < row.len).then(|| self.values[row.start + offset])
+        let next = step.checked_add(1)?;
+        if next >= self.rows.len() {
+            return None;
+        }
+        let (start, low) = self.rows[step];
+        let next_start = self.rows[next].0;
+        let offset = node.wrapping_sub(low);
+        let len = next_start - start;
+        (offset < len).then(|| self.values[start + offset])
     }
 }

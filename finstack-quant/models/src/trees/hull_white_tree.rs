@@ -322,7 +322,15 @@ impl HullWhiteTree {
             dxs.push(sigma_i * (3.0 * dt_i).sqrt());
         }
 
-        let est_nodes = (n + 1) * 32;
+        let max_j = if config.kappa > 0.0 && dts[0] > 0.0 {
+            ((0.184 / (config.kappa * dts[0])).ceil() as usize).max(1)
+        } else {
+            n
+        };
+        let cap = n.min(max_j);
+        let est_nodes = ((cap + 1).saturating_mul(cap + 1) + (n - cap).saturating_mul(2 * cap + 1))
+            .min(1_000_000);
+        let max_width_est = (2 * cap + 1).min(4_096);
         let mut j_mins = Vec::with_capacity(n + 1);
         j_mins.push(0_i32);
         let mut widths = Vec::with_capacity(n + 1);
@@ -338,8 +346,7 @@ impl HullWhiteTree {
         state_prices.push(1.0);
         state_offsets.push(1);
 
-        let mut centers: Vec<i32> = Vec::with_capacity(64);
-        let mut exp_buf: Vec<f64> = Vec::with_capacity(64);
+        let mut centers: Vec<i32> = Vec::with_capacity(max_width_est);
         let comp = config.compounding;
         const REANCHOR_STRIDE: usize = 16;
 
@@ -351,6 +358,8 @@ impl HullWhiteTree {
             let kappa_factor = 1.0 - config.kappa * dt_i;
             let inv_dx_next = 1.0 / dx_next;
             let inv_dx_next_sq = inv_dx_next * inv_dx_next;
+            let x_scale = dx_curr * kappa_factor;
+            let center_scale = x_scale * inv_dx_next;
 
             let width = widths[step];
             let j_min = j_mins[step];
@@ -361,8 +370,7 @@ impl HullWhiteTree {
             let mut max_k = i32::MIN;
             for idx in 0..width {
                 let j = j_min + idx as i32;
-                let m_target = (j as f64 * dx_curr) * kappa_factor;
-                let k = (m_target * inv_dx_next).round() as i32;
+                let k = (j as f64 * center_scale).round() as i32;
                 if k < min_k {
                     min_k = k;
                 }
@@ -398,31 +406,38 @@ impl HullWhiteTree {
             let df_start = node_dfs.len();
             if matches!(comp, Compounding::Continuous) {
                 let curr_q = &state_prices[q_start..q_end];
-                if curr_q.iter().any(|q| !q.is_finite() || *q < 0.0) {
-                    return Err(Error::Validation(
-                        "Hull-White calibration requires a finite positive discount target and finite non-negative state prices".into(),
-                    ));
-                }
-                exp_buf.clear();
-                exp_buf.reserve(width);
                 let step_df = (-dx_curr * dt_i).exp();
                 let use_geom = dx_curr * dt_i <= 1.0 && step_df.is_finite() && step_df > 0.0;
                 let mut weighted_sum = 0.0;
-                let mut e_val = 0.0;
-                for (idx, &q) in curr_q.iter().enumerate() {
-                    if use_geom {
+                if use_geom {
+                    let mut e_val = 0.0;
+                    for (idx, &q) in curr_q.iter().enumerate() {
+                        if !q.is_finite() || q < 0.0 {
+                            return Err(Error::Validation(
+                                "Hull-White calibration requires a finite positive discount target and finite non-negative state prices".into(),
+                            ));
+                        }
                         if idx.is_multiple_of(REANCHOR_STRIDE) {
                             let x_j = (j_min + idx as i32) as f64 * dx_curr;
                             e_val = (-x_j * dt_i).exp();
                         } else {
                             e_val *= step_df;
                         }
-                    } else {
-                        let x_j = (j_min + idx as i32) as f64 * dx_curr;
-                        e_val = (-x_j * dt_i).exp();
+                        node_dfs.push(e_val);
+                        weighted_sum += q * e_val;
                     }
-                    exp_buf.push(e_val);
-                    weighted_sum += q * e_val;
+                } else {
+                    for (idx, &q) in curr_q.iter().enumerate() {
+                        if !q.is_finite() || q < 0.0 {
+                            return Err(Error::Validation(
+                                "Hull-White calibration requires a finite positive discount target and finite non-negative state prices".into(),
+                            ));
+                        }
+                        let x_j = (j_min + idx as i32) as f64 * dx_curr;
+                        let e_val = (-x_j * dt_i).exp();
+                        node_dfs.push(e_val);
+                        weighted_sum += q * e_val;
+                    }
                 }
                 if !weighted_sum.is_finite() || weighted_sum <= 0.0 {
                     return Err(Error::Validation(
@@ -437,8 +452,8 @@ impl HullWhiteTree {
                 }
                 alpha[step] = alpha_step;
                 let exp_neg_alpha = (-alpha_step * dt_i).exp();
-                for &e in &exp_buf {
-                    node_dfs.push(e * exp_neg_alpha);
+                for d in &mut node_dfs[df_start..] {
+                    *d *= exp_neg_alpha;
                 }
             } else {
                 let alpha_step = Self::calibrate_alpha(

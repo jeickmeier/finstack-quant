@@ -815,7 +815,7 @@
           "metric": "oas",
           "value": {
             "ok": true,
-            "value": 0.00675005297578609
+            "value": 0.006750052975785696
           }
         },
         {
@@ -847,7 +847,7 @@
           "metric": "embedded_option_value",
           "value": {
             "ok": true,
-            "value": -11146.760562059935
+            "value": -11146.760562060052
           }
         },
         {
@@ -882,7 +882,7 @@
           "metric": "cs01",
           "value": {
             "ok": true,
-            "value": -302.6337592151249
+            "value": -302.6337592189666
           }
         },
         {

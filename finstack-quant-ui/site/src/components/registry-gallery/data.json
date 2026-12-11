@@ -44867,14 +44867,14 @@
             "metric": "recovery01",
             "value": {
               "ok": true,
-              "value": 7109.563406296535
+              "value": 7109.563406305033
             }
           },
           {
             "metric": "jump_to_default",
             "value": {
               "ok": true,
-              "value": -648686.801779943
+              "value": -648686.801779939
             }
           }
         ]
@@ -45698,7 +45698,7 @@
             "metric": "oas",
             "value": {
               "ok": true,
-              "value": 0.00675005297578609
+              "value": 0.006750052975785696
             }
           },
           {
@@ -45730,7 +45730,7 @@
             "metric": "embedded_option_value",
             "value": {
               "ok": true,
-              "value": -11146.760562059935
+              "value": -11146.760562060052
             }
           },
           {
@@ -45765,7 +45765,7 @@
             "metric": "cs01",
             "value": {
               "ok": true,
-              "value": -302.6337592151249
+              "value": -302.6337592189666
             }
           },
           {
@@ -48152,7 +48152,7 @@
           "ytw": 0.015079736312716625,
           "z_spread": -0.015393473731123496,
           "discount_margin": null,
-          "oas": -0.016022997319721222,
+          "oas": -0.016022997319721337,
           "asw_par": 0.012131957142953006,
           "asw_market": -0.02924155801853493,
           "i_spread": -0.015434971506147846,
@@ -48163,7 +48163,7 @@
           "ytm": 0.03501893696573791,
           "ytw": 0.015079736312716625,
           "z_spread": -0.015393473731123496,
-          "oas": -0.016022997319721222,
+          "oas": -0.016022997319721337,
           "asw_par": 0.012131957142953006,
           "asw_market": -0.02924155801853493,
           "i_spread": -0.015434971506147846,
@@ -48660,7 +48660,7 @@
                 "US912828XG33",
                 {
                   "USD": {
-                    "amount": "4613.7452641315",
+                    "amount": "4613.7452641358",
                     "currency": "USD"
                   }
                 }
@@ -48668,7 +48668,7 @@
             ],
             "total_carry": {
               "USD": {
-                "amount": "4613.7452641315",
+                "amount": "4613.7452641358",
                 "currency": "USD"
               }
             },
@@ -49354,23 +49354,23 @@
         "report": {
           "attribution": {
             "total_pnl": {
-              "amount": "8923.4108329824",
+              "amount": "8923.4108329957",
               "currency": "USD"
             },
             "mark_to_market_pnl": {
-              "amount": "8923.4108329824",
+              "amount": "8923.4108329957",
               "currency": "USD"
             },
             "pv_t0": {
-              "amount": "992091.570117711",
+              "amount": "992091.5701176497",
               "currency": "USD"
             },
             "pv_t1": {
-              "amount": "1001014.9809506934",
+              "amount": "1001014.9809506454",
               "currency": "USD"
             },
             "carry": {
-              "amount": "12654.1575299208",
+              "amount": "12654.1575299341",
               "currency": "USD"
             },
             "rates_curves_pnl": {
@@ -49419,7 +49419,7 @@
             },
             "carry_detail": {
               "total": {
-                "amount": "12654.1575299208",
+                "amount": "12654.1575299341",
                 "currency": "USD"
               },
               "coupon_income": {
@@ -49429,12 +49429,12 @@
                 }
               },
               "pull_to_par": {
-                "amount": "3715.510902290236",
+                "amount": "3715.510902318059",
                 "currency": "USD"
               },
               "roll_down": {
                 "total": {
-                  "amount": "-1627.651714910875",
+                  "amount": "-1627.651714925398",
                   "currency": "USD"
                 }
               }
@@ -49471,11 +49471,11 @@
             "result_invalid": false
           },
           "initial_value": {
-            "amount": "992091.570117711",
+            "amount": "992091.5701176497",
             "currency": "USD"
           },
           "terminal_value": {
-            "amount": "1001014.9809506934",
+            "amount": "1001014.9809506454",
             "currency": "USD"
           },
           "horizon_days": 90,
@@ -49537,12 +49537,12 @@
             }
           },
           "summary": {
-            "total_return": 0.008994543549970537,
-            "annualized_return": 0.03698223430599268,
+            "total_return": 0.008994543549984498,
+            "annualized_return": 0.036982234306051076,
             "currency": "USD",
             "factor_contributions": {
-              "carry": 0.012755029788650852,
-              "rates_curves": -0.003760486238680316,
+              "carry": 0.012755029788665046,
+              "rates_curves": -0.003760486238680548,
               "credit_curves": 0,
               "inflation_curves": 0,
               "correlations": 0,
@@ -49558,10 +49558,10 @@
           {
             "field": "carry",
             "amount": {
-              "amount": "12654.1575299208",
+              "amount": "12654.1575299341",
               "currency": "USD"
             },
-            "pct_of_total": 141.80852777896257
+            "pct_of_total": 141.80852777890024
           },
           {
             "field": "rates_curves_pnl",
@@ -49569,7 +49569,7 @@
               "amount": "-3730.7466969384",
               "currency": "USD"
             },
-            "pct_of_total": -41.80852777896255
+            "pct_of_total": -41.808527778900235
           },
           {
             "field": "credit_curves_pnl",
@@ -49672,19 +49672,19 @@
         "report": {
           "attribution": {
             "total_pnl": {
-              "amount": "-4895.6576932258",
+              "amount": "-4895.6576932253",
               "currency": "USD"
             },
             "mark_to_market_pnl": {
-              "amount": "-4895.6576932258",
+              "amount": "-4895.6576932253",
               "currency": "USD"
             },
             "pv_t0": {
-              "amount": "992091.570117711",
+              "amount": "992091.5701176497",
               "currency": "USD"
             },
             "pv_t1": {
-              "amount": "987195.9124244852",
+              "amount": "987195.9124244244",
               "currency": "USD"
             },
             "carry": {
@@ -49692,7 +49692,7 @@
               "currency": "USD"
             },
             "rates_curves_pnl": {
-              "amount": "-4895.6576932258",
+              "amount": "-4895.6576932253",
               "currency": "USD"
             },
             "credit_curves_pnl": {
@@ -49789,11 +49789,11 @@
             "result_invalid": false
           },
           "initial_value": {
-            "amount": "992091.570117711",
+            "amount": "992091.5701176497",
             "currency": "USD"
           },
           "terminal_value": {
-            "amount": "987195.9124244852",
+            "amount": "987195.9124244244",
             "currency": "USD"
           },
           "horizon_days": null,
@@ -49847,12 +49847,12 @@
             }
           },
           "summary": {
-            "total_return": -0.004934683290016196,
+            "total_return": -0.004934683290015997,
             "annualized_return": null,
             "currency": "USD",
             "factor_contributions": {
               "carry": 0,
-              "rates_curves": -0.004934683290016196,
+              "rates_curves": -0.004934683290015997,
               "credit_curves": 0,
               "inflation_curves": 0,
               "correlations": 0,
@@ -49876,7 +49876,7 @@
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "-4895.6576932258",
+              "amount": "-4895.6576932253",
               "currency": "USD"
             },
             "pct_of_total": 100
@@ -49988,27 +49988,27 @@
         "report": {
           "attribution": {
             "total_pnl": {
-              "amount": "8923.4108329824",
+              "amount": "8923.4108329957",
               "currency": "USD"
             },
             "mark_to_market_pnl": {
-              "amount": "8923.4108329824",
+              "amount": "8923.4108329957",
               "currency": "USD"
             },
             "pv_t0": {
-              "amount": "992091.570117711",
+              "amount": "992091.5701176497",
               "currency": "USD"
             },
             "pv_t1": {
-              "amount": "1001014.9809506934",
+              "amount": "1001014.9809506454",
               "currency": "USD"
             },
             "carry": {
-              "amount": "12654.157529920805",
+              "amount": "12654.157529934077",
               "currency": "USD"
             },
             "rates_curves_pnl": {
-              "amount": "-3818.581617157771",
+              "amount": "-3818.581617150934",
               "currency": "USD"
             },
             "credit_curves_pnl": {
@@ -50048,12 +50048,12 @@
               "currency": "USD"
             },
             "residual": {
-              "amount": "87.834920219366",
+              "amount": "87.834920212557",
               "currency": "USD"
             },
             "carry_detail": {
               "total": {
-                "amount": "12654.157529920805",
+                "amount": "12654.157529934077",
                 "currency": "USD"
               },
               "coupon_income": {
@@ -50064,7 +50064,7 @@
               },
               "roll_down": {
                 "total": {
-                  "amount": "12654.157529920805",
+                  "amount": "12654.157529934077",
                   "currency": "USD"
                 }
               }
@@ -50086,7 +50086,7 @@
                   {
                     "tenor_years": 0.25,
                     "sensitivity": {
-                      "amount": "-0.05703946592984721",
+                      "amount": "-0.05703946598805487",
                       "currency": "USD"
                     },
                     "market_move": 40.137022962277655
@@ -50094,7 +50094,7 @@
                   {
                     "tenor_years": 0.5,
                     "sensitivity": {
-                      "amount": "-1.126289745559916",
+                      "amount": "-1.1262897454435006",
                       "currency": "USD"
                     },
                     "market_move": 37.67123696157303
@@ -50102,7 +50102,7 @@
                   {
                     "tenor_years": 1,
                     "sensitivity": {
-                      "amount": "-96.7085813235608",
+                      "amount": "-96.70858132350259",
                       "currency": "USD"
                     },
                     "market_move": 38.90411217898342
@@ -50110,7 +50110,7 @@
                   {
                     "tenor_years": 2,
                     "sensitivity": {
-                      "amount": "-0.2653748002485372",
+                      "amount": "-0.26537480019032955",
                       "currency": "USD"
                     },
                     "market_move": 43.34246664976893
@@ -50173,18 +50173,18 @@
                   }
                 ],
                 "explained_pnl": {
-                  "amount": "-3818.581617157771",
+                  "amount": "-3818.581617150934",
                   "currency": "USD"
                 }
               },
               {
                 "factor": "Theta",
                 "repriced_pv": {
-                  "amount": "1004745.7276476318",
+                  "amount": "1004745.7276475838",
                   "currency": "USD"
                 },
                 "explained_pnl": {
-                  "amount": "12654.157529920805",
+                  "amount": "12654.157529934077",
                   "currency": "USD"
                 }
               }
@@ -50204,7 +50204,7 @@
               "num_repricings": 26,
               "tolerance_abs": 10,
               "tolerance_pct": 5,
-              "residual_pct": 0.9843200303488622,
+              "residual_pct": 0.9843200302710899,
               "rounding": {
                 "ingest_scale_by_currency": {},
                 "output_scale_by_currency": {},
@@ -50224,11 +50224,11 @@
             "result_invalid": true
           },
           "initial_value": {
-            "amount": "992091.570117711",
+            "amount": "992091.5701176497",
             "currency": "USD"
           },
           "terminal_value": {
-            "amount": "1001014.9809506934",
+            "amount": "1001014.9809506454",
             "currency": "USD"
           },
           "horizon_days": 90,
@@ -50290,12 +50290,12 @@
             }
           },
           "summary": {
-            "total_return": 0.008994543549970537,
-            "annualized_return": 0.03698223430599268,
+            "total_return": 0.008994543549984498,
+            "annualized_return": 0.036982234306051076,
             "currency": "USD",
             "factor_contributions": {
-              "carry": 0.01275502978865086,
-              "rates_curves": -0.0038490213324811327,
+              "carry": 0.012755029788665023,
+              "rates_curves": -0.0038490213324744787,
               "credit_curves": 0,
               "inflation_curves": 0,
               "correlations": 0,
@@ -50311,18 +50311,18 @@
           {
             "field": "carry",
             "amount": {
-              "amount": "12654.157529920805",
+              "amount": "12654.157529934077",
               "currency": "USD"
             },
-            "pct_of_total": 141.80852777896263
+            "pct_of_total": 141.8085277789
           },
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "-3818.581617157771",
+              "amount": "-3818.581617150934",
               "currency": "USD"
             },
-            "pct_of_total": -42.79284780931147
+            "pct_of_total": -42.79284780917107
           },
           {
             "field": "credit_curves_pnl",
@@ -50399,10 +50399,10 @@
           {
             "field": "residual",
             "amount": {
-              "amount": "87.834920219366",
+              "amount": "87.834920212557",
               "currency": "USD"
             },
-            "pct_of_total": 0.9843200303488622
+            "pct_of_total": 0.9843200302710899
           }
         ]
       },
@@ -50429,27 +50429,27 @@
         "report": {
           "attribution": {
             "total_pnl": {
-              "amount": "8923.4108329824",
+              "amount": "8923.4108329957",
               "currency": "USD"
             },
             "mark_to_market_pnl": {
-              "amount": "8923.4108329824",
+              "amount": "8923.4108329957",
               "currency": "USD"
             },
             "pv_t0": {
-              "amount": "992091.570117711",
+              "amount": "992091.5701176497",
               "currency": "USD"
             },
             "pv_t1": {
-              "amount": "1001014.9809506934",
+              "amount": "1001014.9809506454",
               "currency": "USD"
             },
             "carry": {
-              "amount": "12654.157529920805",
+              "amount": "12654.157529934077",
               "currency": "USD"
             },
             "rates_curves_pnl": {
-              "amount": "-3808.069011754394",
+              "amount": "-3808.069011747559",
               "currency": "USD"
             },
             "credit_curves_pnl": {
@@ -50489,17 +50489,17 @@
               "currency": "USD"
             },
             "residual": {
-              "amount": "77.322314815989",
+              "amount": "77.322314809182",
               "currency": "USD"
             },
             "carry_detail": {
               "total": {
-                "amount": "12654.157529920805",
+                "amount": "12654.157529934077",
                 "currency": "USD"
               },
               "roll_down": {
                 "total": {
-                  "amount": "12654.157529920805",
+                  "amount": "12654.157529934077",
                   "currency": "USD"
                 }
               }
@@ -50521,7 +50521,7 @@
                   {
                     "tenor_years": 0.25,
                     "sensitivity": {
-                      "amount": "-0.05703946592984721",
+                      "amount": "-0.05703946598805487",
                       "currency": "USD"
                     },
                     "market_move": 40.137022962277605
@@ -50529,7 +50529,7 @@
                   {
                     "tenor_years": 0.5,
                     "sensitivity": {
-                      "amount": "-1.126289745559916",
+                      "amount": "-1.1262897454435006",
                       "currency": "USD"
                     },
                     "market_move": 37.67123696157305
@@ -50537,7 +50537,7 @@
                   {
                     "tenor_years": 1,
                     "sensitivity": {
-                      "amount": "-96.7085813235608",
+                      "amount": "-96.70858132350259",
                       "currency": "USD"
                     },
                     "market_move": 38.90411217898342
@@ -50545,7 +50545,7 @@
                   {
                     "tenor_years": 2,
                     "sensitivity": {
-                      "amount": "-0.2653748002485372",
+                      "amount": "-0.26537480019032955",
                       "currency": "USD"
                     },
                     "market_move": 43.3424666497689
@@ -50608,20 +50608,20 @@
                   }
                 ],
                 "explained_pnl": {
-                  "amount": "-3818.581617157771",
+                  "amount": "-3818.581617150934",
                   "currency": "USD"
                 }
               },
               {
                 "factor": "RatesConvexity",
                 "move_unit": "basis_point",
-                "market_move": 38.90268159020226,
+                "market_move": 38.90268159020182,
                 "explained_pnl": {
                   "amount": "0",
                   "currency": "USD"
                 },
                 "gamma_pnl": {
-                  "amount": "10.512605403376487",
+                  "amount": "10.512605403374936",
                   "currency": "USD"
                 }
               }
@@ -50634,7 +50634,7 @@
               "num_repricings": 2,
               "tolerance_abs": 10,
               "tolerance_pct": 1,
-              "residual_pct": 0.8665107576375725,
+              "residual_pct": 0.8665107575599984,
               "rounding": {
                 "ingest_scale_by_currency": {},
                 "output_scale_by_currency": {},
@@ -50652,11 +50652,11 @@
             "result_invalid": false
           },
           "initial_value": {
-            "amount": "992091.570117711",
+            "amount": "992091.5701176497",
             "currency": "USD"
           },
           "terminal_value": {
-            "amount": "1001014.9809506934",
+            "amount": "1001014.9809506454",
             "currency": "USD"
           },
           "horizon_days": 90,
@@ -50718,12 +50718,12 @@
             }
           },
           "summary": {
-            "total_return": 0.008994543549970537,
-            "annualized_return": 0.03698223430599268,
+            "total_return": 0.008994543549984498,
+            "annualized_return": 0.036982234306051076,
             "currency": "USD",
             "factor_contributions": {
-              "carry": 0.01275502978865086,
-              "rates_curves": -0.0038384249261412123,
+              "carry": 0.012755029788665023,
+              "rates_curves": -0.0038384249261345597,
               "credit_curves": 0,
               "inflation_curves": 0,
               "correlations": 0,
@@ -50739,18 +50739,18 @@
           {
             "field": "carry",
             "amount": {
-              "amount": "12654.157529920805",
+              "amount": "12654.157529934077",
               "currency": "USD"
             },
-            "pct_of_total": 141.80852777896263
+            "pct_of_total": 141.8085277789
           },
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "-3808.069011754394",
+              "amount": "-3808.069011747559",
               "currency": "USD"
             },
-            "pct_of_total": -42.67503853660018
+            "pct_of_total": -42.67503853645998
           },
           {
             "field": "credit_curves_pnl",
@@ -50827,10 +50827,10 @@
           {
             "field": "residual",
             "amount": {
-              "amount": "77.322314815989",
+              "amount": "77.322314809182",
               "currency": "USD"
             },
-            "pct_of_total": 0.8665107576375725
+            "pct_of_total": 0.8665107575599984
           }
         ]
       }
@@ -51151,7 +51151,7 @@
       },
       {
         "path": "finstack-quant-ui/tests/scenarios/application/cases.json",
-        "sha256": "c19c7dc23ff43820132335e325149fcc5905442be9d5f99746882cf2d7163ee5"
+        "sha256": "5fac224465ff28be9b51fceaef43f045b5bab7e496d10b37f159abfa646d005f"
       }
     ],
     "cases": [
@@ -52611,19 +52611,19 @@
         "asOfT1": "2025-01-01",
         "attribution": {
           "total_pnl": {
-            "amount": "-4895.6576932258",
+            "amount": "-4895.6576932253",
             "currency": "USD"
           },
           "mark_to_market_pnl": {
-            "amount": "-4895.6576932258",
+            "amount": "-4895.6576932253",
             "currency": "USD"
           },
           "pv_t0": {
-            "amount": "992091.570117711",
+            "amount": "992091.5701176497",
             "currency": "USD"
           },
           "pv_t1": {
-            "amount": "987195.9124244852",
+            "amount": "987195.9124244244",
             "currency": "USD"
           },
           "carry": {
@@ -52631,7 +52631,7 @@
             "currency": "USD"
           },
           "rates_curves_pnl": {
-            "amount": "-4895.6576932258",
+            "amount": "-4895.6576932253",
             "currency": "USD"
           },
           "credit_curves_pnl": {
@@ -52741,7 +52741,7 @@
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "-4895.6576932258",
+              "amount": "-4895.6576932253",
               "currency": "USD"
             },
             "pct_of_total": 100
@@ -52848,19 +52848,19 @@
         "asOfT1": "2025-01-01",
         "attribution": {
           "total_pnl": {
-            "amount": "-4895.6576932258",
+            "amount": "-4895.6576932253",
             "currency": "USD"
           },
           "mark_to_market_pnl": {
-            "amount": "-4895.6576932258",
+            "amount": "-4895.6576932253",
             "currency": "USD"
           },
           "pv_t0": {
-            "amount": "992091.570117711",
+            "amount": "992091.5701176497",
             "currency": "USD"
           },
           "pv_t1": {
-            "amount": "987195.9124244852",
+            "amount": "987195.9124244244",
             "currency": "USD"
           },
           "carry": {
@@ -52868,7 +52868,7 @@
             "currency": "USD"
           },
           "rates_curves_pnl": {
-            "amount": "-4895.6576932258",
+            "amount": "-4895.6576932253",
             "currency": "USD"
           },
           "credit_curves_pnl": {
@@ -52947,11 +52947,11 @@
               "step_index": 0,
               "factor": "carry",
               "pv_before": {
-                "amount": "992091.570117711",
+                "amount": "992091.5701176497",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "992091.570117711",
+                "amount": "992091.5701176497",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -52963,15 +52963,15 @@
               "step_index": 1,
               "factor": "rates_curves",
               "pv_before": {
-                "amount": "992091.570117711",
+                "amount": "992091.5701176497",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "step_pnl": {
-                "amount": "-4895.6576932258",
+                "amount": "-4895.6576932253",
                 "currency": "USD"
               }
             },
@@ -52979,11 +52979,11 @@
               "step_index": 2,
               "factor": "credit_curves",
               "pv_before": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -52995,11 +52995,11 @@
               "step_index": 3,
               "factor": "inflation_curves",
               "pv_before": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53011,11 +53011,11 @@
               "step_index": 4,
               "factor": "correlations",
               "pv_before": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53027,11 +53027,11 @@
               "step_index": 5,
               "factor": "fx",
               "pv_before": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53043,11 +53043,11 @@
               "step_index": 6,
               "factor": "volatility",
               "pv_before": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53059,11 +53059,11 @@
               "step_index": 7,
               "factor": "model_parameters",
               "pv_before": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53075,11 +53075,11 @@
               "step_index": 8,
               "factor": "market_scalars",
               "pv_before": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "987195.9124244852",
+                "amount": "987195.9124244244",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53144,7 +53144,7 @@
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "-4895.6576932258",
+              "amount": "-4895.6576932253",
               "currency": "USD"
             },
             "pct_of_total": 100
@@ -53239,19 +53239,19 @@
         "asOfT1": "2025-01-01",
         "attribution": {
           "total_pnl": {
-            "amount": "-4895.6576932258",
+            "amount": "-4895.6576932253",
             "currency": "USD"
           },
           "mark_to_market_pnl": {
-            "amount": "-4895.6576932258",
+            "amount": "-4895.6576932253",
             "currency": "USD"
           },
           "pv_t0": {
-            "amount": "992091.570117711",
+            "amount": "992091.5701176497",
             "currency": "USD"
           },
           "pv_t1": {
-            "amount": "987195.9124244852",
+            "amount": "987195.9124244244",
             "currency": "USD"
           },
           "carry": {
@@ -53259,7 +53259,7 @@
             "currency": "USD"
           },
           "rates_curves_pnl": {
-            "amount": "-4890.49860672732",
+            "amount": "-4890.498606718592",
             "currency": "USD"
           },
           "credit_curves_pnl": {
@@ -53299,7 +53299,7 @@
             "currency": "USD"
           },
           "residual": {
-            "amount": "-5.15908649848",
+            "amount": "-5.159086506708",
             "currency": "USD"
           },
           "carry_detail": null,
@@ -53320,7 +53320,7 @@
                 {
                   "tenor_years": 0.25,
                   "sensitivity": {
-                    "amount": "-0.05703946592984721",
+                    "amount": "-0.05703946598805487",
                     "currency": "USD"
                   },
                   "market_move": 49.999999999997975
@@ -53328,7 +53328,7 @@
                 {
                   "tenor_years": 0.5,
                   "sensitivity": {
-                    "amount": "-1.126289745559916",
+                    "amount": "-1.1262897454435006",
                     "currency": "USD"
                   },
                   "market_move": 50.00000000000157
@@ -53336,7 +53336,7 @@
                 {
                   "tenor_years": 1,
                   "sensitivity": {
-                    "amount": "-96.7085813235608",
+                    "amount": "-96.70858132350259",
                     "currency": "USD"
                   },
                   "market_move": 49.999999999999964
@@ -53344,7 +53344,7 @@
                 {
                   "tenor_years": 2,
                   "sensitivity": {
-                    "amount": "-0.2653748002485372",
+                    "amount": "-0.26537480019032955",
                     "currency": "USD"
                   },
                   "market_move": 49.99999999999956
@@ -53407,7 +53407,7 @@
                 }
               ],
               "explained_pnl": {
-                "amount": "-4907.864266764953",
+                "amount": "-4907.864266756222",
                 "currency": "USD"
               }
             },
@@ -53420,7 +53420,7 @@
                 "currency": "USD"
               },
               "gamma_pnl": {
-                "amount": "17.36566003763218",
+                "amount": "17.365660037630008",
                 "currency": "USD"
               }
             }
@@ -53433,7 +53433,7 @@
             "num_repricings": 2,
             "tolerance_abs": 10,
             "tolerance_pct": 1,
-            "residual_pct": 0.10538086650990142,
+            "residual_pct": 0.10538086667797951,
             "rounding": {
               "ingest_scale_by_currency": {},
               "output_scale_by_currency": {},
@@ -53464,10 +53464,10 @@
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "-4890.49860672732",
+              "amount": "-4890.498606718592",
               "currency": "USD"
             },
-            "pct_of_total": 99.8946191334901
+            "pct_of_total": 99.89461913332201
           },
           {
             "field": "credit_curves_pnl",
@@ -53544,10 +53544,10 @@
           {
             "field": "residual",
             "amount": {
-              "amount": "-5.15908649848",
+              "amount": "-5.159086506708",
               "currency": "USD"
             },
-            "pct_of_total": 0.10538086650990142
+            "pct_of_total": 0.10538086667797951
           }
         ]
       },
@@ -53571,27 +53571,27 @@
         "asOfT1": "2025-02-03",
         "attribution": {
           "total_pnl": {
-            "amount": "2375.0231369696",
+            "amount": "2375.0231369741",
             "currency": "USD"
           },
           "mark_to_market_pnl": {
-            "amount": "2375.0231369696",
+            "amount": "2375.0231369741",
             "currency": "USD"
           },
           "pv_t0": {
-            "amount": "992091.570117711",
+            "amount": "992091.5701176497",
             "currency": "USD"
           },
           "pv_t1": {
-            "amount": "994466.5932546806",
+            "amount": "994466.5932546238",
             "currency": "USD"
           },
           "carry": {
-            "amount": "4613.7452641315",
+            "amount": "4613.7452641358",
             "currency": "USD"
           },
           "rates_curves_pnl": {
-            "amount": "-2238.7221271619",
+            "amount": "-2238.7221271617",
             "currency": "USD"
           },
           "credit_curves_pnl": {
@@ -53636,7 +53636,7 @@
           },
           "carry_detail": {
             "total": {
-              "amount": "4613.7452641315",
+              "amount": "4613.7452641358",
               "currency": "USD"
             },
             "coupon_income": {
@@ -53646,12 +53646,12 @@
               }
             },
             "pull_to_par": {
-              "amount": "1330.7305270672917",
+              "amount": "1330.7305270769537",
               "currency": "USD"
             },
             "roll_down": {
               "total": {
-                "amount": "-591.294655200985",
+                "amount": "-591.294655206347",
                 "currency": "USD"
               }
             }
@@ -53670,15 +53670,15 @@
               "step_index": 0,
               "factor": "carry",
               "pv_before": {
-                "amount": "992091.570117711",
+                "amount": "992091.5701176497",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "996705.3153818425",
+                "amount": "996705.3153817855",
                 "currency": "USD"
               },
               "step_pnl": {
-                "amount": "4613.7452641315",
+                "amount": "4613.7452641358",
                 "currency": "USD"
               }
             },
@@ -53686,15 +53686,15 @@
               "step_index": 1,
               "factor": "rates_curves",
               "pv_before": {
-                "amount": "996705.3153818425",
+                "amount": "996705.3153817855",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "step_pnl": {
-                "amount": "-2238.7221271619",
+                "amount": "-2238.7221271617",
                 "currency": "USD"
               }
             },
@@ -53702,11 +53702,11 @@
               "step_index": 2,
               "factor": "credit_curves",
               "pv_before": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53718,11 +53718,11 @@
               "step_index": 3,
               "factor": "inflation_curves",
               "pv_before": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53734,11 +53734,11 @@
               "step_index": 4,
               "factor": "correlations",
               "pv_before": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53750,11 +53750,11 @@
               "step_index": 5,
               "factor": "fx",
               "pv_before": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53766,11 +53766,11 @@
               "step_index": 6,
               "factor": "volatility",
               "pv_before": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53782,11 +53782,11 @@
               "step_index": 7,
               "factor": "model_parameters",
               "pv_before": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53798,11 +53798,11 @@
               "step_index": 8,
               "factor": "market_scalars",
               "pv_before": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "pv_after": {
-                "amount": "994466.5932546806",
+                "amount": "994466.5932546238",
                 "currency": "USD"
               },
               "step_pnl": {
@@ -53859,18 +53859,18 @@
           {
             "field": "carry",
             "amount": {
-              "amount": "4613.7452641315",
+              "amount": "4613.7452641358",
               "currency": "USD"
             },
-            "pct_of_total": 194.2610660213773
+            "pct_of_total": 194.26106602119026
           },
           {
             "field": "rates_curves_pnl",
             "amount": {
-              "amount": "-2238.7221271619",
+              "amount": "-2238.7221271617",
               "currency": "USD"
             },
-            "pct_of_total": -94.26106602137727
+            "pct_of_total": -94.26106602119025
           },
           {
             "field": "credit_curves_pnl",
@@ -75611,7 +75611,7 @@
       },
       {
         "path": "finstack-quant-ui/tests/scenarios/application/cases.json",
-        "sha256": "c19c7dc23ff43820132335e325149fcc5905442be9d5f99746882cf2d7163ee5"
+        "sha256": "5fac224465ff28be9b51fceaef43f045b5bab7e496d10b37f159abfa646d005f"
       }
     ],
     "specJson": "{\"id\":\"MARGIN-BOOK\",\"name\":\"Margined rates book\",\"base_currency\":\"USD\",\"as_of\":\"2023-12-28\",\"entities\":{\"RATES\":{\"id\":\"RATES\",\"name\":\"Rates\"}},\"positions\":[{\"position_id\":\"IRS-A\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-A\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-A\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"USD-REGULATORY-CSA\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}],\"rehypothecation_allowed\":false},\"call_timing\":{\"notification_deadline_hours\":13,\"response_deadline_hours\":2,\"dispute_resolution_days\":1,\"delivery_grace_days\":0},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":1,\"unit\":\"units\"},{\"position_id\":\"IRS-B\",\"entity_id\":\"RATES\",\"instrument_id\":\"IRS-B\",\"instrument_spec\":{\"spec\":{\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{},\"fixed_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"day_count\":\"30_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"frequency\":{\"count\":6,\"unit\":\"months\"},\"payment_lag_days\":0,\"rate\":\"0.04\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"float_leg\":{\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"compounding\":\"simple\",\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"end\":\"2029-01-02\",\"end_of_month\":false,\"fixing_calendar_id\":\"usny\",\"forward_curve_id\":\"USD-SOFR-3M\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"index_id\":\"USD-SOFR-3M\",\"payment_lag_days\":0,\"reset_lag_days\":2,\"spread_bp\":\"0\",\"start\":\"2024-01-02\",\"stub\":\"short_front\"},\"id\":\"IRS-B\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"margin_spec\":{\"clearing_status\":\"bilateral\",\"csa\":{\"id\":\"CSA-B\",\"base_currency\":\"USD\",\"calendar_id\":\"usny\",\"vm_params\":{\"threshold\":{\"amount\":\"0\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"500000\",\"currency\":\"USD\"},\"rounding\":{\"amount\":\"10000\",\"currency\":\"USD\"},\"independent_amount\":{\"amount\":\"0\",\"currency\":\"USD\"},\"frequency\":\"daily\",\"settlement_lag\":1},\"im_params\":{\"methodology\":\"simm\",\"mpor_days\":10,\"threshold\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"mta\":{\"amount\":\"0\",\"currency\":\"USD\"},\"segregated\":true},\"eligible_collateral\":{\"eligible\":[{\"asset_class\":\"cash\",\"haircut\":0,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":null,\"max_remaining_years\":1},\"haircut\":0.005,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":1,\"max_remaining_years\":5},\"haircut\":0.02,\"fx_haircut_addon\":0.08},{\"asset_class\":\"government_bonds\",\"min_rating\":\"AA-\",\"maturity_constraints\":{\"min_remaining_years\":5,\"max_remaining_years\":null},\"haircut\":0.04,\"fx_haircut_addon\":0.08}],\"rehypothecation_allowed\":false},\"call_timing\":{\"notification_deadline_hours\":13,\"response_deadline_hours\":2,\"dispute_resolution_days\":1,\"delivery_grace_days\":0},\"collateral_curve_id\":\"USD-OIS\"}}},\"type\":\"interest_rate_swap\"},\"quantity\":2,\"unit\":\"units\"},{\"position_id\":\"DEP-1\",\"entity_id\":\"RATES\",\"instrument_id\":\"DEP-USD-6M\",\"instrument_spec\":{\"spec\":{\"attributes\":{},\"business_day_convention\":\"modified_following\",\"calendar_id\":null,\"day_count\":\"act_360\",\"discount_curve_id\":\"USD-OIS\",\"fixed_rate\":\"0.045\",\"id\":\"DEP-USD-6M\",\"maturity\":\"2024-07-01\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"start_date\":\"2024-01-03\"},\"type\":\"deposit\"},\"quantity\":1,\"unit\":\"units\"}]}",
@@ -88598,7 +88598,7 @@
           "metrics": []
         },
         "detailType": "monte_carlo",
-        "resultJson": "{\"schema_version\":1,\"instrument_id\":\"US912828XG33\",\"as_of\":\"2025-01-01\",\"value\":{\"amount\":\"992091.570117711\",\"currency\":\"USD\"},\"measures\":{\"mc_stderr\":68.02406436378405,\"mc_ci_95_low\":991930.7187654244,\"mc_ci_95_high\":992252.4214699975,\"mc_num_paths\":8.0,\"mc_num_simulated_paths\":16.0,\"mc_relative_stderr\":0.00006856631626827858},\"details\":{\"type\":\"monte_carlo\",\"data\":{\"model_key\":\"rates_credit\",\"standard_error\":68.02406436378405,\"training_paths\":0,\"training_simulated_paths\":0,\"make_whole_training_paths\":0,\"make_whole_training_simulated_paths\":0,\"estimator_paths\":8,\"simulated_paths\":16,\"seed\":10049819788103739979,\"time_grid\":[0.0,0.0027397260273972607,0.0054794520547945215,0.008219178082191782,0.010958904109589043,0.013698630136986302,0.016438356164383564,0.019178082191780823,0.021917808219178086,0.024657534246575342,0.027397260273972605,0.030136986301369868,0.03287671232876713,0.03561643835616438,0.038356164383561646,0.04109589041095891,0.04383561643835617,0.04657534246575343,0.049315068493150684,0.05205479452054795,0.05479452054794521,0.05753424657534247,0.060273972602739735,0.06301369863013699,0.06575342465753425,0.06849315068493152,0.07123287671232877,0.07397260273972604,0.07671232876712329,0.07945205479452055,0.08219178082191782,0.08493150684931508,0.08767123287671234,0.0904109589041096,0.09315068493150686,0.09589041095890412,0.09863013698630137,0.10136986301369864,0.1041095890410959,0.10684931506849316,0.10958904109589042,0.1123287671232877,0.11506849315068494,0.11780821917808221,0.12054794520547947,0.12328767123287672,0.12602739726027398,0.12876712328767123,0.1315068493150685,0.13424657534246578,0.13698630136986303,0.13972602739726028,0.14246575342465753,0.1452054794520548,0.14794520547945209,0.15068493150684933,0.15342465753424658,0.15616438356164386,0.1589041095890411,0.16164383561643839,0.16438356164383564,0.16712328767123288,0.16986301369863016,0.1726027397260274,0.1753424657534247,0.17808219178082194,0.1808219178082192,0.18356164383561643,0.1863013698630137,0.189041095890411,0.19178082191780824,0.1945205479452055,0.19726027397260273,0.2,0.2027397260273973,0.20547945205479454,0.2082191780821918,0.2109589041095891,0.2136986301369863,0.2164383561643836,0.21917808219178084,0.22191780821917811,0.2246575342465754,0.2273972602739726,0.2301369863013699,0.23287671232876714,0.23561643835616441,0.2383561643835617,0.24109589041095894,0.2438356164383562,0.24657534246575344,0.24931506849315072,0.25205479452054796,0.25479452054794527,0.25753424657534246,0.26027397260273977,0.263013698630137,0.26575342465753427,0.26849315068493157,0.27123287671232876,0.27397260273972607,0.2767123287671233,0.27945205479452057,0.28219178082191787,0.28493150684931506,0.28767123287671237,0.2904109589041096,0.29315068493150687,0.29589041095890417,0.2986301369863014,0.30136986301369867,0.3041095890410959,0.30684931506849317,0.30958904109589047,0.3123287671232877,0.31506849315068497,0.3178082191780822,0.32054794520547947,0.32328767123287677,0.326027397260274,0.32876712328767127,0.3315068493150685,0.33424657534246577,0.3369863013698631,0.3397260273972603,0.34246575342465757,0.3452054794520548,0.34794520547945207,0.3506849315068494,0.35342465753424657,0.35616438356164387,0.3589041095890411,0.3616438356164384,0.3643835616438357,0.36712328767123287,0.36986301369863017,0.3726027397260274,0.3753424657534247,0.378082191780822,0.38082191780821917,0.3835616438356165,0.3863013698630137,0.389041095890411,0.3917808219178083,0.39452054794520547,0.3972602739726028,0.4,0.4027397260273973,0.4054794520547946,0.4082191780821919,0.4109589041095891,0.4136986301369863,0.4164383561643836,0.4191780821917809,0.4219178082191782,0.4246575342465754,0.4273972602739726,0.43013698630136993,0.4328767123287672,0.4356164383561645,0.4383561643835617,0.4410958904109589,0.44383561643835623,0.4465753424657535,0.4493150684931508,0.452054794520548,0.4547945205479452,0.45753424657534253,0.4602739726027398,0.4630136986301371,0.4657534246575343,0.4684931506849315,0.47123287671232883,0.4739726027397261,0.4767123287671234,0.4794520547945206,0.4821917808219179,0.48493150684931513,0.4876712328767124,0.4904109589041097,0.4931506849315069,0.4958904109589042,0.49863013698630143,0.5013698630136987,0.5041095890410959,0.5068493150684932,0.5095890410958905,0.5123287671232877,0.5150684931506849,0.5178082191780823,0.5205479452054795,0.5232876712328768,0.526027397260274,0.5287671232876713,0.5315068493150685,0.5342465753424658,0.5369863013698631,0.5397260273972603,0.5424657534246575,0.5452054794520549,0.5479452054794521,0.5506849315068494,0.5534246575342466,0.5561643835616439,0.5589041095890411,0.5616438356164384,0.5643835616438357,0.5671232876712329,0.5698630136986301,0.5726027397260275,0.5753424657534247,0.578082191780822,0.5808219178082192,0.5835616438356165,0.5863013698630137,0.589041095890411,0.5917808219178083,0.5945205479452055,0.5972602739726028,0.6000000000000001,0.6027397260273973,0.6054794520547946,0.6082191780821918,0.6109589041095891,0.6136986301369863,0.6164383561643836,0.6191780821917809,0.6219178082191781,0.6246575342465754,0.6273972602739727,0.6301369863013699,0.6328767123287672,0.6356164383561644,0.6383561643835617,0.6410958904109589,0.6438356164383562,0.6465753424657535,0.6493150684931507,0.652054794520548,0.6547945205479453,0.6575342465753425,0.6602739726027398,0.663013698630137,0.6657534246575343,0.6684931506849315,0.6712328767123289,0.6739726027397261,0.6767123287671233,0.6794520547945206,0.6821917808219179,0.6849315068493151,0.6876712328767124,0.6904109589041096,0.6931506849315069,0.6958904109589041,0.6986301369863015,0.7013698630136987,0.704109589041096,0.7068493150684931,0.7095890410958905,0.7123287671232877,0.7150684931506851,0.7178082191780822,0.7205479452054795,0.7232876712328768,0.726027397260274,0.7287671232876713,0.7315068493150686,0.7342465753424657,0.7369863013698631,0.7397260273972603,0.7424657534246577,0.7452054794520548,0.7479452054794521,0.7506849315068495,0.7534246575342466,0.756164383561644,0.7589041095890412,0.7616438356164383,0.7643835616438357,0.767123287671233,0.7698630136986303,0.7726027397260274,0.7753424657534247,0.778082191780822,0.7808219178082192,0.7835616438356166,0.7863013698630138,0.7890410958904109,0.7917808219178083,0.7945205479452055,0.7972602739726029,0.8,0.8027397260273973,0.8054794520547947,0.8082191780821918,0.8109589041095892,0.8136986301369864,0.8164383561643838,0.8191780821917809,0.8219178082191781,0.8246575342465755,0.8273972602739726,0.8301369863013699,0.8328767123287673,0.8356164383561644,0.8383561643835618,0.841095890410959,0.8438356164383564,0.8465753424657535,0.8493150684931507,0.8520547945205481,0.8547945205479452,0.8575342465753425,0.8602739726027399,0.863013698630137,0.8657534246575344,0.8684931506849316,0.871232876712329,0.8739726027397261,0.8767123287671234,0.8794520547945207,0.8821917808219178,0.8849315068493151,0.8876712328767125,0.8904109589041097,0.893150684931507,0.8958904109589042,0.8986301369863016,0.9013698630136987,0.904109589041096,0.9068493150684933,0.9095890410958904,0.9123287671232877,0.9150684931506851,0.9178082191780823,0.9205479452054796,0.9232876712328768,0.9260273972602742,0.9287671232876713,0.9315068493150686,0.9342465753424659,0.936986301369863,0.9397260273972603,0.9424657534246577,0.9452054794520549,0.9479452054794522,0.9506849315068494,0.9534246575342468,0.9561643835616439,0.9589041095890412,0.9616438356164385,0.9643835616438358,0.9671232876712329,0.9698630136986303,0.9726027397260275,0.9753424657534248,0.978082191780822,0.9808219178082194,0.9835616438356165,0.9863013698630138,0.9890410958904111,0.9917808219178084,0.9945205479452055,0.9972602739726029,1.0000000000000002,1.0027397260273974],\"antithetic\":true,\"sobol\":false,\"brownian_bridge\":false}},\"meta\":{\"numeric_mode\":\"f64\",\"rounding\":{\"ingest_scale_by_currency\":{},\"output_scale_by_currency\":{},\"tolerances\":{\"generic_epsilon\":1e-10},\"version\":1},\"fx_policy_applied\":null,\"version\":\"0.11.0\"},\"provenance\":{\"model\":\"rates_credit\",\"requested_as_of\":\"2025-01-01\",\"market_dependencies\":{\"curves\":{\"discount_curves\":[\"USD-OIS\"],\"forward_curves\":[],\"credit_curves\":[\"HZ\"],\"inflation_curves\":[]},\"market_scalar_ids\":[],\"volatility_dependencies\":[],\"fx_pairs\":[],\"series_ids\":[]}}}"
+        "resultJson": "{\"schema_version\":1,\"instrument_id\":\"US912828XG33\",\"as_of\":\"2025-01-01\",\"value\":{\"amount\":\"992091.5701176497\",\"currency\":\"USD\"},\"measures\":{\"mc_stderr\":68.02406436145453,\"mc_ci_95_low\":991930.7187653687,\"mc_ci_95_high\":992252.4214699308,\"mc_num_paths\":8.0,\"mc_num_simulated_paths\":16.0,\"mc_relative_stderr\":0.00006856631626593473},\"details\":{\"type\":\"monte_carlo\",\"data\":{\"model_key\":\"rates_credit\",\"standard_error\":68.02406436145453,\"training_paths\":0,\"training_simulated_paths\":0,\"make_whole_training_paths\":0,\"make_whole_training_simulated_paths\":0,\"estimator_paths\":8,\"simulated_paths\":16,\"seed\":10049819788103739979,\"time_grid\":[0.0,0.0027397260273972607,0.0054794520547945215,0.008219178082191782,0.010958904109589043,0.013698630136986302,0.016438356164383564,0.019178082191780823,0.021917808219178086,0.024657534246575342,0.027397260273972605,0.030136986301369868,0.03287671232876713,0.03561643835616438,0.038356164383561646,0.04109589041095891,0.04383561643835617,0.04657534246575343,0.049315068493150684,0.05205479452054795,0.05479452054794521,0.05753424657534247,0.060273972602739735,0.06301369863013699,0.06575342465753425,0.06849315068493152,0.07123287671232877,0.07397260273972604,0.07671232876712329,0.07945205479452055,0.08219178082191782,0.08493150684931508,0.08767123287671234,0.0904109589041096,0.09315068493150686,0.09589041095890412,0.09863013698630137,0.10136986301369864,0.1041095890410959,0.10684931506849316,0.10958904109589042,0.1123287671232877,0.11506849315068494,0.11780821917808221,0.12054794520547947,0.12328767123287672,0.12602739726027398,0.12876712328767123,0.1315068493150685,0.13424657534246578,0.13698630136986303,0.13972602739726028,0.14246575342465753,0.1452054794520548,0.14794520547945209,0.15068493150684933,0.15342465753424658,0.15616438356164386,0.1589041095890411,0.16164383561643839,0.16438356164383564,0.16712328767123288,0.16986301369863016,0.1726027397260274,0.1753424657534247,0.17808219178082194,0.1808219178082192,0.18356164383561643,0.1863013698630137,0.189041095890411,0.19178082191780824,0.1945205479452055,0.19726027397260273,0.2,0.2027397260273973,0.20547945205479454,0.2082191780821918,0.2109589041095891,0.2136986301369863,0.2164383561643836,0.21917808219178084,0.22191780821917811,0.2246575342465754,0.2273972602739726,0.2301369863013699,0.23287671232876714,0.23561643835616441,0.2383561643835617,0.24109589041095894,0.2438356164383562,0.24657534246575344,0.24931506849315072,0.25205479452054796,0.25479452054794527,0.25753424657534246,0.26027397260273977,0.263013698630137,0.26575342465753427,0.26849315068493157,0.27123287671232876,0.27397260273972607,0.2767123287671233,0.27945205479452057,0.28219178082191787,0.28493150684931506,0.28767123287671237,0.2904109589041096,0.29315068493150687,0.29589041095890417,0.2986301369863014,0.30136986301369867,0.3041095890410959,0.30684931506849317,0.30958904109589047,0.3123287671232877,0.31506849315068497,0.3178082191780822,0.32054794520547947,0.32328767123287677,0.326027397260274,0.32876712328767127,0.3315068493150685,0.33424657534246577,0.3369863013698631,0.3397260273972603,0.34246575342465757,0.3452054794520548,0.34794520547945207,0.3506849315068494,0.35342465753424657,0.35616438356164387,0.3589041095890411,0.3616438356164384,0.3643835616438357,0.36712328767123287,0.36986301369863017,0.3726027397260274,0.3753424657534247,0.378082191780822,0.38082191780821917,0.3835616438356165,0.3863013698630137,0.389041095890411,0.3917808219178083,0.39452054794520547,0.3972602739726028,0.4,0.4027397260273973,0.4054794520547946,0.4082191780821919,0.4109589041095891,0.4136986301369863,0.4164383561643836,0.4191780821917809,0.4219178082191782,0.4246575342465754,0.4273972602739726,0.43013698630136993,0.4328767123287672,0.4356164383561645,0.4383561643835617,0.4410958904109589,0.44383561643835623,0.4465753424657535,0.4493150684931508,0.452054794520548,0.4547945205479452,0.45753424657534253,0.4602739726027398,0.4630136986301371,0.4657534246575343,0.4684931506849315,0.47123287671232883,0.4739726027397261,0.4767123287671234,0.4794520547945206,0.4821917808219179,0.48493150684931513,0.4876712328767124,0.4904109589041097,0.4931506849315069,0.4958904109589042,0.49863013698630143,0.5013698630136987,0.5041095890410959,0.5068493150684932,0.5095890410958905,0.5123287671232877,0.5150684931506849,0.5178082191780823,0.5205479452054795,0.5232876712328768,0.526027397260274,0.5287671232876713,0.5315068493150685,0.5342465753424658,0.5369863013698631,0.5397260273972603,0.5424657534246575,0.5452054794520549,0.5479452054794521,0.5506849315068494,0.5534246575342466,0.5561643835616439,0.5589041095890411,0.5616438356164384,0.5643835616438357,0.5671232876712329,0.5698630136986301,0.5726027397260275,0.5753424657534247,0.578082191780822,0.5808219178082192,0.5835616438356165,0.5863013698630137,0.589041095890411,0.5917808219178083,0.5945205479452055,0.5972602739726028,0.6000000000000001,0.6027397260273973,0.6054794520547946,0.6082191780821918,0.6109589041095891,0.6136986301369863,0.6164383561643836,0.6191780821917809,0.6219178082191781,0.6246575342465754,0.6273972602739727,0.6301369863013699,0.6328767123287672,0.6356164383561644,0.6383561643835617,0.6410958904109589,0.6438356164383562,0.6465753424657535,0.6493150684931507,0.652054794520548,0.6547945205479453,0.6575342465753425,0.6602739726027398,0.663013698630137,0.6657534246575343,0.6684931506849315,0.6712328767123289,0.6739726027397261,0.6767123287671233,0.6794520547945206,0.6821917808219179,0.6849315068493151,0.6876712328767124,0.6904109589041096,0.6931506849315069,0.6958904109589041,0.6986301369863015,0.7013698630136987,0.704109589041096,0.7068493150684931,0.7095890410958905,0.7123287671232877,0.7150684931506851,0.7178082191780822,0.7205479452054795,0.7232876712328768,0.726027397260274,0.7287671232876713,0.7315068493150686,0.7342465753424657,0.7369863013698631,0.7397260273972603,0.7424657534246577,0.7452054794520548,0.7479452054794521,0.7506849315068495,0.7534246575342466,0.756164383561644,0.7589041095890412,0.7616438356164383,0.7643835616438357,0.767123287671233,0.7698630136986303,0.7726027397260274,0.7753424657534247,0.778082191780822,0.7808219178082192,0.7835616438356166,0.7863013698630138,0.7890410958904109,0.7917808219178083,0.7945205479452055,0.7972602739726029,0.8,0.8027397260273973,0.8054794520547947,0.8082191780821918,0.8109589041095892,0.8136986301369864,0.8164383561643838,0.8191780821917809,0.8219178082191781,0.8246575342465755,0.8273972602739726,0.8301369863013699,0.8328767123287673,0.8356164383561644,0.8383561643835618,0.841095890410959,0.8438356164383564,0.8465753424657535,0.8493150684931507,0.8520547945205481,0.8547945205479452,0.8575342465753425,0.8602739726027399,0.863013698630137,0.8657534246575344,0.8684931506849316,0.871232876712329,0.8739726027397261,0.8767123287671234,0.8794520547945207,0.8821917808219178,0.8849315068493151,0.8876712328767125,0.8904109589041097,0.893150684931507,0.8958904109589042,0.8986301369863016,0.9013698630136987,0.904109589041096,0.9068493150684933,0.9095890410958904,0.9123287671232877,0.9150684931506851,0.9178082191780823,0.9205479452054796,0.9232876712328768,0.9260273972602742,0.9287671232876713,0.9315068493150686,0.9342465753424659,0.936986301369863,0.9397260273972603,0.9424657534246577,0.9452054794520549,0.9479452054794522,0.9506849315068494,0.9534246575342468,0.9561643835616439,0.9589041095890412,0.9616438356164385,0.9643835616438358,0.9671232876712329,0.9698630136986303,0.9726027397260275,0.9753424657534248,0.978082191780822,0.9808219178082194,0.9835616438356165,0.9863013698630138,0.9890410958904111,0.9917808219178084,0.9945205479452055,0.9972602739726029,1.0000000000000002,1.0027397260273974],\"antithetic\":true,\"sobol\":false,\"brownian_bridge\":false}},\"meta\":{\"numeric_mode\":\"f64\",\"rounding\":{\"ingest_scale_by_currency\":{},\"output_scale_by_currency\":{},\"tolerances\":{\"generic_epsilon\":1e-10},\"version\":1},\"fx_policy_applied\":null,\"version\":\"0.11.0\"},\"provenance\":{\"model\":\"rates_credit\",\"requested_as_of\":\"2025-01-01\",\"market_dependencies\":{\"curves\":{\"discount_curves\":[\"USD-OIS\"],\"forward_curves\":[],\"credit_curves\":[\"HZ\"],\"inflation_curves\":[]},\"market_scalar_ids\":[],\"volatility_dependencies\":[],\"fx_pairs\":[],\"series_ids\":[]}}}"
       }
     ],
     "covenantRequest": {

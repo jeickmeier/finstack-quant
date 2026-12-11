@@ -1,3 +1,4 @@
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::{Error, Result};
 
@@ -125,13 +126,16 @@ impl ShortRateTree {
         let cap = steps.min(j_max);
         let max_width = 2 * cap + 1;
 
-        // Branch probabilities depend only on `j_signed` (and `j_max`), never on `step`.
+        // Branch probabilities and x offsets depend only on `j_signed` (and `j_max`), never on `step`.
         let mut probs_by_j = Vec::with_capacity(max_width);
+        let mut x_by_j = Vec::with_capacity(max_width);
         for idx in 0..max_width {
             let j_signed = idx as i32 - cap as i32;
             probs_by_j.push(compute_probabilities(kappa, dt, dx, j_signed, j_max)?);
+            x_by_j.push(j_signed as f64 * dx);
         }
 
+        let is_cont = matches!(comp, Compounding::Continuous);
         let solver = BrentSolver::new(1e-12, 100)?;
         let mut curr_q = vec![0.0_f64; max_width];
         let mut next_q = vec![0.0_f64; max_width];
@@ -174,12 +178,21 @@ impl ShortRateTree {
                 q_hi -= 1;
             }
 
+            let prob_offset = cap - curr_j_max;
+            let q_active = &q[q_lo..q_hi];
+            let x_active = &x_by_j[prob_offset + q_lo..prob_offset + q_hi];
+
             let objective = |a: f64| -> f64 {
                 let mut model_df = 0.0;
-                for (offset, &qj) in q[q_lo..q_hi].iter().enumerate() {
-                    let j = q_lo + offset;
-                    let x_j = (j as i32 - curr_j_max as i32) as f64 * dx;
-                    model_df += qj * tree_df(comp, (a + x_j).exp(), dt);
+                if is_cont && dt > 0.0 && a.is_finite() {
+                    for (&qj, &x_j) in q_active.iter().zip(x_active) {
+                        let r = (a + x_j).exp();
+                        model_df += qj * (-r * dt).exp();
+                    }
+                } else {
+                    for (&qj, &x_j) in q_active.iter().zip(x_active) {
+                        model_df += qj * tree_df(comp, (a + x_j).exp(), dt);
+                    }
                 }
                 model_df - target_df
             };
@@ -214,13 +227,18 @@ impl ShortRateTree {
             } else {
                 usize::MAX
             };
-            let prob_offset = cap - curr_j_max;
+            let step_x = &x_by_j[prob_offset..prob_offset + num_nodes];
 
-            for (j, &qj) in q.iter().enumerate() {
+            for (j, (&qj, &x_j)) in q.iter().zip(step_x).enumerate() {
                 let j_signed = j as i32 - curr_j_max as i32;
-                let r_j = (a + j_signed as f64 * dx).exp();
+                let r_j = (a + x_j).exp();
                 step_rates.push(r_j);
-                let contribution = qj * tree_df(comp, r_j, dt);
+                let df_j = if is_cont && dt > 0.0 {
+                    (-r_j * dt).exp()
+                } else {
+                    tree_df(comp, r_j, dt)
+                };
+                let contribution = qj * df_j;
                 let node_probs = probs_by_j[prob_offset + j];
                 for (offset, probability) in
                     transition_offsets(j_signed, boundary_j_max, node_probs)

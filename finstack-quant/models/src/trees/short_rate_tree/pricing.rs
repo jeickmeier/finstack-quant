@@ -24,6 +24,7 @@ impl ShortRateTree {
         let oas = oas_bp / 10_000.0;
         let j_max = lattice.j_max;
         let is_cont_oas = oas_compounding == Compounding::Continuous;
+        let is_cont_comp = comp == Compounding::Continuous;
         let cont_oas_df = if is_cont_oas { (-oas * dt).exp() } else { 1.0 };
 
         let mut values: Vec<f64> = Vec::with_capacity(self.rates[steps].len());
@@ -86,7 +87,12 @@ impl ShortRateTree {
                 };
 
                 let (continuation, node_oas_bp) = if is_cont_oas {
-                    (expected_value * tree_df(comp, r, dt) * cont_oas_df, oas_bp)
+                    let df = if is_cont_comp && dt > 0.0 && r.is_finite() {
+                        (-r * dt).exp()
+                    } else {
+                        tree_df(comp, r, dt)
+                    };
+                    (expected_value * df * cont_oas_df, oas_bp)
                 } else {
                     let oas_shift = oas_compounding
                         .continuous_spread_shift(tree_to_continuous(comp, r, dt), oas)?;
