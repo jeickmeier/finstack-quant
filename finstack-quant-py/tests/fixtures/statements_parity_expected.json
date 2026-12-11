@@ -311,26 +311,27 @@
       }
     ],
     "registry": {
-      "count": 34,
+      "count": 28,
       "definition": {
-        "category": "income_statement",
-        "description": "Revenue minus cost of goods sold",
-        "formula": "revenue - cogs",
-        "id": "gross_profit",
-        "name": "Gross Profit",
+        "category": "working_capital",
+        "description": "Period-end accounts payable (`accounts_payable`) divided by trailing-twelve-month cost of goods sold (`cogs`), multiplied by 365 days. Unavailable when an input is missing, the trailing window is incomplete, or COGS is zero or negative.",
+        "formula": "ratio(accounts_payable, ttm(cogs)) * 365.0",
+        "id": "dpo",
+        "name": "Days Payable Outstanding (DPO)",
         "requires": [
-          "revenue",
+          "accounts_payable",
           "cogs"
         ],
-        "rollup": "sum",
+        "rollup": "formula",
         "tags": [
-          "income_statement",
-          "profitability"
+          "credit",
+          "working_capital",
+          "efficiency"
         ],
-        "unit_type": "currency"
+        "unit_type": "time_period"
       },
       "dependencies": [],
-      "first": "fin.gross_profit",
+      "first": "fin.dpo",
       "has": [
         true,
         false

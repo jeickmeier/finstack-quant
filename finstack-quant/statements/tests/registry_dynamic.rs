@@ -406,8 +406,8 @@ fn test_mixed_dependencies() {
 
 /// A metric in a dotted namespace refers to its own siblings. The builder
 /// used to take the text before the first dot as the namespace, so
-/// `fin.adj.ebitda_margin` read `fin.ebitda` (0.30) instead of
-/// `fin.adj.ebitda` (0.40).
+/// `fin.adj.ebitda_margin` read a `fin.ebitda` instead of `fin.adj.ebitda`
+/// (0.40).
 #[test]
 fn dotted_namespaces_qualify_references_to_their_own_metrics() {
     use finstack_quant_core::dates::PeriodId;
@@ -427,7 +427,7 @@ fn dotted_namespaces_qualify_references_to_their_own_metrics() {
         ("addbacks", 10.0),
     ];
 
-    // One metric at a time, next to the built-in `fin.ebitda`.
+    // One metric at a time, next to the built-in `fin` namespace.
     let mut registry = Registry::with_builtins().expect("built-in metrics");
     registry
         .load_from_json_str(adjusted)
@@ -437,9 +437,6 @@ fn dotted_namespaces_qualify_references_to_their_own_metrics() {
     for (node, value) in inputs {
         builder.value(node, &[(period, value.into())]);
     }
-    builder
-        .add_metric_from_registry("fin.ebitda", &registry)
-        .expect("built-in metric");
     builder
         .add_metric_from_registry("fin.adj.ebitda_margin", &registry)
         .expect("adjusted metric");
@@ -451,7 +448,6 @@ fn dotted_namespaces_qualify_references_to_their_own_metrics() {
         Some("fin.adj.ebitda / revenue")
     );
     let result = Evaluator::new().evaluate(&model).expect("evaluation");
-    assert_eq!(result.get("fin.ebitda", &period), Some(30.0));
     assert_eq!(result.get("fin.adj.ebitda_margin", &period), Some(0.4));
 
     // Every metric at once, from a registry holding only the dotted namespace.

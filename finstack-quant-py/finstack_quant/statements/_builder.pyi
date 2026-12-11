@@ -15,6 +15,7 @@ from finstack_quant.core.dates import PeriodPlan
 from finstack_quant.core.money import Money
 from finstack_quant.statements._capital_structure import WaterfallSpec
 from finstack_quant.statements._registry import Registry
+from finstack_quant.statements._taxonomy import Taxonomy
 from finstack_quant.statements._types.forecast import ForecastSpec
 from finstack_quant.statements._types.model import (
     FinancialModelSpec,
@@ -498,15 +499,26 @@ class ModelBuilder:
         """
         ...
 
-    def with_builtin_metrics(self) -> ModelBuilder:
+    def taxonomy(self, taxonomy: Taxonomy) -> ModelBuilder:
         """
-        Add all built-in statement metrics to the model.
+        Set the standard line-item taxonomy of the model.
 
-        The catalogue reads many input nodes and :meth:`build` resolves every
-        formula reference, so the model must define all of them. Use
-        :meth:`add_metric_from_registry` to add a subset. The import is
-        atomic. A node that already holds a metric's unchanged template is
-        shared.
+        :meth:`build` then completes the model from it, whatever the order of
+        the other builder calls. An item the model does not define, whose
+        derivation inputs all exist, is added as a calculated node (``ebitda``
+        from ``ebit`` and ``depreciation_amortization``), repeatedly, so one
+        derived item can feed the next. A node with an item's id that has only
+        a forecast takes the derivation as its formula, so the derived actuals
+        seed the forecast. A node with an item's id and no rollup method takes
+        the item's: ``"sum"`` for a flow, ``"period_end"`` for a balance. A
+        node the caller defined with values or a formula is never replaced.
+
+        Parameters
+        ----------
+        taxonomy:
+            Standard items for this model, typically
+            ``Taxonomy.load("corporate")``. A later call replaces an earlier
+            taxonomy.
 
         Returns
         -------
@@ -516,15 +528,49 @@ class ModelBuilder:
         Raises
         ------
         ValueError
-            If a node with a built-in metric's name is already defined
-            differently. Import the metric first and change it with
-            :meth:`replace_node`.
+            If the builder has already been consumed or the taxonomy is
+            inconsistent. The builder is unchanged.
+        """
+        ...
+
+    def add_available_metrics(self, registry: Registry) -> ModelBuilder:
+        """
+        Add every metric of a registry that the finished model can compute.
+
+        The choice is made by :meth:`build`, on the complete model, so this
+        can be called before or after the nodes are defined. A metric is added
+        when every node its formula reads exists, counting the items a
+        :meth:`taxonomy` derives and the other metrics added this way. A
+        metric with a missing input is left out without an error; request it
+        with :meth:`add_metric_from_registry` to make its inputs mandatory. A
+        node the model already defines under a metric's id is kept.
+
+        Parameters
+        ----------
+        registry:
+            Metrics to offer, for example ``Registry.with_builtins()`` for the
+            ``fin.*`` catalogue. Their definitions are copied now. Calling
+            again with another registry offers its metrics as well.
+
+        Returns
+        -------
+        ModelBuilder
+            This builder, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed.
         """
         ...
 
     def add_metric_from_registry(self, qualified_id: str, registry: Registry) -> ModelBuilder:
         """
         Add one metric and its dependency closure from a metric registry.
+
+        The metric's inputs are mandatory: :meth:`build` fails, naming every
+        missing one, unless the model defines them or its :meth:`taxonomy`
+        derives them.
 
         The import is atomic, with dependencies first. A node that already
         holds the same unchanged template is shared; a node of that name with
@@ -737,7 +783,7 @@ class ModelBuilder:
         Raises
         ------
         ValueError
-            If the builder was already consumed, the model has no node and no capital-structure instrument, or the model violates any rule above, including a formula that references an unknown node.
+            If the builder was already consumed, the model has no node and no capital-structure instrument, a metric added with :meth:`add_metric_from_registry` reads a node the model does not define (the message names every missing input), or the model violates any rule above, including a formula that references an unknown node.
 
         """
         ...

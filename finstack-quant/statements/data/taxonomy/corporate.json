@@ -1,5 +1,5 @@
 {
-  "taxonomy": "corporate",
+  "id": "corporate",
   "schema_version": 1,
   "items": [
     {
@@ -141,8 +141,7 @@
         "da",
         "depreciation and amortization",
         "depreciation & amortization",
-        "depreciation and amortisation",
-        "depreciation amortization"
+        "depreciation and amortisation"
       ],
       "derivation": "depreciation + amortization"
     },

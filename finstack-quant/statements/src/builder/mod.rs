@@ -3,6 +3,7 @@
 mod mixed;
 mod model_builder;
 mod nodes;
+mod resolve;
 #[cfg(test)]
 mod tests;
 mod validation;

@@ -9,6 +9,7 @@ use crate::evaluator::{
     PricingFlowSelection, RollupSpec, StatementResult,
 };
 use crate::registry::MetricRegistry;
+use crate::taxonomy::Taxonomy;
 use crate::types::{FinancialModelSpec, ForecastMethod, ForecastSpec, ModelEdit};
 
 /// Canonical `$id` of a statements-owned schema file, as a `&'static str`
@@ -229,6 +230,30 @@ fn metric_registry_examples() -> finstack_quant_core::Result<Vec<Value>> {
     )
 }
 
+/// A two-item taxonomy: a reported flow and an item derived from it.
+fn taxonomy_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    finstack_quant_core::schema::example_from_json::<Taxonomy>(serde_json::json!({
+        "id": "corporate",
+        "schema_version": 1,
+        "items": [{
+            "id": "revenue",
+            "name": "Revenue",
+            "statement": "income",
+            "kind": "flow",
+            "normal_sign": "positive",
+            "description": "Net revenue for the period.",
+            "aliases": ["rev", "total revenue", "net sales"]
+        }, {
+            "id": "gross_profit",
+            "name": "Gross profit",
+            "statement": "income",
+            "kind": "flow",
+            "normal_sign": "either",
+            "derivation": "revenue - cogs"
+        }]
+    }))
+}
+
 /// A seeded 1,000-path run reporting the 5th, 50th and 95th percentiles of
 /// revenue.
 fn monte_carlo_config_examples() -> finstack_quant_core::Result<Vec<Value>> {
@@ -392,6 +417,14 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         "Namespaced catalog of reusable metric definitions."
     )
     .with_examples(metric_registry_examples),
+    finstack_quant_core::schema_artifact!(
+        Taxonomy,
+        "statements",
+        "taxonomy",
+        Input,
+        "Standard line items of one statement layout: statement, flow or balance, aliases and derivations."
+    )
+    .with_examples(taxonomy_examples),
     finstack_quant_core::schema_artifact!(
         MonteCarloConfig,
         "statements",

@@ -14,6 +14,7 @@ mod parse;
 mod registry;
 mod rollup;
 mod schema;
+pub(crate) mod taxonomy;
 pub(crate) mod types;
 
 pub(crate) use parse::{
@@ -36,6 +37,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     capital_structure::register(py, &m)?;
     builder::register(py, &m)?;
     registry::register(py, &m)?;
+    taxonomy::register(py, &m)?;
     evaluator::register(py, &m)?;
     monte_carlo::register(py, &m)?;
     rollup::register(py, &m)?;
@@ -76,6 +78,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "Registry",
             "RollupSpec",
             "StatementResult",
+            "Taxonomy",
             "WaterfallSpec",
             "merge_into_results",
             "normalize",

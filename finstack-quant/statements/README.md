@@ -152,20 +152,55 @@ crate.
 
 `Registry::with_builtins()` loads the bundled `fin.*` catalog, embedded at
 compile time from [`data/metrics`](data/metrics/README.md) — no runtime data
-directory is required, including in WASM builds. `ModelBuilder::with_builtin_metrics()`
-loads and inserts them all, so the model must define every input the catalog
-reads before `build()`; `ModelBuilder::add_metric_from_registry(id, &registry)`
-adds one plus its in-registry dependencies, in dependency order, skipping any id
-the model already defines. Additional namespaces load via
+directory is required, including in WASM builds.
+`ModelBuilder::add_available_metrics(&registry)` offers them all, and `build()`
+adds the ones whose inputs the finished model has;
+`ModelBuilder::add_metric_from_registry(id, &registry)` adds one plus its
+in-registry dependencies and makes its inputs mandatory, so `build()` fails
+naming every missing one. Additional namespaces load via
 `Registry::load_from_json`, `load_from_json_str`, or `load_registry`; a registry
 whose definitions fail validation is rejected whole, leaving the prior catalog
 untouched.
 
-Metrics are stored under fully qualified ids (`fin.ebitda`) and referenced that
+Metrics are stored under fully qualified ids (`fin.debt_to_ebitda`) and referenced that
 way in formulas. Intra-namespace references inside a metric's own formula are
 qualified automatically when the metric is inserted. A model node whose id
 matches a qualified metric id shadows that metric — prefer a distinct namespace
 (`custom.*`) for your own definitions.
+
+## Standard taxonomy
+
+The catalog holds ratios and multiples. The line items they read are the
+items of a standard taxonomy: `Taxonomy::load("corporate")` lists each item
+with its statement, whether it is a flow or a balance, the labels borrowers
+report it under, and, where it is an accounting identity, its derivation.
+The earnings subtotals (`gross_profit`, `operating_income`, `ebit`, `ebitda`,
+`ebt`, `net_income`) are items, not metrics.
+
+```rust
+use finstack_quant_statements::builder::ModelBuilder;
+use finstack_quant_statements::registry::Registry;
+use finstack_quant_statements::taxonomy::Taxonomy;
+use finstack_quant_statements::types::FinancialModelSpec;
+
+fn standard_model() -> finstack_quant_statements::Result<FinancialModelSpec> {
+    let mut builder = ModelBuilder::new("borrower");
+    builder.periods("2025Q1..Q4", None)?;
+    builder.taxonomy(Taxonomy::load("corporate")?)?;
+    builder.add_available_metrics(&Registry::with_builtins()?);
+    for node in ["revenue", "cogs", "opex", "depreciation", "amortization"] {
+        builder.value_scalar(node, &[]);
+    }
+    // `build` derives `ebitda` from the taxonomy and adds `fin.ebitda_margin`
+    // over it; leverage is left out because nothing defines `total_debt`.
+    builder.build()
+}
+```
+
+With a taxonomy set, `build()` adds every item the model does not define
+whose derivation inputs exist, gives an item's node its rollup method (sum for
+a flow, period end for a balance), and never replaces a node the model
+defined. See [`data/taxonomy`](data/taxonomy/README.md).
 
 ## Capital structure (`cs.*`)
 

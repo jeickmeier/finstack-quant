@@ -342,25 +342,59 @@ class TestModelBuilderForecasts:
         b.compute("bonus", "revenue * 0.01")
         b.where_clause("bonus", "revenue > 50")
         b.with_meta("source", {"system": "unit-test"})
-        b.add_metric_from_registry("fin.gross_profit", statements.Registry.with_builtins())
+        registry = statements.Registry.with_builtins()
+        b.taxonomy(statements.Taxonomy.load("corporate"))
+        b.add_metric_from_registry("fin.gross_margin", registry)
         model = b.build()
-        assert model.has_node("fin.gross_profit")
-        # The whole catalogue reads inputs this model does not define.
+        # The taxonomy derives the subtotal the metric reads.
+        assert model.has_node("gross_profit")
+        assert model.has_node("fin.gross_margin")
+        # A named metric makes its inputs mandatory; the error lists them all.
         b = statements.ModelBuilder.from_spec(model)
-        b.with_builtin_metrics()
-        with pytest.raises(ValueError, match="Unknown identifier"):
+        b.add_metric_from_registry("fin.debt_to_ebitda", registry)
+        with pytest.raises(ValueError, match=r"'fin\.debt_to_ebitda' is missing 'total_debt', 'ebitda'"):
             b.build()
+        # The whole catalogue is offered; the metrics this model cannot
+        # compute are left out.
+        b = statements.ModelBuilder.from_spec(model)
+        b.taxonomy(statements.Taxonomy.load("corporate"))
+        b.add_available_metrics(registry)
+        offered = b.build()
+        assert offered.has_node("fin.cogs_as_pct_revenue")
+        assert not offered.has_node("fin.debt_to_ebitda")
         assert '"where_text":"revenue > 50"' in model.to_json()
 
     def test_metric_registry_add_metric_from_registry(self) -> None:
         registry = statements.Registry.with_builtins()
-        assert registry.has("fin.gross_profit")
+        # The earnings subtotals are taxonomy items, not metrics.
+        assert not registry.has("fin.gross_profit")
+        assert registry.has("fin.gross_margin")
         b = statements.ModelBuilder("metric")
         b.periods("2025Q1..Q1", None)
         b.value("revenue", [("2025Q1", 100.0)])
         b.value("cogs", [("2025Q1", 40.0)])
-        b.add_metric_from_registry("fin.gross_profit", registry)
-        assert b.build().has_node("fin.gross_profit")
+        b.taxonomy(statements.Taxonomy.load("corporate"))
+        b.add_metric_from_registry("fin.gross_margin", registry)
+        model = b.build()
+        assert model.has_node("gross_profit")
+        assert model.has_node("fin.gross_margin")
+
+    def test_taxonomy_lists_standard_items_and_round_trips(self) -> None:
+        assert statements.Taxonomy.builtin_ids() == ["corporate"]
+        taxonomy = statements.Taxonomy.load("corporate")
+        assert taxonomy.id == "corporate"
+        items = {item["id"]: item for item in taxonomy.items}
+        assert len(items) == 47
+        assert items["ebitda"]["derivation"] == "ebit + depreciation_amortization"
+        assert items["cash"]["kind"] == "stock"
+        assert "net sales" in items["revenue"]["aliases"]
+        assert statements.Taxonomy.from_json(taxonomy.to_json()).to_json() == taxonomy.to_json()
+        with pytest.raises(KeyError, match="corporate"):
+            statements.Taxonomy.load("banking")
+        document = json.loads(taxonomy.to_json())
+        document["items"][0]["derivation"] = "not_an_item + 1"
+        with pytest.raises(ValueError, match="not an item"):
+            statements.Taxonomy.from_json(json.dumps(document))
 
     def test_financial_model_from_json_runs_semantic_validation(self) -> None:
         with pytest.raises(ValueError, match="Model must have at least one period"):

@@ -73,6 +73,7 @@
 //! - **registry**: Dynamic metric registry with namespace management and built-in `fin.*` metrics
 //! - **checks**: Financial-statement consistency checks framework
 //! - **schema**: Checked-in JSON Schema artifacts for persisted statement contracts
+//! - **taxonomy**: Standard line items, their aliases and derivations, per statement layout
 //!
 //! ## Analytics
 //!
@@ -100,6 +101,8 @@ pub(crate) mod forecast;
 pub mod registry;
 /// Checked-in JSON Schemas for persisted statement contracts.
 pub mod schema;
+/// Standard line-item taxonomy.
+pub mod taxonomy;
 /// Core statement model types.
 pub mod types;
 /// Internal utilities used within the crate implementation.

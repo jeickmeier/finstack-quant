@@ -41,6 +41,8 @@ export const statements = {
   statementResultAllPeriods: wasm.statementResultAllPeriods,
   statementResultRollup: wasm.statementResultRollup,
   rollupSpecDeclaredMethods: wasm.rollupSpecDeclaredMethods,
+  taxonomyLoad: wasm.taxonomyLoad,
+  taxonomyBuiltinIds: wasm.taxonomyBuiltinIds,
   statementResultNumericSeries: wasm.statementResultNumericSeries,
   statementResultNodeIds: wasm.statementResultNodeIds,
   financialModelHasNode: wasm.financialModelHasNode,

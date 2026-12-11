@@ -248,7 +248,7 @@ fn test_export_with_multiple_periods() {
 }
 
 #[test]
-fn test_export_with_builtin_metrics() {
+fn test_export_with_calculated_metrics() {
     let model = {
         let mut model_builder = ModelBuilder::new("test");
         model_builder.periods("2025Q1..Q2", None).unwrap();

@@ -31,8 +31,10 @@ impl ModelBuilder {
         qualified_ids: impl IntoIterator<Item = &'a str>,
     ) -> Result<()> {
         let mut pending = Vec::new();
+        let mut requested = Vec::new();
         for qualified_id in qualified_ids {
             let node = Self::metric_node(qualified_id, registry.get(qualified_id)?);
+            requested.push(node.node_id.clone());
             // Units resolved by an earlier build are not part of the template.
             let unchanged = |existing: &NodeSpec| {
                 let mut template = node.clone();
@@ -54,6 +56,7 @@ impl ModelBuilder {
         for node in pending {
             self.nodes.insert(node.node_id.clone(), node);
         }
+        self.requested_metrics.extend(requested);
         Ok(())
     }
 
@@ -577,51 +580,57 @@ impl ModelBuilder {
         Ok(self)
     }
 
-    /// Load built-in metrics (fin.* namespace) and add them to the model.
+    /// Add every metric of a registry that the finished model can compute.
     ///
-    /// Convenience wrapper over
-    /// [`Registry::with_builtins`](crate::registry::Registry::with_builtins).
+    /// The choice is made by [`build`](Self::build), on the complete model,
+    /// so this can be called before or after the nodes are defined. A metric
+    /// is added when every node its formula reads exists, counting the items
+    /// a [`taxonomy`](Self::taxonomy) derives and the other metrics added
+    /// this way. A metric with a missing input is left out without an error;
+    /// request it with [`add_metric_from_registry`] to make its inputs
+    /// mandatory. A node the model already defines under a metric's id is
+    /// kept.
     ///
-    /// For selective loading, build a [`Registry`](crate::registry::Registry)
-    /// yourself and call [`add_metric_from_registry`] for each metric.
+    /// # Arguments
+    ///
+    /// * `registry` - Metrics to offer, for example
+    ///   [`Registry::with_builtins`](crate::registry::Registry::with_builtins)
+    ///   for the `fin.*` catalogue. Their definitions are copied now; a later
+    ///   change to `registry` does not affect this builder. Calling again
+    ///   with another registry offers its metrics as well.
     ///
     /// # Example
     ///
     /// ```
     /// # use finstack_quant_statements::builder::ModelBuilder;
+    /// # use finstack_quant_statements::registry::Registry;
+    /// # use finstack_quant_statements::taxonomy::Taxonomy;
     /// # fn main() -> finstack_quant_statements::Result<()> {
-    /// let model = {
-    ///     let mut model_builder = ModelBuilder::new("test");
-    ///     model_builder.periods("2025Q1..Q2", None)?;
-    ///     model_builder.value_scalar("revenue", &[]);
-    ///     model_builder.value_scalar("cogs", &[]);
-    ///     model_builder.with_builtin_metrics()?;
-    ///     model_builder
-    /// };
+    /// let mut model_builder = ModelBuilder::new("test");
+    /// model_builder.periods("2025Q1..Q2", None)?;
+    /// model_builder.taxonomy(Taxonomy::load("corporate")?)?;
+    /// model_builder.add_available_metrics(&Registry::with_builtins()?);
+    /// model_builder.value_scalar("revenue", &[]);
+    /// model_builder.value_scalar("cogs", &[]);
+    /// let model = model_builder.build()?;
     ///
-    /// // The catalogue is staged; `build` needs every input it reads.
-    /// assert!(model.nodes().contains_key("fin.gross_profit"));
-    /// assert!(model.build().is_err());
+    /// // `gross_profit` is derived, so the margin over it is available.
+    /// assert!(model.nodes.contains_key("gross_profit"));
+    /// assert!(model.nodes.contains_key("fin.gross_margin"));
+    /// // Nothing defines total debt, so leverage is left out.
+    /// assert!(!model.nodes.contains_key("fin.debt_to_ebitda"));
     /// # Ok(())
     /// # }
     /// ```
     ///
-    /// The whole catalogue reads many input nodes. [`build`](Self::build)
-    /// resolves every reference, so it succeeds only when the model defines
-    /// all of them; add a subset with [`add_metric_from_registry`].
-    ///
     /// [`add_metric_from_registry`]: ModelBuilder::add_metric_from_registry
-    ///
-    /// # Errors
-    ///
-    /// Returns a registry error if the built-in catalog cannot be loaded, and
-    /// a build error if a node with a built-in metric's name is already
-    /// defined differently. A failed import leaves the builder unchanged; a
-    /// node holding the same unchanged template is shared.
-    pub fn with_builtin_metrics(&mut self) -> Result<&mut Self> {
-        let registry = crate::registry::Registry::with_builtins()?;
-        self.import_metrics(&registry, registry.all_metrics().map(|(id, _)| id))?;
-        Ok(self)
+    pub fn add_available_metrics(&mut self, registry: &crate::registry::Registry) -> &mut Self {
+        self.available_metrics.extend(
+            registry
+                .all_metrics()
+                .map(|(id, metric)| (NodeId::new(id), Self::metric_node(id, metric))),
+        );
+        self
     }
 
     /// Add a specific metric from a registry.
@@ -646,14 +655,17 @@ impl ModelBuilder {
     ///     let mut model_builder = ModelBuilder::new("test");
     ///     model_builder.periods("2025Q1..Q2", None)?;
     ///     model_builder.value_scalar("revenue", &[]);
-    ///     model_builder.value_scalar("cogs", &[]);
-    ///     model_builder.add_metric_from_registry("fin.gross_profit", &registry)?;
+    ///     model_builder.value_scalar("gross_profit", &[]);
     ///     model_builder.add_metric_from_registry("fin.gross_margin", &registry)?;
     ///     model_builder.build()?
     /// };
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// The metric's inputs are mandatory: [`build`](Self::build) fails,
+    /// naming every missing one, unless the model defines them or its
+    /// [`taxonomy`](Self::taxonomy) derives them.
     ///
     /// The metric and its dependency closure are imported atomically, with
     /// dependencies first. Each node carries the formula pinned at

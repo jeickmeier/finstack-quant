@@ -683,6 +683,10 @@ export type ForecastMethod =
   | "mean_reverting"
   | "bootstrap";
 /**
+ * Whether a line item accumulates over a period or is a level at its end.
+ */
+export type ItemKind = "flow" | "stock";
+/**
  * Unit type for metric values.
  */
 export type UnitType = "percentage" | "currency" | "ratio" | "count" | "time_period";
@@ -789,12 +793,20 @@ export type ModelEdit =
       node_id: _common.Id;
     };
 /**
+ * Sign a line item normally carries.
+ */
+export type NormalSign = "positive" | "either";
+/**
  * Which date of a half-open period `[start, end)` anchors its exported cell.
  *
  * Serialized and parsed as `"start"` / `"end"`. There is no default: every
  * dated export states its anchor.
  */
 export type PeriodDateConvention = "start" | "end";
+/**
+ * Statement a line item is reported on.
+ */
+export type Statement = "income" | "balance" | "cash_flow" | "debt_service";
 
 /**
  * Specification for a single adjustment (add-back or deduction).
@@ -2618,4 +2630,62 @@ export interface StatementResult {
    * Required wire-format schema version. Only numeric `1` is accepted.
    */
   schema_version: _common.SchemaVersion;
+}
+/**
+ * Standard line items of one statement layout: statement, flow or balance, aliases and derivations.
+ */
+export interface Taxonomy {
+  /**
+   * Variant identifier (for example `"corporate"`).
+   */
+  id: string;
+  /**
+   * Standard line items, in statement order.
+   */
+  items: TaxonomyItem[];
+  /**
+   * Required schema version. Only numeric `1` is accepted.
+   */
+  schema_version: _common.SchemaVersion;
+}
+/**
+ * One standard line item.
+ */
+export interface TaxonomyItem {
+  /**
+   * Labels a borrower commonly reports the item under. Compared after
+   * [`fold_label`], so case and punctuation do not matter.
+   */
+  aliases?: string[];
+  /**
+   * Statements DSL formula over other items of the same taxonomy that
+   * equals this item by accounting identity. Absent when the item has no
+   * exact identity; an approximation is never a derivation.
+   */
+  derivation?: string | null;
+  /**
+   * What the item measures, including its sign convention.
+   */
+  description?: string | null;
+  /**
+   * Node identifier the item has in a model. Unqualified: it has no
+   * namespace prefix.
+   */
+  id: string;
+  /**
+   * Whether the item is a flow over the period or a balance at its end.
+   */
+  kind: ItemKind;
+  /**
+   * Human-readable name.
+   */
+  name: string;
+  /**
+   * Sign the item normally carries.
+   */
+  normal_sign: NormalSign;
+  /**
+   * Statement the item is reported on.
+   */
+  statement: Statement;
 }

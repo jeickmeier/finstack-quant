@@ -9168,6 +9168,36 @@ export interface StatementsNamespace {
    */
   readonly rollupSpecDeclaredMethods: typeof wasm.rollupSpecDeclaredMethods;
   /**
+   * Load a bundled standard line-item taxonomy.
+   *
+   * Free-function twin of Python `Taxonomy.load` (Rust `Taxonomy::load`).
+   * Each item states the statement it is reported on, whether it is a flow
+   * or a balance, the labels borrowers report it under, and, where the item
+   * is an accounting identity over other items, the formula that derives it.
+   * @param id - Variant identifier, one of `taxonomyBuiltinIds()`, e.g. `"corporate"`. Matched exactly.
+   * @returns `Taxonomy` plain object with its `id`, `schema_version` and `items`.
+   *
+   * # Errors
+   *
+   * Throws with kind `not_found` if `id` is not a bundled variant (the message
+   * lists them), and a `TypeError` with kind `invalid_type` if `id` is not a
+   * string.
+   */
+  readonly taxonomyLoad: typeof wasm.taxonomyLoad;
+  /**
+   * List the bundled taxonomy variants.
+   *
+   * Free-function twin of Python `Taxonomy.builtin_ids` (Rust
+   * `Taxonomy::builtin_ids`).
+   * @returns Variant identifiers accepted by `taxonomyLoad`, e.g. `["corporate"]`.
+   *
+   * # Errors
+   *
+   * Throws with kind `internal` if the list cannot be converted to a
+   * JavaScript array.
+   */
+  readonly taxonomyBuiltinIds: typeof wasm.taxonomyBuiltinIds;
+  /**
    * Period-to-value map of one node: the float view of its value cells.
    *
    * Free-function twin of Python `StatementResult.numeric_series` (Rust

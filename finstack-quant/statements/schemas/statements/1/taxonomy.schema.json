@@ -1,0 +1,178 @@
+{
+  "$defs": {
+    "ItemKind": {
+      "description": "Whether a line item accumulates over a period or is a level at its end.",
+      "oneOf": [
+        {
+          "const": "flow",
+          "description": "A flow over the period, such as revenue. Rolls up by summing.",
+          "type": "string"
+        },
+        {
+          "const": "stock",
+          "description": "A balance at the period end, such as cash. Rolls up to the last\nperiod's balance.",
+          "type": "string"
+        }
+      ]
+    },
+    "NormalSign": {
+      "description": "Sign a line item normally carries.",
+      "oneOf": [
+        {
+          "const": "positive",
+          "description": "Normally positive (revenue, a cost stated as a charge, an asset).",
+          "type": "string"
+        },
+        {
+          "const": "either",
+          "description": "Legitimately positive or negative (a profit subtotal, a net flow).",
+          "type": "string"
+        }
+      ]
+    },
+    "SchemaVersion": {
+      "description": "Numeric schema revision for contracts whose sole supported revision is v1.",
+      "format": "uint32",
+      "maximum": 1,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "Statement": {
+      "description": "Statement a line item is reported on.",
+      "oneOf": [
+        {
+          "const": "income",
+          "description": "Income statement.",
+          "type": "string"
+        },
+        {
+          "const": "balance",
+          "description": "Balance sheet.",
+          "type": "string"
+        },
+        {
+          "const": "cash_flow",
+          "description": "Cash flow statement.",
+          "type": "string"
+        },
+        {
+          "const": "debt_service",
+          "description": "Scheduled debt service, normally taken from the capital structure.",
+          "type": "string"
+        }
+      ]
+    },
+    "TaxonomyItem": {
+      "additionalProperties": false,
+      "description": "One standard line item.",
+      "properties": {
+        "aliases": {
+          "description": "Labels a borrower commonly reports the item under. Compared after\n[`fold_label`], so case and punctuation do not matter.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "derivation": {
+          "description": "Statements DSL formula over other items of the same taxonomy that\nequals this item by accounting identity. Absent when the item has no\nexact identity; an approximation is never a derivation.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "What the item measures, including its sign convention.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Node identifier the item has in a model. Unqualified: it has no\nnamespace prefix.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ItemKind",
+          "description": "Whether the item is a flow over the period or a balance at its end."
+        },
+        "name": {
+          "description": "Human-readable name.",
+          "type": "string"
+        },
+        "normal_sign": {
+          "$ref": "#/$defs/NormalSign",
+          "description": "Sign the item normally carries."
+        },
+        "statement": {
+          "$ref": "#/$defs/Statement",
+          "description": "Statement the item is reported on."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "statement",
+        "kind",
+        "normal_sign"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/statements/1/taxonomy.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Standard line items of one statement layout: statement, flow or balance, aliases and derivations.",
+  "examples": [
+    {
+      "id": "corporate",
+      "items": [
+        {
+          "aliases": [
+            "rev",
+            "total revenue",
+            "net sales"
+          ],
+          "description": "Net revenue for the period.",
+          "id": "revenue",
+          "kind": "flow",
+          "name": "Revenue",
+          "normal_sign": "positive",
+          "statement": "income"
+        },
+        {
+          "derivation": "revenue - cogs",
+          "id": "gross_profit",
+          "kind": "flow",
+          "name": "Gross profit",
+          "normal_sign": "either",
+          "statement": "income"
+        }
+      ],
+      "schema_version": 1
+    }
+  ],
+  "properties": {
+    "id": {
+      "description": "Variant identifier (for example `\"corporate\"`).",
+      "type": "string"
+    },
+    "items": {
+      "description": "Standard line items, in statement order.",
+      "items": {
+        "$ref": "#/$defs/TaxonomyItem"
+      },
+      "type": "array"
+    },
+    "schema_version": {
+      "$ref": "#/$defs/SchemaVersion",
+      "description": "Required schema version. Only numeric `1` is accepted."
+    }
+  },
+  "required": [
+    "id",
+    "schema_version",
+    "items"
+  ],
+  "title": "Taxonomy",
+  "type": "object"
+}

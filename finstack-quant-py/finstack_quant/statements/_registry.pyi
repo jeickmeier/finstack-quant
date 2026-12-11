@@ -117,7 +117,7 @@ class Registry:
         Returns
         -------
         list[str]
-            Fully qualified metric identifiers such as "fin.gross_profit".
+            Fully qualified metric identifiers such as "fin.gross_margin".
 
         Notes
         -----

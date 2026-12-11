@@ -706,6 +706,11 @@ fn bundled_ratio_metrics_roll_up_as_ratios() {
                 .rollup(balance, RollupMethod::PeriodEnd)
                 .expect("declared balance");
         }
+        builder
+            .taxonomy(
+                finstack_quant_statements::taxonomy::Taxonomy::load("corporate").expect("taxonomy"),
+            )
+            .expect("valid taxonomy");
         for metric in [
             "fin.gross_margin",
             "fin.debt_to_equity",
@@ -723,8 +728,8 @@ fn bundled_ratio_metrics_roll_up_as_ratios() {
         .expect("annual rollup");
     let year = PeriodId::annual(2025).expect("valid annual period");
     // Flows still sum.
-    close(annual.get("fin.gross_profit", &year), 184.0);
-    close(annual.get("fin.ebitda", &year), 112.0);
+    close(annual.get("gross_profit", &year), 184.0);
+    close(annual.get("ebitda", &year), 112.0);
     // Ratios are recomputed on the annual inputs.
     close(annual.get("fin.gross_margin", &year), 184.0 / 460.0);
     close(annual.get("fin.debt_to_equity", &year), 2.0);

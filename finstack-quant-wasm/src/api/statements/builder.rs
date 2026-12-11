@@ -14,6 +14,7 @@ use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::builder::{MixedNodeBuilder, ModelBuilder};
 use finstack_quant_statements::capital_structure::{CapitalStructureCovenantsSpec, WaterfallSpec};
+use finstack_quant_statements::taxonomy::Taxonomy;
 use finstack_quant_statements::types::{
     AmountOrScalar, FinancialStatementInstrument, ForecastSpec, NodeSpec, RollupMethod,
 };
@@ -530,26 +531,59 @@ impl JsModelBuilder {
         Ok(())
     }
 
-    /// Add every built-in statement metric (`fin.*` namespace).
+    /// Set the standard line-item taxonomy of the model.
     ///
-    /// Twin of Python `ModelBuilder.with_builtin_metrics` (Rust
-    /// `ModelBuilder::with_builtin_metrics`). A failed call leaves the
-    /// builder usable. The catalogue reads many input nodes and `build`
-    /// resolves every formula reference, so the model must define all of
-    /// them; use `addMetricFromRegistry` to add a subset. The import is
-    /// atomic, and a node that already holds a metric's unchanged template
-    /// is shared.
+    /// `build` then completes the model from it, whatever the order of the
+    /// other builder calls. An item the model does not define, whose
+    /// derivation inputs all exist, is added as a calculated node (`ebitda`
+    /// from `ebit` and `depreciation_amortization`), repeatedly, so one
+    /// derived item can feed the next. A node with an item's id that has
+    /// only a forecast takes the derivation as its formula. A node with an
+    /// item's id and no rollup method takes the item's: `"sum"` for a flow,
+    /// `"period_end"` for a balance. A node the caller defined with values
+    /// or a formula is never replaced.
     ///
-    /// @throws Error with kind `validation` if the built-in catalog cannot be loaded, the builder was consumed, or a node with a built-in metric's name is already defined differently (import first, then `replaceNode`).
-    #[wasm_bindgen(js_name = withBuiltinMetrics)]
-    pub fn with_builtin_metrics(&mut self) -> Result<(), JsValue> {
-        self.builder_mut()?
-            .with_builtin_metrics()
-            .map_err(to_js_err)?;
+    /// Twin of Python `ModelBuilder.taxonomy` (Rust
+    /// `ModelBuilder::taxonomy`). A failed call leaves the builder usable.
+    ///
+    /// @param taxonomy - `Taxonomy` for this model (object or JSON), typically `statements.taxonomyLoad("corporate")`. A later call replaces an earlier taxonomy.
+    /// @throws Error with kind `validation` if `taxonomy` is malformed or inconsistent (a repeated item id, an alias shared by two items, a derivation that reads something that is not an item, a derivation cycle) or the builder was consumed.
+    #[wasm_bindgen(js_name = taxonomy)]
+    pub fn taxonomy(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "generated.statements.Taxonomy | string")]
+        taxonomy: JsValue,
+    ) -> Result<(), JsValue> {
+        let taxonomy: Taxonomy = from_js_json(&taxonomy, "taxonomy")?;
+        self.builder_mut()?.taxonomy(taxonomy).map_err(to_js_err)?;
+        Ok(())
+    }
+
+    /// Add every metric of a registry that the finished model can compute.
+    ///
+    /// The choice is made by `build`, on the complete model, so this can be
+    /// called before or after the nodes are defined. A metric is added when
+    /// every node its formula reads exists, counting the items a `taxonomy`
+    /// derives and the other metrics added this way. A metric with a missing
+    /// input is left out without an error; request it with
+    /// `addMetricFromRegistry` to make its inputs mandatory. A node the
+    /// model already defines under a metric's id is kept.
+    ///
+    /// Twin of Python `ModelBuilder.add_available_metrics` (Rust
+    /// `ModelBuilder::add_available_metrics`).
+    ///
+    /// @param registry - `Registry` whose metrics are offered, e.g. `Registry.withBuiltins()` for the `fin.*` catalogue. Their definitions are copied now; calling again with another registry offers its metrics as well.
+    /// @throws Error with kind `validation` if the builder was consumed.
+    #[wasm_bindgen(js_name = addAvailableMetrics)]
+    pub fn add_available_metrics(&mut self, registry: &JsRegistry) -> Result<(), JsValue> {
+        self.builder_mut()?.add_available_metrics(&registry.inner);
         Ok(())
     }
 
     /// Add one metric and its dependency closure from a registry.
+    ///
+    /// The metric's inputs are mandatory: `build` fails, naming every missing
+    /// one, unless the model defines them or its `taxonomy` derives them.
     ///
     /// The import is atomic, with dependencies first. A node that already
     /// holds the same unchanged template is shared; a node of that name with

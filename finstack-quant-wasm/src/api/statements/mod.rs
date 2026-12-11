@@ -6,6 +6,8 @@
 //!   or under Monte Carlo) and can carry a check suite.
 //! - `ModelBuilder` / `MixedNodeBuilder` assemble a model step by step, and
 //!   `Registry` holds reusable metric definitions.
+//! - A standard line-item `Taxonomy` is a plain object: `taxonomyLoad`
+//!   returns a bundled one and `ModelBuilder.taxonomy` takes it.
 //!
 //! Everything else is a function: spec validation (`validate*Json`), DSL
 //! formula parsing, and the free-function twins of the Python result and
@@ -17,6 +19,7 @@ mod exports;
 mod handles;
 mod results;
 mod specs;
+mod taxonomy;
 mod validation;
 
 pub use builder::{JsMixedNodeBuilder, JsModelBuilder};

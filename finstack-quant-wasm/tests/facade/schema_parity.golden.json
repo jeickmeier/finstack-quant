@@ -2617,6 +2617,13 @@
             "type_name": "StatementResult",
             "kind": "output",
             "bytes": 127945
+          },
+          {
+            "path": "schemas/statements/1/taxonomy.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/taxonomy.schema.json",
+            "type_name": "Taxonomy",
+            "kind": "input",
+            "bytes": 5161
           }
         ]
       },
@@ -5881,6 +5888,14 @@
             "type_name": "StatementResult",
             "kind": "output",
             "bytes": 127945
+          },
+          {
+            "domain": "statements",
+            "path": "schemas/statements/1/taxonomy.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/taxonomy.schema.json",
+            "type_name": "Taxonomy",
+            "kind": "input",
+            "bytes": 5161
           },
           {
             "domain": "statements_analytics",

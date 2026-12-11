@@ -34,6 +34,7 @@ from finstack_quant.statements._types.model import (
 )
 from finstack_quant.statements._builder import MixedNodeBuilder as MixedNodeBuilder, ModelBuilder as ModelBuilder
 from finstack_quant.statements._registry import MetricDefinition as MetricDefinition, Registry as Registry
+from finstack_quant.statements._taxonomy import Taxonomy as Taxonomy
 from finstack_quant.statements._evaluator import Evaluator as Evaluator, StatementResult as StatementResult
 from finstack_quant.statements._dsl import parse_and_compile as parse_and_compile, parse_formula as parse_formula
 from finstack_quant.statements._adjustments import (
@@ -89,6 +90,7 @@ __all__ = [
     "Registry",
     "RollupSpec",
     "StatementResult",
+    "Taxonomy",
     "WaterfallSpec",
     "merge_into_results",
     "normalize",

@@ -405,13 +405,46 @@ test('ModelBuilder capital-structure and registry steps build a valid model', ()
   });
   const debtModel = withDebt.build();
   assert.equal(debtModel.capital_structure.debt_instruments[0].id, 'BOND-3');
-  // The whole catalogue reads inputs this model does not define, and build
-  // resolves every formula reference.
+  // The whole catalogue is offered: build adds the metrics this model can
+  // compute, over the subtotals its taxonomy derives, and leaves the rest out.
+  assert.deepEqual(statements.taxonomyBuiltinIds(), ['corporate']);
+  const corporate = statements.taxonomyLoad('corporate');
+  assert.equal(corporate.id, 'corporate');
+  assert.equal(corporate.items.length, 47);
+  assert.throws(
+    () => statements.taxonomyLoad('banking'),
+    (e) => e.kind === 'not_found'
+  );
+  const builtins = statements.Registry.withBuiltins();
   const wholeCatalogue = new statements.ModelBuilder('whole-catalogue');
   wholeCatalogue.periods('2025Q1..Q4');
+  wholeCatalogue.addAvailableMetrics(builtins);
+  wholeCatalogue.taxonomy(corporate);
   wholeCatalogue.valueScalar('revenue', { [Q1]: 100.0 });
-  wholeCatalogue.withBuiltinMetrics();
-  assert.throws(() => wholeCatalogue.build(), /Unknown identifier/);
+  wholeCatalogue.valueScalar('cogs', { [Q1]: 40.0 });
+  const offered = wholeCatalogue.build();
+  assert.equal(offered.nodes.gross_profit.formula_text, 'revenue - cogs');
+  assert.equal(offered.nodes.gross_profit.rollup, 'sum');
+  assert.ok('fin.gross_margin' in offered.nodes);
+  assert.ok(!('fin.debt_to_ebitda' in offered.nodes));
+  // A metric requested by name makes its inputs mandatory, and the error
+  // names every missing one.
+  const named = new statements.ModelBuilder('named-metric');
+  named.periods('2025Q1..Q4');
+  named.taxonomy(corporate);
+  named.valueScalar('revenue', { [Q1]: 100.0 });
+  named.addMetricFromRegistry('fin.debt_to_ebitda', builtins);
+  assert.throws(() => named.build(), /'fin\.debt_to_ebitda' is missing 'total_debt', 'ebitda'/);
+  builtins.free();
+  const invalid = new statements.ModelBuilder('invalid-taxonomy');
+  assert.throws(
+    () =>
+      invalid.taxonomy({
+        ...corporate,
+        items: [{ ...corporate.items[0], derivation: 'not_an_item + 1' }],
+      }),
+    (e) => e.kind === 'validation' && /not an item/.test(e.message)
+  );
 
   const bad = new statements.ModelBuilder('bad');
   assert.throws(

@@ -23,6 +23,7 @@ from finstack_quant.statements import PaymentClassSpec as _host_PaymentClassSpec
 from finstack_quant.statements import PikToggleSpec as _host_PikToggleSpec
 from finstack_quant.statements import RollupSpec as _host_RollupSpec
 from finstack_quant.statements import StatementResult as _host_StatementResult
+from finstack_quant.statements import Taxonomy as _host_Taxonomy
 from finstack_quant.statements import WaterfallSpec as _host_WaterfallSpec
 from typing import TypeAlias
 
@@ -1121,6 +1122,11 @@ ForecastMethod: TypeAlias = (
 The method tag of a forecast specification.
 """
 
+ItemKind: TypeAlias = Literal["flow", "stock"]
+"""
+Whether a line item accumulates over a period or is a level at its end.
+"""
+
 class ModelEditRemoveNode(TypedDict):
     """
     Remove an existing node.
@@ -1393,6 +1399,11 @@ Node value type classification.
 
 Determines whether a node represents monetary values (with a specific currency)
 or scalar values (ratios, percentages, counts, etc.).
+"""
+
+NormalSign: TypeAlias = Literal["positive", "either"]
+"""
+Sign a line item normally carries.
 """
 
 class PaymentClassSpecDict(TypedDict):
@@ -1752,6 +1763,11 @@ class RollupSpecDict(TypedDict):
     [`NodeSpec::rollup`]: crate::types::NodeSpec::rollup
     """
 
+Statement: TypeAlias = Literal["income", "balance", "cash_flow", "debt_service"]
+"""
+Statement a line item is reported on.
+"""
+
 class StatementEvalStats(TypedDict):
     """
     Execution statistics for a statement-model evaluation.
@@ -1813,6 +1829,48 @@ class StatementProceedsSweepSpec(TypedDict):
     """
     Contractual proceeds sweep rule (source, sweep percentage, optional
     de-minimis threshold, optional reinvestment window, optional order).
+    """
+
+class TaxonomyItem(TypedDict):
+    """
+    One standard line item.
+    """
+
+    aliases: NotRequired[list[str]]
+    """
+    Labels a borrower commonly reports the item under. Compared after
+    [`fold_label`], so case and punctuation do not matter.
+    """
+    derivation: NotRequired[str | None]
+    """
+    Statements DSL formula over other items of the same taxonomy that
+    equals this item by accounting identity. Absent when the item has no
+    exact identity; an approximation is never a derivation.
+    """
+    description: NotRequired[str | None]
+    """
+    What the item measures, including its sign convention.
+    """
+    id: str
+    """
+    Node identifier the item has in a model. Unqualified: it has no
+    namespace prefix.
+    """
+    kind: ItemKind
+    """
+    Whether the item is a flow over the period or a balance at its end.
+    """
+    name: str
+    """
+    Human-readable name.
+    """
+    normal_sign: NormalSign
+    """
+    Sign the item normally carries.
+    """
+    statement: Statement
+    """
+    Statement the item is reported on.
     """
 
 UnavailableReason: TypeAlias = Literal[
@@ -2494,6 +2552,24 @@ class ResultCell(TypedDict):
     exact tagged money for a monetary node. Absent otherwise.
     """
 
+class TaxonomyDict(TypedDict):
+    """
+    Standard line items of one statement layout: statement, flow or balance, aliases and derivations.
+    """
+
+    id: str
+    """
+    Variant identifier (for example `"corporate"`).
+    """
+    items: list[TaxonomyItem]
+    """
+    Standard line items, in statement order.
+    """
+    schema_version: SchemaVersion
+    """
+    Required schema version. Only numeric `1` is accepted.
+    """
+
 class WaterfallSpecDict(TypedDict):
     """
     Waterfall specification for dynamic cash flow allocation.
@@ -2906,6 +2982,8 @@ RollupSpec: TypeAlias = _host_RollupSpec | RollupSpecDict
 
 StatementResult: TypeAlias = _host_StatementResult | StatementResultDict
 
+Taxonomy: TypeAlias = _host_Taxonomy | TaxonomyDict
+
 WaterfallSpec: TypeAlias = _host_WaterfallSpec | WaterfallSpecDict
 
 __all__ = [
@@ -3058,6 +3136,7 @@ __all__ = [
     "InterestRateProcessSpec",
     "InterestRateSwap",
     "IssuePrice",
+    "ItemKind",
     "LcEvent",
     "LetterOfCreditSpec",
     "LevelPaymentResetPolicy",
@@ -3096,6 +3175,7 @@ __all__ = [
     "NonFiniteCheck",
     "NonFiniteF64Wire",
     "NonFiniteSentinel",
+    "NormalSign",
     "NormalizationConfig",
     "NormalizationResult",
     "Notional",
@@ -3173,6 +3253,7 @@ __all__ = [
     "SimmCreditClassification",
     "SimmCreditSector",
     "SpringingCondition",
+    "Statement",
     "StatementEvalStats",
     "StatementProceedsSweepSpec",
     "StatementResult",
@@ -3185,6 +3266,8 @@ __all__ = [
     "TableColumnData",
     "TableColumnRole",
     "TableEnvelope",
+    "Taxonomy",
+    "TaxonomyItem",
     "Tenor",
     "TenorUnit",
     "TermLoan",

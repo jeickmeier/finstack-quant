@@ -1,0 +1,205 @@
+//! Build-time resolution of requests that depend on the final set of nodes.
+//!
+//! Taxonomy derivations and metric availability both ask "does every input
+//! exist?", which has no answer until the caller has finished adding nodes.
+//! [`ModelBuilder::build`](super::ModelBuilder::build) therefore runs these
+//! steps once, in order, on the complete node map.
+
+use crate::error::{Error, Result};
+use crate::taxonomy::Taxonomy;
+use crate::types::{NodeId, NodeSpec, NodeType};
+use indexmap::{IndexMap, IndexSet};
+
+/// Identifiers `formula` reads that the model does not define, in order of
+/// first reference.
+///
+/// Uses the rule of the build-time reference check: a `cs.*` reference
+/// resolves against the capital structure and is never a missing node.
+fn missing_inputs(formula: &str, nodes: &IndexMap<NodeId, NodeSpec>) -> Result<Vec<String>> {
+    Ok(crate::utils::formula::extract_all_identifiers(formula)?
+        .into_iter()
+        .filter(|identifier| {
+            !identifier.starts_with("cs.") && !nodes.contains_key(identifier.as_str())
+        })
+        .collect())
+}
+
+/// Complete the model from its taxonomy.
+///
+/// Adds every item the model lacks whose derivation inputs exist, until no
+/// further item resolves; gives a forecast-only node of an item's id the
+/// derivation as its formula; and gives a node of an item's id the item's
+/// rollup method when it declares none.
+pub(super) fn stage_derivations(
+    nodes: &mut IndexMap<NodeId, NodeSpec>,
+    taxonomy: &Taxonomy,
+) -> Result<()> {
+    loop {
+        let mut staged = false;
+        for item in &taxonomy.items {
+            let Some(derivation) = &item.derivation else {
+                continue;
+            };
+            let forecast_only = match nodes.get(item.id.as_str()) {
+                None => false,
+                Some(node) => {
+                    if node.forecast.is_none()
+                        || node.formula_text.is_some()
+                        || node
+                            .values
+                            .as_ref()
+                            .is_some_and(|values| !values.is_empty())
+                    {
+                        continue;
+                    }
+                    true
+                }
+            };
+            if !missing_inputs(derivation, nodes)?.is_empty() {
+                continue;
+            }
+            if forecast_only {
+                if let Some(node) = nodes.get_mut(item.id.as_str()) {
+                    node.formula_text = Some(derivation.clone());
+                    node.name.get_or_insert_with(|| item.name.clone());
+                }
+            } else {
+                let node_id = NodeId::new(item.id.as_str());
+                let node = NodeSpec::new(node_id.clone(), NodeType::Calculated)
+                    .with_name(item.name.clone())
+                    .with_formula(derivation.clone());
+                nodes.insert(node_id, node);
+            }
+            staged = true;
+        }
+        if !staged {
+            break;
+        }
+    }
+    for item in &taxonomy.items {
+        if let Some(node) = nodes.get_mut(item.id.as_str()) {
+            node.rollup.get_or_insert(item.kind.rollup());
+        }
+    }
+    Ok(())
+}
+
+/// Stage every offered metric whose references resolve.
+///
+/// Repeats until no further metric resolves, because a metric can read
+/// another metric. A node the model already defines under a metric's id is
+/// left as it is.
+pub(super) fn stage_available_metrics(
+    nodes: &mut IndexMap<NodeId, NodeSpec>,
+    mut offered: IndexMap<NodeId, NodeSpec>,
+) -> Result<()> {
+    offered.retain(|node_id, _| !nodes.contains_key(node_id));
+    loop {
+        let mut resolved = Vec::new();
+        for (node_id, node) in &offered {
+            let formula = node.formula_text.as_deref().unwrap_or_default();
+            if missing_inputs(formula, nodes)?.is_empty() {
+                resolved.push(node_id.clone());
+            }
+        }
+        if resolved.is_empty() {
+            return Ok(());
+        }
+        for node_id in resolved {
+            if let Some(node) = offered.shift_remove(&node_id) {
+                nodes.insert(node_id, node);
+            }
+        }
+    }
+}
+
+/// Reject a model in which a metric imported by name cannot resolve.
+///
+/// The error lists every such metric with all of its missing inputs. For a
+/// missing taxonomy item that has a derivation, it also lists the items the
+/// model would have to define for the derivation to resolve.
+pub(super) fn check_requested_metrics(
+    nodes: &IndexMap<NodeId, NodeSpec>,
+    requested: &IndexSet<NodeId>,
+    taxonomy: Option<&Taxonomy>,
+) -> Result<()> {
+    let mut failures = Vec::new();
+    for metric_id in requested {
+        let Some(formula) = nodes
+            .get(metric_id)
+            .and_then(|node| node.formula_text.as_deref())
+        else {
+            continue;
+        };
+        let missing = missing_inputs(formula, nodes)?;
+        if missing.is_empty() {
+            continue;
+        }
+        let inputs: Vec<String> = missing
+            .iter()
+            .map(|input| describe_missing(input, nodes, taxonomy))
+            .collect();
+        failures.push(format!(
+            "metric '{metric_id}' is missing {}",
+            inputs.join(", ")
+        ));
+    }
+    if failures.is_empty() {
+        return Ok(());
+    }
+    Err(Error::build(format!(
+        "Cannot build: {}. Define each missing input, or add the catalogue with \
+         add_available_metrics to take only the metrics the model supports",
+        failures.join("; ")
+    )))
+}
+
+/// A missing input, with what would make it derivable when the taxonomy
+/// knows a derivation for it.
+fn describe_missing(
+    input: &str,
+    nodes: &IndexMap<NodeId, NodeSpec>,
+    taxonomy: Option<&Taxonomy>,
+) -> String {
+    let derivation = taxonomy
+        .and_then(|taxonomy| taxonomy.get_item(input))
+        .and_then(|item| item.derivation.as_deref());
+    let (Some(taxonomy), Some(derivation)) = (taxonomy, derivation) else {
+        return format!("'{input}'");
+    };
+    let mut leaves = IndexSet::new();
+    collect_missing_leaves(input, nodes, taxonomy, &mut leaves);
+    format!(
+        "'{input}' (derived as `{derivation}` once the model defines {})",
+        leaves.into_iter().collect::<Vec<_>>().join(", ")
+    )
+}
+
+/// The undefined items a derivation chain bottoms out in.
+///
+/// A validated taxonomy has no derivation cycle, so the walk terminates.
+fn collect_missing_leaves<'a>(
+    item_id: &'a str,
+    nodes: &IndexMap<NodeId, NodeSpec>,
+    taxonomy: &'a Taxonomy,
+    leaves: &mut IndexSet<&'a str>,
+) {
+    let Some(item) = taxonomy.get_item(item_id) else {
+        return;
+    };
+    let Some(derivation) = &item.derivation else {
+        leaves.insert(item.id.as_str());
+        return;
+    };
+    let Ok(inputs) = crate::utils::formula::extract_all_identifiers(derivation) else {
+        return;
+    };
+    for input in inputs {
+        if nodes.contains_key(input.as_str()) {
+            continue;
+        }
+        if let Some(next) = taxonomy.get_item(&input) {
+            collect_missing_leaves(next.id.as_str(), nodes, taxonomy, leaves);
+        }
+    }
+}

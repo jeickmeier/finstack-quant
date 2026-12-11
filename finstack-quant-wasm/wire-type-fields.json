@@ -3863,6 +3863,7 @@
   "IssuerBetas": ["levels", "pc"],
   "IssuerTagPanel": ["tags"],
   "IssuerTags": [],
+  "ItemKind": [],
   "JsonInput": [],
   "KyleLambdaModel": ["lambda"],
   "LatentFactorKindClass": ["prototype"],
@@ -4597,6 +4598,7 @@
     "tranche_id"
   ],
   "NonWaterfallSource": [],
+  "NormalSign": [],
   "NormalizationConfig": ["adjustments", "basket_caps", "output_node", "target_node"],
   "NormalizationResult": [
     "addbacks_pct_of_adjusted",
@@ -6182,6 +6184,7 @@
     "pool",
     "tranches"
   ],
+  "Statement": [],
   "StatementCovenantAssessment": ["periods", "provenance", "scope"],
   "StatementCovenantForecast": ["assessment", "breaches", "reference_date"],
   "StatementCovenantPeriod": ["assessments", "date", "is_actual", "observations", "period"],
@@ -6437,6 +6440,17 @@
     "scenario_pricing_overrides",
     "start_date",
     "target_coupon"
+  ],
+  "Taxonomy": ["id", "items", "schema_version"],
+  "TaxonomyItem": [
+    "aliases",
+    "derivation",
+    "description",
+    "id",
+    "kind",
+    "name",
+    "normal_sign",
+    "statement"
   ],
   "TaylorAttributionConfig": ["credit_spread_bump_bp", "include_gamma", "rate_bump_bp", "vol_bump"],
   "TbaTerm": [],

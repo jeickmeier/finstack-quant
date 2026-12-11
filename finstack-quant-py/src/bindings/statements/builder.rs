@@ -404,12 +404,25 @@ impl PyModelBuilder {
         Ok(slf)
     }
 
-    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.with_builtin_metrics")]
-    #[pyo3(text_signature = "($self)")]
-    fn with_builtin_metrics(mut slf: PyRefMut<'_, Self>) -> PyResult<PyRefMut<'_, Self>> {
+    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.taxonomy")]
+    #[pyo3(text_signature = "($self, taxonomy)")]
+    fn taxonomy<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        taxonomy: PyRef<'_, super::taxonomy::PyTaxonomy>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
         slf.builder_mut()?
-            .with_builtin_metrics()
+            .taxonomy(taxonomy.inner.clone())
             .map_err(statements_to_py)?;
+        Ok(slf)
+    }
+
+    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.add_available_metrics")]
+    #[pyo3(text_signature = "($self, registry)")]
+    fn add_available_metrics<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        registry: PyRef<'_, PyRegistry>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        slf.builder_mut()?.add_available_metrics(&registry.inner);
         Ok(slf)
     }
 

@@ -143,6 +143,15 @@
       "summary": "Evaluated node values per period, with policy stamps.",
       "title": "StatementResult",
       "type_name": "StatementResult"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/taxonomy.schema.json",
+      "bytes": 5161,
+      "kind": "input",
+      "path": "schemas/statements/1/taxonomy.schema.json",
+      "summary": "Standard line items of one statement layout: statement, flow or balance, aliases and derivations.",
+      "title": "Taxonomy",
+      "type_name": "Taxonomy"
     }
   ],
   "schema_index_version": 1

@@ -2,6 +2,38 @@
 
 ## Itemized changes
 
+### Standard line-item taxonomy; earnings subtotals leave `fin.*`
+
+- New `statements::taxonomy`: `Taxonomy::load("corporate")` lists 47 standard
+  line items, each with its statement, whether it is a flow or a balance, the
+  labels borrowers report it under and, where it is an accounting identity,
+  its derivation. Python `statements.Taxonomy`; WASM
+  `statements.taxonomyLoad` / `taxonomyBuiltinIds` and the `Taxonomy` type.
+  Schema `statements/1/taxonomy.schema.json`.
+- `ModelBuilder::taxonomy` sets it. `build` then adds every item the model
+  does not define whose derivation inputs exist, gives a forecast-only node
+  of an item's id the derivation as its formula, and gives an item's node
+  the rollup method of its kind. A node the model defined is never replaced.
+- **Breaking.** `gross_profit`, `operating_income`, `ebit`, `ebitda`, `ebt`
+  and `net_income` are taxonomy items, not metrics: `fin.gross_profit`,
+  `fin.operating_income`, `fin.ebit`, `fin.ebitda`, `fin.ebt` and
+  `fin.net_income` are removed with `fin_basic.json`. The formulas are
+  unchanged, except that EBITDA adds back the new combined item
+  `depreciation_amortization` (`depreciation + amortization`), so a borrower
+  that reports one D&A line can supply it directly. Read the subtotals under
+  their unqualified ids. The catalog is 28 ratios and multiples; a test
+  asserts every node they read is a `corporate` item.
+- **Breaking.** `ModelBuilder::with_builtin_metrics` is replaced by
+  `add_available_metrics(&registry)` (Python `add_available_metrics`, WASM
+  `addAvailableMetrics`). It offers a registry's metrics; `build` adds the
+  ones whose inputs the finished model has and leaves the rest out, where
+  the old method staged all of them and failed on the first missing input.
+- **Breaking.** A metric added with `add_metric_from_registry` makes its
+  inputs mandatory: `build` fails with one error naming every missing input
+  of every such metric, and, for an input the taxonomy can derive, the items
+  the model would have to define. It no longer brings an earnings subtotal
+  with it; set a taxonomy or define the subtotal.
+
 ### One declaration per metric key for position sizing
 
 - How a standard metric scales with a holding is declared once per key, in
