@@ -156,8 +156,34 @@ impl ModelTimeSeries for DatedMetricSeries {
 
 /// Forecast one numeric covenant over every date of a dated metric series.
 ///
-/// This is [`forecast_covenant_generic`] over all of the series' dates; see it
-/// for the deterministic and stochastic conventions.
+/// The forecast uses the explicit covenant `metric_id` when provided; missing
+/// data for that identifier is an error. Without an explicit identifier it uses
+/// the conventional metric name for the covenant type, or its custom metric
+/// name. A threshold schedule overrides the covenant's static threshold from
+/// its effective date onward. A covenant with an unmet springing
+/// condition is inactive for that period and receives no headroom or breach
+/// probability.
+///
+/// With `config.stochastic == false`, probabilities are deterministic: `0.0`
+/// for pass and `1.0` for breach. With stochastic mode enabled, the function
+/// applies a lognormal GBM overlay using `volatility` and calendar time from
+/// the reference date, in one of two sub-modes selected by `config.num_paths`:
+///
+/// - `num_paths == 0`: closed-form analytic probabilities via [`norm_cdf`](finstack_quant_core::math::special_functions::norm_cdf).
+///   `breach_probability_stderr` is `0.0` (no estimator error).
+/// - `num_paths > 0`: path-consistent Monte Carlo simulation. Each simulated
+///   path draws from an independent [`Pcg64Rng`](finstack_quant_core::math::random::Pcg64Rng) stream keyed by
+///   `(random_seed.unwrap_or(0), path_index)`, so results are
+///   deterministic and independent of evaluation order. With
+///   `config.antithetic` enabled, paths are simulated in `(Z, -Z)` pairs,
+///   which cannot increase variance for a payoff monotone in `Z` (Glasserman
+///   2003, *Monte Carlo Methods in Financial Engineering*, §4.1).
+///   `breach_probability_stderr` carries the Monte Carlo standard error.
+///
+/// Both sub-modes use deterministic decisions for finite non-positive metrics,
+/// where a multiplicative shock is not meaningful. Supplied non-finite data is
+/// rejected. A non-positive earnings denominator is an indeterminate ratio breach
+/// with no projected value or headroom. Inactive tests require no observations.
 ///
 /// # Arguments
 ///
@@ -172,7 +198,7 @@ impl ModelTimeSeries for DatedMetricSeries {
 ///
 /// Returns a validation error for a stochastic `config` without
 /// `reference_date` (a dated row does not say where its reporting period
-/// starts), and otherwise the errors of [`forecast_covenant_generic`]: a
+/// starts), and otherwise a
 /// validation error for invalid configuration or terms, dates before the
 /// reference date or non-finite observations, and `NotFound` for a missing
 /// required metric.

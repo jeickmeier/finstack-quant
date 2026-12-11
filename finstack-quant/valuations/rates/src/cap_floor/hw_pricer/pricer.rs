@@ -32,29 +32,8 @@ pub(crate) struct CapFloorHullWhitePricer;
 pub(crate) struct Hw1fObservationLoading {
     /// Observation time from valuation in ACT/365F years.
     pub fixing_time: f64,
-    /// Projected overnight interval rate.
-    pub projected_rate: f64,
-    /// Day-count fraction used to quote that interval rate.
-    pub rate_accrual_year_fraction: f64,
-    /// Stable Hull-White bond loading `B(tᵢ,Tᵢ)`.
-    pub bond_state_loading: f64,
-    /// First derivative `∂Lᵢ/∂x(tᵢ)`.
-    pub forward_state_loading: f64,
     /// Coupon loading `(∂C/∂Lᵢ)(∂Lᵢ/∂x(tᵢ))`.
     pub coupon_state_loading: f64,
-}
-
-/// First-order normal moment match for one compounded-RFR coupon.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct CompoundedRfrMomentMatch {
-    /// Annualized normal volatility consumed by the Bachelier formula.
-    pub normal_vol: f64,
-    /// First-order coupon-rate variance at the final fixing date.
-    pub variance: f64,
-    /// Time from valuation to final fixing in ACT/365F years.
-    pub option_time: f64,
-    /// Date-specific stochastic loadings used in the covariance sum.
-    pub observation_loadings: Vec<Hw1fObservationLoading>,
 }
 
 fn hw1f_ou_covariance(
@@ -65,7 +44,8 @@ fn hw1f_ou_covariance(
     params.state_covariance(left_time.max(0.0), right_time.max(0.0))
 }
 
-/// Date-specific first-order HW1F moment match for a compounded-RFR coupon.
+/// Date-specific HW1F coupon state loadings for a compounded-RFR coupon,
+/// one per observation exposure of `projection`, in exposure order.
 ///
 /// For each stochastic overnight observation `Lᵢ`, the shared coupon projection
 /// supplies the exact product-rule derivative `∂C/∂Lᵢ`. The affine HW1F bond
@@ -73,56 +53,71 @@ fn hw1f_ou_covariance(
 ///
 /// `∂Lᵢ/∂x(tᵢ) = (1 + qᵢLᵢ) B(tᵢ,Tᵢ) / qᵢ`,
 ///
-/// so the coupon state loading is `aᵢ = (∂C/∂Lᵢ)(∂Lᵢ/∂x(tᵢ))`. The first-order
-/// variance is the full date-specific covariance sum
+/// so the coupon state loading is `aᵢ = (∂C/∂Lᵢ)(∂Lᵢ/∂x(tᵢ))`. Historical
+/// observations have zero `∂C/∂Lᵢ` and therefore zero stochastic loading.
+pub(crate) fn hw1f_observation_loadings(
+    as_of: Date,
+    params: &HullWhiteParams,
+    projection: &OptionedCouponProjection,
+) -> finstack_quant_core::Result<Vec<Hw1fObservationLoading>> {
+    let context = DayCountContext::default();
+    projection
+        .observation_exposures
+        .iter()
+        .map(|exposure| {
+            let fixing_time = if exposure.observation_start <= as_of {
+                0.0
+            } else {
+                DayCount::Act365F.year_fraction(as_of, exposure.observation_start, context)?
+            };
+            let interval_time = DayCount::Act365F.year_fraction(
+                exposure.observation_start,
+                exposure.observation_end,
+                context,
+            )?;
+            let bond_state_loading = hw_b(params.kappa, 0.0, interval_time);
+            let forward_state_loading = (1.0
+                + exposure.projected_rate * exposure.rate_accrual_year_fraction)
+                * bond_state_loading
+                / exposure.rate_accrual_year_fraction;
+            Ok(Hw1fObservationLoading {
+                fixing_time,
+                coupon_state_loading: exposure.coupon_forward_derivative * forward_state_loading,
+            })
+        })
+        .collect()
+}
+
+/// Date-specific first-order HW1F moment match for a compounded-RFR coupon.
+///
+/// With the coupon state loadings `aᵢ` of [`hw1f_observation_loadings`], the
+/// first-order variance is the full date-specific covariance sum
 ///
 /// `Var[C] = ΣᵢΣⱼ aᵢaⱼ Cov[x(tᵢ),x(tⱼ)]`,
 ///
 /// with OU covariance measured from `as_of`. The returned Bachelier volatility
-/// is `sqrt(Var[C] / T_option)`. Historical observations have zero
-/// `∂C/∂Lᵢ` and therefore zero stochastic loading.
+/// is `sqrt(Var[C] / T_option)`, with `T_option` the ACT/365F time to the
+/// final fixing, and `0.0` once that fixing is not in the future.
 ///
 /// This linearizes the compounded product and affine forward mapping at today's
 /// curve. It omits higher-order product terms and convexity/measure corrections,
 /// so it is an approximation rather than the exact term-caplet bond option.
 /// The OU covariance is the exact piecewise-volatility integral of `params`.
-pub(crate) fn hw1f_compounded_rfr_moment_match(
+pub(crate) fn hw1f_compounded_rfr_normal_vol(
     as_of: Date,
     params: &HullWhiteParams,
     projection: &OptionedCouponProjection,
-) -> finstack_quant_core::Result<CompoundedRfrMomentMatch> {
-    let context = DayCountContext::default();
-    let option_time = DayCount::Act365F.year_fraction(as_of, projection.fixing_date, context)?;
-    let mut observation_loadings = Vec::with_capacity(projection.observation_exposures.len());
-    for exposure in &projection.observation_exposures {
-        let fixing_time = if exposure.observation_start <= as_of {
-            0.0
-        } else {
-            DayCount::Act365F.year_fraction(as_of, exposure.observation_start, context)?
-        };
-        let interval_time = DayCount::Act365F.year_fraction(
-            exposure.observation_start,
-            exposure.observation_end,
-            context,
-        )?;
-        let bond_state_loading = hw_b(params.kappa, 0.0, interval_time);
-        let forward_state_loading = (1.0
-            + exposure.projected_rate * exposure.rate_accrual_year_fraction)
-            * bond_state_loading
-            / exposure.rate_accrual_year_fraction;
-        observation_loadings.push(Hw1fObservationLoading {
-            fixing_time,
-            projected_rate: exposure.projected_rate,
-            rate_accrual_year_fraction: exposure.rate_accrual_year_fraction,
-            bond_state_loading,
-            forward_state_loading,
-            coupon_state_loading: exposure.coupon_forward_derivative * forward_state_loading,
-        });
-    }
-    let variance = observation_loadings
+) -> finstack_quant_core::Result<f64> {
+    let option_time = DayCount::Act365F.year_fraction(
+        as_of,
+        projection.fixing_date,
+        DayCountContext::default(),
+    )?;
+    let loadings = hw1f_observation_loadings(as_of, params, projection)?;
+    let variance = loadings
         .iter()
         .map(|left| {
-            observation_loadings
+            loadings
                 .iter()
                 .map(|right| {
                     Ok::<f64, finstack_quant_core::Error>(
@@ -135,16 +130,10 @@ pub(crate) fn hw1f_compounded_rfr_moment_match(
         })
         .sum::<finstack_quant_core::Result<f64>>()?
         .max(0.0);
-    let normal_vol = if option_time > 0.0 {
+    Ok(if option_time > 0.0 {
         (variance / option_time).sqrt()
     } else {
         0.0
-    };
-    Ok(CompoundedRfrMomentMatch {
-        normal_vol,
-        variance,
-        option_time: option_time.max(0.0),
-        observation_loadings,
     })
 }
 
@@ -263,7 +252,7 @@ impl CapFloorHullWhitePricer {
             let t_fix = resolved_inputs.time_to_fixing;
 
             let caplet_pv = if projection.is_compounded_overnight {
-                let moment_match = hw1f_compounded_rfr_moment_match(as_of, &hw_model, projection)?;
+                let normal_vol = hw1f_compounded_rfr_normal_vol(as_of, &hw_model, projection)?;
                 crate::cap_floor::pricing::normal::price_caplet_floorlet_raw(
                     CapletFloorletInputs {
                         is_cap,
@@ -271,7 +260,7 @@ impl CapFloorHullWhitePricer {
                         strike,
                         forward,
                         discount_factor: df,
-                        sigma: moment_match.normal_vol,
+                        sigma: normal_vol,
                         time_to_fixing: t_fix,
                         accrual_year_fraction: tau,
                         currency: cap_floor.notional.currency(),

@@ -1307,7 +1307,7 @@ fn fa6_t2_linalg_error_variants_and_empty_matrices() -> Res {
         cholesky_correlation(&[1.0, 1.5, 1.5, 1.0], 2, 1e-12),
         Err(Ce::NotPositiveDefinite { .. })
     ));
-    let f = CorrelationFactor::from_parts(vec![1.0, 0.0, 0.0, 1.0], 2)?;
+    let f = cholesky_correlation(&[1.0, 0.0, 0.0, 1.0], 2, 0.0)?;
     let mut out = [9.0, 8.0];
     assert!(matches!(
         f.apply(&[f64::NAN, 1.0], &mut out),

@@ -414,10 +414,12 @@ fn explained_price_carries_reconciling_trace_and_provenance() {
 #[test]
 fn trace_names_the_reason_when_no_decomposition_exists() {
     use finstack_quant_core::explain::{ExplainOpts, TraceEntry};
+    use finstack_quant_valuations::instruments::PricingOptions;
+    use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
 
     let issue = Date::from_calendar_date(2025, Month::January, 15).expect("date");
     let maturity = Date::from_calendar_date(2030, Month::January, 15).expect("date");
-    let bond = Bond::fixed(
+    let mut bond = Bond::fixed(
         "BOND-TREE",
         Money::from((1_000_000_i64, Currency::USD)),
         finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
@@ -427,19 +429,35 @@ fn trace_names_the_reason_when_no_decomposition_exists() {
         "USD-OIS",
     )
     .expect("bond");
-    let priced = finstack_quant_valuations::results::ValuationResult::stamped(
-        "BOND-TREE",
-        issue,
-        Money::from((1_000_000_i64, Currency::USD)),
-    );
+    // The rates-only tree requires a positive Hull-White pair.
+    bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
+        .with_hw1f_sigma(0.01)
+        .with_hw1f_mean_reversion(0.03);
+    let as_of = Date::from_calendar_date(2025, Month::July, 1).expect("date");
+    let market = MarketContext::new()
+        .insert(
+            DiscountCurve::builder("USD-OIS")
+                .base_date(issue)
+                .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.80)])
+                .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .expect("discount curve"),
+        )
+        .expect("insert market curve");
 
-    let trace = pricing_trace(
-        &bond,
-        &MarketContext::new(),
-        ModelKey::Tree,
-        &priced,
-        ExplainOpts::enabled(),
-    );
+    let priced = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default()
+                .with_model(ModelKey::Tree)
+                .with_explain(ExplainOpts::enabled()),
+        )
+        .expect("tree price");
+    let trace = priced.explanation.expect("explain attaches a trace");
 
     assert!(matches!(
         trace.entries.as_slice(),

@@ -475,7 +475,7 @@ impl CompiledFloatingCoupon {
     ///
     /// Returns [`Error::Validation`] when an input or calculated amount is
     /// non-finite or when `notional` or `accrual_factor` is negative.
-    pub fn settle_index_rate(
+    pub(crate) fn settle_index_rate(
         &self,
         notional: f64,
         constrained_index_rate: f64,

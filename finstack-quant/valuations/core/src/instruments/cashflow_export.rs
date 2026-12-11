@@ -547,8 +547,7 @@ fn ensure_decomposable(instrument: &dyn Instrument, model_key: ModelKey) -> Resu
 /// Uses the same rows as [`instrument_cashflows`], so the trace reconciles to
 /// `priced.value`. When the model has no static per-flow decomposition the
 /// trace holds one `computation_step` entry carrying the reason.
-#[doc(hidden)]
-pub fn pricing_trace(
+pub(crate) fn pricing_trace(
     instrument: &dyn Instrument,
     market: &MarketContext,
     model_key: ModelKey,

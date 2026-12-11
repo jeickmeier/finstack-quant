@@ -241,7 +241,8 @@ impl RangeAccrual {
     }
 
     /// Create an example with absolute bounds (typical for rate-linked range accruals).
-    pub fn example_absolute_bounds() -> finstack_quant_core::Result<Self> {
+    #[cfg(test)]
+    pub(crate) fn example_absolute_bounds() -> finstack_quant_core::Result<Self> {
         use finstack_quant_core::currency::Currency;
         use finstack_quant_core::dates::DayCount;
         let observation_dates = vec![

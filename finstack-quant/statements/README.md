@@ -59,7 +59,7 @@ node.
 
 | Module | What you reach for |
 |--------|--------------------|
-| `builder` | `ModelBuilder`, `MixedNodeBuilder`, `validate_node_id` |
+| `builder` | `ModelBuilder`, `MixedNodeBuilder` |
 | `types` | `FinancialModelSpec`, `NodeSpec`, `NodeId`, `NodeType`, `NodeValueType`, `AmountOrScalar`, `ForecastSpec`, `ForecastMethod`, `CapitalStructureSpec` |
 | `evaluator` | `Evaluator`, `StatementResult`, `PreparedEvaluation`, `EvaluationContext`, `DependencyGraph`, `MonteCarloConfig`/`MonteCarloResults` |
 | `dsl` | `parse_formula`, `compile`, `parse_and_compile`, `extract_all_identifiers`, `StmtExpr` |

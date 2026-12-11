@@ -526,7 +526,7 @@ impl OvernightRateAccumulator {
     ///
     /// Returns [`Error::Validation`] if a non-empty accrued interval contains
     /// no compiled business-day observation.
-    pub fn result(&self) -> Result<OvernightRateReplay> {
+    pub(crate) fn result(&self) -> Result<OvernightRateReplay> {
         let weight_days = non_negative_days(
             self.observation_start,
             self.weight_end,

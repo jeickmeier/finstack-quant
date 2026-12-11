@@ -240,7 +240,8 @@ impl Snowball {
     }
 
     /// Create a canonical example inverse floater for testing.
-    pub fn example_inverse_floater() -> finstack_quant_core::Result<Self> {
+    #[cfg(test)]
+    pub(crate) fn example_inverse_floater() -> finstack_quant_core::Result<Self> {
         use finstack_quant_core::currency::Currency;
 
         let start_date = time::macros::date!(2026 - 03 - 31);

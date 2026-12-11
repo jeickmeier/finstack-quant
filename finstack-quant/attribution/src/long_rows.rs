@@ -71,10 +71,10 @@
 //!
 //! # Quick Example
 //!
+//! The projection is published through [`PnlAttribution::to_long_table`].
+//!
 //! ```rust
-//! use finstack_quant_attribution::{
-//!     long_rows::pnl_attribution_long_rows, AttributionMethod, PnlAttribution,
-//! };
+//! use finstack_quant_attribution::{AttributionMethod, PnlAttribution};
 //! use finstack_quant_core::{currency::Currency, dates::create_date, money::Money};
 //! use time::Month;
 //!
@@ -87,7 +87,7 @@
 //!     AttributionMethod::Parallel,
 //! );
 //! // No detail maps are populated on a bare result, so the projection is empty.
-//! assert!(pnl_attribution_long_rows(&attribution).is_empty());
+//! assert!(attribution.to_long_table()?.is_empty());
 //! # Ok(())
 //! # }
 //! ```

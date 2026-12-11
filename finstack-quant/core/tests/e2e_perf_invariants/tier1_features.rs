@@ -1355,17 +1355,14 @@ fn fa6_t1_linalg_cholesky_eigen_factor_nearest_and_shrinkage() -> Res {
         near(g, e, 1e-12);
     }
     let piv = cholesky_correlation(&a, 4, 1e-12)?;
-    let low = CorrelationFactor::from_parts(l, 4)?;
     let z = [0.5, -1.2, 0.3, 0.8];
-    for fac in [&piv, &low] {
-        let mut out = [0.0; 4];
-        fac.apply(&z, &mut out)?;
-        assert!(
-            out.iter()
-                .zip(&mv(fac.factor_matrix(), 4, &z))
-                .all(|(u, v)| u.to_bits() == v.to_bits())
-        );
-    }
+    let mut out = [0.0; 4];
+    piv.apply(&z, &mut out)?;
+    assert!(
+        out.iter()
+            .zip(&mv(piv.factor_matrix(), 4, &z))
+            .all(|(u, v)| u.to_bits() == v.to_bits())
+    );
     // 5x5 (n % 4 != 0) increasing-diagonal SPD forces pivoted swaps -> genuinely non-triangular dense factor.
     let mut a5 = [0.5_f64; 25];
     for (i, d) in [2.0, 2.5, 3.0, 3.5, 4.0].into_iter().enumerate() {
@@ -1383,22 +1380,14 @@ fn fa6_t1_linalg_cholesky_eigen_factor_nearest_and_shrinkage() -> Res {
             );
         }
     }
-    // 5x5 block-diagonal (zero-bearing) lower-triangular factor exercises remainder tiling + zero-skipping.
-    let blk5 = [
-        4.0, 1.0, 0.0, 0.0, 0.0, 1.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0, 1.0, 0.5, 0.0, 0.0, 1.0,
-        4.0, 0.2, 0.0, 0.0, 0.5, 0.2, 3.0,
-    ];
-    let low5 = CorrelationFactor::from_parts(cholesky_decomposition(&blk5, 5)?, 5)?;
     let z5 = [0.4, -1.1, 0.7, -0.3, 1.5];
-    for fac in [&piv5, &low5] {
-        let mut out5 = [0.0; 5];
-        fac.apply(&z5, &mut out5)?;
-        assert!(
-            out5.iter()
-                .zip(&mv(fac.factor_matrix(), 5, &z5))
-                .all(|(u, v)| u.to_bits() == v.to_bits())
-        );
-    }
+    let mut out5 = [0.0; 5];
+    piv5.apply(&z5, &mut out5)?;
+    assert!(
+        out5.iter()
+            .zip(&mv(piv5.factor_matrix(), 5, &z5))
+            .all(|(u, v)| u.to_bits() == v.to_bits())
+    );
     let rd = cholesky_correlation(&[1.0, 1.0, 0.3, 1.0, 1.0, 0.3, 0.3, 0.3, 1.0], 3, 1e-12)?;
     let fm = rd.factor_matrix();
     near((0..3).map(|k| fm[k] * fm[3 + k]).sum(), 1.0, 1e-12);

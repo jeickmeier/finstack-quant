@@ -6,7 +6,6 @@
 //! therefore double counted. The `leaf` rows of each factor must sum exactly
 //! to the matching aggregate field.
 
-use finstack_quant_attribution::long_rows::pnl_attribution_long_rows;
 use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, RatesCurvesAttribution, TaylorAttributionConfig,
     attribute_pnl,
@@ -18,6 +17,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumnData, TableEnvelope};
 use finstack_quant_core::types::{CurveId, Rate};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
@@ -40,6 +40,18 @@ fn curve(base: Date, rate: f64) -> DiscountCurve {
         .extrapolation(ExtrapolationPolicy::Extend)
         .build()
         .unwrap()
+}
+
+fn text_column<'a>(table: &'a TableEnvelope, name: &str) -> Vec<&'a str> {
+    let Some(TableColumnData::NullableString(values)) =
+        table.column(name).map(|column| &column.data)
+    else {
+        panic!("{name} column must be nullable text");
+    };
+    values
+        .iter()
+        .map(|value| value.as_deref().expect("long-table text is populated"))
+        .collect()
 }
 
 #[test]
@@ -84,13 +96,21 @@ fn leaf_rows_sum_to_their_factor_fields() {
         discount_total: rates,
         forward_total: Money::new(0.0, Currency::USD).unwrap(),
     });
-    let rows = pnl_attribution_long_rows(&pnl);
+    let table = pnl.to_long_table().unwrap();
+    let factors = text_column(&table, "factor");
+    let levels = text_column(&table, "level");
+    let Some(TableColumnData::NullableFloat64(amounts)) =
+        table.column("amount").map(|column| &column.data)
+    else {
+        panic!("amount column must be nullable float");
+    };
     let mut leaf: BTreeMap<&str, f64> = BTreeMap::new();
     let mut all: BTreeMap<&str, f64> = BTreeMap::new();
-    for row in &rows {
-        *all.entry(row.factor).or_default() += row.amount;
-        if row.level == "leaf" {
-            *leaf.entry(row.factor).or_default() += row.amount;
+    for ((factor, level), amount) in factors.iter().zip(&levels).zip(amounts) {
+        let amount = amount.expect("long-table amounts are populated");
+        *all.entry(factor).or_default() += amount;
+        if *level == "leaf" {
+            *leaf.entry(factor).or_default() += amount;
         }
     }
     for (factor, field) in [

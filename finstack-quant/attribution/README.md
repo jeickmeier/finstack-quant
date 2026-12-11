@@ -172,18 +172,18 @@ Two schema artifacts are checked in under
 | `translate_to_target_currency`                                                         | `target_currency`     | Post-hoc translation of a native-currency `PnlAttribution` into a reporting currency, adding `fx_translation_pnl` |
 | `attribute_pnl_many` | `spec` | Ordered instrument batch with shared `AttributionInputs` and one market reconstruction |
 | `AttributionInputs` | `spec` | Shared markets, dates and options for instrument batches |
-| `pnl_attribution_wide_row`, `PnlAttributionWideRow` | `long_rows` | Single-row aggregate projection used by Python `to_dataframe` |
 | `CreditFactorDetailOptions` | `credit_factor` | Controls optional per-issuer and per-bucket detail emitted by the canonical attribution methods |
 | `AttributionEnvelope`, `AttributionSpec`, `AttributionInputs`, `AttributionOptions`, `AttributionSchema`, `AttributionResult`, `AttributionResultEnvelope`, `default_attribution_metrics` | `spec` | JSON contract |
 | `attribute_return_contribution`, `ReturnContributionSpec`, `ReturnContributionResult`, `ReturnContributionPosition`, `ReturnContributionFactor`, `ReturnContributionWeighting`, `InstrumentContribution`, `GroupContribution`, `FactorContribution`, `BenchmarkRelativeContribution` | `return_contribution` | Single-period weight × return contribution |
-| `pnl_attribution_long_rows`, `pnl_attribution_carry_rows`, `pnl_attribution_credit_factor_rows`, `LongDetailRow` | `long_rows` | Long-format projection of a `PnlAttribution`, consumed by the Python DataFrame exports |
 | `ARTIFACTS` | `schema` | Published JSON Schema artifacts |
 
-`long_rows` and `schema` are the crate's only public submodules. Every other
-module in the layout above is `pub(crate)`; the `Module` column names where an
-item is defined, not an importable path — those items reach callers through the
-crate-root re-exports in [`lib.rs`](src/lib.rs). The `long_rows` and `schema`
-items are imported from their module.
+`schema` is the crate's only public submodule. Every other module in the
+layout above is `pub(crate)`; the `Module` column names where an item is
+defined, not an importable path — those items reach callers through the
+crate-root re-exports in [`lib.rs`](src/lib.rs). The `schema` items are
+imported from their module. The crate-private `long_rows` projections are
+published as the `PnlAttribution::to_table`, `to_long_table`,
+`to_carry_detail_table` and `to_credit_factor_table` exports.
 
 Sign, carry, currency, and residual conventions are documented in the crate
 rustdoc.

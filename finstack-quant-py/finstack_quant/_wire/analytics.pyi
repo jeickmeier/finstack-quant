@@ -266,7 +266,7 @@ Parses only the canonical snake_case wire values via [`std::str::FromStr`]:
 `daily`, `weekly`, `monthly`, `quarterly`, `semi_annual`, and `annual`.
 Aliases, whitespace padding and case variants are rejected.
 
-Ordering follows [`PeriodKind::rank`] (daily through annual). It is a
+Ordering is daily, weekly, monthly, quarterly, semi-annual, annual. It is a
 deterministic key order, not a chronology.
 """
 

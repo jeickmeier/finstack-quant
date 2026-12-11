@@ -220,7 +220,7 @@ impl RateQuoteShock<'_> {
 /// * `calibration` - Exact typed recipe retained when the curve was calibrated.
 /// * `context` - Market context supplying the recipe's pricing dependencies.
 /// * `bump` - Parallel or tenor-specific quote shock in basis points.
-pub fn bump_discount_curve_from_rate_calibration(
+pub(crate) fn bump_discount_curve_from_rate_calibration(
     curve: &DiscountCurve,
     calibration: &RateCalibrationRecipe,
     context: &MarketContext,

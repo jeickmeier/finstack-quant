@@ -297,7 +297,10 @@ impl CorrelationFactor {
     /// Returns [`CholeskyError::DimensionMismatch`] if `n * n` overflows or
     /// differs from the buffer length, or [`CholeskyError::NonFiniteInput`]
     /// for the first NaN or infinite entry. Dense finite matrices are valid.
-    pub fn from_parts(factor: Vec<f64>, n: usize) -> std::result::Result<Self, CholeskyError> {
+    pub(crate) fn from_parts(
+        factor: Vec<f64>,
+        n: usize,
+    ) -> std::result::Result<Self, CholeskyError> {
         check_square_finite(&factor, n)?;
         let triangular = is_exactly_lower_triangular(&factor, n);
         let apply_plan = build_apply_plan(&factor, n, triangular);

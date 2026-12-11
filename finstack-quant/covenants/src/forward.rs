@@ -391,7 +391,7 @@ pub trait ModelTimeSeries: Send + Sync {
 /// dates, dates before the reference date, and fewer than two independent MC
 /// samples. An undefined standardized lognormal threshold also returns an
 /// error. Inactive tests skip metric and springing lookups.
-pub fn forecast_covenant_generic<MTS: ModelTimeSeries>(
+pub(crate) fn forecast_covenant_generic<MTS: ModelTimeSeries>(
     covenant: &CovenantSpec,
     model: &MTS,
     periods: &[PeriodId],

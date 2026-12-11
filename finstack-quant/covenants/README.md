@@ -161,8 +161,8 @@ captured from the effective specification, including window-only covenants.
 
 ## Forward projection
 
-`forecast_covenant_generic(covenant, model, periods, config)` projects one
-covenant across reporting periods; `forecast_breaches_generic(engine, model,
+`forecast_covenant(covenant, series, config)` projects one covenant across
+the dates of a `DatedMetricSeries`; `forecast_breaches_generic(engine, model,
 periods, config)` sweeps a whole engine and returns `Vec<FutureBreach>`. The
 `model` argument is any `ModelTimeSeries` — a two-method trait
 (`get_scalar`, `period_end_date`) — so the crate has no dependency on the

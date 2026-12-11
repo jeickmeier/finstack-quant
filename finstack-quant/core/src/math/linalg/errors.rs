@@ -26,7 +26,7 @@ pub(super) const DIAGONAL_TOLERANCE: f64 = 1e-10;
 ///
 /// Symmetry, like the unit diagonal, holds exactly by construction; asymmetry
 /// above noise scale indicates a transposition or indexing bug in the caller.
-pub const SYMMETRY_TOLERANCE: f64 = 1e-10;
+pub(super) const SYMMETRY_TOLERANCE: f64 = 1e-10;
 
 /// Number of entries in an `n × n` row-major matrix, or `None` when `n * n`
 /// overflows `usize` (from `n = 65536` on 32-bit targets such as wasm32).

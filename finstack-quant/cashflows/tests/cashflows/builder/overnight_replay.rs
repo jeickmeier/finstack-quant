@@ -29,21 +29,25 @@ fn leading_weekend_carry_reuses_one_day_fixing_as_weight_grows() {
         .accumulator(360.0, OvernightRateConstraints::default())
         .expect("accumulator");
     let mut seen = Vec::new();
+    let mut replay = None;
     for cutoff in [january(5), january(6), january(7)] {
-        schedule
-            .advance(&mut accumulator, cutoff, |slice| {
-                seen.push(slice.observation_date);
-                Ok(if slice.observation_date == january(3) {
-                    0.03
-                } else {
-                    0.04
+        replay = Some(
+            schedule
+                .advance(&mut accumulator, cutoff, |slice| {
+                    seen.push(slice.observation_date);
+                    Ok(if slice.observation_date == january(3) {
+                        0.03
+                    } else {
+                        0.04
+                    })
                 })
-            })
-            .expect("incremental carry replay");
+                .expect("incremental carry replay"),
+        );
     }
     assert_eq!(seen, vec![january(3), january(6)]);
     let expected = ((1.0 + 0.03 * 2.0 / 360.0) * (1.0 + 0.04 / 360.0) - 1.0) * 360.0 / 3.0;
-    assert!((accumulator.result().expect("replay rate").projected_rate - expected).abs() < 1e-12);
+    let replay = replay.expect("replayed through the final cutoff");
+    assert!((replay.projected_rate - expected).abs() < 1e-12);
 }
 
 #[test]
@@ -231,7 +235,7 @@ fn observation_shift_rejects_an_empty_partial_window_without_advancing_state() {
     let mut state = schedule
         .accumulator(360.0, OvernightRateConstraints::default())
         .expect("empty accumulator");
-    let before = state.result().expect("initial state");
+    let before = format!("{state:?}");
     let error = schedule
         .advance(&mut state, january(12), constant_rate)
         .expect_err("positive contractual accrual cannot report a zero-weight rate");
@@ -240,7 +244,11 @@ fn observation_shift_rejects_an_empty_partial_window_without_advancing_state() {
             .to_string()
             .contains("empty shifted observation window")
     );
-    assert_eq!(state.result().expect("preserved state"), before);
+    assert_eq!(
+        format!("{state:?}"),
+        before,
+        "failed advance must preserve state"
+    );
     let result = schedule
         .advance(&mut state, january(14), constant_rate)
         .expect("complete replay remains possible after validation failure");
@@ -374,12 +382,17 @@ fn overflow_and_wrong_schedule_fail_without_changing_accumulated_state() {
         let mut state = schedule
             .accumulator(360.0, OvernightRateConstraints::default())
             .expect("accumulator");
+        let initial = format!("{state:?}");
         assert!(
             schedule
                 .advance(&mut state, january(13), |_| Ok(rate))
                 .is_err()
         );
-        assert_eq!(state.result().expect("unchanged state").weight_days, 0);
+        assert_eq!(
+            format!("{state:?}"),
+            initial,
+            "failed advance must preserve state"
+        );
         let different = OvernightObservationSchedule::compile(
             january(6),
             january(13),
@@ -392,7 +405,11 @@ fn overflow_and_wrong_schedule_fail_without_changing_accumulated_state() {
                 .advance(&mut state, january(13), constant_rate)
                 .is_err()
         );
-        assert_eq!(state.result().expect("unchanged state").weight_days, 0);
+        assert_eq!(
+            format!("{state:?}"),
+            initial,
+            "rejected schedule must preserve state"
+        );
         schedule
             .clone()
             .advance(&mut state, january(13), constant_rate)

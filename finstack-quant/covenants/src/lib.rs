@@ -2,8 +2,8 @@
 //!
 //! [`CovenantEngine`] evaluates [`CovenantSpec`] values from a
 //! [`CovenantMetricSource`]. [`ThresholdSchedule`] supports step-down limits,
-//! [`forecast_covenant_generic`] projects future compliance from any
-//! [`ModelTimeSeries`] ([`forecast_covenant`] from plain dated rows), and
+//! [`forecast_covenant`] projects future compliance from plain dated rows,
+//! [`forecast_breaches_generic`] sweeps an engine over any [`ModelTimeSeries`], and
 //! [`templates::covenant_template`] builds standard packages from a
 //! [`templates::CovenantTemplate`].
 //!
@@ -85,7 +85,7 @@ pub use engine::types::{
 };
 pub use forward::{
     CovenantForecast, CovenantForecastConfig, FutureBreach, ModelTimeSeries,
-    forecast_breaches_generic, forecast_covenant_generic,
+    forecast_breaches_generic,
 };
 pub use metric::{CovenantMetricId, CovenantMetricSource, HashMapMetricSource};
 pub use report::{CovenantReport, reports_table};

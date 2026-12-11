@@ -128,7 +128,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/rollup_spec.schema.json",
-      "bytes": 4046,
+      "bytes": 4052,
       "kind": "input",
       "path": "schemas/statements/1/rollup_spec.schema.json",
       "summary": "Target frequency and per-node methods for rolling statement results up to coarser periods.",
@@ -137,7 +137,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
-      "bytes": 125834,
+      "bytes": 125840,
       "kind": "output",
       "path": "schemas/statements/1/statement_result.schema.json",
       "summary": "Evaluated node values per period, with policy stamps.",

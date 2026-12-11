@@ -396,7 +396,7 @@ pub(crate) fn compute_float_leg_pv(
         irs.float_leg.compounding,
         FloatingLegCompounding::SimpleAverage
     ) {
-        return Err(crate::simple_average_unsupported());
+        return Err(crate::swap_legs::simple_average_unsupported());
     }
     irs.pv_float_leg(context, as_of)
 }

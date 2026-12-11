@@ -631,7 +631,7 @@ pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
 ///
 /// Checks matrix size, unit diagonal, coefficient bounds, symmetry, and
 /// positive semidefiniteness in that order. The diagonal check uses `1e-10`
-/// and the symmetry check uses [`SYMMETRY_TOLERANCE`]; positive
+/// and the symmetry check uses `1e-10`; positive
 /// semidefiniteness is tested with [`factor_correlation_matrix`].
 ///
 /// # Arguments
@@ -662,7 +662,7 @@ pub fn validate_correlation_matrix(
 /// # Arguments
 ///
 /// * `matrix` - Row-major correlation coefficients with a unit diagonal,
-///   symmetry within [`SYMMETRY_TOLERANCE`], and off-diagonals in `[-1, 1]`.
+///   symmetry within `1e-10`, and off-diagonals in `[-1, 1]`.
 /// * `n` - Number of correlated variables. Zero accepts the empty matrix.
 ///
 /// # Errors

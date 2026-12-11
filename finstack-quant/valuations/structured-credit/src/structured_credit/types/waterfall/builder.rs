@@ -55,10 +55,9 @@ impl Waterfall {
     ///
     /// # Errors
     ///
-    /// Returns `Error::Validation` when two tiers share a priority or
-    /// [`crate::structured_credit::validate_tiers`] reports a structural error
-    /// (duplicate ids, empty tiers, invalid weights or non-finite payment
-    /// parameters).
+    /// Returns `Error::Validation` when two tiers share a priority or the
+    /// tiers have a structural error (duplicate ids, empty tiers, invalid
+    /// weights or non-finite payment parameters).
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         if let Some(pair) = self
             .tiers

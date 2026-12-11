@@ -132,7 +132,7 @@ pub(crate) mod credit_decomposition;
 mod detail;
 pub(crate) mod execution;
 pub(crate) mod factors;
-pub mod long_rows;
+pub(crate) mod long_rows;
 pub(crate) mod metrics_based;
 pub(crate) mod model_params;
 pub(crate) mod parallel;

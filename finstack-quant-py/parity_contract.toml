@@ -1292,7 +1292,6 @@ public = [
 ]
 
 [crates.attribution.modules]
-long_rows = { python = "finstack_quant.attribution", status = "flattened", note = "Long-format detail-row projection backing PnlAttribution.to_arrow / to_pandas; LongDetailRow and row helpers remain Rust-only." }
 schema = { python = "finstack_quant.attribution.schema", status = "exists", note = "Registry-backed index/get/validate over the crate's published JSON Schemas; bound in WASM as the `schema` sub-namespace (plain objects instead of JSON text)." }
 
 # Rust-only surface (deliberate, tracked as a decision rather than drift):
@@ -1319,9 +1318,6 @@ schema = { python = "finstack_quant.attribution.schema", status = "exists", note
 #     (MarketSnapshot/MarketRestoreFlags)
 #   - return-contribution value types (spec/position/factor/group structs) —
 #     hosts pass the spec in its serde form and read the typed result wrapper
-#   - the long-rows projection (LongDetailRow, pnl_attribution_long_rows and
-#     siblings) — consumed by the Python DataFrame exports; not yet a
-#     standalone host API
 # Python passes the same typed AttributionInputs to attribute_pnl and
 # attribute_pnl_many. Instruments enter separately through their versioned
 # envelopes. attribute_pnl_envelope takes an AttributionEnvelope.

@@ -14,8 +14,8 @@ use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, ExecutionPolicy, MarketRestoreFlags, MarketSnapshot,
     ReturnContributionSpec, TaylorAttributionConfig, attribute_pnl, attribute_pnl_metrics_based,
-    attribute_return_contribution, default_waterfall_order, long_rows::pnl_attribution_long_rows,
-    pnl_bridge, translate_to_target_currency,
+    attribute_return_contribution, default_waterfall_order, pnl_bridge,
+    translate_to_target_currency,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_valuations::instruments::Instrument;
@@ -356,8 +356,8 @@ fn bench_hot_paths(c: &mut Criterion) {
 
     group.bench_function("long_rows_1_bond", |b| {
         b.iter(|| {
-            let rows = pnl_attribution_long_rows(black_box(&long_src));
-            black_box(rows);
+            let table = black_box(&long_src).to_long_table().unwrap();
+            black_box(table);
         });
     });
 

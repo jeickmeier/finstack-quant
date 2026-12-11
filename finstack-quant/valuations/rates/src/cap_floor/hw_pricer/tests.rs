@@ -629,38 +629,52 @@ fn compounded_moment_match_uses_date_specific_loadings_and_ou_covariance() {
     let kappa = 0.05;
     let sigma = 0.012;
     let model = HullWhiteParams::constant(kappa, sigma).expect("constant model");
-    let matched =
-        hw1f_compounded_rfr_moment_match(as_of, &model, &projection).expect("moment match");
+    let loadings = hw1f_observation_loadings(as_of, &model, &projection).expect("loadings");
+    let normal_vol =
+        hw1f_compounded_rfr_normal_vol(as_of, &model, &projection).expect("moment match");
+    let option_time = DayCount::Act365F
+        .year_fraction(as_of, projection.fixing_date, DayCountContext::default())
+        .expect("option time");
 
     assert!(
-        matched.observation_loadings.len() > 2,
+        loadings.len() > 2,
         "the compounded coupon should retain every stochastic observation"
     );
     assert!(
-        matched
-            .observation_loadings
-            .windows(2)
-            .any(
-                |pair| (pair[0].coupon_state_loading - pair[1].coupon_state_loading).abs()
-                    > 1.0e-12
-            ),
+        loadings.windows(2).any(|pair| (pair[0].coupon_state_loading
+            - pair[1].coupon_state_loading)
+            .abs()
+            > 1.0e-12),
         "date-specific coupon state loadings must not collapse to one scalar"
     );
 
     let h = 1.0e-4;
-    for loading in matched.observation_loadings.iter().take(3) {
-        let shifted_forward = |state: f64| {
-            ((1.0 + loading.projected_rate * loading.rate_accrual_year_fraction)
-                * (loading.bond_state_loading * state).exp()
-                - 1.0)
-                / loading.rate_accrual_year_fraction
+    for (exposure, loading) in projection
+        .observation_exposures
+        .iter()
+        .zip(&loadings)
+        .take(3)
+    {
+        let interval_time = DayCount::Act365F
+            .year_fraction(
+                exposure.observation_start,
+                exposure.observation_end,
+                DayCountContext::default(),
+            )
+            .expect("observation interval");
+        let factor = HwAffineOvernightFactor {
+            projected_rate: exposure.projected_rate,
+            rate_accrual_year_fraction: exposure.rate_accrual_year_fraction,
+            factor_accrual_year_fraction: exposure.factor_accrual_year_fraction,
+            bond_state_loading: hw1f_affine_b(kappa, interval_time),
         };
-        let finite_difference = (shifted_forward(h) - shifted_forward(-h)) / (2.0 * h);
+        let finite_difference = (factor.rate_at_state(h) - factor.rate_at_state(-h)) / (2.0 * h);
+        let expected = exposure.coupon_forward_derivative * finite_difference;
         assert!(
-            (loading.forward_state_loading - finite_difference).abs() < 1.0e-9,
-            "analytic interval state loading {} should match finite difference {}",
-            loading.forward_state_loading,
-            finite_difference
+            (loading.coupon_state_loading - expected).abs() < 1.0e-9,
+            "analytic coupon state loading {} should match finite difference {}",
+            loading.coupon_state_loading,
+            expected
         );
     }
 
@@ -672,12 +686,10 @@ fn compounded_moment_match_uses_date_specific_loadings_and_ou_covariance() {
             * (-(-2.0 * kappa * min_time).exp_m1())
             / (2.0 * kappa)
     };
-    let expected_variance: f64 = matched
-        .observation_loadings
+    let expected_variance: f64 = loadings
         .iter()
         .map(|left| {
-            matched
-                .observation_loadings
+            loadings
                 .iter()
                 .map(|right| {
                     left.coupon_state_loading
@@ -687,11 +699,7 @@ fn compounded_moment_match_uses_date_specific_loadings_and_ou_covariance() {
                 .sum::<f64>()
         })
         .sum();
-    assert!((matched.variance - expected_variance).abs() < 1.0e-15);
-    assert!(
-        (matched.normal_vol * matched.normal_vol * matched.option_time - matched.variance).abs()
-            < 1.0e-16
-    );
+    assert!((normal_vol * normal_vol * option_time - expected_variance).abs() < 1.0e-15);
 }
 
 #[test]
@@ -729,21 +737,31 @@ fn compounded_full_coupon_loading_and_ou_variance_have_independent_cross_checks(
     let kappa = 0.05;
     let sigma = 0.012;
     let model = HullWhiteParams::constant(kappa, sigma).expect("constant model");
-    let matched =
-        hw1f_compounded_rfr_moment_match(as_of, &model, &projection).expect("moment match");
-    let directions: Vec<f64> = (0..matched.observation_loadings.len())
-        .map(|index| 0.5 + index as f64 / matched.observation_loadings.len() as f64)
+    let loadings = hw1f_observation_loadings(as_of, &model, &projection).expect("loadings");
+    let normal_vol =
+        hw1f_compounded_rfr_normal_vol(as_of, &model, &projection).expect("moment match");
+    let option_time = DayCount::Act365F
+        .year_fraction(as_of, projection.fixing_date, DayCountContext::default())
+        .expect("option time");
+    let directions: Vec<f64> = (0..loadings.len())
+        .map(|index| 0.5 + index as f64 / loadings.len() as f64)
         .collect();
     let coupon_at_state = |scale: f64| {
         let factor = projection
             .observation_exposures
             .iter()
-            .zip(&matched.observation_loadings)
             .zip(&directions)
-            .map(|((exposure, loading), direction)| {
+            .map(|(exposure, direction)| {
+                let interval_time = DayCount::Act365F
+                    .year_fraction(
+                        exposure.observation_start,
+                        exposure.observation_end,
+                        DayCountContext::default(),
+                    )
+                    .expect("observation interval");
                 let shifted_rate = ((1.0
                     + exposure.projected_rate * exposure.rate_accrual_year_fraction)
-                    * (loading.bond_state_loading * scale * direction).exp()
+                    * (hw1f_affine_b(kappa, interval_time) * scale * direction).exp()
                     - 1.0)
                     / exposure.rate_accrual_year_fraction;
                 1.0 + shifted_rate * exposure.factor_accrual_year_fraction
@@ -753,8 +771,7 @@ fn compounded_full_coupon_loading_and_ou_variance_have_independent_cross_checks(
     };
     let h = 1.0e-5;
     let full_coupon_finite_difference = (coupon_at_state(h) - coupon_at_state(-h)) / (2.0 * h);
-    let analytic_directional_loading: f64 = matched
-        .observation_loadings
+    let analytic_directional_loading: f64 = loadings
         .iter()
         .zip(&directions)
         .map(|(loading, direction)| loading.coupon_state_loading * direction)
@@ -769,9 +786,9 @@ fn compounded_full_coupon_loading_and_ou_variance_have_independent_cross_checks(
     // the squared aggregate kernel piecewise between ordered observation times.
     let mut previous_time = 0.0;
     let mut kernel_variance = 0.0;
-    for (index, loading) in matched.observation_loadings.iter().enumerate() {
+    for (index, loading) in loadings.iter().enumerate() {
         let right_time = loading.fixing_time;
-        let kernel_coefficient: f64 = matched.observation_loadings[index..]
+        let kernel_coefficient: f64 = loadings[index..]
             .iter()
             .map(|item| item.coupon_state_loading * (-kappa * item.fixing_time).exp())
             .sum();
@@ -783,11 +800,10 @@ fn compounded_full_coupon_loading_and_ou_variance_have_independent_cross_checks(
             / (2.0 * kappa);
         previous_time = right_time;
     }
+    let variance = normal_vol * normal_vol * option_time;
     assert!(
-        (matched.variance - kernel_variance).abs() < 1.0e-15,
-        "OU covariance sum {} should equal independent kernel integral {}",
-        matched.variance,
-        kernel_variance
+        (variance - kernel_variance).abs() < 1.0e-15,
+        "OU covariance sum {variance} should equal independent kernel integral {kernel_variance}"
     );
 }
 

@@ -4,7 +4,7 @@ use super::policy::*;
 use super::state::*;
 use crate::bond::{Bond, CallPut, CashflowSpec, ReturnFloorKind};
 use finstack_quant_cashflows::builder::CouponType;
-use finstack_quant_cashflows::builder::{FloatingCouponReplayState, FloatingRateObservation};
+use finstack_quant_cashflows::builder::FloatingCouponReplayState;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -390,33 +390,23 @@ fn early_overnight_payment_finishes_published_lookback_carry() {
     let mut path = Vec::new();
     tree.sample_path_into(41, 0, false, &mut path)
         .expect("path");
-    let FloatingRateObservation::Overnight {
-        schedule,
-        day_count_basis,
-        constraints,
-    } = coupon.compiled.observation()
-    else {
-        unreachable!("overnight observation");
-    };
     let FloatingRateModel::Overnight(model) = &coupon.rate_model else {
         unreachable!("overnight model");
     };
-    let full = schedule
-        .accumulator(*day_count_basis, *constraints)
-        .and_then(|mut acc| {
-            schedule.advance(&mut acc, maturity, |slice| {
-                model.sources[&slice.observation_date].rate(&path)
-            })
+    let mut full = FloatingCouponReplayState::default();
+    coupon
+        .compiled
+        .capture_notional(&mut full, 100.0)
+        .expect("accrual-start notional");
+    coupon
+        .compiled
+        .advance_overnight(&mut full, maturity, |slice| {
+            model.sources[&slice.observation_date].rate(&path)
         })
         .expect("full known observations");
     let expected = coupon
         .compiled
-        .settle_index_rate(
-            100.0,
-            full.constrained_rate,
-            full.projected_rate,
-            coupon.compiled.period().accrual_factor,
-        )
+        .settle(&full)
         .expect("full coupon")
         .cash_amount;
     let config = BondLsmcConfig {
@@ -683,14 +673,18 @@ fn term_act365l_balance_segments_replay_the_full_coupon_leap_denominator() {
             unreachable!("term observation");
         };
         let index_rate = source.rate(&path).expect("term fixing");
+        let mut state = FloatingCouponReplayState::default();
+        coupon
+            .compiled
+            .capture_notional(&mut state, notional)
+            .expect("segment notional");
+        coupon
+            .compiled
+            .observe_term(&mut state, index_rate)
+            .expect("segment fixing");
         expected += coupon
             .compiled
-            .settle_index_rate(
-                notional,
-                index_rate,
-                index_rate,
-                coupon.compiled.period().accrual_factor,
-            )
+            .settle(&state)
             .expect("segment coupon")
             .cash_amount;
     }

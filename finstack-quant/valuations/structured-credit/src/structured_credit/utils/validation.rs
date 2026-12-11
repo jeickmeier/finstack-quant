@@ -56,7 +56,7 @@ fn wire_name(calculation: &PaymentCalculation) -> String {
 /// # Returns
 ///
 /// Diagnostic message for every violation found; empty when the tiers are valid.
-pub fn validate_tiers(tiers: &[WaterfallTier]) -> Vec<String> {
+pub(crate) fn validate_tiers(tiers: &[WaterfallTier]) -> Vec<String> {
     let mut errors = Vec::new();
 
     let mut seen_tier_ids = FxHashSet::default();
@@ -224,6 +224,69 @@ mod tests {
         let errors = validate_tiers(&tiers);
         assert_eq!(errors.len(), 1);
         assert!(errors[0].contains("has no recipients"), "{}", errors[0]);
+
+        let empty_residual = WaterfallTier::new("residual", 1, PaymentType::Residual);
+        assert!(validate_tiers(&[empty_residual]).is_empty());
+    }
+
+    fn fixed_fee_recipient(id: &str) -> Recipient {
+        Recipient::new(
+            id,
+            RecipientType::ServiceProvider("Trustee".to_string()),
+            PaymentCalculation::FixedAmount {
+                amount: Money::from((1_i64, Currency::USD)),
+                rounding: None,
+            },
+        )
+    }
+
+    #[test]
+    fn test_duplicate_recipient_ids_within_tier() {
+        let tier = WaterfallTier::new("tier-a", 1, PaymentType::Fee)
+            .add_recipient(fixed_fee_recipient("dup"))
+            .add_recipient(fixed_fee_recipient("dup"));
+
+        let errors = validate_tiers(&[tier]);
+        assert_eq!(errors.len(), 1);
+        assert!(
+            errors[0].contains("Duplicate recipient ID 'dup'"),
+            "{}",
+            errors[0]
+        );
+    }
+
+    #[test]
+    fn test_negative_recipient_weight_is_invalid() {
+        let tier = WaterfallTier::new("tier-a", 1, PaymentType::Fee).add_recipient(Recipient {
+            weight: Some(-0.25),
+            ..fixed_fee_recipient("r1")
+        });
+
+        let errors = validate_tiers(&[tier]);
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].contains("Invalid weight -0.25"), "{}", errors[0]);
+    }
+
+    #[test]
+    fn test_pro_rata_requires_positive_total_weight() {
+        let tier = WaterfallTier::new("tier-a", 1, PaymentType::Interest)
+            .allocation_mode(AllocationMode::ProRata)
+            .add_recipient(Recipient {
+                weight: Some(0.0),
+                ..fixed_fee_recipient("r1")
+            })
+            .add_recipient(Recipient {
+                weight: Some(0.0),
+                ..fixed_fee_recipient("r2")
+            });
+
+        let errors = validate_tiers(&[tier]);
+        assert_eq!(errors.len(), 1);
+        assert!(
+            errors[0].contains("invalid total weight 0"),
+            "{}",
+            errors[0]
+        );
     }
 
     fn paying_class_b(calculation: PaymentCalculation) -> Vec<String> {

@@ -110,7 +110,7 @@ impl From<Money> for AmountOrScalar {
 /// Returns a currency-mismatch error when monetary entries use different
 /// currencies, or an invalid-input error when scalar and monetary entries are
 /// mixed. Empty input is valid and yields `Ok(None)`.
-pub fn infer_series_value_type<'a, I>(values: I) -> Result<Option<NodeValueType>>
+pub(crate) fn infer_series_value_type<'a, I>(values: I) -> Result<Option<NodeValueType>>
 where
     I: IntoIterator<Item = &'a AmountOrScalar>,
 {

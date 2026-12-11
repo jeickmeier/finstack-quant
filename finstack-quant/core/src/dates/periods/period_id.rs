@@ -21,7 +21,7 @@ use core::str::FromStr;
 /// `daily`, `weekly`, `monthly`, `quarterly`, `semi_annual`, and `annual`.
 /// Aliases, whitespace padding and case variants are rejected.
 ///
-/// Ordering follows [`PeriodKind::rank`] (daily through annual). It is a
+/// Ordering is daily, weekly, monthly, quarterly, semi-annual, annual. It is a
 /// deterministic key order, not a chronology.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -78,7 +78,7 @@ impl PeriodKind {
     /// daily `0`, weekly `1`, monthly `2`, quarterly `3`, semi-annual `4`,
     /// annual `5` (record CORE-CONVENTIONS-014 #8).
     #[must_use]
-    pub const fn rank(self) -> u8 {
+    const fn rank(self) -> u8 {
         match self {
             PeriodKind::Daily => 0,
             PeriodKind::Weekly => 1,
