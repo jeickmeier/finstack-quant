@@ -352,11 +352,15 @@ async function compileJob(job, compile) {
 }
 
 // The shared module is too large for one reviewable file, so its declarations
-// are packed in order into `_common/part-<n>.ts` files below COMMON_PART_BYTES,
-// each importing the shared names it uses from the other parts, and
+// are packed in order into `_common/part-<n>.ts` files whose declarations stay
+// below COMMON_PART_BYTES (UTF-8), each importing the shared names it uses from
+// the other parts, and
 // `_common.ts` re-exports every part. The directory holds no `_common.ts`, so
 // the barrels do not publish it as a crate namespace.
 const COMMON_PART_BYTES = 400 * 1024;
+// The `check-added-large-files` pre-commit limit (`--maxkb=500`); a finished
+// part, import header included, must stay under it.
+const COMMON_PART_LIMIT_BYTES = 500 * 1024;
 
 function splitCommon(text) {
   const [banner, ...rest] = text.split('\n');
@@ -375,12 +379,13 @@ function splitCommon(text) {
   const parts = [[]];
   let size = 0;
   for (const declaration of declarations) {
-    if (size + declaration.length > COMMON_PART_BYTES && parts.at(-1).length) {
+    const bytes = Buffer.byteLength(declaration) + 1;
+    if (size + bytes > COMMON_PART_BYTES && parts.at(-1).length) {
       parts.push([]);
       size = 0;
     }
     parts.at(-1).push(declaration);
-    size += declaration.length + 2;
+    size += bytes;
   }
   const home = new Map();
   parts.forEach((part, index) => {
@@ -406,7 +411,10 @@ function splitCommon(text) {
           `import type { ${[...imports.get(owner)].sort(byCodeUnit).join(', ')} } from './part-${owner}.js';`
       );
     const header = [banner, ...lines].join('\n');
-    return [partUrl(index), `${header}\n\n${body}\n`];
+    const text = `${header}\n\n${body}\n`;
+    if (Buffer.byteLength(text) >= COMMON_PART_LIMIT_BYTES)
+      throw new Error(`_common/part-${index}.ts exceeds ${COMMON_PART_LIMIT_BYTES} bytes`);
+    return [partUrl(index), text];
   });
   const barrel = [
     banner,

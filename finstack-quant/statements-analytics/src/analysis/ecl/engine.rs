@@ -806,30 +806,6 @@ mod tests {
         measure_weighted(exposure, stage, &available, config)
     }
 
-    /// Stage from the remaining-window conditional origination PD and the
-    /// current cumulative PD over `min(maturity, 30y)`.
-    fn classify_stage_from_curves(
-        exposure: &Exposure,
-        current: &PdTermStructure,
-        origination: &PdTermStructure,
-        elapsed_years: f64,
-        config: &crate::analysis::StagingConfig,
-    ) -> Result<StageResult> {
-        let horizon = exposure.remaining_maturity_years.min(30.0);
-        let (Some(orig), Some(curr)) = (&exposure.origination_rating, &exposure.current_rating)
-        else {
-            return crate::analysis::classify_stage(exposure, 0.0, 0.0, config);
-        };
-        let start = origination.cumulative_pd(orig, elapsed_years)?;
-        let end = origination.cumulative_pd(orig, elapsed_years + horizon)?;
-        crate::analysis::classify_stage(
-            exposure,
-            current.cumulative_pd(curr, horizon)?,
-            (end - start) / (1.0 - start),
-            config,
-        )
-    }
-
     struct Staged {
         stage_result: StageResult,
         ecl_result: WeightedEclResult,
@@ -849,10 +825,14 @@ mod tests {
             weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
             lgd_override: None,
         };
-        let stage_result = classify_stage_from_curves(
+        let keyed = |source: &PdTermStructure| {
+            let PdTermStructure::Curve(curve) = source;
+            super::super::staging::Curves::from([(curve.rating.clone(), curve.clone())])
+        };
+        let stage_result = super::super::staging::classify_from_curves(
             exposure,
-            current,
-            origination,
+            &keyed(current),
+            &keyed(origination),
             elapsed_years,
             &crate::analysis::StagingConfig::default(),
         )

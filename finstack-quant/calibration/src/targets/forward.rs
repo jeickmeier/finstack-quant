@@ -680,7 +680,7 @@ mod tests {
             &quotes,
             &target.params.config,
             target.params.config.forward_curve.validation_tolerance,
-            true,
+            false,
         )
         .expect("bounded global solve should return its best curve");
         for period in curve.knots().windows(2) {
@@ -757,7 +757,7 @@ mod tests {
                 .expect("deposit parameter grid");
         assert_eq!(times, vec![0.25, 0.5]);
 
-        let (curve, report) = global::optimize(&target, &quotes, &config, 1e-8, true)
+        let (curve, report) = global::optimize(&target, &quotes, &config, 1e-8, false)
             .expect("multi-deposit global solve");
         assert!(report.success, "{}", report.convergence_reason);
         assert!((curve.rate_between(0.0, 0.25, 0.25).expect("3M rate") - 0.04).abs() < 1e-8);
@@ -826,7 +826,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
 
-        let (curve, report) = global::optimize(&target, &quotes, &config, 1e-8, true)
+        let (curve, report) = global::optimize(&target, &quotes, &config, 1e-8, false)
             .expect("mixed day-count deposit global solve");
         assert!(report.success, "{}", report.convergence_reason);
 

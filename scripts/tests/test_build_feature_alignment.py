@@ -28,7 +28,14 @@ TEST_BUILD = ("--workspace", "--exclude", "finstack-quant-py", "-e", "normal,bui
 
 @functools.cache
 def _features(*selection: str) -> dict[str, frozenset[str]]:
-    """Package (`name version`) -> enabled features for one cargo invocation."""
+    """Package (`name version`) -> each distinct feature set it is compiled with.
+
+    `cargo tree` prints a package once per compilation: a crate both a
+    proc-macro (host) and a library (target) depend on appears with two
+    feature lists when resolver v2 resolves them apart. Each list is kept as
+    one comma-joined entry rather than unioned, so a graph that compiles the
+    crate twice differs from one that compiles it once.
+    """
     cargo = shutil.which("cargo")
     if cargo is None:
         pytest.skip("cargo is not on PATH")
@@ -47,8 +54,8 @@ def _features(*selection: str) -> dict[str, frozenset[str]]:
         name = re.sub(r" \(.*\)$", "", package).strip()
         if not name:
             continue
-        features.setdefault(name, set()).update(feature for feature in enabled.split(",") if feature)
-    return {name: frozenset(enabled) for name, enabled in features.items()}
+        features.setdefault(name, set()).add(",".join(sorted(f for f in enabled.split(",") if f)))
+    return {name: frozenset(sets) for name, sets in features.items()}
 
 
 def _shared_drift(
@@ -56,12 +63,18 @@ def _shared_drift(
     baseline: dict[str, frozenset[str]],
     packages: set[str] | None = None,
 ) -> dict[str, tuple[list[str], list[str]]]:
-    """Return shared packages whose resolved feature sets differ between two graphs."""
+    """Return shared packages `current` compiles with a feature set `baseline` never builds.
+
+    Each entry maps a package to (feature sets only `current` compiles, feature
+    sets only `baseline` compiles). A compilation `baseline` has and `current`
+    lacks costs nothing; one `current` adds is a fresh build of that crate and
+    everything above it.
+    """
     shared = (set(current) & set(baseline)) if packages is None else (packages & set(current) & set(baseline))
     return {
         package: (sorted(current[package] - baseline[package]), sorted(baseline[package] - current[package]))
         for package in sorted(shared)
-        if current[package] != baseline[package]
+        if not current[package] <= baseline[package]
     }
 
 

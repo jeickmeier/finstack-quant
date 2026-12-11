@@ -447,98 +447,101 @@ pub(super) fn classify_stage_with_pds(
     })
 }
 
+/// Rating-keyed cumulative PD curves; each key is its curve's rating label.
+#[cfg(test)]
+pub(super) type Curves = indexmap::IndexMap<String, super::types::RawPdCurve>;
+
+/// Cap on the SICR lifetime-PD comparison horizon, in years.
+#[cfg(test)]
+const MAX_SICR_HORIZON_YEARS: f64 = 30.0;
+
+/// Stage an exposure from rating-keyed reporting and origination curves,
+/// feeding the conditional origination PD over the remaining window and
+/// the current cumulative PD to the live staging waterfall.
+#[cfg(test)]
+pub(super) fn classify_from_curves(
+    exposure: &Exposure,
+    current: &Curves,
+    origination: &Curves,
+    elapsed_years: f64,
+    config: &StagingConfig,
+) -> Result<StageResult> {
+    if !elapsed_years.is_finite() || elapsed_years < 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "elapsed_years must be finite and non-negative".into(),
+        ));
+    }
+    let pd = |curves: &Curves, rating: &str, t: f64| {
+        curves
+            .get(rating)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "rating '{rating}' is absent from its PD source"
+                ))
+            })?
+            .cumulative_pd(rating, t)
+    };
+    classify_stage_with_pds(exposure, config, || {
+        for (rating, source, snapshot) in [
+            (
+                exposure.origination_rating.as_ref(),
+                origination,
+                "origination",
+            ),
+            (exposure.current_rating.as_ref(), current, "current"),
+        ] {
+            if let Some(rating) = rating
+                && !source.contains_key(rating)
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{snapshot} rating '{rating}' is absent from its PD source"
+                )));
+            }
+        }
+        let (Some(orig), Some(curr)) = (&exposure.origination_rating, &exposure.current_rating)
+        else {
+            return Ok(None);
+        };
+        let horizon = exposure
+            .remaining_maturity_years
+            .min(MAX_SICR_HORIZON_YEARS);
+        let end_years = elapsed_years + horizon;
+        if !end_years.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "elapsed_years plus SICR horizon must be finite".into(),
+            ));
+        }
+        let orig_start = pd(origination, orig, elapsed_years)?;
+        let orig_end = pd(origination, orig, end_years)?;
+        if !(0.0..1.0).contains(&orig_start) || !(orig_start..=1.0).contains(&orig_end) {
+            return Err(finstack_quant_core::Error::Validation(
+                "Origination PDs must be finite and non-decreasing in [0, 1], with positive survival at elapsed_years".into(),
+            ));
+        }
+        Ok(Some((
+            (orig_end - orig_start) / (1.0 - orig_start),
+            pd(current, curr, horizon)?,
+        )))
+    })
+}
+
+#[cfg(test)]
+pub(super) fn curves<const N: usize>(entries: [(&str, Vec<(f64, f64)>); N]) -> Curves {
+    entries
+        .into_iter()
+        .map(|(rating, knots)| {
+            (
+                rating.to_string(),
+                super::types::RawPdCurve::new(rating, knots).expect("valid PD curve"),
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::ecl::types::{QualitativeFlags, RawPdCurve};
-    use indexmap::IndexMap;
-
-    /// Rating-keyed cumulative PD curves; each key is its curve's rating label.
-    type Curves = IndexMap<String, RawPdCurve>;
-
-    /// Cap on the SICR lifetime-PD comparison horizon, in years.
-    const MAX_SICR_HORIZON_YEARS: f64 = 30.0;
-
-    /// Stage an exposure from rating-keyed reporting and origination curves,
-    /// feeding the conditional origination PD over the remaining window and
-    /// the current cumulative PD to the live staging waterfall.
-    fn classify_from_curves(
-        exposure: &Exposure,
-        current: &Curves,
-        origination: &Curves,
-        elapsed_years: f64,
-        config: &StagingConfig,
-    ) -> Result<StageResult> {
-        if !elapsed_years.is_finite() || elapsed_years < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "elapsed_years must be finite and non-negative".into(),
-            ));
-        }
-        let pd = |curves: &Curves, rating: &str, t: f64| {
-            curves
-                .get(rating)
-                .ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(format!(
-                        "rating '{rating}' is absent from its PD source"
-                    ))
-                })?
-                .cumulative_pd(rating, t)
-        };
-        classify_stage_with_pds(exposure, config, || {
-            for (rating, source, snapshot) in [
-                (
-                    exposure.origination_rating.as_ref(),
-                    origination,
-                    "origination",
-                ),
-                (exposure.current_rating.as_ref(), current, "current"),
-            ] {
-                if let Some(rating) = rating
-                    && !source.contains_key(rating)
-                {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "{snapshot} rating '{rating}' is absent from its PD source"
-                    )));
-                }
-            }
-            let (Some(orig), Some(curr)) = (&exposure.origination_rating, &exposure.current_rating)
-            else {
-                return Ok(None);
-            };
-            let horizon = exposure
-                .remaining_maturity_years
-                .min(MAX_SICR_HORIZON_YEARS);
-            let end_years = elapsed_years + horizon;
-            if !end_years.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "elapsed_years plus SICR horizon must be finite".into(),
-                ));
-            }
-            let orig_start = pd(origination, orig, elapsed_years)?;
-            let orig_end = pd(origination, orig, end_years)?;
-            if !(0.0..1.0).contains(&orig_start) || !(orig_start..=1.0).contains(&orig_end) {
-                return Err(finstack_quant_core::Error::Validation(
-                    "Origination PDs must be finite and non-decreasing in [0, 1], with positive survival at elapsed_years".into(),
-                ));
-            }
-            Ok(Some((
-                (orig_end - orig_start) / (1.0 - orig_start),
-                pd(current, curr, horizon)?,
-            )))
-        })
-    }
-
-    fn curves<const N: usize>(entries: [(&str, Vec<(f64, f64)>); N]) -> Curves {
-        entries
-            .into_iter()
-            .map(|(rating, knots)| {
-                (
-                    rating.to_string(),
-                    RawPdCurve::new(rating, knots).expect("valid PD curve"),
-                )
-            })
-            .collect()
-    }
+    use crate::analysis::ecl::types::QualitativeFlags;
 
     fn make_pd_curve() -> Curves {
         // A simple BBB curve: cumulative PD increases over time

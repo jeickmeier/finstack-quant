@@ -63,13 +63,15 @@ num-traits = { version = "0.2", features = ["libm"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 finstack-quant-test-utils = { path = "../finstack-quant/test-utils", version = "0.11.0-dev.202610210600" }
+# `boundary_signatures.rs` parses the `src/api` exports from disk (native
+# only). These are the feature sets the proc-macro side already compiles, so
+# the test reuses those builds instead of adding target-side copies.
+syn = { version = "3", features = ["extra-traits", "full", "visit", "visit-mut"] }
+quote = "1"
+proc-macro2 = "1"
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"
-# `boundary_signatures.rs` parses the `src/api` exports
-syn = { version = "2", default-features = false, features = ["full", "parsing", "printing"] }
-quote = { version = "1", default-features = false }
-proc-macro2 = { version = "1", default-features = false }
 
 # Features
 #

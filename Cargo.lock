@@ -1321,7 +1321,7 @@ dependencies = [
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
- "syn 2.0.119",
+ "syn 3.0.3",
  "time",
  "wasm-bindgen",
  "wasm-bindgen-test",

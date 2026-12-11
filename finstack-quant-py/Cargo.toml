@@ -68,7 +68,9 @@ bitflags = { version = "2", features = ["std"] }
 
 [build-dependencies]
 # Same alignment for the proc-macro side: serde_derive and thiserror are built
-# against syn, and the WASM binding's macros enable these features on it.
+# against syn 3, and the workspace build turns these features on through
+# `wasm-bindgen-macro-support` (all four) and the workspace proc-macro crates
+# (`full`, `visit-mut`).
 syn = { version = "3", features = ["extra-traits", "full", "visit", "visit-mut"] }
 
 [lints]
