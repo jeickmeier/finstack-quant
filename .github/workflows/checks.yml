@@ -12,13 +12,25 @@ name: Checks
 # The per-test time cap is CI-only and reproduces with
 # `NEXTEST_PROFILE=ci mise run rust-test`. pr.yml runs it for every pull request,
 # nightly.yml every night on master (saving the caches pull requests restore),
-# and release.yml as a gate for a tagged release.
+# and release.yml as a gate for a tagged release. nightly.yml sets
+# `fast-tests-in-full-tier`, which skips Test Rust and Test Python: the same
+# run's full-checks.yml runs those suites under coverage, runs the notebooks
+# and saves both jobs' caches (see the input below).
 #
 # No workflow-level `concurrency`: as a called workflow it would share the
 # caller's group and cancel or deadlock the caller's run.
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      # Set only by a caller that also calls full-checks.yml with the same
+      # input in the same run. Rust coverage and Python coverage there run the
+      # fast suites Test Rust and Test Python run, so those two jobs are
+      # skipped here instead of building and running everything twice.
+      fast-tests-in-full-tier:
+        description: Skip Test Rust and Test Python; full-checks.yml runs their suites in this run
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -139,8 +151,9 @@ jobs:
           # master's cache.
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
-      # Test Python is the single writer of the uv cache; every job syncs the
-      # same uv.lock, so they share one key and concurrent saves would race.
+      # Test Python is the single writer of the uv cache (Python coverage in
+      # the nightly run, which skips Test Python); every job syncs the same
+      # uv.lock, so they share one key and concurrent saves would race.
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -206,7 +219,8 @@ jobs:
         run: rustup toolchain uninstall stable
 
       # Test Rust builds the same feature-aligned dependency graph and generator
-      # binaries (`--bins`) and is the single writer of this key.
+      # binaries (`--bins`) and is the single writer of this key (the ignored
+      # Rust suite in the nightly run, which skips Test Rust).
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -234,10 +248,13 @@ jobs:
 
   # ============================================
   # Test Rust — uninstrumented cargo nextest lib and integration tests under
-  # the `ci` profile, which reports tests slow at 20 s and kills them at 180 s
+  # the `ci` profile, which reports tests slow at 20 s and kills them at 60 s.
+  # Skipped under `fast-tests-in-full-tier`: Rust coverage in full-checks.yml
+  # runs the same tests, and the ignored Rust suite there saves this job's cache.
   # ============================================
   test-rust:
     name: Test Rust
+    if: ${{ !inputs.fast-tests-in-full-tier }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: prime-cache
@@ -284,10 +301,13 @@ jobs:
 
   # ============================================
   # Test Python — maturin build + the fast pytest suite, then every example
-  # notebook against that build
+  # notebook against that build. Skipped under `fast-tests-in-full-tier`:
+  # Python coverage in full-checks.yml runs the same tests and the notebooks,
+  # and saves this job's caches.
   # ============================================
   test-python:
     name: Test Python
+    if: ${{ !inputs.fast-tests-in-full-tier }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: prime-cache
