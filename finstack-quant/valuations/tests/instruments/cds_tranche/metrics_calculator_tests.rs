@@ -901,6 +901,145 @@ mod production_credit_audit {
             );
         }
     }
+
+    /// Two issuers on their own quoted curves, with recovery moved by `shift`
+    /// on the listed issuers: each moved issuer's curve is calibrated to its
+    /// unchanged quote at its own moved recovery. ISSUER-B recovers 25%.
+    fn issuer_recovery_market(shift: f64, moved: &[&str]) -> MarketContext {
+        use crate::instruments::test_support::credit::{
+            CalibratedHazardSpec, calibrated_hazard_curve_from_spec,
+        };
+        let mut market = replayable_market_context();
+        let original = market.get_credit_index("CDX.NA.IG.42").expect("index");
+        let mut issuers = BTreeMap::new();
+        let mut recoveries = BTreeMap::new();
+        for (id, spread, recovery) in [("ISSUER-A", 150.0, 0.4), ("ISSUER-B", 500.0, 0.25)] {
+            let recovery = if moved.contains(&id) {
+                recovery + shift
+            } else {
+                recovery
+            };
+            let hazard = Arc::new(
+                calibrated_hazard_curve_from_spec(CalibratedHazardSpec {
+                    source_market: &market,
+                    base_date: base_date(),
+                    curve_id: id,
+                    entity: id,
+                    discount_curve_id: "USD-OIS",
+                    pillars: &[(base_date() + time::Duration::days(5 * 365), spread)],
+                    recovery_rate: recovery,
+                    cds_valuation_convention: None,
+                    doc_clause: None,
+                })
+                .expect("issuer calibration"),
+            );
+            market = market
+                .insert(Arc::clone(&hazard))
+                .expect("insert market curve");
+            issuers.insert(id.to_owned(), hazard);
+            recoveries.insert(id.to_owned(), recovery);
+        }
+        let correlation = BaseCorrelationCurve::builder("FLAT-BC")
+            .knots([(3.0, 0.3), (100.0, 0.3)])
+            .build()
+            .expect("correlation");
+        // The index curve is built directly from hazard rates: constituent
+        // pricing never reads it, so it needs no quotes.
+        let index_curve = finstack_quant_core::market_data::term_structures::HazardCurve::builder(
+            original.index_credit_curve().id().as_str(),
+        )
+        .base_date(base_date())
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .recovery_rate(0.4)
+        .knots([(5.0, 0.02)])
+        .build()
+        .expect("index curve");
+        let index = CreditIndexData::builder()
+            .num_constituents(2)
+            .recovery_rate(0.4)
+            .index_credit_curve(Arc::new(index_curve))
+            .base_correlation_curve(Arc::new(correlation))
+            .issuer_curves(issuers)
+            .issuer_recovery_rates(recoveries)
+            .build()
+            .expect("index");
+        market
+            .insert(Arc::clone(index.index_credit_curve()))
+            .expect("insert market curve")
+            .insert(Arc::clone(index.base_correlation_curve()))
+            .expect("insert market curve")
+            .insert_credit_index("CDX.NA.IG.42", index)
+            .expect("dispersed credit index dependencies should exist")
+    }
+
+    #[test]
+    fn tranche_recovery01_moves_each_issuer_recovery_and_recalibrates_its_curve() {
+        let tranche = mezzanine_tranche();
+        let pv = |shift: f64, moved: &[&str]| {
+            tranche
+                .value_raw(&issuer_recovery_market(shift, moved), base_date())
+                .expect("value")
+        };
+        let central = |moved: &[&str]| (pv(0.01, moved) - pv(-0.01, moved)) / 2.0;
+        let both = ["ISSUER-A", "ISSUER-B"];
+        let expected = central(&both);
+        assert!(expected.abs() > 1e-6, "{expected}");
+
+        let result = tranche
+            .price_with_metrics(
+                &issuer_recovery_market(0.0, &[]),
+                base_date(),
+                &[MetricId::Recovery01],
+                crate::instruments::test_support::credit::pricing_options(),
+            )
+            .expect("recovery01 on constituent curves");
+        let get = |key: &str| *result.measures.get(key).unwrap_or_else(|| panic!("{key}"));
+        let total = get("recovery01");
+        assert!(
+            (total - expected).abs() < 1e-6 * expected.abs(),
+            "recovery01 {total} vs independently recalibrated issuers {expected}"
+        );
+        // Each issuer's part is its own recovery moved and its own curve
+        // recalibrated, the other issuer untouched.
+        for id in both {
+            let part = get(&format!("recovery01::{id}"));
+            let alone = central(&[id]);
+            assert!(
+                (part - alone).abs() < 1e-6 * alone.abs().max(1e-9),
+                "{id}: {part} vs {alone}"
+            );
+        }
+        // Recovery acts on each name separately, so the parts nearly add.
+        let parts = get("recovery01::ISSUER-A") + get("recovery01::ISSUER-B");
+        assert!(
+            (parts - total).abs() < 0.02 * total.abs(),
+            "{parts} vs {total}"
+        );
+    }
+
+    #[test]
+    fn tranche_recovery01_needs_quotes_on_every_issuer_curve() {
+        let mut market = issuer_recovery_market(0.0, &[]);
+        let quoted = market.get_hazard("ISSUER-B").expect("issuer curve");
+        let hand_built =
+            finstack_quant_core::market_data::term_structures::HazardCurve::builder("ISSUER-B")
+                .base_date(base_date())
+                .day_count(quoted.day_count())
+                .recovery_rate(0.25)
+                .knots([(5.0, 0.07)])
+                .build()
+                .expect("hand-built issuer curve");
+        market = market.insert(hand_built).expect("replace issuer curve");
+        let error = mezzanine_tranche()
+            .price_with_metrics(
+                &market,
+                base_date(),
+                &[MetricId::Recovery01],
+                crate::instruments::test_support::credit::pricing_options(),
+            )
+            .expect_err("an issuer curve with no quotes cannot hold them");
+        assert!(error.to_string().contains("calibration recipe"), "{error}");
+    }
 }
 
 #[test]

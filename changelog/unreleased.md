@@ -48,6 +48,14 @@
   hazard curve bootstrapped from one 1Y par CDS quote, the spread that keeps
   its 1% one-year default probability, so the tranche reference case computes
   `cs01`, `bucketed_cs01` and `recovery01` and its expected-loss pin holds.
+- **Breaking.** CDS tranche `recovery01` on constituent curves now shocks
+  every live issuer's recovery by 0.01, including issuers with their own
+  recovery rate, and recalibrates each distinct issuer curve to its unchanged
+  quotes. It publishes `recovery01::<curve>` for each issuer curve beside the
+  total. Before, it moved only the index recovery and recalibrated only the
+  index curve, which constituent pricing does not read, so issuer hazard
+  rates stayed frozen. Every issuer curve needs a calibration recipe; the
+  index curve no longer does. A homogeneous pool is unchanged.
 - **Breaking.** `hazard01` and `bucketed_hazard01` no longer reach portfolio
   totals or attribution. A portfolio position reports them scaled by its
   holding and the book publishes no total. A composite leaves them off its

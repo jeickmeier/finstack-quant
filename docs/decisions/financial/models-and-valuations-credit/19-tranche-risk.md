@@ -3,7 +3,12 @@
 > **Amended 2026-12-11 (owner).** `recovery01` has one definition: hold the
 > credit spread quotes constant, shock the recovery rate and recalibrate the
 > hazard rates used for pricing. The frozen-intensity election in this record
-> is withdrawn, and a hazard curve with no quotes to replay is an error. See
+> is withdrawn, and a hazard curve with no quotes to replay is an error. On
+> constituent curves every live issuer's recovery moves by 0.01 and each
+> distinct issuer curve is recalibrated to its own quotes at its own recovery
+> moved by the same amount; `recovery01` moves all issuers together and
+> `recovery01::<curve>` is one issuer curve's part. The index curve is not
+> read and needs no quotes there. See
 > [credit sensitivities](../valuations-framework/credit-sensitivities.md).
 
 - Decision status: **Accepted — complete checked tranche risk and default scenarios package, 2026-11-13**.
