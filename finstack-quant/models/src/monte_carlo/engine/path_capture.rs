@@ -110,6 +110,7 @@ impl PathCaptureConfig {
     /// `true` if the path should be recorded under the configured capture mode.
     /// For sampled capture this uses deterministic Bernoulli sampling, so the
     /// total number of `true` results is approximate.
+    #[inline]
     pub fn should_capture(&self, path_id: usize, num_paths: usize) -> bool {
         if !self.enabled {
             return false;

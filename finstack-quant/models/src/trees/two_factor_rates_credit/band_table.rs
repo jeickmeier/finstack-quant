@@ -2,6 +2,13 @@
 
 use std::ops::Range;
 
+#[derive(Debug, Clone, Copy)]
+struct BandRow {
+    start: usize,
+    low: usize,
+    len: usize,
+}
+
 /// Values of a per-node lattice quantity, held for one contiguous band of
 /// nodes per row.
 ///
@@ -13,10 +20,8 @@ use std::ops::Range;
 /// and never a value.
 #[derive(Debug, Clone)]
 pub struct BandTable<T> {
-    /// First entry of each row in `values`.
-    starts: Vec<usize>,
-    /// Lowest node index held for each row.
-    lows: Vec<usize>,
+    /// Per-row metadata packed into one contiguous array for single-load lookup.
+    rows: Vec<BandRow>,
     /// Row entries, concatenated.
     values: Vec<T>,
 }
@@ -24,8 +29,7 @@ pub struct BandTable<T> {
 impl<T> Default for BandTable<T> {
     fn default() -> Self {
         Self {
-            starts: Vec::new(),
-            lows: Vec::new(),
+            rows: Vec::new(),
             values: Vec::new(),
         }
     }
@@ -50,11 +54,13 @@ impl<T: Copy> BandTable<T> {
     ) -> Result<Self, E> {
         let mut table = Self::default();
         for (step, band) in bands.into_iter().enumerate() {
-            table.starts.push(table.values.len());
-            table.lows.push(band.start);
+            let start = table.values.len();
+            let low = band.start;
             for node in band {
                 table.values.push(value_at(step, node)?);
             }
+            let len = table.values.len() - start;
+            table.rows.push(BandRow { start, low, len });
         }
         Ok(table)
     }
@@ -72,16 +78,8 @@ impl<T: Copy> BandTable<T> {
     /// outside its band.
     #[inline]
     pub fn get(&self, step: usize, node: usize) -> Option<T> {
-        let offset = node.checked_sub(*self.lows.get(step)?)?;
-        let start = *self.starts.get(step)?;
-        let end = self
-            .starts
-            .get(step + 1)
-            .copied()
-            .unwrap_or(self.values.len());
-        let index = start + offset;
-        (index < end)
-            .then(|| self.values.get(index).copied())
-            .flatten()
+        let row = *self.rows.get(step)?;
+        let offset = node.wrapping_sub(row.low);
+        (offset < row.len).then(|| self.values[row.start + offset])
     }
 }

@@ -35,6 +35,9 @@ use crate::monte_carlo::traits::ProcessMetadata;
 use crate::rates::hull_white::HullWhiteParams;
 use finstack_quant_core::Result;
 use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_HW1F_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Validated Hull-White one-factor process parameters.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -244,8 +247,12 @@ impl HullWhite1FParams {
                 continue;
             }
             let segment_end = boundary.min(end);
-            let weight = (-self.model.kappa * (end - segment_end)).exp()
-                * -(-self.model.kappa * (segment_end - start)).exp_m1();
+            let local_weight = -(-self.model.kappa * (segment_end - start)).exp_m1();
+            let weight = if segment_end.to_bits() == end.to_bits() {
+                local_weight
+            } else {
+                (-self.model.kappa * (end - segment_end)).exp() * local_weight
+            };
             contribution += self.theta_at_time(start) * weight;
             start = segment_end;
             if start >= end {
@@ -278,13 +285,23 @@ impl HullWhite1FParams {
 /// Use `ExactHullWhite1F` discretization for best accuracy.
 #[derive(Debug, Clone)]
 pub struct HullWhite1FProcess {
+    id: u64,
     params: HullWhite1FParams,
 }
 
 impl HullWhite1FProcess {
     /// Create a new Hull-White 1F process.
     pub fn new(params: HullWhite1FParams) -> Self {
-        Self { params }
+        Self {
+            id: NEXT_HW1F_PROCESS_ID.fetch_add(1, Ordering::Relaxed),
+            params,
+        }
+    }
+
+    /// Monotonic identity for O(1) discretization cache matching.
+    #[inline]
+    pub(crate) fn instance_id(&self) -> u64 {
+        self.id
     }
 
     /// Borrow the validated process parameters.
@@ -335,6 +352,7 @@ impl StochasticProcess for HullWhite1FProcess {
     ///
     /// * `x` - Process state vector; `x[0]` is the short rate `r_t`.
     /// * `state` - Path-state bag written for the current time step.
+    #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         if !x.is_empty() {
             state.set_key(StateKey::ShortRate, x[0]);

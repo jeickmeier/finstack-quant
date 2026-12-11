@@ -8,10 +8,42 @@
 //! When correlation is present, applies Cholesky decomposition to generate
 //! correlated Brownian motions.
 
-use crate::monte_carlo::discretization::qe_common::qe_step_variance;
+use crate::monte_carlo::discretization::qe_common::{
+    QeStepConstants, qe_regime_from_constants, qe_step_variance,
+};
 use crate::monte_carlo::process::credit_line::{CreditLineProcess, InterestRateSpec};
-use crate::monte_carlo::traits::Discretization;
+use crate::monte_carlo::traits::{Discretization, StepInterval};
 use finstack_quant_core::math::linalg::{CorrelationFactor, factor_correlation_matrix};
+use finstack_quant_core::math::time_grid::TimeGrid;
+
+#[derive(Debug, Clone, Copy)]
+enum PreparedRateStep {
+    Fixed,
+    Floating {
+        exp_kappa_dt: f64,
+        theta_contribution: f64,
+        std_dev: f64,
+    },
+    DeterministicForward {
+        rate: f64,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PreparedCreditLineStep {
+    t_bits: u64,
+    dt_bits: u64,
+    util_exp_kappa_dt: f64,
+    util_std: f64,
+    rate: PreparedRateStep,
+    cir_qe: QeStepConstants,
+}
+
+#[derive(Debug, Clone)]
+struct PreparedCreditLine {
+    process_id: u64,
+    steps: Vec<PreparedCreditLineStep>,
+}
 
 /// Discretization scheme for revolving credit process.
 ///
@@ -26,6 +58,9 @@ pub struct CreditLineDiscretization {
     /// Pivoted Cholesky factor of correlation matrix (if correlation is used), in
     /// original variable order [utilization, rate, credit].
     cholesky_factor: Option<CorrelationFactor>,
+    /// Per-step precomputed OU, short-rate, and CIR-QE constants populated by
+    /// [`Discretization::prepare`].
+    prepared: Option<PreparedCreditLine>,
 }
 
 impl CreditLineDiscretization {
@@ -45,7 +80,10 @@ impl CreditLineDiscretization {
             .map(|matrix| factor_correlation_matrix(matrix.as_flattened(), 3))
             .transpose()?;
 
-        Ok(Self { cholesky_factor })
+        Ok(Self {
+            cholesky_factor,
+            prepared: None,
+        })
     }
 
     /// Create from process (test convenience method).
@@ -221,6 +259,132 @@ impl CreditLineDiscretization {
     }
 }
 impl Discretization<CreditLineProcess> for CreditLineDiscretization {
+    fn prepare(&mut self, process: &CreditLineProcess, time_grid: &TimeGrid) {
+        self.prepared = None;
+        let num_steps = time_grid.num_steps();
+        if num_steps == 0 {
+            return;
+        }
+        let params = process.get_params();
+        let util = &params.utilization;
+        let cir = &params.credit_spread.cir;
+        let time_offset = params.time_offset;
+
+        let mut steps = Vec::with_capacity(num_steps);
+        for idx in 0..num_steps {
+            let t = time_grid.time(idx);
+            let dt = time_grid.dt(idx);
+
+            let util_exp_kappa_dt = (-util.kappa * dt).exp();
+            let util_std = if (util.kappa * dt).abs() < 1e-8 {
+                util.sigma * dt.sqrt()
+            } else {
+                util.sigma * ((1.0 - (-2.0 * util.kappa * dt).exp()) / (2.0 * util.kappa)).sqrt()
+            };
+
+            let rate = match &params.interest_rate {
+                InterestRateSpec::Fixed { .. } => PreparedRateStep::Fixed,
+                InterestRateSpec::Floating { params: hw, .. } => {
+                    let kappa = hw.model.kappa;
+                    let Ok(sigma_var) = hw.sigma_variance(time_offset + t, dt) else {
+                        return;
+                    };
+                    PreparedRateStep::Floating {
+                        exp_kappa_dt: (-kappa * dt).exp(),
+                        theta_contribution: hw.theta_mean_contribution(time_offset + t, dt),
+                        std_dev: sigma_var.sqrt(),
+                    }
+                }
+                InterestRateSpec::DeterministicForward { times, rates } => {
+                    PreparedRateStep::DeterministicForward {
+                        rate: crate::monte_carlo::process::credit_line::interpolate_rate(
+                            time_offset + t + dt,
+                            times,
+                            rates,
+                        ),
+                    }
+                }
+            };
+
+            steps.push(PreparedCreditLineStep {
+                t_bits: t.to_bits(),
+                dt_bits: dt.to_bits(),
+                util_exp_kappa_dt,
+                util_std,
+                rate,
+                cir_qe: QeStepConstants::new(cir.kappa, cir.theta, cir.sigma, dt),
+            });
+        }
+        self.prepared = Some(PreparedCreditLine {
+            process_id: process.instance_id(),
+            steps,
+        });
+    }
+
+    #[inline]
+    fn step_at(
+        &self,
+        interval: StepInterval,
+        process: &CreditLineProcess,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+    ) -> finstack_quant_core::Result<()> {
+        if let Some(prep) = &self.prepared
+            && prep.process_id == process.instance_id()
+            && let Some(&s) = prep.steps.get(interval.index)
+            && s.t_bits == interval.t.to_bits()
+            && s.dt_bits == interval.dt.to_bits()
+            && x.len() == 3
+            && z.len() == 3
+            && work.len() >= self.work_size(process)
+        {
+            let mut z_buf = [0.0_f64; 3];
+            let z_corr: &[f64] = if let Some(ref chol) = self.cholesky_factor {
+                chol.apply(z, &mut z_buf).map_err(|err| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "correlating credit-line shocks: {err}"
+                    ))
+                })?;
+                &z_buf
+            } else {
+                z
+            };
+
+            let params = process.get_params();
+            let util = &params.utilization;
+            let theta = spread_linked_target(
+                util.theta,
+                util.spread_sensitivity,
+                x[2].max(0.0),
+                params.credit_spread.initial,
+            );
+            x[0] = (theta + (x[0] - theta) * s.util_exp_kappa_dt + s.util_std * z_corr[0])
+                .clamp(0.0, 1.0);
+
+            match s.rate {
+                PreparedRateStep::Fixed => {}
+                PreparedRateStep::Floating {
+                    exp_kappa_dt,
+                    theta_contribution,
+                    std_dev,
+                } => {
+                    let mean = x[1] * exp_kappa_dt + theta_contribution;
+                    x[1] = mean + std_dev * z_corr[1];
+                }
+                PreparedRateStep::DeterministicForward { rate } => {
+                    x[1] = rate;
+                }
+            }
+
+            let cir = &params.credit_spread.cir;
+            x[2] = qe_regime_from_constants(x[2], cir.sigma, interval.dt, 1.5, s.cir_qe)
+                .sample(z_corr[2])?;
+            return Ok(());
+        }
+        self.step(process, interval.t, interval.dt, x, z, work)
+    }
+
     fn step(
         &self,
         process: &CreditLineProcess,
@@ -549,5 +713,105 @@ mod tests {
         // A constant theta has the exact OU mean, without step-size bias.
         let expected = 0.03 + (0.04 - 0.03) * (-0.1_f64 * 0.01).exp();
         assert!((x[1] - expected).abs() < 1e-14);
+    }
+
+    #[test]
+    fn prepared_step_at_matches_direct_bits_across_rate_specs_and_invalidates() {
+        let corr = [[1.0, 0.2, 0.3], [0.2, 1.0, 0.15], [0.3, 0.15, 1.0]];
+        let grid = TimeGrid::uniform(1.0, 12).expect("uniform 12-step grid");
+        let specs = [
+            InterestRateSpec::Fixed { rate: 0.045 },
+            InterestRateSpec::Floating {
+                params: HullWhite1FParams::with_time_dependent_theta(
+                    0.5,
+                    0.012,
+                    vec![0.02, 0.04, 0.03],
+                    vec![0.0, 0.3, 0.7],
+                )
+                .expect("valid hw1f"),
+                initial: 0.03,
+            },
+            InterestRateSpec::DeterministicForward {
+                times: vec![0.0, 0.5, 1.5],
+                rates: vec![0.025, 0.035, 0.045],
+            },
+        ];
+
+        let mut alt_process = None;
+        for rate_spec in specs {
+            let params = CreditLineProcessParams::new(
+                UtilizationParams::new(0.6, 0.55, 0.12)
+                    .expect("util")
+                    .with_spread_sensitivity(0.2)
+                    .expect("sensitivity"),
+                rate_spec,
+                CreditSpreadParams::new(0.4, 0.02, 0.08, 0.018).expect("spread"),
+            )
+            .with_correlation(corr)
+            .with_time_offset(0.15);
+            let proc = CreditLineProcess::new(params);
+            let mut prepared = CreditLineDiscretization::from_process(&proc).expect("disc");
+            prepared.prepare(&proc, &grid);
+            assert!(prepared.prepared.is_some());
+            let direct = CreditLineDiscretization::from_process(&proc).expect("disc");
+
+            let mut x_prep = [0.5, 0.03, 0.018];
+            let mut x_dir = x_prep;
+            let mut w_prep = vec![0.0; prepared.work_size(&proc)];
+            let mut w_dir = vec![0.0; direct.work_size(&proc)];
+            for i in 0..grid.num_steps() {
+                let z = [
+                    ((i as f64 + 1.0) * 0.27).sin(),
+                    ((i as f64 + 2.0) * 0.41).cos(),
+                    ((i as f64 + 3.0) * 0.53).sin(),
+                ];
+                let iv = StepInterval {
+                    index: i,
+                    t: grid.time(i),
+                    dt: grid.dt(i),
+                };
+                prepared
+                    .step_at(iv, &proc, &mut x_prep, &z, &mut w_prep)
+                    .expect("prepared credit line step");
+                direct
+                    .step(&proc, iv.t, iv.dt, &mut x_dir, &z, &mut w_dir)
+                    .expect("direct credit line step");
+                for k in 0..3 {
+                    assert_eq!(x_prep[k].to_bits(), x_dir[k].to_bits());
+                }
+            }
+
+            if let Some(ref other) = alt_process {
+                let mut x_o_prep = [0.4, 0.03, 0.018];
+                let mut x_o_dir = x_o_prep;
+                let iv = StepInterval {
+                    index: 2,
+                    t: grid.time(2),
+                    dt: grid.dt(2),
+                };
+                prepared
+                    .step_at(iv, other, &mut x_o_prep, &[0.5, -0.4, 0.3], &mut w_prep)
+                    .expect("fallback different process");
+                direct
+                    .step(
+                        other,
+                        iv.t,
+                        iv.dt,
+                        &mut x_o_dir,
+                        &[0.5, -0.4, 0.3],
+                        &mut w_dir,
+                    )
+                    .expect("direct other process");
+                for k in 0..3 {
+                    assert_eq!(x_o_prep[k].to_bits(), x_o_dir[k].to_bits());
+                }
+            } else {
+                alt_process = Some(proc.clone());
+            }
+
+            let empty = TimeGrid::from_times(vec![0.0]).expect("empty grid");
+            prepared.prepare(&proc, &empty);
+            assert!(prepared.prepared.is_none());
+        }
     }
 }

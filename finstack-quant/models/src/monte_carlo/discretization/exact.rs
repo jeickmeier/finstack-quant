@@ -29,6 +29,8 @@ struct PreparedGbmStep {
 /// from it (a non-flat rate curve); otherwise it is the constant `(r - q)·Δt`.
 #[derive(Debug, Clone, Default)]
 pub struct ExactGbm {
+    /// Process identity for which `prepared` steps were computed.
+    prepared_process_id: Option<u64>,
     /// Per-step constants populated by [`Discretization::prepare`]. Empty until
     /// prepared, in which case `step` computes drift and `σ√Δt` inline.
     prepared: Vec<PreparedGbmStep>,
@@ -38,6 +40,7 @@ impl ExactGbm {
     /// Create a new exact GBM discretization.
     pub fn new() -> Self {
         Self {
+            prepared_process_id: None,
             prepared: Vec::new(),
         }
     }
@@ -49,6 +52,11 @@ impl Discretization<GbmProcess> for ExactGbm {
         process: &GbmProcess,
         time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) {
+        if time_grid.num_steps() == 0 {
+            self.prepared.clear();
+            self.prepared_process_id = None;
+            return;
+        }
         let params = process.params();
         let half_sigma_sq = 0.5 * params.sigma * params.sigma;
         let drift_schedule = process.drift_schedule();
@@ -69,6 +77,7 @@ impl Discretization<GbmProcess> for ExactGbm {
                 }
             })
             .collect();
+        self.prepared_process_id = Some(process.instance_id());
     }
 
     #[inline]
@@ -80,7 +89,8 @@ impl Discretization<GbmProcess> for ExactGbm {
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        if let Some(c) = self.prepared.get(interval.index)
+        if self.prepared_process_id == Some(process.instance_id())
+            && let Some(c) = self.prepared.get(interval.index)
             && c.t.to_bits() == interval.t.to_bits()
             && c.dt.to_bits() == interval.dt.to_bits()
         {
@@ -133,16 +143,31 @@ pub(crate) fn gbm_growth(drift: f64, sigma: f64, dt: f64, z: f64) -> f64 {
     (drift + sigma * dt.sqrt() * z).exp()
 }
 
+/// Per-step precomputed multi-GBM coefficients for a prepared time grid.
+#[derive(Debug, Clone)]
+struct PreparedMultiGbm {
+    process_id: u64,
+    dim: usize,
+    /// `(t.to_bits(), dt.to_bits())` per grid interval.
+    intervals: Vec<(u64, u64)>,
+    /// Flat row-major `[step * dim + asset]`: `(mu_i - 0.5 * sigma_i^2) * dt`.
+    drift_terms: Vec<f64>,
+    /// Flat row-major `[step * dim + asset]`: `sigma_i * sqrt(dt)`.
+    vol_sqrt_dts: Vec<f64>,
+}
+
 /// Exact discretization for multi-factor GBM.
 ///
 /// Each factor evolves independently (or with correlation applied upstream).
 #[derive(Debug, Clone, Default)]
-pub struct ExactMultiGbm;
+pub struct ExactMultiGbm {
+    prepared: Option<PreparedMultiGbm>,
+}
 
 impl ExactMultiGbm {
     /// Create a new exact multi-GBM discretization.
     pub fn new() -> Self {
-        Self
+        Self { prepared: None }
     }
 }
 
@@ -178,6 +203,52 @@ fn recover_rate_coefficients<P: StochasticProcess>(
     Ok((ctx.probe_drift[index], ctx.probe_diffusion[index]))
 }
 
+fn step_multi_gbm_with_work<P: StochasticProcess>(
+    process: &P,
+    t: f64,
+    dt: f64,
+    x: &mut [f64],
+    z: &[f64],
+    work: &mut [f64],
+) -> finstack_quant_core::Result<()> {
+    let dim = process.dim();
+
+    // Work buffer layout: drift, diffusion, probe state, probe drift, probe diffusion.
+    let (drift_vec, rest) = work.split_at_mut(dim);
+    let (diff_vec, rest) = rest.split_at_mut(dim);
+    let (probe_state, rest) = rest.split_at_mut(dim);
+    let (probe_drift, probe_diffusion) = rest.split_at_mut(dim);
+
+    process.drift(t, x, drift_vec);
+    process.diffusion(t, x, diff_vec)?;
+    let mut recovery_ctx = RateRecoveryContext {
+        process,
+        t,
+        probe_state,
+        probe_drift,
+        probe_diffusion,
+    };
+
+    // For diagonal diffusion: S_i(t+dt) = S_i(t) exp((μ_i - ½σ_i²)dt + σ_i√dt Z_i)
+    let sqrt_dt = dt.sqrt();
+    for i in 0..dim {
+        // Zero is an absorbing boundary for multiplicative GBM dynamics, so
+        // skip the rate reconstruction that would otherwise evaluate 0 / 0.
+        if x[i] == 0.0 {
+            continue;
+        }
+
+        let (mu, sigma) =
+            recover_rate_coefficients(&mut recovery_ctx, x, drift_vec[i], diff_vec[i], i)?;
+
+        let drift_term = (mu - 0.5 * sigma * sigma) * dt;
+        let diffusion_term = sigma * sqrt_dt * z[i];
+
+        x[i] *= (drift_term + diffusion_term).exp();
+    }
+    Ok(())
+}
+
 // The `ProportionalDiffusion` bound is load-bearing: this scheme recovers
 // per-asset rate coefficients as `μ/x` and `σ/x` and exponentiates, which is
 // exact only when drift and diffusion are proportional to the state. Without
@@ -187,55 +258,107 @@ impl<P> Discretization<P> for ExactMultiGbm
 where
     P: StochasticProcess + ProportionalDiffusion,
 {
+    fn prepare(&mut self, process: &P, time_grid: &finstack_quant_core::math::time_grid::TimeGrid) {
+        self.prepared = None;
+        let Some(process_id) = process.cache_instance_id() else {
+            return;
+        };
+        let dim = process.dim();
+        let num_steps = time_grid.num_steps();
+        if dim == 0 || num_steps == 0 {
+            return;
+        }
+        let ones = vec![1.0; dim];
+        let mut mu = vec![0.0; dim];
+        let mut sigma = vec![0.0; dim];
+        let mut intervals = Vec::with_capacity(num_steps);
+        let mut drift_terms = Vec::with_capacity(num_steps * dim);
+        let mut vol_sqrt_dts = Vec::with_capacity(num_steps * dim);
+
+        for step in 0..num_steps {
+            let t = time_grid.time(step);
+            let dt = time_grid.dt(step);
+            let sqrt_dt = dt.sqrt();
+            process.drift(t, &ones, &mut mu);
+            if process.diffusion(t, &ones, &mut sigma).is_err() {
+                return;
+            }
+            if !mu.iter().all(|v| v.is_finite()) || !sigma.iter().all(|v| v.is_finite()) {
+                return;
+            }
+            intervals.push((t.to_bits(), dt.to_bits()));
+            for i in 0..dim {
+                drift_terms.push((mu[i] - 0.5 * sigma[i] * sigma[i]) * dt);
+                vol_sqrt_dts.push(sigma[i] * sqrt_dt);
+            }
+        }
+        self.prepared = Some(PreparedMultiGbm {
+            process_id,
+            dim,
+            intervals,
+            drift_terms,
+            vol_sqrt_dts,
+        });
+    }
+
+    #[inline]
+    fn step_at(
+        &self,
+        interval: StepInterval,
+        process: &P,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+    ) -> finstack_quant_core::Result<()> {
+        if let Some(prep) = &self.prepared
+            && process.cache_instance_id() == Some(prep.process_id)
+            && prep.dim == process.dim()
+            && x.len() >= prep.dim
+            && z.len() >= prep.dim
+            && let Some(&(t_bits, dt_bits)) = prep.intervals.get(interval.index)
+            && t_bits == interval.t.to_bits()
+            && dt_bits == interval.dt.to_bits()
+        {
+            let dim = prep.dim;
+            let offset = interval.index * dim;
+            let drifts = &prep.drift_terms[offset..offset + dim];
+            let vols = &prep.vol_sqrt_dts[offset..offset + dim];
+            for i in 0..dim {
+                if x[i] == 0.0 {
+                    continue;
+                }
+                x[i] *= (drifts[i] + vols[i] * z[i]).exp();
+            }
+            return Ok(());
+        }
+        self.step(process, interval.t, interval.dt, x, z, work)
+    }
+
     fn step(
         &self,
         process: &P,
-        _t: f64,
+        t: f64,
         dt: f64,
         x: &mut [f64],
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        let dim = process.dim();
-
-        // Work buffer layout: drift, diffusion, probe state, probe drift, probe diffusion.
-        let (drift_vec, rest) = work.split_at_mut(dim);
-        let (diff_vec, rest) = rest.split_at_mut(dim);
-        let (probe_state, rest) = rest.split_at_mut(dim);
-        let (probe_drift, probe_diffusion) = rest.split_at_mut(dim);
-
-        process.drift(_t, x, drift_vec);
-        process.diffusion(_t, x, diff_vec)?;
-        let mut recovery_ctx = RateRecoveryContext {
-            process,
-            t: _t,
-            probe_state,
-            probe_drift,
-            probe_diffusion,
-        };
-
-        // For diagonal diffusion: S_i(t+dt) = S_i(t) exp((μ_i - ½σ_i²)dt + σ_i√dt Z_i)
-        let sqrt_dt = dt.sqrt();
-        for i in 0..dim {
-            // Zero is an absorbing boundary for multiplicative GBM dynamics, so
-            // skip the rate reconstruction that would otherwise evaluate 0 / 0.
-            if x[i] == 0.0 {
-                continue;
-            }
-
-            let (mu, sigma) =
-                recover_rate_coefficients(&mut recovery_ctx, x, drift_vec[i], diff_vec[i], i)?;
-
-            let drift_term = (mu - 0.5 * sigma * sigma) * dt;
-            let diffusion_term = sigma * sqrt_dt * z[i];
-
-            x[i] *= (drift_term + diffusion_term).exp();
+        let req = 5 * process.dim();
+        if work.len() < req {
+            let mut fallback = vec![0.0; req];
+            return step_multi_gbm_with_work(process, t, dt, x, z, &mut fallback);
         }
-        Ok(())
+        step_multi_gbm_with_work(process, t, dt, x, z, work)
     }
 
     fn work_size(&self, process: &P) -> usize {
-        5 * process.dim() // drift + diffusion + subnormal probe buffers
+        if self.prepared.as_ref().is_some_and(|p| {
+            process.cache_instance_id() == Some(p.process_id) && p.dim == process.dim()
+        }) {
+            0
+        } else {
+            5 * process.dim() // drift + diffusion + subnormal probe buffers
+        }
     }
 }
 
@@ -472,6 +595,52 @@ mod tests {
     }
 
     #[test]
+    fn exact_gbm_process_swap_reschedule_and_empty_grid_invalidate_cache() {
+        use super::super::super::process::gbm::DriftSchedule;
+        use finstack_quant_core::math::time_grid::TimeGrid;
+        use std::sync::Arc;
+
+        let params = GbmParams::new(0.04, 0.01, 0.25).unwrap();
+        let sched = Arc::new(
+            DriftSchedule::new(vec![0.0, 0.25, 0.7, 1.0], vec![0.0, 0.01, 0.025, 0.03]).unwrap(),
+        );
+        let process = GbmProcess::new(params).with_drift_schedule(sched);
+        let grid = TimeGrid::from_times(vec![0.0, 0.15, 0.25, 0.6, 1.0]).unwrap();
+
+        let inline = ExactGbm::new();
+        let mut prepared = ExactGbm::new();
+        prepared.prepare(&process, &grid);
+
+        let other = GbmProcess::new(GbmParams::new(0.12, 0.0, 0.65).unwrap());
+        let rescheduled = process.clone().with_drift_schedule(Arc::new(
+            DriftSchedule::new(vec![0.0, 0.5, 1.0], vec![0.0, 0.09, 0.14]).unwrap(),
+        ));
+        let iv0 = StepInterval {
+            index: 0,
+            t: grid.time(0),
+            dt: grid.dt(0),
+        };
+        let mut work = vec![];
+        for swapped in [&other, &rescheduled] {
+            let mut x_swapped = vec![100.0];
+            let mut x_expected = vec![100.0];
+            prepared
+                .step_at(iv0, swapped, &mut x_swapped, &[0.9], &mut work)
+                .expect("swapped process fallback");
+            inline
+                .step(swapped, iv0.t, iv0.dt, &mut x_expected, &[0.9], &mut work)
+                .expect("direct swapped ref");
+            assert_eq!(x_swapped[0].to_bits(), x_expected[0].to_bits());
+        }
+
+        // Empty-grid prepare clears cached steps and process identity.
+        let empty = TimeGrid::from_times(vec![0.0]).expect("empty grid");
+        prepared.prepare(&process, &empty);
+        assert!(prepared.prepared.is_empty());
+        assert_eq!(prepared.prepared_process_id, None);
+    }
+
+    #[test]
     fn test_exact_multi_gbm_preserves_zero_and_evolves_small_positive_state() {
         let params = vec![
             GbmParams::new(0.05, 0.02, 0.2).unwrap(),
@@ -539,5 +708,209 @@ mod tests {
         assert_eq!(x[0], 0.0);
         assert_eq!(x[1], expected);
         assert!(x[1] > smallest_subnormal);
+    }
+
+    #[test]
+    fn test_exact_multi_gbm_prepared_step_at_and_fallback() {
+        let params = vec![
+            GbmParams::new(0.05, 0.02, 0.2).unwrap(),
+            GbmParams::new(0.05, 0.03, 0.35).unwrap(),
+            GbmParams::new(0.04, 0.01, 0.15).unwrap(),
+        ];
+        let process = MultiGbmProcess::new(params, None).unwrap();
+        let grid =
+            finstack_quant_core::math::time_grid::TimeGrid::uniform(1.0, 12).expect("uniform grid");
+
+        let mut prepared = ExactMultiGbm::new();
+        assert_eq!(prepared.work_size(&process), 15);
+        prepared.prepare(&process, &grid);
+        assert_eq!(prepared.work_size(&process), 0);
+
+        let direct = ExactMultiGbm::new();
+        let mut x_prep = [100.0, 50.0, 0.0];
+        let mut x_dir = x_prep;
+        let mut work_dir = vec![0.0; direct.work_size(&process)];
+        for i in 0..grid.num_steps() {
+            let z = [0.3, -0.7, 1.1];
+            let iv = StepInterval {
+                index: i,
+                t: grid.time(i),
+                dt: grid.dt(i),
+            };
+            prepared
+                .step_at(iv, &process, &mut x_prep, &z, &mut [])
+                .expect("prepared multi-gbm step_at");
+            direct
+                .step(&process, iv.t, iv.dt, &mut x_dir, &z, &mut work_dir)
+                .expect("direct multi-gbm step");
+            for k in 0..3 {
+                assert!((x_prep[k] - x_dir[k]).abs() <= 1e-12 * x_dir[k].abs().max(1.0));
+            }
+        }
+
+        // Off-grid interval with empty work slice must fall back safely without panicking.
+        let mut x_fb = [100.0, 50.0, 75.0];
+        let mut x_ref = x_fb;
+        prepared
+            .step_at(
+                StepInterval {
+                    index: 0,
+                    t: 0.25,
+                    dt: 0.33,
+                },
+                &process,
+                &mut x_fb,
+                &[0.5, -0.2, 0.8],
+                &mut [],
+            )
+            .expect("fallback with empty work");
+        direct
+            .step(
+                &process,
+                0.25,
+                0.33,
+                &mut x_ref,
+                &[0.5, -0.2, 0.8],
+                &mut work_dir,
+            )
+            .expect("direct ref");
+        for k in 0..3 {
+            assert_eq!(x_fb[k].to_bits(), x_ref[k].to_bits());
+        }
+    }
+
+    #[test]
+    fn test_exact_multi_gbm_process_swap_cross_type_and_empty_grid_invalidate_cache() {
+        let params = vec![
+            GbmParams::new(0.05, 0.02, 0.2).unwrap(),
+            GbmParams::new(0.05, 0.03, 0.35).unwrap(),
+            GbmParams::new(0.04, 0.01, 0.15).unwrap(),
+        ];
+        let process = MultiGbmProcess::new(params, None).unwrap();
+        let grid =
+            finstack_quant_core::math::time_grid::TimeGrid::uniform(1.0, 12).expect("uniform grid");
+        let direct = ExactMultiGbm::new();
+        let mut prepared = ExactMultiGbm::new();
+        prepared.prepare(&process, &grid);
+        assert_eq!(prepared.work_size(&process), 0);
+
+        // Same-dim, same-grid MultiGbmProcess swap must invalidate cache and match direct step.
+        let other_params = vec![
+            GbmParams::new(0.15, 0.0, 0.80).unwrap(),
+            GbmParams::new(0.01, 0.04, 0.05).unwrap(),
+            GbmParams::new(0.09, 0.02, 0.55).unwrap(),
+        ];
+        let other_process = MultiGbmProcess::new(other_params, None).unwrap();
+        assert_eq!(prepared.work_size(&other_process), 15);
+        let iv0 = StepInterval {
+            index: 0,
+            t: grid.time(0),
+            dt: grid.dt(0),
+        };
+        let mut x_swap = [100.0, 50.0, 75.0];
+        let mut x_swap_ref = x_swap;
+        let mut work_other = vec![0.0; direct.work_size(&other_process)];
+        prepared
+            .step_at(iv0, &other_process, &mut x_swap, &[1.5, -1.2, 0.6], &mut [])
+            .expect("swapped multi-gbm step_at");
+        direct
+            .step(
+                &other_process,
+                iv0.t,
+                iv0.dt,
+                &mut x_swap_ref,
+                &[1.5, -1.2, 0.6],
+                &mut work_other,
+            )
+            .expect("direct other ref");
+        for k in 0..3 {
+            assert_eq!(x_swap[k].to_bits(), x_swap_ref[k].to_bits());
+        }
+
+        // Cross-type 1D MultiGbmProcess -> GbmProcess swap must invalidate cache cleanly.
+        let one_d_multi =
+            MultiGbmProcess::new(vec![GbmParams::new(0.02, 0.0, 0.05).unwrap()], None).unwrap();
+        let one_d_gbm = GbmProcess::new(GbmParams::new(0.12, 0.01, 0.60).unwrap());
+        let mut cross = ExactMultiGbm::new();
+        cross.prepare(&one_d_multi, &grid);
+        assert_eq!(cross.work_size(&one_d_multi), 0);
+        assert_eq!(cross.work_size(&one_d_gbm), 5);
+        let mut x_cross = [100.0];
+        let mut x_cross_ref = [100.0];
+        let mut work_1d = vec![0.0; 5];
+        cross
+            .step_at(iv0, &one_d_gbm, &mut x_cross, &[1.3], &mut [])
+            .expect("cross-type step_at");
+        direct
+            .step(
+                &one_d_gbm,
+                iv0.t,
+                iv0.dt,
+                &mut x_cross_ref,
+                &[1.3],
+                &mut work_1d,
+            )
+            .expect("cross-type direct");
+        assert_eq!(x_cross[0].to_bits(), x_cross_ref[0].to_bits());
+
+        // Custom ProportionalDiffusion with default cache_instance_id() == None never caches.
+        struct CustomProportional {
+            mu: f64,
+            sigma: f64,
+        }
+        impl StochasticProcess for CustomProportional {
+            fn dim(&self) -> usize {
+                1
+            }
+            fn drift(&self, _t: f64, x: &[f64], out: &mut [f64]) {
+                out[0] = self.mu * x[0];
+            }
+            fn diffusion(
+                &self,
+                _t: f64,
+                x: &[f64],
+                out: &mut [f64],
+            ) -> finstack_quant_core::Result<()> {
+                out[0] = self.sigma * x[0];
+                Ok(())
+            }
+        }
+        impl ProportionalDiffusion for CustomProportional {}
+
+        let custom_a = CustomProportional {
+            mu: 0.02,
+            sigma: 0.10,
+        };
+        let custom_b = CustomProportional {
+            mu: 0.15,
+            sigma: 0.70,
+        };
+        let mut custom_disc = ExactMultiGbm::new();
+        custom_disc.prepare(&custom_a, &grid);
+        assert!(custom_disc.prepared.is_none());
+        assert_eq!(custom_disc.work_size(&custom_a), 5);
+        let mut x_cb = [100.0];
+        let mut x_cb_ref = [100.0];
+        custom_disc
+            .step_at(iv0, &custom_b, &mut x_cb, &[0.9], &mut [])
+            .expect("custom fallback");
+        direct
+            .step(
+                &custom_b,
+                iv0.t,
+                iv0.dt,
+                &mut x_cb_ref,
+                &[0.9],
+                &mut work_1d,
+            )
+            .expect("custom direct");
+        assert_eq!(x_cb[0].to_bits(), x_cb_ref[0].to_bits());
+
+        // Empty-grid prepare must clear ExactMultiGbm's prepared cache.
+        let empty = finstack_quant_core::math::time_grid::TimeGrid::from_times(vec![0.0])
+            .expect("empty grid");
+        prepared.prepare(&process, &empty);
+        assert!(prepared.prepared.is_none());
+        assert_eq!(prepared.work_size(&process), 15);
     }
 }

@@ -1638,4 +1638,134 @@ mod asian_pair_tests {
             }
         }
     }
+
+    #[test]
+    fn streaming_lrm_preserves_captured_quantiles_and_serial_parallel_bit_identity() {
+        let gbm = GbmProcess::new(GbmParams::new(0.05, 0.02, 0.25).expect("valid GBM"));
+        let uniform_grid = TimeGrid::uniform(1.0, 12).expect("uniform grid");
+        let asian = Asian::new(
+            OptionType::Call,
+            100.0,
+            1.0,
+            AveragingMethod::Arithmetic,
+            (1..=12).collect(),
+        )
+        .expect("valid arithmetic Asian payoff");
+        let serial_cfg = PathDependentPricerConfig::new(256)
+            .with_seed(0xA51A_0042)
+            .with_parallel(false)
+            .with_antithetic(false);
+        let parallel_cfg = serial_cfg.clone().with_parallel(true);
+
+        let lrm_serial = PathDependentPricer::new(serial_cfg.clone())
+            .price_with_lrm_greeks_from_payoff(
+                &gbm,
+                100.0,
+                uniform_grid.clone(),
+                &asian,
+                Currency::USD,
+                DISCOUNT_FACTOR,
+            )
+            .expect("serial streaming LRM");
+        let lrm_parallel = PathDependentPricer::new(parallel_cfg)
+            .price_with_lrm_greeks_from_payoff(
+                &gbm,
+                100.0,
+                uniform_grid.clone(),
+                &asian,
+                Currency::USD,
+                DISCOUNT_FACTOR,
+            )
+            .expect("parallel streaming LRM");
+
+        // Serial vs parallel must be bit-identical across price, quantiles, delta, and vega.
+        assert_eq!(
+            lrm_serial.price.mean.amount().to_bits(),
+            lrm_parallel.price.mean.amount().to_bits()
+        );
+        assert_eq!(
+            lrm_serial.price.stderr.to_bits(),
+            lrm_parallel.price.stderr.to_bits()
+        );
+        assert_eq!(
+            lrm_serial.price.median.map(f64::to_bits),
+            lrm_parallel.price.median.map(f64::to_bits)
+        );
+        assert_eq!(
+            lrm_serial.price.percentile_25.map(f64::to_bits),
+            lrm_parallel.price.percentile_25.map(f64::to_bits)
+        );
+        assert_eq!(
+            lrm_serial.price.percentile_75.map(f64::to_bits),
+            lrm_parallel.price.percentile_75.map(f64::to_bits)
+        );
+        assert_eq!(
+            lrm_serial.price.min.map(f64::to_bits),
+            lrm_parallel.price.min.map(f64::to_bits)
+        );
+        assert_eq!(
+            lrm_serial.price.max.map(f64::to_bits),
+            lrm_parallel.price.max.map(f64::to_bits)
+        );
+        assert_eq!(
+            lrm_serial.delta.mean.to_bits(),
+            lrm_parallel.delta.mean.to_bits()
+        );
+        assert_eq!(
+            lrm_serial.delta.stderr.to_bits(),
+            lrm_parallel.delta.stderr.to_bits()
+        );
+        assert_eq!(
+            lrm_serial.vega.mean.to_bits(),
+            lrm_parallel.vega.mean.to_bits()
+        );
+        assert_eq!(
+            lrm_serial.vega.stderr.to_bits(),
+            lrm_parallel.vega.stderr.to_bits()
+        );
+
+        // Captured-path quantiles on LrmGreeks.price must match full path-capture pricing bit-for-bit.
+        let captured = PathDependentPricer::new(PathDependentPricerConfig {
+            path_capture: PathCaptureConfig::all(),
+            ..serial_cfg
+        })
+        .price_with_paths_and_grid(
+            &gbm,
+            100.0,
+            uniform_grid,
+            &asian,
+            Currency::USD,
+            DISCOUNT_FACTOR,
+        )
+        .expect("captured reference pricing");
+        assert!(lrm_serial.price.median.is_some());
+        assert_eq!(
+            lrm_serial.price.mean.amount().to_bits(),
+            captured.estimate.mean.amount().to_bits()
+        );
+        assert_eq!(
+            lrm_serial.price.stderr.to_bits(),
+            captured.estimate.stderr.to_bits()
+        );
+        assert_eq!(
+            lrm_serial.price.median.map(f64::to_bits),
+            captured.estimate.median.map(f64::to_bits)
+        );
+        assert_eq!(
+            lrm_serial.price.percentile_25.map(f64::to_bits),
+            captured.estimate.percentile_25.map(f64::to_bits)
+        );
+        assert_eq!(
+            lrm_serial.price.percentile_75.map(f64::to_bits),
+            captured.estimate.percentile_75.map(f64::to_bits)
+        );
+        assert_eq!(
+            lrm_serial.price.min.map(f64::to_bits),
+            captured.estimate.min.map(f64::to_bits)
+        );
+        assert_eq!(
+            lrm_serial.price.max.map(f64::to_bits),
+            captured.estimate.max.map(f64::to_bits)
+        );
+    }
 }

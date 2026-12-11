@@ -5,11 +5,13 @@
 //! Returns a [`PdeSolution2D`] with bilinear interpolation and finite-difference
 //! Greeks.
 
-use super::adi::{AdiWorkBuffers, McsStepper, fill_boundaries};
+use super::adi::{
+    AdiWorkBuffers, McsStepper, StepCache2D, StepContext2D, fill_boundaries_with_ratios,
+};
 use super::boundary::BoundaryCondition;
 use super::grid::find_nearest;
 use super::grid2d::Grid2D;
-use super::operator2d::SolvedRows;
+use super::operator2d::{GridRatios2D, SolvedRows};
 use super::problem2d::PdeProblem2D;
 use finstack_quant_core::{Error, Result};
 
@@ -82,9 +84,20 @@ fn validate_degenerate_edges<P: PdeProblem2D + ?Sized>(
 /// Interior x-nodes start from the cell average of the terminal condition
 /// (see [`PdeProblem2D::terminal_cell_average`]); the x-edges are sampled and
 /// then overwritten by the boundary conditions.
+#[cfg(test)]
 pub(super) fn terminal_state<P: PdeProblem2D + ?Sized>(
     problem: &P,
     grid: &Grid2D,
+    maturity: f64,
+) -> (Vec<f64>, Vec<f64>) {
+    let ratios = GridRatios2D::new(grid);
+    terminal_state_with_ratios(problem, grid, &ratios, maturity)
+}
+
+fn terminal_state_with_ratios<P: PdeProblem2D + ?Sized>(
+    problem: &P,
+    grid: &Grid2D,
+    ratios: &GridRatios2D,
     maturity: f64,
 ) -> (Vec<f64>, Vec<f64>) {
     let nx = grid.nx();
@@ -112,11 +125,11 @@ pub(super) fn terminal_state<P: PdeProblem2D + ?Sized>(
     let nx_int = grid.nx_interior();
     let mut u_int = vec![0.0; nx_int * rows.count];
     for ii in 0..nx_int {
-        for jj in 0..rows.count {
-            u_int[ii * rows.count + jj] = u_full[(ii + 1) * ny + (jj + rows.first)];
-        }
+        let src_start = (ii + 1) * ny + rows.first;
+        u_int[ii * rows.count..(ii + 1) * rows.count]
+            .copy_from_slice(&u_full[src_start..src_start + rows.count]);
     }
-    fill_boundaries(problem, grid, &mut u_full, &u_int, maturity);
+    fill_boundaries_with_ratios(problem, grid, ratios, &mut u_full, &u_int, maturity);
     (u_full, u_int)
 }
 
@@ -164,10 +177,6 @@ impl Solver2D {
         problem: &P,
         maturity: f64,
     ) -> Result<PdeSolution2D> {
-        // Validate maturity / step count up front — a non-positive or
-        // non-finite maturity, or zero steps, would otherwise yield a
-        // degenerate "solution" (NaN time grid, or the bare terminal payoff
-        // with no time evolution). The `is_finite` check also rejects NaN.
         if !maturity.is_finite() || maturity <= 0.0 {
             return Err(Error::Validation(format!(
                 "PDE solve requires a strictly positive maturity, got {maturity:e}"
@@ -182,27 +191,29 @@ impl Solver2D {
 
         validate_degenerate_edges(problem, &self.grid, maturity)?;
 
-        let (mut u_full, mut u_int) = terminal_state(problem, &self.grid, maturity);
+        let ratios = GridRatios2D::new(&self.grid);
+        let (mut u_full, mut u_int) =
+            terminal_state_with_ratios(problem, &self.grid, &ratios, maturity);
 
         let levels = self.stepper.time_levels(maturity);
-
-        // Pre-allocate ADI scratch buffers once per solve and reuse across all
-        // timesteps. The previous implementation allocated six Vecs per step,
-        // costing O(n_steps) allocations on hot pricing paths.
         let mut buffers = AdiWorkBuffers::for_problem(problem, &self.grid);
+        let mut cache = StepCache2D::for_solve(problem, &self.grid, &ratios, levels[0]);
+        let mut ctx = StepContext2D {
+            buffers: &mut buffers,
+            ratios: &ratios,
+            cache: Some(&mut cache),
+        };
 
         for step in 0..n_steps {
-            self.stepper.step(
+            self.stepper.step_with_context(
                 problem,
                 &self.grid,
                 (&mut u_full, &mut u_int),
                 (levels[step], levels[step + 1]),
                 step,
-                &mut buffers,
+                &mut ctx,
             )?;
         }
-
-        fill_boundaries(problem, &self.grid, &mut u_full, &u_int, 0.0);
 
         Ok(PdeSolution2D {
             grid: self.grid.clone(),
@@ -260,6 +271,7 @@ impl PdeSolution2D {
 
 #[cfg(test)]
 mod tests {
+    use super::super::adi::fill_boundaries;
     use super::super::boundary::BoundaryCondition;
     use super::super::grid::Grid1D;
     use super::super::problem2d::PdeProblem2D;

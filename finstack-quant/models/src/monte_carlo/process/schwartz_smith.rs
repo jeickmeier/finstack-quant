@@ -294,6 +294,7 @@ impl StochasticProcess for SchwartzSmithProcess {
         Some(vec![1.0, rho_xy, rho_xy, 1.0])
     }
 
+    #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut super::super::traits::PathState) {
         // For Schwartz-Smith: state is [X, Y] but spot = exp(X + Y)
         if x.len() >= 2 {

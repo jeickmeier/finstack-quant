@@ -53,6 +53,7 @@ impl EulerMaruyama {
 }
 
 impl<P: StochasticProcess> Discretization<P> for EulerMaruyama {
+    #[inline]
     fn step(
         &self,
         process: &P,
@@ -105,6 +106,7 @@ impl LogEuler {
 }
 
 impl<P: StochasticProcess> Discretization<P> for LogEuler {
+    #[inline]
     fn step(
         &self,
         process: &P,

@@ -231,6 +231,8 @@ pub(crate) fn satisfies_feller(kappa: f64, theta: f64, vol_of_vol: f64) -> bool 
     2.0 * kappa * theta >= vol_of_vol * vol_of_vol
 }
 
+static NEXT_HESTON_PROCESS_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 /// Heston stochastic volatility process.
 ///
 /// State: [S, v] (spot and variance)
@@ -244,6 +246,7 @@ pub(crate) fn satisfies_feller(kappa: f64, theta: f64, vol_of_vol: f64) -> bool 
 /// [`crate::monte_carlo::pricer::heston::price_heston`].
 #[derive(Debug, Clone)]
 pub struct HestonProcess {
+    id: u64,
     params: HestonProcessParams,
     drift_schedule: Option<std::sync::Arc<super::gbm::DriftSchedule>>,
 }
@@ -263,6 +266,7 @@ impl HestonProcess {
     /// * `params` - Validated model or algorithm parameters controlling this calculation.
     pub fn new(params: HestonProcessParams) -> Self {
         Self {
+            id: NEXT_HESTON_PROCESS_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             params,
             drift_schedule: None,
         }
@@ -277,8 +281,14 @@ impl HestonProcess {
         mut self,
         schedule: std::sync::Arc<super::gbm::DriftSchedule>,
     ) -> Self {
+        self.id = NEXT_HESTON_PROCESS_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.drift_schedule = Some(schedule);
         self
+    }
+
+    #[inline]
+    pub(crate) fn instance_id(&self) -> u64 {
+        self.id
     }
 
     pub(crate) fn log_drift_increment(&self, start: f64, end: f64) -> f64 {

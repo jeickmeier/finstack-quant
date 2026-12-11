@@ -34,7 +34,7 @@ use crate::monte_carlo::process::rough_heston::RoughHestonProcess;
 use crate::monte_carlo::process::schwartz_smith::{SchwartzSmithParams, SchwartzSmithProcess};
 use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::traits::{
-    Discretization, ProcessMetadata, RandomStream, StochasticProcess,
+    Discretization, ProcessMetadata, RandomStream, StepInterval, StochasticProcess,
 };
 use finstack_quant_core::{Error, Result};
 
@@ -181,7 +181,7 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
             require_domain(spec, &process, f64::MIN_POSITIVE)?;
             match spec.scheme {
                 SchemeSpec::Default => {
-                    simulate_with_noise(&process, &ExactMultiGbm, spec, x0, parallel, None)
+                    simulate_with_noise(&process, &ExactMultiGbm::new(), spec, x0, parallel, None)
                 }
                 SchemeSpec::Euler => {
                     simulate_with_noise(&process, &EulerMaruyama, spec, x0, parallel, None)
@@ -682,16 +682,24 @@ where
         }
         Ok(())
     };
+    let dts = time_grid.dts();
+    let times = &time_grid.times()[..=num_steps];
+    let capture_times = capture_grid.times();
+    let direct_capture = integration_grid.is_none();
     // `block` holds the stream's path followed by its antithetic partner.
     let fill = |s: &mut Scratch, (stream, block): (usize, &mut [f64])| -> Result<()> {
         let mut path_rng = rng.substream(stream as u64);
         let (primary, mirrored) = block.split_at_mut(path_len);
         s.state.copy_from_slice(initial_state);
-        s.work.fill(0.0);
+        if !s.work.is_empty() {
+            s.work.fill(0.0);
+        }
         primary[..dim].copy_from_slice(initial_state);
         if spec.antithetic {
             s.state_anti.copy_from_slice(initial_state);
-            s.work_anti.fill(0.0);
+            if !s.work_anti.is_empty() {
+                s.work_anti.fill(0.0);
+            }
             mirrored[..dim].copy_from_slice(initial_state);
         }
         if let Some(noise) = noise {
@@ -700,23 +708,27 @@ where
         }
         let hook = NoiseHook::Correlation(correlation.as_ref());
         let mut next_capture = 1;
-        for step in 0..num_steps {
-            let (t, dt) = (time_grid.time(step), time_grid.dt(step));
+        for (step, &dt) in dts.iter().enumerate() {
+            let t = times[step];
+            let next_t = times[step + 1];
             fill_shocks(&mut path_rng, &mut s.z, &mut s.z_raw, step, &hook)?;
             if let Some(noise) = noise {
                 s.z[FBM_Z_INDEX] = s.fbm_increments[step];
                 s.z[DRIVE_Z_INDEX] = noise.driving_normal(&s.fbm_normals, step);
             }
-            scheme.step(process, t, dt, &mut s.state, &s.z, &mut s.work)?;
-            let capture = (time_grid.time(step + 1).to_bits()
-                == capture_grid.time(next_capture).to_bits())
-            .then_some(next_capture);
+            let interval = StepInterval { index: step, t, dt };
+            scheme.step_at(interval, process, &mut s.state, &s.z, &mut s.work)?;
+            let capture = if direct_capture {
+                Some(step + 1)
+            } else {
+                (next_t.to_bits() == capture_times[next_capture].to_bits()).then_some(next_capture)
+            };
             record(primary, capture, step + 1, &s.state, stream)?;
             if spec.antithetic {
                 for z in &mut s.z {
                     *z = -*z;
                 }
-                scheme.step(process, t, dt, &mut s.state_anti, &s.z, &mut s.work_anti)?;
+                scheme.step_at(interval, process, &mut s.state_anti, &s.z, &mut s.work_anti)?;
                 record(mirrored, capture, step + 1, &s.state_anti, stream)?;
             }
             if capture.is_some() {

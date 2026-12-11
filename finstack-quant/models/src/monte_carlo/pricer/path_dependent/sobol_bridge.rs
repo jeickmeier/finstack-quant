@@ -40,6 +40,7 @@ impl SobolBridge {
         Self { splits }
     }
 
+    #[inline]
     pub(super) fn fill(&self, z: &[f64], increments: &mut [f64]) -> Result<()> {
         // Each parent occupies its leftmost output slot until its split.
         // The one-step bridge therefore returns its terminal shock exactly.
@@ -60,6 +61,7 @@ impl SobolBridge {
     }
 }
 
+#[inline]
 pub(super) fn weighted_shock(a: f64, parent: f64, b: f64, innovation: f64) -> f64 {
     let combine = |p: f64, z: f64| {
         let product = a * p;
@@ -93,6 +95,7 @@ pub(super) struct SobolPathStream<'a> {
 }
 
 impl<'a> SobolPathStream<'a> {
+    #[inline]
     pub(super) fn new(z_increments: &'a [f64], aux: PhiloxRng) -> Self {
         Self {
             z_increments,
@@ -109,10 +112,12 @@ impl<'a> RandomStream for SobolPathStream<'a> {
         None
     }
 
+    #[inline]
     fn fill_u01(&mut self, out: &mut [f64]) {
         self.aux.fill_u01(out);
     }
 
+    #[inline]
     fn fill_std_normals(&mut self, out: &mut [f64]) -> Result<()> {
         let remaining = &self.z_increments[self.cursor..];
         let draws = remaining.get(..out.len()).ok_or_else(|| {

@@ -165,6 +165,7 @@ impl StochasticProcess for CirProcess {
         Ok(())
     }
 
+    #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         if !x.is_empty() {
             state.set_key(StateKey::ShortRate, x[0]);

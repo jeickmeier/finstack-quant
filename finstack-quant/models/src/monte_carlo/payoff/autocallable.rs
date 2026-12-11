@@ -283,6 +283,7 @@ impl AutocallablePayoff {
 }
 
 impl Payoff for AutocallablePayoff {
+    #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         let spot = state.spot().ok_or_else(|| {
             Error::Validation(format!(
@@ -376,6 +377,19 @@ impl Payoff for AutocallablePayoff {
             self.final_payoff_ratio(self.final_spot, self.min_spot_observed)
         };
         Money::new(
+            (redemption_ratio + self.discounted_coupon_ratio) * self.notional,
+            currency,
+        )
+    }
+
+    #[inline]
+    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+        let redemption_ratio = if let Some(idx) = self.autocalled_at {
+            self.payment_df_ratios[idx]
+        } else {
+            self.final_payoff_ratio(self.final_spot, self.min_spot_observed)
+        };
+        super::strict_money_amount(
             (redemption_ratio + self.discounted_coupon_ratio) * self.notional,
             currency,
         )

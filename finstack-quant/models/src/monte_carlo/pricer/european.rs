@@ -174,7 +174,7 @@ impl EuropeanPricer {
 
         let rng = PhiloxRng::new(self.seed);
         let disc = ExactGbm::new();
-        let initial_state = vec![initial_spot];
+        let initial_state = [initial_spot];
 
         engine.price(McPricingInputs {
             rng: &rng,

@@ -17,7 +17,7 @@
 //! Bermudan exercise is a maximum against the payoff on each exercise date,
 //! which is the contract itself rather than an approximation of it.
 
-use super::operator::TridiagOperator;
+use super::operator::{PenalizedSolveParams, TridiagOperator};
 use finstack_quant_core::{Error, Result};
 
 /// Penalty per unit of implicit weight, Forsyth and Vetzal's `1/tol`: a node
@@ -45,6 +45,36 @@ const PENALTY_CHANGE_TOLERANCE: f64 = 1e-11;
 /// penalized node stays penalized, so a node sitting on the free boundary to
 /// within rounding does not toggle.
 const PENALTY_TIE: f64 = 1e-12;
+
+/// Reusable scratch buffers for [`EarlyExercise::penalized_solve_with_scratch`].
+#[derive(Debug, Clone)]
+pub(crate) struct PenaltyScratch {
+    active: Vec<bool>,
+    previous: Vec<f64>,
+    inv_d: Vec<f64>,
+    y_fwd: Vec<f64>,
+}
+
+impl PenaltyScratch {
+    /// Allocate scratch sized for `n` interior nodes.
+    pub(crate) fn new(n: usize) -> Self {
+        Self {
+            active: vec![false; n],
+            previous: vec![0.0; n],
+            inv_d: vec![0.0; n],
+            y_fwd: vec![0.0; n],
+        }
+    }
+
+    fn ensure_len(&mut self, n: usize) {
+        if self.active.len() != n {
+            self.active.resize(n, false);
+            self.previous.resize(n, 0.0);
+            self.inv_d.resize(n, 0.0);
+            self.y_fwd.resize(n, 0.0);
+        }
+    }
+}
 
 /// Early-exercise constraint for the 1D solver.
 #[derive(Debug, Clone)]
@@ -146,31 +176,121 @@ impl EarlyExercise {
     /// Every transition between exercise (`u <= payoff`) and continuation
     /// (`u > payoff`). Each index is the higher-coordinate node of the adjacent
     /// pair straddling a transition; a grid entirely in one region has none.
+    #[cfg(test)]
     pub(crate) fn boundaries(&self, u: &[f64]) -> Vec<usize> {
         (1..u.len())
             .filter(|&i| (u[i - 1] > self.payoff_values[i - 1]) != (u[i] > self.payoff_values[i]))
             .collect()
     }
 
-    /// Solve one implicit step under the American constraint.
-    ///
-    /// Solves `(I - alpha*A + P) u = rhs + P*payoff`, with `P` the penalty on
-    /// the nodes below the payoff, and repeats from the new solution until
-    /// the penalized set is unchanged or the solution stops moving.
-    ///
-    /// # Arguments
-    ///
-    /// * `op` - Operator at the new time level.
-    /// * `alpha` - Implicit weight `theta * dt`.
-    /// * `rhs` - Right-hand side of the unconstrained implicit system.
-    /// * `u` - Values at the previous time level on entry, which seed the
-    ///   penalized set; the constrained solution on return.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] for a length mismatch or non-finite
-    /// values, and [`Error::Internal`] for a degenerate pivot or a penalized
-    /// set that does not settle within the iteration cap.
+    /// Record every transition between exercise (`u <= payoff`) and continuation
+    /// (`u > payoff`) directly into `out` without allocating an intermediate `Vec`.
+    pub(crate) fn record_boundaries(
+        &self,
+        u: &[f64],
+        grid_points: &[f64],
+        t: f64,
+        out: &mut Vec<(f64, f64)>,
+    ) {
+        if u.len() < 2 {
+            return;
+        }
+        let mut prev_cont = u[0] > self.payoff_values[0];
+        for i in 1..u.len() {
+            let curr_cont = u[i] > self.payoff_values[i];
+            if prev_cont != curr_cont {
+                out.push((t, grid_points[i + 1]));
+            }
+            prev_cont = curr_cont;
+        }
+    }
+
+    /// Solve one implicit step under the American constraint using pre-validated
+    /// obstacle inputs and caller-owned [`PenaltyScratch`].
+    pub(crate) fn penalized_solve_with_scratch(
+        &self,
+        op: &TridiagOperator,
+        alpha: f64,
+        rhs: &[f64],
+        u: &mut [f64],
+        scratch: &mut PenaltyScratch,
+    ) -> Result<()> {
+        let n = u.len();
+        debug_assert_eq!(self.payoff_values.len(), n);
+        scratch.ensure_len(n);
+
+        for ((act, &value), &payoff) in scratch
+            .active
+            .iter_mut()
+            .zip(u.iter())
+            .zip(&self.payoff_values)
+        {
+            *act = value < payoff;
+        }
+
+        let penalty = alpha / PENALTY_TOLERANCE;
+        let mut start_row = 0_usize;
+
+        for iteration in 0..MAX_PENALTY_ITERATIONS {
+            op.solve_penalized_into(
+                PenalizedSolveParams {
+                    alpha,
+                    penalty,
+                    active: &scratch.active,
+                    payoff: &self.payoff_values,
+                    rhs,
+                    start_row,
+                },
+                u,
+                &mut scratch.inv_d,
+                &mut scratch.y_fwd,
+            )?;
+
+            let mut first_diff: Option<usize> = None;
+            for (i, ((&val, &payoff), active_slot)) in u
+                .iter()
+                .zip(&self.payoff_values)
+                .zip(scratch.active.iter_mut())
+                .enumerate()
+            {
+                let tie = PENALTY_TIE * payoff.abs().max(1.0);
+                let was_active = *active_slot;
+                let below = val < payoff || (was_active && val <= payoff + tie);
+                if below != was_active {
+                    if first_diff.is_none() {
+                        first_diff = Some(i);
+                    }
+                    *active_slot = below;
+                }
+            }
+
+            if first_diff.is_none() {
+                return Ok(());
+            }
+
+            if iteration > 0 {
+                let settled = u.iter().zip(&scratch.previous).all(|(&cur, &prev)| {
+                    (cur - prev).abs() <= PENALTY_CHANGE_TOLERANCE * cur.abs().max(1.0)
+                });
+                if settled {
+                    return Ok(());
+                }
+            }
+
+            scratch.previous.copy_from_slice(u);
+            if let Some(row) = first_diff {
+                start_row = row;
+            }
+        }
+
+        Err(Error::Internal(format!(
+            "American exercise penalty set did not settle within {MAX_PENALTY_ITERATIONS} solves"
+        )))
+    }
+
+    /// Solve one implicit step under the American constraint (standalone helper
+    /// performing full input validation).
+    #[cfg(test)]
     pub(crate) fn penalized_solve(
         &self,
         op: &TridiagOperator,
@@ -184,45 +304,8 @@ impl EarlyExercise {
                 "non-finite exercise continuation at interior node {index}"
             )));
         }
-        let n = u.len();
-        let mut active: Vec<bool> = u
-            .iter()
-            .zip(&self.payoff_values)
-            .map(|(&value, &payoff)| value < payoff)
-            .collect();
-        let mut shift = vec![0.0; n];
-        let mut penalized_rhs = vec![0.0; n];
-        let mut scratch = vec![0.0; n];
-        let mut previous = vec![0.0; n];
-        let penalty = alpha / PENALTY_TOLERANCE;
-        for iteration in 0..MAX_PENALTY_ITERATIONS {
-            for i in 0..n {
-                shift[i] = if active[i] { penalty } else { 0.0 };
-                penalized_rhs[i] = rhs[i] + shift[i] * self.payoff_values[i];
-            }
-            previous.copy_from_slice(u);
-            op.solve_thomas_shifted_into(alpha, &shift, &penalized_rhs, u, &mut scratch)?;
-            let mut same_set = true;
-            let mut change: f64 = 0.0;
-            for i in 0..n {
-                // A penalized node lands on the payoff to within the penalty
-                // residual, so it stays penalized until it rises clear of it.
-                let tie = PENALTY_TIE * self.payoff_values[i].abs().max(1.0);
-                let below = u[i] < self.payoff_values[i]
-                    || (active[i] && u[i] <= self.payoff_values[i] + tie);
-                same_set &= below == active[i];
-                active[i] = below;
-                change = change.max((u[i] - previous[i]).abs() / u[i].abs().max(1.0));
-            }
-            // The first solve starts from the previous time level, so only a
-            // repeat solve can show the change test is met.
-            if same_set || (iteration > 0 && change <= PENALTY_CHANGE_TOLERANCE) {
-                return Ok(());
-            }
-        }
-        Err(Error::Internal(format!(
-            "American exercise penalty set did not settle within {MAX_PENALTY_ITERATIONS} solves"
-        )))
+        let mut scratch = PenaltyScratch::new(u.len());
+        self.penalized_solve_with_scratch(op, alpha, rhs, u, &mut scratch)
     }
 }
 
@@ -321,5 +404,95 @@ mod tests {
                 .any(|(&value, &floor)| value > floor + 1e-3),
             "deep out-of-the-money nodes keep continuation value"
         );
+    }
+
+    #[test]
+    fn penalized_solve_prefix_reuse_matches_direct_shifted_thomas() {
+        let strike = 100.0_f64;
+        let pde = BlackScholesPde {
+            sigma: 0.25,
+            rate: 0.05,
+            dividend: 0.01,
+            strike,
+            is_call: false,
+        };
+        let grid =
+            Grid1D::sinh_concentrated(strike.ln() - 1.2, strike.ln() + 1.2, 51, strike.ln(), 0.15)
+                .expect("grid");
+        let n = grid.n_interior();
+        let payoff: Vec<f64> = grid.points()[1..grid.n() - 1]
+            .iter()
+            .map(|&x| (strike - x.exp()).max(0.0))
+            .collect();
+        let op = TridiagOperator::assemble(&pde, &grid, 0.5);
+        let alpha = 0.05;
+        let penalty = alpha / PENALTY_TOLERANCE;
+        let mut rhs = op.apply_explicit(0.0, &payoff);
+        op.add_implicit_corrections(alpha, &mut rhs);
+
+        // Two consecutive active sets that share a common prefix 0..18.
+        let mut active1 = vec![false; n];
+        for slot in active1.iter_mut().take(20) {
+            *slot = true;
+        }
+        let mut active2 = active1.clone();
+        active2[18] = false;
+        active2[19] = false;
+        active2[22] = true;
+
+        let mut out_reused = vec![0.0; n];
+        let mut inv_d = vec![0.0; n];
+        let mut y_fwd = vec![0.0; n];
+        op.solve_penalized_into(
+            PenalizedSolveParams {
+                alpha,
+                penalty,
+                active: &active1,
+                payoff: &payoff,
+                rhs: &rhs,
+                start_row: 0,
+            },
+            &mut out_reused,
+            &mut inv_d,
+            &mut y_fwd,
+        )
+        .expect("first penalized solve");
+        op.solve_penalized_into(
+            PenalizedSolveParams {
+                alpha,
+                penalty,
+                active: &active2,
+                payoff: &payoff,
+                rhs: &rhs,
+                start_row: 18,
+            },
+            &mut out_reused,
+            &mut inv_d,
+            &mut y_fwd,
+        )
+        .expect("reused prefix penalized solve");
+
+        let shift: Vec<f64> = active2
+            .iter()
+            .map(|&a| if a { penalty } else { 0.0 })
+            .collect();
+        let pen_rhs: Vec<f64> = rhs
+            .iter()
+            .zip(&shift)
+            .zip(&payoff)
+            .map(|((&r, &s), &p)| r + s * p)
+            .collect();
+        let mut out_direct = vec![0.0; n];
+        let mut scratch = vec![0.0; n];
+        op.solve_thomas_shifted_into(alpha, &shift, &pen_rhs, &mut out_direct, &mut scratch)
+            .expect("direct shifted solve");
+
+        for (i, (&got, &expected)) in out_reused.iter().zip(&out_direct).enumerate() {
+            let tol = 1e-12 * expected.abs().max(1.0);
+            assert!(
+                (got - expected).abs() <= tol,
+                "row {i}: reused={got} vs direct={expected}"
+            );
+        }
     }
 }

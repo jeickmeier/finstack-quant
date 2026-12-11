@@ -145,6 +145,7 @@ impl CliquetCallPayoff {
             )));
         }
 
+        let reset_spots = Vec::with_capacity(reset_dates.len());
         Ok(Self {
             reset_dates,
             local_cap,
@@ -155,7 +156,7 @@ impl CliquetCallPayoff {
             initial_spot,
             prior_locked_sum: 0.0,
             prior_locked_growth: 1.0,
-            reset_spots: Vec::new(),
+            reset_spots,
             next_reset_idx: 0,
             payoff_type,
         })
@@ -221,6 +222,7 @@ impl CliquetCallPayoff {
 }
 
 impl Payoff for CliquetCallPayoff {
+    #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         let spot = state.spot().ok_or_else(|| {
             Error::Validation(format!(
@@ -256,6 +258,12 @@ impl Payoff for CliquetCallPayoff {
         // would make the long call pay a negative amount.
         let payoff_return = total_return.max(0.0);
         Money::from_model_value(payoff_return * self.notional, currency)
+    }
+
+    #[inline]
+    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+        let payoff_return = self.compute_return().max(0.0);
+        super::model_value_amount(payoff_return * self.notional, currency)
     }
 
     fn reset(&mut self) {

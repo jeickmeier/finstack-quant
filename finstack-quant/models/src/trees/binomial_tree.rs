@@ -4,16 +4,12 @@
 //! for American and Bermudan options on the shared recombining-lattice engine.
 
 use crate::closed_form::d1_d2;
-use crate::trees::tree_framework::NodeState;
 use crate::types::{OptionMarketParams, OptionType};
-use finstack_quant_core::FxHashSet;
 
 use finstack_quant_core::validation::validate_f64_positive;
 use finstack_quant_core::{Error, Result};
 
-use super::tree_framework::{
-    EvolutionParams, RecombiningInputs, RecombiningLattice, TreeValuator, price_recombining_tree,
-};
+use super::tree_framework::EvolutionParams;
 
 /// Binomial tree types
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,73 +38,29 @@ pub enum LatticeExercise<'a> {
     Bermudan(&'a [(usize, DividendPhase)]),
 }
 
-/// Option exercise on either side of a scheduled dividend transfer.
-struct OptionValuator {
+/// Exercise-right bitmask flag for post-dividend (ex-dividend) exercise.
+const EX_RIGHT: u8 = 1;
+
+/// Exercise-right bitmask flag for pre-dividend (cum-dividend) exercise.
+const CUM_RIGHT: u8 = 2;
+
+/// Parameters for direct bit-pinned vanilla binomial backward induction.
+struct VanillaInductParams<'a> {
+    steps: usize,
+    time_to_maturity: f64,
+    rate: f64,
     strike: f64,
     option_type: OptionType,
-    ex_rights: FxHashSet<usize>,
-    cum_rights: FxHashSet<usize>,
-    ex_dividend_values: Vec<f64>,
-    cum_dividend_values: Vec<f64>,
+    escrowed_spot: f64,
+    factors: (f64, f64, f64),
+    rights: &'a [u8],
+    ex_dividends: &'a [f64],
+    cum_dividends: &'a [f64],
 }
 
-impl OptionValuator {
-    fn ex_spot(&self, state: &NodeState) -> Result<f64> {
-        let spot = state
-            .spot
-            .ok_or_else(|| Error::Internal("option node state missing spot".into()))?;
-        self.ex_dividend_values
-            .get(state.step)
-            .map(|reserve| spot + reserve)
-            .ok_or_else(|| Error::Internal("missing ex-dividend tree step".into()))
-    }
-
-    fn cum_spot(&self, state: &NodeState) -> Result<f64> {
-        let spot = state
-            .spot
-            .ok_or_else(|| Error::Internal("option node state missing spot".into()))?;
-        self.cum_dividend_values
-            .get(state.step)
-            .map(|reserve| spot + reserve)
-            .ok_or_else(|| Error::Internal("missing cum-dividend tree step".into()))
-    }
-}
-
-impl TreeValuator for OptionValuator {
-    fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
-        let ex = self
-            .option_type
-            .intrinsic(self.ex_spot(state)?, self.strike);
-        if self.cum_rights.contains(&state.step) {
-            Ok(ex.max(
-                self.option_type
-                    .intrinsic(self.cum_spot(state)?, self.strike),
-            ))
-        } else {
-            Ok(ex)
-        }
-    }
-
-    fn value_at_node(
-        &self,
-        state: &NodeState,
-        mut continuation_value: f64,
-        _dt: f64,
-    ) -> Result<f64> {
-        if self.ex_rights.contains(&state.step) {
-            continuation_value = continuation_value.max(
-                self.option_type
-                    .intrinsic(self.ex_spot(state)?, self.strike),
-            );
-        }
-        if self.cum_rights.contains(&state.step) {
-            continuation_value = continuation_value.max(
-                self.option_type
-                    .intrinsic(self.cum_spot(state)?, self.strike),
-            );
-        }
-        Ok(continuation_value)
-    }
+#[inline]
+fn reserve_at(reserves: &[f64], step: usize) -> f64 {
+    reserves.get(step).copied().unwrap_or(0.0)
 }
 
 /// Binomial tree for option pricing
@@ -224,29 +176,94 @@ impl BinomialTree {
         Ok((params.up_factor, params.down_factor, params.prob_up))
     }
 
-    /// Run backward induction on the shared recombining engine from `spot`
-    /// with flat discounting at `rate` and the lattice factors `(u, d, p)`.
-    fn induct<V: TreeValuator>(
-        &self,
-        (u, d, p): (f64, f64, f64),
-        spot: f64,
-        time_to_maturity: f64,
-        rate: f64,
-        valuator: &V,
-    ) -> Result<f64> {
-        price_recombining_tree(RecombiningInputs {
-            steps: self.steps,
-            time_to_maturity,
-            valuator,
-            prob_up: p,
-            prob_down: 1.0 - p,
-            lattice: RecombiningLattice::Spot {
-                spot,
-                up_factor: u,
-                down_factor: d,
-                interest_rate: rate,
-            },
-        })
+    /// Direct vanilla backward induction using double buffers and exact
+    /// bit-pinned continuation and spot-recurrence arithmetic.
+    fn induct_vanilla(params: &VanillaInductParams<'_>) -> f64 {
+        let steps = params.steps;
+        let dt = params.time_to_maturity / steps as f64;
+        let flat_df = (-params.rate * dt).exp();
+        let (up_factor, down_factor, p_up) = params.factors;
+        let p_down = 1.0 - p_up;
+        let ud_ratio = up_factor / down_factor;
+
+        let mut curr = vec![0.0_f64; steps + 1];
+        let mut next = vec![0.0_f64; steps + 1];
+
+        let term_ex = reserve_at(params.ex_dividends, steps);
+        let term_cum = reserve_at(params.cum_dividends, steps);
+        let term_has_cum = (params.rights[steps] & CUM_RIGHT) != 0;
+        let mut spot = params.escrowed_spot * down_factor.powi(steps as i32);
+        for (i, slot) in curr.iter_mut().enumerate() {
+            let mut value = params.option_type.intrinsic(spot + term_ex, params.strike);
+            if term_has_cum {
+                value = value.max(params.option_type.intrinsic(spot + term_cum, params.strike));
+            }
+            *slot = value;
+            if i < steps {
+                spot *= ud_ratio;
+            }
+        }
+
+        for step in (0..steps).rev() {
+            let curr_lo = &curr[..=step];
+            let curr_hi = &curr[1..=step + 1];
+            let next_row = &mut next[..=step];
+            for i in 0..=step {
+                next_row[i] = flat_df * (p_up * curr_hi[i] + p_down * curr_lo[i]);
+            }
+
+            let step_rights = params.rights[step];
+            if step_rights != 0 {
+                let has_ex = (step_rights & EX_RIGHT) != 0;
+                let has_cum = (step_rights & CUM_RIGHT) != 0;
+                let ex_res = reserve_at(params.ex_dividends, step);
+                if has_ex
+                    && !has_cum
+                    && ex_res == 0.0
+                    && params.option_type == OptionType::Put
+                    && ud_ratio > 1.0
+                {
+                    let mut spot = params.escrowed_spot * down_factor.powi(step as i32);
+                    for val in next_row.iter_mut() {
+                        if spot >= params.strike {
+                            break;
+                        }
+                        *val = val.max(params.strike - spot);
+                        spot *= ud_ratio;
+                    }
+                } else if has_ex
+                    && !has_cum
+                    && ex_res == 0.0
+                    && params.option_type == OptionType::Call
+                {
+                    let mut spot = params.escrowed_spot * down_factor.powi(step as i32);
+                    for val in next_row.iter_mut() {
+                        if spot > params.strike {
+                            *val = val.max(spot - params.strike);
+                        }
+                        spot *= ud_ratio;
+                    }
+                } else {
+                    let cum_res = reserve_at(params.cum_dividends, step);
+                    let mut spot = params.escrowed_spot * down_factor.powi(step as i32);
+                    for val in next_row.iter_mut() {
+                        if has_ex {
+                            *val =
+                                val.max(params.option_type.intrinsic(spot + ex_res, params.strike));
+                        }
+                        if has_cum {
+                            *val = val
+                                .max(params.option_type.intrinsic(spot + cum_res, params.strike));
+                        }
+                        spot *= ud_ratio;
+                    }
+                }
+            }
+
+            std::mem::swap(&mut curr, &mut next);
+        }
+
+        curr[0]
     }
 
     fn exact_node(&self, time: f64, horizon: f64) -> Result<usize> {
@@ -315,60 +332,64 @@ impl BinomialTree {
         {
             return Err(Error::Validation("discrete-dividend tree requires ordered positive finite dividends on live lattice nodes".into()));
         }
-        let (mut ex_rights, mut cum_rights) = (FxHashSet::default(), FxHashSet::default());
+        let mut rights = vec![0_u8; self.steps + 1];
         match exercise {
             LatticeExercise::American => {
-                ex_rights.extend(0..self.steps);
-                cum_rights.extend(
-                    dividends
-                        .iter()
-                        .filter(|(step, _)| *step < self.steps)
-                        .map(|&(step, _)| step),
-                );
+                rights[..self.steps].fill(EX_RIGHT);
+                for &(step, _) in dividends {
+                    if step < self.steps {
+                        rights[step] |= CUM_RIGHT;
+                    }
+                }
             }
-            LatticeExercise::Bermudan(rights) => {
+            LatticeExercise::Bermudan(schedule) => {
                 let mut previous = None;
-                for &(step, phase) in rights {
+                for &(step, phase) in schedule {
                     let key = (step, phase == DividendPhase::Ex);
                     if step > self.steps || previous.is_some_and(|p| p >= key) {
                         return Err(Error::Validation("exercise opportunities must be strictly ordered by lattice node and cum/ex phase".into()));
                     }
                     previous = Some(key);
                     match phase {
-                        DividendPhase::Cum => cum_rights.insert(step),
-                        DividendPhase::Ex => ex_rights.insert(step),
-                    };
+                        DividendPhase::Cum => rights[step] |= CUM_RIGHT,
+                        DividendPhase::Ex => rights[step] |= EX_RIGHT,
+                    }
                 }
             }
         }
-        let mapped_dividends: Vec<_> = dividends
-            .iter()
-            .map(|&(step, amount)| {
-                (
-                    step,
-                    market_params.time_to_expiry * (step as f64 / self.steps as f64),
-                    amount,
-                )
-            })
-            .collect();
+
         let dt = market_params.time_to_expiry / self.steps as f64;
-        // Escrow the scheduled cash payments at the same carry as the full
-        // stock. With S = X + reserve and dS = (r-q)S dt + diffusion between
-        // ex-dates, reserve' = (r-q)reserve makes dX = (r-q)X dt + diffusion.
-        // This preserves the stock forward when continuous yield and cash
-        // dividends coexist; ignoring q only for nonempty schedules does not.
         let carry = market_params.rate - market_params.dividend_yield;
-        let dividend_pv = mapped_dividends
-            .iter()
-            .map(|(_, time, amount)| amount * (-carry * time).exp())
-            .sum::<f64>();
-        let escrowed_spot = market_params.spot - dividend_pv;
-        if !escrowed_spot.is_finite() || escrowed_spot <= 0.0 {
-            return Err(Error::Validation(format!(
-                "Discrete-dividend tree requires spot above dividend PV; spot={}, dividend_pv={dividend_pv}",
-                market_params.spot
-            )));
-        }
+
+        let (escrowed_spot, ex_dividend_values, cum_dividend_values) = if dividends.is_empty() {
+            (market_params.spot, Vec::new(), Vec::new())
+        } else {
+            let dividend_pv: f64 = dividends
+                .iter()
+                .map(|&(step, amount)| {
+                    let time = market_params.time_to_expiry * (step as f64 / self.steps as f64);
+                    amount * (-carry * time).exp()
+                })
+                .sum();
+            let escrowed_spot = market_params.spot - dividend_pv;
+            if !escrowed_spot.is_finite() || escrowed_spot <= 0.0 {
+                return Err(Error::Validation(format!(
+                    "Discrete-dividend tree requires spot above dividend PV; spot={}, dividend_pv={dividend_pv}",
+                    market_params.spot
+                )));
+            }
+            let mut ex_vals = vec![0.0; self.steps + 1];
+            let mut cum_vals = vec![0.0; self.steps + 1];
+            for &(step, amount) in dividends {
+                cum_vals[step] += amount;
+            }
+            let reserve_discount = (-carry * dt).exp();
+            for step in (0..self.steps).rev() {
+                ex_vals[step] = cum_vals[step + 1] * reserve_discount;
+                cum_vals[step] += ex_vals[step];
+            }
+            (escrowed_spot, ex_vals, cum_vals)
+        };
 
         let factors = self.calculate_parameters(
             escrowed_spot,
@@ -378,44 +399,55 @@ impl BinomialTree {
             market_params.time_to_expiry,
             market_params.dividend_yield,
         )?;
-        let mut ex_dividend_values = vec![0.0; self.steps + 1];
-        let mut cum_dividend_values = vec![0.0; self.steps + 1];
-        for &(step, amount) in dividends {
-            cum_dividend_values[step] += amount;
-        }
-        let reserve_discount = (-carry * dt).exp();
-        for step in (0..self.steps).rev() {
-            ex_dividend_values[step] = cum_dividend_values[step + 1] * reserve_discount;
-            cum_dividend_values[step] += ex_dividend_values[step];
-        }
-        let valuator = OptionValuator {
-            strike: market_params.strike,
-            option_type: market_params.option_type,
-            ex_rights,
-            cum_rights,
-            ex_dividend_values,
-            cum_dividend_values,
-        };
+
         if market_params.volatility == 0.0 {
-            let node = |step| NodeState {
-                step,
-                spot: Some(escrowed_spot * (carry * (step as f64 * dt)).exp()),
-                ..Default::default()
-            };
-            let mut pv = valuator.value_at_maturity(&node(self.steps))?;
+            let opt = market_params.option_type;
+            let strike = market_params.strike;
+            let spot_at = |step: usize| escrowed_spot * (carry * (step as f64 * dt)).exp();
+            let term_spot = spot_at(self.steps);
+            let mut pv = opt.intrinsic(
+                term_spot + reserve_at(&ex_dividend_values, self.steps),
+                strike,
+            );
+            if (rights[self.steps] & CUM_RIGHT) != 0 {
+                pv = pv.max(opt.intrinsic(
+                    term_spot + reserve_at(&cum_dividend_values, self.steps),
+                    strike,
+                ));
+            }
             let discount = (-market_params.rate * dt).exp();
             for step in (0..self.steps).rev() {
-                pv = valuator.value_at_node(&node(step), pv * discount, dt)?;
+                pv *= discount;
+                let r = rights[step];
+                if r != 0 {
+                    let spot = spot_at(step);
+                    if (r & EX_RIGHT) != 0 {
+                        pv = pv.max(
+                            opt.intrinsic(spot + reserve_at(&ex_dividend_values, step), strike),
+                        );
+                    }
+                    if (r & CUM_RIGHT) != 0 {
+                        pv = pv.max(
+                            opt.intrinsic(spot + reserve_at(&cum_dividend_values, step), strike),
+                        );
+                    }
+                }
             }
             return Ok(pv);
         }
-        self.induct(
-            factors,
+
+        Ok(Self::induct_vanilla(&VanillaInductParams {
+            steps: self.steps,
+            time_to_maturity: market_params.time_to_expiry,
+            rate: market_params.rate,
+            strike: market_params.strike,
+            option_type: market_params.option_type,
             escrowed_spot,
-            market_params.time_to_expiry,
-            market_params.rate,
-            &valuator,
-        )
+            factors,
+            rights: &rights,
+            ex_dividends: &ex_dividend_values,
+            cum_dividends: &cum_dividend_values,
+        }))
     }
 
     /// Price an American option, optionally with known cash dividends.

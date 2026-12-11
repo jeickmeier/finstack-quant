@@ -12,7 +12,7 @@ use super::super::traits::{Discretization, StepInterval};
 use super::qe_common::qe_regime;
 #[cfg(test)]
 use super::qe_common::qe_step_variance;
-use super::qe_common::{KAPPA_DT_EXPANSION_EPS, qe_regime_with_exp};
+use super::qe_common::{KAPPA_DT_EXPANSION_EPS, QeStepConstants, qe_regime_from_constants};
 
 /// Integrated variance approximation method.
 ///
@@ -90,6 +90,8 @@ pub struct QeHeston {
     psi_c: f64,
     /// Integrated variance method
     int_var_method: IntegratedVarianceMethod,
+    /// Process identity for which `prepared_steps` were computed.
+    prepared_process_id: Option<u64>,
     /// Interval constants shared by paths on the prepared grid.
     prepared_steps: Vec<QeHestonStepConstants>,
 }
@@ -99,11 +101,13 @@ pub struct QeHeston {
 struct QeHestonStepConstants {
     t: f64,
     dt: f64,
-    exp_kappa_dt: f64,
+    qe: QeStepConstants,
     log_drift_increment: f64,
     c0: f64,
     c1: f64,
     c2: f64,
+    a_times_sigma: f64,
+    one_minus_rho_sq: f64,
 }
 
 impl QeHeston {
@@ -112,6 +116,7 @@ impl QeHeston {
         Self {
             psi_c: 1.5,
             int_var_method: IntegratedVarianceMethod::default(),
+            prepared_process_id: None,
             prepared_steps: Vec::new(),
         }
     }
@@ -136,6 +141,7 @@ impl QeHeston {
         Ok(Self {
             psi_c,
             int_var_method: IntegratedVarianceMethod::default(),
+            prepared_process_id: None,
             prepared_steps: Vec::new(),
         })
     }
@@ -158,6 +164,8 @@ impl QeHeston {
     /// ```
     pub fn with_integrated_variance(mut self, method: IntegratedVarianceMethod) -> Self {
         self.int_var_method = method;
+        self.prepared_process_id = None;
+        self.prepared_steps.clear();
         self
     }
 
@@ -169,6 +177,7 @@ impl QeHeston {
         Self {
             psi_c: 1.5,
             int_var_method: IntegratedVarianceMethod::MeanReversionAdjusted,
+            prepared_process_id: None,
             prepared_steps: Vec::new(),
         }
     }
@@ -254,15 +263,27 @@ impl QeHeston {
     /// - Trapezoidal: `(0, Δt/2, Δt/2)` (Andersen's γ1 = γ2 = ½).
     /// - Mean-reversion-adjusted: `c1 = c2 = (1 − e^{−κΔt})/(2κ)`,
     ///   `c0 = θΔt − 2θ·c1`.
+    #[cfg(test)]
     #[inline]
     fn int_var_coeffs(&self, dt: f64, kappa: f64, theta: f64) -> (f64, f64, f64) {
+        self.int_var_coeffs_with_exp(dt, kappa, theta, (-kappa * dt).exp())
+    }
+
+    #[inline]
+    fn int_var_coeffs_with_exp(
+        &self,
+        dt: f64,
+        kappa: f64,
+        theta: f64,
+        exp_kappa_dt: f64,
+    ) -> (f64, f64, f64) {
         match self.int_var_method {
             IntegratedVarianceMethod::Trapezoidal => (0.0, 0.5 * dt, 0.5 * dt),
             IntegratedVarianceMethod::MeanReversionAdjusted => {
                 if (kappa * dt).abs() < KAPPA_DT_EXPANSION_EPS {
                     (0.0, 0.5 * dt, 0.5 * dt)
                 } else {
-                    let c1 = (1.0 - (-kappa * dt).exp()) / (2.0 * kappa);
+                    let c1 = (1.0 - exp_kappa_dt) / (2.0 * kappa);
                     (theta * dt - 2.0 * theta * c1, c1, c1)
                 }
             }
@@ -271,6 +292,7 @@ impl QeHeston {
 }
 
 impl QeHeston {
+    #[inline]
     fn interval(
         &self,
         process: &HestonProcess,
@@ -279,18 +301,26 @@ impl QeHeston {
         dt: f64,
     ) -> QeHestonStepConstants {
         let model = process.params().model;
-        let (c0, c1, c2) = self.int_var_coeffs(dt, model.kappa, model.theta);
+        let qe = QeStepConstants::new(model.kappa, model.theta, model.vol_of_vol, dt);
+        let (c0, c1, c2) =
+            self.int_var_coeffs_with_exp(dt, model.kappa, model.theta, qe.exp_kappa_dt);
+        let rho = model.rho;
+        let a_times_sigma =
+            rho * (1.0 + model.kappa * c2) - 0.5 * rho * rho * c2 * model.vol_of_vol;
         QeHestonStepConstants {
             t,
             dt,
+            qe,
+            log_drift_increment: process.log_drift_increment(t, end),
             c0,
             c1,
             c2,
-            exp_kappa_dt: (-model.kappa * dt).exp(),
-            log_drift_increment: process.log_drift_increment(t, end),
+            a_times_sigma,
+            one_minus_rho_sq: (1.0 - rho) * (1.0 + rho),
         }
     }
 
+    #[inline]
     fn advance(
         &self,
         process: &HestonProcess,
@@ -320,27 +350,16 @@ impl QeHeston {
             return Err(Error::Validation("invalid Heston correlation".into()));
         }
         let (v_next, leverage, residual_variance) = if m.vol_of_vol == 0.0 {
-            let d = -(-m.kappa * c.dt).exp_m1();
-            let v_next = v * c.exp_kappa_dt + m.theta * d;
+            let v_next = v * c.qe.exp_kappa_dt + c.qe.immigration;
             let avg = crate::volatility::heston::HestonParams { v0: v, ..m }
                 .deterministic_avg_variance(c.dt);
             (v_next, 0.0, avg * c.dt)
         } else {
-            let regime = qe_regime_with_exp(
-                v,
-                m.kappa,
-                m.theta,
-                m.vol_of_vol,
-                c.dt,
-                self.psi_c,
-                c.exp_kappa_dt,
-            );
-            let v_next = regime.sample(z[1])?;
-            let a_times_sigma =
-                rho * (1.0 + m.kappa * c.c2) - 0.5 * rho * rho * c.c2 * m.vol_of_vol;
-            let leverage = regime.normalized_leverage(z[1], v_next, a_times_sigma, m.vol_of_vol)?;
+            let regime = qe_regime_from_constants(v, m.vol_of_vol, c.dt, self.psi_c, c.qe);
+            let (v_next, leverage) =
+                regime.sample_and_leverage(z[1], c.a_times_sigma, m.vol_of_vol)?;
             let integrated = c.c0 + c.c1 * v + c.c2 * v_next;
-            (v_next, leverage, (1.0 - rho) * (1.0 + rho) * integrated)
+            (v_next, leverage, c.one_minus_rho_sq * integrated)
         };
         let log_growth = c.log_drift_increment + leverage - 0.5 * residual_variance
             + residual_variance.sqrt() * z[0];
@@ -380,6 +399,7 @@ impl Discretization<HestonProcess> for QeHeston {
         self.advance(process, self.interval(process, t, t + dt, dt), x, z)
     }
 
+    #[inline]
     fn step_at(
         &self,
         interval: StepInterval,
@@ -388,7 +408,8 @@ impl Discretization<HestonProcess> for QeHeston {
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        if let Some(c) = self.prepared_steps.get(interval.index)
+        if self.prepared_process_id == Some(process.instance_id())
+            && let Some(c) = self.prepared_steps.get(interval.index)
             && c.t.to_bits() == interval.t.to_bits()
             && c.dt.to_bits() == interval.dt.to_bits()
         {
@@ -402,9 +423,19 @@ impl Discretization<HestonProcess> for QeHeston {
         process: &HestonProcess,
         grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) {
+        if grid.num_steps() == 0 {
+            self.prepared_steps.clear();
+            self.prepared_process_id = None;
+            return;
+        }
         self.prepared_steps = (0..grid.num_steps())
-            .map(|i| self.interval(process, grid.time(i), grid.time(i + 1), grid.dt(i)))
+            .map(|i| {
+                let t = grid.time(i);
+                let dt = grid.dt(i);
+                self.interval(process, t, t + dt, dt)
+            })
             .collect();
+        self.prepared_process_id = Some(process.instance_id());
     }
 
     fn work_size(&self, _process: &HestonProcess) -> usize {
@@ -879,5 +910,132 @@ mod tests {
                 .step(&p, 0.0, 12.0, &mut [100.0, 1.0], &[0.0; 2], &mut [])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn prepared_qe_heston_step_at_matches_direct_bits_and_invalidates_on_change() {
+        use crate::monte_carlo::process::gbm::DriftSchedule;
+        use finstack_quant_core::math::time_grid::TimeGrid;
+        use std::sync::Arc;
+
+        // Include an interval where `t + (t_next - t) != t_next` by 1 ULP to verify exact bit-identity.
+        let grid = TimeGrid::from_times(vec![0.0, 0.381887309488307, 0.8920253619671504, 1.5])
+            .expect("non-uniform grid");
+        let proc_a = HestonProcess::new(
+            HestonProcessParams::new(0.05, 0.01, 8.0, 0.04, 0.6, -0.7, 0.12).expect("valid"),
+        );
+        let sched = Arc::new(
+            DriftSchedule::new(vec![0.0, 0.5, 1.0, 1.5], vec![0.0, 0.01, 0.04, 0.09])
+                .expect("valid schedule"),
+        );
+        let proc_sched = proc_a.clone().with_drift_schedule(sched);
+        let proc_b = HestonProcess::new(
+            HestonProcessParams::new(0.09, 0.0, 2.0, 0.09, 0.4, -0.3, 0.08).expect("valid"),
+        );
+
+        let shocks = [[0.8, -0.5], [-1.1, 1.3], [0.4, -0.9]];
+        for method in [
+            IntegratedVarianceMethod::Trapezoidal,
+            IntegratedVarianceMethod::MeanReversionAdjusted,
+        ] {
+            for proc_ref in [&proc_a, &proc_sched] {
+                let direct = QeHeston::new().with_integrated_variance(method);
+                let mut prepared = QeHeston::new().with_integrated_variance(method);
+                prepared.prepare(proc_ref, &grid);
+
+                let mut x_prep = [100.0, 0.12];
+                let mut x_dir = x_prep;
+                for (index, &z) in shocks.iter().enumerate() {
+                    let iv = StepInterval {
+                        index,
+                        t: grid.time(index),
+                        dt: grid.dt(index),
+                    };
+                    prepared
+                        .step_at(iv, proc_ref, &mut x_prep, &z, &mut [])
+                        .expect("prepared step_at");
+                    direct
+                        .step(proc_ref, iv.t, iv.dt, &mut x_dir, &z, &mut [])
+                        .expect("direct step");
+                    assert_eq!(x_prep[0].to_bits(), x_dir[0].to_bits());
+                    assert_eq!(x_prep[1].to_bits(), x_dir[1].to_bits());
+                }
+            }
+        }
+
+        let mut prepared = QeHeston::new();
+        prepared.prepare(&proc_a, &grid);
+        let iv0 = StepInterval {
+            index: 0,
+            t: grid.time(0),
+            dt: grid.dt(0),
+        };
+
+        // 1. Different HestonProcess and with_drift_schedule must invalidate cache.
+        let direct_trap = QeHeston::new();
+        for swapped in [&proc_b, &proc_sched] {
+            let mut x_swap = [100.0, 0.12];
+            let mut x_ref = x_swap;
+            prepared
+                .step_at(iv0, swapped, &mut x_swap, &[0.8, -0.5], &mut [])
+                .expect("swapped step_at");
+            direct_trap
+                .step(swapped, iv0.t, iv0.dt, &mut x_ref, &[0.8, -0.5], &mut [])
+                .expect("direct swapped");
+            assert_eq!(x_swap[0].to_bits(), x_ref[0].to_bits());
+            assert_eq!(x_swap[1].to_bits(), x_ref[1].to_bits());
+        }
+
+        // 2. with_integrated_variance must clear the prepared cache instead of serving stale Trapezoidal constants.
+        let switched = prepared
+            .clone()
+            .with_integrated_variance(IntegratedVarianceMethod::MeanReversionAdjusted);
+        assert!(switched.prepared_steps.is_empty());
+        assert_eq!(switched.prepared_process_id, None);
+        let mut x_switched = [100.0, 0.12];
+        let mut x_exact_ref = x_switched;
+        switched
+            .step_at(iv0, &proc_a, &mut x_switched, &[0.8, -0.5], &mut [])
+            .expect("switched step_at");
+        QeHeston::exact_variance()
+            .step(
+                &proc_a,
+                iv0.t,
+                iv0.dt,
+                &mut x_exact_ref,
+                &[0.8, -0.5],
+                &mut [],
+            )
+            .expect("exact variance ref");
+        assert_eq!(x_switched[0].to_bits(), x_exact_ref[0].to_bits());
+        assert_eq!(x_switched[1].to_bits(), x_exact_ref[1].to_bits());
+
+        // 3. Mismatched interval falls back to direct step bit-for-bit.
+        let mut x_mm = [100.0, 0.12];
+        let mut x_mm_ref = x_mm;
+        prepared
+            .step_at(
+                StepInterval {
+                    index: 0,
+                    t: 0.2,
+                    dt: 0.35,
+                },
+                &proc_a,
+                &mut x_mm,
+                &[0.5, -0.4],
+                &mut [],
+            )
+            .expect("mismatched fallback");
+        direct_trap
+            .step(&proc_a, 0.2, 0.35, &mut x_mm_ref, &[0.5, -0.4], &mut [])
+            .expect("direct mismatched ref");
+        assert_eq!(x_mm[0].to_bits(), x_mm_ref[0].to_bits());
+        assert_eq!(x_mm[1].to_bits(), x_mm_ref[1].to_bits());
+
+        // 4. Empty-grid prepare clears cached state.
+        let empty = TimeGrid::from_times(vec![0.0]).expect("empty grid");
+        prepared.prepare(&proc_a, &empty);
+        assert!(prepared.prepared_steps.is_empty());
+        assert_eq!(prepared.prepared_process_id, None);
     }
 }

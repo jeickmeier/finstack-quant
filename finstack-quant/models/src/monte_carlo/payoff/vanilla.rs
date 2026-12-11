@@ -78,6 +78,7 @@ impl Payoff for European {
     /// Returns an error if the process did not populate a finite `SPOT` state
     /// variable (process/payoff wiring bug) — see `require_finite_state`. A
     /// silent 0.0 default would pay the full strike on a put.
+    #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if state.step == self.maturity_step {
             self.terminal_spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
@@ -94,6 +95,13 @@ impl Payoff for European {
         Money::from_model_value(intrinsic * self.notional, currency)
     }
 
+    #[inline]
+    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+        let intrinsic = self.option_type.intrinsic(self.terminal_spot, self.strike);
+        super::model_value_amount(intrinsic * self.notional, currency)
+    }
+
+    #[inline]
     fn reset(&mut self) {
         self.terminal_spot = 0.0;
     }
@@ -160,6 +168,7 @@ impl Payoff for Digital {
     /// Panics if the process did not populate a finite `SPOT` state variable
     /// (process/payoff wiring bug) — see `require_finite_state`. A
     /// silent 0.0 default would make digital puts always pay.
+    #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if state.step == self.maturity_step {
             self.terminal_spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
@@ -182,6 +191,19 @@ impl Payoff for Digital {
         Money::new(payoff, currency)
     }
 
+    #[inline]
+    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+        let condition_met = if self.is_call {
+            self.terminal_spot > self.strike
+        } else {
+            self.terminal_spot < self.strike
+        };
+
+        let payoff = if condition_met { self.payout } else { 0.0 };
+        super::strict_money_amount(payoff, currency)
+    }
+
+    #[inline]
     fn reset(&mut self) {
         self.terminal_spot = 0.0;
     }
@@ -245,6 +267,7 @@ impl Payoff for Forward {
     /// Panics if the process did not populate a finite `SPOT` state variable
     /// (process/payoff wiring bug) — see `require_finite_state`. A
     /// silent 0.0 default would pay ±F × N.
+    #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if state.step == self.maturity_step {
             self.terminal_spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
@@ -262,6 +285,14 @@ impl Payoff for Forward {
         Money::from_model_value(payoff * self.notional, currency)
     }
 
+    #[inline]
+    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+        let diff = self.terminal_spot - self.forward_price;
+        let payoff = if self.is_long { diff } else { -diff };
+        super::model_value_amount(payoff * self.notional, currency)
+    }
+
+    #[inline]
     fn reset(&mut self) {
         self.terminal_spot = 0.0;
     }

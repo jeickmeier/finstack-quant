@@ -1,10 +1,9 @@
 //! Backward-induction [`LsmcEngine`] and regression basis construction.
 
 use super::super::super::results::MoneyEstimate;
-use super::super::lsq::regression_coefficients_with_basis;
-use super::pricer::{fill_gbm_antithetic_pair, fill_gbm_row};
+use super::super::lsq::solve_least_squares_with_scratch;
+use super::pricer::{fill_gbm_antithetic_pair, fill_gbm_row, prepare_gbm_steps};
 use super::types::*;
-use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::estimate::{Estimate, independent_estimator_stats};
 use crate::monte_carlo::pricer::basis::{BasisFunctions, BasisKind, LsmcBasis, build_lsmc_basis};
 use crate::monte_carlo::process::gbm::GbmProcess;
@@ -163,7 +162,7 @@ impl LsmcEngine {
             checked_path_values(self.config.num_paths, num_steps, self.config.antithetic)?;
         let time_grid = TimeGrid::uniform(time_to_maturity, num_steps)?;
         let rng = PhiloxRng::new(seed);
-        let disc = ExactGbm::new();
+        let steps = prepare_gbm_steps(process, &time_grid);
         let stride = num_steps + 1;
         let antithetic = self.config.antithetic;
         let mut data = vec![0.0; path_values];
@@ -172,24 +171,13 @@ impl LsmcEngine {
             let mut path_rng = rng.substream(path_id as u64);
             if antithetic {
                 fill_gbm_antithetic_pair(
-                    &disc,
-                    process,
+                    &steps,
                     initial_spot,
-                    &time_grid,
-                    num_steps,
                     &mut path_rng,
                     rows.split_at_mut(stride),
                 )
             } else {
-                fill_gbm_row(
-                    &disc,
-                    process,
-                    initial_spot,
-                    &time_grid,
-                    num_steps,
-                    &mut path_rng,
-                    rows,
-                )
+                fill_gbm_row(&steps, initial_spot, &mut path_rng, rows)
             }
         };
 
@@ -481,9 +469,13 @@ impl LsmcEngine {
         }
         let num_paths = paths.num_paths();
         let dt = time_to_maturity / num_steps as f64;
+        let mut step_dfs: Vec<f64> = (0..=num_steps)
+            .map(|s| (-discount_rate * (s as f64 * dt)).exp())
+            .collect();
+        step_dfs[num_steps] = (-discount_rate * time_to_maturity).exp();
 
         let mut cashflows = vec![0.0; num_paths];
-        let mut exercise_times = vec![time_to_maturity; num_paths];
+        let mut exercise_steps = vec![num_steps; num_paths];
         for (i, cf) in cashflows.iter_mut().enumerate() {
             *cf = exercise.exercise_value(paths.row(i)[num_steps]);
         }
@@ -493,10 +485,15 @@ impl LsmcEngine {
         sorted_exercise_dates.dedup();
         sorted_exercise_dates.reverse();
 
-        let mut regression_x: Vec<f64> = Vec::with_capacity(num_paths / 2);
+        let k = basis.num_basis();
+        let mut design: Vec<f64> = Vec::with_capacity((num_paths / 2) * k);
         let mut regression_y: Vec<f64> = Vec::with_capacity(num_paths / 2);
         let mut regression_indices: Vec<usize> = Vec::with_capacity(num_paths / 2);
-        let mut basis_vals = vec![0.0; basis.num_basis()];
+        let mut regression_immediate: Vec<f64> = Vec::with_capacity(num_paths / 2);
+        let mut regression_spots: Vec<f64> =
+            Vec::with_capacity(if diagnostics { num_paths / 2 } else { 0 });
+        let mut basis_vals = vec![0.0; k];
+        let mut lsq_scratch: Vec<f64> = Vec::new();
         let mut coefficients_by_date: Vec<(usize, Vec<f64>)> = Vec::new();
         let mut exercise_boundary = Vec::new();
 
@@ -506,34 +503,42 @@ impl LsmcEngine {
             }
             let t = exercise_step as f64 * dt;
 
-            regression_x.clear();
+            design.clear();
             regression_y.clear();
             regression_indices.clear();
+            regression_immediate.clear();
+            if diagnostics {
+                regression_spots.clear();
+            }
 
             for i in 0..num_paths {
-                let path = paths.row(i);
-                let spot = path[exercise_step];
+                let spot = paths.row(i)[exercise_step];
                 let immediate = exercise.exercise_value(spot);
                 if immediate > 0.0 {
-                    let time_to_cashflow = exercise_times[i] - t;
-                    let discounted_cf = cashflows[i] * (-discount_rate * time_to_cashflow).exp();
-                    regression_x.push(spot);
+                    let discounted_cf = cashflows[i] * step_dfs[exercise_steps[i] - exercise_step];
+                    basis.evaluate(spot, &mut basis_vals);
+                    design.extend_from_slice(&basis_vals);
                     regression_y.push(discounted_cf);
                     regression_indices.push(i);
+                    regression_immediate.push(immediate);
+                    if diagnostics {
+                        regression_spots.push(spot);
+                    }
                 }
             }
 
-            if regression_x.len() <= basis.num_basis() + 10 {
+            let itm_count = regression_indices.len();
+            if itm_count <= k + 10 {
                 tracing::debug!(
                     exercise_step,
-                    itm_paths = regression_x.len(),
+                    itm_paths = itm_count,
                     "LSMC fit_exercise_policy: insufficient ITM paths, skipping date"
                 );
                 if diagnostics {
                     exercise_boundary.push(ExerciseBoundaryPoint {
                         step: exercise_step,
                         time: t,
-                        itm_paths: regression_x.len(),
+                        itm_paths: itm_count,
                         exercised_paths: 0,
                         critical_spot: None,
                         continuation_coeffs: Vec::new(),
@@ -541,32 +546,50 @@ impl LsmcEngine {
                 }
                 continue;
             }
-            match regression_coefficients_with_basis(&regression_x, &regression_y, basis) {
+            match solve_least_squares_with_scratch(
+                &design,
+                &regression_y,
+                itm_count,
+                k,
+                &mut lsq_scratch,
+            ) {
                 Ok(coeffs) => {
                     // Subsequent earlier-date regressions must see the updated Y.
                     let mut exercised_paths = 0;
-                    for &i in &regression_indices {
-                        let spot = paths.row(i)[exercise_step];
-                        basis.evaluate(spot, &mut basis_vals);
-                        let mut continuation = 0.0;
-                        for k in 0..coeffs.len() {
-                            continuation += coeffs[k] * basis_vals[k];
+                    if k == 0 {
+                        for (&i, &immediate) in regression_indices.iter().zip(&regression_immediate)
+                        {
+                            if immediate > 0.0 {
+                                cashflows[i] = immediate;
+                                exercise_steps[i] = exercise_step;
+                                exercised_paths += 1;
+                            }
                         }
-                        let immediate = exercise.exercise_value(spot);
-                        if immediate > continuation {
-                            cashflows[i] = immediate;
-                            exercise_times[i] = t;
-                            exercised_paths += 1;
+                    } else {
+                        for ((&i, &immediate), basis_row) in regression_indices
+                            .iter()
+                            .zip(&regression_immediate)
+                            .zip(design.chunks_exact(k))
+                        {
+                            let mut continuation = 0.0;
+                            for (&c, &b) in coeffs.iter().zip(basis_row) {
+                                continuation += c * b;
+                            }
+                            if immediate > continuation {
+                                cashflows[i] = immediate;
+                                exercise_steps[i] = exercise_step;
+                                exercised_paths += 1;
+                            }
                         }
                     }
                     if diagnostics {
                         exercise_boundary.push(ExerciseBoundaryPoint {
                             step: exercise_step,
                             time: t,
-                            itm_paths: regression_x.len(),
+                            itm_paths: itm_count,
                             exercised_paths,
                             critical_spot: critical_spot(
-                                &mut regression_x,
+                                &mut regression_spots,
                                 exercise,
                                 basis,
                                 &coeffs,
@@ -579,8 +602,7 @@ impl LsmcEngine {
                 }
                 Err(err) => {
                     return Err(finstack_quant_core::Error::Validation(format!(
-                        "LSMC regression failed at step {exercise_step} with {} ITM paths: {err}",
-                        regression_x.len()
+                        "LSMC regression failed at step {exercise_step} with {itm_count} ITM paths: {err}",
                     )));
                 }
             }
@@ -589,26 +611,27 @@ impl LsmcEngine {
         coefficients_by_date.sort_by_key(|(step, _)| *step);
         exercise_boundary.reverse();
 
-        let present_values: Vec<f64> = cashflows
-            .iter()
-            .zip(&exercise_times)
-            .map(|(&cashflow, &time)| cashflow * (-discount_rate * time).exp())
-            .collect();
-        let mut continuation = OnlineStats::new();
-        for &value in &present_values {
-            continuation.update(value)?;
+        for (cf, &step) in cashflows.iter_mut().zip(&exercise_steps) {
+            *cf *= step_dfs[step];
         }
-        let exercise_at_start = self.config.exercise_dates.contains(&0)
-            && continuation
+        let exercise_at_start = if self.config.exercise_dates.contains(&0) {
+            let mut continuation = OnlineStats::new();
+            for &value in &cashflows {
+                continuation.update(value)?;
+            }
+            continuation
                 .get_mean()?
-                .is_some_and(|mean| exercise.exercise_value(paths.row(0)[0]) >= mean);
+                .is_some_and(|mean| exercise.exercise_value(paths.row(0)[0]) >= mean)
+        } else {
+            false
+        };
 
         Ok(TrainingResult {
-            values: present_values,
+            values: cashflows,
             policy: ExercisePolicy {
                 exercise_at_start,
                 coefficients_by_date,
-                num_basis: basis.num_basis(),
+                num_basis: k,
                 num_steps,
             },
             exercise_boundary,
@@ -634,6 +657,11 @@ impl LsmcEngine {
         B: BasisFunctions + ?Sized,
     {
         let dt = timing.time_to_maturity / timing.num_steps as f64;
+        let mut step_dfs: Vec<f64> = (0..=timing.num_steps)
+            .map(|s| (-timing.discount_rate * (s as f64 * dt)).exp())
+            .collect();
+        step_dfs[timing.num_steps] = (-timing.discount_rate * timing.time_to_maturity).exp();
+        let terminal_df = step_dfs[timing.num_steps];
 
         let mut basis_vals = vec![0.0; basis.num_basis()];
         let mut present_values = Vec::with_capacity(paths.num_paths());
@@ -659,12 +687,11 @@ impl LsmcEngine {
                 }
                 basis.evaluate(spot, &mut basis_vals);
                 let mut continuation = 0.0;
-                for k in 0..coeffs.len() {
-                    continuation += coeffs[k] * basis_vals[k];
+                for (&c, &b) in coeffs.iter().zip(&basis_vals) {
+                    continuation += c * b;
                 }
                 if immediate > continuation {
-                    let t = s as f64 * dt;
-                    path_pv = immediate * (-timing.discount_rate * t).exp();
+                    path_pv = immediate * step_dfs[s];
                     exercised = true;
                     break;
                 }
@@ -672,7 +699,7 @@ impl LsmcEngine {
 
             if !exercised {
                 let terminal = exercise.exercise_value(path[timing.num_steps]);
-                path_pv = terminal * (-timing.discount_rate * timing.time_to_maturity).exp();
+                path_pv = terminal * terminal_df;
             }
 
             present_values.push(path_pv);

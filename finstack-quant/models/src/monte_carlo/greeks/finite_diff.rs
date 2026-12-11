@@ -31,10 +31,10 @@
 //! independent. The paired loop runs serially with a fixed path count;
 //! adaptive stopping and path capture are rejected.
 
-use super::super::engine::McEngine;
-use crate::monte_carlo::engine::{PathInputs, PathScratch};
-use crate::monte_carlo::traits::Payoff;
-use crate::monte_carlo::traits::{Discretization, RandomStream, StochasticProcess};
+use super::super::engine::{McEngine, NoiseHook, fill_shocks};
+use crate::monte_carlo::traits::{
+    Discretization, PathState, Payoff, RandomStream, StepInterval, StochasticProcess,
+};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::stats::OnlineStats;
@@ -114,21 +114,103 @@ fn validate_central_bump(initial_spot: f64, bump_size: f64) -> Result<(f64, f64,
     Ok((down, initial_spot, up, h))
 }
 
-/// Run a paired CRN finite-difference loop and return per-path payoff
-/// differences for each of `n_states` initial-state perturbations.
-///
-/// Each path uses an independent splittable substream keyed on `path_id`. The
-/// substream is re-cloned for each perturbation so all `n_states` variants
-/// consume identical shock sequences — this is what makes the per-path
-/// difference a tight CRN estimator.
-///
-/// Returns a `Vec<Vec<f64>>` of length `n_states` where each inner vector has
-/// length `engine.config.num_paths` and contains discounted payoff amounts
-/// (currency stripped via `MoneyEstimate`-style conversion).
-fn paired_per_path_payoffs<R, P, D, F>(
+struct ReplayContext<'a, P, D> {
+    times: &'a [f64],
+    dts: &'a [f64],
+    process: &'a P,
+    disc: &'a D,
+    shocks: &'a [f64],
+    uniforms: &'a [f64],
+    currency: Currency,
+}
+
+struct ReplayScratch<F> {
+    payoff: F,
+    state: Vec<f64>,
+    z_step: Vec<f64>,
+    work: Vec<f64>,
+    path_state: PathState,
+}
+
+/// Replay one pre-recorded shock/uniform sequence on a single leg.
+#[inline]
+fn replay_single_leg<P, D, F>(
+    ctx: &ReplayContext<'_, P, D>,
+    initial_state: &[f64],
+    negate_shocks: bool,
+    scratch: &mut ReplayScratch<F>,
+) -> Result<f64>
+where
+    P: StochasticProcess,
+    D: Discretization<P>,
+    F: Payoff,
+{
+    let nf = ctx.process.num_factors();
+    let needs_uniform = !ctx.uniforms.is_empty();
+    scratch.payoff.reset();
+    scratch.state.copy_from_slice(initial_state);
+    if !scratch.work.is_empty() {
+        scratch.work.fill(0.0);
+    }
+    scratch.path_state.reset(0, 0.0);
+    ctx.process
+        .populate_path_state(&scratch.state, &mut scratch.path_state);
+    if needs_uniform {
+        let u = if negate_shocks {
+            1.0 - ctx.uniforms[0]
+        } else {
+            ctx.uniforms[0]
+        };
+        scratch.path_state.set_uniform_random(u);
+    }
+    scratch.payoff.on_event(&mut scratch.path_state)?;
+
+    for (step, (&dt, window)) in ctx.dts.iter().zip(ctx.times.windows(2)).enumerate() {
+        let shock_slice = &ctx.shocks[step * nf..(step + 1) * nf];
+        let z_for_step: &[f64] = if negate_shocks {
+            for (dst, &src) in scratch.z_step.iter_mut().zip(shock_slice.iter()) {
+                *dst = -src;
+            }
+            &scratch.z_step
+        } else {
+            shock_slice
+        };
+        ctx.disc.step_at(
+            StepInterval {
+                index: step,
+                t: window[0],
+                dt,
+            },
+            ctx.process,
+            &mut scratch.state,
+            z_for_step,
+            &mut scratch.work,
+        )?;
+        scratch.path_state.set_step_time(step + 1, window[1]);
+        ctx.process
+            .populate_path_state(&scratch.state, &mut scratch.path_state);
+        if needs_uniform {
+            let u = if negate_shocks {
+                1.0 - ctx.uniforms[step + 1]
+            } else {
+                ctx.uniforms[step + 1]
+            };
+            scratch.path_state.set_uniform_random(u);
+        }
+        scratch.payoff.on_event(&mut scratch.path_state)?;
+    }
+
+    scratch.payoff.value_amount(ctx.currency)
+}
+
+/// Run a paired CRN finite-difference loop, drawing each path's shocks and
+/// uniforms once and replaying them across all `N` initial-state stencil points,
+/// accumulating `combine(&discounted_stencil_values)` directly into `OnlineStats`.
+fn paired_stencil_stats<const N: usize, R, P, D, F>(
     inputs: &FiniteDiffInputs<'_, R, P, D, F>,
-    initial_states: &[Vec<f64>],
-) -> Result<Vec<Vec<f64>>>
+    initial_states: &[[f64; 1]; N],
+    combine: impl Fn(&[f64; N]) -> f64,
+) -> Result<(f64, f64)>
 where
     R: RandomStream,
     P: StochasticProcess,
@@ -142,11 +224,6 @@ where
     let payoff = inputs.payoff;
     let currency = inputs.currency;
     let discount_factor = inputs.discount_factor;
-    let n_states = initial_states.len();
-    debug_assert!(
-        n_states >= 1,
-        "paired_per_path_payoffs requires at least one initial state"
-    );
 
     let cfg = engine.config();
     engine.validate_rng(rng)?;
@@ -162,22 +239,32 @@ where
         ));
     }
     let (disc, correlation) = engine.prepare_run(process, disc)?;
-    let inputs = PathInputs {
-        process,
-        disc: &disc,
-        initial_state: &initial_states[0],
-        correlation: correlation.as_ref(),
-        currency,
-        discount_factor,
-    };
-    let mut scratch = PathScratch::new(inputs, payoff, cfg.antithetic);
+    let dim = process.dim();
+    let nf = process.num_factors();
+    let times = cfg.time_grid.times();
+    let dts = cfg.time_grid.dts();
+    let num_steps = dts.len();
+    let work_size = disc.work_size(process);
+    let needs_uniform = payoff.needs_uniform_random();
+    let antithetic = cfg.antithetic;
 
-    let mut per_state_values: Vec<Vec<f64>> = (0..n_states)
-        .map(|_| Vec::with_capacity(cfg.num_paths))
-        .collect();
+    let mut shock_buf = vec![0.0; num_steps * nf];
+    let mut uniform_buf = vec![0.0; if needs_uniform { num_steps + 1 } else { 0 }];
+    let mut z_raw = vec![0.0; if correlation.is_some() { nf } else { 0 }];
+    let mut scratch = ReplayScratch {
+        payoff: payoff.clone(),
+        state: vec![0.0; dim],
+        z_step: vec![0.0; if antithetic { nf } else { 0 }],
+        work: vec![0.0; work_size],
+        path_state: PathState::new(0, 0.0),
+    };
+    let hook = NoiseHook::Correlation(correlation.as_ref());
+
+    let mut stats = OnlineStats::new();
+    let mut stencil_values = [0.0_f64; N];
 
     for path_id in 0..cfg.num_paths {
-        let base_split = rng.split(path_id as u64).ok_or_else(|| {
+        let mut path_rng = rng.split(path_id as u64).ok_or_else(|| {
             finstack_quant_core::Error::Validation(
                 "RandomStream reports splitting support but split() returned None for paired \
                  finite-diff Greek"
@@ -185,23 +272,56 @@ where
             )
         })?;
 
-        for (s0, values) in initial_states.iter().zip(per_state_values.iter_mut()) {
-            let mut path_rng = base_split.clone();
-            let inputs = PathInputs {
-                initial_state: s0,
-                ..inputs
-            };
-            values.push(engine.simulate_discounted(
-                &mut path_rng,
-                inputs,
-                &mut scratch,
-                path_id,
-                None,
-            )?);
+        // Record the full path's correlated shocks and optional uniforms once,
+        // in the exact RNG consumption order of `McEngine`.
+        if needs_uniform {
+            uniform_buf[0] = path_rng.next_u01();
         }
+        for step in 0..num_steps {
+            fill_shocks(
+                &mut path_rng,
+                &mut shock_buf[step * nf..(step + 1) * nf],
+                &mut z_raw,
+                step,
+                &hook,
+            )?;
+            if needs_uniform {
+                uniform_buf[step + 1] = path_rng.next_u01();
+            }
+        }
+
+        let ctx = ReplayContext {
+            times,
+            dts,
+            process,
+            disc: &disc,
+            shocks: &shock_buf,
+            uniforms: &uniform_buf,
+            currency,
+        };
+        for (slot, s0) in stencil_values.iter_mut().zip(initial_states.iter()) {
+            let v_p = replay_single_leg(&ctx, s0, false, &mut scratch)?;
+            let payoff_value = if antithetic {
+                let v_a = replay_single_leg(&ctx, s0, true, &mut scratch)?;
+                0.5 * (v_p + v_a)
+            } else {
+                v_p
+            };
+            let discounted = payoff_value * discount_factor;
+            if !discounted.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "non-finite discounted payoff on path {path_id}: payoff={payoff_value}, discount_factor={discount_factor}"
+                )));
+            }
+            *slot = discounted;
+        }
+        stats.update(combine(&stencil_values))?;
     }
 
-    Ok(per_state_values)
+    Ok((
+        stats.get_mean()?.unwrap_or(f64::NAN),
+        stats.get_stderr()?.unwrap_or(f64::NAN),
+    ))
 }
 
 /// Compute delta by central finite differences with common random numbers.
@@ -265,19 +385,8 @@ where
     let (initial_down, _initial_base, initial_up, h) =
         validate_central_bump(initial_spot, bump_size)?;
 
-    let initial_states = vec![vec![initial_up], vec![initial_down]];
-    let per_state = paired_per_path_payoffs(inputs, &initial_states)?;
-
-    let v_up = &per_state[0];
-    let v_down = &per_state[1];
-    let mut stats = OnlineStats::new();
-    for i in 0..v_up.len() {
-        stats.update((v_up[i] - v_down[i]) / (2.0 * h))?;
-    }
-    Ok((
-        stats.get_mean()?.unwrap_or(f64::NAN),
-        stats.get_stderr()?.unwrap_or(f64::NAN),
-    ))
+    let initial_states = [[initial_up], [initial_down]];
+    paired_stencil_stats(inputs, &initial_states, |v| (v[0] - v[1]) / (2.0 * h))
 }
 
 /// Compute gamma by a second central difference with common random numbers.
@@ -331,20 +440,10 @@ where
     let (initial_down, initial_base, initial_up, h) =
         validate_central_bump(initial_spot, bump_size)?;
 
-    let initial_states = vec![vec![initial_up], vec![initial_base], vec![initial_down]];
-    let per_state = paired_per_path_payoffs(inputs, &initial_states)?;
-
-    let v_up = &per_state[0];
-    let v_base = &per_state[1];
-    let v_down = &per_state[2];
-    let mut stats = OnlineStats::new();
-    for i in 0..v_up.len() {
-        stats.update((v_up[i] - 2.0 * v_base[i] + v_down[i]) / (h * h))?;
-    }
-    Ok((
-        stats.get_mean()?.unwrap_or(f64::NAN),
-        stats.get_stderr()?.unwrap_or(f64::NAN),
-    ))
+    let initial_states = [[initial_up], [initial_base], [initial_down]];
+    paired_stencil_stats(inputs, &initial_states, |v| {
+        (v[0] - 2.0 * v[1] + v[2]) / (h * h)
+    })
 }
 
 #[cfg(test)]
@@ -697,5 +796,169 @@ mod tests {
             .0;
         assert!((delta - delta_paired).abs() < 1e-12);
         assert!((gamma - gamma_paired).abs() < 1e-12);
+    }
+
+    #[test]
+    fn crn_replay_matches_independent_per_path_engine_bits_across_plain_antithetic_and_barrier() {
+        use crate::monte_carlo::engine::{PathInputs, PathScratch};
+        use crate::monte_carlo::payoff::barrier::{
+            BarrierMonitoring, BarrierOptionParams, BarrierOptionPayoff,
+        };
+        use finstack_quant_core::types::BarrierType;
+
+        let grid = TimeGrid::uniform(EXPIRY, 12).expect("12-step grid");
+        let process = GbmProcess::new(
+            GbmParams::new(RATE, DIVIDEND_YIELD, VOLATILITY).expect("valid GBM parameters"),
+        );
+        let disc = ExactGbm::new();
+        let discount_factor = (-RATE * EXPIRY).exp();
+        let bump_size = 0.01;
+        let (down, base, up, h) = validate_central_bump(SPOT, bump_size).expect("stencil");
+        let rng = PhiloxRng::new(0xC0DE_51DE);
+
+        let barrier_payoff = BarrierOptionPayoff::new(BarrierOptionParams {
+            strike: STRIKE,
+            barrier: 85.0,
+            barrier_type: BarrierType::DownAndOut,
+            option_type: OptionType::Call,
+            rebate: Some(2.0),
+            notional: 1.0,
+            maturity_step: 12,
+            sigma: VOLATILITY,
+            time_grid: &grid,
+            monitoring: BarrierMonitoring::Continuous { start_step: 0 },
+        });
+        assert!(barrier_payoff.needs_uniform_random());
+        let european_payoff = European::new(OptionType::Call, STRIKE, EXPIRY, 12);
+
+        for antithetic in [false, true] {
+            let engine = McEngine::new(McEngineConfig {
+                num_paths: 64,
+                time_grid: grid.clone(),
+                target_ci_half_width: None,
+                use_parallel: false,
+                chunk_size: None,
+                path_capture: crate::monte_carlo::engine::PathCaptureConfig::default(),
+                antithetic,
+            });
+            let (prepared_disc, correlation) = engine
+                .prepare_run(&process, &disc)
+                .expect("prepare discretization");
+
+            // Check both European (no uniforms) and Continuous Barrier (uniforms + 1 - u antithetic).
+            // European check
+            let mut ref_delta_eu = OnlineStats::new();
+            let mut ref_gamma_eu = OnlineStats::new();
+            let base_inputs = PathInputs {
+                process: &process,
+                disc: &prepared_disc,
+                initial_state: &[base],
+                correlation: correlation.as_ref(),
+                currency: Currency::USD,
+                discount_factor,
+            };
+            let mut scratch = PathScratch::new(base_inputs, &european_payoff, antithetic);
+            for path_id in 0..64 {
+                let split = rng.split(path_id as u64).expect("split");
+                let mut eval = |s0: f64| {
+                    let mut r = split.clone();
+                    let inp = PathInputs {
+                        initial_state: &[s0],
+                        ..base_inputs
+                    };
+                    engine
+                        .simulate_discounted(&mut r, inp, &mut scratch, path_id, None)
+                        .expect("ref eval")
+                };
+                let vu = eval(up);
+                let vb = eval(base);
+                let vd = eval(down);
+                ref_delta_eu.update((vu - vd) / (2.0 * h)).unwrap();
+                ref_gamma_eu.update((vu - 2.0 * vb + vd) / (h * h)).unwrap();
+            }
+            let fd_eu = FiniteDiffInputs {
+                engine: &engine,
+                rng: &rng,
+                process: &process,
+                disc: &disc,
+                payoff: &european_payoff,
+                currency: Currency::USD,
+                discount_factor,
+            };
+            let (d_eu, d_eu_se) =
+                finite_diff_delta_from_inputs(&fd_eu, SPOT, bump_size).expect("eu delta");
+            let (g_eu, g_eu_se) =
+                finite_diff_gamma_from_inputs(&fd_eu, SPOT, bump_size).expect("eu gamma");
+            assert_eq!(
+                d_eu.to_bits(),
+                ref_delta_eu.get_mean().unwrap().unwrap().to_bits()
+            );
+            assert_eq!(
+                d_eu_se.to_bits(),
+                ref_delta_eu.get_stderr().unwrap().unwrap().to_bits()
+            );
+            assert_eq!(
+                g_eu.to_bits(),
+                ref_gamma_eu.get_mean().unwrap().unwrap().to_bits()
+            );
+            assert_eq!(
+                g_eu_se.to_bits(),
+                ref_gamma_eu.get_stderr().unwrap().unwrap().to_bits()
+            );
+
+            // Continuous Barrier check (exercises uniform recording & antithetic 1 - u replay)
+            let mut ref_delta_bar = OnlineStats::new();
+            let mut ref_gamma_bar = OnlineStats::new();
+            let mut scratch_bar = PathScratch::new(base_inputs, &barrier_payoff, antithetic);
+            for path_id in 0..64 {
+                let split = rng.split(path_id as u64).expect("split");
+                let mut eval = |s0: f64| {
+                    let mut r = split.clone();
+                    let inp = PathInputs {
+                        initial_state: &[s0],
+                        ..base_inputs
+                    };
+                    engine
+                        .simulate_discounted(&mut r, inp, &mut scratch_bar, path_id, None)
+                        .expect("ref barrier eval")
+                };
+                let vu = eval(up);
+                let vb = eval(base);
+                let vd = eval(down);
+                ref_delta_bar.update((vu - vd) / (2.0 * h)).unwrap();
+                ref_gamma_bar
+                    .update((vu - 2.0 * vb + vd) / (h * h))
+                    .unwrap();
+            }
+            let fd_bar = FiniteDiffInputs {
+                engine: &engine,
+                rng: &rng,
+                process: &process,
+                disc: &disc,
+                payoff: &barrier_payoff,
+                currency: Currency::USD,
+                discount_factor,
+            };
+            let (d_bar, d_bar_se) =
+                finite_diff_delta_from_inputs(&fd_bar, SPOT, bump_size).expect("bar delta");
+            let (g_bar, g_bar_se) =
+                finite_diff_gamma_from_inputs(&fd_bar, SPOT, bump_size).expect("bar gamma");
+            assert_eq!(
+                d_bar.to_bits(),
+                ref_delta_bar.get_mean().unwrap().unwrap().to_bits()
+            );
+            assert_eq!(
+                d_bar_se.to_bits(),
+                ref_delta_bar.get_stderr().unwrap().unwrap().to_bits()
+            );
+            assert_eq!(
+                g_bar.to_bits(),
+                ref_gamma_bar.get_mean().unwrap().unwrap().to_bits()
+            );
+            assert_eq!(
+                g_bar_se.to_bits(),
+                ref_gamma_bar.get_stderr().unwrap().unwrap().to_bits()
+            );
+        }
     }
 }

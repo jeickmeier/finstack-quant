@@ -1,6 +1,6 @@
 # finstack-quant-models benchmarks
 
-The package is `finstack-quant-models`. Its [manifest](../Cargo.toml) declares five
+The package is `finstack-quant-models`. Its [manifest](../Cargo.toml) declares eleven
 Criterion targets with `harness = false` and disables automatic benchmark discovery.
 All numerical modules, including Monte Carlo, are available by default. There is no
 models `mc` feature; the optional/default feature is `json-schema`.
@@ -9,19 +9,25 @@ models `mc` feature; the optional/default feature is `json-schema`.
 | --- | ---: | --- |
 | `mc_hot_paths` | 13 | Full serial pricing, least squares, direct rough-Heston stepping and supported Sobol/bridge prices |
 | `mc_scaling` | 38 | Separate path, step, asset, regression and LMM tenor axes plus a complete model caplet |
-| `fourier_pricing` | 7 | COS strips and repeated independent scalar Heston calls |
-| `migration_matrix` | 4 | Recorded paths and empirical transition matrices |
-| `liquidity` | 2 | Roll spread and Amihud estimators |
-| Total | 64 | Checked selected-case workloads |
+| `fourier_pricing` | 13 | COS scalar batches (Black-Scholes, Merton jump, Variance Gamma) and repeated independent scalar Heston calls |
+| `migration_matrix` | 8 | Recorded paths, empirical transition matrices, generator extraction and matrix-exponential projection |
+| `liquidity` | 5 | Roll spread, Amihud illiquidity, Kyle volume proxy and Almgren-Chriss optimal execution trajectories |
+| `pde_solvers` | 8 | 1D Black-Scholes European/American penalty PDEs, 2D Heston ADI PDE and 1D implicit Thomas kernel |
+| `tree_pricing` | 13 | Binomial CRR American put, HW1F trinomial, short-rate trees (Ho-Lee/BDT/BK) and 2F rates-credit tree |
+| `volatility_models` | 17 | SABR smile/calibration, SVI calibration, Black/Bachelier IV, LocalVol extract/calibrate, Rough Heston Fourier, arbitrage suite, FX delta surface and Carr-Madan variance replication |
+| `closed_form_and_rates` | 16 | BS/Black-76/Bachelier batches, Asian/Barrier/Lookback/Quanto exotics, analytic HW1F bond options & 20Y cap, HW1F MC/LSMC engines and DTSM Diebold-Li/PCA |
+| `correlation_and_credit` | 17 | Copula conditional PD quadrature, serial/parallel portfolio loss MC, Merton calibration/PD/simulation, credit pool default/prepay, nested-MC toggle, workout LGD and recovery waterfall |
+| `mc_extended` | 24 | Parallel Rayon MC scaling, path-dependent payoffs, additional stochastic processes, LRM/CRN Greeks, `simulate_paths`, path capture and `CholeskyFbm` |
+| Total | 172 | Checked selected-case workloads |
 
 ## Validity and timing boundaries
 
 Fixture construction and numerical preflight run inside the selected Criterion
 closure, before `b.iter`. A filter excludes unrelated fixtures and their preflight.
-Each case checks meaningful finite content and an analytic, independently derived,
-or explicitly labeled convergence reference. Valid-case errors remain fatal in the
-timer. Complete results are consumed: estimates, regression coefficients, evolved
-states, Volterra increments, migration histories/matrices and scalar prices.
+Each case checks meaningful finite content, bit-exact deterministic repetition, and
+an analytic, independently derived, or explicitly labeled convergence reference.
+Valid-case errors remain fatal in the timer. Complete results are consumed through
+`std::hint::black_box`.
 
 `support/validity.rs` checks currencies, confidence intervals, estimator/physical
 counts, deterministic repeats and known regression coefficients. Monte Carlo
@@ -37,15 +43,16 @@ state-vector clone. These synthetic paths use fixed innovations and do not estim
 price. The HW case is a call on the short rate with a scalar discount multiplier,
 not a pathwise-discounted caplet or bond option.
 
-All path-pricing cases use seed 42 and serial execution. LSMC explicitly enables
-antithetic pairing; each configured estimator uses two physical paths. Other generic
-engine cases explicitly disable antithetic, capture and auto-stopping and retain
-adaptive deterministic chunking. EuropeanPricer exposes seed/parallel settings only;
-its observed independent/physical counts and absent capture diagnostics are checked.
-Migration recreates seed 42 for recorded paths and seed 7 for empirical matrices.
-Volterra normals are generated from a fresh seed 42 per selected size, outside timing,
-so filtering/registration order does not change the fixture. No seed applies to fixed
-direct innovations, least squares, Fourier or liquidity.
+All path-pricing cases use seed 42 (with serial execution unless explicitly testing
+parallel Rayon scaling). LSMC explicitly enables antithetic pairing; each configured
+estimator uses two physical paths. Other generic engine cases explicitly disable
+antithetic, capture and auto-stopping and retain adaptive deterministic chunking.
+EuropeanPricer exposes seed/parallel settings only; its observed independent/physical
+counts and absent capture diagnostics are checked. Migration recreates seed 42 for
+recorded paths and seed 7 for empirical matrices. Volterra normals are generated from
+a fresh seed 42 per selected size, outside timing, so filtering/registration order
+does not change the fixture. No seed applies to fixed direct innovations, least
+squares, PDEs, trees, volatility calibration, Fourier, closed-form, DTSM or liquidity.
 
 ## Cases and work units
 
@@ -70,39 +77,99 @@ direct innovations, least squares, Fourier or liquidity.
 | `scaling_lsmc_estimators/{1000_estimators_2000_physical_paths,2500_estimators_5000_physical_paths,5000_estimators_10000_physical_paths}` | 12 monthly exercise dates, quadratic basis | Physical paths |
 | `scaling_lsq_observations/{100,500,2000}` | Three basis columns; expected beta [1,2,3] | Rows |
 | `scaling_rough_heston_steps/{50,100,200}` | One synthetic H=.1 path | Triangular history terms |
-| `scaling_lmm_forwards_fixed_2y_8_steps/{10,20,40}` | Two years, eight steps, two factors | Forwards |
+| `scaling_lmm_forwards_fixed_2y_8_steps/{10,20,40,80}` | Two years, eight steps, two factors | Forwards |
+| `scaling_lmm_controls_fixed_2y_8_steps/{factors3_forwards40,loading_knots_forwards20}` | Two years, eight steps, 3-factor / piecewise-loading controls | Forwards |
 | `scaling_lmm_steps_fixed_2y_20_forwards/{8,16,32}` | Two years, 20 forwards, two factors | Steps |
 | `scaling_multi_gbm_assets/{2,5,10}` | 2,000 physical paths x52, call on first marginal, correlation .3 | Assets |
 | `scaling_volterra_steps/{64,128,256}` | RL Volterra H=.1, T=1, two pregenerated normals per step | Triangular kernel terms |
 | `scaling_exact_gbm_steps/{52,126,252,504}` | One synthetic exact-GBM path, z=.5 | Steps |
+| `lmm_caplet_terminal_measure/forwards40_estimators2048_steps8` | 40-forward LMM terminal-measure caplet, 2,048 physical paths | Physical paths |
 
-The LMM forward axis now holds horizon/steps fixed; the previous case varied both.
-At eight steps its alive-forward-step counts are 68/148/308 for 10/20/40 forwards;
-the step axis has counts 148/296/592. Two drift evaluations with two factors imply
-1,024/5,184/23,104 pair-factor terms on the forward axis and
-5,184/10,368/20,736 on the step axis. These counts are derived from the validated
-fixture grid and current pairwise algorithm, not measured profiler operation totals.
+The LMM forward axis holds horizon/steps fixed; at eight steps its alive-forward-step
+counts are 68/148/308 for 10/20/40 forwards; the step axis has counts 148/296/592.
 Forwards/steps throughput is not a claim of linear complexity. Preflight checks all
 states, frozen F0, nonterminal homogeneous-state drift and the analytic driftless
 terminal-forward path.
 
-The remaining targets register:
+`fourier_pricing` registers:
 
-- `cos_strip/{16,64,256}`: Black-Scholes CF, 128 COS terms, L=10, linear strikes
-  70..130. Every price is checked against Black-Scholes within 1e-6.
-- `heston_fourier_scalar_batch/{16,64,256}`: N independent checked scalar calls;
-  each includes CF/grid construction and adaptive refinement. Every scalar price
-  and the sum are consumed without a new timed output-vector allocation. The
-  internal shared-strip API/cache already exists and is not measured here.
+- `cos_batch/{16,64,256}`: Black-Scholes scalar COS batches with `CosConfig(64, 10.0, 1e-8)`,
+  linear strikes 70..130. Checked against `bs_price` within `1e-6` and bit-exact repeat.
+- `cos_merton_jump/{16,64,256}`: Merton jump-diffusion scalar COS batches (`CosConfig(64, 10.0, 1e-8)`),
+  checked against no-arbitrage bounds, published reference, Black-Scholes limits and repeat.
+- `cos_vg/{16,64,256}`: Variance Gamma scalar COS batches (`CosConfig(64, 10.0, 1e-8)`),
+  checked against no-arbitrage bounds, exact analytical reference, Black-Scholes limit and repeat.
+- `heston_fourier_scalar_batch/{1,16,64,256}`: N independent checked scalar calls;
+  each includes CF/grid construction and adaptive refinement.
+
+`migration_matrix` registers:
+
 - `migration/simulate_1000_physical_paths/{5,10}`: 1,000 recorded physical paths
   from state zero over five years. Throughput is physical paths.
 - `migration/empirical_matrix_500_per_state_2500_physical_paths/5` and
   `migration/empirical_matrix_500_per_state_5000_physical_paths/10`: 500 paths per
-  initial state, including the absorbing state. Throughput includes all 2,500/5,000
-  physical paths; absorbing paths do no random work.
-- `models_liquidity_estimators/{roll_effective_spread_16384,amihud_illiquidity_16384}`:
-  16,384 observations, alternating +/- .01 and positive volumes. Throughput is
-  observations. Expected Roll spread is .02; Amihud is checked against a direct sum.
+  initial state, including the absorbing state.
+- `generator_from_transition/{5,10}`: Matrix logarithm + Kreinin-Sidenius generator extraction
+  from 1Y transition matrix, verified via `exp(Q*1) ≈ P` and generator invariants.
+- `projection_exp_qt/{5,10}`: Padé matrix-exponential projection `exp(Q*5)` verified
+  entrywise against the analytical CTMC transition law within `1e-11`.
+
+`liquidity` registers:
+
+- `models_liquidity_estimators/{roll_effective_spread_16384,amihud_illiquidity_16384,kyle_lambda_16384}`:
+  16,384 observations, alternating +/- .01 returns and positive volumes. Throughput is observations.
+- `almgren_chriss_trajectory/{20_steps,252_steps}`: Optimal execution trajectory under linear
+  temporary impact (`delta = 1.0`), verified for quantity conservation and risk-averse front-loading.
+
+`pde_solvers` registers:
+
+- `pde_1d_bs_european/{100x100,200x200}`: Rannacher 1D sinh-concentrated Black-Scholes European call.
+- `pde_1d_bs_american/{100x100,200x200}`: Rannacher 1D penalty-iteration American put verified against QuantLib and CRR-1200.
+- `pde_2d_heston_adi/{51x25x50,101x41x100}`: 2D Heston MCS-ADI with damping halfsteps verified against Heston Fourier.
+- `pde_1d_thomas_kernel/{200,1000}`: 1D implicit `ThetaStepper` heat step verified against exact tridiagonal linear residual `< 1e-12`.
+
+`tree_pricing` registers:
+
+- `binomial_american_put/{200,500,1000}`: CRR binomial American put verified against QuantLib and CRR-2000.
+- `hw1f_trinomial_calibrate_and_price/{50,100}`: Hull-White 1F trinomial calibration + callable bond backward induction with kink smoothing.
+- `short_rate_tree/{ho_lee_100,bdt_100,bk_100}`: Ho-Lee, BDT and Black-Karasinski calibration + callable bond pricing.
+- `rates_credit_2f_tree/{calibrate_50,price_50,price_100,price_50_node_coupons,sample_paths_2048x50}`: Two-factor rates-credit lattice calibration, callable risky bond pricing, floating node-coupon folding and 2,048-path sampling.
+
+`volatility_models` registers:
+
+- `sabr_smile_eval/{16,64,256}` and `sabr_calibration/{7_strikes,15_strikes}`
+- `svi_calibration/{11_strikes,25_strikes}`
+- `implied_vol_batch/{black_64,bachelier_64}`
+- `local_vol_extract/10x25` (pointwise Dupire on arbitrage-free SSVI) and `local_vol_calibration/2x5` (PDE-calibrated nonzero-carry SSVI, sample size 20)
+- `rough_heston_fourier/atm_1y` (sample size 10)
+- `vol_surface_arbitrage/10x25` (full 4-check arbitrage suite)
+- `fx_delta_surface/{materialize_8x5,eval_batch_64}`
+- `variance_replication/{64_strikes,256_strikes}` (Carr-Madan forward variance)
+
+`closed_form_and_rates` registers:
+
+- `closed_form_batch/{bs_price_many_256,bs_greeks_many_256,bs_implied_vol_64,black76_64,bachelier_64}`
+- `closed_form_exotics/{asian_geom_252,asian_tw_252,barrier_64,lookback_64,quanto_64}`
+- `rates_hull_white_analytic/{bond_option_64,cap_floor_20y_80q}`
+- `rates_hw1f_engines/{mc_tarn_2048_20q,lsmc_callable_2048_12q}`
+- `rates_dtsm/{diebold_li_fit_250x10,pca_fit_250x10}`
+
+`correlation_and_credit` registers:
+
+- `copula_conditional_pd/{gaussian_125,student_t_125,rfl_125,multi_factor_125}`
+- `portfolio_loss_mc/{125x5000_gaussian_serial,125x5000_gaussian_parallel,125x5000_student_t_parallel,125x5000_corr_recovery_parallel}`
+- `merton_credit/{calibrate_from_equity_64,default_prob_term_20,simulate_2000x52}`
+- `credit_pool/{per_name_100_60m,copula_based_60m,richard_roll_prepay_60m}`
+- `credit_toggle_lgd_waterfall/{nested_mc_toggle_1000,workout_lgd_100,recovery_waterfall_50}`
+
+`mc_extended` registers:
+
+- `mc_parallel_scaling/{gbm_40000_serial,gbm_40000_parallel,heston_20000_serial,heston_20000_parallel}` (preflight pins serial ≡ parallel bitwise)
+- `mc_payoffs/{asian_arith,barrier_cont,lookback_cont,autocallable_12q,cliquet_12m,range_accrual_252}`
+- `mc_processes/{rough_bergomi,cheyette_rough,schwartz_smith,cir_qe,local_vol,credit_line}`
+- `mc_greeks/{lrm_delta_vega,finite_diff_delta_crn,finite_diff_gamma_crn}`
+- `mc_simulate_paths/{gbm_5000x100,heston_2000x52,path_capture_500_of_5000}`
+- `mc_cholesky_fbm/{64,128}` (exact algebraic `L L^T = Σ` preflight)
 
 ## Pre-C0 B3 additions
 
@@ -127,7 +194,7 @@ they do not optimize production code or establish a timing improvement.
   bound is six sampling standard errors plus USD5 for the approximate scheme;
   the frozen paired original-drift numerical panel uses much tighter bounds.
 - `heston_fourier_scalar_batch/1` times one scalar public call at explicit ATM
-  strike100. The existing16/64/256 repeated-call boundaries remain unchanged.
+  strike100. The existing 16/64/256 repeated-call boundaries remain unchanged.
 - Two additive full public-pricer LMM consumer rows live in the existing
   valuations `mc_pricing` target, under
   `mc_lmm_consumer/{single_exercise_20f_2048_estimators,two_exercise_20f_2048_estimators}`.
@@ -148,19 +215,24 @@ Heston tail/corruption/convergence failures and tighter model/product tests.
 Use the scoped mise task; for example:
 
 ```sh
-mise run rust-bench-crate -- finstack-quant-models mc_hot_paths --test
-mise run rust-bench-crate -- finstack-quant-models mc_scaling --test --filter '^scaling_lmm_'
-mise run rust-bench-crate -- finstack-quant-models fourier_pricing --save-baseline c0-r1
-mise run rust-bench-crate -- finstack-quant-models fourier_pricing --baseline c0-r1
+mise run rust-bench-crate -- finstack-quant-models pde_solvers --test
+mise run rust-bench-crate -- finstack-quant-models tree_pricing --test
+mise run rust-bench-crate -- finstack-quant-models volatility_models --test
+mise run rust-bench-crate -- finstack-quant-models closed_form_and_rates --test
+mise run rust-bench-crate -- finstack-quant-models correlation_and_credit --test
+mise run rust-bench-crate -- finstack-quant-models mc_extended --test
+mise run rust-bench-crate -- finstack-quant-models fourier_pricing --save-baseline pre-opt
+mise run rust-bench-crate -- finstack-quant-models fourier_pricing --baseline pre-opt
 ```
 
 `--test` is Criterion correctness/smoke mode and records no timing baseline. The task
 supports `--filter`, `--test`, `--save-baseline` and `--baseline`; baseline flags are
 mutually exclusive and cannot accompany `--test`. It does not forward arbitrary
-feature/no-run flags. Run every declared target for complete coverage. Benchmark
-sampling is configured by `FQ_BENCH_SAMPLE_SIZE`, `FQ_BENCH_WARM_UP_TIME`,
-`FQ_BENCH_MEASUREMENT_TIME` and `FQ_BENCH_NRESAMPLES`. Archive raw results before
-Criterion overwrites them, and keep source/toolchain/thread policy matched.
+feature/no-run flags. Run every declared target serially for clean, contention-free
+baselines. Benchmark sampling is configured by `FQ_BENCH_SAMPLE_SIZE`,
+`FQ_BENCH_WARM_UP_TIME`, `FQ_BENCH_MEASUREMENT_TIME` and `FQ_BENCH_NRESAMPLES`.
+Archive raw results before Criterion overwrites them, and keep source/toolchain/thread
+policy matched.
 
 `mise run rust-test` and the ordinary `mise run all` gate do not execute Criterion
 targets. Rust lint tasks omit benches. Explicit checked benchmark execution is

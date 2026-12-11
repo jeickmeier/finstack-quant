@@ -1771,3 +1771,61 @@ fn rates_credit_rollback_matches_forward_state_prices() {
         "rollback={price}, forward={expected}"
     );
 }
+
+#[test]
+fn band_table_edge_lookups_and_multi_batch_philox_segments_match_bit_for_bit() {
+    use super::band_table::BandTable;
+
+    let table = BandTable::build::<std::convert::Infallible>([0..1, 1..3, 2..2], |step, node| {
+        Ok(step * 100 + node)
+    })
+    .expect("infallible");
+    assert_eq!(table.get(0, 0), Some(0));
+    assert_eq!(table.get(0, 1), None);
+    assert_eq!(table.get(1, 0), None);
+    assert_eq!(table.get(1, 1), Some(101));
+    assert_eq!(table.get(1, 2), Some(102));
+    assert_eq!(table.get(1, 3), None);
+    assert_eq!(table.get(2, 2), None);
+    assert_eq!(table.get(3, 0), None);
+
+    // >64 steps exercises multiple 64-element Philox batches and segment resume across boundaries.
+    let steps = 140;
+    let horizon = 3.5;
+    let times: Vec<f64> = (0..=steps)
+        .map(|s| horizon * s as f64 / steps as f64)
+        .collect();
+    let targets = RatesCreditCalibrationTargets {
+        discount_factors: times.iter().map(|&t| (-0.035 * t).exp()).collect(),
+        survival_probabilities: times.iter().map(|&t| (-0.025 * t).exp()).collect(),
+        times,
+        recovery_rate: 0.4,
+    };
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps,
+        rate_vol: 0.012,
+        hazard_vol: 0.015,
+        correlation: 0.25,
+        rate_mean_reversion: 0.04,
+        hazard_mean_reversion: 0.04,
+    });
+    tree.calibrate(&targets).expect("calibrate");
+
+    let mut full = Vec::new();
+    let mut seg = Vec::new();
+    for path_index in 0..8_u64 {
+        let antithetic = path_index % 2 == 1;
+        tree.sample_path_into(77, path_index, antithetic, &mut full)
+            .expect("full path");
+        for &(start, end) in &[(0, 64), (63, 129), (64, 140), (128, 140)] {
+            let ckpt = RatesCreditPathCheckpoint::from(&full[start]);
+            tree.sample_path_segment_into(77, path_index, antithetic, ckpt, end, &mut seg)
+                .expect("segment path");
+            assert_eq!(
+                seg.as_slice(),
+                &full[start..=end],
+                "segment [{start}..={end}] diverged on path {path_index}"
+            );
+        }
+    }
+}

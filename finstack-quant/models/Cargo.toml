@@ -72,6 +72,30 @@ harness = false
 name = "liquidity"
 harness = false
 
+[[bench]]
+name = "pde_solvers"
+harness = false
+
+[[bench]]
+name = "tree_pricing"
+harness = false
+
+[[bench]]
+name = "volatility_models"
+harness = false
+
+[[bench]]
+name = "closed_form_and_rates"
+harness = false
+
+[[bench]]
+name = "correlation_and_credit"
+harness = false
+
+[[bench]]
+name = "mc_extended"
+harness = false
+
 [lints]
 workspace = true
 

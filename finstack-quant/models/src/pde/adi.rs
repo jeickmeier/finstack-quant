@@ -58,46 +58,41 @@
 //!   scheme for parabolic equations with mixed derivatives."
 
 use super::grid2d::Grid2D;
-use super::operator2d::{Operators2D, SolvedRows, apply_cross_derivative};
+use super::operator2d::{
+    Factor2D, GridRatios2D, Operators2D, SolvedRows, add_cross_correction, apply_cross_derivative,
+};
 use super::problem2d::PdeProblem2D;
-use super::solver::boundary_value;
 use finstack_quant_core::{Error, Result};
+
+/// Maximum number of pre-factored `alpha.to_bits()` slots retained by
+/// [`HomogeneousCache2D`] during a single [`super::Solver2D::solve`].
+const MAX_FACTOR2D_SLOTS: usize = 6;
 
 /// Reusable per-step scratch buffers for the Modified Craig-Sneyd ADI stepper.
 ///
-/// Sized to the largest grid the caller intends to step. Reusing this across
-/// timesteps (and across grids of identical shape) lets `Solver2D` skip
-/// per-step allocations in [`McsStepper::step`].
+/// Holds stateless scratch allocations only (never cross-call semantic caches),
+/// so reusing an `AdiWorkBuffers` across different problems or grids is always
+/// safe.
 #[derive(Clone, Default)]
 pub struct AdiWorkBuffers {
-    x_line: Vec<f64>,
-    y_line: Vec<f64>,
-    line_out: Vec<f64>,
-    rhs_buf: Vec<f64>,
-    /// Modified-diagonal scratch for the per-line Thomas solves.
-    thomas_scratch: Vec<f64>,
-    /// Predictor `Y_0` (interior).
+    /// Predictor `Y_0` (interior), also updated in place for `Ytld_0`.
     y0: Vec<f64>,
-    /// First x-sweep result `Y_1` (interior).
+    /// First / second x-sweep result `Y_1` / `Ytld_1` (interior).
     y1: Vec<f64>,
     /// First y-sweep result `Y_2` (interior).
     y2: Vec<f64>,
-    /// MCS corrector iterate `Ytld` (interior): `Ytld_0`, then `Ytld_1`.
-    ytld: Vec<f64>,
     /// `F_1(t_n, u^n) = A_x * u^n` (interior).
     ax_u: Vec<f64>,
     /// `F_2(t_n, u^n) = A_y * u^n` (interior).
     ay_u: Vec<f64>,
-    /// `F_1(t_{n+1}, Y_2) = A_x * Y_2` (interior), for the MCS corrector.
-    ax_y2: Vec<f64>,
-    /// `F_2(t_{n+1}, Y_2) = A_y * Y_2` (interior), for the MCS corrector.
-    ay_y2: Vec<f64>,
     /// `F_0(t_n, u^n)`: cross-derivative term at `u^n` (interior).
     cross: Vec<f64>,
-    /// `F_0(t_{n+1}, Y_2)`: cross-derivative term at `Y_2` (interior).
-    cross_y2: Vec<f64>,
-    /// Cached 2D operators when `problem.is_time_homogeneous()` is `true`.
-    cached_ops: Option<Operators2D>,
+    /// Stateless operator scratch used when no solve-scoped cache is supplied.
+    scratch_ops_from: Operators2D,
+    /// Stateless operator scratch used when no solve-scoped cache is supplied.
+    scratch_ops_to: Operators2D,
+    /// Stateless factorization scratch used when no solve-scoped cache is supplied.
+    scratch_factor: Factor2D,
 }
 
 impl AdiWorkBuffers {
@@ -112,26 +107,127 @@ impl AdiWorkBuffers {
         let nx_int = grid.nx_interior();
         let ny_int = SolvedRows::of(problem, grid).count;
         let interior = nx_int * ny_int;
-        let line_max = nx_int.max(ny_int);
         Self {
-            x_line: vec![0.0; nx_int],
-            y_line: vec![0.0; ny_int],
-            line_out: vec![0.0; line_max],
-            rhs_buf: vec![0.0; line_max],
-            thomas_scratch: vec![0.0; line_max],
             y0: vec![0.0; interior],
             y1: vec![0.0; interior],
             y2: vec![0.0; interior],
-            ytld: vec![0.0; interior],
             ax_u: vec![0.0; interior],
             ay_u: vec![0.0; interior],
-            ax_y2: vec![0.0; interior],
-            ay_y2: vec![0.0; interior],
             cross: vec![0.0; interior],
-            cross_y2: vec![0.0; interior],
-            cached_ops: None,
+            scratch_ops_from: Operators2D::default(),
+            scratch_ops_to: Operators2D::default(),
+            scratch_factor: Factor2D::default(),
         }
     }
+
+    fn ensure_len(&mut self, interior: usize) {
+        if self.y0.len() != interior {
+            self.y0.resize(interior, 0.0);
+            self.y1.resize(interior, 0.0);
+            self.y2.resize(interior, 0.0);
+            self.ax_u.resize(interior, 0.0);
+            self.ay_u.resize(interior, 0.0);
+            self.cross.resize(interior, 0.0);
+        }
+    }
+}
+
+/// Solve-scoped cache for time-homogeneous 2D problems: holds the single
+/// assembled [`Operators2D`] and up to 6 pre-factored [`Factor2D`] entries
+/// keyed by `alpha.to_bits()`.
+pub(super) struct HomogeneousCache2D {
+    ops: Operators2D,
+    factors: Vec<Factor2D>,
+    next_evict: usize,
+}
+
+impl HomogeneousCache2D {
+    pub(super) fn new<P: PdeProblem2D + ?Sized>(
+        problem: &P,
+        grid: &Grid2D,
+        ratios: &GridRatios2D,
+        t0: f64,
+    ) -> Self {
+        Self {
+            ops: Operators2D::assemble(problem, grid, ratios, t0),
+            factors: Vec::with_capacity(MAX_FACTOR2D_SLOTS),
+            next_evict: 0,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn factor_count(&self) -> usize {
+        self.factors.len()
+    }
+
+    fn ops_and_factor(&mut self, alpha: f64) -> Result<(&Operators2D, &Factor2D)> {
+        let bits = alpha.to_bits();
+        if let Some(pos) = self.factors.iter().position(|f| f.alpha_bits() == bits) {
+            return Ok((&self.ops, &self.factors[pos]));
+        }
+        let idx = if self.factors.len() < MAX_FACTOR2D_SLOTS {
+            let factor = Factor2D::factor(&self.ops, alpha)?;
+            self.factors.push(factor);
+            self.factors.len() - 1
+        } else {
+            let slot = self.next_evict;
+            self.next_evict = (self.next_evict + 1) % MAX_FACTOR2D_SLOTS;
+            self.factors[slot].factor_into(&self.ops, alpha)?;
+            slot
+        };
+        Ok((&self.ops, &self.factors[idx]))
+    }
+}
+
+/// Solve-scoped scratch for time-inhomogeneous 2D problems carrying `ops_to`
+/// forward as the next step's `ops_from`.
+pub(super) struct InhomogeneousCache2D {
+    prev_time_bits: Option<u64>,
+    ops_from: Operators2D,
+    ops_to: Operators2D,
+    factor: Factor2D,
+}
+
+impl InhomogeneousCache2D {
+    pub(super) fn new() -> Self {
+        Self {
+            prev_time_bits: None,
+            ops_from: Operators2D::default(),
+            ops_to: Operators2D::default(),
+            factor: Factor2D::default(),
+        }
+    }
+}
+
+/// Solve-scoped operator/factorization cache strictly confined to one
+/// [`super::Solver2D::solve`] call.
+pub(super) enum StepCache2D {
+    /// Cached homogeneous operator + bounded 6-slot `Factor2D` table.
+    Homogeneous(Box<HomogeneousCache2D>),
+    /// Reusable inhomogeneous operator carry (`ops_to -> next ops_from`).
+    Inhomogeneous(Box<InhomogeneousCache2D>),
+}
+
+impl StepCache2D {
+    pub(super) fn for_solve<P: PdeProblem2D + ?Sized>(
+        problem: &P,
+        grid: &Grid2D,
+        ratios: &GridRatios2D,
+        t0: f64,
+    ) -> Self {
+        if problem.is_time_homogeneous() {
+            Self::Homogeneous(Box::new(HomogeneousCache2D::new(problem, grid, ratios, t0)))
+        } else {
+            Self::Inhomogeneous(Box::new(InhomogeneousCache2D::new()))
+        }
+    }
+}
+
+/// Per-step scratch and optional solve-scoped cache bundled for [`McsStepper`].
+pub(super) struct StepContext2D<'a> {
+    pub(super) buffers: &'a mut AdiWorkBuffers,
+    pub(super) ratios: &'a GridRatios2D,
+    pub(super) cache: Option<&'a mut StepCache2D>,
 }
 
 /// Default MCS `theta`: second-order accurate and unconditionally stable for
@@ -139,14 +235,6 @@ impl AdiWorkBuffers {
 /// convection-diffusion), per In 't Hout & Mishra (2010). `1/3` is the
 /// standard choice for the Heston PDE.
 const MCS_THETA: f64 = 1.0 / 3.0;
-
-// NOTE: the former `check_peclet` global rejection (with its
-// `MCS_PECLET_MAX = 4` ceiling) was removed when the unidirectional
-// operators gained a per-node monotone upwind switch
-// (`operator::node_stencil`): convection-dominated cells now assemble a
-// first-order upwind convection stencil instead of a sign-flipped central
-// one, so the `theta = 1/3` MCS scheme stays within its stable envelope for
-// any convection strength and no solve needs to be rejected.
 
 /// Modified Craig-Sneyd (MCS) ADI time stepper for 2D problems.
 ///
@@ -165,12 +253,6 @@ pub struct McsStepper {
     /// Total number of time steps.
     n_steps: usize,
     /// Whether to apply the MCS corrector stages (`Yhat0` / `Ytld_j`).
-    ///
-    /// Always `true` in production: the full Modified Craig-Sneyd scheme.
-    /// A test-only constructor sets this `false` to obtain the bare Douglas
-    /// scheme, used to demonstrate that the corrector is what makes
-    /// `theta = 1/3` an admissible, second-order-accurate scheme (bare Douglas
-    /// is only unconditionally stable for `theta >= 1/2`).
     apply_mcs_corrector: bool,
 }
 
@@ -218,12 +300,6 @@ impl McsStepper {
 
     /// Test-only: bare Douglas scheme (predictor + two implicit unidirectional
     /// correctors, no MCS corrector) with a caller-chosen `theta`.
-    ///
-    /// The corrector-less Douglas scheme is unconditionally stable only for
-    /// `theta >= 1/2`; at `theta = 1/3` it is an inadmissible (unstable) scheme
-    /// even for pure diffusion. Tests use both values: `theta = 1/3` to show
-    /// that `theta = 1/3` is inadmissible *without* the MCS corrector, and
-    /// `theta = 1/2` (a legitimate scheme) as an accuracy baseline for MCS.
     #[cfg(test)]
     pub(super) fn douglas_for_test(theta: f64, n_steps: usize) -> Self {
         Self {
@@ -249,14 +325,7 @@ impl McsStepper {
     }
 
     /// Execute one Modified Craig-Sneyd ADI step from `t_from` to `t_to`
-    /// (backward), reusing caller-owned scratch buffers.
-    ///
-    /// `u_full` is the full (boundary-inclusive) solution of length `nx * ny`.
-    /// `u_int` is the solved part of it, row-major over the interior x-nodes
-    /// and the solved y-levels. Both are updated in place.
-    ///
-    /// Returns [`Error::Validation`] for a non-positive `dt` or
-    /// [`Error::Internal`] for a degenerate tridiagonal solve.
+    /// (backward), reusing caller-owned stateless scratch buffers.
     ///
     /// # Arguments
     ///
@@ -268,6 +337,7 @@ impl McsStepper {
     ///   model-year units.
     /// * `step_index` - Zero-based index of the current numerical time step.
     /// * `buffers` - Reusable work buffers sized for the supplied numerical grid.
+    #[cfg(test)]
     pub(crate) fn step<P: PdeProblem2D + ?Sized>(
         &self,
         problem: &P,
@@ -277,10 +347,34 @@ impl McsStepper {
         step_index: usize,
         buffers: &mut AdiWorkBuffers,
     ) -> Result<()> {
+        let ratios = GridRatios2D::new(grid);
+        let mut ctx = StepContext2D {
+            buffers,
+            ratios: &ratios,
+            cache: None,
+        };
+        self.step_with_context(
+            problem,
+            grid,
+            (u_full, u_int),
+            (t_from, t_to),
+            step_index,
+            &mut ctx,
+        )
+    }
+
+    /// Execute one step using caller-supplied precomputed ratios and optional
+    /// solve-scoped operator/factor cache.
+    pub(super) fn step_with_context<P: PdeProblem2D + ?Sized>(
+        &self,
+        problem: &P,
+        grid: &Grid2D,
+        (u_full, u_int): (&mut [f64], &mut [f64]),
+        (t_from, t_to): (f64, f64),
+        step_index: usize,
+        ctx: &mut StepContext2D<'_>,
+    ) -> Result<()> {
         let dt = t_from - t_to;
-        // A non-positive or non-finite dt would otherwise propagate as silent
-        // NaN / inf in release builds (the previous `debug_assert` was
-        // compiled out). The `is_finite` check also rejects a NaN dt.
         if !dt.is_finite() || dt <= 0.0 {
             return Err(Error::Validation(format!(
                 "invalid time step: dt = {dt:e} must be strictly positive (t_from={t_from:e}, t_to={t_to:e})"
@@ -295,25 +389,11 @@ impl McsStepper {
                 (u_full, u_int),
                 (t_from, midpoint),
                 true,
-                buffers,
+                ctx,
             )?;
-            self.step_interval(
-                problem,
-                grid,
-                (u_full, u_int),
-                (midpoint, t_to),
-                true,
-                buffers,
-            )
+            self.step_interval(problem, grid, (u_full, u_int), (midpoint, t_to), true, ctx)
         } else {
-            self.step_interval(
-                problem,
-                grid,
-                (u_full, u_int),
-                (t_from, t_to),
-                false,
-                buffers,
-            )
+            self.step_interval(problem, grid, (u_full, u_int), (t_from, t_to), false, ctx)
         }
     }
 
@@ -325,7 +405,7 @@ impl McsStepper {
         (u_full, u_int): (&mut [f64], &mut [f64]),
         (t_from, t_to): (f64, f64),
         damping: bool,
-        buffers: &mut AdiWorkBuffers,
+        ctx: &mut StepContext2D<'_>,
     ) -> Result<()> {
         let dt = t_from - t_to;
         if !dt.is_finite() || dt <= 0.0 {
@@ -334,328 +414,202 @@ impl McsStepper {
             )));
         }
 
-        // Convection-dominated cells are handled inside the unidirectional
-        // operator assembly (`operator::node_stencil`): wherever the cell
-        // Péclet exceeds 1 the convection term switches to the monotone
-        // first-order upwind stencil, so no global Péclet rejection is
-        // needed — strongly mean-reverting problems (large Heston `κ`) solve
-        // with locally reduced order instead of erroring out.
         let theta = if damping { 1.0 } else { self.theta };
-
+        let alpha = theta * dt;
         let nx_int = grid.nx_interior();
         let rows = SolvedRows::of(problem, grid);
         let ny_int = rows.count;
-
         let interior = nx_int * ny_int;
 
+        ctx.buffers.ensure_len(interior);
+        let ratios = ctx.ratios;
+
         let AdiWorkBuffers {
-            x_line,
-            y_line,
-            line_out,
-            rhs_buf,
-            thomas_scratch,
             y0,
             y1,
             y2,
-            ytld,
             ax_u,
             ay_u,
-            ax_y2,
-            ay_y2,
             cross,
-            cross_y2,
-            cached_ops,
-        } = buffers;
+            scratch_ops_from,
+            scratch_ops_to,
+            scratch_factor,
+        } = ctx.buffers;
 
-        let ops_from_owned;
-        let ops_to_owned;
-        let ops_impl = if problem.is_time_homogeneous() {
-            let cached =
-                cached_ops.get_or_insert_with(|| Operators2D::assemble(problem, grid, t_from));
-            cached.set_boundary_rhs(problem, grid, t_from);
-            // F_0(t_n, u^n): the mixed (cross-derivative) term applied to u^n.
-            apply_cross_derivative(cross, &cached.cross_deriv, u_full, grid, rows);
-            // F_1(t_n, u^n) = A_x * u^n  (for each y-line).
-            apply_x_operator(cached, u_int, nx_int, ny_int, x_line, line_out, ax_u);
-            // F_2(t_n, u^n) = A_y * u^n  (for each x-line).
-            apply_y_operator(cached, u_int, nx_int, ny_int, y_line, line_out, ay_u);
-            cached.set_boundary_rhs(problem, grid, t_to);
-            &*cached
-        } else {
-            ops_from_owned = Operators2D::assemble(problem, grid, t_from);
-            ops_to_owned = Operators2D::assemble(problem, grid, t_to);
-            // F_0(t_n, u^n): the mixed (cross-derivative) term applied to u^n.
-            apply_cross_derivative(cross, &ops_from_owned.cross_deriv, u_full, grid, rows);
-            // F_1(t_n, u^n) = A_x * u^n  (for each y-line).
-            apply_x_operator(
-                &ops_from_owned,
-                u_int,
-                nx_int,
-                ny_int,
-                x_line,
-                line_out,
-                ax_u,
-            );
-            // F_2(t_n, u^n) = A_y * u^n  (for each x-line).
-            apply_y_operator(
-                &ops_from_owned,
-                u_int,
-                nx_int,
-                ny_int,
-                y_line,
-                line_out,
-                ay_u,
-            );
-            &ops_to_owned
+        // Resolve `(ops_impl, factor)` and evaluate the explicit `t_from` terms.
+        let mut swapped_inhom = false;
+        let (ops_impl, factor): (&Operators2D, &Factor2D) = match ctx.cache.as_deref_mut() {
+            Some(StepCache2D::Homogeneous(hom)) => {
+                apply_cross_derivative(cross, &hom.ops.cross_deriv, u_full, grid, rows);
+                if !damping {
+                    hom.ops.set_boundary_rhs(problem, grid, t_from);
+                    hom.ops.apply_x(u_int, ax_u);
+                    hom.ops.apply_y(u_int, ay_u);
+                }
+                hom.ops.set_boundary_rhs(problem, grid, t_to);
+                hom.ops_and_factor(alpha)?
+            }
+            Some(StepCache2D::Inhomogeneous(inhom)) => {
+                if inhom.prev_time_bits != Some(t_from.to_bits()) {
+                    inhom.ops_from.assemble_into(problem, grid, ratios, t_from);
+                }
+                apply_cross_derivative(cross, &inhom.ops_from.cross_deriv, u_full, grid, rows);
+                if !damping {
+                    inhom.ops_from.apply_x(u_int, ax_u);
+                    inhom.ops_from.apply_y(u_int, ay_u);
+                }
+                inhom.ops_to.assemble_into(problem, grid, ratios, t_to);
+                inhom.factor.factor_into(&inhom.ops_to, alpha)?;
+                swapped_inhom = true;
+                (&inhom.ops_to, &inhom.factor)
+            }
+            None => {
+                if problem.is_time_homogeneous() {
+                    scratch_ops_to.assemble_into(problem, grid, ratios, t_from);
+                    apply_cross_derivative(cross, &scratch_ops_to.cross_deriv, u_full, grid, rows);
+                    if !damping {
+                        scratch_ops_to.apply_x(u_int, ax_u);
+                        scratch_ops_to.apply_y(u_int, ay_u);
+                    }
+                    scratch_ops_to.set_boundary_rhs(problem, grid, t_to);
+                    scratch_factor.factor_into(scratch_ops_to, alpha)?;
+                    (&*scratch_ops_to, &*scratch_factor)
+                } else {
+                    scratch_ops_from.assemble_into(problem, grid, ratios, t_from);
+                    apply_cross_derivative(
+                        cross,
+                        &scratch_ops_from.cross_deriv,
+                        u_full,
+                        grid,
+                        rows,
+                    );
+                    if !damping {
+                        scratch_ops_from.apply_x(u_int, ax_u);
+                        scratch_ops_from.apply_y(u_int, ay_u);
+                    }
+                    scratch_ops_to.assemble_into(problem, grid, ratios, t_to);
+                    scratch_factor.factor_into(scratch_ops_to, alpha)?;
+                    (&*scratch_ops_to, &*scratch_factor)
+                }
+            }
         };
 
-        // --- Predictor: Y_0 = u^n + dt * F(t_n, u^n) ---
-        // The reaction term c*u is split into the directional operators
-        // (c/2 in A_x, c/2 in A_y), so ax_u + ay_u already carries the full
-        // reaction contribution; cross carries the mixed term.
         if damping {
-            // Factorized implicit Euler: only the mixed term is explicit.
-            // Zero directional predictors mean the two sweeps below solve
-            // (I-h A_x) then (I-h A_y), without Douglas/MCS corrections.
-            ax_u.fill(0.0);
-            ay_u.fill(0.0);
-        }
-        for idx in 0..interior {
-            y0[idx] = u_int[idx] + dt * (ax_u[idx] + ay_u[idx] + cross[idx]);
-        }
+            // Factorized implicit Euler halfstep: only the mixed term is explicit.
+            for idx in 0..interior {
+                y0[idx] = u_int[idx] + dt * cross[idx];
+            }
+            factor.solve_x(ops_impl, alpha, y0, None, y1);
+            factor.solve_y(ops_impl, alpha, y1, None, u_int);
+            fill_boundaries_with_ratios(problem, grid, ratios, u_full, u_int, t_to);
+        } else {
+            // Predictor: Y_0 = u^n + dt * (A_x u^n + A_y u^n + A_xy u^n)
+            for idx in 0..interior {
+                y0[idx] = u_int[idx] + dt * (ax_u[idx] + ay_u[idx] + cross[idx]);
+            }
 
-        let alpha = theta * dt;
+            // First pair of directional implicit sweeps (Douglas / CS predictor)
+            factor.solve_x(ops_impl, alpha, y0, Some(ax_u), y1);
 
-        // --- CS corrector 1: implicit x-sweep ---
-        // Y_1 = Y_0 + theta*dt * (F_1(t_{n+1}, Y_1) - F_1(t_n, u^n))
-        // <=> (I - theta*dt*A_x) Y_1 = Y_0 - theta*dt*ax_u  (+ implicit corr.)
-        implicit_x_sweep(
-            ops_impl,
-            alpha,
-            (y0, ax_u),
-            (nx_int, ny_int),
-            &mut LineScratch {
-                rhs: rhs_buf,
-                thomas: thomas_scratch,
-                out: line_out,
-            },
-            y1,
-        )?;
+            if !self.apply_mcs_corrector {
+                factor.solve_y(ops_impl, alpha, y1, Some(ay_u), u_int);
+                fill_boundaries_with_ratios(problem, grid, ratios, u_full, u_int, t_to);
+            } else {
+                factor.solve_y(ops_impl, alpha, y1, Some(ay_u), y2);
+                fill_boundaries_with_ratios(problem, grid, ratios, u_full, y2, t_to);
 
-        // --- CS corrector 2: implicit y-sweep ---
-        // Y_2 = Y_1 + theta*dt * (F_2(t_{n+1}, Y_2) - F_2(t_n, u^n))
-        implicit_y_sweep(
-            ops_impl,
-            alpha,
-            (y1, ay_u),
-            (nx_int, ny_int),
-            &mut LineScratch {
-                rhs: rhs_buf,
-                thomas: thomas_scratch,
-                out: line_out,
-            },
-            y2,
-        )?;
+                // Fused MCS corrector directly into y0:
+                // Ytld_0 = Y_0 + 0.5*dt*(F_0(Y_2) - F_0(u^n))
+                //        + (0.5 - theta)*dt*((F_1(Y_2) - F_1(u^n)) + (F_2(Y_2) - F_2(u^n)))
+                add_cross_correction(
+                    y0,
+                    cross,
+                    &ops_impl.cross_deriv,
+                    u_full,
+                    grid,
+                    rows,
+                    0.5 * dt,
+                );
+                let half_minus_theta = 0.5 - theta;
+                if half_minus_theta != 0.0 {
+                    let weight = half_minus_theta * dt;
+                    ops_impl.add_x_correction(y2, ax_u, y0, weight);
+                    ops_impl.add_y_correction(y2, ay_u, y0, weight);
+                }
 
-        if damping || !self.apply_mcs_corrector {
-            // Damping and the test-only bare Douglas scheme end after the
-            // first pair of directional solves.
-            u_int.copy_from_slice(y2);
-            fill_boundaries(problem, grid, u_full, u_int, t_to);
-            return Ok(());
+                // Second pair of directional implicit sweeps writing final result directly into u_int
+                factor.solve_x(ops_impl, alpha, y0, Some(ax_u), y1);
+                factor.solve_y(ops_impl, alpha, y1, Some(ay_u), u_int);
+                fill_boundaries_with_ratios(problem, grid, ratios, u_full, u_int, t_to);
+            }
         }
 
-        // Reconstruct the boundary-inclusive Y_2 in u_full so that the mixed
-        // (cross-derivative) corrector can use the four-point stencil.
-        fill_boundaries(problem, grid, u_full, y2, t_to);
-
-        // --- MCS mixed-term corrector ---
-        // F_0(t_{n+1}, Y_2): mixed term applied to Y_2.
-        apply_cross_derivative(cross_y2, &ops_impl.cross_deriv, u_full, grid, rows);
-        // F_1(t_{n+1}, Y_2) = A_x * Y_2 and F_2(t_{n+1}, Y_2) = A_y * Y_2,
-        // needed for the full-operator difference in the Ytld_0 line.
-        apply_x_operator(ops_impl, y2, nx_int, ny_int, x_line, line_out, ax_y2);
-        apply_y_operator(ops_impl, y2, nx_int, ny_int, y_line, line_out, ay_y2);
-
-        // Yhat_0 = Y_0 + theta*dt * (F_0(t_{n+1},Y_2) - F_0(t_n,u^n))
-        // Ytld_0 = Yhat_0 + (1/2 - theta)*dt * (F(t_{n+1},Y_2) - F(t_n,u^n))
-        // with F = F_0 + F_1 + F_2. Both corrections are folded into `ytld`.
-        let half_minus_theta = 0.5 - theta;
-        for idx in 0..interior {
-            let f_old = cross[idx] + ax_u[idx] + ay_u[idx];
-            let f_new = cross_y2[idx] + ax_y2[idx] + ay_y2[idx];
-            ytld[idx] = y0[idx]
-                + theta * dt * (cross_y2[idx] - cross[idx])
-                + half_minus_theta * dt * (f_new - f_old);
+        if swapped_inhom && let Some(StepCache2D::Inhomogeneous(inhom)) = ctx.cache.as_deref_mut() {
+            std::mem::swap(&mut inhom.ops_from, &mut inhom.ops_to);
+            inhom.prev_time_bits = Some(t_to.to_bits());
         }
 
-        // --- MCS corrector 1: second implicit x-sweep ---
-        // Ytld_1 = Ytld_0 + theta*dt * (F_1(t_{n+1},Ytld_1) - F_1(t_n,u^n))
-        implicit_x_sweep(
-            ops_impl,
-            alpha,
-            (ytld, ax_u),
-            (nx_int, ny_int),
-            &mut LineScratch {
-                rhs: rhs_buf,
-                thomas: thomas_scratch,
-                out: line_out,
-            },
-            y1,
-        )?;
-
-        // --- MCS corrector 2: second implicit y-sweep ---
-        // Ytld_2 = Ytld_1 + theta*dt * (F_2(t_{n+1},Ytld_2) - F_2(t_n,u^n))
-        implicit_y_sweep(
-            ops_impl,
-            alpha,
-            (y1, ay_u),
-            (nx_int, ny_int),
-            &mut LineScratch {
-                rhs: rhs_buf,
-                thomas: thomas_scratch,
-                out: line_out,
-            },
-            ytld,
-        )?;
-
-        // u^{n+1} = Ytld_2.
-        u_int.copy_from_slice(ytld);
-        fill_boundaries(problem, grid, u_full, u_int, t_to);
         Ok(())
     }
 }
 
-/// Apply the x-direction operator `A_x` (plus source/boundary corrections) to
-/// an interior solution `u_int`, writing `A_x * u_int` into `out`.
-///
-/// `u_int` and `out` are row-major interior vectors of length `nx_int*ny_int`;
-/// `x_line` (length `nx_int`) and `line_out` (length `>= nx_int`) are scratch.
-fn apply_x_operator(
-    ops: &Operators2D,
+/// Fill the full grid from the solved values and the boundary conditions,
+/// reusing precomputed axis extrapolation ratios.
+pub(super) fn fill_boundaries_with_ratios<P: PdeProblem2D + ?Sized>(
+    problem: &P,
+    grid: &Grid2D,
+    ratios: &GridRatios2D,
+    u_full: &mut [f64],
     u_int: &[f64],
-    nx_int: usize,
-    ny_int: usize,
-    x_line: &mut [f64],
-    line_out: &mut [f64],
-    out: &mut [f64],
+    t: f64,
 ) {
-    for jj in 0..ny_int {
-        for ii in 0..nx_int {
-            x_line[ii] = u_int[ii * ny_int + jj];
-        }
-        ops.op_x[jj].apply(x_line, &mut line_out[..nx_int]);
-        for ii in 0..nx_int {
-            out[ii * ny_int + jj] = line_out[ii];
-        }
-    }
-}
+    let nx = grid.nx();
+    let ny = grid.ny();
+    let nx_int = grid.nx_interior();
+    let rows = SolvedRows::of(problem, grid);
+    let x_pts = grid.x().points();
+    let y_pts = grid.y().points();
 
-/// Apply the y-direction operator `A_y` (plus source/boundary corrections) to
-/// an interior solution `u_int`, writing `A_y * u_int` into `out`.
-fn apply_y_operator(
-    ops: &Operators2D,
-    u_int: &[f64],
-    nx_int: usize,
-    ny_int: usize,
-    y_line: &mut [f64],
-    line_out: &mut [f64],
-    out: &mut [f64],
-) {
     for ii in 0..nx_int {
-        for jj in 0..ny_int {
-            y_line[jj] = u_int[ii * ny_int + jj];
-        }
-        ops.op_y[ii].apply(y_line, &mut line_out[..ny_int]);
-        for jj in 0..ny_int {
-            out[ii * ny_int + jj] = line_out[jj];
-        }
+        let src = &u_int[ii * rows.count..(ii + 1) * rows.count];
+        let dst_start = (ii + 1) * ny + rows.first;
+        u_full[dst_start..dst_start + rows.count].copy_from_slice(src);
     }
-}
 
-/// Per-line scratch of one implicit sweep, each at least as long as the
-/// swept line.
-struct LineScratch<'a> {
-    /// Right-hand side of the line's tridiagonal system.
-    rhs: &'a mut [f64],
-    /// Modified-diagonal scratch of the Thomas solve.
-    thomas: &'a mut [f64],
-    /// Solved line before it is scattered into the interior vector.
-    out: &'a mut [f64],
-}
-
-/// One implicit x-sweep `(I - alpha*A_x) out = rhs - alpha*ax_u (+ corr.)`.
-///
-/// `rhs` is the previous iterate (`Y_0` or `Ytld_0`), `ax_u` is `A_x` applied
-/// to the explicit-side solution `u^n`. Both are row-major interior vectors of
-/// the `(nx_int, ny_int)` interior; `line` (each buffer of length `>= nx_int`)
-/// is scratch. Result into `out`.
-///
-/// Returns [`Error::Internal`] if any per-line tridiagonal solve
-/// hits a degenerate pivot.
-fn implicit_x_sweep(
-    ops: &Operators2D,
-    alpha: f64,
-    (rhs, ax_u): (&[f64], &[f64]),
-    (nx_int, ny_int): (usize, usize),
-    line: &mut LineScratch<'_>,
-    out: &mut [f64],
-) -> Result<()> {
-    let LineScratch {
-        rhs: rhs_buf,
-        thomas: scratch,
-        out: line_out,
-    } = line;
-    for jj in 0..ny_int {
-        for ii in 0..nx_int {
-            rhs_buf[ii] = rhs[ii * ny_int + jj] - alpha * ax_u[ii * ny_int + jj];
+    // y-boundaries (bottom and top edges): interior x-values only.
+    for (i, &x) in x_pts.iter().enumerate().take(nx - 1).skip(1) {
+        let row = i * ny;
+        if rows.first == 1 {
+            u_full[row] = ratios
+                .y
+                .boundary_value(problem.boundary_y_lower(x, t), true, |k| {
+                    u_full[row + 1 + k]
+                });
         }
-        ops.op_x[jj].add_implicit_corrections(alpha, &mut rhs_buf[..nx_int]);
-        ops.op_x[jj].solve_thomas_into(
-            alpha,
-            &rhs_buf[..nx_int],
-            &mut line_out[..nx_int],
-            &mut scratch[..nx_int],
-        )?;
-        for ii in 0..nx_int {
-            out[ii * ny_int + jj] = line_out[ii];
-        }
+        u_full[row + ny - 1] =
+            ratios
+                .y
+                .boundary_value(problem.boundary_y_upper(x, t), false, |k| {
+                    u_full[row + ny - 2 - k]
+                });
     }
-    Ok(())
-}
 
-/// One implicit y-sweep `(I - alpha*A_y) out = rhs - alpha*ay_u (+ corr.)`.
-///
-/// Mirror of [`implicit_x_sweep`] along the y-direction.
-fn implicit_y_sweep(
-    ops: &Operators2D,
-    alpha: f64,
-    (rhs, ay_u): (&[f64], &[f64]),
-    (nx_int, ny_int): (usize, usize),
-    line: &mut LineScratch<'_>,
-    out: &mut [f64],
-) -> Result<()> {
-    let LineScratch {
-        rhs: rhs_buf,
-        thomas: scratch,
-        out: line_out,
-    } = line;
-    for ii in 0..nx_int {
-        for jj in 0..ny_int {
-            rhs_buf[jj] = rhs[ii * ny_int + jj] - alpha * ay_u[ii * ny_int + jj];
-        }
-        ops.op_y[ii].add_implicit_corrections(alpha, &mut rhs_buf[..ny_int]);
-        ops.op_y[ii].solve_thomas_into(
-            alpha,
-            &rhs_buf[..ny_int],
-            &mut line_out[..ny_int],
-            &mut scratch[..ny_int],
-        )?;
-        for jj in 0..ny_int {
-            out[ii * ny_int + jj] = line_out[jj];
-        }
+    // x-boundaries last, including corners reconstructed from fresh y-edges.
+    let last_row = (nx - 1) * ny;
+    for j in 0..ny {
+        let y = y_pts[j];
+        u_full[j] = ratios
+            .x
+            .boundary_value(problem.boundary_x_lower(y, t), true, |k| {
+                u_full[(1 + k) * ny + j]
+            });
+        u_full[last_row + j] =
+            ratios
+                .x
+                .boundary_value(problem.boundary_x_upper(y, t), false, |k| {
+                    u_full[(nx - 2 - k) * ny + j]
+                });
     }
-    Ok(())
 }
 
 /// Fill the full grid from the solved values and the boundary conditions.
@@ -675,6 +629,7 @@ fn implicit_y_sweep(
 /// * `u_int` - Row-major solved values copied into `u_full` before boundary
 ///   conditions apply.
 /// * `t` - PDE time at which the boundary conditions are evaluated.
+#[cfg(test)]
 pub fn fill_boundaries<P: PdeProblem2D + ?Sized>(
     problem: &P,
     grid: &Grid2D,
@@ -682,46 +637,8 @@ pub fn fill_boundaries<P: PdeProblem2D + ?Sized>(
     u_int: &[f64],
     t: f64,
 ) {
-    let nx = grid.nx();
-    let ny = grid.ny();
-    let nx_int = grid.nx_interior();
-    let rows = SolvedRows::of(problem, grid);
-    let x_pts = grid.x().points();
-    let y_pts = grid.y().points();
-
-    for ii in 0..nx_int {
-        for jj in 0..rows.count {
-            u_full[(ii + 1) * ny + (jj + rows.first)] = u_int[ii * rows.count + jj];
-        }
-    }
-
-    // y-boundaries (bottom and top edges): interior x-values only
-    // These must be current before x-edge extrapolation reads them to fill
-    // the corners used by the mixed-derivative stencil.
-    for i in 1..nx - 1 {
-        let x = x_pts[i];
-        if rows.first == 1 {
-            u_full[i * ny] = boundary_value(problem.boundary_y_lower(x, t), grid.y(), true, |k| {
-                u_full[i * ny + 1 + k]
-            });
-        }
-        u_full[i * ny + ny - 1] =
-            boundary_value(problem.boundary_y_upper(x, t), grid.y(), false, |k| {
-                u_full[i * ny + ny - 2 - k]
-            });
-    }
-
-    // x-boundaries last, including corners reconstructed from fresh y-edges.
-    for j in 0..ny {
-        let y = y_pts[j];
-        u_full[j] = boundary_value(problem.boundary_x_lower(y, t), grid.x(), true, |k| {
-            u_full[(1 + k) * ny + j]
-        });
-        u_full[(nx - 1) * ny + j] =
-            boundary_value(problem.boundary_x_upper(y, t), grid.x(), false, |k| {
-                u_full[(nx - 2 - k) * ny + j]
-            });
-    }
+    let ratios = GridRatios2D::new(grid);
+    fill_boundaries_with_ratios(problem, grid, &ratios, u_full, u_int, t);
 }
 
 #[cfg(test)]
@@ -1027,5 +944,101 @@ mod tests {
             matches!(neg, Err(Error::Validation(ref msg)) if msg.contains("invalid time step")),
             "dt < 0 must be rejected as Validation, got {neg:?}"
         );
+    }
+
+    #[test]
+    fn homogeneous_factor_cache_stays_bounded_under_many_varying_dts() {
+        let pi = std::f64::consts::PI;
+        let grid = Grid2D::new(
+            Grid1D::uniform(0.0, pi, 9).expect("x"),
+            Grid1D::uniform(0.0, pi, 7).expect("y"),
+        );
+        let nx = grid.nx();
+        let ny = grid.ny();
+        let nx_int = grid.nx_interior();
+        let ny_int = grid.ny_interior();
+        let mut u_full = vec![0.0; nx * ny];
+        for i in 0..nx {
+            for j in 0..ny {
+                u_full[i * ny + j] =
+                    Heat2D.terminal_condition(grid.x().points()[i], grid.y().points()[j]);
+            }
+        }
+        let mut u_int = vec![0.0; nx_int * ny_int];
+        for ii in 0..nx_int {
+            for jj in 0..ny_int {
+                u_int[ii * ny_int + jj] = u_full[(ii + 1) * ny + (jj + 1)];
+            }
+        }
+
+        let ratios = GridRatios2D::new(&grid);
+        let mut buffers = AdiWorkBuffers::default();
+        let mut cache = StepCache2D::for_solve(&Heat2D, &grid, &ratios, 1.0);
+        let stepper = McsStepper::new(12);
+        let mut t = 1.0;
+        for step in 0..10 {
+            let dt = 0.005 * (step as f64 + 1.0);
+            let mut ctx = StepContext2D {
+                buffers: &mut buffers,
+                ratios: &ratios,
+                cache: Some(&mut cache),
+            };
+            stepper
+                .step_with_context(
+                    &Heat2D,
+                    &grid,
+                    (&mut u_full, &mut u_int),
+                    (t, t - dt),
+                    step,
+                    &mut ctx,
+                )
+                .expect("varying dt step succeeds");
+            t -= dt;
+        }
+        match cache {
+            StepCache2D::Homogeneous(hom) => {
+                assert_eq!(hom.factor_count(), MAX_FACTOR2D_SLOTS);
+            }
+            StepCache2D::Inhomogeneous(_) => panic!("expected homogeneous cache"),
+        }
+        assert!(u_int.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn factor2d_handles_all_small_and_tail_grid_sizes_and_default_buffers() {
+        let pi = std::f64::consts::PI;
+        for nx_int in [1_usize, 2, 3, 4, 5, 7] {
+            for ny_int in [1_usize, 2, 3, 5] {
+                let grid = Grid2D::new(
+                    Grid1D::uniform(0.0, pi, nx_int + 2).expect("x"),
+                    Grid1D::uniform(0.0, pi, ny_int + 2).expect("y"),
+                );
+                let sol = super::super::Solver2D::new(grid.clone(), McsStepper::with_damping(1, 4))
+                    .solve(&Heat2D, 0.1)
+                    .expect("small grid solve succeeds");
+                assert!(
+                    sol.values.iter().all(|v| v.is_finite()),
+                    "non-finite value for ({nx_int}, {ny_int})"
+                );
+
+                // Verify AdiWorkBuffers::default() resizes lazily on direct step calls.
+                let nx = grid.nx();
+                let ny = grid.ny();
+                let mut u_full = vec![0.5; nx * ny];
+                let mut u_int = vec![0.5; nx_int * ny_int];
+                let mut default_bufs = AdiWorkBuffers::default();
+                McsStepper::new(4)
+                    .step(
+                        &Heat2D,
+                        &grid,
+                        (&mut u_full, &mut u_int),
+                        (0.1, 0.05),
+                        0,
+                        &mut default_bufs,
+                    )
+                    .expect("default buffers work");
+                assert!(u_int.iter().all(|v| v.is_finite()));
+            }
+        }
     }
 }

@@ -32,9 +32,10 @@ impl RatesCreditTree {
             clamped_nodes: 0,
             total_nodes: 0,
         };
+        let scale = Self::prob_scale(kappa, sigma, dt);
         for (step, row) in levels.iter().enumerate().take(steps) {
             for x in row.values() {
-                let p = Self::mean_reverting_up_prob(x, reference, kappa, sigma, dt);
+                let p = Self::up_prob_from_scale(x, reference, scale);
                 let retention = 4.0 * p * (1.0 - p);
                 out.total_nodes += 1;
                 if p <= 0.0 || p >= 1.0 {
@@ -227,6 +228,8 @@ impl RatesCreditTree {
         let rate_vol = candidate.config.rate_vol;
         let rate_kappa = candidate.config.rate_mean_reversion;
         let rate_ref = candidate.rate_ref;
+        let rate_scale = Self::prob_scale(rate_kappa, rate_vol, dt);
+        candidate.rate_prob_scale = rate_scale;
         let (calibrated_rates, _) = candidate.calibrate_factor_ho_lee(
             FactorGrid {
                 steps,
@@ -235,13 +238,15 @@ impl RatesCreditTree {
                 floor_at_zero: false,
             },
             &targets.discount_factors,
-            |r| Self::mean_reverting_up_prob(r, rate_ref, rate_kappa, rate_vol, dt),
+            |r| Self::up_prob_from_scale(r, rate_ref, rate_scale),
         )?;
         candidate.calibrated_rates = calibrated_rates;
 
         let hazard_vol = candidate.config.hazard_vol;
         let hazard_kappa = candidate.config.hazard_mean_reversion;
         let hazard_ref = candidate.hazard_ref;
+        let hazard_scale = Self::prob_scale(hazard_kappa, hazard_vol, dt);
+        candidate.hazard_prob_scale = hazard_scale;
         let (calibrated_hazards, saturation) = candidate.calibrate_factor_ho_lee(
             FactorGrid {
                 steps,
@@ -250,7 +255,7 @@ impl RatesCreditTree {
                 floor_at_zero: true,
             },
             &targets.survival_probabilities,
-            |h| Self::mean_reverting_up_prob(h, hazard_ref, hazard_kappa, hazard_vol, dt),
+            |h| Self::up_prob_from_scale(h, hazard_ref, hazard_scale),
         )?;
         candidate.calibrated_hazards = calibrated_hazards;
         candidate.hazard_floor_saturation = saturation;
@@ -329,10 +334,11 @@ impl RatesCreditTree {
         sigma: f64,
         dt: f64,
     ) -> Option<((usize, f64), (usize, f64))> {
+        let scale = Self::prob_scale(kappa, sigma, dt);
         let mut minimum: Option<(usize, f64)> = None;
         let mut maximum: Option<(usize, f64)> = None;
         for (index, level) in row.values().enumerate() {
-            let probability = Self::mean_reverting_up_prob(level, reference, kappa, sigma, dt);
+            let probability = Self::up_prob_from_scale(level, reference, scale);
             if probability <= 0.0 || probability >= 1.0 {
                 continue;
             }
@@ -434,41 +440,32 @@ impl RatesCreditTree {
         -target_dt.ln() / dt
     }
 
+    /// Precomputed probability slope `-kappa * sqrt(dt) / (2 * sigma)`.
+    #[inline]
+    pub(super) fn prob_scale(kappa: f64, sigma: f64, dt: f64) -> f64 {
+        if kappa <= 0.0 || dt <= 0.0 {
+            0.0
+        } else {
+            -kappa * dt.sqrt() / (2.0 * sigma.max(1e-12))
+        }
+    }
+
+    /// Evaluate moment-matched up-probability using a precomputed [`Self::prob_scale`].
+    #[inline]
+    pub(super) fn up_prob_from_scale(x: f64, x_ref: f64, scale: f64) -> f64 {
+        if scale == 0.0 {
+            0.5
+        } else {
+            (0.5 + (x - x_ref) * scale).clamp(0.0, 1.0)
+        }
+    }
+
     /// Moment-matched up-probability for a mean-reverting factor on the additive
     /// normal lattice.
     ///
-    /// # Units
-    ///
-    /// Every quantity below is in **absolute rate units** (rate per year), so
-    /// the formula is dimensionally coherent:
-    /// - `x`, `x_ref`: rate level (per year)
-    /// - drift `μ = −κ·(x − x_ref)`: rate per year
-    /// - lattice up/down step `σ√Δt`: rate (per year, integrated over `√Δt`)
-    ///
-    /// The standard moment-matched binomial up-probability for a drift `μ` on a
-    /// lattice with step `±σ√Δt` is
-    ///
-    /// ```text
-    /// p_up = ½ + (μ·Δt) / (2·σ√Δt) = ½ + μ·√Δt / (2σ)
-    /// ```
-    ///
-    /// which matches the conditional **mean** `E[Δx] = μ·Δt`. With `κ = 0`
-    /// this reduces to `p_up = ½` (plain Ho-Lee).
-    ///
-    /// # Mean vs variance trade-off
-    ///
-    /// An additive binomial lattice has a single free parameter (`p`). This
-    /// function uses it to match the conditional mean, leaving the conditional
-    /// variance `σ²Δt · 4p(1−p)` understated once `p ≠ ½`. Discount-curve
-    /// repricing is **exact for any κ** because calibration and pricing apply
-    /// the **identical** clamped probability, so the forward Arrow-Debreu
-    /// recursion and backward induction remain exact duals. However,
-    /// **option-value accuracy degrades as κ grows** — a limitation that
-    /// matters when pricing callable bonds and term loans. For κ beyond
-    /// [`KAPPA_MAX`] the degradation becomes material; use [`HullWhiteTree`]
-    /// instead.
-    ///
-    /// [`HullWhiteTree`]: super::hull_white_tree::HullWhiteTree
+    /// For κ beyond [`KAPPA_MAX`] the conditional variance loss becomes material;
+    /// use [`HullWhiteTree`](crate::trees::hull_white_tree::HullWhiteTree) instead.
+    #[cfg(test)]
     #[inline]
     pub(super) fn mean_reverting_up_prob(
         x: f64,
@@ -477,50 +474,76 @@ impl RatesCreditTree {
         sigma: f64,
         dt: f64,
     ) -> f64 {
-        if kappa <= 0.0 || dt <= 0.0 {
-            return 0.5;
+        Self::up_prob_from_scale(x, x_ref, Self::prob_scale(kappa, sigma, dt))
+    }
+
+    /// Weighted sum `Σ_j q[j] * exp(-max_or_raw(row_j + shift) * dt)` using
+    /// 16-node re-anchored geometric `exp` recurrence.
+    #[inline]
+    fn geometric_weighted_df_sum(
+        state_prices: &[f64],
+        row: FactorRow,
+        theta: f64,
+        dt: f64,
+        step_df: f64,
+        floor_at_zero: bool,
+    ) -> f64 {
+        const REANCHOR_STRIDE: usize = 16;
+        let use_geom = row.shift * dt <= 1.0 && step_df.is_finite() && step_df > 0.0;
+        let base_shifted = row.base + theta;
+
+        if !floor_at_zero {
+            let mut sum = 0.0;
+            if use_geom {
+                let mut df = 0.0;
+                for (j, &q) in state_prices.iter().enumerate() {
+                    if j.is_multiple_of(REANCHOR_STRIDE) {
+                        df = (-(base_shifted + j as f64 * row.shift) * dt).exp();
+                    } else {
+                        df *= step_df;
+                    }
+                    sum += q * df;
+                }
+            } else {
+                for (j, &q) in state_prices.iter().enumerate() {
+                    sum += q * (-(base_shifted + j as f64 * row.shift) * dt).exp();
+                }
+            }
+            return sum;
         }
-        let sigma = sigma.max(1e-12);
-        // Drift in absolute rate units (rate / year).
-        let drift = -kappa * (x - x_ref);
-        (0.5 + drift * dt.sqrt() / (2.0 * sigma)).clamp(0.0, 1.0)
+
+        // Floored at zero: since `row.shift >= 0`, nodes with `base_shifted + j * shift <= 0`
+        // form a contiguous prefix whose effective hazard is 0 (exp(0) == 1).
+        let mut sum = 0.0;
+        let mut pos_count = 0_usize;
+        let mut df = 0.0;
+        for (j, &q) in state_prices.iter().enumerate() {
+            let val = base_shifted + j as f64 * row.shift;
+            if val <= 0.0 {
+                sum += q;
+            } else if use_geom {
+                if pos_count.is_multiple_of(REANCHOR_STRIDE) {
+                    df = (-val * dt).exp();
+                } else {
+                    df *= step_df;
+                }
+                pos_count += 1;
+                sum += q * df;
+            } else {
+                sum += q * (-val * dt).exp();
+            }
+        }
+        sum
     }
 
     /// Ho-Lee style calibration for a single factor.
-    ///
-    /// Builds a 1D binomial lattice with additive normal volatility (`sigma * sqrt(dt)`)
-    /// and solves for a theta (drift) at each step so that the lattice-implied
-    /// "discount factor" matches a target curve.
-    ///
-    /// - For the rate factor: conditional discount factors on the grid
-    /// - For the hazard factor: conditional survival probabilities on the grid
-    ///
-    /// Both share the same mathematical structure: the product `exp(-x * dt)` over
-    /// path nodes must match the target curve value at each maturity.
-    ///
-    /// `up_prob_fn` returns the up-transition probability for a node given its
-    /// (post-theta) rate. It **must** be the identical function the pricing pass
-    /// uses for backward induction: the forward Arrow-Debreu recursion below and
-    /// the backward induction in `price()` are exact duals only when they share
-    /// the same per-node probability, which is what makes the calibrated tree
-    /// reprice the input curve when mean reversion is active.
-    ///
-    /// # Non-negative factors
-    ///
-    /// When `floor_at_zero` is set (the hazard factor), every node value is
-    /// passed through [`Self::effective_hazard`] in **both** the state-price
-    /// recursion and the theta solve, matching what `price()` applies. The
-    /// floor makes the step equation non-linear in theta — `exp(-θΔt)` no
-    /// longer factors out — so theta is bracketed and bisected instead of
-    /// being read off in closed form. The rate factor is left unfloored:
-    /// negative short rates are a legitimate market state, and the discounting
-    /// in `price()` deliberately uses the raw calibrated rate.
     pub(super) fn calibrate_factor_ho_lee(
         &self,
         grid: FactorGrid,
         targets: &[f64],
         up_prob_fn: impl Fn(f64) -> f64,
     ) -> Result<(Vec<FactorRow>, HazardFloorSaturation)> {
+        const REANCHOR_STRIDE: usize = 16;
         let FactorGrid {
             steps,
             dt,
@@ -531,6 +554,8 @@ impl RatesCreditTree {
         let sqrt_dt = dt.sqrt();
         let one_move = sigma * sqrt_dt;
         let node_shift = 2.0 * one_move;
+        let step_df = (-node_shift * dt).exp();
+        let use_geom = node_shift * dt <= 1.0 && step_df.is_finite() && step_df > 0.0;
 
         // Initial rate: r0 = -ln(target(dt)) / dt.
         let r0 = Self::initial_instantaneous(targets[1], dt);
@@ -545,20 +570,14 @@ impl RatesCreditTree {
             nodes: 1,
         });
 
-        let mut state_prices = vec![1.0];
+        let mut curr_q = vec![0.0_f64; steps + 1];
+        let mut next_q = vec![0.0_f64; steps + 1];
+        curr_q[0] = 1.0;
         let mut saturation = HazardFloorSaturation::default();
-
-        let effective = |x: f64| -> f64 {
-            if floor_at_zero {
-                Self::effective_hazard(x)
-            } else {
-                x
-            }
-        };
 
         for step in 0..steps {
             let next_nodes = step + 2;
-            let mut next_state_prices = vec![0.0; next_nodes];
+            next_q[..next_nodes].fill(0.0);
             let current_row = rates[step];
             let next_rates_base = FactorRow {
                 base: current_row.value_unchecked(0) - one_move,
@@ -566,35 +585,43 @@ impl RatesCreditTree {
                 nodes: next_nodes,
             };
 
-            // The transition probability uses the SAME mean-reversion-aware
-            // function the pricing pass applies, evaluated on the (calibrated)
-            // current-row rate. Forward induction here is the exact dual of the
-            // backward induction in `price()` because both use this probability.
-            for (i, current_rate) in current_row.values().enumerate() {
-                let q = state_prices[i];
-                let df_i = (-effective(current_rate) * dt).exp();
+            let mut df_i = 0.0;
+            let mut pos_count = 0_usize;
+            for i in 0..current_row.nodes {
+                let current_rate = current_row.value_unchecked(i);
+                let q = curr_q[i];
+                let df = if floor_at_zero && current_rate <= 0.0 {
+                    1.0
+                } else if use_geom {
+                    if pos_count.is_multiple_of(REANCHOR_STRIDE) {
+                        df_i = (-current_rate * dt).exp();
+                    } else {
+                        df_i *= step_df;
+                    }
+                    pos_count += 1;
+                    df_i
+                } else {
+                    (-current_rate * dt).exp()
+                };
                 let p_up = up_prob_fn(current_rate);
-
-                if i + 1 < next_nodes {
-                    next_state_prices[i + 1] += q * df_i * p_up;
-                }
-
-                if i < next_nodes {
-                    next_state_prices[i] += q * df_i * (1.0 - p_up);
-                }
+                let q_df = q * df;
+                next_q[i + 1] += q_df * p_up;
+                next_q[i] += q_df * (1.0 - p_up);
             }
 
-            // Solve for theta so the lattice reproduces the target curve at
-            // the next maturity.
+            let next_slice = &next_q[..next_nodes];
             let next_target_index = step + 2;
             let theta = if next_target_index <= steps {
                 let p_target = targets[next_target_index];
                 if !floor_at_zero {
-                    // Unfloored: exp(-θΔt) factors out, so theta is exact.
-                    let mut p_model_base = 0.0;
-                    for (j, &q_next) in next_state_prices.iter().enumerate() {
-                        p_model_base += q_next * (-next_rates_base.value_unchecked(j) * dt).exp();
-                    }
+                    let p_model_base = Self::geometric_weighted_df_sum(
+                        next_slice,
+                        next_rates_base,
+                        0.0,
+                        dt,
+                        step_df,
+                        false,
+                    );
                     if p_model_base > 0.0 && p_target > 0.0 {
                         -(p_target / p_model_base).ln() / dt
                     } else {
@@ -602,7 +629,7 @@ impl RatesCreditTree {
                     }
                 } else {
                     Self::solve_floored_theta(
-                        &next_state_prices,
+                        next_slice,
                         next_rates_base,
                         dt,
                         p_target,
@@ -619,15 +646,10 @@ impl RatesCreditTree {
                 ..next_rates_base
             };
             if floor_at_zero {
-                Self::record_floor_saturation(
-                    next_rates,
-                    &next_state_prices,
-                    step + 1,
-                    &mut saturation,
-                );
+                Self::record_floor_saturation(next_rates, next_slice, step + 1, &mut saturation);
             }
             rates.push(next_rates);
-            state_prices = next_state_prices;
+            std::mem::swap(&mut curr_q, &mut next_q);
         }
 
         Ok((rates, saturation))
@@ -635,22 +657,6 @@ impl RatesCreditTree {
 
     /// Solve the per-step hazard shift `θ` against the target survival
     /// probability under the non-negative transform.
-    ///
-    /// Finds `θ` with
-    ///
-    /// ```text
-    /// Σ_j Q[j] · exp(−max(0, base_j + θ)·Δt) = target
-    /// ```
-    ///
-    /// The left side is continuous and non-increasing in `θ`: it equals the
-    /// total state-price mass `Σ_j Q[j]` once `θ` is low enough to floor the
-    /// whole row, and tends to `0` as `θ` grows. A root therefore exists
-    /// exactly when `0 < target < Σ_j Q[j]`. When the target exceeds the
-    /// floored ceiling the survival curve is unreachable at this step: the
-    /// shift is driven to the all-floored limit and the step is counted in
-    /// `saturation.unreachable_steps` rather than failing, so a caller can
-    /// still price while seeing that the configured hazard volatility is too
-    /// large for the hazard level.
     pub(super) fn solve_floored_theta(
         state_prices: &[f64],
         base: FactorRow,
@@ -659,41 +665,54 @@ impl RatesCreditTree {
         step: usize,
         saturation: &mut HazardFloorSaturation,
     ) -> f64 {
-        let survival_at = |theta: f64| -> f64 {
-            state_prices
-                .iter()
-                .zip(base.values())
-                .map(|(q, b)| q * (-Self::effective_hazard(b + theta) * dt).exp())
-                .sum::<f64>()
-        };
-
         let total_mass: f64 = state_prices.iter().sum();
         if target.is_nan() || target <= 0.0 || total_mass <= 0.0 {
             return 0.0;
         }
-        // All-floored limit: θ low enough that *every* node hits zero hazard,
-        // which is the highest survival the row can produce. That requires
-        // θ ≤ −max_j(base_j) — the largest base node is the last one to floor.
-        let max_base = base.values().fold(f64::NEG_INFINITY, f64::max);
+
+        let max_base = base.value_unchecked(base.nodes - 1);
         let theta_all_floored = -max_base;
         if target >= total_mass {
-            // Unreachable: even zero hazard everywhere survives less than the
-            // target asks (the target itself already exceeds the mass carried
-            // into this step).
             saturation.unreachable_steps += 1;
             saturation.worst_step = step;
             saturation.max_mass_at_floor = 1.0_f64.max(saturation.max_mass_at_floor);
             return theta_all_floored;
         }
 
-        // Expand upward from the all-floored point until survival drops below
-        // the target, then solve in that bracket. Survival is monotone
-        // non-increasing in θ, so the bracket holds exactly one root.
+        let step_df = (-base.shift * dt).exp();
+
+        // Fast path: check closed-form unfloored Ho-Lee theta. When the lowest
+        // node remains non-negative, the zero floor is inactive everywhere and
+        // the closed-form solution is exact (zero Brent iterations).
+        let p_model_base =
+            Self::geometric_weighted_df_sum(state_prices, base, 0.0, dt, step_df, false);
+        let theta_unfloored = if p_model_base.is_finite() && p_model_base > 0.0 {
+            let candidate = -(target / p_model_base).ln() / dt;
+            if candidate.is_finite() {
+                if base.base + candidate >= 0.0 {
+                    return candidate;
+                }
+                Some(candidate)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let survival_at = |theta: f64| -> f64 {
+            Self::geometric_weighted_df_sum(state_prices, base, theta, dt, step_df, true)
+        };
+
+        // Flooring raises node hazards and lowers survival, so `theta_unfloored`
+        // is already an upper bound (survival <= target) when above `lo`.
         let lo = theta_all_floored;
-        let mut hi = theta_all_floored.max(0.0) + 1.0;
+        let mut hi = theta_unfloored
+            .filter(|&c| c > lo)
+            .unwrap_or_else(|| theta_all_floored.max(0.0) + 1.0);
         let mut guard = 0;
         while survival_at(hi) > target && guard < 200 {
-            hi = theta_all_floored + (hi - theta_all_floored) * 2.0;
+            hi = lo + (hi - lo).max(1.0) * 2.0;
             guard += 1;
         }
         BrentSolver::new(1e-12, 100)

@@ -902,3 +902,54 @@ fn lsmc_call_config_layers_call_overrides_over_construction() {
     assert!(lsmc.call_config(None, Some("not-a-basis"), None).is_err());
     assert!(LsmcPricer::new(None, None, None, None, Some("nope"), None, None).is_err());
 }
+
+#[test]
+fn lsmc_zero_basis_functions_exercises_immediately_without_panicking() {
+    struct ZeroBasis;
+
+    impl BasisFunctions for ZeroBasis {
+        fn num_basis(&self) -> usize {
+            0
+        }
+
+        fn evaluate(&self, _x: f64, _out: &mut [f64]) {}
+    }
+
+    let config = LsmcConfig::new(64, vec![2, 4], 4)
+        .expect("valid config")
+        .with_seed(42)
+        .with_parallel(false);
+    let engine = LsmcEngine::new(config);
+    let gbm = GbmProcess::new(GbmParams::new(0.05, 0.0, 0.15).expect("valid gbm"));
+    let put = AmericanExercise::new(OptionType::Put, 120.0).expect("valid strike");
+    let basis = ZeroBasis;
+    let inputs = LsmcInputs {
+        process: &gbm,
+        initial_spot: 80.0,
+        time_to_maturity: 1.0,
+        num_steps: 4,
+        exercise: &put,
+        basis: &basis,
+        discount_rate: 0.05,
+    };
+
+    let result = engine
+        .price_internal(&inputs, Currency::USD, true)
+        .expect("zero-basis LSMC must not panic");
+    assert!(result.estimate.mean.amount().is_finite() && result.estimate.mean.amount() > 0.0);
+    assert_eq!(result.exercise_boundary.len(), 1);
+    let point = &result.exercise_boundary[0];
+    assert_eq!(point.step, 2);
+    assert!(
+        point.itm_paths > 10,
+        "test must cross the itm_count > k + 10 regression branch, got {}",
+        point.itm_paths
+    );
+    assert_eq!(point.exercised_paths, point.itm_paths);
+    assert!(point.continuation_coeffs.is_empty());
+
+    let unbiased = engine
+        .price_unbiased(&inputs, Currency::USD, 99)
+        .expect("zero-basis unbiased LSMC must not panic");
+    assert!(unbiased.mean.amount().is_finite() && unbiased.mean.amount() > 0.0);
+}

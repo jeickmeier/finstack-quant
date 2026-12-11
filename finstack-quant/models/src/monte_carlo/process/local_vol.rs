@@ -164,11 +164,13 @@ impl StochasticProcess for LocalVolProcess {
         1
     }
 
+    #[inline]
     fn drift(&self, _t: f64, x: &[f64], out: &mut [f64]) {
         // μ(S) = (r - q) S
         out[0] = self.drift_rate() * x[0];
     }
 
+    #[inline]
     fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
         if t == 0.0
             && self

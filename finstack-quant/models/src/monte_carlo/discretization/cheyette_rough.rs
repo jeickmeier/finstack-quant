@@ -76,7 +76,65 @@
 //!   931–965. `docs/REFERENCES.md#bennedsen-lunde-pakkanen-2017`
 
 use super::super::process::cheyette_rough::CheyetteRoughVolProcess;
-use super::super::traits::Discretization;
+use super::super::traits::{Discretization, StepInterval};
+use finstack_quant_core::math::time_grid::TimeGrid;
+
+#[derive(Debug, Clone, Copy)]
+struct PreparedCheyetteStep {
+    t: f64,
+    dt: f64,
+    sqrt_dt: f64,
+    sigma_base_t: f64,
+    convexity: f64,
+}
+
+#[derive(Debug, Clone)]
+struct PreparedCheyetteRough {
+    process_id: u64,
+    sqrt_one_minus_rho_sq: f64,
+    steps: Vec<PreparedCheyetteStep>,
+}
+
+#[inline]
+fn step_with_constants(
+    process: &CheyetteRoughVolProcess,
+    c: PreparedCheyetteStep,
+    sqrt_one_minus_rho_sq: f64,
+    x: &mut [f64],
+    z: &[f64],
+    work: &mut [f64],
+) -> finstack_quant_core::Result<()> {
+    let p = process.params();
+    let eta = p.eta;
+    let rho = p.rho;
+
+    let z_indep = z[0]; // Independent standard normal
+    let d_y = z[1]; // RL Volterra increment ΔỸ for this step (pre-generated)
+    let z_drive = z[2]; // Unit-variance driving Brownian normal Z̃ = ΔW̃/√dt
+
+    let sigma_t =
+        super::rough_level_with_convexity(c.sigma_base_t, eta, work[0], c.t, c.convexity, 0.5)?;
+
+    let z_correlated = rho * z_drive + sqrt_one_minus_rho_sq * z_indep;
+
+    let x_cur = x[0];
+    let y_cur = x[1];
+
+    let next_x = x_cur + ((y_cur - p.kappa * x_cur) * c.dt + sigma_t * c.sqrt_dt * z_correlated);
+    let next_y = y_cur + (sigma_t * sigma_t - 2.0 * p.kappa * y_cur) * c.dt;
+
+    let next_history = work[0] + d_y;
+    if !next_x.is_finite() || !next_y.is_finite() || !next_history.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "non-finite Cheyette rough step".into(),
+        ));
+    }
+    x[0] = next_x;
+    x[1] = next_y;
+    work[0] = next_history;
+    Ok(())
+}
+
 /// Euler discretization for the Cheyette + rough vol process.
 ///
 /// This scheme reconstructs the stochastic volatility from the base vol curve
@@ -87,16 +145,72 @@ use super::super::traits::Discretization;
 /// See the [module-level documentation](self) for details on noise layout,
 /// correlation handling, and the work buffer.
 #[derive(Debug, Clone, Default)]
-pub struct CheyetteRoughEuler;
+pub struct CheyetteRoughEuler {
+    prepared: Option<PreparedCheyetteRough>,
+}
 
 impl CheyetteRoughEuler {
     /// Create a new Cheyette rough vol Euler discretization.
     pub fn new() -> Self {
-        Self
+        Self { prepared: None }
     }
 }
 
 impl Discretization<CheyetteRoughVolProcess> for CheyetteRoughEuler {
+    fn prepare(&mut self, process: &CheyetteRoughVolProcess, time_grid: &TimeGrid) {
+        let num_steps = time_grid.num_steps();
+        if num_steps == 0 {
+            self.prepared = None;
+            return;
+        }
+        let p = process.params();
+        let two_h = 2.0 * p.hurst.get_value();
+        let eta = p.eta;
+        let sqrt_one_minus_rho_sq = (1.0 - p.rho * p.rho).max(0.0).sqrt();
+
+        let mut steps = Vec::with_capacity(num_steps);
+        for i in 0..num_steps {
+            let t = time_grid.time(i);
+            let dt = time_grid.dt(i);
+            let Ok(sigma_base_t) = p.sigma_base.get_value(t) else {
+                self.prepared = None;
+                return;
+            };
+            steps.push(PreparedCheyetteStep {
+                t,
+                dt,
+                sqrt_dt: dt.sqrt(),
+                sigma_base_t,
+                convexity: 0.5 * eta * eta * t.powf(two_h),
+            });
+        }
+        self.prepared = Some(PreparedCheyetteRough {
+            process_id: process.id(),
+            sqrt_one_minus_rho_sq,
+            steps,
+        });
+    }
+
+    #[inline]
+    fn step_at(
+        &self,
+        interval: StepInterval,
+        process: &CheyetteRoughVolProcess,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+    ) -> finstack_quant_core::Result<()> {
+        if let Some(prepared) = &self.prepared
+            && prepared.process_id == process.id()
+            && let Some(&c) = prepared.steps.get(interval.index)
+            && c.t.to_bits() == interval.t.to_bits()
+            && c.dt.to_bits() == interval.dt.to_bits()
+        {
+            return step_with_constants(process, c, prepared.sqrt_one_minus_rho_sq, x, z, work);
+        }
+        self.step(process, interval.t, interval.dt, x, z, work)
+    }
+
     fn step(
         &self,
         process: &CheyetteRoughVolProcess,
@@ -110,50 +224,15 @@ impl Discretization<CheyetteRoughVolProcess> for CheyetteRoughEuler {
         let h = p.hurst.get_value();
         let eta = p.eta;
         let rho = p.rho;
-
-        let z_indep = z[0]; // Independent standard normal
-        let d_y = z[1]; // RL Volterra increment ΔỸ for this step (pre-generated)
-        let z_drive = z[2]; // Unit-variance driving Brownian normal Z̃ = ΔW̃/√dt
-
-        // Reconstruct the LEFT-endpoint volatility from the Volterra level
-        // accumulated *up to* time t (work[0] = Ỹ_t, before this step's ΔỸ),
-        // using rBergomi variance-lognormal semantics (E[σ²(t)] = σ₀²(t)):
-        //   σ(t) = σ₀(t) · exp(½ η Ỹ_t − ¼ η² t^{2H})
-        //
-        // The left endpoint is essential : σ(t) is built
-        // from driving normals strictly before this step, so it is
-        // independent of this step's shock Z̃_k. Using the end-of-step σ(t+dt)
-        // (which depends on ΔỸ_k, hence on Z̃_k) would correlate the diffusion
-        // coefficient with the step's own noise and add a spurious
-        // ρ-proportional drift to x.
-        let sigma_t = super::rough_level(p.sigma_base.get_value(t)?, eta, work[0], t, h, 0.5)?;
-
-        // Correlate the rate noise with the Volterra driver: dW·dW̃ = ρ dt,
-        // so the correlated rate normal is built from the
-        // unit-variance driving normal Z̃ — exact, with no dt^H rescaling.
-        let z_correlated = rho * z_drive + (1.0 - rho * rho).max(0.0).sqrt() * z_indep;
-
-        let x_cur = x[0];
-        let y_cur = x[1];
-
-        // Euler step for x: dx = [y − κ·x] dt + σ(t) · √dt · Z_corr
-        let next_x = x_cur + ((y_cur - p.kappa * x_cur) * dt + sigma_t * dt.sqrt() * z_correlated);
-
-        // Deterministic step for y: dy = [σ(t)² − 2κ·y] dt
-        let next_y = y_cur + (sigma_t * sigma_t - 2.0 * p.kappa * y_cur) * dt;
-
-        // Accumulate the Volterra process for the next step:
-        //   Ỹ_{t+dt} = Ỹ_t + ΔỸ.
-        let next_history = work[0] + d_y;
-        if !next_x.is_finite() || !next_y.is_finite() || !next_history.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "non-finite Cheyette rough step".into(),
-            ));
-        }
-        x[0] = next_x;
-        x[1] = next_y;
-        work[0] = next_history;
-        Ok(())
+        let c = PreparedCheyetteStep {
+            t,
+            dt,
+            sqrt_dt: dt.sqrt(),
+            sigma_base_t: p.sigma_base.get_value(t)?,
+            convexity: 0.5 * eta * eta * t.powf(2.0 * h),
+        };
+        let sqrt_one_minus_rho_sq = (1.0 - rho * rho).max(0.0).sqrt();
+        step_with_constants(process, c, sqrt_one_minus_rho_sq, x, z, work)
     }
 
     fn work_size(&self, _process: &CheyetteRoughVolProcess) -> usize {
@@ -610,5 +689,129 @@ mod tests {
             "martingale increment sum must have zero mean at ρ=1: \
              E[M_T]={mean_m}, SE={std_err}"
         );
+    }
+
+    #[test]
+    fn prepared_step_at_is_bit_identical_and_invalidates_on_process_or_grid_change() {
+        let sigma_a = BaseVolatility::from_intervals(&[(0.4, 0.004), (1.0, 0.007), (2.0, 0.009)])
+            .expect("valid base vol a");
+        let sigma_b = BaseVolatility::from_intervals(&[(0.4, 0.006), (1.0, 0.011), (2.0, 0.013)])
+            .expect("valid base vol b");
+        let h = HurstExponent::new(0.12).expect("valid hurst");
+        let phi = vec![(0.0, 0.02), (2.0, 0.03)];
+        let proc_a = CheyetteRoughVolProcess::new(
+            CheyetteRoughVolParams::new(0.03, sigma_a, h, 1.4, -0.35, &phi).expect("valid"),
+        );
+        // Differs ONLY in BaseVolatility
+        let proc_b = CheyetteRoughVolProcess::new(
+            CheyetteRoughVolParams::new(0.03, sigma_b, h, 1.4, -0.35, &phi).expect("valid"),
+        );
+
+        let grids = [
+            TimeGrid::uniform(1.0, 8).expect("uniform"),
+            TimeGrid::from_times(vec![0.0, 0.1, 0.4, 0.75, 1.2, 2.0]).expect("non-uniform"),
+        ];
+        for grid in &grids {
+            let mut prepared = CheyetteRoughEuler::new();
+            prepared.prepare(&proc_a, grid);
+            assert!(prepared.prepared.is_some());
+            let direct = CheyetteRoughEuler::new();
+
+            let mut x_prep = [0.001, 0.0001];
+            let mut w_prep = [0.0];
+            let mut x_dir = [0.001, 0.0001];
+            let mut w_dir = [0.0];
+
+            for i in 0..grid.num_steps() {
+                let t = grid.time(i);
+                let dt = grid.dt(i);
+                let z = [0.2 * (i as f64 - 2.0), 0.02 * (i as f64 + 1.0), -0.5];
+                prepared
+                    .step_at(
+                        StepInterval { index: i, t, dt },
+                        &proc_a,
+                        &mut x_prep,
+                        &z,
+                        &mut w_prep,
+                    )
+                    .expect("prepared step");
+                direct
+                    .step(&proc_a, t, dt, &mut x_dir, &z, &mut w_dir)
+                    .expect("direct step");
+                assert_eq!(x_prep[0].to_bits(), x_dir[0].to_bits());
+                assert_eq!(x_prep[1].to_bits(), x_dir[1].to_bits());
+                assert_eq!(w_prep[0].to_bits(), w_dir[0].to_bits());
+            }
+
+            // Calling prepared scheme with proc_b (different BaseVolatility only) matches direct proc_b.
+            let mut x_b_prep = [0.001, 0.0001];
+            let mut w_b_prep = [0.04];
+            let mut x_b_dir = [0.001, 0.0001];
+            let mut w_b_dir = [0.04];
+            let interval = StepInterval {
+                index: 1,
+                t: grid.time(1),
+                dt: grid.dt(1),
+            };
+            prepared
+                .step_at(
+                    interval,
+                    &proc_b,
+                    &mut x_b_prep,
+                    &[0.5, 0.02, -0.3],
+                    &mut w_b_prep,
+                )
+                .expect("fallback on different process");
+            direct
+                .step(
+                    &proc_b,
+                    interval.t,
+                    interval.dt,
+                    &mut x_b_dir,
+                    &[0.5, 0.02, -0.3],
+                    &mut w_b_dir,
+                )
+                .expect("direct proc_b");
+            assert_eq!(x_b_prep[0].to_bits(), x_b_dir[0].to_bits());
+            assert_eq!(x_b_prep[1].to_bits(), x_b_dir[1].to_bits());
+            assert_eq!(w_b_prep[0].to_bits(), w_b_dir[0].to_bits());
+
+            // Mismatched (t, dt) must fall back to direct step.
+            let mut x_mis_prep = [0.001, 0.0001];
+            let mut w_mis_prep = [0.04];
+            let mut x_mis_dir = [0.001, 0.0001];
+            let mut w_mis_dir = [0.04];
+            prepared
+                .step_at(
+                    StepInterval {
+                        index: 0,
+                        t: 0.5,
+                        dt: 0.25,
+                    },
+                    &proc_a,
+                    &mut x_mis_prep,
+                    &[0.3, 0.01, -0.2],
+                    &mut w_mis_prep,
+                )
+                .expect("fallback on mismatched interval");
+            direct
+                .step(
+                    &proc_a,
+                    0.5,
+                    0.25,
+                    &mut x_mis_dir,
+                    &[0.3, 0.01, -0.2],
+                    &mut w_mis_dir,
+                )
+                .expect("direct mismatched");
+            assert_eq!(x_mis_prep[0].to_bits(), x_mis_dir[0].to_bits());
+            assert_eq!(x_mis_prep[1].to_bits(), x_mis_dir[1].to_bits());
+            assert_eq!(w_mis_prep[0].to_bits(), w_mis_dir[0].to_bits());
+
+            // Empty grid clears cache.
+            let empty = TimeGrid::from_times(vec![0.0]).expect("empty grid");
+            prepared.prepare(&proc_a, &empty);
+            assert!(prepared.prepared.is_none());
+        }
     }
 }

@@ -1,0 +1,27 @@
+# Milestone M0 (Iteration 2 — Step b) Worker Progress
+
+- **2026-12-07T02:13:28Z**: Worker started; read `ORIGINAL_REQUEST.md`, `PROJECT.md`, `GATE_STATUS.md`, and all 5 Iteration 1 handoffs (`reviewer_1`, `reviewer_2`, `challenger_1`, `challenger_2`, `worker`).
+- **2026-12-07T02:18:00Z**: Applying surgical edits across the 7 allowed repository files (`mc_extended.rs`, `closed_form_and_rates.rs`, `correlation_and_credit.rs`, `tree_pricing.rs`, `volatility_models.rs`, `liquidity.rs`, `benches/README.md`) to resolve Reviewer 2 #1–#4, Challenger 1 B1–B6 + Polish #1–#8, Challenger 2 Advisories #1–#3, and Reviewer 1 Note #1.
+- **2026-12-07T02:21:05Z**: Starting post-edit format, lint, suppression check, and `--test` sweep across all 6 modified targets (`liquidity`, `tree_pricing`, `volatility_models`, `closed_form_and_rates`, `correlation_and_credit`, `mc_extended`):
+  - `mise run rust-fmt`
+  - `mise run rust-lint-crate -- finstack-quant-models`
+  - `uv run --no-sync python scripts/check_lint_suppressions.py`
+  - `mise run rust-bench-crate -- finstack-quant-models <bench> --test` (6 modified targets)
+- **2026-12-07T02:26:30Z**: `liquidity` (5/5), `tree_pricing` (13/13), `volatility_models` (17/17) passed `--test`; adjusted `barrier_64` reflected DI/UI sanity floor from `0.1` to `0.01` (`c_di_ref ≈ 0.093`). Running `--test` on remaining 3 modified targets (`closed_form_and_rates`, `correlation_and_credit`, `mc_extended`).
+- **2026-12-07T02:30:38Z**: All 6 modified targets passed initial `--test` (0 warnings) and `mise run rust-fmt` completed cleanly. Starting full post-final-edit verification sweep:
+  - `mise run rust-lint-crate -- finstack-quant-models`
+  - `uv run --no-sync python scripts/check_lint_suppressions.py`
+  - `uv run --no-sync python scripts/check_loc.py`
+  - `mise run rust-test-crate -- finstack-quant-models`
+  - `mise run rust-bench-crate -- finstack-quant-models <bench> --test` on all 11 targets (`mc_hot_paths`, `mc_scaling`, `fourier_pricing`, `migration_matrix`, `liquidity`, `pde_solvers`, `tree_pricing`, `volatility_models`, `closed_form_and_rates`, `correlation_and_credit`, `mc_extended`)
+- **2026-12-07T02:34:00Z**: Full post-edit verification passed 100% (`rust-lint-crate`: 0 warnings; `check_lint_suppressions.py`: clean; `check_loc.py`: all 2657 files within 2000-line limit; `rust-test-crate`: `2115 passed, 24 skipped`; all 11 `--test` targets: `172 / 172 Success`, 0 warnings).
+- **2026-12-07T02:34:02Z**: Starting strictly SERIAL `--save-baseline pre-opt` capture on all 6 modified targets (`liquidity`, `tree_pricing`, `volatility_models`, `closed_form_and_rates`, `correlation_and_credit`, `mc_extended`), one target at a time with zero concurrency:
+  - `for b in liquidity tree_pricing volatility_models closed_form_and_rates correlation_and_credit mc_extended; do mise run rust-bench-crate -- finstack-quant-models "$b" --save-baseline pre-opt; done`
+- **2026-12-07T02:39:22Z**: Strictly serial 6-target `--save-baseline pre-opt` refresh completed cleanly (exit 0):
+  - `liquidity`: `02:34:12Z` → `02:34:25Z`
+  - `tree_pricing`: `02:34:25Z` → `02:35:03Z`
+  - `volatility_models`: `02:35:03Z` → `02:36:05Z`
+  - `closed_form_and_rates`: `02:36:05Z` → `02:36:48Z`
+  - `correlation_and_credit`: `02:36:48Z` → `02:37:36Z`
+  - `mc_extended`: `02:37:36Z` → `02:39:22Z`
+- **2026-12-07T02:40:29Z**: Verified all 172 / 172 `target/criterion/**/pre-opt/estimates.json` files on disk (`ANOMALIES=0`, all 11 targets `pre-opt` mtime strictly after `.rs` mtime, exact 172-ID parity vs Iter 1, `asian_geom_252` throughput `Elements(1)`). Writing final `handoff.md`.

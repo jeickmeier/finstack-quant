@@ -46,6 +46,8 @@
 //!   non-smooth payoffs in option pricing." *Journal of Computational
 //!   Finance*, 6(4), 25-40.
 
+use smallvec::SmallVec;
+
 /// Kink corrections to `max(difference, 0)` sampled at each node of a level.
 ///
 /// A segment brackets a crossing when the difference is positive at one end
@@ -53,8 +55,8 @@
 /// not positive, which keeps the correction continuous as the crossing passes
 /// through a node. A NaN difference yields NaN at its node so an unusable
 /// exercise value is not silently discarded.
-fn kink_corrections(differences: &[f64]) -> Vec<f64> {
-    let mut corrections: Vec<f64> = differences
+fn kink_corrections(differences: &[f64]) -> SmallVec<[f64; 256]> {
+    let mut corrections: SmallVec<[f64; 256]> = differences
         .iter()
         .map(|difference| if difference.is_nan() { f64::NAN } else { 0.0 })
         .collect();
@@ -155,7 +157,7 @@ fn difference(minuend: f64, subtrahend: f64) -> f64 {
 pub fn smoothed_max(values: &mut [f64], alternatives: &[f64]) {
     debug_assert_eq!(values.len(), alternatives.len());
     let len = values.len().min(alternatives.len());
-    let differences: Vec<f64> = (0..len)
+    let differences: SmallVec<[f64; 256]> = (0..len)
         .map(|i| difference(alternatives[i], values[i]))
         .collect();
     let corrections = kink_corrections(&differences);
@@ -182,7 +184,7 @@ pub fn smoothed_max(values: &mut [f64], alternatives: &[f64]) {
 pub fn smoothed_min(values: &mut [f64], alternatives: &[f64]) {
     debug_assert_eq!(values.len(), alternatives.len());
     let len = values.len().min(alternatives.len());
-    let differences: Vec<f64> = (0..len)
+    let differences: SmallVec<[f64; 256]> = (0..len)
         .map(|i| difference(values[i], alternatives[i]))
         .collect();
     let corrections = kink_corrections(&differences);
@@ -200,8 +202,8 @@ pub fn smoothed_min(values: &mut [f64], alternatives: &[f64]) {
 /// continuously while a crossing enters or leaves the level. A crossing
 /// `θ` of the way along a segment makes the sampled sum miss the positive
 /// length by `1/2 - θ` node weights, which averages to zero over `θ`.
-fn step_corrections(differences: &[f64]) -> Vec<f64> {
-    let mut corrections: Vec<f64> = differences
+fn step_corrections(differences: &[f64]) -> SmallVec<[f64; 256]> {
+    let mut corrections: SmallVec<[f64; 256]> = differences
         .iter()
         .map(|difference| if difference.is_nan() { f64::NAN } else { 0.0 })
         .collect();
@@ -268,8 +270,8 @@ pub fn smoothed_call(values: &mut [f64], prices: &[f64], frictions: &[f64]) {
     debug_assert_eq!(values.len(), prices.len());
     debug_assert_eq!(values.len(), frictions.len());
     let len = values.len().min(prices.len()).min(frictions.len());
-    let thresholds: Vec<f64> = (0..len).map(|i| prices[i] + frictions[i]).collect();
-    let differences: Vec<f64> = (0..len)
+    let thresholds: SmallVec<[f64; 256]> = (0..len).map(|i| prices[i] + frictions[i]).collect();
+    let differences: SmallVec<[f64; 256]> = (0..len)
         .map(|i| difference(values[i], thresholds[i]))
         .collect();
     let kinks = kink_corrections(&differences);

@@ -33,10 +33,7 @@ valuations crate depends on this one. The checked-in schemas under
 written by the umbrella's `gen_models_schemas` binary
 (`cargo run -p finstack-quant --bin gen_models_schemas -- --write`).
 
-The crate has **no cargo features**; `[features] default = []`. Rayon is an
-unconditional dependency. A few convenience entry points (`EuropeanPricer`,
-`pricer::heston`, `greeks::gbm_european`) force serial execution under
-`#[cfg(target_arch = "wasm32")]` because no thread pool exists there.
+The crate enables `json-schema` by default (`default = ["json-schema", "finstack-quant-core/default", "finstack-quant-cashflows/default"]`); there is no `mc` feature and all numerical modules are always compiled. `rayon` is a target-gated dependency (`[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`), so `wasm32` builds exclude `rayon` and run serially without a thread pool.
 
 ## Public surface
 

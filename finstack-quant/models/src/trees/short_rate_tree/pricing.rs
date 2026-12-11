@@ -2,8 +2,8 @@ use finstack_quant_core::math::Compounding;
 use finstack_quant_core::{Error, Result};
 
 use crate::trees::tree_framework::{
-    NodeClaim, NodeState, RecombiningInputs, RecombiningLattice, TreeValuator,
-    price_recombining_tree, resolve_level, tree_df, tree_to_continuous,
+    LevelResolveScratch, NodeClaim, NodeState, TreeValuator, resolve_level_with_scratch, tree_df,
+    tree_to_continuous,
 };
 
 use super::black_karasinski::{BkTrinomialLattice, transition_index, transition_offsets};
@@ -11,11 +11,6 @@ use super::{ShortRateModel, ShortRateTree};
 
 impl ShortRateTree {
     /// Backward induction over the Black-Karasinski trinomial lattice.
-    ///
-    /// Honors the per-node transition probabilities, the Hull & White edge
-    /// branch switching, and the configured per-node compounding. The OAS is
-    /// added to each node rate on `oas_compounding` and applied as that
-    /// node's continuous shift.
     fn price_bk_trinomial<V: TreeValuator>(
         &self,
         lattice: &BkTrinomialLattice,
@@ -28,31 +23,32 @@ impl ShortRateTree {
         let comp = self.config.compounding;
         let oas = oas_bp / 10_000.0;
         let j_max = lattice.j_max;
-        let oas_shift_at = |rate: f64| -> Result<f64> {
-            oas_compounding.continuous_spread_shift(tree_to_continuous(comp, rate, dt), oas)
-        };
-
-        let state_for = |step: usize, rate: f64, oas_shift: f64| -> NodeState {
-            NodeState {
-                step,
-                oas_bp: if oas_compounding == Compounding::Continuous {
-                    oas_bp
-                } else {
-                    oas_shift * 10_000.0
-                },
-                interest_rate: Some(rate),
-                ..NodeState::default()
-            }
-        };
+        let is_cont_oas = oas_compounding == Compounding::Continuous;
+        let cont_oas_df = if is_cont_oas { (-oas * dt).exp() } else { 1.0 };
 
         let mut values: Vec<f64> = Vec::with_capacity(self.rates[steps].len());
-        for &r in self.rates[steps].iter() {
-            let state = state_for(steps, r, oas_shift_at(r)?);
+        for &r in &self.rates[steps] {
+            let node_oas_bp = if is_cont_oas {
+                oas_bp
+            } else {
+                let shift = oas_compounding
+                    .continuous_spread_shift(tree_to_continuous(comp, r, dt), oas)?;
+                shift * 10_000.0
+            };
+            let state = NodeState {
+                step: steps,
+                oas_bp: node_oas_bp,
+                interest_rate: Some(r),
+                ..NodeState::default()
+            };
             values.push(valuator.value_at_maturity(&state)?);
         }
 
-        let mut scratch: Vec<f64> = Vec::new();
-        let mut claims: Vec<NodeClaim> = Vec::new();
+        let max_width = 2 * steps.min(j_max) + 1;
+        let mut scratch: Vec<f64> = Vec::with_capacity(max_width);
+        let mut claims: Vec<NodeClaim> = Vec::with_capacity(max_width);
+        let mut resolve_scratch = LevelResolveScratch::default();
+
         for step in (0..steps).rev() {
             let curr_j_max = step.min(j_max);
             let next_j_max = (step + 1).min(j_max);
@@ -62,38 +58,134 @@ impl ShortRateTree {
             } else {
                 usize::MAX
             };
+            let step_rates = &self.rates[step];
 
             claims.clear();
-            for j in 0..num_nodes {
+            for (j, &r) in step_rates.iter().enumerate().take(num_nodes) {
                 let j_signed = j as i32 - curr_j_max as i32;
-                let node_probs = lattice.probs[step][j];
+                let node_probs = lattice.probs_at(j_signed);
 
-                let mut expected_value = 0.0;
-                for (offset, probability) in
-                    transition_offsets(j_signed, boundary_j_max, node_probs)
+                let expected_value = if boundary_j_max == usize::MAX
+                    || (j_signed.unsigned_abs() as usize) < boundary_j_max
                 {
-                    if let Some(idx) = transition_index(j_signed, offset, next_j_max)
-                        && idx < values.len()
+                    let (p_up, p_mid, p_down) = node_probs;
+                    let center = (j_signed + next_j_max as i32) as usize;
+                    p_up * values[center + 1] + p_mid * values[center] + p_down * values[center - 1]
+                } else {
+                    let mut ev = 0.0;
+                    for (offset, probability) in
+                        transition_offsets(j_signed, boundary_j_max, node_probs)
                     {
-                        expected_value += probability * values[idx];
+                        if let Some(idx) = transition_index(j_signed, offset, next_j_max)
+                            && idx < values.len()
+                        {
+                            ev += probability * values[idx];
+                        }
                     }
-                }
+                    ev
+                };
 
-                let r = self.rates[step][j];
-                let oas_shift = oas_shift_at(r)?;
-                let continuation = expected_value * tree_df(comp, r, dt) * (-oas_shift * dt).exp();
-                let state = state_for(step, r, oas_shift);
+                let (continuation, node_oas_bp) = if is_cont_oas {
+                    (expected_value * tree_df(comp, r, dt) * cont_oas_df, oas_bp)
+                } else {
+                    let oas_shift = oas_compounding
+                        .continuous_spread_shift(tree_to_continuous(comp, r, dt), oas)?;
+                    (
+                        expected_value * tree_df(comp, r, dt) * (-oas_shift * dt).exp(),
+                        oas_shift * 10_000.0,
+                    )
+                };
+                let state = NodeState {
+                    step,
+                    oas_bp: node_oas_bp,
+                    interest_rate: Some(r),
+                    ..NodeState::default()
+                };
                 claims.push(valuator.claim_at_node(&state, continuation, dt)?);
             }
-            scratch.clear();
             scratch.resize(num_nodes, 0.0);
-            resolve_level(&claims, &mut scratch);
+            resolve_level_with_scratch(&claims, &mut scratch[..num_nodes], &mut resolve_scratch);
             std::mem::swap(&mut values, &mut scratch);
         }
 
         values.first().copied().ok_or_else(|| {
             Error::Internal("Black-Karasinski backward induction produced no root value".into())
         })
+    }
+
+    /// Direct backward induction over the Ho-Lee or Black-Derman-Toy binomial
+    /// lattice with zero intermediate `Vec<Vec<f64>>` allocations.
+    fn price_binomial<V: TreeValuator>(
+        &self,
+        oas_bp: f64,
+        oas_compounding: Compounding,
+        valuator: &V,
+    ) -> Result<f64> {
+        let steps = self.config.steps;
+        let dt = self.time_steps[1] - self.time_steps[0];
+        let comp = self.config.compounding;
+        let oas = oas_bp / 10_000.0;
+        let is_cont_oas = oas_compounding == Compounding::Continuous;
+        let is_cont_comp = comp == Compounding::Continuous;
+        let is_zero_oas = oas == 0.0;
+
+        let mut values = Vec::with_capacity(steps + 1);
+        for &r in &self.rates[steps] {
+            let node_oas_bp = if is_cont_oas {
+                oas_bp
+            } else {
+                let shift = oas_compounding
+                    .continuous_spread_shift(tree_to_continuous(comp, r, dt), oas)?;
+                shift * 10_000.0
+            };
+            let state = NodeState {
+                step: steps,
+                oas_bp: node_oas_bp,
+                interest_rate: Some(r),
+                ..NodeState::default()
+            };
+            values.push(valuator.value_at_maturity(&state)?);
+        }
+
+        let mut claims = Vec::with_capacity(steps + 1);
+        let mut resolve_scratch = LevelResolveScratch::default();
+
+        for step in (0..steps).rev() {
+            let step_rates = &self.rates[step];
+            claims.clear();
+            for (i, &r) in step_rates.iter().enumerate() {
+                let (df, node_oas_bp) = if is_cont_oas && is_zero_oas {
+                    (tree_df(comp, r, dt), oas_bp)
+                } else if is_cont_oas && is_cont_comp {
+                    // Exact match to `tree_to_continuous` + `exp(-(c + oas)*dt)`:
+                    // when `r` is finite, `tree_df(Continuous, r, dt) = exp(-r*dt)`,
+                    // and `tree_to_continuous` computes `-ln(df)/dt`.
+                    let continuous = tree_to_continuous(comp, r, dt);
+                    ((-(continuous + oas) * dt).exp(), oas_bp)
+                } else {
+                    let continuous = tree_to_continuous(comp, r, dt);
+                    let oas_shift = oas_compounding.continuous_spread_shift(continuous, oas)?;
+                    let nb = if is_cont_oas {
+                        oas_bp
+                    } else {
+                        oas_shift * 10_000.0
+                    };
+                    ((-(continuous + oas_shift) * dt).exp(), nb)
+                };
+                let continuation = df * (0.5 * values[i + 1] + 0.5 * values[i]);
+                let state = NodeState {
+                    step,
+                    oas_bp: node_oas_bp,
+                    interest_rate: Some(r),
+                    ..NodeState::default()
+                };
+                claims.push(valuator.claim_at_node(&state, continuation, dt)?);
+            }
+            values.pop();
+            resolve_level_with_scratch(&claims, &mut values, &mut resolve_scratch);
+        }
+
+        Ok(values[0])
     }
 }
 
@@ -137,11 +229,14 @@ impl ShortRateTree {
         let time_to_maturity = self.time_steps.last().copied().ok_or_else(|| {
             Error::Internal("short-rate tree must be calibrated before pricing".into())
         })?;
+        if self.config.steps == 0 || !time_to_maturity.is_finite() || time_to_maturity <= 0.0 {
+            return Err(Error::Validation(format!(
+                "short-rate tree pricing requires steps > 0 and finite positive time_to_maturity \
+                 (got steps={}, time_to_maturity={time_to_maturity})",
+                self.config.steps
+            )));
+        }
 
-        // Black-Karasinski trinomial lattice: per-node probabilities and
-        // capped width with branch switching cannot be expressed through the
-        // constant-probability recombining engine, so it has a dedicated
-        // backward induction.
         if self.config.model == ShortRateModel::BlackKarasinski {
             let lattice = self.bk_trinomial.as_ref().ok_or_else(|| {
                 Error::Internal("Black-Karasinski tree has no calibrated trinomial lattice".into())
@@ -149,63 +244,6 @@ impl ShortRateTree {
             return self.price_bk_trinomial(lattice, oas_bp, oas_compounding, valuator);
         }
 
-        let rates = self.rates.as_slice();
-        let compounding = self.config.compounding;
-        let dt_pricing = self.time_steps[1] - self.time_steps[0];
-        let oas = oas_bp / 10_000.0;
-        let mut discount_rates = Vec::with_capacity(rates.len());
-        let mut node_oas_bp_by_step = Vec::with_capacity(rates.len());
-        for row in rates {
-            let mut row_rates = Vec::with_capacity(row.len());
-            let mut row_oas = Vec::with_capacity(row.len());
-            for &r in row {
-                let continuous = tree_to_continuous(compounding, r, dt_pricing);
-                let oas_shift = oas_compounding.continuous_spread_shift(continuous, oas)?;
-                row_rates.push(continuous + oas_shift);
-                row_oas.push(if oas_compounding == Compounding::Continuous {
-                    oas_bp
-                } else {
-                    oas_shift * 10_000.0
-                });
-            }
-            discount_rates.push(row_rates);
-            node_oas_bp_by_step.push(row_oas);
-        }
-        let state_gen = |step: usize, node: usize| -> f64 {
-            rates
-                .get(step)
-                .and_then(|row| row.get(node))
-                .copied()
-                .unwrap_or(0.0)
-        };
-        let rate_gen = |step: usize, node: usize| -> f64 {
-            discount_rates
-                .get(step)
-                .and_then(|row| row.get(node))
-                .copied()
-                .unwrap_or(0.0)
-        };
-        let node_oas_bp = |step: usize, node: usize| -> f64 {
-            node_oas_bp_by_step
-                .get(step)
-                .and_then(|row| row.get(node))
-                .copied()
-                .unwrap_or(oas_bp)
-        };
-
-        // Ho-Lee and binomial BDT lattices are calibrated with equal
-        // up/down probabilities; the drift lives in the calibrated node rates.
-        price_recombining_tree(RecombiningInputs {
-            steps: self.config.steps,
-            time_to_maturity,
-            valuator,
-            prob_up: 0.5,
-            prob_down: 0.5,
-            lattice: RecombiningLattice::ShortRate {
-                node_rate: &state_gen,
-                discount_rate: &rate_gen,
-                oas_bp: &node_oas_bp,
-            },
-        })
+        self.price_binomial(oas_bp, oas_compounding, valuator)
     }
 }

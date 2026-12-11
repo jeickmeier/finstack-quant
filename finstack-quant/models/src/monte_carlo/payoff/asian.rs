@@ -418,6 +418,13 @@ impl Payoff for Asian {
         Money::from_model_value(intrinsic * self.notional, currency)
     }
 
+    #[inline]
+    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+        let average = self.compute_average();
+        let intrinsic = self.option_type.intrinsic(average, self.strike);
+        super::model_value_amount(intrinsic * self.notional, currency)
+    }
+
     /// The last contracted fixing step: the engine validates that the time
     /// grid reaches it, so configured fixings can never silently fall off
     /// the grid and shrink the average.
@@ -494,6 +501,11 @@ impl Payoff for AsianPair {
 
     fn value(&self, currency: Currency) -> Result<Money> {
         self.arithmetic.value(currency)
+    }
+
+    #[inline]
+    fn value_amount(&self, currency: Currency) -> Result<f64> {
+        self.arithmetic.value_amount(currency)
     }
 
     fn max_event_step(&self) -> Option<usize> {

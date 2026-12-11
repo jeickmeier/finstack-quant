@@ -119,6 +119,7 @@ impl BarrierMonitoring {
     /// * `step` - Zero-based simulation event step. Continuous monitoring
     ///   observes every step from `start_step` on; discrete monitoring observes
     ///   only the listed steps.
+    #[inline]
     pub fn observes(&self, step: usize) -> bool {
         match self {
             Self::Continuous { start_step } => step >= *start_step,
@@ -344,6 +345,7 @@ impl BarrierOptionPayoff {
     }
 
     /// Check if option is active based on barrier status.
+    #[inline]
     fn is_active(&self) -> bool {
         if self.barrier_type.is_knock_out() {
             !self.barrier_hit
@@ -351,6 +353,34 @@ impl BarrierOptionPayoff {
             self.barrier_hit
         }
     }
+
+    #[inline]
+    fn raw_amount(&self) -> f64 {
+        if self.is_active() {
+            let intrinsic = self.option_type.intrinsic(self.terminal_spot, self.strike);
+            intrinsic * self.notional
+        } else {
+            // Rebate payment. With at-hit timing configured and an actual
+            // hit (knock-out), compound the rebate forward from τ to
+            // maturity so the engine's DF(T) nets to DF(τ). A knock-in that
+            // never touched the barrier has no hit time and pays at expiry.
+            let mut rebate_amount = self.rebate.unwrap_or(0.0);
+            if let Some(rate) = self.rebate_at_hit_rate
+                && self.barrier_hit
+            {
+                rebate_amount *= (rate * (self.total_time - self.hit_time)).exp();
+            }
+            rebate_amount * self.notional
+        }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn invalid_barrier_variance_err(v: f64) -> finstack_quant_core::Error {
+    finstack_quant_core::Error::Validation(format!(
+        "Barrier path variance must be finite and non-negative, got {v}"
+    ))
 }
 
 impl Payoff for BarrierOptionPayoff {
@@ -364,6 +394,7 @@ impl Payoff for BarrierOptionPayoff {
         matches!(self.monitoring, BarrierMonitoring::Continuous { .. })
     }
 
+    #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if state.step > self.maturity_step {
             return Ok(());
@@ -408,11 +439,7 @@ impl Payoff for BarrierOptionPayoff {
                         )?;
                         let local_sigma = match state.variance() {
                             Some(v) if v.is_finite() && v >= 0.0 => v.sqrt(),
-                            Some(v) => {
-                                return Err(finstack_quant_core::Error::Validation(format!(
-                                    "Barrier path variance must be finite and non-negative, got {v}"
-                                )));
-                            }
+                            Some(v) => return Err(invalid_barrier_variance_err(v)),
                             None => self.sigma,
                         };
                         let (hit, cur_ln) = self.check_bridge_hit(
@@ -445,22 +472,12 @@ impl Payoff for BarrierOptionPayoff {
     }
 
     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        if self.is_active() {
-            let intrinsic = self.option_type.intrinsic(self.terminal_spot, self.strike);
-            Money::from_model_value(intrinsic * self.notional, currency)
-        } else {
-            // Rebate payment. With at-hit timing configured and an actual
-            // hit (knock-out), compound the rebate forward from τ to
-            // maturity so the engine's DF(T) nets to DF(τ). A knock-in that
-            // never touched the barrier has no hit time and pays at expiry.
-            let mut rebate_amount = self.rebate.unwrap_or(0.0);
-            if let Some(rate) = self.rebate_at_hit_rate
-                && self.barrier_hit
-            {
-                rebate_amount *= (rate * (self.total_time - self.hit_time)).exp();
-            }
-            Money::from_model_value(rebate_amount * self.notional, currency)
-        }
+        Money::from_model_value(self.raw_amount(), currency)
+    }
+
+    #[inline]
+    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+        super::model_value_amount(self.raw_amount(), currency)
     }
 
     fn reset(&mut self) {

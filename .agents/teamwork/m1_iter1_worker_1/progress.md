@@ -1,0 +1,2 @@
+- 2026-12-06 19:40: Completed implementation of all 4 features (#10 rough vol & FFT/fBM, #11 LSMC & Chan QR-SVD, #12 QE/HW1F, #13 engine/payoffs/ExactMultiGbm/CreditLine/SchwartzSmith/LRM/CRN). Running `mise run rust-fmt` and `mise run rust-lint-crate -- finstack-quant-models`.
+- 2026-12-06 19:53: Fixed lsq extreme-scale R rescaling and test subnormal tolerance. Running full `rust-fmt`, `rust-lint-crate`, `rust-test-crate`, slow tests, and repo checker scripts.

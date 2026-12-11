@@ -5,6 +5,9 @@ use crate::monte_carlo::paths::ProcessParams;
 use crate::monte_carlo::process::credit_line::interpolate_rate;
 use crate::monte_carlo::traits::{PathState, ProcessMetadata, StateKey, StochasticProcess};
 use finstack_quant_core::math::fractional::HurstExponent;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_CHEYETTE_ROUGH_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Cheyette + rough stochastic volatility model parameters.
 ///
@@ -180,6 +183,8 @@ impl CheyetteRoughVolParams {
 /// [`crate::monte_carlo::traits::state_keys::SHORT_RATE`] in [`populate_path_state`](StochasticProcess::populate_path_state).
 #[derive(Debug, Clone)]
 pub struct CheyetteRoughVolProcess {
+    /// Monotonic process identity for O(1) discretization cache matching.
+    id: u64,
     /// Model parameters.
     params: CheyetteRoughVolParams,
 }
@@ -187,12 +192,21 @@ pub struct CheyetteRoughVolProcess {
 impl CheyetteRoughVolProcess {
     /// Create a new Cheyette + rough vol process from validated parameters.
     pub fn new(params: CheyetteRoughVolParams) -> Self {
-        Self { params }
+        Self {
+            id: NEXT_CHEYETTE_ROUGH_PROCESS_ID.fetch_add(1, Ordering::Relaxed),
+            params,
+        }
     }
 
     /// Get a reference to the process parameters.
     pub fn params(&self) -> &CheyetteRoughVolParams {
         &self.params
+    }
+
+    /// Monotonic identity for O(1) discretization cache matching.
+    #[inline]
+    pub(crate) fn id(&self) -> u64 {
+        self.id
     }
 }
 
@@ -231,6 +245,7 @@ impl StochasticProcess for CheyetteRoughVolProcess {
         Ok(())
     }
 
+    #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         let t = state.time;
         let phi_t = self.params.phi(t);

@@ -428,7 +428,7 @@ fn bk_terminal_x_distribution(tree: &ShortRateTree) -> (Vec<f64>, Vec<f64>) {
         let mut next = vec![0.0; 2 * next_j_max + 1];
         for (j, &pj) in dist.iter().enumerate() {
             let j_signed = j as i32 - curr_j_max as i32;
-            for (offset, p) in transition_offsets(j_signed, boundary, lattice.probs[step][j]) {
+            for (offset, p) in transition_offsets(j_signed, boundary, lattice.probs_at(j_signed)) {
                 if let Some(idx) = transition_index(j_signed, offset, next_j_max) {
                     next[idx] += pj * p;
                 }

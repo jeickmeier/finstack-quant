@@ -25,8 +25,12 @@ pub(super) fn vanilla_payoff_cell_average(x_lo: f64, x_hi: f64, strike: f64, is_
     let kink = strike.ln().clamp(x_lo, x_hi);
     // In-the-money part of the cell: above the kink for a call, below for a put.
     let (from, to) = if is_call { (kink, x_hi) } else { (x_lo, kink) };
-    let spot_integral = from.exp() * (to - from).exp_m1();
-    let intrinsic_integral = spot_integral - strike * (to - from);
+    let width = to - from;
+    if width == 0.0 {
+        return 0.0;
+    }
+    let spot_integral = from.exp() * width.exp_m1();
+    let intrinsic_integral = spot_integral - strike * width;
     let sign = if is_call { 1.0 } else { -1.0 };
     sign * intrinsic_integral / (x_hi - x_lo)
 }

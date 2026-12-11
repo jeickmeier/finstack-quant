@@ -22,8 +22,33 @@
 //! its exact exponentially weighted integral to the conditional mean.
 
 use super::super::process::ou::{HullWhite1FParams, HullWhite1FProcess};
-use super::super::traits::Discretization;
+use super::super::traits::{Discretization, StepInterval};
 use finstack_quant_core::math::time_grid::TimeGrid;
+
+#[derive(Debug, Clone, Copy)]
+struct PreparedHw1fInterval {
+    t: f64,
+    dt: f64,
+    step: HullWhiteStep,
+}
+
+#[derive(Debug, Clone)]
+struct PreparedHw1fGrid {
+    process_id: u64,
+    intervals: Vec<PreparedHw1fInterval>,
+}
+
+fn constant_sigma_cache(params: &HullWhite1FParams, grid: &TimeGrid) -> Option<Hw1fStepConstants> {
+    if grid.num_steps() > 0 && params.model.get_times().len() == 1 {
+        Some(Hw1fStepConstants::compute(
+            params.model.kappa,
+            params.model.get_values()[0],
+            grid.dt(0),
+        ))
+    } else {
+        None
+    }
+}
 
 /// Exact discretization for Hull-White 1-factor.
 ///
@@ -52,6 +77,9 @@ pub struct ExactHullWhite1F {
     /// (e.g. when stepped directly without the engine), in which case the
     /// constants are computed inline.
     prepared: Option<Hw1fStepConstants>,
+    /// Per-interval prepared transitions indexed in O(1) by [`Discretization::step_at`],
+    /// supporting both constant and piecewise sigma/theta schedules.
+    prepared_grid: Option<PreparedHw1fGrid>,
 }
 
 /// Path-independent HW1F step constants for a fixed step size.
@@ -198,7 +226,10 @@ impl PreparedHullWhiteSteps {
 impl ExactHullWhite1F {
     /// Create a new exact HW1F discretization.
     pub fn new() -> Self {
-        Self { prepared: None }
+        Self {
+            prepared: None,
+            prepared_grid: None,
+        }
     }
 
     /// Freeze the exact transition for every interval of a simulation grid.
@@ -224,17 +255,10 @@ impl ExactHullWhite1F {
         process: &HullWhite1FProcess,
         grid: &TimeGrid,
     ) -> finstack_quant_core::Result<PreparedHullWhiteSteps> {
-        let mut disc = Self::new();
-        disc.prepare(process, grid);
+        let params = process.params();
+        let prepared = constant_sigma_cache(params, grid);
         let steps = (0..grid.num_steps())
-            .map(|step| {
-                HullWhiteStep::compute(
-                    process.params(),
-                    grid.time(step),
-                    grid.dt(step),
-                    disc.prepared,
-                )
-            })
+            .map(|step| HullWhiteStep::compute(params, grid.time(step), grid.dt(step), prepared))
             .collect::<finstack_quant_core::Result<_>>()?;
         Ok(PreparedHullWhiteSteps { steps })
     }
@@ -255,17 +279,47 @@ impl Discretization<HullWhite1FProcess> for ExactHullWhite1F {
         Ok(())
     }
 
+    #[inline]
+    fn step_at(
+        &self,
+        interval: StepInterval,
+        process: &HullWhite1FProcess,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+    ) -> finstack_quant_core::Result<()> {
+        if let Some(cache) = &self.prepared_grid
+            && cache.process_id == process.instance_id()
+            && let Some(entry) = cache.intervals.get(interval.index)
+            && entry.t.to_bits() == interval.t.to_bits()
+            && entry.dt.to_bits() == interval.dt.to_bits()
+        {
+            x[0] = entry.step.apply(x[0], z[0]);
+            return Ok(());
+        }
+        self.step(process, interval.t, interval.dt, x, z, work)
+    }
+
     fn prepare(&mut self, process: &HullWhite1FProcess, time_grid: &TimeGrid) {
         let params = process.params();
-        self.prepared = if time_grid.num_steps() > 0 && params.model.get_times().len() == 1 {
-            Some(Hw1fStepConstants::compute(
-                params.model.kappa,
-                params.model.get_values()[0],
-                time_grid.dt(0),
-            ))
-        } else {
-            None
-        };
+        self.prepared = constant_sigma_cache(params, time_grid);
+        let num_steps = time_grid.num_steps();
+        if num_steps == 0 {
+            self.prepared_grid = None;
+            return;
+        }
+        let intervals: finstack_quant_core::Result<Vec<PreparedHw1fInterval>> = (0..num_steps)
+            .map(|idx| {
+                let t = time_grid.time(idx);
+                let dt = time_grid.dt(idx);
+                let step = HullWhiteStep::compute(params, t, dt, self.prepared)?;
+                Ok(PreparedHw1fInterval { t, dt, step })
+            })
+            .collect();
+        self.prepared_grid = intervals.ok().map(|intervals| PreparedHw1fGrid {
+            process_id: process.instance_id(),
+            intervals,
+        });
     }
 
     fn work_size(&self, _process: &HullWhite1FProcess) -> usize {
@@ -670,5 +724,102 @@ mod tests {
         assert_eq!(actual[0].to_bits(), expected[0].to_bits());
         disc.prepare(&processes[3], &grid);
         assert!(disc.prepared.is_none());
+        assert!(disc.prepared_grid.is_some());
+    }
+
+    #[test]
+    fn prepared_step_at_is_bit_identical_and_invalidates_on_process_or_interval_mismatch() {
+        let const_proc = HullWhite1FProcess::new(
+            HullWhite1FParams::new(0.1, 0.01, 0.03).expect("constant hw1f"),
+        );
+        let piecewise_proc = HullWhite1FProcess::new(
+            HullWhite1FParams::with_piecewise_sigma(
+                0.15,
+                vec![0.0, 0.25, 0.6],
+                vec![0.01, 0.025, 0.008],
+                vec![0.02, 0.05, 0.01],
+                vec![0.0, 0.3, 0.75],
+            )
+            .expect("piecewise hw1f"),
+        );
+        let alt_theta = HullWhite1FProcess::new(
+            HullWhite1FParams::with_time_dependent_theta(
+                0.1,
+                0.01,
+                vec![0.02, 0.08],
+                vec![0.0, 0.4],
+            )
+            .expect("alt theta"),
+        );
+
+        let grid = TimeGrid::uniform(1.0, 20).expect("uniform 20-step grid");
+        let direct = ExactHullWhite1F::new();
+
+        for proc in [&const_proc, &piecewise_proc] {
+            let mut disc = ExactHullWhite1F::new();
+            disc.prepare(proc, &grid);
+            assert!(disc.prepared_grid.is_some());
+
+            let mut x_prep = [0.025];
+            let mut x_dir = [0.025];
+            for i in 0..grid.num_steps() {
+                let z = [((i as f64 + 1.0) * 0.61).cos() * 1.5];
+                let interval = StepInterval {
+                    index: i,
+                    t: grid.time(i),
+                    dt: grid.dt(i),
+                };
+                disc.step_at(interval, proc, &mut x_prep, &z, &mut [])
+                    .expect("prepared step_at");
+                direct
+                    .step(proc, interval.t, interval.dt, &mut x_dir, &z, &mut [])
+                    .expect("direct step");
+                assert_eq!(x_prep[0].to_bits(), x_dir[0].to_bits());
+            }
+
+            // Calling step_at with a different process must bypass the cache.
+            let mut x_alt_prep = [0.03];
+            let mut x_alt_dir = [0.03];
+            let iv = StepInterval {
+                index: 10,
+                t: grid.time(10),
+                dt: grid.dt(10),
+            };
+            disc.step_at(iv, &alt_theta, &mut x_alt_prep, &[0.5], &mut [])
+                .expect("fallback different process");
+            direct
+                .step(&alt_theta, iv.t, iv.dt, &mut x_alt_dir, &[0.5], &mut [])
+                .expect("direct alt");
+            assert_eq!(x_alt_prep[0].to_bits(), x_alt_dir[0].to_bits());
+
+            // Mismatched interval and out-of-bounds index bypass the cache.
+            for bad_iv in [
+                StepInterval {
+                    index: 0,
+                    t: 0.25,
+                    dt: 0.1,
+                },
+                StepInterval {
+                    index: 99,
+                    t: 0.25,
+                    dt: 0.1,
+                },
+            ] {
+                let mut a = [0.03];
+                let mut b = [0.03];
+                disc.step_at(bad_iv, proc, &mut a, &[-0.8], &mut [])
+                    .expect("fallback mismatched interval");
+                direct
+                    .step(proc, bad_iv.t, bad_iv.dt, &mut b, &[-0.8], &mut [])
+                    .expect("direct mismatched");
+                assert_eq!(a[0].to_bits(), b[0].to_bits());
+            }
+
+            // Empty grid clears prepared_grid.
+            let empty = TimeGrid::from_times(vec![0.0]).expect("empty grid");
+            disc.prepare(proc, &empty);
+            assert!(disc.prepared.is_none());
+            assert!(disc.prepared_grid.is_none());
+        }
     }
 }

@@ -195,12 +195,18 @@ pub struct HullWhiteTree {
     widths: Vec<usize>,
     /// α(t) drift parameter at each time step (calibrated to yield curve)
     alpha: Vec<f64>,
-    /// Per-step, per-node branching geometry, `n` entries
-    branches: Vec<Vec<NodeBranch>>,
+    /// Start offset of each step's nodes inside `branches` and `node_dfs`, `n+1` entries
+    branch_offsets: Vec<usize>,
+    /// Flat packed per-step, per-node branching geometry
+    branches: Vec<NodeBranch>,
+    /// Flat packed per-step, per-node discount factors `tree_df(comp, r_j, dt_i)`
+    node_dfs: Vec<f64>,
     /// State variance and rate/integrated-rate covariance at each grid time.
     affine_moments: Vec<(f64, f64)>,
-    /// Arrow-Debreu state prices Q(t,j) for verification
-    state_prices: Vec<Vec<f64>>,
+    /// Start offset of each level inside `state_prices`, `n+2` entries
+    state_offsets: Vec<usize>,
+    /// Flat packed Arrow-Debreu state prices Q(t,j) for verification
+    state_prices: Vec<f64>,
 }
 
 /// Absolute tolerance used to match mandatory times against grid points.
@@ -269,8 +275,8 @@ impl HullWhiteTree {
             )));
         }
 
-        let mut refined_times = mandatory_times.to_vec();
-        if let Some(schedule) = &config.volatility {
+        let time_grid = if let Some(schedule) = &config.volatility {
+            let mut refined_times = mandatory_times.to_vec();
             refined_times.extend(
                 schedule
                     .get_times()
@@ -278,8 +284,10 @@ impl HullWhiteTree {
                     .copied()
                     .filter(|time| *time > 0.0 && *time < time_to_maturity),
             );
-        }
-        let time_grid = Self::build_time_grid(config.steps, time_to_maturity, &refined_times)?;
+            Self::build_time_grid(config.steps, time_to_maturity, &refined_times)?
+        } else {
+            Self::build_time_grid(config.steps, time_to_maturity, mandatory_times)?
+        };
         let n = time_grid.len() - 1;
         let target_dfs: Vec<f64> = time_grid
             .iter()
@@ -308,84 +316,156 @@ impl HullWhiteTree {
                     })
             })
             .collect::<Result<_>>()?;
-        // Level spacing: dx_i = σ√(3·dt_{i-1}) matches the variance of the
-        // step *arriving* at level i. Level 0 has a single node at x = 0, so
-        // its spacing is irrelevant; mirror dx_1 for accessor consistency.
         let mut dxs = Vec::with_capacity(n + 1);
         dxs.push(step_sigmas[0] * (3.0 * dts[0]).sqrt());
         for (&dt_i, &sigma_i) in dts.iter().zip(&step_sigmas) {
             dxs.push(sigma_i * (3.0 * dt_i).sqrt());
         }
 
-        let mut j_mins: Vec<i32> = vec![0];
-        let mut widths: Vec<usize> = vec![1];
+        let est_nodes = (n + 1) * 32;
+        let mut j_mins = Vec::with_capacity(n + 1);
+        j_mins.push(0_i32);
+        let mut widths = Vec::with_capacity(n + 1);
+        widths.push(1_usize);
         let mut alpha = vec![0.0; n + 1];
-        let mut branches: Vec<Vec<NodeBranch>> = Vec::with_capacity(n);
-        let mut state_prices: Vec<Vec<f64>> = Vec::with_capacity(n + 1);
+        let mut branch_offsets = Vec::with_capacity(n + 1);
+        let mut branches = Vec::with_capacity(est_nodes);
+        let mut node_dfs = Vec::with_capacity(est_nodes);
+        let mut state_offsets = Vec::with_capacity(n + 2);
+        let mut state_prices: Vec<f64> = Vec::with_capacity(est_nodes);
 
-        // Initial state: single node at t=0 with Q(0,0) = 1
-        state_prices.push(vec![1.0]);
+        state_offsets.push(0);
+        state_prices.push(1.0);
+        state_offsets.push(1);
 
-        // Forward induction: build branching geometry, calibrate α(t) for
-        // each interval [t_step, t_{step+1}], and roll state prices forward.
-        //
-        // The α solved at iteration `step` is the drift adjustment for the
-        // interval [t_step, t_{step+1}] (it matches P(0, t_{step+1}) given
-        // the state prices at t_step), so it is stored at `alpha[step]` —
-        // the index `backward_induction` uses to discount that interval.
+        let mut centers: Vec<i32> = Vec::with_capacity(64);
+        let mut exp_buf: Vec<f64> = Vec::with_capacity(64);
+        let comp = config.compounding;
+        const REANCHOR_STRIDE: usize = 16;
+
         for step in 0..n {
             let dt_i = dts[step];
             let dx_curr = dxs[step];
             let dx_next = dxs[step + 1];
             let variance = step_sigmas[step] * step_sigmas[step] * dt_i;
+            let kappa_factor = 1.0 - config.kappa * dt_i;
+            let inv_dx_next = 1.0 / dx_next;
+            let inv_dx_next_sq = inv_dx_next * inv_dx_next;
 
-            // Pass 1: central child (signed index at next level) per node.
-            // The conditional mean of x over the step is x·(1 − κ·dt_i);
-            // branch around the closest next-level node.
             let width = widths[step];
             let j_min = j_mins[step];
-            let mut centers = Vec::with_capacity(width);
+
+            // Pass 1: central child per node (reusing `centers`).
+            centers.clear();
+            let mut min_k = i32::MAX;
+            let mut max_k = i32::MIN;
             for idx in 0..width {
                 let j = j_min + idx as i32;
-                let x = j as f64 * dx_curr;
-                let m_target = x * (1.0 - config.kappa * dt_i);
-                centers.push((m_target / dx_next).round() as i32);
+                let m_target = (j as f64 * dx_curr) * kappa_factor;
+                let k = (m_target * inv_dx_next).round() as i32;
+                if k < min_k {
+                    min_k = k;
+                }
+                if k > max_k {
+                    max_k = k;
+                }
+                centers.push(k);
             }
 
-            let next_j_min = centers.iter().copied().min().unwrap_or(0) - 1;
-            let next_j_max = centers.iter().copied().max().unwrap_or(0) + 1;
+            let next_j_min = if width == 0 { -1 } else { min_k - 1 };
+            let next_j_max = if width == 0 { 1 } else { max_k + 1 };
             let next_width = (next_j_max - next_j_min + 1) as usize;
 
-            // Pass 2: probabilities matched to the conditional mean and
-            // variance around each central child.
-            let mut step_branches = Vec::with_capacity(width);
+            // Pass 2: probabilities into flat `branches`.
+            let branch_start = branches.len();
+            branch_offsets.push(branch_start);
             for (idx, &k) in centers.iter().enumerate() {
                 let j = j_min + idx as i32;
-                let x = j as f64 * dx_curr;
-                let m_target = x * (1.0 - config.kappa * dt_i);
+                let m_target = (j as f64 * dx_curr) * kappa_factor;
                 let eta = m_target - k as f64 * dx_next;
-                let probs = Self::branch_probabilities(eta, variance, dx_next, j)?;
-                step_branches.push(((k - next_j_min) as usize, probs));
+                let a = (variance + eta * eta) * inv_dx_next_sq;
+                let b = eta * inv_dx_next;
+                let probs =
+                    Self::normalize_probabilities(0.5 * (a + b), 1.0 - a, 0.5 * (a - b), j)?;
+                branches.push(((k - next_j_min) as usize, probs));
             }
 
-            // Calibrate α for the interval [t_step, t_next] to match the
-            // discount factor at t_next.
+            let q_start = state_offsets[step];
+            let q_end = state_offsets[step + 1];
             let target_df = target_dfs[step + 1];
-            alpha[step] = Self::calibrate_alpha(
-                &state_prices[step],
-                j_min,
-                dx_curr,
-                dt_i,
-                target_df,
-                config.compounding,
-            )?;
 
-            // Roll Arrow-Debreu state prices forward through the branches.
-            let mut next_q = vec![0.0; next_width];
-            for (idx, &(center, (p_up, p_mid, p_down))) in step_branches.iter().enumerate() {
-                let j = j_min + idx as i32;
-                let r_j = j as f64 * dx_curr + alpha[step];
-                let contribution = state_prices[step][idx] * tree_df(config.compounding, r_j, dt_i);
+            // Calibrate α and precompute `node_dfs` for this step.
+            let df_start = node_dfs.len();
+            if matches!(comp, Compounding::Continuous) {
+                let curr_q = &state_prices[q_start..q_end];
+                if curr_q.iter().any(|q| !q.is_finite() || *q < 0.0) {
+                    return Err(Error::Validation(
+                        "Hull-White calibration requires a finite positive discount target and finite non-negative state prices".into(),
+                    ));
+                }
+                exp_buf.clear();
+                exp_buf.reserve(width);
+                let step_df = (-dx_curr * dt_i).exp();
+                let use_geom = dx_curr * dt_i <= 1.0 && step_df.is_finite() && step_df > 0.0;
+                let mut weighted_sum = 0.0;
+                let mut e_val = 0.0;
+                for (idx, &q) in curr_q.iter().enumerate() {
+                    if use_geom {
+                        if idx.is_multiple_of(REANCHOR_STRIDE) {
+                            let x_j = (j_min + idx as i32) as f64 * dx_curr;
+                            e_val = (-x_j * dt_i).exp();
+                        } else {
+                            e_val *= step_df;
+                        }
+                    } else {
+                        let x_j = (j_min + idx as i32) as f64 * dx_curr;
+                        e_val = (-x_j * dt_i).exp();
+                    }
+                    exp_buf.push(e_val);
+                    weighted_sum += q * e_val;
+                }
+                if !weighted_sum.is_finite() || weighted_sum <= 0.0 {
+                    return Err(Error::Validation(
+                        "Invalid state prices in tree calibration".into(),
+                    ));
+                }
+                let alpha_step = (weighted_sum.ln() - target_df.ln()) / dt_i;
+                if !alpha_step.is_finite() {
+                    return Err(Error::Validation(
+                        "Hull-White calibration produced a non-finite drift adjustment".into(),
+                    ));
+                }
+                alpha[step] = alpha_step;
+                let exp_neg_alpha = (-alpha_step * dt_i).exp();
+                for &e in &exp_buf {
+                    node_dfs.push(e * exp_neg_alpha);
+                }
+            } else {
+                let alpha_step = Self::calibrate_alpha(
+                    &state_prices[q_start..q_end],
+                    j_min,
+                    dx_curr,
+                    dt_i,
+                    target_df,
+                    comp,
+                )?;
+                alpha[step] = alpha_step;
+                for idx in 0..width {
+                    let r_j = (j_min + idx as i32) as f64 * dx_curr + alpha_step;
+                    node_dfs.push(tree_df(comp, r_j, dt_i));
+                }
+            }
+
+            // Roll Arrow-Debreu state prices forward directly into flat `state_prices`.
+            let next_q_start = state_prices.len();
+            state_prices.resize(next_q_start + next_width, 0.0);
+            let (prev_all, next_q) = state_prices.split_at_mut(next_q_start);
+            let curr_q = &prev_all[q_start..q_end];
+            let step_branches = &branches[branch_start..branch_start + width];
+            let step_dfs = &node_dfs[df_start..df_start + width];
+            for idx in 0..width {
+                let (center, (p_up, p_mid, p_down)) = step_branches[idx];
+                let contribution = curr_q[idx] * step_dfs[idx];
                 next_q[center + 1] += contribution * p_up;
                 next_q[center] += contribution * p_mid;
                 next_q[center - 1] += contribution * p_down;
@@ -401,15 +481,12 @@ impl HullWhiteTree {
                 )));
             }
 
-            branches.push(step_branches);
-            state_prices.push(next_q);
+            state_offsets.push(state_prices.len());
             j_mins.push(next_j_min);
             widths.push(next_width);
         }
+        branch_offsets.push(branches.len());
 
-        // Terminal row: no interval [t_N, t_{N+1}] exists to calibrate, so
-        // extend the last solved drift for accessors that read rates at the
-        // final step.
         if n > 0 {
             alpha[n] = alpha[n - 1];
         }
@@ -427,8 +504,11 @@ impl HullWhiteTree {
             j_mins,
             widths,
             alpha,
+            branch_offsets,
             branches,
+            node_dfs,
             affine_moments,
+            state_offsets,
             state_prices,
         })
     }
@@ -437,14 +517,9 @@ impl HullWhiteTree {
     // then uses the same checked affine bond coefficients.
     fn affine_moments(config: &HullWhiteTreeConfig, t: f64) -> Result<(f64, f64)> {
         let kappa = config.kappa;
-        let state_variance = if let Some(schedule) = &config.volatility {
-            schedule.integrate(kappa, t, 0.0, t)?
-        } else {
-            let sigma = config.sigma;
-            sigma * sigma * crate::rates::hull_white::hw_b(2.0 * kappa, 0.0, t)
-        };
-        let shift = if let Some(schedule) = &config.volatility {
-            if (kappa * t).abs() < 1e-10 {
+        let (state_variance, shift) = if let Some(schedule) = &config.volatility {
+            let state_variance = schedule.integrate(kappa, t, 0.0, t)?;
+            let shift = if (kappa * t).abs() < 1e-10 {
                 schedule
                     .get_times()
                     .iter()
@@ -458,10 +533,24 @@ impl HullWhiteTree {
                     .sum()
             } else {
                 (schedule.integrate(0.5 * kappa, t, 0.0, t)? - state_variance) / kappa
-            }
+            };
+            (state_variance, shift)
         } else {
-            let bt = crate::rates::hull_white::hw_b(kappa, 0.0, t);
-            0.5 * config.sigma.powi(2) * bt * bt
+            let sigma_sq = config.sigma * config.sigma;
+            let kt = kappa * t;
+            let (bt, b2t) = if kt.abs() < 1e-6 {
+                (
+                    crate::rates::hull_white::hw_b(kappa, 0.0, t),
+                    crate::rates::hull_white::hw_b(2.0 * kappa, 0.0, t),
+                )
+            } else {
+                let e1 = (-kt).exp_m1();
+                // `exp(-2kt) - 1 = (exp(-kt) - 1) * (exp(-kt) + 1) = e1 * (e1 + 2)`
+                // computes both B(κ,t) and B(2κ,t) from a single `exp_m1`.
+                let e2 = e1 * (e1 + 2.0);
+                (-e1 / kappa, -e2 / (2.0 * kappa))
+            };
+            (sigma_sq * b2t, 0.5 * sigma_sq * bt * bt)
         };
         if state_variance.is_finite() && shift.is_finite() {
             Ok((state_variance, shift))
@@ -519,30 +608,6 @@ impl HullWhiteTree {
         Ok(grid)
     }
 
-    /// Trinomial probabilities matched to a conditional mean offset `eta`
-    /// (distance from the central child, in rate units) and conditional
-    /// variance `variance`, on a next-level spacing `dx`.
-    ///
-    /// ```text
-    /// p_up   = (variance + eta²)/(2dx²) + eta/(2dx)
-    /// p_mid  = 1 − (variance + eta²)/dx²
-    /// p_down = (variance + eta²)/(2dx²) − eta/(2dx)
-    /// ```
-    ///
-    /// With `dx² = 3·variance` and `eta = 0` this reduces to the canonical
-    /// (1/6, 2/3, 1/6) interior branching.
-    fn branch_probabilities(eta: f64, variance: f64, dx: f64, j: i32) -> Result<(f64, f64, f64)> {
-        if !eta.is_finite() || !variance.is_finite() || !dx.is_finite() || dx <= 0.0 {
-            return Err(Error::Validation(
-                "Hull-White probabilities require finite, positive inputs".to_string(),
-            ));
-        }
-
-        let a = (variance + eta * eta) / (dx * dx);
-        let b = eta / dx;
-        Self::normalize_probabilities((a + b) / 2.0, 1.0 - a, (a - b) / 2.0, j)
-    }
-
     /// Reject negative or non-finite branch probabilities, normalize them to
     /// sum to one, and enforce the sum-to-one invariant in all builds so a
     /// mispriced lattice can never escape silently.
@@ -573,7 +638,12 @@ impl HullWhiteTree {
                 "Hull-White probabilities did not sum to a finite value".to_string(),
             ));
         }
-        let (p_up, p_mid, p_down) = (p_up / sum, p_mid / sum, p_down / sum);
+        let (p_up, p_mid, p_down) = if (sum - 1.0).abs() == 0.0 {
+            (p_up, p_mid, p_down)
+        } else {
+            let inv_sum = 1.0 / sum;
+            (p_up * inv_sum, p_mid * inv_sum, p_down * inv_sum)
+        };
 
         let normalized_sum = p_up + p_mid + p_down;
         if (normalized_sum - 1.0).abs() > 1.0e-9 {
@@ -717,11 +787,11 @@ impl HullWhiteTree {
     ///
     /// Returns (p_up, p_mid, p_down).
     pub fn probabilities(&self, step: usize, node_idx: usize) -> (f64, f64, f64) {
-        self.branches
-            .get(step)
-            .and_then(|p| p.get(node_idx))
-            .map(|&(_, probs)| probs)
-            .unwrap_or((1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0))
+        if step < self.num_steps() && node_idx < self.widths[step] {
+            self.branches[self.branch_offsets[step] + node_idx].1
+        } else {
+            (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)
+        }
     }
 
     /// Get the central child of node (step, node_idx) as an array index at
@@ -730,20 +800,20 @@ impl HullWhiteTree {
     /// The up/down children are `center + 1` / `center - 1`. Out-of-range
     /// queries return 0.
     pub fn branch_center(&self, step: usize, node_idx: usize) -> usize {
-        self.branches
-            .get(step)
-            .and_then(|p| p.get(node_idx))
-            .map(|&(center, _)| center)
-            .unwrap_or(0)
+        if step < self.num_steps() && node_idx < self.widths[step] {
+            self.branches[self.branch_offsets[step] + node_idx].0
+        } else {
+            0
+        }
     }
 
     /// Get state price Q(t,j) at node (step, node_idx).
     pub fn state_price(&self, step: usize, node_idx: usize) -> f64 {
-        self.state_prices
-            .get(step)
-            .and_then(|p| p.get(node_idx))
-            .copied()
-            .unwrap_or(0.0)
+        if step < self.widths.len() && node_idx < self.widths[step] {
+            self.state_prices[self.state_offsets[step] + node_idx]
+        } else {
+            0.0
+        }
     }
 
     /// Compute zero-coupon bond price P(t, T) at node (step, node_idx).
@@ -852,36 +922,26 @@ impl HullWhiteTree {
             )));
         }
 
-        // Reuse two scratch buffers across steps to avoid per-step
-        // allocation by the rollback itself; `level_fn` may still allocate
-        // at the levels where it applies an exercise decision. Both are sized to the widest level: the buffers swap
-        // every step, and interior levels can be wider than the terminal
-        // level when mean reversion contracts the lattice near maturity.
         let max_nodes = self.widths.iter().copied().max().unwrap_or(1);
         let mut values = vec![0.0; max_nodes];
         values[..terminal_values.len()].copy_from_slice(terminal_values);
         let mut scratch = vec![0.0; max_nodes];
-        let comp = self.config.compounding;
 
         for step in (0..n).rev() {
-            let num_nodes = self.num_nodes(step);
-            let dt_i = self.dts[step];
-            let alpha_step = self.alpha.get(step).copied().unwrap_or(0.0);
-            let j_min = self.j_mins[step];
-            let dx = self.dxs[step];
-            let step_branches = &self.branches[step];
+            let start = self.branch_offsets[step];
+            let num_nodes = self.widths[step];
+            let step_branches = &self.branches[start..start + num_nodes];
+            let step_dfs = &self.node_dfs[start..start + num_nodes];
+            let out = &mut scratch[..num_nodes];
 
-            for (idx, scratch_j) in scratch.iter_mut().enumerate().take(num_nodes) {
-                let j = j_min + idx as i32;
-                let r_j = j as f64 * dx + alpha_step;
+            for idx in 0..num_nodes {
                 let (center, (p_up, p_mid, p_down)) = step_branches[idx];
-
                 let expected_value = p_up * values[center + 1]
                     + p_mid * values[center]
                     + p_down * values[center - 1];
-                *scratch_j = expected_value * tree_df(comp, r_j, dt_i);
+                out[idx] = expected_value * step_dfs[idx];
             }
-            level_fn(step, &mut scratch[..num_nodes]);
+            level_fn(step, out);
 
             std::mem::swap(&mut values, &mut scratch);
         }
@@ -1511,5 +1571,35 @@ mod tests {
             "Steep-curve per-step-dt backward induction error {:.4} bp",
             error_bp
         );
+    }
+
+    #[test]
+    fn flat_hull_white_accessors_and_periodic_compounding_reprice_curve() {
+        let curve = test_discount_curve();
+        for comp in [
+            Compounding::Continuous,
+            Compounding::Periodic(std::num::NonZeroU32::new(2).expect("non-zero")),
+        ] {
+            let mut config = HullWhiteTreeConfig::new(0.04, 0.012, 40);
+            config.compounding = comp;
+            let tree = HullWhiteTree::calibrate(config, &curve, 5.0, &[1.0, 2.5])
+                .expect("calibration succeeds");
+            let n = tree.num_steps();
+            let zcb = tree
+                .backward_induction(&vec![1.0; tree.num_nodes(n)], |_, _| {})
+                .expect("backward induction");
+            let target = curve.df(5.0).expect("df");
+            assert!(
+                ((zcb - target) / target).abs() * 10_000.0 < 0.1,
+                "comp={comp:?}: zcb={zcb} vs target={target}"
+            );
+            // Out-of-bounds accessor fallbacks remain deterministic.
+            assert_eq!(
+                tree.probabilities(n + 10, 0),
+                (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)
+            );
+            assert_eq!(tree.branch_center(n + 10, 0), 0);
+            assert_eq!(tree.state_price(n + 10, 0), 0.0);
+        }
     }
 }
