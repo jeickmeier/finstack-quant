@@ -5,7 +5,7 @@
 //! exact same value when run 10+ times with deterministic seeds.
 //!
 //! Tests cover:
-//! - AsianOption (Delta, Vega, Gamma, Rho, Theta)
+//! - AsianOption (Delta, Vega, Gamma, Dv01, Theta)
 //! - BarrierOption (Delta, Vega)
 //! - LookbackOption (Delta, Vega)
 //! - Autocallable (Delta, Vega)
@@ -276,7 +276,7 @@ mod tests {
         test_metric_determinism(option.clone(), &market, as_of, MetricId::Delta, 10);
         test_metric_determinism(option.clone(), &market, as_of, MetricId::Gamma, 10);
         test_metric_determinism(option.clone(), &market, as_of, MetricId::Vega, 10);
-        test_metric_determinism(option.clone(), &market, as_of, MetricId::Rho, 10);
+        test_metric_determinism(option.clone(), &market, as_of, MetricId::Dv01, 10);
         test_metric_determinism(option, &market, as_of, MetricId::Theta, 10);
     }
 
