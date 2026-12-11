@@ -22,6 +22,8 @@ from finstack_quant.statements import NormalizationResult as _host_Normalization
 from finstack_quant.statements import PaymentClassSpec as _host_PaymentClassSpec
 from finstack_quant.statements import PikToggleSpec as _host_PikToggleSpec
 from finstack_quant.statements import RollupSpec as _host_RollupSpec
+from finstack_quant.statements import SourceMapping as _host_SourceMapping
+from finstack_quant.statements import SourceTable as _host_SourceTable
 from finstack_quant.statements import StatementResult as _host_StatementResult
 from finstack_quant.statements import Taxonomy as _host_Taxonomy
 from finstack_quant.statements import WaterfallSpec as _host_WaterfallSpec
@@ -1763,6 +1765,55 @@ class RollupSpecDict(TypedDict):
     [`NodeSpec::rollup`]: crate::types::NodeSpec::rollup
     """
 
+RowUnit: TypeAlias = Literal["scalar"]
+"""
+Unit of one row, where it differs from the mapping's.
+"""
+
+class SourceRow(TypedDict):
+    """
+    One reported row.
+    """
+
+    cells: list[float | None]
+    """
+    One cell per header, in header order, in the document's own units and
+    signs. `null` is a missing observation; a zero is a known zero.
+    """
+    label: str
+    """
+    The borrower's label, as reported.
+    """
+
+class SourceSection(TypedDict):
+    """
+    One reported table: column headers and labelled rows.
+    """
+
+    headers: list[str]
+    """
+    Header of each value column, as reported (for example `"FY2024"`).
+    """
+    id: str
+    """
+    Identifier of the table within the document (for example `"income"`).
+    Part of a row's identity.
+    """
+    rows: list[SourceRow]
+    """
+    Rows in reported order.
+    """
+
+class SourceTableDict(TypedDict):
+    """
+    A borrower's statements as reported: sections of column headers and labelled rows of numbers.
+    """
+
+    sections: list[SourceSection]
+    """
+    The tables of the document, in document order. Section ids are unique.
+    """
+
 Statement: TypeAlias = Literal["income", "balance", "cash_flow", "debt_service"]
 """
 Statement a line item is reported on.
@@ -2227,6 +2278,62 @@ class EcfSweepSpecDict(TypedDict):
     Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).
     """
 
+class MappedRow(TypedDict):
+    """
+    What becomes of one source row: mapped to a standard item, kept as an
+    unmapped line, or ignored with a reason.
+
+    Exactly one of `to`, `kind` and `ignore` is set.
+    """
+
+    ignore: NotRequired[str | None]
+    """
+    Why the row is not imported. An ignored row leaves no node.
+    """
+    kind: NotRequired[ItemKind | None]
+    """
+    Whether a row kept without a target is a flow or a balance. Required
+    for such a row, because it sets how the line rolls up; a mapped row
+    takes the kind of its item.
+    """
+    occurrence: NotRequired[int]
+    """
+    Which row of that label within the section, counted from 1, for a
+    label the section repeats (`"Other"`).
+    """
+    scale: NotRequired[float | None]
+    """
+    Scale of this row, replacing the mapping's (`1` for a per-share row
+    in a document in thousands).
+    """
+    section: str
+    """
+    Identifier of the section the row is in.
+    """
+    sign: NotRequired[int]
+    """
+    `1` adds the reported figure to the item and `-1` subtracts it, for a
+    document that reports the row with the opposite sign to the item's.
+    Only with `to`.
+    """
+    source: str
+    """
+    The borrower's label. Compared after
+    [`fold_label`], so case, punctuation and
+    spacing do not matter.
+    """
+    to: NotRequired[str | None]
+    """
+    Taxonomy item the row is part of. Several rows with one target sum
+    into it.
+    """
+    unit: NotRequired[RowUnit | None]
+    """
+    `scalar` imports this row as plain numbers although the mapping has a
+    currency, for a row that is not money (headcount, a share count, a
+    percentage). Absent, the row follows the mapping.
+    """
+
 class MetricDefinitionDict(TypedDict):
     """
     Individual metric definition.
@@ -2550,6 +2657,36 @@ class ResultCell(TypedDict):
     """
     The value of a `value` cell: a finite number for a scalar node, or
     exact tagged money for a monetary node. Absent otherwise.
+    """
+
+class SourceMappingDict(TypedDict):
+    """
+    How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.
+    """
+
+    currency: NotRequired[Currency | None]
+    """
+    Currency of the reported figures. When given, every imported
+    observation is money in this currency; when absent, a plain number.
+    """
+    periods: dict[str, str]
+    """
+    Period of each column header: header as reported to period identifier
+    (`"FY2024"` to `"2024"`). Every header of the table must be listed.
+    """
+    rows: list[MappedRow]
+    """
+    One entry per source row. Every row of the table must be listed.
+    """
+    scale: NotRequired[float]
+    """
+    Factor that turns a reported figure into units: `1000` for a document
+    in thousands. Applies to every row without its own `scale`.
+    """
+    taxonomy: str
+    """
+    Identifier of the taxonomy the `to` targets belong to (for example
+    `"corporate"`).
     """
 
 class TaxonomyDict(TypedDict):
@@ -2980,6 +3117,10 @@ PikToggleSpec: TypeAlias = _host_PikToggleSpec | PikToggleSpecDict
 
 RollupSpec: TypeAlias = _host_RollupSpec | RollupSpecDict
 
+SourceMapping: TypeAlias = _host_SourceMapping | SourceMappingDict
+
+SourceTable: TypeAlias = _host_SourceTable | SourceTableDict
+
 StatementResult: TypeAlias = _host_StatementResult | StatementResultDict
 
 Taxonomy: TypeAlias = _host_Taxonomy | TaxonomyDict
@@ -3145,6 +3286,7 @@ __all__ = [
     "LoanCallSchedule",
     "LoanCallType",
     "MakeWholeSpec",
+    "MappedRow",
     "MarginStep",
     "MarginTenor",
     "MarketQuoteOverrides",
@@ -3238,6 +3380,7 @@ __all__ = [
     "RollupProvenance",
     "RollupSpec",
     "RoughHestonControls",
+    "RowUnit",
     "RunProvenance",
     "SabrParameters",
     "ScenarioPricingOverrides",
@@ -3252,6 +3395,10 @@ __all__ = [
     "SignConventionPolicy",
     "SimmCreditClassification",
     "SimmCreditSector",
+    "SourceMapping",
+    "SourceRow",
+    "SourceSection",
+    "SourceTable",
     "SpringingCondition",
     "Statement",
     "StatementEvalStats",

@@ -9198,6 +9198,43 @@ export interface StatementsNamespace {
    */
   readonly taxonomyBuiltinIds: typeof wasm.taxonomyBuiltinIds;
   /**
+   * Build a one-section source table from rows already split into cells.
+   *
+   * Free-function twin of Python `SourceTable.from_rows` (Rust
+   * `SourceTable::from_rows`). Structural only: no label is interpreted and no
+   * header is read as a period. A numeric frame, such as a parsed CSV, enters
+   * through this function.
+   * @param section - Identifier of the table, e.g. `"income"`, with at least one letter or digit. Part of each row's identity in a `SourceMapping` and of its node id.
+   * @param headers - Header of each value column, as reported, e.g. `"FY2024"`. Not blank and unique within the section.
+   * @param rows - One `[label, cells]` pair per row, in reported order. `cells` has one entry per header, in the document's own units and signs; `null` is a missing observation and `0` a known zero.
+   * @returns `SourceTable` plain object with the one section.
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if the section has no letter or digit, a
+   * header is blank, a
+   * header repeats, there is no header, a label is blank, a row's cell count
+   * differs from the header count or a cell is not finite, and a `TypeError`
+   * with kind `invalid_type` if an argument has the wrong shape.
+   */
+  readonly sourceTableFromRows: typeof wasm.sourceTableFromRows;
+  /**
+   * A source table followed by the sections of another.
+   *
+   * Free-function twin of Python `SourceTable.append` (Rust
+   * `SourceTable::append`). Use it to combine the statements of one document
+   * into the one table an import takes. Neither input changes.
+   * @param table - `SourceTable` whose sections come first (object or JSON).
+   * @param other - `SourceTable` whose sections follow, in order (object or JSON). Its section ids must differ from `table`'s.
+   * @returns The combined `SourceTable` plain object.
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if either table is malformed or both have a
+   * section of the same id.
+   */
+  readonly sourceTableAppend: typeof wasm.sourceTableAppend;
+  /**
    * Period-to-value map of one node: the float view of its value cells.
    *
    * Free-function twin of Python `StatementResult.numeric_series` (Rust

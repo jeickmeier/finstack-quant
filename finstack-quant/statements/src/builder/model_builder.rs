@@ -56,6 +56,9 @@ pub struct ModelBuilder {
     /// Metric nodes imported by name; `build` reports all their missing
     /// inputs together.
     pub(super) requested_metrics: IndexSet<NodeId>,
+    /// Standard items mapped from source rows by `import_mapped`: item id to
+    /// its signed `src.*` terms. `build` turns each into the item's formula.
+    pub(super) mapped_items: IndexMap<String, Vec<(i8, NodeId)>>,
 }
 
 impl ModelBuilder {
@@ -248,9 +251,7 @@ impl ModelBuilder {
                 }
                 values.insert(*period_id, *value);
             }
-            let mut node = NodeSpec::new(node_id.clone(), NodeType::Value).with_values(values);
-            node.value_type = crate::types::validated_explicit_value_type(&node)?;
-            imported.insert(node_id.clone(), node);
+            imported.insert(node_id.clone(), observation_node(node_id.clone(), values)?);
         }
         self.nodes.extend(imported);
         Ok(self)
@@ -268,6 +269,16 @@ impl ModelBuilder {
     pub fn nodes(&self) -> &IndexMap<NodeId, NodeSpec> {
         &self.nodes
     }
+}
+
+/// A value node holding imported observations, with its unit checked.
+pub(super) fn observation_node(
+    node_id: NodeId,
+    values: IndexMap<PeriodId, AmountOrScalar>,
+) -> Result<NodeSpec> {
+    let mut node = NodeSpec::new(node_id, NodeType::Value).with_values(values);
+    node.value_type = crate::types::validated_explicit_value_type(&node)?;
+    Ok(node)
 }
 
 impl ModelBuilder {
@@ -290,6 +301,7 @@ impl ModelBuilder {
             taxonomy: None,
             available_metrics: IndexMap::new(),
             requested_metrics: IndexSet::new(),
+            mapped_items: IndexMap::new(),
         }
     }
 
@@ -394,6 +406,7 @@ impl ModelBuilder {
             taxonomy: None,
             available_metrics: IndexMap::new(),
             requested_metrics: IndexSet::new(),
+            mapped_items: IndexMap::new(),
         })
     }
 
@@ -520,7 +533,9 @@ impl ModelBuilder {
         }
         let mut nodes = self.nodes;
         if let Some(taxonomy) = &self.taxonomy {
+            super::resolve::stage_mapped_items(&mut nodes, &self.mapped_items, taxonomy)?;
             super::resolve::stage_derivations(&mut nodes, taxonomy)?;
+            super::resolve::attach_mapped_derivations(&mut nodes, &self.mapped_items, taxonomy)?;
         }
         super::resolve::stage_available_metrics(&mut nodes, self.available_metrics)?;
         super::resolve::check_requested_metrics(

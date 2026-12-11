@@ -136,6 +136,24 @@
       "type_name": "RollupSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
+      "bytes": 25555,
+      "kind": "input",
+      "path": "schemas/statements/1/source_mapping.schema.json",
+      "summary": "How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.",
+      "title": "SourceMapping",
+      "type_name": "SourceMapping"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/source_table.schema.json",
+      "bytes": 2875,
+      "kind": "input",
+      "path": "schemas/statements/1/source_table.schema.json",
+      "summary": "A borrower's statements as reported: sections of column headers and labelled rows of numbers.",
+      "title": "SourceTable",
+      "type_name": "SourceTable"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
       "bytes": 127945,
       "kind": "output",

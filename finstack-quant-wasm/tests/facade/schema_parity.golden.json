@@ -2612,6 +2612,20 @@
             "bytes": 4052
           },
           {
+            "path": "schemas/statements/1/source_mapping.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
+            "type_name": "SourceMapping",
+            "kind": "input",
+            "bytes": 25555
+          },
+          {
+            "path": "schemas/statements/1/source_table.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/source_table.schema.json",
+            "type_name": "SourceTable",
+            "kind": "input",
+            "bytes": 2875
+          },
+          {
             "path": "schemas/statements/1/statement_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
@@ -5880,6 +5894,22 @@
             "type_name": "RollupSpec",
             "kind": "input",
             "bytes": 4052
+          },
+          {
+            "domain": "statements",
+            "path": "schemas/statements/1/source_mapping.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
+            "type_name": "SourceMapping",
+            "kind": "input",
+            "bytes": 25555
+          },
+          {
+            "domain": "statements",
+            "path": "schemas/statements/1/source_table.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/source_table.schema.json",
+            "type_name": "SourceTable",
+            "kind": "input",
+            "bytes": 2875
           },
           {
             "domain": "statements",

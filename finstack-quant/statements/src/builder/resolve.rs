@@ -24,6 +24,124 @@ fn missing_inputs(formula: &str, nodes: &IndexMap<NodeId, NodeSpec>) -> Result<V
         .collect())
 }
 
+/// Whether evaluating `formula` reads `target`, directly or through the
+/// formulas of the nodes it reads.
+///
+/// A derivation that reads its own item would close a cycle: a model that
+/// defines `ebit = ebitda - depreciation_amortization` cannot also derive
+/// `ebitda` from `ebit`.
+fn reads(nodes: &IndexMap<NodeId, NodeSpec>, formula: &str, target: &str) -> Result<bool> {
+    let mut pending = crate::utils::formula::extract_all_identifiers(formula)?;
+    let mut seen = IndexSet::new();
+    while let Some(identifier) = pending.pop() {
+        if identifier == target {
+            return Ok(true);
+        }
+        if !seen.insert(identifier.clone()) {
+            continue;
+        }
+        if let Some(formula) = nodes
+            .get(identifier.as_str())
+            .and_then(|node| node.formula_text.as_deref())
+        {
+            pending.extend(crate::utils::formula::extract_all_identifiers(formula)?);
+        }
+    }
+    Ok(false)
+}
+
+/// The formula of an item mapped from source rows: its signed terms summed.
+fn mapped_formula(terms: &[(i8, NodeId)]) -> String {
+    let mut formula = String::new();
+    for (index, (sign, node_id)) in terms.iter().enumerate() {
+        formula.push_str(match (index, *sign < 0) {
+            (0, false) => "",
+            (0, true) => "-",
+            (_, false) => " + ",
+            (_, true) => " - ",
+        });
+        formula.push_str(node_id.as_str());
+    }
+    formula
+}
+
+/// Give every item mapped from source rows its formula over those rows.
+///
+/// A node of the item's id that holds only a forecast takes the formula; a
+/// node the caller defined with values or a formula is a conflict, because
+/// the item would then have two definitions.
+pub(super) fn stage_mapped_items(
+    nodes: &mut IndexMap<NodeId, NodeSpec>,
+    mapped: &IndexMap<String, Vec<(i8, NodeId)>>,
+    taxonomy: &Taxonomy,
+) -> Result<()> {
+    let mut conflicts = Vec::new();
+    for (item_id, terms) in mapped {
+        let formula = mapped_formula(terms);
+        match nodes.get_mut(item_id.as_str()) {
+            Some(node)
+                if node.formula_text.is_some()
+                    || node
+                        .values
+                        .as_ref()
+                        .is_some_and(|values| !values.is_empty()) =>
+            {
+                let rows: Vec<&str> = terms.iter().map(|(_, node_id)| node_id.as_str()).collect();
+                conflicts.push(format!(
+                    "'{item_id}' is mapped from {} and also defined by the model",
+                    rows.join(", ")
+                ));
+            }
+            Some(node) => node.formula_text = Some(formula),
+            None => {
+                let node_id = NodeId::new(item_id.as_str());
+                let mut node =
+                    NodeSpec::new(node_id.clone(), NodeType::Calculated).with_formula(formula);
+                node.name = taxonomy.get_item(item_id).map(|item| item.name.clone());
+                nodes.insert(node_id, node);
+            }
+        }
+    }
+    if conflicts.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::build(format!(
+            "Cannot build: {}. Remove the mapping row or the model's own definition",
+            conflicts.join("; ")
+        )))
+    }
+}
+
+/// Let a mapped item fall back to its derivation where no figure was
+/// reported.
+///
+/// The item becomes `coalesce(<source rows>, <derivation>)`: the reported
+/// figure in every period that has one, the derivation in any other. The
+/// derivation is attached only when all its inputs exist, because a build
+/// checks every identifier of a formula, and only when it does not read the
+/// item itself.
+pub(super) fn attach_mapped_derivations(
+    nodes: &mut IndexMap<NodeId, NodeSpec>,
+    mapped: &IndexMap<String, Vec<(i8, NodeId)>>,
+    taxonomy: &Taxonomy,
+) -> Result<()> {
+    for (item_id, terms) in mapped {
+        let Some(derivation) = taxonomy
+            .get_item(item_id)
+            .and_then(|item| item.derivation.as_deref())
+        else {
+            continue;
+        };
+        if !missing_inputs(derivation, nodes)?.is_empty() || reads(nodes, derivation, item_id)? {
+            continue;
+        }
+        if let Some(node) = nodes.get_mut(item_id.as_str()) {
+            node.formula_text = Some(format!("coalesce({}, {derivation})", mapped_formula(terms)));
+        }
+    }
+    Ok(())
+}
+
 /// Complete the model from its taxonomy.
 ///
 /// Adds every item the model lacks whose derivation inputs exist, until no
@@ -55,7 +173,9 @@ pub(super) fn stage_derivations(
                     true
                 }
             };
-            if !missing_inputs(derivation, nodes)?.is_empty() {
+            if !missing_inputs(derivation, nodes)?.is_empty()
+                || reads(nodes, derivation, item.id.as_str())?
+            {
                 continue;
             }
             if forecast_only {

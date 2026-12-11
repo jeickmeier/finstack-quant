@@ -202,6 +202,62 @@ whose derivation inputs exist, gives an item's node its rollup method (sum for
 a flow, period end for a balance), and never replaces a node the model
 defined. See [`data/taxonomy`](data/taxonomy/README.md).
 
+### Importing a borrower's statements
+
+A borrower reports under its own labels, in its own units and signs.
+`source::SourceTable` holds the document as reported, one section per table;
+`source::SourceMapping` is the saved record of how that layout maps onto the
+taxonomy; `ModelBuilder::import_mapped` applies one to the other.
+
+```rust
+use finstack_quant_statements::builder::ModelBuilder;
+use finstack_quant_statements::source::{SourceMapping, SourceTable};
+use finstack_quant_statements::taxonomy::Taxonomy;
+use finstack_quant_statements::types::FinancialModelSpec;
+
+fn borrower_model() -> finstack_quant_statements::Result<FinancialModelSpec> {
+    let source = SourceTable::from_rows(
+        "income",
+        &["Q1 25"],
+        &[
+            ("Total net sales", vec![Some(1200.0)]),
+            ("Product costs", vec![Some(-700.0)]),
+        ],
+    )?;
+    let mapping = SourceMapping::from_json_str(
+        r#"{ "taxonomy": "corporate", "scale": 1000, "currency": "USD",
+             "periods": { "Q1 25": "2025Q1" },
+             "rows": [
+               { "source": "Total net sales", "section": "income", "to": "revenue" },
+               { "source": "Product costs", "section": "income", "to": "cogs", "sign": -1 } ] }"#,
+    )?;
+    let mut builder = ModelBuilder::new("borrower");
+    builder.periods("2025Q1..Q4", Some("2025Q1"))?;
+    builder.taxonomy(Taxonomy::load("corporate")?)?;
+    builder.import_mapped(&source, &mapping)?;
+    builder.build()
+}
+```
+
+- Each imported row is a value node `src.<section>.<label>` (`src.income.total_net_sales`)
+  holding the reported figure times the scale, with the borrower's label as
+  its name and its position in `meta["source"]`. The reported sign stays on
+  the row.
+- Each mapped item is a formula over its rows: `revenue = src.income.total_net_sales`,
+  `cogs = -src.income.product_costs`. Several rows with one target sum into it; a
+  period in which one of them is blank has no sum, never a partial one.
+  Remapping is a formula change and never touches the data.
+- An item that is both reported and derivable is
+  `coalesce(<its rows>, <derivation>)`: the reported figure in every period
+  that has one, the derivation in the rest, such as forecast periods. The
+  derivation is attached only when the finished model has all its inputs.
+- Every column and every row must be covered: a row is mapped (`to`), kept as
+  an unmapped line with a stated `kind`, or ignored with a reason. Scale, sign
+  and periods are stated in the mapping and never inferred. The import is
+  atomic and reports every problem in one error.
+- With a `currency`, every row is money in it; a row that is not money
+  (headcount, a share count) states `"unit": "scalar"`.
+
 ## Capital structure (`cs.*`)
 
 A model may carry typed debt instruments, built through their canonical

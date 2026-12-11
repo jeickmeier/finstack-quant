@@ -67,6 +67,8 @@ mod senior_review_builder;
 mod senior_review_dsl;
 #[path = "senior_review_engine_checks.rs"]
 mod senior_review_engine_checks;
+#[path = "source_mapping.rs"]
+mod source_mapping;
 #[path = "spec_tests.rs"]
 mod spec_tests;
 #[path = "taxonomy.rs"]

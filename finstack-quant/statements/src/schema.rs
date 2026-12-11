@@ -9,6 +9,7 @@ use crate::evaluator::{
     PricingFlowSelection, RollupSpec, StatementResult,
 };
 use crate::registry::MetricRegistry;
+use crate::source::{SourceMapping, SourceTable};
 use crate::taxonomy::Taxonomy;
 use crate::types::{FinancialModelSpec, ForecastMethod, ForecastSpec, ModelEdit};
 
@@ -230,6 +231,39 @@ fn metric_registry_examples() -> finstack_quant_core::Result<Vec<Value>> {
     )
 }
 
+/// One income-statement section in thousands, with a missing cell.
+fn source_table_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    finstack_quant_core::schema::example_from_json::<SourceTable>(serde_json::json!({
+        "sections": [{
+            "id": "income",
+            "headers": ["FY2023", "FY2024"],
+            "rows": [
+                { "label": "Total net sales", "cells": [1100.0, 1200.0] },
+                { "label": "Product costs", "cells": [-640.0, -700.0] },
+                { "label": "Adjusted EBITDA", "cells": [null, 310.0] }
+            ]
+        }]
+    }))
+}
+
+/// A mapping with a summed item, a sign flip, a kept line and an ignored one.
+fn source_mapping_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    finstack_quant_core::schema::example_from_json::<SourceMapping>(serde_json::json!({
+        "taxonomy": "corporate",
+        "scale": 1000.0,
+        "currency": "USD",
+        "periods": { "FY2023": "2023", "FY2024": "2024" },
+        "rows": [
+            { "source": "Total net sales", "section": "income", "to": "revenue" },
+            { "source": "Product costs", "section": "income", "to": "cogs", "sign": -1 },
+            { "source": "Service costs", "section": "income", "to": "cogs", "sign": -1 },
+            { "source": "Other", "section": "income", "occurrence": 2, "kind": "flow" },
+            { "source": "Headcount", "section": "income", "kind": "stock", "scale": 1.0, "unit": "scalar" },
+            { "source": "Deferred comp", "section": "income", "ignore": "below the line" }
+        ]
+    }))
+}
+
 /// A two-item taxonomy: a reported flow and an item derived from it.
 fn taxonomy_examples() -> finstack_quant_core::Result<Vec<Value>> {
     finstack_quant_core::schema::example_from_json::<Taxonomy>(serde_json::json!({
@@ -425,6 +459,22 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         "Standard line items of one statement layout: statement, flow or balance, aliases and derivations."
     )
     .with_examples(taxonomy_examples),
+    finstack_quant_core::schema_artifact!(
+        SourceTable,
+        "statements",
+        "source_table",
+        Input,
+        "A borrower's statements as reported: sections of column headers and labelled rows of numbers."
+    )
+    .with_examples(source_table_examples),
+    finstack_quant_core::schema_artifact!(
+        SourceMapping,
+        "statements",
+        "source_mapping",
+        Input,
+        "How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign."
+    )
+    .with_examples(source_mapping_examples),
     finstack_quant_core::schema_artifact!(
         MonteCarloConfig,
         "statements",

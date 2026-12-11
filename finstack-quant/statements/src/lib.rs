@@ -73,6 +73,7 @@
 //! - **registry**: Dynamic metric registry with namespace management and built-in `fin.*` metrics
 //! - **checks**: Financial-statement consistency checks framework
 //! - **schema**: Checked-in JSON Schema artifacts for persisted statement contracts
+//! - **source**: A borrower's reported table and its mapping onto standard items
 //! - **taxonomy**: Standard line items, their aliases and derivations, per statement layout
 //!
 //! ## Analytics
@@ -101,6 +102,8 @@ pub(crate) mod forecast;
 pub mod registry;
 /// Checked-in JSON Schemas for persisted statement contracts.
 pub mod schema;
+/// A borrower's statements as reported, and their mapping onto standard items.
+pub mod source;
 /// Standard line-item taxonomy.
 pub mod taxonomy;
 /// Core statement model types.

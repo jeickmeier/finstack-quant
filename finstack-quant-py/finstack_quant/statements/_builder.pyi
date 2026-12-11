@@ -15,6 +15,7 @@ from finstack_quant.core.dates import PeriodPlan
 from finstack_quant.core.money import Money
 from finstack_quant.statements._capital_structure import WaterfallSpec
 from finstack_quant.statements._registry import Registry
+from finstack_quant.statements._source import SourceMapping, SourceTable
 from finstack_quant.statements._taxonomy import Taxonomy
 from finstack_quant.statements._types.forecast import ForecastSpec
 from finstack_quant.statements._types.model import (
@@ -783,7 +784,7 @@ class ModelBuilder:
         Raises
         ------
         ValueError
-            If the builder was already consumed, the model has no node and no capital-structure instrument, a metric added with :meth:`add_metric_from_registry` reads a node the model does not define (the message names every missing input), or the model violates any rule above, including a formula that references an unknown node.
+            If the builder was already consumed, the model has no node and no capital-structure instrument, a metric added with :meth:`add_metric_from_registry` reads a node the model does not define (the message names every missing input), an item mapped by :meth:`import_mapped` is also defined by the model with values or a formula, or the model violates any rule above, including a formula that references an unknown node.
 
         """
         ...
@@ -843,6 +844,58 @@ class ModelBuilder:
             If the timeline is not set, a period label is invalid, repeated or outside the timeline, a node identifier is invalid, repeated or already defined, a cell is not numeric or is infinite, or the builder was consumed. Rejected input leaves the builder unchanged.
         KeyError
             If node_id_column names an absent frame column.
+        """
+        ...
+
+    def import_mapped(self, source: SourceTable, mapping: SourceMapping) -> ModelBuilder:
+        """Import a borrower's reported statements through a mapping onto the model's taxonomy.
+
+        Every source row the mapping does not ignore becomes a value node
+        ``src.<section>.<label>`` (``"Total net sales"`` becomes
+        ``src.income.total_net_sales``), holding the reported figures times the
+        scale, named with the borrower's label and carrying its position in
+        ``meta["source"]``. The reported sign stays on the ``src.*`` node; the
+        mapping's ``sign`` is applied where the row enters its item.
+
+        Every mapped standard item becomes, at :meth:`build`, a formula over
+        its rows (``cogs = -src.income.product_costs - src.income.service_costs``); a
+        period in which one of those rows is blank has no sum, never a
+        partial one. When
+        the item also has a derivation whose inputs the finished model has,
+        the formula is ``coalesce(<source rows>, <derivation>)``: the
+        reported figure in each period that has one and the derivation in any
+        other, such as a forecast period. A node of the item's id that holds
+        only a forecast keeps the forecast and takes the formula.
+
+        The model timeline and :meth:`taxonomy` must already be set. The
+        import is atomic.
+
+        Parameters
+        ----------
+        source:
+            The reported document. Every column header and every row must be
+            covered by ``mapping``; nothing is dropped silently.
+        mapping:
+            Period of each column, and for each row its standard item, a
+            kind for a row kept unmapped, or a reason to ignore it. Its
+            taxonomy must be the builder's.
+
+        Returns
+        -------
+        ModelBuilder
+            This builder with one ``src.*`` node per imported row.
+
+        Raises
+        ------
+        ValueError
+            If the timeline is not set or the builder was consumed. Otherwise
+            one error lists every problem: no taxonomy or a different one, a
+            column with no period, a period outside the timeline or used by
+            two columns of one section, a source row the mapping does not
+            list, a mapping row the table does not have, a target that is
+            not a taxonomy item, two rows with one ``src.*`` id, a ``src.*``
+            id the model already defines, or an item an earlier import
+            already mapped. Rejected input leaves the builder unchanged.
         """
         ...
 

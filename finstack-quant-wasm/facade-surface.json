@@ -3984,6 +3984,8 @@
       "parseFormula",
       "rollupSpecDeclaredMethods",
       "schema",
+      "sourceTableAppend",
+      "sourceTableFromRows",
       "statementResultAllPeriods",
       "statementResultGet",
       "statementResultGetCell",
@@ -4050,6 +4052,7 @@
       "forecast",
       "free",
       "fxPolicy",
+      "importMapped",
       "insertNode",
       "mixed",
       "periods",
@@ -4158,6 +4161,12 @@
     "kind": "function"
   },
   "statements.taxonomyBuiltinIds": {
+    "kind": "function"
+  },
+  "statements.sourceTableFromRows": {
+    "kind": "function"
+  },
+  "statements.sourceTableAppend": {
     "kind": "function"
   },
   "statements.statementResultNumericSeries": {

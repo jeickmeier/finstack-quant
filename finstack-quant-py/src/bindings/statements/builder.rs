@@ -239,6 +239,19 @@ impl PyModelBuilder {
         Ok(slf)
     }
 
+    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.import_mapped")]
+    #[pyo3(text_signature = "($self, source, mapping)")]
+    fn import_mapped<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        source: PyRef<'_, super::source::PySourceTable>,
+        mapping: PyRef<'_, super::source::PySourceMapping>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        slf.builder_mut()?
+            .import_mapped(&source.inner, &mapping.inner)
+            .map_err(statements_to_py)?;
+        Ok(slf)
+    }
+
     #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.availability_dates")]
     #[pyo3(text_signature = "($self, node_id, availability_dates)")]
     fn availability_dates<'py>(

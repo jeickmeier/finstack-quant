@@ -14,6 +14,7 @@ mod parse;
 mod registry;
 mod rollup;
 mod schema;
+pub(crate) mod source;
 pub(crate) mod taxonomy;
 pub(crate) mod types;
 
@@ -38,6 +39,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     builder::register(py, &m)?;
     registry::register(py, &m)?;
     taxonomy::register(py, &m)?;
+    source::register(py, &m)?;
     evaluator::register(py, &m)?;
     monte_carlo::register(py, &m)?;
     rollup::register(py, &m)?;
@@ -77,6 +79,8 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "PikToggleSpec",
             "Registry",
             "RollupSpec",
+            "SourceMapping",
+            "SourceTable",
             "StatementResult",
             "Taxonomy",
             "WaterfallSpec",

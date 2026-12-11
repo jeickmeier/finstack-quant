@@ -43,6 +43,8 @@ export const statements = {
   rollupSpecDeclaredMethods: wasm.rollupSpecDeclaredMethods,
   taxonomyLoad: wasm.taxonomyLoad,
   taxonomyBuiltinIds: wasm.taxonomyBuiltinIds,
+  sourceTableFromRows: wasm.sourceTableFromRows,
+  sourceTableAppend: wasm.sourceTableAppend,
   statementResultNumericSeries: wasm.statementResultNumericSeries,
   statementResultNodeIds: wasm.statementResultNodeIds,
   financialModelHasNode: wasm.financialModelHasNode,

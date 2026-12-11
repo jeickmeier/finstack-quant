@@ -687,6 +687,10 @@ export type ForecastMethod =
  */
 export type ItemKind = "flow" | "stock";
 /**
+ * Unit of one row, where it differs from the mapping's.
+ */
+export type RowUnit = "scalar";
+/**
  * Unit type for metric values.
  */
 export type UnitType = "percentage" | "currency" | "ratio" | "count" | "time_period";
@@ -2071,6 +2075,61 @@ export interface NodeSpec {
   where_text?: string | null;
 }
 /**
+ * What becomes of one source row: mapped to a standard item, kept as an
+ * unmapped line, or ignored with a reason.
+ *
+ * Exactly one of `to`, `kind` and `ignore` is set.
+ */
+export interface MappedRow {
+  /**
+   * Why the row is not imported. An ignored row leaves no node.
+   */
+  ignore?: string | null;
+  /**
+   * Whether a row kept without a target is a flow or a balance. Required
+   * for such a row, because it sets how the line rolls up; a mapped row
+   * takes the kind of its item.
+   */
+  kind?: ItemKind | null;
+  /**
+   * Which row of that label within the section, counted from 1, for a
+   * label the section repeats (`"Other"`).
+   */
+  occurrence?: number;
+  /**
+   * Scale of this row, replacing the mapping's (`1` for a per-share row
+   * in a document in thousands).
+   */
+  scale?: number | null;
+  /**
+   * Identifier of the section the row is in.
+   */
+  section: string;
+  /**
+   * `1` adds the reported figure to the item and `-1` subtracts it, for a
+   * document that reports the row with the opposite sign to the item's.
+   * Only with `to`.
+   */
+  sign?: number;
+  /**
+   * The borrower's label. Compared after
+   * [`fold_label`], so case, punctuation and
+   * spacing do not matter.
+   */
+  source: string;
+  /**
+   * Taxonomy item the row is part of. Several rows with one target sum
+   * into it.
+   */
+  to?: string | null;
+  /**
+   * `scalar` imports this row as plain numbers although the mapping has a
+   * currency, for a row that is not money (headcount, a share count, a
+   * percentage). Absent, the row follows the mapping.
+   */
+  unit?: RowUnit | null;
+}
+/**
  * Individual metric definition.
  *
  * Each definition maps directly to a JSON object in a registry file and is
@@ -2534,6 +2593,78 @@ export interface RollupSpec {
   methods?: {
     [k: string]: RollupMethod;
   };
+}
+/**
+ * How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.
+ */
+export interface SourceMapping {
+  /**
+   * Currency of the reported figures. When given, every imported
+   * observation is money in this currency; when absent, a plain number.
+   */
+  currency?: _common.Currency | null;
+  /**
+   * Period of each column header: header as reported to period identifier
+   * (`"FY2024"` to `"2024"`). Every header of the table must be listed.
+   */
+  periods: {
+    [k: string]: string;
+  };
+  /**
+   * One entry per source row. Every row of the table must be listed.
+   */
+  rows: MappedRow[];
+  /**
+   * Factor that turns a reported figure into units: `1000` for a document
+   * in thousands. Applies to every row without its own `scale`.
+   */
+  scale?: number;
+  /**
+   * Identifier of the taxonomy the `to` targets belong to (for example
+   * `"corporate"`).
+   */
+  taxonomy: string;
+}
+/**
+ * One reported row.
+ */
+export interface SourceRow {
+  /**
+   * One cell per header, in header order, in the document's own units and
+   * signs. `null` is a missing observation; a zero is a known zero.
+   */
+  cells: (number | null)[];
+  /**
+   * The borrower's label, as reported.
+   */
+  label: string;
+}
+/**
+ * One reported table: column headers and labelled rows.
+ */
+export interface SourceSection {
+  /**
+   * Header of each value column, as reported (for example `"FY2024"`).
+   */
+  headers: string[];
+  /**
+   * Identifier of the table within the document (for example `"income"`).
+   * Part of a row's identity.
+   */
+  id: string;
+  /**
+   * Rows in reported order.
+   */
+  rows: SourceRow[];
+}
+/**
+ * A borrower's statements as reported: sections of column headers and labelled rows of numbers.
+ */
+export interface SourceTable {
+  /**
+   * The tables of the document, in document order. Section ids are unique.
+   */
+  sections: SourceSection[];
 }
 /**
  * Execution statistics for a statement-model evaluation.

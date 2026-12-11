@@ -14,6 +14,7 @@ use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::builder::{MixedNodeBuilder, ModelBuilder};
 use finstack_quant_statements::capital_structure::{CapitalStructureCovenantsSpec, WaterfallSpec};
+use finstack_quant_statements::source::{SourceMapping, SourceTable};
 use finstack_quant_statements::taxonomy::Taxonomy;
 use finstack_quant_statements::types::{
     AmountOrScalar, FinancialStatementInstrument, ForecastSpec, NodeSpec, RollupMethod,
@@ -528,6 +529,50 @@ impl JsModelBuilder {
         let key = js_string(&key, "key")?;
         let value = meta_value(&value)?;
         self.builder_mut()?.with_meta(key, value);
+        Ok(())
+    }
+
+    /// Import a borrower's reported statements through a mapping onto the
+    /// model's taxonomy.
+    ///
+    /// Every source row the mapping does not ignore becomes a value node
+    /// `src.<section>.<label>` (`"Total net sales"` becomes `src.income.total_net_sales`),
+    /// holding the reported figures times the scale, named with the
+    /// borrower's label and carrying its position in `meta.source`. The
+    /// reported sign stays on the `src.*` node; the mapping's `sign` is
+    /// applied where the row enters its item.
+    ///
+    /// Every mapped standard item becomes, at `build`, a formula over its
+    /// rows (`cogs = -src.income.product_costs - src.income.service_costs`); a period in
+    /// which one of those rows is blank has no sum, never a partial one. When
+    /// the item
+    /// also has a derivation whose inputs the finished model has, the formula
+    /// is `coalesce(<source rows>, <derivation>)`: the reported figure in
+    /// each period that has one and the derivation in any other, such as a
+    /// forecast period. A node of the item's id that holds only a forecast
+    /// keeps the forecast and takes the formula.
+    ///
+    /// Twin of Python `ModelBuilder.import_mapped` (Rust
+    /// `ModelBuilder::import_mapped`). The timeline and `taxonomy` must
+    /// already be set. The import is atomic: a failed call leaves the builder
+    /// unchanged and usable.
+    ///
+    /// @param source - `SourceTable` holding the reported document (object or JSON), e.g. from `statements.sourceTableFromRows`. Every column header and every row must be covered by `mapping`.
+    /// @param mapping - `SourceMapping` (object or JSON): the period of each column, and for each row its standard item, a kind for a row kept unmapped, or a reason to ignore it. Its `taxonomy` must be the builder's.
+    /// @throws Error with kind `validation` if `source` or `mapping` is malformed, the timeline is not set or the builder was consumed. Otherwise one error lists every problem: no taxonomy or a different one, a column with no period, a period outside the timeline or used by two columns of one section, a source row the mapping does not list, a mapping row the table does not have, a target that is not a taxonomy item, two rows with one `src.*` id, a `src.*` id the model already defines, or an item an earlier import already mapped.
+    #[wasm_bindgen(js_name = importMapped)]
+    pub fn import_mapped(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "generated.statements.SourceTable | string")]
+        source: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "generated.statements.SourceMapping | string")]
+        mapping: JsValue,
+    ) -> Result<(), JsValue> {
+        let source: SourceTable = from_js_json(&source, "source")?;
+        let mapping: SourceMapping = from_js_json(&mapping, "mapping")?;
+        self.builder_mut()?
+            .import_mapped(&source, &mapping)
+            .map_err(to_js_err)?;
         Ok(())
     }
 

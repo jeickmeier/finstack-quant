@@ -4119,6 +4119,7 @@
   "ManagementFeeBase": [],
   "ManagementFeeSpec": ["base", "rate"],
   "ManagementFeeType": [],
+  "MappedRow": ["ignore", "kind", "occurrence", "scale", "section", "sign", "source", "to", "unit"],
   "MappingRule": ["attribute_filter", "dependency_filter", "factor_id"],
   "MarginCall": [
     "amount",
@@ -5825,6 +5826,7 @@
   "RoundingConvention": [],
   "RoundingMode": [],
   "RoundingPolicy": ["ingest_scale", "mode", "output_scale"],
+  "RowUnit": [],
   "RraoPosition": ["instrument_id", "is_exotic", "notional"],
   "RunMetadata": ["antithetic", "chunk_size", "num_steps", "seed", "use_parallel"],
   "RunProvenance": [
@@ -6156,6 +6158,10 @@
   "SolverConfig": ["max_iterations", "tolerance"],
   "SolverMethod": [],
   "SourceLine": ["credit_part", "rates_part", "total"],
+  "SourceMapping": ["currency", "periods", "rows", "scale", "taxonomy"],
+  "SourceRow": ["cells", "label"],
+  "SourceSection": ["headers", "id", "rows"],
+  "SourceTable": ["sections"],
   "SpecialServicingSpec": ["appraisal_reduction_pct"],
   "SpreadVolatilityKind": [],
   "SpringingCondition": ["metric_id", "test"],
