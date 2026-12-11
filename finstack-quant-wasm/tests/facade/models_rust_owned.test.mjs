@@ -115,7 +115,7 @@ test('Heston prices zero opening variance and zero vol-of-vol', () => {
   const est = models.monteCarlo.priceHeston(contract, dynamics, {
     num_paths: 4096,
     num_steps: 1,
-    seed: 7n,
+    seed: '7',
   });
   assert.ok(Math.abs(Number(est.mean.amount) - expected) < 5 * est.stderr);
 });
@@ -123,7 +123,7 @@ test('Heston prices zero opening variance and zero vol-of-vol', () => {
 test('one-step Heston preserves the forward with tiny positive vol-of-vol', () => {
   const contract = { ...hestonContract('call'), rate: 0, time_to_expiry: 1 / 12 };
   const dynamics = { ...heston, v0: 0.09, theta: 0.01, vol_of_vol: 0.00001 };
-  const controls = { num_paths: 8192, num_steps: 1, seed: 7n };
+  const controls = { num_paths: 8192, num_steps: 1, seed: '7' };
   const call = models.monteCarlo.priceHeston(contract, dynamics, controls);
   const put = models.monteCarlo.priceHeston(
     { ...contract, option_type: 'put' },
@@ -153,7 +153,7 @@ test('priceHeston defaults numPaths and seed from the Rust registry and returns 
   assert.deepEqual(again, est);
   const explicit = models.monteCarlo.priceHeston(hestonContract('put'), heston, {
     num_paths: 500,
-    seed: 7n,
+    seed: '7',
     num_steps: 4,
   });
   assert.equal(explicit.num_paths, 500);

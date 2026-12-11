@@ -81,7 +81,7 @@ test('every serde handle round-trips its canonical JSON', () => {
 
 test('simulation batches round-trip and expose their paths', () => {
   const simulator = new credit.migration.MigrationSimulator(generator(), 5);
-  const batch = simulator.simulate(0, 20, 7n);
+  const batch = simulator.simulate(0, 20, '7');
   assert.equal(batch.length, 20);
   assert.equal(batch.paths.length, 20);
   const copy = credit.migration.RatingPaths.fromJson(batch.toJson());
@@ -95,7 +95,7 @@ test('simulation batches round-trip and expose their paths', () => {
   assert.equal(path.defaulted(), path.defaultTime() !== undefined);
   assert.equal(simulator.horizon, 5);
   assert.equal(simulator.generator.nStates, 3);
-  // Equal seeds give equal paths; the seed may be a number, a bigint or a decimal string.
+  // Equal seeds give equal paths; the seed may be a number or a decimal string.
   assert.equal(simulator.simulate(0, 20, 7).toJson(), batch.toJson());
 });
 

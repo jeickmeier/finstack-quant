@@ -689,7 +689,7 @@ impl JsMigrationSimulator {
     /// Simulate independent rating paths from one starting state.
     /// @param initialState - Zero-based starting state index.
     /// @param nPaths - Number of paths; a safe non-negative integer.
-    /// @param seed - Seed of the Rust PCG64 generator, as a safe integer, a `bigint` or a decimal string; equal seeds give equal paths in every host.
+    /// @param seed - Seed of the Rust PCG64 generator, as a safe integer or a decimal string; equal seeds give equal paths in every host.
     /// @returns The simulated `RatingPaths` batch.
     ///
     /// # Errors
@@ -700,7 +700,7 @@ impl JsMigrationSimulator {
         #[wasm_bindgen(js_name = "initialState", unchecked_param_type = "number")]
         initial_state: JsValue,
         #[wasm_bindgen(js_name = "nPaths", unchecked_param_type = "number")] n_paths: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number | bigint | string")] seed: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | string")] seed: JsValue,
     ) -> Result<JsRatingPaths, JsValue> {
         self.inner
             .simulate(
@@ -714,7 +714,7 @@ impl JsMigrationSimulator {
 
     /// Estimate the transition matrix over the horizon by simulation.
     /// @param nPathsPerState - Paths simulated from every starting state; positive.
-    /// @param seed - Seed of the Rust PCG64 generator, as a safe integer, a `bigint` or a decimal string.
+    /// @param seed - Seed of the Rust PCG64 generator, as a safe integer or a decimal string.
     /// @returns The empirical `TransitionMatrix`.
     ///
     /// # Errors
@@ -725,7 +725,7 @@ impl JsMigrationSimulator {
         &self,
         #[wasm_bindgen(js_name = "nPathsPerState", unchecked_param_type = "number")]
         n_paths_per_state: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number | bigint | string")] seed: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | string")] seed: JsValue,
     ) -> Result<JsTransitionMatrix, JsValue> {
         self.inner
             .empirical_matrix(

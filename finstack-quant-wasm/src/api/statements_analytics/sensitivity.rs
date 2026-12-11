@@ -19,7 +19,7 @@ use wasm_bindgen::prelude::*;
 /// arguments, missing `market` for curve shocks, duplicate parameters,
 /// non-finite values, missing model nodes or periods, model-evaluation failures,
 /// or failure to serialize the sensitivity result to JavaScript.
-/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
+/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
 /// @param configJson - `SensitivityConfig` object or JSON text (`mode`, `parameters`, `target_metrics`).
 /// @param market - Optional market context object or JSON text with curves, fixings, and FX shared across scenarios.
 /// @param asOf - Optional ISO YYYY-MM-DD capital-structure pricing date.

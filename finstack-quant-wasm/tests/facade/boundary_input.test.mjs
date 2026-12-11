@@ -123,7 +123,7 @@ test('structured inputs reject values JSON cannot represent', () => {
   );
 });
 
-test('typed arrays become JSON arrays and a BigInt becomes decimal text', () => {
+test('typed arrays become JSON arrays and BigInt values are rejected', () => {
   const market = structuredClone(golden.market.data);
   const surface = market.surfaces.find((s) => Array.isArray(s.expiries));
   assert.ok(surface, 'golden market carries a gridded vol surface');
@@ -134,10 +134,9 @@ test('typed arrays become JSON arrays and a BigInt becomes decimal text', () => 
 
   const bigintMarket = structuredClone(golden.market.data);
   bigintMarket.fx.config.cache_capacity = 256n;
-  // Decimal text is the wire form of a 64-bit seed, not of a count.
   assert.throws(
     () => priceInstrument(golden.instrument, bigintMarket, AS_OF, MODEL),
-    (error) => error.kind === 'validation'
+    invalidType('marketJson')
   );
 });
 
@@ -225,25 +224,12 @@ test('counts reject negatives, fractions and oversized values before Rust sizes 
   }
 });
 
-test('u64 seeds accept safe integers, BigInt or decimal strings and reject wrapping', () => {
+test('u64 seeds accept safe integers or decimal strings and reject wrapping', () => {
   const model = new models.credit.MertonModel(100, 0.2, 80, 0.05);
   const paths = (seed) => model.simulatePaths(2, 2, 1, seed, false).toJson();
   assert.equal(paths('7'), paths(7));
-  assert.equal(paths(7n), paths(7));
-  assert.equal(paths(18446744073709551615n), paths('18446744073709551615'));
   assert.notEqual(paths('18446744073709551615'), paths(7));
-  for (const seed of [
-    -1,
-    '-1',
-    '07',
-    '7.0',
-    '',
-    '18446744073709551616',
-    -1n,
-    2n ** 64n,
-    2 ** 53,
-    null,
-  ])
+  for (const seed of [-1, '-1', '07', '7.0', '', '18446744073709551616', 7n, 2 ** 53, null])
     assert.throws(() => paths(seed), invalidType('seed'));
   assert.throws(() => model.simulatePaths(2, 2, 1, '7', 'no'), invalidType('antithetic'));
 });

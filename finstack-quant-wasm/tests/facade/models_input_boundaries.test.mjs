@@ -164,16 +164,16 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
             settings
           );
         assert.throws(
-          () => price({ num_paths: count, seed: 42n, num_steps: 1 }),
+          () => price({ num_paths: count, seed: '42', num_steps: 1 }),
           invalidObjectCount('settings')
         );
         assert.throws(
-          () => price({ num_paths: 2, seed: 42n, num_steps: count }),
+          () => price({ num_paths: 2, seed: '42', num_steps: count }),
           invalidObjectCount('settings')
         );
       }
-      assert.throws(() => model.simulatePaths(count, 1, 1, 42n, false), invalidCount('numPaths'));
-      assert.throws(() => model.simulatePaths(2, count, 1, 42n, false), invalidCount('numSteps'));
+      assert.throws(() => model.simulatePaths(count, 1, 1, '42', false), invalidCount('numPaths'));
+      assert.throws(() => model.simulatePaths(2, count, 1, '42', false), invalidCount('numSteps'));
       assert.throws(
         () => models.credit.ToggleExerciseModel.optimal(count, 0.25, 0.04, 5),
         invalidCount('nestedPaths')
@@ -190,7 +190,7 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
         option_type: 'call',
       },
       { v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 },
-      { num_paths: 2, seed: 42n, num_steps: 1 }
+      { num_paths: 2, seed: '42', num_steps: 1 }
     );
     assert.equal(estimate.num_paths, 2);
     assert.ok(Number.isFinite(Number(estimate.mean.amount)));

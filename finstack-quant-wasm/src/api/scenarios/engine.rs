@@ -49,7 +49,7 @@ fn extract_instruments(
 /// warning, not an error.
 /// @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.
 /// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
-/// @param modelJson - Optional FinancialModelSpec object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text. Omit for market-only scenarios.
+/// @param modelJson - Optional FinancialModelSpec object or JSON text. A forecast seed is a decimal string. Omit for market-only scenarios.
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
 /// @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
 /// @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.

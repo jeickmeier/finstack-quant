@@ -1470,9 +1470,9 @@ export interface WorkoutLgdBuilderClass {
  *
  * Objects are written to JSON by the binding before Rust parses them, so the
  * Rust type's unknown-field checks apply either way. `NaN`/`Infinity`, array
- * holes, functions, `Map`/`Date`/class instances and WASM handles throw a
- * `TypeError` with `kind: "invalid_type"`; a `bigint` is written as its
- * decimal text (the wire form of a 64-bit seed) and typed arrays as arrays.
+ * holes, functions, `bigint` values, `Map`/`Date`/class instances and WASM
+ * handles throw a `TypeError` with `kind: "invalid_type"`; typed arrays are
+ * written as arrays.
  *
  * The object arm is `object`, not `Record<string, unknown>`, so a value typed
  * as one of the generated interfaces (the `FinancialModelSpec` a builder

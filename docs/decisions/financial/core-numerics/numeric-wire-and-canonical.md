@@ -198,6 +198,9 @@ qualification remain pending. Observed behavior is retained separately below.
     rounding through serde_json Value. An untyped JS Number cannot prove the
     original exact integer beyond 2^53-1; exact-integer input paths reject unsafe
     integral Numbers and use the existing BigInt/owner-supported exact path.
+    (Amended 2026-12-11 by the owner: the WASM boundary no longer admits a
+    BigInt. The one exact integer beyond 2^53-1 is a random seed, whose wire
+    and JS form is a canonical decimal string.)
     Keep the generic JS bridge's safe-integral Number-to-integer mapping, except
     preserve floating -0 rather than casting it to integer zero. Other finite
     Numbers retain the declared f64 path. JS Number cannot recover lexical

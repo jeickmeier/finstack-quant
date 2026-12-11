@@ -279,13 +279,12 @@ numbers and reach Rust, which rejects them wherever a finite value is required. 
 arrays take a `Float64Array` or an array of `number`s; a string, a plain object or a
 non-number item throws. An optional number or number array treats `undefined` and
 `null` as omitted. Integers must be whole numbers in range (`1.5`, `-1`, `NaN` and `"5"`
-throw rather than truncate or wrap); 64-bit seeds take a safe-integer `number`, a
-`bigint` or a decimal string such as `"18446744073709551615"`; booleans must be `true` or `false`.
+throw rather than truncate or wrap); 64-bit seeds take a safe-integer `number` or a
+decimal string such as `"18446744073709551615"`; booleans must be `true` or `false`.
 JSON inputs (`*Json` parameters, typed `JsonInput`) take JSON text or the equivalent
 plain object/array, and objects get the same unknown-field checks as text;
-`NaN`, `Infinity`, `Map`s, class instances and WASM handles inside them throw; a
-`bigint` inside one is read as its decimal text, the wire form of a 64-bit seed.
-No returned value is a `bigint`: a returned 64-bit Monte Carlo seed is a decimal string,
+`NaN`, `Infinity`, `bigint`s, `Map`s, class instances and WASM handles inside them throw.
+No value crosses as a `bigint`: a returned 64-bit Monte Carlo seed is a decimal string,
 in a result and on a pricer handle alike.
 
 **Determinism.** Simulation entry points are seeded; where the seed is optional

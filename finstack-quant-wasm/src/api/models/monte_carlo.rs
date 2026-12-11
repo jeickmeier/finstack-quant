@@ -210,7 +210,7 @@ wasm_getters!(JsEuropeanPricer, EuropeanPricer |s| {
 impl JsEuropeanPricer {
     /// Pricer whose omitted settings come from the Rust Monte Carlo registry.
     /// @param numPaths - Optional number of paths; a positive safe integer. Omitted uses the registry default.
-    /// @param seed - Optional seed of the path-indexed random streams, as a safe integer, a `bigint` or a decimal string. Omitted uses the registry default.
+    /// @param seed - Optional seed of the path-indexed random streams, as a safe integer or a decimal string. Omitted uses the registry default.
     /// @param useParallel - Optional; run paths on the thread pool. WebAssembly always runs sequentially with identical results. Omitted uses the registry default.
     ///
     /// # Errors
@@ -220,9 +220,7 @@ impl JsEuropeanPricer {
     pub fn new(
         #[wasm_bindgen(js_name = "numPaths", unchecked_optional_param_type = "number")]
         num_paths: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "number | bigint | string")] seed: Option<
-            JsValue,
-        >,
+        #[wasm_bindgen(unchecked_optional_param_type = "number | string")] seed: Option<JsValue>,
         #[wasm_bindgen(js_name = "useParallel", unchecked_optional_param_type = "boolean")]
         use_parallel: Option<JsValue>,
     ) -> Result<JsEuropeanPricer, JsValue> {
@@ -303,7 +301,7 @@ wasm_getters!(JsPathDependentPricer, PathDependentPricer |s| {
 impl JsPathDependentPricer {
     /// Pricer whose omitted settings come from the Rust Monte Carlo registry.
     /// @param numPaths - Optional number of paths; a positive safe integer. Omitted uses the registry default.
-    /// @param seed - Optional seed of the random streams, as a safe integer, a `bigint` or a decimal string. Omitted uses the registry default.
+    /// @param seed - Optional seed of the random streams, as a safe integer or a decimal string. Omitted uses the registry default.
     /// @param useParallel - Optional; run paths on the thread pool. WebAssembly always runs sequentially with identical results. Omitted uses the registry default.
     /// @param antithetic - Optional; use antithetic variates. Omitted keeps the Rust configuration default.
     /// @param useSobol - Optional; use Sobol quasi-random numbers. Omitted keeps the Rust configuration default.
@@ -317,9 +315,7 @@ impl JsPathDependentPricer {
     pub fn new(
         #[wasm_bindgen(js_name = "numPaths", unchecked_optional_param_type = "number")]
         num_paths: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "number | bigint | string")] seed: Option<
-            JsValue,
-        >,
+        #[wasm_bindgen(unchecked_optional_param_type = "number | string")] seed: Option<JsValue>,
         #[wasm_bindgen(js_name = "useParallel", unchecked_optional_param_type = "boolean")]
         use_parallel: Option<JsValue>,
         #[wasm_bindgen(unchecked_optional_param_type = "boolean")] antithetic: Option<JsValue>,
@@ -459,7 +455,7 @@ wasm_getters!(JsLsmcPricer, LsmcPricer |s| {
 impl JsLsmcPricer {
     /// Pricer whose omitted settings come from the Rust Monte Carlo registry.
     /// @param numPaths - Optional number of paths; a positive safe integer. Omitted uses the registry default.
-    /// @param seed - Optional seed of the random streams, as a safe integer, a `bigint` or a decimal string. Omitted uses the registry default.
+    /// @param seed - Optional seed of the random streams, as a safe integer or a decimal string. Omitted uses the registry default.
     /// @param useParallel - Optional; run paths on the thread pool. WebAssembly always runs sequentially with identical results. Omitted uses the registry default.
     /// @param numSteps - Optional number of exercise dates between 0 and expiry. Omitted uses the registry default.
     /// @param basis - Optional regression basis name, `"laguerre"` or `"polynomial"`. Omitted uses the registry default.
@@ -474,9 +470,7 @@ impl JsLsmcPricer {
     pub fn new(
         #[wasm_bindgen(js_name = "numPaths", unchecked_optional_param_type = "number")]
         num_paths: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "number | bigint | string")] seed: Option<
-            JsValue,
-        >,
+        #[wasm_bindgen(unchecked_optional_param_type = "number | string")] seed: Option<JsValue>,
         #[wasm_bindgen(js_name = "useParallel", unchecked_optional_param_type = "boolean")]
         use_parallel: Option<JsValue>,
         #[wasm_bindgen(js_name = "numSteps", unchecked_optional_param_type = "number")]
@@ -543,7 +537,7 @@ impl JsLsmcPricer {
     ///
     /// Throws a `validation` error if an input is out of range, the basis name or currency code is unknown, or `pricingSeed` equals the training seed.
     /// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
-    /// @param pricingSeed - Seed of the independent pricing paths, as a safe integer, a `bigint` or a decimal string; must differ from the pricer's seed.
+    /// @param pricingSeed - Seed of the independent pricing paths, as a safe integer or a decimal string; must differ from the pricer's seed.
     /// @param numSteps - Optional exercise dates for this call; omitted keeps the pricer's value.
     /// @param currency - Optional ISO-4217 code stamped on the estimate; omitted uses the registry default.
     /// @param basis - Optional regression basis for this call; omitted keeps the pricer's basis.
@@ -554,10 +548,7 @@ impl JsLsmcPricer {
         &self,
         #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
         market: JsValue,
-        #[wasm_bindgen(
-            js_name = "pricingSeed",
-            unchecked_param_type = "number | bigint | string"
-        )]
+        #[wasm_bindgen(js_name = "pricingSeed", unchecked_param_type = "number | string")]
         pricing_seed: JsValue,
         #[wasm_bindgen(js_name = "numSteps", unchecked_optional_param_type = "number")]
         num_steps: Option<JsValue>,

@@ -22,9 +22,9 @@
 - WASM returns no `bigint`. Every result is plain JSON data that
   `JSON.stringify` and `JSON.parse` carry exactly; the seed getters of
   `EuropeanPricer`, `PathDependentPricer` and `LsmcPricer` return the decimal
-  string. A typed seed argument takes a safe-integer `number`, a `bigint` or
-  the decimal string, and a `bigint` inside a JSON input object is read as its
-  decimal text.
+  string. A typed seed argument takes a safe-integer `number` or the decimal
+  string. A `bigint` is no longer accepted anywhere: as a typed argument or
+  inside a JSON input object it throws `invalid_type`.
 - The separate host `ValuationResult` contract is removed:
   `types/valuation-result.d.ts`, `schemas/host/**`, the package export
   `./contracts/valuation-result.schema.json` and the `generate_contracts`

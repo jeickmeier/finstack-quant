@@ -225,13 +225,12 @@ marked `skip_typescript` so it is not declared.
   (any ASCII case, Rust `Currency::from_str`), not the strict upper-case serde
   form.
 
-- **Integer widths.** No returned value is a `BigInt`. A 64-bit random seed is a
+- **Integer widths.** No value crosses as a `BigInt`; one given as input throws. A 64-bit random seed is a
   canonical decimal string on the wire (`finstack_quant_core::wire::seed`), so
   a result that embeds one is serialized with `utils::to_js_value` like any
   other; path counts and the counts next to them use
   `finstack_quant_core::wire::count`. A typed seed argument goes through
-  `input::js_u64` (a safe-integer number, a `BigInt` or that decimal string), a
-  `BigInt` inside a JSON input object is written as its decimal text, and a typed
+  `input::js_u64` (a safe-integer number or that decimal string), and a typed
   seed getter returns the decimal string. `valuationResultToJson` turns a
   result back into canonical JSON.
 

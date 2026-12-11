@@ -78,7 +78,7 @@ pub fn goal_seek(
 /// Rejects malformed model or result JSON, an invalid `period` identifier, a
 /// missing model node or node-period result, an invalid formula used to build
 /// the breakdown, or failure to serialize the explanation to JavaScript.
-/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
+/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
 /// @param resultsJson - Evaluated statement-result JSON.
 /// @param nodeId - Stable node identifier used to select the required domain object.
 /// @param period - Model period label for the requested statement value or calculation.
@@ -105,7 +105,7 @@ pub fn explain_formula(
 /// Rejects malformed model or result JSON, an invalid `period` identifier, a
 /// missing model node or node-period result, or an invalid formula used to
 /// build the explanation breakdown.
-/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
+/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
 /// @param resultsJson - Evaluated statement-result JSON.
 /// @param nodeId - Stable node identifier used to select the required domain object.
 /// @param period - Model period label for the requested statement value or calculation.

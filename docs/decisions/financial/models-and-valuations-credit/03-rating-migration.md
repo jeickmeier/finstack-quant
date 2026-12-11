@@ -169,7 +169,8 @@
     Python, WASM, the parity ledger, generated schemas and declarations and
     the UI worker and its fixtures. Hosts pass through required controls,
     nullable results and errors. Python integers and WASM safe integers or
-    bigint preserve exact `u64` seed and stream. Distinguish invalid inputs,
+    decimal strings preserve exact `u64` seed and stream (amended
+    2026-12-11; WASM admitted a bigint). Distinguish invalid inputs,
     unknown states, unsupported recovery and failed or exhausted computations.
     Reconcile ECL's incidental migration-scale dependency under the core
     rating contract. The ECL owner sets downgrade and staging policy.

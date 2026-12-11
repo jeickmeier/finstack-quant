@@ -9614,7 +9614,7 @@ export interface StatementsAnalyticsNamespace {
    * arguments, missing `market` for curve shocks, duplicate parameters,
    * non-finite values, missing model nodes or periods, model-evaluation failures,
    * or failure to serialize the sensitivity result to JavaScript.
-   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
+   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
    * @param configJson - `SensitivityConfig` object or JSON text (`mode`, `parameters`, `target_metrics`).
    * @param market - Optional market context object or JSON text with curves, fixings, and FX shared across scenarios.
    * @param asOf - Optional ISO YYYY-MM-DD capital-structure pricing date.
@@ -9773,7 +9773,7 @@ export interface StatementsAnalyticsNamespace {
    * Rejects malformed model or result JSON, an invalid `period` identifier, a
    * missing model node or node-period result, an invalid formula used to build
    * the breakdown, or failure to serialize the explanation to JavaScript.
-   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
+   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
    * @param resultsJson - Evaluated statement-result JSON.
    * @param nodeId - Stable node identifier used to select the required domain object.
    * @param period - Model period label for the requested statement value or calculation.
@@ -9788,7 +9788,7 @@ export interface StatementsAnalyticsNamespace {
    * Rejects malformed model or result JSON, an invalid `period` identifier, a
    * missing model node or node-period result, or an invalid formula used to
    * build the explanation breakdown.
-   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
+   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
    * @param resultsJson - Evaluated statement-result JSON.
    * @param nodeId - Stable node identifier used to select the required domain object.
    * @param period - Model period label for the requested statement value or calculation.
@@ -9994,7 +9994,7 @@ export interface StatementsAnalyticsNamespace {
    * missing nodes, incompatible data, or invalid check configuration during
    * execution; or failure to convert the report to JavaScript.
    * @returns Structured check report with individual results and aggregate summary.
-   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
+   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
    * @param suiteSpecJson - Check-suite specification object or JSON text. Malformed specs and invalid default thresholds are rejected before reading the model.
    * @param resultsJson - Evaluated statement-result JSON, or a rollup of it (`statementResultRollup`), which is checked at its target periods.
    */
@@ -10013,7 +10013,7 @@ export interface StatementsAnalyticsNamespace {
    * that is missing from the model does not throw: its check is skipped or
    * reported as a finding.
    * @returns Structured three-statement check report with results and aggregate summary.
-   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
+   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
    * @param mappingJson - `ThreeStatementMapping` (object or JSON) naming the model nodes that feed each check.
    * @param resultsJson - Evaluated statement-result JSON.
    */
@@ -10029,7 +10029,7 @@ export interface StatementsAnalyticsNamespace {
    * that is missing from the model does not throw: its check is skipped or
    * reported as a finding.
    * @returns Structured credit-underwriting check report with results and aggregate summary.
-   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
+   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
    * @param mappingJson - `CreditMapping` (object or JSON) naming the debt, EBITDA and interest nodes plus the optional warning bands (`leverage_warn` is a `(min, max)` band in turns).
    * @param resultsJson - Evaluated statement-result JSON.
    */
@@ -12261,7 +12261,7 @@ export interface ScenariosNamespace {
    * warning, not an error.
    * @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.
    * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
-   * @param modelJson - Optional FinancialModelSpec object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text. Omit for market-only scenarios.
+   * @param modelJson - Optional FinancialModelSpec object or JSON text. A forecast seed is a decimal string. Omit for market-only scenarios.
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
    * @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
    * @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.
