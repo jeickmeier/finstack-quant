@@ -2,9 +2,11 @@
 
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, HolidayCalendar, Tenor,
-    calendar_by_id_strict,
+    WEEKENDS_ONLY, calendar_by_id_strict,
 };
 use finstack_quant_core::embedded_registry::EmbeddedJsonRegistry;
+use finstack_quant_core::market_data::fixings::fixing_series_id;
+use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::{Error, FxHashMap, Result};
 use serde::Deserialize;
 
@@ -23,7 +25,7 @@ struct Entry {
     record: Index,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 struct Index {
     tenor: Option<String>,
     day_count: DayCount,
@@ -38,15 +40,54 @@ struct Index {
     publication_calendar_id: Option<String>,
 }
 
-fn index(id: &str) -> Result<Option<&'static Index>> {
-    static DATA: EmbeddedJsonRegistry<FxHashMap<String, Index>, Registry> =
+#[derive(Clone)]
+struct ResolvedIndex {
+    tenor: Option<Tenor>,
+    day_count: DayCount,
+    market_business_day_convention: BusinessDayConvention,
+    index_settlement_days: Option<i32>,
+    index_calendar: &'static dyn HolidayCalendar,
+    index_business_eom: bool,
+    publication_lag_days: i32,
+    publication_calendar_id: String,
+    publication_calendar: &'static dyn HolidayCalendar,
+}
+
+fn index(id: &str) -> Result<Option<&'static ResolvedIndex>> {
+    static DATA: EmbeddedJsonRegistry<FxHashMap<String, ResolvedIndex>, Registry> =
         EmbeddedJsonRegistry::new(RATE_INDEX_CONVENTIONS_JSON, "rate index");
     Ok(DATA
         .load(|registry| {
             let mut out = FxHashMap::default();
             for entry in registry.entries {
+                let record = entry.record;
+                let tenor = record.tenor.as_deref().map(Tenor::parse).transpose()?;
+                let publication_calendar_id = record
+                    .publication_calendar_id
+                    .unwrap_or_else(|| record.market_calendar_id.clone());
+                let publication_calendar = calendar_by_id_strict(&publication_calendar_id)?;
+                let index_calendar_id = record
+                    .index_calendar_id
+                    .as_deref()
+                    .unwrap_or(&record.market_calendar_id);
+                let index_calendar = if index_calendar_id == publication_calendar_id {
+                    publication_calendar
+                } else {
+                    calendar_by_id_strict(index_calendar_id)?
+                };
+                let resolved = ResolvedIndex {
+                    tenor,
+                    day_count: record.day_count,
+                    market_business_day_convention: record.market_business_day_convention,
+                    index_settlement_days: record.index_settlement_days,
+                    index_calendar,
+                    index_business_eom: record.index_business_eom,
+                    publication_lag_days: record.publication_lag_days,
+                    publication_calendar_id,
+                    publication_calendar,
+                };
                 for alias in entry.ids {
-                    if out.insert(alias.clone(), entry.record.clone()).is_some() {
+                    if out.insert(alias.clone(), resolved.clone()).is_some() {
                         return Err(Error::Validation(format!("duplicate rate index {alias}")));
                     }
                 }
@@ -54,6 +95,258 @@ fn index(id: &str) -> Result<Option<&'static Index>> {
             Ok(out)
         })?
         .get(id))
+}
+
+fn resolve_joint_calendar(named: &str, published: &str) -> Result<&'static dyn HolidayCalendar> {
+    let total = named.len() + 1 + published.len();
+    if total <= 128 {
+        let mut buf = [0u8; 128];
+        buf[..named.len()].copy_from_slice(named.as_bytes());
+        buf[named.len()] = b'+';
+        buf[named.len() + 1..total].copy_from_slice(published.as_bytes());
+        if let Ok(joint) = std::str::from_utf8(&buf[..total]) {
+            return calendar_by_id_strict(joint);
+        }
+    }
+    let joint = format!("{named}+{published}");
+    calendar_by_id_strict(&joint)
+}
+
+fn term_reset_date_with(
+    index_id: &str,
+    benchmark: Option<&'static ResolvedIndex>,
+    calendar: &'static dyn HolidayCalendar,
+    accrual_start: Date,
+    reset_lag_days: i32,
+    business_day_convention: Option<BusinessDayConvention>,
+) -> Result<Date> {
+    let convention = business_day_convention
+        .or_else(|| benchmark.map(|entry| entry.market_business_day_convention))
+        .unwrap_or(BusinessDayConvention::Unadjusted);
+    let date = super::compute_reset_date(accrual_start, reset_lag_days, convention, calendar)?;
+    // When `reset_lag_days > 0 || convention != Unadjusted`, `compute_reset_date` has already
+    // placed `date` on a business day of `calendar`, which includes `entry.publication_calendar`.
+    if let Some(entry) = benchmark
+        && reset_lag_days == 0
+        && convention == BusinessDayConvention::Unadjusted
+    {
+        check_publication_day(index_id, date, entry)?;
+    }
+    Ok(date)
+}
+
+#[inline]
+fn rate_publication_date_with(
+    convention: Option<&'static ResolvedIndex>,
+    value_date: Date,
+) -> Result<Date> {
+    let Some(convention) = convention else {
+        return Ok(value_date);
+    };
+    if convention.publication_lag_days == 0 {
+        return Ok(value_date);
+    }
+    value_date.add_business_days(
+        convention.publication_lag_days,
+        convention.publication_calendar,
+    )
+}
+
+fn validate_projection_tenor_with(
+    registered: Option<&'static ResolvedIndex>,
+    index_tenor: Option<Tenor>,
+    curve: &ForwardCurve,
+) -> Result<()> {
+    let Some(curve_tenor) = curve.index_tenor() else {
+        return Ok(());
+    };
+    let expected = index_tenor.or_else(|| registered.and_then(|r| r.tenor));
+    if let Some(expected) = expected
+        && expected != curve_tenor
+    {
+        return Err(Error::Validation(format!(
+            "index tenor {expected} differs from tenor {curve_tenor} on projection curve '{}'",
+            curve.id()
+        )));
+    }
+    Ok(())
+}
+
+fn term_index_interval_with(
+    index_id: &str,
+    registered: Option<&'static ResolvedIndex>,
+    index_tenor: Option<Tenor>,
+    index_day_count: Option<DayCount>,
+    fixing: Date,
+    period: (Date, Date, f64),
+    calendar: &dyn HolidayCalendar,
+) -> Result<(Date, Date, f64)> {
+    if let (Some(selected), Some(convention)) = (index_day_count, registered)
+        && selected != convention.day_count
+    {
+        return Err(Error::Validation(format!(
+            "index day count {selected:?} differs from the published convention {:?} for {index_id}",
+            convention.day_count
+        )));
+    }
+    let registered_tenor = registered.and_then(|r| r.tenor);
+    if let (Some(requested), Some(expected)) = (index_tenor, registered_tenor)
+        && requested != expected
+    {
+        return Err(Error::Validation(format!(
+            "index tenor {requested} conflicts with registered tenor {expected} for {index_id}"
+        )));
+    }
+    let Some(tenor) = index_tenor.or(registered_tenor) else {
+        let alpha = if let Some(basis) = index_day_count {
+            basis.year_fraction(period.0, period.1, DayCountContext::default())?
+        } else {
+            period.2
+        };
+        return Ok((period.0, period.1, alpha));
+    };
+    let (start, end) = if let Some(reg) = registered {
+        let index_cal = reg.index_calendar;
+        let spot_lag = reg.index_settlement_days.ok_or_else(|| {
+            Error::Validation(format!(
+                "missing index settlement convention for {index_id}"
+            ))
+        })?;
+        let start = fixing.add_business_days(spot_lag, index_cal)?;
+        let end = if reg.index_business_eom
+            && start.add_business_days(1, index_cal)?.month() != start.month()
+        {
+            let unadjusted = tenor.add_to_date(start, None, BusinessDayConvention::Unadjusted)?;
+            finstack_quant_core::dates::adjust(
+                unadjusted.end_of_month(),
+                BusinessDayConvention::Preceding,
+                index_cal,
+            )?
+        } else {
+            tenor.add_to_date(start, Some(index_cal), reg.market_business_day_convention)?
+        };
+        (start, end)
+    } else {
+        (
+            period.0,
+            tenor.add_to_date(
+                period.0,
+                Some(calendar),
+                BusinessDayConvention::ModifiedFollowing,
+            )?,
+        )
+    };
+    let basis = index_day_count.or_else(|| registered.map(|r| r.day_count));
+    let alpha = match basis {
+        Some(basis) => basis.year_fraction(
+            start,
+            end,
+            DayCountContext {
+                calendar: Some(calendar),
+                ..Default::default()
+            },
+        )?,
+        None if (start, end) == (period.0, period.1) => period.2,
+        None => {
+            return Err(Error::Validation(format!(
+                "custom index {index_id} requires index_day_count for its tenor {tenor}"
+            )));
+        }
+    };
+    Ok((start, end, alpha))
+}
+
+/// Per-schedule hoisted rate-index conventions resolved once during compilation.
+#[derive(Clone)]
+pub(crate) struct ResolvedTermConventions {
+    registered: Option<&'static ResolvedIndex>,
+    reset_calendar: &'static dyn HolidayCalendar,
+    pub(crate) fixing_series_id: String,
+}
+
+impl ResolvedTermConventions {
+    /// Resolve registry metadata, joint reset calendar, and canonical `FIXING:{index_id}` once.
+    ///
+    /// Does not eagerly validate `index_tenor`/`index_day_count`/`index_settlement_days` so
+    /// seasoned historical periods that never enter the curve-projection branch preserve exact
+    /// deferred-validation semantics.
+    pub(crate) fn compile(
+        index_id: &str,
+        fixing_calendar_id: &str,
+        fixing_calendar: &'static dyn HolidayCalendar,
+        is_overnight: bool,
+    ) -> Result<Self> {
+        let registered = index(index_id)?;
+        let reset_calendar = if is_overnight {
+            fixing_calendar
+        } else {
+            match registered.filter(|entry| entry.tenor.is_some()) {
+                Some(entry) if fixing_calendar_id == entry.publication_calendar_id => {
+                    entry.publication_calendar
+                }
+                Some(entry) => {
+                    resolve_joint_calendar(fixing_calendar_id, &entry.publication_calendar_id)?
+                }
+                None => fixing_calendar,
+            }
+        };
+        Ok(Self {
+            registered,
+            reset_calendar,
+            fixing_series_id: fixing_series_id(index_id),
+        })
+    }
+
+    #[inline]
+    pub(crate) fn term_reset_date(
+        &self,
+        index_id: &str,
+        accrual_start: Date,
+        reset_lag_days: i32,
+        business_day_convention: BusinessDayConvention,
+    ) -> Result<Date> {
+        term_reset_date_with(
+            index_id,
+            self.registered.filter(|entry| entry.tenor.is_some()),
+            self.reset_calendar,
+            accrual_start,
+            reset_lag_days,
+            Some(business_day_convention),
+        )
+    }
+
+    #[inline]
+    pub(crate) fn publication_date(&self, value_date: Date) -> Result<Date> {
+        rate_publication_date_with(self.registered, value_date)
+    }
+
+    #[inline]
+    pub(crate) fn validate_projection_tenor(
+        &self,
+        index_tenor: Option<Tenor>,
+        curve: &ForwardCurve,
+    ) -> Result<()> {
+        validate_projection_tenor_with(self.registered, index_tenor, curve)
+    }
+
+    #[inline]
+    pub(crate) fn term_index_interval(
+        &self,
+        spec: &super::specs::FloatingRateSpec,
+        fixing: Date,
+        period: (Date, Date, f64),
+        fixing_calendar: &dyn HolidayCalendar,
+    ) -> Result<(Date, Date, f64)> {
+        term_index_interval_with(
+            spec.index_id.as_str(),
+            self.registered,
+            spec.index_tenor,
+            spec.index_day_count,
+            fixing,
+            period,
+            fixing_calendar,
+        )
+    }
 }
 
 /// Resolve the contractual observation date for an in-advance term benchmark.
@@ -82,31 +375,25 @@ pub fn term_reset_date(
     fixing_calendar_id: Option<&str>,
 ) -> Result<Date> {
     let benchmark = index(index_id)?.filter(|entry| entry.tenor.is_some());
-    let publication_id = benchmark.map(|entry| {
-        entry
-            .publication_calendar_id
-            .as_deref()
-            .unwrap_or(&entry.market_calendar_id)
-    });
-    let joint_id;
-    let calendar_id = match (fixing_calendar_id, publication_id) {
-        (Some(named), Some(published)) if named != published => {
-            joint_id = format!("{named}+{published}");
-            joint_id.as_str()
+    let calendar: &'static dyn HolidayCalendar = match (fixing_calendar_id, benchmark) {
+        (Some(named), Some(entry)) if named == entry.publication_calendar_id => {
+            entry.publication_calendar
         }
-        (Some(named), _) => named,
-        (None, Some(published)) => published,
-        (None, None) => finstack_quant_core::dates::WEEKENDS_ONLY_ID,
+        (Some(named), Some(entry)) => {
+            resolve_joint_calendar(named, &entry.publication_calendar_id)?
+        }
+        (Some(named), None) => calendar_by_id_strict(named)?,
+        (None, Some(entry)) => entry.publication_calendar,
+        (None, None) => &WEEKENDS_ONLY,
     };
-    let calendar = calendar_by_id_strict(calendar_id)?;
-    let convention = business_day_convention
-        .or_else(|| benchmark.map(|entry| entry.market_business_day_convention))
-        .unwrap_or(BusinessDayConvention::Unadjusted);
-    let date = super::compute_reset_date(accrual_start, reset_lag_days, convention, calendar)?;
-    if let Some(entry) = benchmark {
-        check_publication_day(index_id, date, entry)?;
-    }
-    Ok(date)
+    term_reset_date_with(
+        index_id,
+        benchmark,
+        calendar,
+        accrual_start,
+        reset_lag_days,
+        business_day_convention,
+    )
 }
 
 /// Earliest publication date for a benchmark value date.
@@ -121,19 +408,7 @@ pub fn term_reset_date(
 ///
 /// Returns an error for missing required publication calendar coverage.
 pub fn rate_publication_date(index_id: &str, value_date: Date) -> Result<Date> {
-    let Some(convention) = index(index_id)? else {
-        return Ok(value_date);
-    };
-    if convention.publication_lag_days == 0 {
-        return Ok(value_date);
-    }
-    let calendar = calendar_by_id_strict(
-        convention
-            .publication_calendar_id
-            .as_deref()
-            .unwrap_or(&convention.market_calendar_id),
-    )?;
-    value_date.add_business_days(convention.publication_lag_days, calendar)
+    rate_publication_date_with(index(index_id)?, value_date)
 }
 
 /// Validate the original key of a reconstructed term-index observation before
@@ -145,14 +420,11 @@ pub(crate) fn validate_term_fixing_key(index_id: &str, date: Date) -> Result<()>
     Ok(())
 }
 
-fn check_publication_day(index_id: &str, date: Date, entry: &Index) -> Result<()> {
-    let calendar_id = entry
-        .publication_calendar_id
-        .as_deref()
-        .unwrap_or(&entry.market_calendar_id);
-    if !calendar_by_id_strict(calendar_id)?.is_business_day(date)? {
+fn check_publication_day(index_id: &str, date: Date, entry: &ResolvedIndex) -> Result<()> {
+    if !entry.publication_calendar.is_business_day(date)? {
         return Err(Error::Validation(format!(
-            "{index_id} has no publication on {date} in calendar '{calendar_id}'; supply a fixing business-day convention or an adjusted reset start"
+            "{index_id} has no publication on {date} in calendar '{}'; supply a fixing business-day convention or an adjusted reset start",
+            entry.publication_calendar_id
         )));
     }
     Ok(())
@@ -174,15 +446,15 @@ fn check_publication_day(index_id: &str, date: Date, entry: &Index) -> Result<()
 pub fn validate_projection_tenor(
     index_id: &str,
     index_tenor: Option<Tenor>,
-    curve: &finstack_quant_core::market_data::term_structures::ForwardCurve,
+    curve: &ForwardCurve,
 ) -> Result<()> {
     let Some(curve_tenor) = curve.index_tenor() else {
         return Ok(());
     };
-    let expected = index_tenor.or(index(index_id)?
-        .and_then(|r| r.tenor.as_deref())
-        .map(Tenor::parse)
-        .transpose()?);
+    let expected = match index_tenor {
+        Some(tenor) => Some(tenor),
+        None => index(index_id)?.and_then(|r| r.tenor),
+    };
     if let Some(expected) = expected
         && expected != curve_tenor
     {
@@ -219,85 +491,13 @@ pub fn term_index_interval(
     period: (Date, Date, f64),
     calendar: &dyn HolidayCalendar,
 ) -> Result<(Date, Date, f64)> {
-    let registered = index(index_id)?;
-    if let (Some(selected), Some(convention)) = (index_day_count, registered)
-        && selected != convention.day_count
-    {
-        return Err(Error::Validation(format!(
-            "index day count {selected:?} differs from the published convention {:?} for {index_id}",
-            convention.day_count
-        )));
-    }
-    let registered_tenor = registered
-        .and_then(|r| r.tenor.as_deref())
-        .map(Tenor::parse)
-        .transpose()?;
-    if let (Some(requested), Some(expected)) = (index_tenor, registered_tenor)
-        && requested != expected
-    {
-        return Err(Error::Validation(format!(
-            "index tenor {requested} conflicts with registered tenor {expected} for {index_id}"
-        )));
-    }
-    let Some(tenor) = index_tenor.or(registered_tenor) else {
-        let alpha = if let Some(basis) = index_day_count {
-            basis.year_fraction(period.0, period.1, DayCountContext::default())?
-        } else {
-            period.2
-        };
-        return Ok((period.0, period.1, alpha));
-    };
-    let (start, end) = if let Some(reg) = registered {
-        let calendar = calendar_by_id_strict(
-            reg.index_calendar_id
-                .as_deref()
-                .unwrap_or(&reg.market_calendar_id),
-        )?;
-        let spot_lag = reg.index_settlement_days.ok_or_else(|| {
-            Error::Validation(format!(
-                "missing index settlement convention for {index_id}"
-            ))
-        })?;
-        let start = fixing.add_business_days(spot_lag, calendar)?;
-        let end = if reg.index_business_eom
-            && start.add_business_days(1, calendar)?.month() != start.month()
-        {
-            let unadjusted = tenor.add_to_date(start, None, BusinessDayConvention::Unadjusted)?;
-            finstack_quant_core::dates::adjust(
-                unadjusted.end_of_month(),
-                BusinessDayConvention::Preceding,
-                calendar,
-            )?
-        } else {
-            tenor.add_to_date(start, Some(calendar), reg.market_business_day_convention)?
-        };
-        (start, end)
-    } else {
-        (
-            period.0,
-            tenor.add_to_date(
-                period.0,
-                Some(calendar),
-                BusinessDayConvention::ModifiedFollowing,
-            )?,
-        )
-    };
-    let basis = index_day_count.or_else(|| registered.map(|r| r.day_count));
-    let alpha = match basis {
-        Some(basis) => basis.year_fraction(
-            start,
-            end,
-            DayCountContext {
-                calendar: Some(calendar),
-                ..Default::default()
-            },
-        )?,
-        None if (start, end) == (period.0, period.1) => period.2,
-        None => {
-            return Err(Error::Validation(format!(
-                "custom index {index_id} requires index_day_count for its tenor {tenor}"
-            )));
-        }
-    };
-    Ok((start, end, alpha))
+    term_index_interval_with(
+        index_id,
+        index(index_id)?,
+        index_tenor,
+        index_day_count,
+        fixing,
+        period,
+        calendar,
+    )
 }

@@ -4,30 +4,86 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 
+/// Principal balance intervals over an accrual window, stored inline on the
+/// stack for the common single-segment case (zero heap allocation).
+pub(super) enum BalanceSegments {
+    Empty,
+    Single([(Date, Date, Decimal); 1]),
+    Many(Vec<(Date, Date, Decimal)>),
+}
+
+impl BalanceSegments {
+    #[inline]
+    pub(super) fn as_slice(&self) -> &[(Date, Date, Decimal)] {
+        match self {
+            Self::Empty => &[],
+            Self::Single(one) => one.as_slice(),
+            Self::Many(many) => many.as_slice(),
+        }
+    }
+}
+
+/// Sample the economic outstanding balance in effect on `date`.
+#[inline]
+pub(super) fn balance_at(history: &[(Date, Decimal)], date: Date, fallback: Decimal) -> Decimal {
+    if let Some(&(last_date, last_bal)) = history.last()
+        && last_date <= date
+    {
+        return last_bal;
+    }
+    let first = history.partition_point(|(d, _)| *d <= date);
+    first.checked_sub(1).map_or(fallback, |i| history[i].1)
+}
+
 /// Partition an accrual window only where the economic balance changes.
 pub(super) fn balance_segments(
     history: &[(Date, Decimal)],
     start: Date,
     end: Date,
     fallback: Decimal,
-) -> Vec<(Date, Date, Decimal)> {
+) -> BalanceSegments {
+    if start >= end {
+        return BalanceSegments::Empty;
+    }
+    if let Some(&(last_date, last_bal)) = history.last() {
+        if last_date <= start {
+            return BalanceSegments::Single([(start, end, last_bal)]);
+        }
+    } else {
+        return BalanceSegments::Single([(start, end, fallback)]);
+    }
     let first = history.partition_point(|(date, _)| *date <= start);
     let mut balance = first.checked_sub(1).map_or(fallback, |i| history[i].1);
     let mut segment_start = start;
-    let mut result = Vec::new();
+    let mut many: Option<Vec<(Date, Date, Decimal)>> = None;
     for &(date, next_balance) in history[first..].iter().take_while(|(date, _)| *date < end) {
         if next_balance != balance {
             if segment_start < date {
-                result.push((segment_start, date, balance));
+                many.get_or_insert_with(|| Vec::with_capacity(4)).push((
+                    segment_start,
+                    date,
+                    balance,
+                ));
             }
             segment_start = date;
             balance = next_balance;
         }
     }
-    if segment_start < end {
-        result.push((segment_start, end, balance));
+    match many {
+        Some(mut vec) => {
+            if segment_start < end {
+                vec.push((segment_start, end, balance));
+            }
+            BalanceSegments::Many(vec)
+        }
+        None => {
+            if segment_start < end {
+                BalanceSegments::Single([(segment_start, end, balance)])
+            } else {
+                BalanceSegments::Empty
+            }
+        }
     }
-    result
 }
 
 pub(super) fn accrual_context_state(

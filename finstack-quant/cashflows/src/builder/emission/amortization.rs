@@ -19,7 +19,22 @@ pub(in crate::builder) struct AmortizationContext<'a> {
     pub(in crate::builder) setup: &'a AmortizationSetup,
     pub(in crate::builder) funded_today: Decimal,
     pub(in crate::builder) coupon_summary: &'a PeriodCouponSummary,
-    pub(in crate::builder) projected_rates: &'a [ProjectedPeriodRate],
+    /// Pre-aligned 1-to-1 with `PreparedAmortization::LevelPayment::boundaries` (empty for other rules).
+    pub(in crate::builder) active_rates: &'a [ProjectedPeriodRate],
+}
+
+#[inline]
+fn advance_boundary(boundaries: &[Date], cursor: &mut usize, d: Date) -> Option<usize> {
+    while *cursor < boundaries.len() && boundaries[*cursor] < d {
+        *cursor += 1;
+    }
+    if boundaries.get(*cursor) == Some(&d) {
+        let idx = *cursor;
+        *cursor += 1;
+        Some(idx)
+    } else {
+        None
+    }
 }
 
 fn emit_principal_repayment(
@@ -206,6 +221,7 @@ fn apply_negative_amortization(
 /// Residual outstanding at maturity is redeemed later as [`CFKind::Notional`].
 pub(in crate::builder) fn emit_amortization_on(
     ctx: &AmortizationContext<'_>,
+    boundary_cursor: &mut usize,
     state: &mut BuildState,
 ) -> finstack_quant_core::Result<()> {
     let d = ctx.date;
@@ -213,11 +229,23 @@ pub(in crate::builder) fn emit_amortization_on(
     let setup = ctx.setup;
     let funded_today = ctx.funded_today;
     let is_maturity = setup.final_amortization_date == Some(d);
-    let on_boundary = setup.payment_dates.contains_key(&d);
+    let boundary_payment_date = setup.payment_dates.get(&d).copied();
+    let on_boundary = boundary_payment_date.is_some();
     let prior_funded = (state.cumulative_funded - funded_today).max(Decimal::ZERO);
 
     let opening = Money::from_decimal(state.outstanding, ccy);
     let payoff_to = |target: Decimal, reserved: Decimal| {
+        let s1 = state.outstanding.scale().max(target.scale());
+        if let Some(d1) = state.outstanding.checked_sub(target)
+            && d1.scale() == s1
+        {
+            let s2 = d1.scale().max(reserved.scale());
+            if let Some(d2) = d1.checked_sub(reserved)
+                && d2.scale() == s2
+            {
+                return Ok(d2.max(Decimal::ZERO));
+            }
+        }
         opening
             .checked_sum_exact([
                 Money::from_decimal(-target, ccy),
@@ -282,7 +310,7 @@ pub(in crate::builder) fn emit_amortization_on(
             apply_forward_credit(raw, state)
         }
         PreparedAmortization::LinearBetween { boundaries } => {
-            if let Ok(idx) = boundaries.binary_search(&d) {
+            if let Some(idx) = advance_boundary(boundaries, boundary_cursor, d) {
                 let remaining_boundaries = boundaries.len() - idx;
                 let raw = if remaining_boundaries == 1 {
                     (state.outstanding + state.prepayment_credit_pool).max(Decimal::ZERO)
@@ -297,17 +325,22 @@ pub(in crate::builder) fn emit_amortization_on(
             }
         }
         PreparedAmortization::CustomPrincipal(map) => {
-            let amount = map.get(&d).map(Money::amount_decimal).unwrap_or_default();
-            if !state.had_unscheduled_prepayment && amount > state.outstanding {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "CustomPrincipal repayment {amount} exceeds outstanding principal {} on {d}",
-                    state.outstanding
-                )));
+            if let Some(amount) = map.get(&d).map(Money::amount_decimal) {
+                if !state.had_unscheduled_prepayment && amount > state.outstanding {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "CustomPrincipal repayment {amount} exceeds outstanding principal {} on {d}",
+                        state.outstanding
+                    )));
+                }
+                let installment = apply_forward_credit(amount * state.pro_rata_scale, state)
+                    .min(state.outstanding);
+                if !installment.is_zero() {
+                    opening.checked_sum_exact([Money::from_decimal(-installment, ccy)])?;
+                }
+                installment
+            } else {
+                Decimal::ZERO
             }
-            let installment =
-                apply_forward_credit(amount * state.pro_rata_scale, state).min(state.outstanding);
-            opening.checked_sum_exact([Money::from_decimal(-installment, ccy)])?;
-            installment
         }
         PreparedAmortization::WeightedSchedule {
             boundaries,
@@ -315,7 +348,7 @@ pub(in crate::builder) fn emit_amortization_on(
             last_positive_idx,
             final_notional,
         } => {
-            if let Ok(idx) = boundaries.binary_search(&d) {
+            if let Some(idx) = advance_boundary(boundaries, boundary_cursor, d) {
                 let effective_final = (*final_notional * state.pro_rata_scale
                     - state.inverse_prepaid)
                     .max(Decimal::ZERO);
@@ -342,26 +375,16 @@ pub(in crate::builder) fn emit_amortization_on(
             amortization_periods,
             reset_policy,
         } => {
-            if let Ok(idx) = boundaries.binary_search(&d) {
-                let active_rates: Vec<ProjectedPeriodRate> = boundaries
-                    .iter()
-                    .map(|b| {
-                        ctx.projected_rates
-                            .iter()
-                            .find(|p| p.accrual_end == *b)
-                            .copied()
-                            .ok_or_else(|| {
-                                finstack_quant_core::Error::Validation(format!(
-                                    "LevelPayment missing projected coupon period for boundary {b}"
-                                ))
-                            })
-                    })
-                    .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+            if let Some(idx) = advance_boundary(boundaries, boundary_cursor, d) {
+                let Some(&current_period) = ctx.active_rates.get(idx) else {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "LevelPayment missing projected coupon period for boundary {d}"
+                    )));
+                };
 
                 let n_active = boundaries.len();
                 let total_periods = amortization_periods.map_or(n_active, |m| m as usize);
                 let tail_periods = total_periods.saturating_sub(n_active);
-                let current_period = active_rates[idx];
                 let current_rate = current_period.rate;
                 let cash_interest = ctx.coupon_summary.cash_interest;
                 let effective_final = (*final_notional * state.pro_rata_scale
@@ -402,7 +425,7 @@ pub(in crate::builder) fn emit_amortization_on(
                     let pmt = solve_exact_level_payment(
                         b_open,
                         solve_target,
-                        &active_rates[idx..],
+                        &ctx.active_rates[idx..],
                         tail_periods,
                         hold_current_rate,
                     )?;
@@ -458,7 +481,10 @@ pub(in crate::builder) fn emit_amortization_on(
         _ => Decimal::ZERO,
     };
 
-    let payment_date = setup.payment_dates.get(&d).copied().unwrap_or(d);
+    if pay <= Decimal::ZERO {
+        return Ok(());
+    }
+    let payment_date = boundary_payment_date.unwrap_or(d);
     emit_principal_repayment(
         d,
         payment_date,

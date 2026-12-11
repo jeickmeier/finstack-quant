@@ -31,8 +31,9 @@ use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 
 use super::date_generation::{
-    CompiledPeriod, compile_periods, generate_periods_with_adjustment, validate_accrual_grid,
+    CompiledPeriod, generate_compiled_periods_with_cal, validate_accrual_grid,
 };
+use super::index_conventions::ResolvedTermConventions;
 use super::periods::BuildPeriodsParams;
 use super::rate_helpers::FloatingRateParams;
 use super::specs::{
@@ -108,10 +109,6 @@ impl DateWindow {
         self.start >= issue && self.end <= maturity && self.start < self.end
     }
 
-    fn covers_range(self, start: Date, end: Date) -> bool {
-        self.start <= start && end <= self.end
-    }
-
     fn contains_window(self, other: DateWindow) -> bool {
         self.start <= other.start
             && other.end <= self.end
@@ -119,36 +116,45 @@ impl DateWindow {
     }
 }
 
-/// Build periods and compiler metadata using the private date generator.
-fn build_compiled_periods(
-    window: DateWindow,
-    params: &ScheduleParams,
-) -> finstack_quant_core::Result<Vec<CompiledPeriod>> {
-    validate_accrual_grid(
-        window.start,
-        window.end,
-        params.stub,
-        params.end_of_month,
-        params.day_count,
-        params.roll_rule,
-    )?;
-    let periods = generate_periods_with_adjustment(&BuildPeriodsParams::from_schedule(
-        params,
-        window.start,
-        window.end,
-        None,
-    ))?;
-    compile_periods(periods, params.frequency, params.roll_rule)
+/// Tiny stack-resident 2-entry calendar cache eliminating repeat registry lookups across windows.
+struct CalendarCache<'a> {
+    slots: [Option<(&'a str, &'static dyn HolidayCalendar)>; 2],
+    next_slot: usize,
+}
+
+impl<'a> CalendarCache<'a> {
+    #[inline]
+    fn new() -> Self {
+        Self {
+            slots: [None, None],
+            next_slot: 0,
+        }
+    }
+
+    #[inline]
+    fn resolve(
+        &mut self,
+        id: &'a str,
+    ) -> finstack_quant_core::Result<&'static dyn HolidayCalendar> {
+        for &(cached_id, cal) in self.slots.iter().flatten() {
+            if cached_id == id {
+                return Ok(cal);
+            }
+        }
+        let cal = calendar_by_id_strict(id)?;
+        self.slots[self.next_slot] = Some((id, cal));
+        self.next_slot ^= 1;
+        Ok(cal)
+    }
 }
 
 /// Adjusted accrual end of the instrument maturity period, if present.
 /// Rate-group and coupon-window boundaries are not termination dates.
 fn terminal_accrual_end(periods: &[CompiledPeriod], maturity: Date) -> Option<Date> {
     periods
-        .iter()
-        .map(|entry| &entry.period)
-        .find(|period| period.unadjusted_end == maturity)
-        .map(|period| period.accrual_end)
+        .last()
+        .filter(|entry| entry.period.unadjusted_end == maturity)
+        .map(|entry| entry.period.accrual_end)
 }
 
 /// Compiled fixed-coupon schedule produced by [`compute_coupon_schedules`].
@@ -170,6 +176,7 @@ pub(crate) struct FloatSchedule {
     pub(crate) spec: FloatingCouponSpec,
     pub(crate) calendar: &'static dyn HolidayCalendar,
     pub(crate) fixing_calendar: &'static dyn HolidayCalendar,
+    pub(crate) term_conventions: ResolvedTermConventions,
     pub(crate) rate_params: FloatingRateParams,
     /// Contractual starts of separately observed simple term components.
     pub(crate) term_reset_starts: Option<std::sync::Arc<[Date]>>,
@@ -206,6 +213,7 @@ pub(super) fn build_fee_schedules(
 ) -> finstack_quant_core::Result<FeeSchedules> {
     let mut periodic_fees = Vec::new();
     let mut fixed_fees = Vec::new();
+    let mut cal_cache = CalendarCache::new();
     for fee in fees {
         match fee {
             FeeSpec::Fixed { date, amount } => fixed_fees.push((*date, *amount)),
@@ -230,14 +238,25 @@ pub(super) fn build_fee_schedules(
                     adjust_accrual_dates: false,
                     roll_rule: crate::builder::specs::RollRule::None,
                 };
-                let periods = build_compiled_periods(DateWindow::new(issue, maturity), &schedule)?;
+                validate_accrual_grid(
+                    issue,
+                    maturity,
+                    schedule.stub,
+                    schedule.end_of_month,
+                    schedule.day_count,
+                    schedule.roll_rule,
+                )?;
+                let calendar = cal_cache.resolve(calendar_id.as_str())?;
+                let periods = generate_compiled_periods_with_cal(
+                    &BuildPeriodsParams::from_schedule(&schedule, issue, maturity, None),
+                    calendar,
+                )?;
                 if periods.is_empty() {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "periodic fee ({bp} bp, {frequency} on '{calendar_id}') produced an empty \
                          schedule over [{issue}, {maturity}]"
                     )));
                 }
-                let calendar = calendar_by_id_strict(calendar_id)?;
                 let terminal = terminal_accrual_end(&periods, maturity);
                 periodic_fees.push(PeriodicFee {
                     grid_anchor: match stub {
@@ -322,29 +341,27 @@ fn compile_step_up_schedules(input: StepUpCompileInput<'_>) -> Vec<FixedSchedule
         periods: Vec<CompiledPeriod>,
     }
 
-    let rate_for = |period_start: Date| -> Decimal {
-        let mut rate = input.initial_rate;
-        for (step_date, step_rate) in input.step_schedule {
-            if *step_date <= period_start {
-                rate = *step_rate;
+    let mut step_idx = 0;
+    let mut current_rate = input.initial_rate;
+    let mut rate_groups: Vec<RateGroup> = Vec::new();
+    for &entry in input.periods {
+        let period_start = entry.period.unadjusted_start;
+        while let Some(&(step_date, step_rate)) = input.step_schedule.get(step_idx) {
+            if step_date <= period_start {
+                current_rate = step_rate;
+                step_idx += 1;
             } else {
                 break;
             }
         }
-        rate
-    };
-
-    let mut rate_groups: Vec<RateGroup> = Vec::new();
-    for &entry in input.periods {
-        let period_rate = rate_for(entry.period.unadjusted_start);
         if let Some(group) = rate_groups
             .last_mut()
-            .filter(|group| group.rate == period_rate)
+            .filter(|group| group.rate == current_rate)
         {
             group.periods.push(entry);
         } else {
             rate_groups.push(RateGroup {
-                rate: period_rate,
+                rate: current_rate,
                 periods: vec![entry],
             });
         }
@@ -368,73 +385,16 @@ fn compile_step_up_schedules(input: StepUpCompileInput<'_>) -> Vec<FixedSchedule
         .collect()
 }
 
+#[derive(Clone, Copy)]
 struct ResolvedCouponPiece<'a> {
     window: DateWindow,
     piece: &'a CouponProgramPiece,
 }
 
+#[derive(Clone, Copy)]
 struct ResolvedPaymentPiece<'a> {
     window: DateWindow,
     piece: &'a PaymentProgramPiece,
-}
-
-fn select_coupon_piece<'a>(
-    pieces: &'a [ResolvedCouponPiece<'a>],
-    start: Date,
-    end: Date,
-) -> finstack_quant_core::Result<&'a CouponProgramPiece> {
-    let mut chosen = None;
-    for piece in pieces {
-        if piece.window.covers_range(start, end) {
-            if chosen.is_some() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "ambiguous coupon coverage: more than one coupon window covers \
-                     [{start}, {end})"
-                )));
-            }
-            chosen = Some(piece.piece);
-        }
-    }
-    chosen.ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "no coupon window covers [{start}, {end}); coupon program must cover the \
-             full [issue, maturity] horizon"
-        ))
-    })
-}
-
-fn select_payment_split(
-    pieces: &[ResolvedPaymentPiece<'_>],
-    start: Date,
-    end: Date,
-    default_split: CouponType,
-) -> finstack_quant_core::Result<CouponType> {
-    let mut chosen: Option<&ResolvedPaymentPiece<'_>> = None;
-
-    for piece in pieces {
-        if !piece.window.covers_range(start, end) {
-            continue;
-        }
-
-        match chosen {
-            None => chosen = Some(piece),
-            Some(current) if current.window.contains_window(piece.window) => {
-                chosen = Some(piece);
-            }
-            Some(current) if piece.window.contains_window(current.window) => {}
-            Some(current) => {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "overlapping payment windows [{}, {}) and [{}, {}) cover [{start}, {end}) \
-                     without containment; nest payment windows or make them disjoint",
-                    current.window.start, current.window.end, piece.window.start, piece.window.end
-                )));
-            }
-        }
-    }
-
-    Ok(chosen
-        .map(|piece| piece.piece.split)
-        .unwrap_or(default_split))
 }
 
 pub(super) fn compute_coupon_schedules(
@@ -514,6 +474,20 @@ pub(super) fn compute_coupon_schedules(
         return Err(InputError::TooFewPoints.into());
     }
 
+    let mut coupon_pieces = coupon_pieces;
+    if coupon_pieces.len() > 1 {
+        coupon_pieces.sort_unstable_by_key(|p| (p.window.start, p.window.end));
+    }
+    let mut payment_pieces = payment_pieces;
+    if payment_pieces.len() > 1 {
+        payment_pieces.sort_unstable_by_key(|p| (p.window.start, std::cmp::Reverse(p.window.end)));
+    }
+    let mut coupon_idx: usize = 0;
+    let mut active_coupon: Option<ResolvedCouponPiece<'_>> = None;
+    let mut payment_idx: usize = 0;
+    let mut payment_stack: Vec<ResolvedPaymentPiece<'_>> = Vec::new();
+    let mut cal_cache = CalendarCache::new();
+
     let mut fixed_schedules: Vec<FixedSchedule> = Vec::new();
     let mut float_schedules: Vec<FloatSchedule> = Vec::new();
     let mut previous_accrual_end = None;
@@ -522,16 +496,78 @@ pub(super) fn compute_coupon_schedules(
         let s = w[0];
         let e = w[1];
 
-        let chosen_coupon = select_coupon_piece(&coupon_pieces, s, e)?;
-        let split =
-            select_payment_split(&payment_pieces, s, e, chosen_coupon.coupon.coupon_type())?;
-        let schedule = chosen_coupon.coupon.schedule().clone();
+        if active_coupon.is_some_and(|c| c.window.end <= s) {
+            active_coupon = None;
+        }
+        while let Some(&piece) = coupon_pieces.get(coupon_idx) {
+            if piece.window.start > s {
+                break;
+            }
+            coupon_idx += 1;
+            if active_coupon.is_some() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "ambiguous coupon coverage: more than one coupon window covers [{s}, {e})"
+                )));
+            }
+            active_coupon = Some(piece);
+        }
+        let chosen_coupon = active_coupon
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "no coupon window covers [{s}, {e}); coupon program must cover the \
+                     full [issue, maturity] horizon"
+                ))
+            })?
+            .piece;
+
+        while payment_stack.last().is_some_and(|top| top.window.end <= s) {
+            payment_stack.pop();
+        }
+        while let Some(&piece) = payment_pieces.get(payment_idx) {
+            if piece.window.start > s {
+                break;
+            }
+            payment_idx += 1;
+            if let Some(&top) = payment_stack.last()
+                && !top.window.contains_window(piece.window)
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "overlapping payment windows [{}, {}) and [{}, {}) cover [{s}, {e}) \
+                     without containment; nest payment windows or make them disjoint",
+                    top.window.start, top.window.end, piece.window.start, piece.window.end
+                )));
+            }
+            payment_stack.push(piece);
+        }
+        let split = payment_stack
+            .last()
+            .map(|p| p.piece.split)
+            .unwrap_or_else(|| chosen_coupon.coupon.coupon_type());
+        let schedule = chosen_coupon.coupon.schedule();
 
         let grid_anchor = match schedule.stub {
             StubKind::ShortFront | StubKind::LongFront => e,
             _ => s,
         };
-        let periods = build_compiled_periods(DateWindow::new(s, e), &schedule)?;
+        validate_accrual_grid(
+            s,
+            e,
+            schedule.stub,
+            schedule.end_of_month,
+            schedule.day_count,
+            schedule.roll_rule,
+        )?;
+        if schedule.payment_lag_days < 0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "payment_lag_days must be non-negative; got {}",
+                schedule.payment_lag_days
+            )));
+        }
+        let calendar = cal_cache.resolve(schedule.calendar_id.as_ref())?;
+        let periods = generate_compiled_periods_with_cal(
+            &BuildPeriodsParams::from_schedule(schedule, s, e, None),
+            calendar,
+        )?;
         let (Some(first), Some(last)) = (periods.first(), periods.last()) else {
             return Err(InputError::TooFewPoints.into());
         };
@@ -545,7 +581,6 @@ pub(super) fn compute_coupon_schedules(
             )));
         }
         previous_accrual_end = Some(last.period.accrual_end);
-        let calendar = calendar_by_id_strict(&schedule.calendar_id)?;
 
         match &chosen_coupon.coupon {
             CouponSpec::Fixed(fixed) => {
@@ -579,7 +614,7 @@ pub(super) fn compute_coupon_schedules(
                     split,
                     initial_rate: *initial_rate,
                     step_schedule,
-                    schedule: &schedule,
+                    schedule,
                     calendar,
                     periods: &periods,
                 }));
@@ -590,9 +625,8 @@ pub(super) fn compute_coupon_schedules(
                     coupon_type: split,
                     schedule: schedule.clone(),
                 };
-                if spec.rate_spec.compounding.unwrap_or_default()
-                    == super::FloatingLegCompounding::Simple
-                {
+                let is_overnight = spec.rate_spec.compounding.is_some_and(|c| c.is_overnight());
+                if !is_overnight {
                     let reset = spec.rate_spec.reset_frequency;
                     let payment = schedule.frequency;
                     let same_cadence =
@@ -617,18 +651,29 @@ pub(super) fn compute_coupon_schedules(
                     ));
                 }
                 let rate_params = FloatingRateParams::try_from(&spec.rate_spec)?;
-                let fixing_calendar_id = spec
+                let fixing_calendar_id = floating
                     .rate_spec
                     .fixing_calendar_id
                     .as_deref()
-                    .unwrap_or(&spec.schedule.calendar_id);
-                let fixing_calendar = calendar_by_id_strict(fixing_calendar_id)?;
+                    .unwrap_or(schedule.calendar_id.as_ref());
+                let fixing_calendar = if fixing_calendar_id == schedule.calendar_id.as_ref() {
+                    calendar
+                } else {
+                    cal_cache.resolve(fixing_calendar_id)?
+                };
+                let term_conventions = ResolvedTermConventions::compile(
+                    spec.rate_spec.index_id.as_str(),
+                    fixing_calendar_id,
+                    fixing_calendar,
+                    is_overnight,
+                )?;
                 let terminal = terminal_accrual_end(&periods, maturity);
                 float_schedules.push(FloatSchedule {
                     grid_anchor,
                     spec,
                     calendar,
                     fixing_calendar,
+                    term_conventions,
                     rate_params,
                     term_reset_starts: builder.term_reset_starts.clone(),
                     periods,

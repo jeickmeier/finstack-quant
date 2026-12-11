@@ -55,59 +55,88 @@ fn checked_fee_amount(
 pub(in crate::builder) fn emit_fees_on(
     d: Date,
     periodic_fees: &[PeriodicFee],
+    cursors: &mut [usize],
     outstanding: Decimal,
     outstanding_history: &[(Date, Decimal)],
     ccy: Currency,
     new_flows: &mut Vec<CashFlow>,
 ) -> finstack_quant_core::Result<()> {
-    for pf in periodic_fees {
-        let first = pf
+    if periodic_fees.is_empty() {
+        return Ok(());
+    }
+    for (pf, cursor) in periodic_fees.iter().zip(cursors.iter_mut()) {
+        while *cursor < pf.periods.len() && pf.periods[*cursor].period.accrual_end < d {
+            *cursor += 1;
+        }
+        if pf
             .periods
-            .partition_point(|entry| entry.period.accrual_end < d);
-        for entry in pf.periods[first..]
-            .iter()
-            .take_while(|entry| entry.period.accrual_end == d)
+            .get(*cursor)
+            .is_none_or(|entry| entry.period.accrual_end != d)
         {
-            let period = &entry.period;
-            let mut segments = super::balances::balance_segments(
-                outstanding_history,
-                period.accrual_start,
-                period.accrual_end,
-                outstanding,
-            );
-            if pf.accrual_basis == FeeAccrualBasis::PointInTime
-                && let Some(first) = segments.first().copied()
-            {
-                segments = vec![(period.accrual_start, period.accrual_end, first.2)];
+            continue;
+        }
+        let rate = pf.bp.as_f64() * 1e-4;
+        while let Some(entry) = pf.periods.get(*cursor) {
+            if entry.period.accrual_end != d {
+                break;
             }
-            for (accrual_start, accrual_end, effective_outstanding) in segments {
+            *cursor += 1;
+            let period = &entry.period;
+            let segments = if pf.accrual_basis == FeeAccrualBasis::PointInTime {
+                if period.accrual_start < period.accrual_end {
+                    let bal = super::balances::balance_at(
+                        outstanding_history,
+                        period.accrual_start,
+                        outstanding,
+                    );
+                    super::balances::BalanceSegments::Single([(
+                        period.accrual_start,
+                        period.accrual_end,
+                        bal,
+                    )])
+                } else {
+                    super::balances::BalanceSegments::Empty
+                }
+            } else {
+                super::balances::balance_segments(
+                    outstanding_history,
+                    period.accrual_start,
+                    period.accrual_end,
+                    outstanding,
+                )
+            };
+            let seg_slice = segments.as_slice();
+            if seg_slice.is_empty() {
+                continue;
+            }
+            let is_known_regular =
+                !entry.is_stub && pf.schedule.roll_rule == crate::builder::specs::RollRule::None;
+            let base_ctx = crate::builder::periods::period_day_count_context(
+                period,
+                pf.calendar,
+                crate::builder::periods::AccrualConventions {
+                    grid_anchor: (pf.schedule.day_count == DayCount::ActActIsma)
+                        .then_some(pf.grid_anchor),
+                    is_known_regular,
+                    ..crate::builder::periods::AccrualConventions::from_schedule(&pf.schedule)
+                },
+                false,
+            )?;
+            let full_period = (period.accrual_start, period.accrual_end);
+            for &(accrual_start, accrual_end, effective_outstanding) in seg_slice {
                 let is_termination_date = pf.terminal_accrual_end == Some(accrual_end);
-                let full_period = (period.accrual_start, period.accrual_end);
-                let day_count_ctx = crate::builder::periods::period_day_count_context(
-                    period,
-                    pf.calendar,
-                    crate::builder::periods::AccrualConventions {
-                        grid_anchor: (pf.schedule.day_count == DayCount::ActActIsma)
-                            .then_some(pf.grid_anchor),
-                        ..crate::builder::periods::AccrualConventions::from_schedule(&pf.schedule)
-                    },
-                    is_termination_date,
-                )?;
-                let accrual = crate::builder::schedule_cashflow_accrual(
-                    accrual_start,
-                    accrual_end,
-                    pf.schedule.day_count,
-                    None,
-                    super::accrual_context_state(
-                        &pf.schedule,
-                        day_count_ctx.coupon_period,
-                        is_termination_date,
-                    )?,
-                    pf.grid_anchor,
-                    pf.schedule.end_of_month,
-                )?;
+                let day_count_ctx = finstack_quant_core::dates::DayCountContext {
+                    end_is_termination_date: Some(is_termination_date),
+                    ..base_ctx
+                };
                 let yf = if pf.schedule.day_count == DayCount::ActActIsma {
-                    accrual.year_fraction()?
+                    crate::builder::date_generation::icma_sliced_year_fraction(
+                        accrual_start,
+                        accrual_end,
+                        day_count_ctx,
+                        Some(pf.schedule.end_of_month),
+                        Some(pf.grid_anchor),
+                    )?
                 } else {
                     crate::builder::periods::contractual_accrual(
                         pf.schedule.day_count,
@@ -133,11 +162,26 @@ pub(in crate::builder) fn emit_fees_on(
                 };
 
                 let yf_dec = f64_to_decimal(yf)?;
-                let fee_amt_dec = checked_fee_amount(base_amt, pf.bp, yf_dec)?;
-
-                let rate = pf.bp.as_f64() * 1e-4;
+                let fee_amt_dec = if base_amt.is_zero() || pf.bp.is_zero() || yf_dec.is_zero() {
+                    Decimal::ZERO
+                } else {
+                    checked_fee_amount(base_amt, pf.bp, yf_dec)?
+                };
 
                 if !fee_amt_dec.is_zero() {
+                    let accrual = crate::builder::schedule_cashflow_accrual(
+                        accrual_start,
+                        accrual_end,
+                        pf.schedule.day_count,
+                        None,
+                        super::accrual_context_state(
+                            &pf.schedule,
+                            day_count_ctx.coupon_period,
+                            is_termination_date,
+                        )?,
+                        pf.grid_anchor,
+                        pf.schedule.end_of_month,
+                    )?;
                     new_flows.push(
                         CashFlowParams::new(
                             period.payment_date,
@@ -231,6 +275,7 @@ mod tests {
         emit_fees_on(
             end,
             &[fee],
+            &mut [0],
             Decimal::ZERO,
             &[(start, dec!(1000000)), (event, Decimal::ZERO)],
             Currency::USD,
@@ -263,6 +308,7 @@ mod tests {
         emit_fees_on(
             payment,
             &[pf],
+            &mut [0],
             outstanding,
             &history,
             Currency::USD,
@@ -302,6 +348,7 @@ mod tests {
         emit_fees_on(
             payment,
             &[pf_pit],
+            &mut [0],
             outstanding,
             &history,
             Currency::USD,
@@ -321,6 +368,7 @@ mod tests {
         emit_fees_on(
             payment,
             &[pf_twa],
+            &mut [0],
             outstanding,
             &history,
             Currency::USD,
@@ -360,6 +408,7 @@ mod tests {
         emit_fees_on(
             payment,
             &[pf],
+            &mut [0],
             dec!(500000),
             &history,
             Currency::USD,
@@ -404,6 +453,7 @@ mod tests {
         emit_fees_on(
             payment,
             &[pf],
+            &mut [0],
             dec!(500000),
             &history,
             Currency::USD,
@@ -448,6 +498,7 @@ mod tests {
         emit_fees_on(
             payment,
             &[pf],
+            &mut [0],
             dec!(800000), // live balance after same-date amortization
             &history,
             Currency::USD,
@@ -485,6 +536,7 @@ mod tests {
         emit_fees_on(
             payment,
             &[pf],
+            &mut [0],
             dec!(1000000),
             &history,
             Currency::USD,
