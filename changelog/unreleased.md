@@ -38,8 +38,10 @@
   are documented as diagnostics for testing a pricer and a curve, not market
   risk measures; their values did not move.
 - **Breaking.** `hazard01` and `bucketed_hazard01` no longer reach portfolio
-  totals or attribution. Portfolios and composites scale them by holding size
-  per position and publish no total. Metrics-based attribution drops
+  totals or attribution. A portfolio position reports them scaled by its
+  holding and the book publishes no total. A composite leaves them off its
+  metric menu, and a composite or primitive-exposure request that names one
+  is an error ("non-additive"), as for `delta`. Metrics-based attribution drops
   `hazard01` from its default metric menu and no longer pairs either key with
   hazard-intensity moves: credit is attributed in quote space only, and a
   hazard curve with no quotes leaves its credit P&L in residual with a

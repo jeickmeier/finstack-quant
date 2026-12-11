@@ -1184,6 +1184,28 @@ fn direct_hazard_sensitivities_are_never_an_attribution_factor() {
             result.meta.notes
         );
     }
+
+    // Hazard clocks that cannot be compared do not fail attribution either:
+    // the optional movement diagnostic skips them, with or without the key.
+    let snapshot = |calendar: &str| {
+        let curve = HazardCurve::builder("HZ")
+            .base_date(base)
+            .day_count(DayCount::Bus252)
+            .calendar_id(calendar)
+            .recovery_rate(0.4)
+            .knots([(1.0, 0.03)])
+            .build()
+            .unwrap();
+        MarketContext::new().insert(curve).unwrap()
+    };
+    let (usny, gblo) = (snapshot("usny"), snapshot("gblo"));
+    let with_key = ValuationResult::stamped(inst.id(), base, value)
+        .with_measures(IndexMap::from([(MetricId::Hazard01, 50.0)]));
+    for opening in [&closing, &with_key] {
+        assert!(
+            attribute_pnl_metrics_based(&inst, &usny, &gblo, opening, &closing, base, base).is_ok()
+        );
+    }
 }
 
 /// `Vanna` (∂²V/∂S_abs∂σ, per unit spot per vol point) must NOT be used as

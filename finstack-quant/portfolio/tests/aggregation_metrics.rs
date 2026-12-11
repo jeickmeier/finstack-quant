@@ -974,3 +974,95 @@ fn direct_and_wrapped_eur_shares_are_quantities_in_usd_book() {
         }
     }
 }
+
+/// `hazard01` bumps hazard intensities directly. It is a testing diagnostic,
+/// so a position reports it scaled by its holding and the book publishes no
+/// total, and an exposure report refuses it.
+#[test]
+fn direct_hazard_diagnostic_is_position_sized_and_never_totalled() {
+    use finstack_quant_core::dates::{DayCount, Tenor};
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
+    use finstack_quant_portfolio::valuation::{PortfolioValuationOptions, RequestedMetrics};
+    use finstack_quant_valuations::instruments::fixed_income::revolving_credit::{
+        DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
+    };
+
+    let as_of = base_date();
+    let usd = |amount: f64| Money::new(amount, Currency::USD).expect("valid money fixture");
+    let facility: Arc<dyn Instrument> = Arc::new(
+        RevolvingCredit::builder()
+            .id("RCF".into())
+            .commitment(usd(10_000_000.0))
+            .drawn(usd(4_000_000.0))
+            .issue_date(as_of)
+            .maturity(as_of + time::Duration::days(5 * 365))
+            .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.05 })
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations::metrics::returns::YieldBasis::Act360)
+            .frequency(Tenor::quarterly())
+            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+            .fees(RevolvingCreditFees::default())
+            .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
+            .discount_curve_id("USD".into())
+            .credit_curve_id_opt(Some("HZ".into()))
+            .recovery_rate(0.4)
+            .leq(0.5)
+            .build()
+            .expect("revolver"),
+    );
+    let market = market_with_usd()
+        .insert(HazardCurve::flat("HZ", as_of, 0.02, 0.4, DayCount::Act365F).expect("hazard"))
+        .expect("insert market curve");
+    let position = |id: &str, quantity: f64| {
+        Position::new(
+            id,
+            "E1",
+            "RCF",
+            Arc::clone(&facility),
+            quantity,
+            PositionUnit::Units,
+        )
+        .unwrap()
+    };
+    let portfolio = Portfolio::builder("P")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("E1"))
+        .position(position("LONG", 1.0))
+        .position(position("SHORT", -3.0))
+        .build()
+        .unwrap();
+    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market,
+        &FinstackConfig::default(),
+        &PortfolioValuationOptions {
+            metrics: RequestedMetrics::StandardPlus(vec![MetricId::Hazard01]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
+
+    let row = |id: &str| {
+        let position = metrics.get_position_metrics(id).unwrap();
+        let (key, value) = position
+            .metrics
+            .iter()
+            .find(|(key, _)| key.as_str().starts_with("hazard01"))
+            .expect("hazard01 on the position");
+        (key.clone(), *value)
+    };
+    let (key, long) = row("LONG");
+    let (_, short) = row("SHORT");
+    assert!(long.abs() > 1e-6, "{long}");
+    assert!(
+        (short + 3.0 * long).abs() < 1e-9 * long.abs(),
+        "{short} vs {long}"
+    );
+    assert!(
+        metrics.get_total(key.as_str()).is_none(),
+        "{key} must not be totalled"
+    );
+    assert!(metrics.get_total("hazard01").is_none());
+}
