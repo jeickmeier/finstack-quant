@@ -4931,7 +4931,7 @@ export default [
     "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/11",
     "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/11",
     "const": "hazard_rate",
-    "description": "One basis point on the hazard intensity."
+    "description": "One basis point on the hazard intensity, with no quote replay. A\ndiagnostic for testing, not a market shock."
   },
   {
     "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/2",
@@ -4973,7 +4973,7 @@ export default [
     "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/8",
     "source": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json#/$defs/ShockBasis/oneOf/8",
     "const": "par_spread",
-    "description": "One basis point on par CDS quotes with hazard recalibration."
+    "description": "One basis point on par CDS quotes with hazard recalibration. The only\nmarket credit spread shock on a hazard curve."
   },
   {
     "path": "#/$defs/d_cc995d1854de6d7b1398/oneOf/9",
@@ -5018,7 +5018,7 @@ export default [
     "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/11",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/11",
     "const": "hazard_rate",
-    "description": "One basis point on the hazard intensity."
+    "description": "One basis point on the hazard intensity, with no quote replay. A\ndiagnostic for testing, not a market shock."
   },
   {
     "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/2",
@@ -5060,7 +5060,7 @@ export default [
     "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/8",
     "source": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json#/$defs/ShockBasis/oneOf/8",
     "const": "par_spread",
-    "description": "One basis point on par CDS quotes with hazard recalibration."
+    "description": "One basis point on par CDS quotes with hazard recalibration. The only\nmarket credit spread shock on a hazard curve."
   },
   {
     "path": "#/$defs/d_d37ed0550ddc52d49f85/oneOf/9",

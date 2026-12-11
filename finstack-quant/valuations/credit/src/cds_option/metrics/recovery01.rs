@@ -3,9 +3,9 @@
 //! Computes Recovery01 (recovery rate sensitivity) using finite differences.
 //! Recovery01 measures the change in PV for a 1% (100bp) change in recovery rate.
 //!
-//! When the hazard curve carries its bootstrap par-spread quotes, Recovery01
-//! reboots the hazard curve under the bumped recovery so quoted spreads remain
-//! invariant. Curves without par quotes fall back to a frozen-curve local bump.
+//! Recovery01 holds the quoted par spreads constant and re-bootstraps the
+//! hazard curve under the bumped recovery. A curve without par quotes is an
+//! error.
 //! The finite-difference scheme and the bump bounds are the shared ones
 //! ([`finstack_quant_valuations_core::metrics::sensitivities::recovery01`]).
 

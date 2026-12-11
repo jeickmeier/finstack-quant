@@ -19,9 +19,28 @@
 - `ir_convexity` and `inflation_convexity` report unit `currency` (was
   `unknown`), matching their native-money aggregation.
 - `recovery01` aggregates as native money on every instrument that reports
-  it, so portfolios and composites scale it by holding size and total it. A
-  total over hazard curves that mix quoted and hand-built knots adds a
-  recalibrated bump to a frozen-curve bump.
+  it, so portfolios and composites scale it by holding size and total it.
+
+### Credit risk holds or moves quotes and recalibrates
+
+- **Breaking.** `recovery01` has one definition on every hazard-priced
+  instrument (CDS, CDS index, CDS option, CDS tranche, bond, term loan,
+  revolver): hold the credit spread quotes constant, shock the recovery rate
+  by 0.01 and recalibrate the hazard rates used for pricing. A hazard curve
+  built directly from hazard rates has no quotes to hold, so `recovery01` on
+  it is now an error ("requires a lossless calibration recipe"), as `cs01`
+  already is. It used to bump recovery on frozen hazard rates, which could
+  differ from the recalibrated figure by 2-5x or more. Structured credit has
+  no hazard curve and still bumps the pool recovery assumption.
+- The only market credit spread sensitivity on a hazard curve is `cs01` and
+  `bucketed_cs01`: bump the par CDS quotes and recalibrate. A CS01 never comes
+  from a direct bump of hazard intensities. `hazard01` and `bucketed_hazard01`
+  are documented as diagnostics for testing a pricer and a curve, not market
+  risk measures; their values did not move.
+- The replay discounts on the curve the quotes were bootstrapped on, so a bond
+  or loan must name that discount curve for `recovery01`, as for `cs01`.
+- Rust module `finstack_quant_valuations_fixed_income::cs01_direct_hazard` is
+  renamed `hazard01`.
 
 ### Metric keys are consolidated onto canonical identifiers
 

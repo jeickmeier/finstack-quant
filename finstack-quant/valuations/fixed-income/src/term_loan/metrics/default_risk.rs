@@ -37,9 +37,9 @@ fn hazard_curve_id(
 /// curve's recovery rate.
 ///
 /// A central finite difference of the full tree PV at `R ± 0.01`, one-sided at a
-/// bound. A curve carrying its calibration recipe is re-bootstrapped to the same
-/// par spreads at the bumped recovery; a hand-built curve keeps its hazard rates.
-/// A quoted loan is held at its calibrated spread, as CS01 is.
+/// bound. The curve is re-bootstrapped to the same par spreads at the bumped
+/// recovery; a hand-built curve has no quotes to hold and is an error. A
+/// quoted loan is held at its calibrated spread, as CS01 is.
 pub(super) struct TermLoanRecovery01Calculator;
 
 impl MetricCalculator for TermLoanRecovery01Calculator {

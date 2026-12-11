@@ -157,8 +157,9 @@ const cases = {
   ),
   // OAS and the call value need the tree; the breakeven here is in yield.
   callable: card(callable, "tree", horizon("ytm")),
-  // Hazard-priced: recovery01 and jump to default price, while CS01 needs a
-  // calibration recipe this curve lacks, and so does a z-spread breakeven over it.
+  // Hazard-priced: jump to default prices, while CS01 and recovery01 hold or
+  // move par quotes and need a calibration recipe this curve lacks, and so does
+  // a z-spread breakeven over it.
   hazard: card(
     withSpec(bullet, { credit_curve_id: "ACME-HAZARD" }),
     "hazard_rate",

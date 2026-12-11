@@ -2913,7 +2913,7 @@
         },
         {
           "const": "par_spread",
-          "description": "One basis point on par CDS quotes with hazard recalibration.",
+          "description": "One basis point on par CDS quotes with hazard recalibration. The only\nmarket credit spread shock on a hazard curve.",
           "type": "string"
         },
         {
@@ -2928,7 +2928,7 @@
         },
         {
           "const": "hazard_rate",
-          "description": "One basis point on the hazard intensity.",
+          "description": "One basis point on the hazard intensity, with no quote replay. A\ndiagnostic for testing, not a market shock.",
           "type": "string"
         }
       ]

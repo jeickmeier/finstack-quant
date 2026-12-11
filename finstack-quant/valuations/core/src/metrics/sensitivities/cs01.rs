@@ -37,7 +37,10 @@
 //! the decomposition, not an artefact.
 //!
 //! Standard CS01 requires a lossless calibration recipe and rejects
-//! directly-specified or otherwise unreplayable hazard curves.
+//! directly-specified or otherwise unreplayable hazard curves. Bumping the
+//! quotes and recalibrating is the only valid market CS01 on a hazard curve.
+//! A direct bump of hazard intensities is published as `hazard01`, a
+//! diagnostic for testing, and never under a `cs01` key.
 //!
 //! # Units and Sign Convention
 //!
@@ -72,7 +75,8 @@ use std::sync::Arc;
 /// Minimum bump size threshold (in basis points) to avoid division by near-zero.
 const MIN_BUMP_BP_THRESHOLD: f64 = 1e-10;
 
-/// Require a lossless calibration recipe for quote-space spread risk.
+/// Require a lossless calibration recipe for a sensitivity that holds or
+/// moves the par-spread quotes and recalibrates (CS01 and `recovery01`).
 pub fn require_hazard_replay(
     hazard: &HazardCurve,
     operation: &str,
@@ -87,7 +91,7 @@ pub fn require_hazard_replay(
              hazard rates)",
             hazard.id()
         ),
-        category: "cs01_rebootstrap".to_string(),
+        category: "hazard_replay".to_string(),
     })
 }
 

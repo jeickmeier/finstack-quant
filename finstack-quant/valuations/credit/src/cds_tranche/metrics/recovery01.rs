@@ -10,18 +10,12 @@
 //!
 //! ## Hazard Curve Recalibration
 //!
-//! When the index hazard curve carries a stored `hazard_calibration` recipe,
-//! the bumped recovery is propagated through a full re-bootstrap of the index
-//! survival curve so the observed CDS index spreads remain consistent. This
-//! captures the indirect `h ≈ S/(1-R)` effect that dominates the recovery
-//! sensitivity for distressed indices.
-//!
-//! When the curve has no `hazard_calibration` recipe (e.g. a hand-built knot
-//! curve used in tests), the calculator falls back to a frozen-curve bump: only
-//! the index-level recovery rate is updated and the survival curve is
-//! reused unchanged. This produces a *partial* recovery sensitivity that,
-//! for spread-bootstrapped curves, typically understates the true value
-//! by 2-5x.
+//! The index spread quotes are held constant: the bumped recovery goes
+//! through a full re-bootstrap of the index survival curve from its stored
+//! `hazard_calibration` recipe. This captures the indirect `h ≈ S/(1-R)`
+//! effect that dominates the recovery sensitivity for distressed indices. An
+//! index hazard curve with no recipe (a hand-built knot curve) has no quotes
+//! to hold, so the request is an error.
 //!
 //! Per-issuer hazard curves with distinct curve IDs remain frozen because
 //! they represent independent single-name quotes. Issuers referencing the
@@ -34,6 +28,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::metrics::sensitivities::cs01::require_hazard_replay;
 use finstack_quant_valuations_core::metrics::sensitivities::recovery01::{
     RecoveryReplayTerms, rebootstrap_hazard_at_recovery, recovery01_fd,
 };
@@ -43,32 +38,32 @@ use std::sync::Arc;
 /// Recovery01 calculator for CDS Tranche.
 pub(crate) struct Recovery01Calculator;
 
-/// Build a market with the index recovery bumped and, when `recalibrate` is set,
-/// the index hazard curve re-bootstrapped at that recovery.
+/// Build a market with the index recovery bumped and the index hazard curve
+/// re-bootstrapped to its quotes at that recovery.
 fn market_with_recovery(
     context: &MetricContext,
     tranche: &CdsTranche,
     original_index: &CreditIndexData,
     new_recovery: f64,
-    recalibrate: bool,
 ) -> Result<MarketContext> {
     let mut market = context.curves.as_ref().clone();
-    let mut builder = original_index.to_builder().recovery_rate(new_recovery);
-    if recalibrate {
-        let terms = RecoveryReplayTerms::on_discount_curve(tranche.discount_curve_id.clone());
-        let label = format!("CDS tranche '{}' Recovery01", tranche.id);
-        let recalibrated = rebootstrap_hazard_at_recovery(
-            context,
-            &context.curves,
-            Arc::clone(original_index.index_credit_curve()),
-            new_recovery,
-            &terms,
-            &label,
-        )?;
-        builder = builder.index_credit_curve(Arc::clone(&recalibrated));
-        market.insert_mut(recalibrated)?;
-    }
-    let bumped_index = builder.build()?;
+    let terms = RecoveryReplayTerms::on_discount_curve(tranche.discount_curve_id.clone());
+    let label = format!("CDS tranche '{}' Recovery01", tranche.id);
+    require_hazard_replay(original_index.index_credit_curve(), &label)?;
+    let recalibrated = rebootstrap_hazard_at_recovery(
+        context,
+        &context.curves,
+        Arc::clone(original_index.index_credit_curve()),
+        new_recovery,
+        &terms,
+        &label,
+    )?;
+    let bumped_index = original_index
+        .to_builder()
+        .recovery_rate(new_recovery)
+        .index_credit_curve(Arc::clone(&recalibrated))
+        .build()?;
+    market.insert_mut(recalibrated)?;
     market.insert_credit_index(&tranche.credit_index_id, bumped_index)
 }
 
@@ -79,19 +74,9 @@ impl MetricCalculator for Recovery01Calculator {
             crate::cds_tranche::CdsTranchePricer::for_tranche(tranche, &context.curves)?
                 .resolve_index(tranche, &context.curves)?;
         let base_recovery = original_index.recovery_rate();
-        let recalibrate = original_index
-            .index_credit_curve()
-            .hazard_calibration()
-            .is_some();
 
         recovery01_fd(base_recovery, context.base_value.amount(), |recovery| {
-            let bumped = market_with_recovery(
-                context,
-                tranche,
-                original_index.as_ref(),
-                recovery,
-                recalibrate,
-            )?;
+            let bumped = market_with_recovery(context, tranche, original_index.as_ref(), recovery)?;
             Ok(tranche.value(&bumped, context.as_of)?.amount())
         })
     }

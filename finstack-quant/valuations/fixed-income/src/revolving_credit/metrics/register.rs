@@ -46,15 +46,15 @@ pub(crate) fn register_revolving_credit_metrics(
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
             // CS01: with a credit curve, requires quote-space replay via its
             // calibration recipe; without one, falls back to z-spread CS01.
-            // Hazard01 measures direct intensity bp sensitivity directly.
+            // Hazard01 is a direct intensity bump, a diagnostic for testing.
             (Cs01, crate::cs01_z_spread::ZSpreadParallelCs01::<
                 crate::revolving_credit::RevolvingCredit,
             >::hazard_when_credit_curve()),
             (BucketedCs01, crate::cs01_z_spread::ZSpreadBucketedCs01::<
                 crate::revolving_credit::RevolvingCredit,
             >::hazard_when_credit_curve()),
-            (Hazard01, crate::cs01_direct_hazard::DirectHazardParallelHazard01),
-            (BucketedHazard01, crate::cs01_direct_hazard::DirectHazardBucketedHazard01),
+            (Hazard01, crate::hazard01::DirectHazardParallelHazard01),
+            (BucketedHazard01, crate::hazard01::DirectHazardBucketedHazard01),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
             (Recovery01, super::exposure::Recovery01Calculator),
             (JumpToDefault, super::exposure::JumpToDefaultCalculator),

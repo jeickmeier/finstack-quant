@@ -5,17 +5,12 @@
 //!
 //! ## Hazard Curve Recalibration
 //!
-//! Mirrors the single-name CDS Recovery01 methodology: when a hazard curve
-//! carries a stored `hazard_calibration` recipe, the bumped recovery is propagated
-//! through a full re-bootstrap of the survival curve so the observed spreads remain
-//! consistent. This captures the indirect `h ≈ S/(1-R)` effect that dominates
-//! the recovery sensitivity.
-//!
-//! When a curve has no `hazard_calibration` recipe (e.g. a hand-built knot curve), the
-//! calculator falls back to a "frozen-curve" bump: the recovery is bumped on
-//! the instrument and the curve's recovery metadata is realigned, but the λ
-//! knots are reused unchanged. That partial sensitivity typically understates
-//! the true value by 2-5x for spread-bootstrapped curves.
+//! Mirrors the single-name CDS Recovery01 methodology: the quoted spreads are
+//! held constant and the bumped recovery is propagated through a full
+//! re-bootstrap of each survival curve from its stored `hazard_calibration`
+//! recipe. This captures the indirect `h ≈ S/(1-R)` effect that dominates the
+//! recovery sensitivity. A curve with no recipe (a hand-built knot curve) has
+//! no quotes to hold, so the request is an error.
 
 use crate::cds::metrics::market_doc_clause;
 use crate::cds_index::{CdsIndex, IndexPricing};

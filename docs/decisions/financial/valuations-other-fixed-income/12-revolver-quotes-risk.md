@@ -1,5 +1,11 @@
 # VALUATIONS-OTHER-FIXED-INCOME-12: Revolver quote schedules, exposure and draw-option attribution
 
+> **Amended 2026-12-11 (owner).** `recovery01` has one definition: hold the
+> credit spread quotes constant, shock the recovery rate and recalibrate the
+> hazard rates used for pricing. The frozen-intensity election in this record
+> is withdrawn, and a hazard curve with no quotes to replay is an error. See
+> [credit sensitivities](../valuations-framework/credit-sensitivities.md).
+
 - **Decision status:** Accepted 2026-11-14 — full checked revolver quotes, exposure and risk package. Required quote compounding was previously accepted (O6, 2026-11-12).
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - **Implementation status:** Observed in the entry points and kernels linked below. Reconciliation to the accepted contract is pending.

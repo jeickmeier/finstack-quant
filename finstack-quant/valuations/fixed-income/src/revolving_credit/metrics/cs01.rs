@@ -7,8 +7,9 @@
 //! - **With** a replayable credit curve, a par-spread bump followed by hazard
 //!   rebootstrap moves the PV, so CS01 is reported via the canonical
 //!   [`GenericParallelCs01`] calculator. An analyst-built curve without a
-//!   calibration recipe gets a direct hazard-rate bump instead
-//!   (`crate::cs01_direct_hazard`).
+//!   calibration recipe has no CS01: the request is an error. Its direct
+//!   hazard-rate bump is the separate testing diagnostic `hazard01`
+//!   (`crate::hazard01`).
 //! - **Without** a credit curve, survival is identically `1.0` and the recovery
 //!   leg vanishes, so the canonical CS01 is zero. Credit-spread risk is then
 //!   reported via the market-standard z-spread bump in

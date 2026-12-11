@@ -773,7 +773,7 @@ fn test_metrics_scale_with_notional() {
 #[test]
 fn test_recovery01_metric_via_price_with_metrics() {
     let tranche = mezzanine_tranche();
-    let market = standard_market_context();
+    let market = replayable_market_context();
     let as_of = base_date();
 
     let result = tranche
@@ -781,9 +781,19 @@ fn test_recovery01_metric_via_price_with_metrics() {
             &market,
             as_of,
             &[MetricId::Recovery01],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
+            crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("Recovery01 calculation should succeed");
+
+    let error = tranche
+        .price_with_metrics(
+            &standard_market_context(),
+            as_of,
+            &[MetricId::Recovery01],
+            crate::instruments::test_support::credit::pricing_options(),
+        )
+        .expect_err("a hand-built index curve has no quotes to hold");
+    assert!(error.to_string().contains("calibration recipe"), "{error}");
 
     let recovery01 = *result
         .measures

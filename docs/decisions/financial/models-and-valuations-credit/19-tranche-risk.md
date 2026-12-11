@@ -1,5 +1,11 @@
 # MODELS-AND-VALUATIONS-CREDIT-19: Tranche spread, quote, rate, correlation, recovery and default risk
 
+> **Amended 2026-12-11 (owner).** `recovery01` has one definition: hold the
+> credit spread quotes constant, shock the recovery rate and recalibrate the
+> hazard rates used for pricing. The frozen-intensity election in this record
+> is withdrawn, and a hazard curve with no quotes to replay is an error. See
+> [credit sensitivities](../valuations-framework/credit-sensitivities.md).
+
 - Decision status: **Accepted — complete checked tranche risk and default scenarios package, 2026-11-13**.
 - Implementation status: Accepted target. The observed behavior appears below.
 - Validation status: Source and primary references inspected. Independent arithmetic examples executed. Production repricing, replay, market benchmarks and host parity remain open.

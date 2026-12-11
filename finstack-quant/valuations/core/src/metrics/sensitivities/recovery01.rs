@@ -12,15 +12,19 @@
 //!
 //! ## Hazard curve recalibration
 //!
-//! When the hazard curve carries the par-spread quotes it was bootstrapped
-//! from, the bumped recovery goes through a full re-bootstrap of the survival
-//! curve so the observed CDS spreads stay consistent. This captures the
-//! indirect `h ≈ S/(1-R)` effect that dominates the recovery sensitivity of a
-//! distressed credit. A curve with no stored recipe (a hand-built knot curve)
-//! takes a frozen-curve bump: the hazard rates are unchanged and only the
-//! recovery moves. The two can differ greatly. A CDS's frozen sensitivity
-//! typically understates the recalibrated one by 2-5x; a par bond's overstates
-//! it, because at fixed spreads the higher hazard rate offsets most of the gain.
+//! `recovery01` holds the credit spread quotes constant, shocks the recovery
+//! rate and recalibrates the hazard rates the instrument prices on. The bumped
+//! recovery goes through a full re-bootstrap of the survival curve from the
+//! par-spread quotes the hazard curve carries, so the observed CDS spreads
+//! stay consistent. This captures the indirect `h ≈ S/(1-R)` effect that
+//! dominates the recovery sensitivity of a distressed credit.
+//!
+//! A curve with no stored recipe (a hand-built knot curve) has no quotes to
+//! hold, so `recovery01` on it is an error, as CS01 is. Holding its hazard
+//! rates instead would answer a different question: a CDS's frozen-curve
+//! sensitivity typically understates the recalibrated one by 2-5x, and a par
+//! bond's overstates it, because at fixed spreads the higher hazard rate
+//! offsets most of the gain.
 
 use crate::market::conventions::CdsValuationConvention;
 use crate::market::conventions::ids::CdsDocClause;
@@ -175,9 +179,8 @@ pub fn rebootstrap_hazard_at_recovery(
         })
 }
 
-/// `market` with hazard curve `hazard_id` re-expressed at `recovery`: a full
-/// par-spread re-bootstrap when the curve carries its calibration recipe, a
-/// frozen-curve recovery realignment (λ knots unchanged) otherwise.
+/// `market` with hazard curve `hazard_id` re-bootstrapped to its par-spread
+/// quotes at `recovery`.
 ///
 /// # Arguments
 ///
@@ -185,13 +188,14 @@ pub fn rebootstrap_hazard_at_recovery(
 /// * `market` - Market to copy, holding the hazard curve.
 /// * `hazard_id` - Hazard curve to re-express.
 /// * `recovery` - New curve recovery rate, as a decimal in `[0, 1)`.
-/// * `terms` - Deal terms of the re-bootstrap; unused for a frozen curve.
+/// * `terms` - Deal terms of the re-bootstrap.
 /// * `label` - Prefix of the re-bootstrap error message.
 ///
 /// # Errors
 ///
 /// Returns not-found when the curve is missing, and a calibration error when
-/// the re-bootstrap fails. There is no silent fallback to a frozen curve.
+/// the curve carries no calibration recipe or the re-bootstrap fails. There is
+/// no fallback to a frozen curve.
 pub fn market_with_recovery(
     context: &MetricContext,
     market: &Arc<MarketContext>,
@@ -201,15 +205,7 @@ pub fn market_with_recovery(
     label: &str,
 ) -> Result<MarketContext> {
     let hazard = market.get_hazard(hazard_id)?;
-    if hazard.hazard_calibration().is_none() {
-        // Frozen-curve fallback: reuse the hazard curve's λ knots unchanged
-        // but realign its `recovery_rate` metadata with the bumped trade
-        // recovery. Without this a pricer's recovery-consistency guard rejects
-        // the (trade, curve) pair; the λ knots are untouched so the priced PV
-        // is exactly the documented LGD-only sensitivity.
-        let frozen = hazard.with_recovery_rate(recovery)?;
-        return market.as_ref().clone().insert(frozen);
-    }
+    super::cs01::require_hazard_replay(hazard.as_ref(), label)?;
     let recalibrated =
         rebootstrap_hazard_at_recovery(context, market, hazard, recovery, terms, label)?;
     market

@@ -25,6 +25,7 @@ from typing import Any
 
 import pytest
 
+from finstack_quant.calibration import calibrate
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.market_data import (
@@ -218,11 +219,28 @@ def _default_risk_case() -> dict[str, Any]:
     }
     specs = {name: json.loads(example.to_json()) for name, example in examples.items()}
     specs["RevolvingCredit"]["instrument"]["spec"]["rate"] = {"fixed": {"rate": 0.05}}
-    market = MarketContext().insert(HazardCurve.flat("HY-CREDIT", as_of, 0.02, 0.4, "act_365f"))
+    # Recovery01 holds the par quotes and recalibrates, so the hazard curve has
+    # to carry them: a directly built curve is an error.
+    envelope = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "finstack-quant/calibration/examples/market_bootstrap/03_single_name_hazard.json"
+        ).read_text()
+    )
+    envelope.pop("$schema", None)
+    for step in envelope["plan"]["steps"]:
+        step["base_date"] = as_of.isoformat()
+        if step["kind"] == "hazard":
+            step.update({"id": "HY-CREDIT", "curve_id": "HY-CREDIT"})
+    market = calibrate(envelope).market
     for spec in specs.values():
         spec["instrument"]["spec"]["credit_curve_id"] = "HY-CREDIT"
+        # The replay discounts on the curve the quotes were bootstrapped on.
+        # The example's own curve stays for the bond that is not hazard-priced.
         curve_id = spec["instrument"]["spec"]["discount_curve_id"]
-        market = market.insert(DiscountCurve.flat(curve_id, as_of, 0.04, "act_365f"))
+        if curve_id != "USD-OIS":
+            market = market.insert(DiscountCurve.flat(curve_id, as_of, 0.04, "act_365f"))
+        spec["instrument"]["spec"]["discount_curve_id"] = "USD-OIS"
     cases = {}
     for name, spec in specs.items():
         instrument = getattr(ins, name).from_json(json.dumps(spec))

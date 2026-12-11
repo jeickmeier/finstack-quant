@@ -2849,7 +2849,7 @@
   ],
   "hostContract": {
     "source": "finstack-quant-wasm/schemas/host/1/valuation_result.schema.json",
-    "sha256": "3c880ddb0fbdb606c48099bf0336c4198df18080672c58ab5c96cd781f4846d7"
+    "sha256": "289dab5c3751b5458c4f5508d8b6d16009b4930d4e7210906f76f6afc6bd4dbb"
   },
   "details": [
     {

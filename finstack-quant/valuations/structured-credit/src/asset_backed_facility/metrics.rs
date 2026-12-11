@@ -9,11 +9,11 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricRegistry};
 use finstack_quant_valuations_core::pricer::InstrumentType;
-use finstack_quant_valuations_fixed_income::cs01_direct_hazard::{
-    DirectHazardBucketedHazard01, DirectHazardParallelHazard01,
-};
 use finstack_quant_valuations_fixed_income::cs01_z_spread::{
     ZSpreadBucketedCs01, ZSpreadCs01, ZSpreadCs01Inputs, ZSpreadParallelCs01,
+};
+use finstack_quant_valuations_fixed_income::hazard01::{
+    DirectHazardBucketedHazard01, DirectHazardParallelHazard01,
 };
 
 impl ZSpreadCs01 for AssetBackedFacility {

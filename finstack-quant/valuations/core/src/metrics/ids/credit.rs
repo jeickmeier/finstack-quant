@@ -59,9 +59,11 @@ impl MetricId {
 
     /// PV change per +1% (0.01 absolute) recovery-rate move.
     ///
-    /// On a hazard-priced bond or loan the hazard curve is re-bootstrapped to its
-    /// par spreads when it carries a recipe, as for a CDS, and held otherwise. It
-    /// is an error on one not hazard-priced.
+    /// Holds the credit spread quotes constant, shocks the recovery rate and
+    /// re-bootstraps the hazard curve the instrument prices on. It is an error
+    /// on a hazard curve with no calibration recipe (a hand-built curve has no
+    /// quotes to hold) and on an instrument not hazard-priced. Structured
+    /// credit has no hazard curve and bumps the pool recovery assumption.
     ///
     /// Units: currency.
     pub const Recovery01: Self = Self(Cow::Borrowed("recovery01"));

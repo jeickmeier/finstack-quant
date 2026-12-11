@@ -94,10 +94,10 @@ fn hazard_curve_id(
 ///
 /// A central finite difference of the full PV at `R ± 0.01`, one-sided at a bound.
 /// The convention is the shared one
-/// ([`finstack_quant_valuations_core::metrics::sensitivities::recovery01`]): a
-/// curve carrying its calibration recipe is re-bootstrapped to the same par spreads
-/// with its recovery moved by the same amount; a hand-built curve keeps its hazard
-/// rates. A higher recovery also recovers more on a draw at default.
+/// ([`finstack_quant_valuations_core::metrics::sensitivities::recovery01`]): the
+/// curve is re-bootstrapped to the same par spreads with its recovery moved by
+/// the same amount, and a hand-built curve with no quotes to hold is an error.
+/// A higher recovery also recovers more on a draw at default.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct Recovery01Calculator;
 

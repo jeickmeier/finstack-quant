@@ -46,6 +46,34 @@ fn create_hazard_curve(base: Date, recovery: f64) -> HazardCurve {
         .unwrap()
 }
 
+/// Discount curve plus `TEST-CREDIT` bootstrapped from flat 150bp par quotes at
+/// `recovery`, so `recovery01` has quotes to hold.
+fn quoted_market(base: Date, recovery: f64) -> MarketContext {
+    use crate::instruments::test_support::credit::{
+        CalibratedHazardSpec, calibrated_hazard_curve_from_spec,
+    };
+    let discount_only = MarketContext::new()
+        .insert(create_discount_curve(base))
+        .expect("insert market curve");
+    let pillars: Vec<(Date, f64)> = [1, 3, 5, 10]
+        .into_iter()
+        .map(|years| (base + time::Duration::days(365 * years), 150.0))
+        .collect();
+    let hazard = calibrated_hazard_curve_from_spec(CalibratedHazardSpec {
+        source_market: &discount_only,
+        base_date: base,
+        curve_id: "TEST-CREDIT",
+        entity: "TEST-CREDIT-ENTITY",
+        discount_curve_id: "USD-OIS",
+        pillars: &pillars,
+        recovery_rate: recovery,
+        cds_valuation_convention: None,
+        doc_clause: None,
+    })
+    .expect("calibration");
+    discount_only.insert(hazard).expect("insert market curve")
+}
+
 fn create_distressed_hazard_curve(base: Date, recovery: f64) -> HazardCurve {
     // Very high hazard rates (distressed credit)
     HazardCurve::builder("DISTRESSED-CREDIT")
@@ -87,18 +115,14 @@ fn test_recovery01_at_lower_boundary() {
     let mut cds_test = cds;
     cds_test.protection_leg.recovery_rate = recovery;
 
-    let market = MarketContext::new()
-        .insert(create_discount_curve(base))
-        .expect("insert market curve")
-        .insert(create_hazard_curve(base, recovery))
-        .expect("insert market curve");
+    let market = quoted_market(base, recovery);
 
     let result = cds_test
         .price_with_metrics(
             &market,
             base,
             &[MetricId::Recovery01],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
+            crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("Recovery01 should compute at low recovery boundary");
 
@@ -141,18 +165,14 @@ fn test_recovery01_at_upper_boundary() {
     let mut cds_test = cds;
     cds_test.protection_leg.recovery_rate = recovery;
 
-    let market = MarketContext::new()
-        .insert(create_discount_curve(base))
-        .expect("insert market curve")
-        .insert(create_hazard_curve(base, recovery))
-        .expect("insert market curve");
+    let market = quoted_market(base, recovery);
 
     let result = cds_test
         .price_with_metrics(
             &market,
             base,
             &[MetricId::Recovery01],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
+            crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("Recovery01 should compute at high recovery boundary");
 
@@ -188,18 +208,14 @@ fn test_recovery01_symmetry() {
     let mut cds_test = cds;
     cds_test.protection_leg.recovery_rate = recovery;
 
-    let market = MarketContext::new()
-        .insert(create_discount_curve(base))
-        .expect("insert market curve")
-        .insert(create_hazard_curve(base, recovery))
-        .expect("insert market curve");
+    let market = quoted_market(base, recovery);
 
     let result = cds_test
         .price_with_metrics(
             &market,
             base,
             &[MetricId::Recovery01],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
+            crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("Recovery01 should compute for standard recovery");
 
@@ -401,96 +417,43 @@ fn test_jtd_recovery_sensitivity() {
     }
 }
 
-/// Recovery01 must not treat reporting-only par points as a calibration recipe.
-///
-/// A manually built curve with no persisted recipe uses frozen hazard knots;
-/// only engine-calibrated curves opt into lossless recovery replay.
+/// Recovery01 holds the par quotes and recalibrates, so a manually built
+/// curve with no persisted recipe has nothing to hold and is an error. It must
+/// not fall back to bumping recovery on frozen hazard knots.
 #[test]
-fn test_recovery01_ignores_unreplayable_par_spread_sidecar() {
+fn test_recovery01_on_a_hand_built_curve_is_an_error() {
     let base = base_date();
     let maturity = Date::from_calendar_date(2030, Month::March, 20).unwrap();
-
     let recovery = 0.40;
-    // This manually built curve carries reporting par points but no calibration
-    // recipe, so it must not claim quote-space replay capability.
-    let make_hazard = |rec: f64| {
-        HazardCurve::builder("CDS-CAL-CREDIT")
-            .base_date(base)
-            .recovery_rate(rec)
-            .knots([(1.0, 0.05), (3.0, 0.05), (5.0, 0.05), (10.0, 0.05)])
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .build()
-            .unwrap()
-    };
-    let hazard = make_hazard(recovery);
-
-    let cds = crate::instruments::test_support::credit::cds_buy_protection(
-        "CDS-RECALIB",
+    let mut cds = crate::instruments::test_support::credit::cds_buy_protection(
+        "CDS-HAND-BUILT",
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         300.0,
         base,
         maturity,
         "USD-OIS",
-        "CDS-CAL-CREDIT",
+        "TEST-CREDIT",
     )
     .unwrap();
-    let mut cds_test = cds;
-    cds_test.protection_leg.recovery_rate = recovery;
+    cds.protection_leg.recovery_rate = recovery;
 
     let market = MarketContext::new()
         .insert(create_discount_curve(base))
         .expect("insert market curve")
-        .insert(hazard)
+        .insert(create_hazard_curve(base, recovery))
         .expect("insert market curve");
 
-    // Metric path — correctly keeps unreplayable hazard knots frozen.
-    let result = cds_test
+    let error = cds
         .price_with_metrics(
             &market,
             base,
             &[MetricId::Recovery01],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
+            crate::instruments::test_support::credit::pricing_options(),
         )
-        .expect("Recovery01 should compute on calibrated curve");
-    let recalibrated_recovery01 = result.measures[MetricId::Recovery01.as_str()];
-
-    // Hand-rolled frozen-curve baseline: bump only the instrument LGD, keep
-    // the hazard λ knots intact. This is what Recovery01 does on its
-    // frozen-curve path. The curve's recovery metadata is realigned with each
-    // bumped trade recovery so the (trade, curve) pair stays consistent under
-    // the ISDA recovery-consistency guard — the λ knots are untouched, so this
-    // is still the pure LGD-only sensitivity.
-    let bump = 0.01;
-    let mut cds_up = cds_test.clone();
-    cds_up.protection_leg.recovery_rate = recovery + bump;
-    let market_up = MarketContext::new()
-        .insert(create_discount_curve(base))
-        .expect("insert market curve")
-        .insert(make_hazard(recovery + bump))
-        .expect("insert market curve");
-    let mut cds_down = cds_test;
-    cds_down.protection_leg.recovery_rate = recovery - bump;
-    let market_down = MarketContext::new()
-        .insert(create_discount_curve(base))
-        .expect("insert market curve")
-        .insert(make_hazard(recovery - bump))
-        .expect("insert market curve");
-    let pv_up_frozen = cds_up.value(&market_up, base).unwrap().amount();
-    let pv_down_frozen = cds_down.value(&market_down, base).unwrap().amount();
-    let frozen_recovery01 = (pv_up_frozen - pv_down_frozen) / 2.0;
-
+        .expect_err("no quotes to hold")
+        .to_string();
     assert!(
-        recalibrated_recovery01.is_finite(),
-        "Recalibrated Recovery01 should be finite, got {recalibrated_recovery01}"
-    );
-    assert!(
-        frozen_recovery01.is_finite(),
-        "Frozen-curve baseline should be finite"
-    );
-
-    let tolerance = 1e-9_f64.max(1e-10 * frozen_recovery01.abs());
-    assert!(
-        (recalibrated_recovery01 - frozen_recovery01).abs() <= tolerance,
-        "unreplayable par sidecars must use the frozen-curve recovery path"
+        error.contains("requires a lossless calibration recipe"),
+        "{error}"
     );
 }

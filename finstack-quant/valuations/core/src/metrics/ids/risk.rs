@@ -89,8 +89,10 @@ impl MetricId {
     /// Credit spread sensitivity (CS01) for a parallel quoted-spread bump.
     ///
     /// Measures the change in present value for a **+1bp parallel shift** in
-    /// market credit spreads, typically by bumping par spreads and re-bootstrapping
-    /// the credit curve.
+    /// market credit spreads. Where the instrument prices off a hazard curve the
+    /// par CDS quotes are bumped and the curve is re-bootstrapped; a bond or loan
+    /// with no hazard curve bumps its z-spread. A CS01 never comes from a direct
+    /// bump of hazard intensities: that is the diagnostic `hazard01`.
     ///
     /// Units: currency per 1bp spread move.
     ///
@@ -109,6 +111,7 @@ impl MetricId {
     /// Bucketed credit spread risk for pointwise spread moves.
     ///
     /// Represents quoted-spread sensitivity decomposed by tenor bucket or pillar.
+    /// As for `cs01`, a bucket never comes from a direct hazard-intensity bump.
     ///
     /// Units: currency per 1bp bucket move.
     pub const BucketedCs01: Self = Self(Cow::Borrowed("bucketed_cs01"));
@@ -167,6 +170,10 @@ impl MetricId {
     /// Measures present value change per **+1bp (`1e-4` annual decimal)** parallel shift
     /// directly to stored hazard intensities `λᵢ` without credit-triangle `1/(1-R)`
     /// par-spread conversion.
+    ///
+    /// A diagnostic for testing a pricer and a curve, not a market risk measure:
+    /// no quoted instrument moves this way. Market credit spread risk is `cs01`,
+    /// which bumps the quotes and recalibrates.
     pub const Hazard01: Self = Self(Cow::Borrowed("hazard01"));
 
     /// Bucketed direct hazard-rate intensity sensitivity per positive hazard knot.
@@ -174,6 +181,9 @@ impl MetricId {
     /// Measures present value change per **+1bp (`1e-4` annual decimal)** intensity shift
     /// at each exact positive knot `tᵢ` on the credit curve, reported under
     /// `bucketed_hazard01::<curve_id>::<bucket>`.
+    ///
+    /// A diagnostic for testing, as `hazard01` is. Market key-rate credit risk is
+    /// `bucketed_cs01`.
     pub const BucketedHazard01: Self = Self(Cow::Borrowed("bucketed_hazard01"));
 
     /// Correlation sensitivity per 1% change (unified for all correlation risks)

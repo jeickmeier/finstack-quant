@@ -5,6 +5,10 @@
 //! publishing results under `hazard01::<curve>` and
 //! `bucketed_hazard01::<curve>`.
 //!
+//! These are diagnostics for testing a pricer and a curve. No quoted
+//! instrument moves this way, so they are not market risk measures: market
+//! credit spread risk is `cs01`, which bumps the quotes and recalibrates.
+//!
 //! Uses a central difference when all affected knots satisfy `λ >= bump_bp * 1e-4`
 //! and explicitly switches to a forward difference when a downward intensity
 //! shock would leave the non-negative domain `λ >= 0`.

@@ -56,13 +56,12 @@ fn reprice_on(
 /// hazard curve's recovery rate, from the holder's perspective.
 ///
 /// A central finite difference of the full PV at `R ± 0.01`, one-sided at a
-/// bound. As for a CDS, a curve carrying its calibration recipe is re-bootstrapped
-/// to the same par spreads at the bumped recovery, which raises its hazard rates
-/// as recovery rises; a hand-built curve keeps its hazard rates, and only the
-/// recovery moves. The two differ greatly: at 250bp flat spreads and 40% recovery,
-/// a 5% five-year bond on $1mm has 8.03 recalibrated against 1,767.89 frozen, and
-/// a premium bond's recalibrated figure is negative. A quoted bond is held at its
-/// calibrated OAS, as CS01 is.
+/// bound. As for a CDS, the curve is re-bootstrapped to the same par spreads at
+/// the bumped recovery, which raises its hazard rates as recovery rises and
+/// offsets most of the gain: at 250bp flat spreads and 40% recovery, a 5%
+/// five-year bond on $1mm has 8.03, and a premium bond's figure is negative. A
+/// hand-built curve has no quotes to hold and is an error. A quoted bond is
+/// held at its calibrated OAS, as CS01 is.
 pub(super) struct BondRecovery01Calculator;
 
 impl MetricCalculator for BondRecovery01Calculator {

@@ -1,14 +1,12 @@
 //! Edge case tests for risk metrics.
 //!
 //! Tests behavior at extreme parameter values:
-//! - Zero recovery rates
 //! - Expired options (T ≤ 0)
 //! - Zero volatility
 //! - Zero notional
 //! - Extreme moneyness (deep ITM/OTM)
 
 use crate::metrics::common::test_option;
-use crate::metrics::credit_support as test_utils;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -18,7 +16,6 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::money::Money;
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::SettlementType;
@@ -63,71 +60,6 @@ fn test_expired_option_returns_zero_theta() {
         "Expired option theta should be near zero, got {}",
         theta
     );
-}
-
-#[test]
-fn test_zero_recovery_cds() {
-    // CDS with zero recovery should still compute Recovery01 metric
-    let as_of = date!(2025 - 01 - 01);
-    let maturity = date!(2030 - 01 - 01);
-
-    // Create CDS and set zero recovery
-    let mut cds = test_utils::cds_buy_protection(
-        "ZERO_RECOVERY_CDS",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        500.0, // 500bp = 5% spread
-        as_of,
-        maturity,
-        "USD-OIS",
-        "HAZARD",
-    )
-    .expect("CDS construction should succeed");
-    cds.protection_leg.recovery_rate = 0.0;
-
-    let disc_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([(0.0f64, 1.0f64), (5.0f64, (-0.05f64 * 5.0f64).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
-
-    use finstack_quant_core::market_data::term_structures::HazardCurve;
-    let hazard_curve = HazardCurve::builder("HAZARD")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .recovery_rate(0.0)
-        .knots([(1.0f64, 0.01f64), (5.0f64, 0.01f64)]) // Flat 1% hazard rate
-        .build()
-        .unwrap();
-
-    let market = MarketContext::new()
-        .insert(disc_curve)
-        .expect("insert market curve")
-        .insert(hazard_curve)
-        .expect("insert market curve");
-
-    let registry = STANDARD.metrics();
-    let pv = cds.value(&market, as_of).unwrap();
-    let mut context = MetricContext::new(
-        Arc::new(cds),
-        Arc::new(market),
-        as_of,
-        pv,
-        MetricContext::default_config(),
-    );
-
-    // Recovery01 should still compute even with zero recovery
-    let results = registry
-        .compute(&[MetricId::Recovery01], &mut context)
-        .unwrap();
-    let recovery01 = results.get(&MetricId::Recovery01);
-
-    // Should either compute a value or return 0.0 (not error)
-    if let Some(val) = recovery01 {
-        assert!(val.is_finite(), "Recovery01 should be finite, got {}", val);
-    }
 }
 
 #[test]

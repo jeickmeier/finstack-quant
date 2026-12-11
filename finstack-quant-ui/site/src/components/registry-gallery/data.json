@@ -44866,8 +44866,12 @@
           {
             "metric": "recovery01",
             "value": {
-              "ok": true,
-              "value": 7109.563406296535
+              "ok": false,
+              "error": {
+                "name": "FinstackError",
+                "message": "Calibration error: Metric 'recovery01' calculation failed: Calibration error: Term loan Recovery01 requires a lossless calibration recipe for hazard curve 'ACME-HAZARD' (a curve produced by the calibration pipeline, not one built directly from hazard rates) [instrument=TERM-LOAN-USD-5Y, type=term_loan, model=tree]",
+                "kind": "computation"
+              }
             }
           },
           {
@@ -46008,8 +46012,12 @@
           {
             "metric": "recovery01",
             "value": {
-              "ok": true,
-              "value": 1513.4905347126173
+              "ok": false,
+              "error": {
+                "name": "FinstackError",
+                "message": "Calibration error: Metric 'recovery01' calculation failed: Calibration error: Bond Recovery01 requires a lossless calibration recipe for hazard curve 'ACME-HAZARD' (a curve produced by the calibration pipeline, not one built directly from hazard rates) [instrument=US912828XG33, type=bond, model=hazard_rate]",
+                "kind": "computation"
+              }
             }
           },
           {

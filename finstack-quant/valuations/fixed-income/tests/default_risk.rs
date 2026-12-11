@@ -1,8 +1,9 @@
 //! `recovery01` and `jump_to_default` on hazard-priced bonds and loans.
 //!
-//! Every curve here is hand-built, so `recovery01` is the frozen-curve bump: the
-//! hazard rates stay put and only the recovery moves. The recalibrated case needs
-//! the calibration crate and lives in the umbrella crate's bond metric tests.
+//! Every curve here is hand-built. It carries no par quotes to hold, so
+//! `recovery01` is an error on it. The values, which re-bootstrap a quoted
+//! curve at the bumped recovery, need the calibration crate and are tested in
+//! the umbrella crate's bond metric tests.
 
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::currency::Currency;
@@ -153,46 +154,42 @@ fn error_of(instrument: &dyn Instrument, market: &MarketContext, id: MetricId) -
 ///    = N e^(−(r+λ)T) + R N λ/(r+λ) (1 − e^(−(r+λ)T))
 /// ```
 ///
-/// The PV is linear in `R` on a frozen curve, so
-/// `recovery01 = 0.01 N λ/(r+λ) (1 − e^(−(r+λ)T))`, and an immediate default pays
-/// `R N`, so `jump_to_default = R N − PV`.
-fn zero_coupon_closed_form() -> (f64, f64, f64) {
+/// An immediate default pays `R N`, so `jump_to_default = R N − PV`.
+fn zero_coupon_closed_form() -> (f64, f64) {
     let t = (date!(2030 - 01 - 01) - AS_OF).whole_days() as f64 / 365.0;
     let total = RATE + HAZARD;
     let default_leg = NOTIONAL * HAZARD / total * (1.0 - (-total * t).exp());
     let pv = NOTIONAL * (-total * t).exp() + RECOVERY * default_leg;
-    (pv, 0.01 * default_leg, RECOVERY * NOTIONAL - pv)
+    (pv, RECOVERY * NOTIONAL - pv)
 }
 
 #[test]
 fn zero_coupon_matches_the_closed_form() {
-    let (pv, recovery01, jump) = zero_coupon_closed_form();
+    let (pv, jump) = zero_coupon_closed_form();
     let bond = zero_coupon();
     let market = market();
     assert!((bond.value_raw(&market, AS_OF).expect("pv") - pv).abs() < 1e-6);
-    let got = measure(&bond, &market, MetricId::Recovery01);
-    assert!((got - recovery01).abs() < 1e-6, "{got} vs {recovery01}");
     let got = measure(&bond, &market, MetricId::JumpToDefault);
     assert!((got - jump).abs() < 1e-6, "{got} vs {jump}");
     // Inputs: 5y, r 3%, λ 2%, R 40%, N 1mm.
-    assert!((recovery01 - 885.223_578).abs() < 1e-3, "{recovery01}");
     assert!((jump + 414_103.048_485).abs() < 1e-3, "{jump}");
 }
 
 #[test]
-fn recovery01_is_the_central_difference_of_the_full_pv() {
-    for coupon in [0.0, 0.05] {
-        let bond = bond_with_coupon(coupon);
-        let up = bond
-            .value_raw(&market_at(RECOVERY + 0.01), AS_OF)
-            .expect("up");
-        let down = bond
-            .value_raw(&market_at(RECOVERY - 0.01), AS_OF)
-            .expect("down");
-        let expected = (up - down) / 2.0;
-        let got = measure(&bond, &market(), MetricId::Recovery01);
-        assert!((got - expected).abs() < 1e-9, "{got} vs {expected}");
-        assert!(got > 0.0, "a frozen curve gains from recovery: {got}");
+fn recovery01_on_a_curve_with_no_quotes_is_an_error() {
+    let market = market();
+    let instruments: [&dyn Instrument; 4] = [
+        &bond_with_coupon(0.05),
+        &zero_coupon(),
+        &term_loan(),
+        &revolver(),
+    ];
+    for instrument in instruments {
+        let error = error_of(instrument, &market, MetricId::Recovery01);
+        assert!(
+            error.contains("requires a lossless calibration recipe"),
+            "{error}"
+        );
     }
 }
 
@@ -230,23 +227,11 @@ fn matured_bond_has_no_claim_and_no_value() {
 }
 
 #[test]
-fn recovery_at_zero_takes_the_one_sided_difference() {
-    let market = market_at(0.0);
-    let bond = zero_coupon();
-    let base = bond.value_raw(&market, AS_OF).expect("base");
-    let up = bond.value_raw(&market_at(0.01), AS_OF).expect("up");
-    let got = measure(&bond, &market, MetricId::Recovery01);
-    assert!((got - (up - base)).abs() < 1e-6, "{got}");
-}
-
-#[test]
-fn quoted_bond_keeps_a_recovery01_and_jumps_from_the_quote() {
+fn quoted_bond_jumps_from_the_quote() {
     let mut bond = bond_with_coupon(0.05);
     bond.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(95.0);
     let market = market();
-    let recovery01 = measure(&bond, &market, MetricId::Recovery01);
-    assert!(recovery01 > 0.0, "the quote must not pin it to zero");
     let jump = measure(&bond, &market, MetricId::JumpToDefault);
     let quoted_value = bond.value_raw(&market, AS_OF).expect("pv");
     assert!((quoted_value - 950_000.0).abs() < 1e-6, "{quoted_value}");
@@ -272,11 +257,6 @@ fn rates_credit_callable_is_hazard_priced() {
         .with_hw1f_mean_reversion(0.03);
     let market = market();
     let pv = bond.value_raw(&market, AS_OF).expect("pv");
-    let up = bond.value_raw(&market_at(0.41), AS_OF).expect("up");
-    let down = bond.value_raw(&market_at(0.39), AS_OF).expect("down");
-    let got = measure(&bond, &market, MetricId::Recovery01);
-    assert!((got - (up - down) / 2.0).abs() < 1e-9, "{got}");
-    assert!(got > 0.0, "{got}");
     let jump = measure(&bond, &market, MetricId::JumpToDefault);
     assert!((jump - (RECOVERY * NOTIONAL - pv)).abs() < 1e-6, "{jump}");
 }
@@ -316,15 +296,9 @@ fn notional_cannot_be_negative_so_a_short_is_a_position() {
 }
 
 #[test]
-fn term_loan_recovery01_is_the_central_difference_and_jump_is_recovery_of_balance() {
+fn term_loan_jump_is_recovery_of_balance() {
     let loan = term_loan();
     let market = market();
-    let up = loan.value_raw(&market_at(0.41), AS_OF).expect("up");
-    let down = loan.value_raw(&market_at(0.39), AS_OF).expect("down");
-    let got = measure(&loan, &market, MetricId::Recovery01);
-    assert!((got - (up - down) / 2.0).abs() < 1e-9, "{got}");
-    assert!(got > 0.0, "{got}");
-
     let pv = loan.value_raw(&market, AS_OF).expect("pv");
     let jump = measure(&loan, &market, MetricId::JumpToDefault);
     let balance = loan.notional_limit.amount();
@@ -344,23 +318,12 @@ fn term_loan_without_a_credit_curve_is_an_error() {
 }
 
 #[test]
-fn revolver_bumps_its_own_recovery_rate_not_the_curve() {
+fn revolver_prices_on_its_own_recovery_rate_not_the_curve() {
     let facility = revolver();
-    // The curve's recovery differs from the facility's, and moves no PV.
-    let market = market_at(0.25);
     assert_eq!(
-        facility.value_raw(&market, AS_OF).expect("pv"),
+        facility.value_raw(&market_at(0.25), AS_OF).expect("pv"),
         facility.value_raw(&market_at(0.75), AS_OF).expect("pv")
     );
-    let pv_at = |recovery: f64| {
-        let mut bumped = facility.clone();
-        bumped.recovery_rate = recovery;
-        bumped.value_raw(&market, AS_OF).expect("pv")
-    };
-    let expected = (pv_at(RECOVERY + 0.01) - pv_at(RECOVERY - 0.01)) / 2.0;
-    let got = measure(&facility, &market, MetricId::Recovery01);
-    assert!((got - expected).abs() < 1e-9, "{got} vs {expected}");
-    assert!(got > 0.0, "{got}");
 }
 
 #[test]

@@ -1,8 +1,10 @@
-//! Bond `recovery01` on a hazard curve carrying its calibration recipe.
+//! `recovery01` on hazard-priced bonds and loans.
 //!
-//! The curve is re-bootstrapped to the same par spreads at the bumped recovery,
-//! as the CDS metric does. Hazard rates rise with recovery (`h ≈ S / (1 − R)`),
-//! which offsets most of the gain from recovering more.
+//! The par spreads are held, the recovery is bumped and the hazard curve is
+//! re-bootstrapped, as the CDS metric does. Hazard rates rise with recovery
+//! (`h ≈ S / (1 − R)`), which offsets most of the gain from recovering more.
+//! A curve with no quotes to hold is an error; the fixed-income crate's own
+//! tests cover that.
 
 use crate::instruments::test_support::credit::{
     CalibratedHazardSpec, calibrated_hazard_curve_from_spec, pricing_options,
@@ -102,21 +104,6 @@ fn recovery01_is_the_central_difference_across_recalibrated_curves() {
         "{recalibrated} vs {expected}"
     );
 
-    // Holding the same hazard rates only adds the recovery gain, so it is far
-    // larger: 1,767.89 frozen against 8.03 recalibrated here.
-    let frozen = {
-        let up = market.get_hazard("USD-CREDIT").expect("curve");
-        let pv = |recovery: f64| {
-            let curve = up.with_recovery_rate(recovery).expect("curve");
-            bond.value_raw(
-                &market.clone().insert(curve).expect("insert market curve"),
-                AS_OF,
-            )
-            .expect("pv")
-        };
-        (pv(0.41) - pv(0.39)) / 2.0
-    };
-    assert!(frozen > 100.0 * recalibrated, "{frozen} vs {recalibrated}");
     assert!(recalibrated > 0.0, "{recalibrated}");
 }
 
@@ -147,4 +134,89 @@ fn a_premium_bond_loses_when_recovery_rises_at_fixed_spreads() {
         .expect("recovery01")
         .measures["recovery01"];
     assert!(recovery01 < 0.0, "{recovery01}");
+}
+
+fn recovery01(instrument: &dyn Instrument, market: &MarketContext) -> f64 {
+    instrument
+        .price_with_metrics(market, AS_OF, &[MetricId::Recovery01], pricing_options())
+        .expect("recovery01")
+        .measures["recovery01"]
+}
+
+fn market_at(recovery: f64) -> MarketContext {
+    discount_only()
+        .insert(hazard_at(recovery))
+        .expect("insert market curve")
+}
+
+#[test]
+fn recovery_at_zero_takes_the_one_sided_difference() {
+    let bond = bond();
+    let base = bond.value_raw(&market_at(0.0), AS_OF).expect("base");
+    let up = bond.value_raw(&market_at(0.01), AS_OF).expect("up");
+    let got = recovery01(&bond, &market_at(0.0));
+    assert!((got - (up - base)).abs() < 1e-6, "{got} vs {}", up - base);
+}
+
+#[test]
+fn a_quoted_bond_keeps_a_recovery01() {
+    let mut bond = bond();
+    bond.instrument_pricing_overrides =
+        finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+            .with_quoted_clean_price_pct(95.0);
+    let got = recovery01(&bond, &market_at(0.40));
+    assert!(
+        got.is_finite() && got.abs() > 1e-6,
+        "the quote must not pin it to zero: {got}"
+    );
+}
+
+#[test]
+fn term_loan_recovery01_is_the_central_difference_across_recalibrated_curves() {
+    let mut loan =
+        finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan::example()
+            .expect("loan");
+    loan.issue_date = AS_OF;
+    loan.maturity = date!(2030 - 01 - 01);
+    loan.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
+    let pv_at = |recovery: f64| loan.value_raw(&market_at(recovery), AS_OF).expect("pv");
+    let expected = (pv_at(0.41) - pv_at(0.39)) / 2.0;
+    let got = recovery01(&loan, &market_at(0.40));
+    assert!((got - expected).abs() < 1e-6, "{got} vs {expected}");
+    assert!(got.abs() > 1e-6, "{got}");
+}
+
+#[test]
+fn revolver_moves_its_own_recovery_and_the_curve_together() {
+    use finstack_quant_valuations::instruments::fixed_income::revolving_credit::{
+        DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
+    };
+    let facility = RevolvingCredit::builder()
+        .id("RECOVERY-RECAL-RCF".into())
+        .commitment(Money::new(10_000_000.0, Currency::USD).expect("money"))
+        .drawn(Money::new(4_000_000.0, Currency::USD).expect("money"))
+        .issue_date(AS_OF)
+        .maturity(date!(2030 - 01 - 01))
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.05 })
+        .day_count(finstack_quant_core::dates::DayCount::Act360)
+        .yield_basis(finstack_quant_valuations::metrics::returns::YieldBasis::Act360)
+        .frequency(finstack_quant_core::dates::Tenor::quarterly())
+        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+        .fees(RevolvingCreditFees::default())
+        .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
+        .discount_curve_id("USD-OIS".into())
+        .credit_curve_id_opt(Some("USD-CREDIT".into()))
+        .recovery_rate(0.40)
+        .leq(0.5)
+        .build()
+        .expect("revolver");
+    let pv_at = |recovery: f64| {
+        let mut bumped = facility.clone();
+        bumped.recovery_rate = recovery;
+        bumped.value_raw(&market_at(recovery), AS_OF).expect("pv")
+    };
+    let expected = (pv_at(0.41) - pv_at(0.39)) / 2.0;
+    let got = recovery01(&facility, &market_at(0.40));
+    assert!((got - expected).abs() < 1e-6, "{got} vs {expected}");
+    assert!(got.abs() > 1e-6, "{got}");
 }

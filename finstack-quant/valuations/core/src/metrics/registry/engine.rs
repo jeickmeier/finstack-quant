@@ -90,13 +90,15 @@ pub enum ShockBasis {
     WorkoutYield,
     /// One basis point on rates with the bond's option-adjusted spread fixed.
     CallableOas,
-    /// One basis point on par CDS quotes with hazard recalibration.
+    /// One basis point on par CDS quotes with hazard recalibration. The only
+    /// market credit spread shock on a hazard curve.
     ParSpread,
     /// One basis point on the bond's discount spread.
     ZSpread,
     /// One basis point on the option-adjusted spread itself.
     OptionAdjustedSpread,
-    /// One basis point on the hazard intensity.
+    /// One basis point on the hazard intensity, with no quote replay. A
+    /// diagnostic for testing, not a market shock.
     HazardRate,
 }
 

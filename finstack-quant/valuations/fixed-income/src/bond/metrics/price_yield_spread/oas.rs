@@ -405,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn quoted_credit_metrics_share_one_oas_solve_in_any_order() {
+    fn quoted_risk_metrics_share_one_oas_solve_in_any_order() {
         use finstack_quant_core::dates::{DayCount, StubKind};
         use finstack_quant_core::market_data::term_structures::HazardCurve;
         use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
@@ -446,27 +446,16 @@ mod tests {
             );
             let mut prior = None;
             for menu in [
-                vec![MetricId::Dv01, MetricId::Recovery01, MetricId::BucketedDv01],
-                vec![
-                    MetricId::Recovery01,
-                    MetricId::BucketedDv01,
-                    MetricId::Dv01,
-                    MetricId::Oas,
-                ],
-                vec![
-                    MetricId::Oas,
-                    MetricId::BucketedDv01,
-                    MetricId::Dv01,
-                    MetricId::Recovery01,
-                ],
+                vec![MetricId::Dv01, MetricId::BucketedDv01],
+                vec![MetricId::BucketedDv01, MetricId::Dv01, MetricId::Oas],
+                vec![MetricId::Oas, MetricId::BucketedDv01, MetricId::Dv01],
             ] {
                 OAS_SOLVES.with(|calls| calls.set(0));
                 let result = bond
                     .price_with_metrics(&market, as_of, &menu, Default::default())
                     .expect("quoted hazard-rate risk");
                 assert_eq!(OAS_SOLVES.with(std::cell::Cell::get), expected, "{menu:?}");
-                let risks = [MetricId::Dv01, MetricId::BucketedDv01, MetricId::Recovery01]
-                    .map(|id| result.measures[&id]);
+                let risks = [MetricId::Dv01, MetricId::BucketedDv01].map(|id| result.measures[&id]);
                 assert!(
                     risks
                         .iter()

@@ -1,5 +1,11 @@
 # VALUATIONS-BONDS-17: Recovery01 and immediate jump-to-default on hazard-priced bonds
 
+> **Amended 2026-12-11 (owner).** `recovery01` has one definition: hold the
+> credit spread quotes constant, shock the recovery rate and recalibrate the
+> hazard rates used for pricing. The frozen-intensity election in this record
+> is withdrawn, and a hazard curve with no quotes to replay is an error. See
+> [credit sensitivities](../valuations-framework/credit-sensitivities.md).
+
 **Decision status:** Accepted — complete checked bond recovery and jump-to-default package, 2026-11-14.
 **Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
 **Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, legal-claim, replay, model and host qualification pending.

@@ -1,5 +1,11 @@
 # MODELS-AND-VALUATIONS-CREDIT-16: CDS option risk and volatility inversion
 
+> **Amended 2026-12-11 (owner).** `recovery01` has one definition: hold the
+> credit spread quotes constant, shock the recovery rate and recalibrate the
+> hazard rates used for pricing. The frozen-intensity election in this record
+> is withdrawn, and a hazard curve with no quotes to replay is an error. See
+> [credit sensitivities](../valuations-framework/credit-sensitivities.md).
+
 - Decision status: **Accepted — complete checked CDS option risk and implied volatility package, 2026-11-13**.
 - Implementation status: Accepted target; current behavior differs as recorded below.
 - Validation status: Source inspected and independent arithmetic probes completed. Production pricing, replay and host parity have not been qualified.

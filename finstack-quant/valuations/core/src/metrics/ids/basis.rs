@@ -23,6 +23,8 @@ impl MetricId {
                 (MetricAggregation::NativeMoney, ShockBasis::DirectRate)
             }
             "cs01" | "bucketed_cs01" => (MetricAggregation::NativeMoney, ShockBasis::ParSpread),
+            // A direct intensity bump is a diagnostic for testing. The market
+            // credit measure is `cs01`, which bumps quotes and recalibrates.
             "hazard01" | "bucketed_hazard01" => {
                 (MetricAggregation::NativeMoney, ShockBasis::HazardRate)
             }
@@ -41,10 +43,7 @@ impl MetricId {
             | "pv_inflation"
             | "pv_primary"
             | "pv_reference"
-            // Every instrument bumps recovery by 0.01, but a hazard curve that
-            // carries its par quotes is rebuilt and a hand-built one is held,
-            // and structured credit bumps pool recovery. A total over a book
-            // that mixes them adds unlike experiments.
+            // Par quotes held, recovery bumped by 0.01, hazard recalibrated.
             | "recovery01"
             | "rho"
             | "spread_gamma" => (MetricAggregation::NativeMoney, ShockBasis::None),

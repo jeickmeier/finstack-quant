@@ -120,18 +120,19 @@ it("shows the option value and OAS of a callable under the tree model", () => {
     String(value(entry, "oas")),
   );
 });
-it("prices default risk on a hazard curve, and a curve with no recipe errors CS01 and what needs it", () => {
+it("prices jump to default on a hazard curve, and a curve with no recipe errors CS01, recovery01 and what needs them", () => {
   const entry = cases.hazard;
   expect(failing(entry)).toEqual([
     "g_spread",
     "oas",
     "discount_margin",
     "cs01",
+    "recovery01",
     "breakeven",
   ]);
   render(<BondCreditCard rows={rowsOf(entry)} metadata={metadata} />);
-  expect(rowFor("recovery01").children[1].textContent).toBe(
-    String(value(entry, "recovery01")),
+  expect(within(rowFor("recovery01")).getByRole("alert").textContent).toContain(
+    "calibration recipe",
   );
   expect(rowFor("jump_to_default").children[1].textContent).toBe(
     String(value(entry, "jump_to_default")),

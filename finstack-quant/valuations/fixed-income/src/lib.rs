@@ -83,10 +83,10 @@ mod cashflow_accrual_support;
 mod earned_interest;
 
 #[doc(hidden)]
-pub mod cs01_direct_hazard;
-#[doc(hidden)]
 pub mod cs01_z_spread;
 pub(crate) mod floating_reset_descriptors;
+#[doc(hidden)]
+pub mod hazard01;
 pub(crate) mod rates_credit;
 
 /// Bond module - Fixed and floating rate bonds.

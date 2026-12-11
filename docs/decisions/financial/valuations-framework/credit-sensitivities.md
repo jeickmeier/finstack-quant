@@ -56,7 +56,11 @@
    [White, §8](https://quant.opengamma.io/Pricing-and-Risk-Management-of-Credit-Default-Swaps-OpenGamma.pdf),
    [Strata quote buckets](https://strata.opengamma.io/apidocs/com/opengamma/strata/pricer/credit/SpreadSensitivityCalculator.html).
 
-4. **Report direct intensity shocks as hazard01.** Shift canonical
+4. **Report direct intensity shocks as hazard01, a testing diagnostic.**
+   Amended 2026-12-11 by the owner: a direct hazard bump exists to test a
+   pricer and a curve. It is not a market risk measure, and the only valid
+   market CS01 on a hazard curve bumps the quotes and recalibrates (item 3).
+   Shift canonical
    annual intensity parameters additively while holding recovery fixed.
    Use one explicit parallel, exact ending-parameter or triangular
    shape. For triangular risk sample the weights at the actual ending
@@ -185,7 +189,7 @@ There are three economically distinct credit-risk methods. Generic CS01 requires
 
 **Z-spread CS01.** Cache only cashflows strictly after settlement as `(time, settlement-to-payment DF, amount)`, with time on the discount curve's day count. Apply the core periodic-compounding z-spread discount factor and compensated sum. Anchor priority is an explicit z-spread quote, a spread solved to the supplied dirty quote, then zero. The Brent anchor solve starts at zero with ±0.05 bracket size, tolerance `1e−10`, and verifies reproduced price within `1e−8×max(|target|,1)`; pricing failures inside the objective return `1e12`. Parallel risk uses `z±b/10000` and is keyed by instrument ID. Buckets assign each cashflow to the first tenor at/after its time, with all remaining cash in the final bucket. These are disjoint cashflow bands, **not triangular curve shocks**. Empty future cash yields zero.
 
-**Recovery01.** Shock recovery ±0.01, clamp each to `[0,0.999]`, divide by the actual available width, and report PV change per +0.01. Use an up/base or base/down difference if the opposite distance is at most `1e−6`; return zero if neither side moves. A replayable hazard is recalibrated with changed recovery; any replay failure errors rather than reverting to frozen hazard. An unreplayable curve instead keeps hazard knots fixed and updates its recovery metadata. An explicit trade recovery is shifted alongside curve recovery, preserving their base offset subject to individual clamps.
+**Recovery01.** Shock recovery ±0.01, clamp each to `[0,0.999]`, divide by the actual available width, and report PV change per +0.01. Use an up/base or base/down difference if the opposite distance is at most `1e−6`; return zero if neither side moves. A replayable hazard is recalibrated with changed recovery; any replay failure errors rather than reverting to frozen hazard. **Amended 2026-12-11 by the owner:** Recovery01 has one definition. It holds the credit spread quotes constant, shocks the recovery rate and recalibrates the hazard rates used for pricing. An unreplayable curve has no quotes to hold, so the request is an error; the frozen-intensity election in this and the product records is withdrawn. An explicit trade recovery is shifted alongside curve recovery, preserving their base offset subject to individual clamps.
 
 The separate risk-free-component DV01 interface asks an instrument to shift its internal rate by ±`b/10000`. Live uses include corporate WACC and property discount rate. The framework returns the signed PV-per-bp central difference. Product implementations define which terms move.
 
@@ -197,7 +201,7 @@ The separate risk-free-component DV01 interface asks an instrument to shift its 
 
 ## Evidence and alternatives
 
-[cs01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01.rs), [cs01_direct_hazard.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01_direct_hazard.rs), [cs01_z_spread.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01_z_spread.rs), [recovery01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/recovery01.rs), [rf_component_dv01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/rf_component_dv01.rs), and [recalibration.rs](../../../../finstack-quant/valuations/core/src/recalibration.rs) provide the formulas, delegation and replay contract. Inline tests cover behavior and formula reconciliation; none was run. [Duffie–Singleton](../../../REFERENCES.md#duffie-singleton-1999) provides general intensity/recovery context. Independently calibrated quote-bump benchmarks, direct-hazard approximation error, boundary stencils and key-label uniqueness remain adoption evidence gaps.
+[cs01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01.rs), [hazard01.rs](../../../../finstack-quant/valuations/fixed-income/src/hazard01.rs), [cs01_z_spread.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01_z_spread.rs), [recovery01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/recovery01.rs), [rf_component_dv01.rs](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/rf_component_dv01.rs), and [recalibration.rs](../../../../finstack-quant/valuations/core/src/recalibration.rs) provide the formulas, delegation and replay contract. Inline tests cover behavior and formula reconciliation; none was run. [Duffie–Singleton](../../../REFERENCES.md#duffie-singleton-1999) provides general intensity/recovery context. Independently calibrated quote-bump benchmarks, direct-hazard approximation error, boundary stencils and key-label uniqueness remain adoption evidence gaps.
 
 ### Independent review evidence
 

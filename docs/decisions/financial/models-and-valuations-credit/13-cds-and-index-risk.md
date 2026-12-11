@@ -1,5 +1,11 @@
 # MODELS-AND-VALUATIONS-CREDIT-13: CDS and index quote risk, default exposure and margin proxy
 
+> **Amended 2026-12-11 (owner).** `recovery01` has one definition: hold the
+> credit spread quotes constant, shock the recovery rate and recalibrate the
+> hazard rates used for pricing. The frozen-intensity election in this record
+> is withdrawn, and a hazard curve with no quotes to replay is an error. See
+> [credit sensitivities](../valuations-framework/credit-sensitivities.md).
+
 - Decision status: **Accepted — complete checked CDS and index risk package, 2026-11-13**.
 - Implementation status: Current behavior observed below. The accepted contract requires Rust, calibration, margin, host and index reconciliation.
 - Validation status: Source, selected tests and primary references inspected. Independent risk and lifecycle examples evaluated. Production and host qualification remain pending.

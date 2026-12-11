@@ -716,7 +716,7 @@ fn test_recovery01_finite_and_nonzero() {
     let start = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
     let as_of = start;
-    let ctx = standard_market_context(as_of);
+    let ctx = replayable_standard_market_context(as_of);
     let idx = standard_single_curve_index("CDX-REC01", start, end, 10_000_000.0);
 
     let result = idx
@@ -746,7 +746,7 @@ fn test_recovery01_scales_with_notional() {
     let start = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
     let as_of = start;
-    let ctx = standard_market_context(as_of);
+    let ctx = replayable_standard_market_context(as_of);
 
     let idx_10mm = standard_single_curve_index("CDX-REC01-10", start, end, 10_000_000.0);
     let idx_20mm = standard_single_curve_index("CDX-REC01-20", start, end, 20_000_000.0);
@@ -784,6 +784,22 @@ fn test_recovery01_scales_with_notional() {
     );
 }
 
+#[test]
+fn test_recovery01_requires_replay_recipe() {
+    let start = date!(2025 - 01 - 01);
+    let end = date!(2030 - 01 - 01);
+    let idx = standard_single_curve_index("CDX-REC01-HAND", start, end, 10_000_000.0);
+    let error = idx
+        .price_with_metrics(
+            &standard_market_context(start),
+            start,
+            &[MetricId::Recovery01],
+            crate::instruments::test_support::credit::pricing_options(),
+        )
+        .expect_err("a hand-built curve has no quotes to hold");
+    assert!(error.to_string().contains("calibration recipe"), "{error}");
+}
+
 // Mode dispatch: every metric follows `pricing`, not `constituents.is_empty()`.
 
 fn metric(
@@ -803,8 +819,9 @@ fn single_curve_metrics_ignore_attached_constituents() {
     let start = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
     let as_of = start;
-    // Constituent curves deliberately differ from the index curve.
-    let mut ctx = standard_market_context(as_of);
+    // Constituent curves deliberately differ from the index curve, and carry
+    // no quotes: a single-curve index must never read them.
+    let mut ctx = replayable_standard_market_context(as_of);
     for i in 1..=5 {
         ctx = ctx
             .insert(flat_hazard_curve(
@@ -842,7 +859,7 @@ fn recovery01_skips_defaulted_constituents_without_curves() {
     let end = date!(2030 - 01 - 01);
     let as_of = start;
     // HZ5 belongs to the defaulted name and is legitimately absent.
-    let ctx = multi_constituent_market_context(as_of, 4);
+    let ctx = replayable_multi_constituent_market_context(as_of, 4);
     let mut idx = standard_constituents_index("CDX-DEFAULTED", start, end, 10_000_000.0, 5);
     idx.constituents[4].defaulted = true;
     idx.index_factor = 0.8;
