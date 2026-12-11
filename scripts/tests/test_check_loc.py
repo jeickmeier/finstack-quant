@@ -29,7 +29,7 @@ def test_counts_only_rust_under_crate_src(tmp_path: Path) -> None:
     _write(tmp_path / "finstack-quant/core/src/lib.rs", "fn a() {}\n")
     _write(tmp_path / "finstack-quant/core/build/gen.rs", "fn b() {}\n")
     _write(tmp_path / "finstack-quant-wasm/index.d.ts", "x\n" * 5000)
-    _write(tmp_path / "finstack-quant-ui/src/generated/types.ts", "x\n" * 5000)
+    _write(tmp_path / "docs-site/src/generated/types.ts", "x\n" * 5000)
 
     assert _measured(tmp_path) == {"finstack-quant/core/src/lib.rs": 1}
 

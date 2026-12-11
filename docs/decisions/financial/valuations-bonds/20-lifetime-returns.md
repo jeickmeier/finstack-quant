@@ -202,9 +202,8 @@ The full schedule is a current contractual projection; retaining past rows does 
 Owning code: [cost basis, lifetime flows and MOIC](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/return_metrics/moic.rs), [XIRR paths and skip](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/return_metrics/xirr.rs), [exit redemption](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price.rs), [floor construction](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/return_floor.rs). Inline floor property/mutation tests locate early-exit floor checks, while metric tests in these modules inspect lifetime versus remaining-cash semantics. Core solver validation does not prove economically unique IRRs for arbitrary signed streams. Reference: [Fabozzi](../../../REFERENCES.md#fabozzi-fixed-income-handbook) is general background; exact lifetime/worst-exit convention provenance remains unestablished.
 
 Consumer evidence includes the [static metric definitions](../../../../finstack-quant/valuations/core/src/metrics/ids/instrument.rs),
-[metric units](../../../../finstack-quant/valuations/core/src/metrics/ids/unit.rs),
-[WASM return-floor tests](../../../../finstack-quant-wasm/tests/facade/return_floor.test.mjs)
-and [bond results fixture](../../../../finstack-quant-ui/src/fixtures/results/bond.json).
+[metric units](../../../../finstack-quant/valuations/core/src/metrics/ids/unit.rs)
+and [WASM return-floor tests](../../../../finstack-quant-wasm/tests/facade/return_floor.test.mjs).
 
 ## Independent arithmetic and qualification
 

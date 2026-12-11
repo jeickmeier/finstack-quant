@@ -234,7 +234,7 @@ No stochastic CTD switching, quality option, timing option, wild-card option or 
 
 Additional live evidence includes [mark, theta and risk metrics](../../../../finstack-quant/valuations/fixed-income/src/bond_future/metrics.rs),
 [Python pricing fixtures](../../../../finstack-quant-py/tests/golden/test_pricing_bond_future.py)
-and the [instrument schema consumed in the UI](../../../../finstack-quant-ui/src/generated/schemas/bond_future.json).
+and the [instrument schema](../../../../finstack-quant/valuations/schemas/instruments/1/fixed_income/bond_future.schema.json).
 
 ## Independent arithmetic and qualification
 

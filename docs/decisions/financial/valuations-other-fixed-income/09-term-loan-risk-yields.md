@@ -305,13 +305,12 @@
     modes. Preserve successful independent measures and the
     reasons for unsupported or failed dependent results.
     Reconcile scoped pricing/metric dispatch, quote overrides,
-    native APIs, Python/WASM, schemas and UI, position/portfolio
+    native APIs, Python/WASM and schemas, position/portfolio
     aggregation and attribution. Carry a signed amount or
     position scale only once on its qualified basis. Report
     actual price authority, workout availability and recovery
-    mode in the loan yield card.
-    [Metric orchestration and reporting](../valuations-framework/metric-orchestration.md),
-    [current loan yield card](../../../../finstack-quant-ui/registry/valuations/components/loan-yield-card/loan-yield-card.tsx).
+    mode in the result.
+    [Metric orchestration and reporting](../valuations-framework/metric-orchestration.md).
 
 ## Accepted decision: required quote compounding
 

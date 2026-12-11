@@ -5,10 +5,8 @@ name: Checks
 # notebooks), so change both together (scripts/tests/test_gate_parity.py fails
 # when they differ). Lint, generated-artifact drift, the uninstrumented fast
 # tests on all three surfaces, the example notebooks, and the supply-chain
-# audit run in parallel after prime-cache; Test UI runs after Test WASM and
-# reuses its uploaded dev WASM packages (`wasm-dev-packages`) instead of
-# rebuilding them from Rust. Budget: under 15 minutes wall clock on a warm
-# master cache. No coverage, doctests or slow tests; full-checks.yml runs those.
+# audit run in parallel after prime-cache. Budget: under 15 minutes wall clock
+# on a warm master cache. No coverage, doctests or slow tests; full-checks.yml runs those.
 # The per-test time cap is CI-only and reproduces with
 # `NEXTEST_PROFILE=ci mise run rust-test`. pr.yml runs it for every pull request,
 # nightly.yml every night on master (saving the caches pull requests restore),
@@ -425,52 +423,6 @@ jobs:
           mkdir -p coverage/wasm
           mise run wasm-test 2>&1 | tee coverage/wasm/wasm-test.log
 
-      - name: Upload development WASM packages
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wasm-dev-packages
-          path: |
-            finstack-quant-wasm/pkg
-            finstack-quant-wasm/pkg-node
-          if-no-files-found: error
-          retention-days: 1
-
       - name: Report WASM test results
         if: always()
         run: python3 scripts/ci_report.py wasm
-
-  # ============================================
-  # Test UI — registry generator drift, native fixture drift, formatting,
-  # tokens, registry closure, tsc and Vitest against the dev WASM packages
-  # uploaded by Test WASM
-  # ============================================
-  test-ui:
-    name: Test UI
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    needs: [prime-cache, test-wasm]
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Provision toolchain (mise)
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          cache: true
-          cache_save: false
-        env:
-          MISE_JOBS: "1"
-
-      # Reuse the dev web and Node packages built by Test WASM (via wasm-test).
-      - name: Download development WASM packages
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: wasm-dev-packages
-          path: finstack-quant-wasm
-
-      - name: Install component registry dependencies
-        run: mise run ui-sync
-
-      - name: Check the component registry
-        run: mise run ui-check

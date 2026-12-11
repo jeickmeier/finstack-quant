@@ -211,10 +211,8 @@
   and terminal paths share that jump loop. Lookup clamps some
   out-of-range values, restoration permits same-state events, and the
   default-frequency helper accepts mixed samples and substitutes zero for an
-  empty sample. The UI worker infers default from label order and exposes an
-  optional recovery tolerance. ECL staging consumes the scale for downgrade
-  ordering. [UI worker](../../../../finstack-quant-ui/registry/shared/file/services/models.ts),
-  [ECL staging](../../../../finstack-quant/statements-analytics/src/analysis/ecl/staging.rs).
+  empty sample. ECL staging consumes the scale for downgrade
+  ordering. [ECL staging](../../../../finstack-quant/statements-analytics/src/analysis/ecl/staging.rs).
 
 ## Evidence
 

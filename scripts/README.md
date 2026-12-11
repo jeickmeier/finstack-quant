@@ -21,8 +21,7 @@ enforces, the task that runs it, and its tier.
 | Local | by hand, when the area changes | the task named in the row |
 
 `mise run all` runs one stage per `checks.yml` job (`pre-commit-run`,
-`gen-check`, `rust-test`, `python-test`, `wasm-test`, `ui-check`,
-`all-audit`) and `python-examples`, the second step of the Test Python job;
+`gen-check`, `rust-test`, `python-test`, `wasm-test`, `all-audit`) and `python-examples`, the second step of the Test Python job;
 `scripts/tests/test_gate_parity.py` keeps the two equal. `python-examples`
 executes every example notebook on a copy under `target/python-examples`, so
 the files the notebooks export do not change the checkout. It uses the
@@ -32,9 +31,9 @@ The lint stage checks formatting without editing files. Run `mise run all-fmt`
 to apply Rust, Python, WASM, text and Markdown formatting fixes.
 
 Resume a failed PR gate with `mise run all --from <task>` when earlier test
-results and build outputs still apply. For example, `mise run all --from ui-check`
-reuses the WASM packages from the earlier stage and continues through the
-remaining checks.
+results and build outputs still apply. For example, `mise run all --from wasm-test`
+reuses the Rust and Python results from the earlier stages and continues
+through the remaining checks.
 
 `mise run slice-gate` (`slice_gate.py`) is the per-slice subset of that gate. It
 maps the changed paths to the stages of `all` they can affect, runs those as the
@@ -111,10 +110,8 @@ These tests also pin generated files; `gen-write` refreshes each one:
 | --- | --- | --- |
 | `finstack-quant/valuations/tests/registry_snapshot.rs` | `tests/data/registry_snapshot.json`: the models and metrics every instrument type registers | `rust-test` (PR) |
 | `finstack-quant-wasm/tests/facade/surface.test.mjs` | `finstack-quant-wasm/facade-surface.json`: the published facade's runtime surface, checked against the declaration | `wasm-test` (PR) |
-| `finstack-quant-ui/scripts/run-fixtures.mjs --check` | the UI native fixtures (`tests/**/cases.json` and friends) | `ui-check` (PR) |
-| `finstack-quant-ui/scripts/run-generators.mjs --check` | `finstack-quant-ui/src/generated/`, the registry manifests, the theme and provenance | `ui-check` (PR) |
 
-## WASM and UI checkers
+## WASM checkers
 
 | Script | Enforces | Task (tier) |
 | --- | --- | --- |
@@ -127,13 +124,8 @@ These tests also pin generated files; `gen-write` refreshes each one:
 | `finstack-quant-wasm/tests/facade/return_shapes.test.mjs` | Declared return shapes: Json/Text suffixes, structured results, `Float64Array` vectors; mirror of `finstack-quant-py/tests/parity/test_return_shapes.py`. | `wasm-test` (PR) |
 | `finstack-quant-wasm/tests/facade/benchmark_names.test.mjs` | `benchmarks/bench.mjs` calls only names the package exports. | `wasm-test` (PR) |
 | `finstack-quant-wasm` `npm run test:dts` | Consumer programs compile against the declarations under ES2020, ESNext disposable and NodeNext, and with `skipLibCheck: false`. | `wasm-test` (PR) |
+| `finstack-quant-wasm/scripts/consumer-check.mjs` | The packed npm tarball installs into a fresh project and its facade and codec import and agree on the engine's own schema and example. | `wasm-consumer-check` (local; `npm consumer check` job of `build-artifacts.yml`) |
 | `finstack-quant-wasm/scripts/check-typescript-examples.mjs` | Every documented TypeScript/JavaScript sample type-checks. | `wasm-doc` (nightly) |
-| `finstack-quant-ui/scripts/check-tokens.mjs` | Colours, fonts and spacing come only from the theme tokens. | `ui-check` (PR) |
-| `finstack-quant-ui/scripts/check-registry.mjs` | Registry closures resolve, and domain components never import `@base-ui/*`. | `ui-check` (PR) |
-| `finstack-quant-ui/scripts/check-no-arithmetic.mjs` | No arithmetic in `registry/**` and `src/**` without a `// finstack-arith:` reason. | `ui-check` (PR) |
-| `finstack-quant-ui/scripts/check-worker-compose.mjs` | Worker services make one native call; no decision on a native result in JavaScript. | `ui-check` (PR) |
-| `finstack-quant-ui/scripts/coverage.mjs --check` | `finstack-quant-ui/facade-coverage.json` records every facade member the worker uses. | `ui-check` (PR) |
-| `finstack-quant-ui/scripts/release-check.mjs` | The registry export, served with the packed npm tarball inside it and every native-backed item pinned to that file by URL, installs the pricing workbench into a fresh application that builds and prices in a browser. | `ui-release-check` (local; advisory `Registry export` job of `build-artifacts.yml`) |
 | `docs-site/gen/check_{coverage,curriculum,links}.py` | Lesson coverage, curriculum dependencies and evidence, and links in the static export. | `docs-site-build` (local) |
 
 The WASM-side Rust tests `tests/boundary_signatures.rs` (exports take `JsValue`
@@ -250,7 +242,7 @@ gives the scoped Rust command that checks current prices against those pins.
 | `check_lint_suppressions.py` | No `#[allow]`/`#[expect]` of `too_many_arguments`, `expect_used`, `unwrap_used`, `dead_code`, `unused_imports` or `missing_docs` in production Rust, and no `*_tests.rs` under `src/`. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-lint-suppressions` (PR) |
 | `check_mod_rs_purity.py` | Domain `mod.rs` files under `finstack-quant/` stay pure imports/exports/module declarations (no logic, definitions, or inline test blocks) and no mixed `foo.rs` + `foo/` module roots exist. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-mod-purity` (PR) |
 | `check_recalibration_boundary.py` | Calibration's fit path names no recalibration provider: under `finstack-quant/calibration/src`, only `recalibration/provider.rs` and its re-export in `recalibration/mod.rs` may name `RecalibrationProvider`, the `recalibration_provider` option or `pricing_options()`. A fit that held one could request quote-bump risk, which re-enters calibration; Cargo cannot see that loop because it is inverted through the trait. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-recalibration-boundary` (PR) |
-| `check_ui_boundary.py` | The engine never reads the presentation layer: no tracked text file under `finstack-quant/`, `finstack-quant-py/` or `finstack-quant-wasm/` names `finstack-quant-ui` or `docs-site`, in code, comments or prose. Only `finstack-quant-py/tests/parity/test_zero_trace_invariants.py`, the repository-wide retired-name scan, may. Input an engine test and the registry both need lives in the engine tree. | pre-commit `ui-boundary` (PR) |
+| `check_docs_boundary.py` | The engine never reads the docs site: no tracked text file under `finstack-quant/`, `finstack-quant-py/` or `finstack-quant-wasm/` names `docs-site`, in code, comments or prose. Input an engine test and the docs site both need lives in the engine tree. | pre-commit `docs-boundary` (PR) |
 | `check_text_format.py` | Tracked text formatting without editing files: no trailing whitespace, and exactly one final line ending (empty files pass). | pre-commit `check-text-format` (PR) |
 | `check_single_path.py` | The one-public-path rule over rustdoc JSON (nightly toolchain): fails on duplicate public paths, renames, and re-exports or globs outside the umbrella crates' mounts; `--compare <base>` also fails when a public item became unnameable. | `rust-doc` (nightly) |
 | `audit_hardcoded_assumptions.py` | Flags source lines carrying market-convention, rating-agency, regulatory, accounting, or product assumptions that belong in a data registry. Reviewed matches live in `hardcoded_assumptions_allowlist.json`. `--format {text,markdown,json}`, `--include-allowed`, `--fail-on-candidates`. | `python3 scripts/audit_hardcoded_assumptions.py` (local) |

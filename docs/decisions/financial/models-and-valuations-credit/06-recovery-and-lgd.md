@@ -197,8 +197,7 @@
 - The waterfall compares estate with the sum of claim-capped pledged
   payments. It uses the last row to absorb pro rata residue, can reduce
   prior computed payouts in reverse order, and always emits
-  `apr_satisfied=true`. The UI renders that flag. [Embedded assumptions](../../../../finstack-quant/models/data/credit/credit_assumptions.v1.json),
-  [model UI worker](../../../../finstack-quant-ui/registry/shared/file/services/models.ts).
+  `apr_satisfied=true`. [Embedded assumptions](../../../../finstack-quant/models/data/credit/credit_assumptions.v1.json).
 
 ## Evidence
 

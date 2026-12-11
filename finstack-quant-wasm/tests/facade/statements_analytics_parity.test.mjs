@@ -632,6 +632,25 @@ test('dated DCF reuses matching statements for its grid and coherent sample path
     };
     const value = sa.evaluateDcfFromResults(model, results, request);
     assert.deepEqual(sa.evaluateDcf(model, request, market), value);
+    const shocked = sa.evaluateDcfWithSensitivity(
+      model,
+      request,
+      {
+        wacc: { low: '0.01', high: '0.01' },
+        terminal: { parameter: 'stable_growth', shocks: { low: '0.005', high: '0.005' } },
+      },
+      market
+    );
+    assert.deepEqual(shocked.valuation, value);
+    assert.equal(shocked.sensitivity.ok, true);
+    assert.deepEqual(shocked.sensitivity.value.baseline_enterprise_value, value.enterprise_value);
+    const [waccPair, growthPair] = shocked.sensitivity.value.pairs;
+    assert.deepEqual([waccPair.parameter_id, growthPair.parameter_id], ['wacc', 'terminal_growth']);
+    // A lower discount rate and a higher terminal growth rate both raise the value.
+    assert.ok(Number(waccPair.low.change.amount) > 0 && Number(waccPair.high.change.amount) < 0);
+    assert.ok(
+      Number(growthPair.low.change.amount) < 0 && Number(growthPair.high.change.amount) > 0
+    );
     const baseline = value.enterprise_value;
     assert.ok(Math.abs(Number(baseline.amount) - 1249.77910868) < 1e-7);
     const grid = sa.dcfSensitivityGrid(

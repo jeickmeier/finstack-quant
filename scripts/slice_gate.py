@@ -17,7 +17,6 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
-import stat
 import subprocess
 import sys
 import time
@@ -37,7 +36,6 @@ STAGES = {
     "rust-test": "rust-test",
     "wasm-test": "wasm-test",
     "gen-check": "gen-check",
-    "ui-check": "ui-check",
     "all-audit": "all-audit",
     "python-test": "python-test",
     # The notebooks run against the extension python-test builds, so every rule
@@ -46,34 +44,9 @@ STAGES = {
 }
 # Stages that only read the workspace (after wasm-test has built pkg/pkg-node)
 # and run concurrently without contending with rust-test or python-test.
-PARALLEL_STAGES = frozenset({"gen-check", "ui-check", "all-audit"})
-# ui-check imports the dev WASM packages (`pkg/` and `pkg-node/`). When
-# wasm-test is not running and either package is missing or stale, this
-# single-compile task rebuilds both before ui-check runs.
-WASM_PACKAGES = ("wasm-build-dev",)
-WASM_PKG_DIRS = ("pkg", "pkg-node")
-WASM_PKG_ARTIFACTS = (
-    "finstack_quant_wasm.js",
-    "finstack_quant_wasm_bg.wasm",
-    "finstack_quant_wasm.d.ts",
-    "package.json",
-)
-WASM_INPUT_ROOT_FILES = (
-    "Cargo.toml",
-    "Cargo.lock",
-    "rust-toolchain.toml",
-    ".cargo/config.toml",
-    ".cargo/config",
-)
-WASM_INPUT_PRUNE_DIRS = frozenset({"node_modules", "target", "__pycache__", ".git", ".venv"})
-# Checked-in files under `finstack-quant-wasm/` refreshed after `wasm-build-dev` by `gen-write`.
-WASM_POST_BUILD_FILES = frozenset({
-    "index.d.ts",
-    "facade-surface.json",
-    "tests/facade/schema_parity.golden.json",
-})
+PARALLEL_STAGES = frozenset({"gen-check", "all-audit"})
 
-RUST_LIBRARY = ("lint", "rust-test", "wasm-test", "gen-check", "ui-check", "python-test", "python-examples")
+RUST_LIBRARY = ("lint", "rust-test", "wasm-test", "gen-check", "python-test", "python-examples")
 RUST_TESTS_ONLY = ("lint", "rust-test")
 RUST_TEST_DIRS = {"tests", "benches", "examples"}
 WASM_TESTS_ONLY = ("lint", "wasm-test")
@@ -109,8 +82,7 @@ PREFIX_RULES = (
     # WASM generator script tests run inside `gen-check-contracts-ts`.
     ("finstack-quant-wasm/tests/scripts/", ("lint", "wasm-test", "gen-check")),
     # The Python parity ledger and schema golden read the WASM facade surface.
-    ("finstack-quant-wasm/", ("lint", "wasm-test", "gen-check", "ui-check", "python-test")),
-    ("finstack-quant-ui/", ("lint", "ui-check")),
+    ("finstack-quant-wasm/", ("lint", "wasm-test", "gen-check", "python-test")),
     # The analyst reader; no gate stage builds it (`mise run docs-site-build` does).
     ("docs-site/", ("lint",)),
     # scripts/tests runs in the Python suite; the generators live here too.
@@ -210,137 +182,19 @@ def lint_command(paths: list[str]) -> list[str]:
     return ["uv", "run", "--no-sync", "pre-commit", "run", "--files", *existing]
 
 
-def _oldest_wasm_package_mtime_ns(root: Path) -> int | None:
-    """Return the oldest regular-file mtime across `pkg` and `pkg-node`, or None if incomplete."""
-    oldest_ns: int | None = None
-    try:
-        for pkg_name in WASM_PKG_DIRS:
-            pkg_dir = root / "finstack-quant-wasm" / pkg_name
-            if not stat.S_ISDIR(os.stat(pkg_dir).st_mode):
-                return None
-            for artifact in WASM_PKG_ARTIFACTS:
-                art_st = os.stat(pkg_dir / artifact)
-                if not stat.S_ISREG(art_st.st_mode) or art_st.st_size <= 0:
-                    return None
-                oldest_ns = art_st.st_mtime_ns if oldest_ns is None else min(oldest_ns, art_st.st_mtime_ns)
-            with os.scandir(pkg_dir) as entries:
-                for entry in entries:
-                    entry_st = entry.stat(follow_symlinks=True)
-                    if stat.S_ISREG(entry_st.st_mode) and oldest_ns is not None:
-                        oldest_ns = min(oldest_ns, entry_st.st_mtime_ns)
-    except OSError:
-        return None
-    return oldest_ns
-
-
-def _input_file_mtime_ns(path: Path, lst: os.stat_result) -> int | None:
-    """Return a file's effective mtime_ns, or None on directory/broken symlinks or non-files."""
-    if stat.S_ISLNK(lst.st_mode):
-        try:
-            target_st = os.stat(path)
-        except OSError:
-            return None
-        if not stat.S_ISREG(target_st.st_mode):
-            return None
-        return max(lst.st_mtime_ns, target_st.st_mtime_ns)
-    return lst.st_mtime_ns if stat.S_ISREG(lst.st_mode) else None
-
-
-def _tree_invalidates_wasm(tree_root: Path, threshold_ns: int, *, is_wasm_tree: bool) -> bool:
-    """Return True if any input file under `tree_root` is >= `threshold_ns` or unreadable."""
-    try:
-        root_lst = os.lstat(tree_root)
-    except OSError as exc:
-        return not isinstance(exc, FileNotFoundError)
-    if stat.S_ISLNK(root_lst.st_mode) or not stat.S_ISDIR(root_lst.st_mode):
-        return True
-    stack = [tree_root]
-    try:
-        while stack:
-            current = stack.pop()
-            with os.scandir(current) as entries:
-                for entry in entries:
-                    lst = entry.stat(follow_symlinks=False)
-                    if stat.S_ISDIR(lst.st_mode):
-                        if entry.name in WASM_INPUT_PRUNE_DIRS:
-                            continue
-                        if is_wasm_tree and current == tree_root and entry.name in WASM_PKG_DIRS:
-                            continue
-                        stack.append(Path(entry.path))
-                        continue
-                    if is_wasm_tree:
-                        rel_in_wasm = Path(entry.path).relative_to(tree_root).as_posix()
-                        if rel_in_wasm in WASM_POST_BUILD_FILES:
-                            continue
-                    mtime_ns = _input_file_mtime_ns(Path(entry.path), lst)
-                    if mtime_ns is None or mtime_ns >= threshold_ns:
-                        return True
-    except OSError:
-        return True
-    return False
-
-
-def wasm_packages_fresh(root: Path | None = None) -> bool:
-    """Return True when both dev WASM packages exist and are strictly newer than all inputs.
-
-    Compares file mtimes only (never directory mtimes) and fails closed on missing
-    or empty required artifacts, broken or directory symlinks, equal mtimes, or any
-    I/O error.
-
-    Args:
-        root: Repository root containing `finstack-quant/` and `finstack-quant-wasm/`.
-            Defaults to `ROOT` when omitted.
-
-    Returns:
-        True if `pkg/` and `pkg-node/` are complete and strictly fresher than every
-        Rust/WASM input file; False otherwise.
-    """
-    base = ROOT if root is None else root
-    oldest_pkg_mtime_ns = _oldest_wasm_package_mtime_ns(base)
-    if oldest_pkg_mtime_ns is None:
-        return False
-    for rel in WASM_INPUT_ROOT_FILES:
-        path = base / rel
-        try:
-            lst = os.lstat(path)
-        except FileNotFoundError:
-            continue
-        except OSError:
-            return False
-        mtime_ns = _input_file_mtime_ns(path, lst)
-        if mtime_ns is None or mtime_ns >= oldest_pkg_mtime_ns:
-            return False
-    return not any(
-        _tree_invalidates_wasm(base / tree_name, oldest_pkg_mtime_ns, is_wasm_tree=(tree_name == "finstack-quant-wasm"))
-        for tree_name in ("finstack-quant", "finstack-quant-wasm")
-    )
-
-
-def commands_for(
-    stage: str,
-    selected: dict[str, str],
-    paths: list[str],
-    *,
-    root: Path | None = None,
-) -> list[list[str]]:
+def commands_for(stage: str, paths: list[str]) -> list[list[str]]:
     """Return the commands one stage runs, in order.
 
     Args:
         stage: Stage name from `STAGES`.
-        selected: Planned stages to execute, to tell whether wasm-test builds the packages.
         paths: Changed paths, for the lint stage.
-        root: Repository root used to check WASM package freshness. Defaults to `ROOT` when omitted.
 
     Returns:
         Argument lists to run from the repository root.
     """
     if stage == "lint":
         return [lint_command(paths)]
-    base = ROOT if root is None else root
-    commands = [["mise", "run", STAGES[stage]]]
-    if stage == "ui-check" and "wasm-test" not in selected and not wasm_packages_fresh(base):
-        commands = [*(["mise", "run", task] for task in WASM_PACKAGES), *commands]
-    return commands
+    return [["mise", "run", STAGES[stage]]]
 
 
 def execution_groups(stages: list[str]) -> list[list[str]]:
@@ -404,7 +258,6 @@ def main() -> int:
     todo = list(selected)
     if args.start:
         todo = todo[todo.index(args.start) :] if args.start in todo else []
-    planned = {stage: selected[stage] for stage in todo}
     # A worktree under the main checkout would otherwise also load its mise.toml.
     env = {"MISE_CEILING_PATHS": str(ROOT.parent), **os.environ}
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -412,12 +265,10 @@ def main() -> int:
     for group in execution_groups(todo):
         if len(group) == 1:
             stage = group[0]
-            results = [(stage, *run_stage(stage, commands_for(stage, planned, paths), env))]
+            results = [(stage, *run_stage(stage, commands_for(stage, paths), env))]
         else:
             with ThreadPoolExecutor(max_workers=len(group)) as pool:
-                futures = {
-                    stage: pool.submit(run_stage, stage, commands_for(stage, planned, paths), env) for stage in group
-                }
+                futures = {stage: pool.submit(run_stage, stage, commands_for(stage, paths), env) for stage in group}
                 results = [(stage, *futures[stage].result()) for stage in group]
         for stage, passed, seconds in results:
             print(f"  {stage:<15} {'ok' if passed else 'FAILED':<6} {seconds:6.1f}s", flush=True)

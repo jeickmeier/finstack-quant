@@ -212,9 +212,8 @@ Cash WAL and economic-balance WAL can materially differ under payment lags, prem
 Owning code: [bond yield clock](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/carry.rs), [metric registration](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/mod.rs), [shared decomposition](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/carry_decomposition.rs), [bond WAL](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/wal.rs). [WAL tests](../../../../finstack-quant/valuations/fixed-income/tests/bond/metrics/wal.rs) locate bullet-maturity and passage-of-time checks; inline tests in the bond carry module locate convention and payment-boundary checks. Reference: [Tuckman–Serrat](../../../REFERENCES.md#tuckman-serrat-fixed-income).
 
 The live [carry metric IDs and horizon](../../../../finstack-quant/valuations/core/src/metrics/ids/risk.rs),
-[breakeven route](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/breakeven.rs),
-[carry attribution](../../../../finstack-quant/attribution/src/metrics_based/carry.rs)
-and [bond result fixture](../../../../finstack-quant-ui/src/fixtures/results/bond.json)
+[breakeven route](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/breakeven.rs)
+and [carry attribution](../../../../finstack-quant/attribution/src/metrics_based/carry.rs)
 also show the obsolete shared theta stamp or fallback assumptions.
 
 ## Independent arithmetic and qualification

@@ -24,17 +24,3 @@ finstack-quant-wasm/schemas/host/** linguist-generated=true
 
 # Python package: wire types generated from the Rust JSON schemas
 finstack-quant-py/finstack_quant/_wire/** linguist-generated=true
-
-# Component registry
-finstack-quant-ui/src/generated/** linguist-generated=true
-finstack-quant-ui/src/contract-provenance.json linguist-generated=true
-finstack-quant-ui/registry.json linguist-generated=true
-finstack-quant-ui/registry/theme/registry.json linguist-generated=true
-finstack-quant-ui/registry/theme/finstack-theme/theme.css linguist-generated=true
-finstack-quant-ui/tests/valuations/instruments/encoding-report.json linguist-generated=true
-
-# Docs site
-finstack-quant-ui/site/content/docs/registry/instruments.mdx linguist-generated=true
-finstack-quant-ui/site/src/components/registry-gallery/data.json linguist-generated=true
-finstack-quant-ui/site/src/components/registry-gallery/inventory.json linguist-generated=true
-finstack-quant-ui/site/src/components/registry-gallery/imports.ts linguist-generated=true

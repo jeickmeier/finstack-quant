@@ -275,13 +275,8 @@ Analytic parameter constraints/global price convexity tests would be alternative
 
 [checks.rs](../../../../finstack-quant/models/src/volatility/arbitrage/checks.rs), [mod.rs](../../../../finstack-quant/models/src/volatility/arbitrage/mod.rs) and [types.rs](../../../../finstack-quant/models/src/volatility/arbitrage/types.rs). Inline constructed-violation and missing-forward tests establish reporting behavior; local-vol analytic SSVI evidence covers a related kernel, not all report classifications. References: [Static arbitrage](../../../REFERENCES.md#gatheral-jacquier-2014-svi), [Dupire](../../../REFERENCES.md#dupire-1994).
 
-The pricing workbench currently supplies forwards and relies on default
-checks and tolerance. The badge renders violation magnitudes as total
-variance and summarizes enabled and disabled checks together. The
-calibration validator uses separate sampled calendar and call constraints
+The calibration validator uses separate sampled calendar and call constraints
 for its own publication policy. See the
-[pricing workbench](../../../../finstack-quant-ui/registry/valuations/blocks/pricing-workbench/pricing-workbench.tsx),
-[surface badge](../../../../finstack-quant-ui/registry/models/components/surface-arbitrage-badge/surface-arbitrage-badge.tsx),
 [calibration validator](../../../../finstack-quant/calibration/src/validation/surfaces.rs)
 and [accepted calibration publication policy](../calibration-framework/17-surface-validation.md#accepted-decision-for-surface-validation-and-publication).
 

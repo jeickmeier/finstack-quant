@@ -109,7 +109,7 @@ mise run gen-write
 
 This writes the instrument's schema and the schema index, the canonical
 fixture `tests/instruments/json_examples/<tag>.json`, the WASM contract types,
-the UI's generated files, the pinned registry snapshot
+the pinned registry snapshot
 (`tests/data/registry_snapshot.json`), the WASM facade surface, and the
 generated-artifact manifest. Review the diff: the snapshot lists the new
 instrument's models and metrics.

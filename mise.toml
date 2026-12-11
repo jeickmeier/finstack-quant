@@ -34,10 +34,6 @@ rust = [
 ]
 node = "24"
 python = "3.14.8"
-# Its postinstall puts headless Chromium in the per-user Playwright cache. The
-# browser build is tied to this version: keep it equal to `playwright` in
-# finstack-quant-ui/package.json.
-"npm:playwright" = { version = "1.58.2", postinstall = "playwright install chromium --only-shell" }
 "cargo:cargo-nextest" = "0.9.143"
 "cargo:cargo-llvm-cov" = "0.9.0"
 "cargo:cargo-deny" = "0.20.2"
@@ -87,13 +83,10 @@ flag "--from <stage>" help="Resume at a PR stage when earlier results and build 
 #
 # pre-commit-run and all-audit run first in parallel: all-audit is pure
 # lockfile/network I/O with no build dependencies, so it overlaps linting and
-# fails fast on supply-chain advisories. wasm-test runs next: it builds the
-# dev web and Node packages ui-check imports, and it rewrites them, so it
-# cannot overlap ui-check. rust-build-tests then compiles every test binary
-# and generator (including all 16 gen_* / generate_contracts bins), so
-# gen-check reuses them via FQ_GEN_SKIP_BUILD=1 while overlapping ui-check.
-# rust-test and python-test run alone after so they never contend with
-# ui-check's time budgets. python-examples runs last against the extension
+# fails fast on supply-chain advisories. wasm-test runs next.
+# rust-build-tests then compiles every test binary and generator (including
+# all 16 gen_* / generate_contracts bins), so gen-check reuses them via
+# FQ_GEN_SKIP_BUILD=1. python-examples runs last against the extension
 # python-test built. Under --full, nightly stages reuse the WASM and Python
 # builds produced in the PR tier via FQ_SKIP_BUILD=1 (rebuilding once if
 # resumed late via --from).
@@ -125,9 +118,9 @@ run = '''
     built_rust_tests=1
   fi
   if [ -z "$resume_from" ] && [ "$built_rust_tests" = "1" ]; then
-    FQ_GEN_SKIP_BUILD="${FQ_GEN_SKIP_BUILD:-1}" mise run gen-check ::: ui-check
+    FQ_GEN_SKIP_BUILD="${FQ_GEN_SKIP_BUILD:-1}" mise run gen-check
   else
-    run_stage gen-check ::: ui-check
+    run_stage gen-check
   fi
   run_stage rust-test
   if [ -z "$resume_from" ] || [ "$resume_from" = "python-test" ]; then
@@ -211,8 +204,6 @@ osv-scanner scan --experimental-disable-plugins=transitivedependency/pomxml \
   --lockfile=Cargo.lock \
   --lockfile=uv.lock \
   --lockfile=docs-site/package-lock.json \
-  --lockfile=finstack-quant-ui/package-lock.json \
-  --lockfile=finstack-quant-ui/site/package-lock.json \
   --lockfile=finstack-quant-wasm/package-lock.json
 ''',
 ]
@@ -551,8 +542,8 @@ run = "UPDATE_FACADE_SURFACE=1 node --test --test-timeout=60000 finstack-quant-w
 # The one regeneration command: every checked-in generated file, in dependency
 # order. Each artifact's check lives where its inputs are built: gen-check
 # (schemas, contract types, reference data, fixtures), rust-test (the registry
-# snapshot), wasm-test (the facade surface) and ui-check (UI files, fixtures).
-description = "Regenerate every checked-in generated file (schemas, fixtures, TypeScript bindings, UI files, facade surface, registry snapshot, schema parity golden)"
+# snapshot) and wasm-test (the facade surface).
+description = "Regenerate every checked-in generated file (schemas, fixtures, TypeScript bindings, facade surface, registry snapshot, schema parity golden)"
 run = [
   "uv run --no-project python finstack-quant/core/build/generate_reference_data.py",
   "uv run --no-project python scripts/generate_embedded_defaults.py",
@@ -564,15 +555,13 @@ run = [
   # TypeScript contract types and Python wire TypedDict stubs read the schemas
   # above and write to disjoint output trees, so they run concurrently.
   { tasks = ["gen-write-contracts-ts", "gen-write-contracts-py"] },
-  # The facade declarations, the facade surface and the UI read the built WASM
+  # The facade declarations and the facade surface read the built WASM
   # packages; `index.d.ts` is generated over wasm-bindgen's declarations.
   { task = "wasm-build-dev" },
   "node finstack-quant-wasm/scripts/gen-facade-dts.mjs",
   # Both snapshot updaters format with Prettier in-memory and write only when
   # changed, to disjoint files (`schema_parity.golden.json` and `facade-surface.json`).
   { tasks = ["gen-write-schema-parity", "gen-write-facade-surface"] },
-  "npm --prefix finstack-quant-ui run generate",
-  { task = "ui-fixtures" },
   # Last, so every file written above is listed.
   "uv run --no-sync python scripts/generation_digest.py --write-manifest",
 ]
@@ -1234,124 +1223,12 @@ fi
 exec npm --prefix finstack-quant-wasm run docs:check
 '''
 
-# ─────────────────────────────────────────────────────────────────
-# Component registry (finstack-quant-ui)
-# ─────────────────────────────────────────────────────────────────
-
-[tasks.ui-sync]
-description = "Install the locked component-registry dependencies"
-run = "npm --prefix finstack-quant-ui ci --ignore-scripts"
-
-[tasks.ui-fmt]
-description = "Format UI/TS code (prettier --write)"
-run = "npm --prefix finstack-quant-ui run format"
-
-[tasks.ui-typecheck]
-description = "Type-check the UI package with tsc (iteration; the gate is ui-check)"
-run = "npm --prefix finstack-quant-ui run typecheck"
-
-[tasks.ui-test]
-# Needs finstack-quant-wasm/pkg and pkg-node (wasm-build + wasm-build-node, or
-# wasm-pkg); the preflight names a missing one.
-description = "Run the UI Vitest tests (iteration; the gate is ui-check)"
-run = "npm --prefix finstack-quant-ui run test --"
-
-[tasks.ui-check]
-# Needs finstack-quant-wasm/pkg and pkg-node (wasm-build + wasm-build-node, or
-# wasm-pkg); the preflight names a missing one.
-description = "Check registry generation drift, native fixtures, types and focused tests"
-run = "npm --prefix finstack-quant-ui run check"
-
-[tasks.ui-fixtures]
-# Needs the Node WASM package (finstack-quant-wasm/pkg-node): wasm-build-node
-# (also run by wasm-test) or wasm-pkg.
-description = "Regenerate the native UI fixtures in dependency order (a step of gen-write; --check verifies the committed ones)"
-hide = true
-usage = 'flag "--check" help="Verify every committed fixture matches a fresh regeneration instead of writing"'
-run = '''
-set -e
-if [ "${usage_check:-false}" = "true" ]; then
-  exec node finstack-quant-ui/scripts/run-fixtures.mjs --check
-fi
-node finstack-quant-ui/scripts/run-fixtures.mjs
-'''
-
-[tasks.ui-brand]
-description = "Generate a validated brand stylesheet from a brand token file (finstack-quant-ui/README.md, Branding)"
-usage = '''
-arg "<brand>" help="Brand file with the sections of registry/theme/finstack-theme/tokens.json, listing only the keys it changes"
-arg "<out>" help="Stylesheet to write; the application installs it as styles/finstack/theme.css"
-'''
-# Paths are relative to the directory mise was run from, not the repository root.
-run = '''
-cd "$MISE_ORIGINAL_CWD" && node "$MISE_PROJECT_ROOT/finstack-quant-ui/scripts/gen-theme.mjs" --brand "$usage_brand" --out "$usage_out"
-'''
-
-[tasks.ui-build]
-description = "Build the component-registry distribution"
-run = "npm --prefix finstack-quant-ui run build"
-
-[tasks.ui-e2e]
-description = "Verify gallery screenshots, accessibility and keyboard interactions"
-run = "npm --prefix finstack-quant-ui run e2e --"
-
-[tasks.ui-site-sync]
-description = "Install the locked registry-site dependencies"
-run = "npm --prefix finstack-quant-ui/site ci --ignore-scripts"
-
-[tasks.ui-docs-install]
-description = "Install the built registry into the registry site (finstack-quant-ui/site)"
-depends = ["ui-build", "ui-site-sync"]
-run = [
-  "node finstack-quant-ui/scripts/require-wasm.mjs pkg",
-  "node finstack-quant-ui/scripts/gen-gallery.mjs",
-  "node finstack-quant-ui/scripts/install-local.mjs finstack-quant-ui/site",
-]
-
-[tasks.ui-docs-build]
-description = "Export the registry site: guide pages, gallery and the built registry under /r"
-depends = ["ui-docs-install"]
-run = "node finstack-quant-ui/scripts/build-docs.mjs"
-
-[tasks.ui-install]
-description = "Install every registry item in isolation, then verify composed consumers"
-depends = ["ui-build"]
-run = [
-  "node finstack-quant-ui/scripts/require-wasm.mjs pkg pkg-node",
-  # Items install into separate temp consumers on ephemeral ports, so six run at once.
-  "REGISTRY_INSTALL_COMPLETE=1 REGISTRY_INSTALL_CONCURRENCY=${REGISTRY_INSTALL_CONCURRENCY:-6} node finstack-quant-ui/scripts/install-matrix.mjs",
-  "mise run ui-docs-install",
-  "REGISTRY_INSTALL_COMPOSITION=1 node finstack-quant-ui/tests/browser/install-smoke.mjs",
-]
-
-[tasks.ui-publish-check]
-description = "Verify installed workbench PDF reports and offline figure exports"
-depends = ["ui-build"]
-run = """
-export REGISTRY_INSTALL_EVIDENCE="${REGISTRY_INSTALL_EVIDENCE:-$PWD/finstack-quant-ui/test-results/publishing}"
-node finstack-quant-ui/scripts/require-wasm.mjs pkg pkg-node
-REGISTRY_INSTALL_ITEMS=pricing-workbench REGISTRY_INSTALL_PUBLISHING=1 node finstack-quant-ui/scripts/install-matrix.mjs
-node finstack-quant-ui/tests/publishing/offline.mjs "$REGISTRY_INSTALL_EVIDENCE"
-uv run --no-project --with pdfplumber==0.11.9 python finstack-quant-ui/tests/publishing/pdf-check.py "$REGISTRY_INSTALL_EVIDENCE"
-"""
-
-[tasks.ui-release-check]
-# Builds the registry site under the base path of its public address (the
-# `homepage` in finstack-quant-ui/registry.json), serves it locally with the
-# tarball inside it and every native-backed item pinned to that file by URL,
-# and installs the workbench from it into a fresh Next application: no
-# checkout path and no npm copy of the package. On success site/out is left
-# pinned for the public address. Run it straight after `mise run wasm-pkg` and
-# `npm pack --ignore-scripts` in finstack-quant-wasm.
-description = "Build the registry site as it deploys and install the workbench from it as a consumer would"
-depends = ["ui-docs-install"]
-usage = 'arg "<tarball>" help="The packed finstack-quant-wasm npm tarball; its version must be the one the registry pins"'
-# The tarball path is relative to the directory mise was run from.
-run = 'cd "$MISE_ORIGINAL_CWD" && node "$MISE_PROJECT_ROOT/finstack-quant-ui/scripts/release-check.mjs" "${usage_tarball?}"'
-
-[tasks.ui-harness]
-description = "Run the standalone browser harnesses (figure exports, primitives, chart interactions, heatmap text bounds, measures layout) in fresh isolated consumers"
-run = "node finstack-quant-ui/tests/browser/harnesses.mjs"
+[tasks.wasm-consumer-check]
+# The artifact build runs this on the release tarball (`npm pack` after
+# `mise run wasm-pkg`). Locally, pack whichever packages are built.
+description = "Install a packed finstack-quant-wasm tarball into a fresh project and import the facade and codec from it"
+usage = 'arg "<tarball>" help="The npm tarball from `npm pack` in finstack-quant-wasm"'
+run = 'cd "$MISE_ORIGINAL_CWD" && node "$MISE_PROJECT_ROOT/finstack-quant-wasm/scripts/consumer-check.mjs" "${usage_tarball?}"'
 
 # ─────────────────────────────────────────────────────────────────
 # Analyst documentation site (docs-site)

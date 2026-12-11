@@ -2,6 +2,31 @@
 
 ## Itemized changes
 
+### Component registry removed; the WASM package carries the contract layer
+
+- `finstack-quant-ui`, its site and its GitHub Pages preview are removed. The
+  repository ships no UI components; the entries below headed "UI" or
+  "Component registry" describe work that this change deletes. An application
+  that presents engine results uses its own components over the three parts
+  that remain.
+- `schema.get(selector, "bundled")`, in Rust, Python and the WASM facade,
+  returns the canonical contract with every referenced document inlined under
+  `$defs`: one self-contained JSON Schema that validates what the canonical
+  one validates. The other profiles are unchanged.
+- `finstack-quant-wasm/codec` exports `createWireCodec(schema)`: it parses and
+  writes JSON against a bundled schema without loading WebAssembly, and
+  carries `int64` and `uint64` fields as `bigint` so they stay exact. The
+  package now depends on `zod` and `lossless-json`.
+- `finstack-quant-wasm/types` already held a type for every schema the
+  registry generated types from; nothing was moved.
+- `mise run ui-*` tasks, the `ui-check` stage of `mise run all` and
+  `mise run slice-gate`, the `Test UI` job and the nightly preview deploy are
+  gone. `mise run wasm-consumer-check -- <tarball>` installs the packed npm
+  tarball into a fresh project and imports the facade and the codec; the
+  artifact build runs it before a release publishes.
+- `scripts/check_ui_boundary.py` is now `scripts/check_docs_boundary.py`
+  (pre-commit hook `docs-boundary`) and guards the docs site only.
+
 ### Variation margin preserves exact CSA rounding boundaries
 
 - VM netting, the minimum-transfer test, and transfer rounding use decimal
