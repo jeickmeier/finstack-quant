@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::{
     ids::MetricId,
-    registry::{DuplicateMetricRegistration, MetricAggregation, MetricRegistry},
+    registry::{DuplicateMetricRegistration, MetricRegistry},
     traits::{MetricCalculator, MetricContext},
 };
 use crate::metrics::sensitivities::breakeven::BreakevenCalculator;
@@ -92,12 +92,7 @@ impl MetricCalculator for PricerPublishedMetric {
 pub fn register_universal_metrics(
     registry: &mut MetricRegistry,
 ) -> std::result::Result<(), DuplicateMetricRegistration> {
-    registry.register_aggregate_metric(
-        MetricId::Theta,
-        Arc::new(GenericThetaAny),
-        &[],
-        MetricAggregation::ThetaPeriodMoney,
-    )?;
+    registry.register_metric(MetricId::Theta, Arc::new(GenericThetaAny), &[])?;
     registry.register_metric(
         MetricId::ThetaCarry,
         Arc::new(ComputedMetricLookup::new(

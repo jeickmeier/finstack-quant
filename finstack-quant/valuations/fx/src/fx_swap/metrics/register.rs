@@ -17,11 +17,11 @@ pub(crate) fn register_fx_swap_metrics(
         registry: registry,
         instrument: InstrumentType::FxSwap,
         metrics: [
-            (Fx01, GenericFx01Calculator, NativeMoney),
+            (Fx01, GenericFx01Calculator),
             (Dv01Domestic, super::ir01::FxSwapIr01(super::ir01::Ir01Curve::Domestic)),
             (Dv01Foreign, super::ir01::FxSwapIr01(super::ir01::Ir01Curve::Foreign)),
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
         ],
         custom: [
             ("base_leg_pv", BaseLegPv, NativeMoney),

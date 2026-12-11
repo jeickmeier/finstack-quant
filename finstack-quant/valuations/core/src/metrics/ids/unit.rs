@@ -82,8 +82,8 @@ impl MetricId {
     /// Unit family of this metric's value.
     ///
     /// Composite keys inherit the unit of their base metric. A custom metric,
-    /// and a standard metric whose unit is calculator-dependent (for example
-    /// `ir_convexity`, `inflation_convexity`), returns [`MetricUnit::Unknown`].
+    /// and a standard metric whose unit is calculator-dependent (`breakeven`),
+    /// returns [`MetricUnit::Unknown`].
     pub fn unit(&self) -> MetricUnit {
         let base = self.base();
         if let Some(unit) = explicit_unit(base.as_str()) {
@@ -194,9 +194,8 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "abf_advance_rate_utilization" => Dimensionless,
         // Percentages.
         "abs_payment_rate" | "abf_borrowing_base_cushion" => Percent,
-        // Calculator-dependent second-order measures and the breakeven shift
-        // (whose unit follows the configured target).
-        "ir_convexity" | "inflation_convexity" | "breakeven" => Unknown,
+        // The breakeven shift, whose unit follows the configured target.
+        "breakeven" => Unknown,
         _ => return None,
     })
 }
@@ -218,7 +217,8 @@ mod tests {
         assert_eq!(MetricId::Convexity.unit(), MetricUnit::Dimensionless);
         assert_eq!(MetricId::CleanPrice.unit(), MetricUnit::Currency);
         assert_eq!(MetricId::Accrued.unit(), MetricUnit::Currency);
-        assert_eq!(MetricId::IrConvexity.unit(), MetricUnit::Unknown);
+        assert_eq!(MetricId::IrConvexity.unit(), MetricUnit::Currency);
+        assert_eq!(MetricId::Breakeven.unit(), MetricUnit::Unknown);
     }
 
     #[test]

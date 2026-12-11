@@ -2,6 +2,23 @@
 
 ## Itemized changes
 
+### One declaration per metric key for position sizing
+
+- How a standard metric scales with a holding is declared once per key, in
+  Rust `MetricId::basis`, instead of on each instrument's registration. Two
+  registrations keep an explicit override: spot equity `delta` is a factor
+  quantity, and CDS option `theta` is position-only.
+- Rust `MetricRegistry::register_aggregate_metric` is replaced by
+  `register_metric_as`, which takes the overriding aggregation as an option;
+  `register_metric` now applies the key's declaration.
+- Registrations that had declared nothing now follow their key. Futures
+  options (commodity, equity, FX, volatility index) report `theta` as period
+  money, so portfolios total it, and `delta`, `gamma` and `vega` as
+  position-only. Levered real estate equity `dv01` and `bucketed_dv01`
+  aggregate as native money.
+- `ir_convexity` and `inflation_convexity` report unit `currency` (was
+  `unknown`), matching their native-money aggregation.
+
 ### Metric keys are consolidated onto canonical identifiers
 
 - One key now names each shared measure, and the retired spelling is not

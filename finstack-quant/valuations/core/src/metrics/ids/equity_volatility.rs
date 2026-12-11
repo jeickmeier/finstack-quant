@@ -179,9 +179,8 @@ impl MetricId {
     ///
     /// Measures second-order PV sensitivity to the relevant rates driver.
     ///
-    /// Units depend on the producing calculator, but the measure should be
-    /// interpreted as a second-order rates sensitivity rather than bond-style
-    /// quoted-yield convexity.
+    /// Units: currency. This is a second-order rates sensitivity, not
+    /// bond-style quoted-yield convexity.
     pub const IrConvexity: Self = Self(Cow::Borrowed("ir_convexity"));
 
     /// Cross-gamma between discount and forward curves for IRS.

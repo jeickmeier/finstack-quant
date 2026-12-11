@@ -224,7 +224,7 @@ pub(crate) fn register_bond_metrics(
         registry: registry,
         instrument: InstrumentType::Bond,
         metrics: [
-            (Accrued, AccruedInterestCalculator, NativeMoney),
+            (Accrued, AccruedInterestCalculator),
             (DirtyPrice, DirtyPriceCalculator),
             (CleanPrice, CleanPriceCalculator),
             (Ytm, YtmCalculator { compounding: YieldCompounding::Street }),
@@ -239,7 +239,7 @@ pub(crate) fn register_bond_metrics(
 
             (Oas, OasCalculator),
             (EmbeddedOptionValue, EmbeddedOptionValueCalculator),
-            (Vega, BondVegaCalculator, PositionOnly),
+            (Vega, BondVegaCalculator),
             (ZSpread, ZSpreadCalculator),
             (ISpread, ISpreadCalculator),
             (GSpread, GSpreadCalculator),
@@ -250,11 +250,11 @@ pub(crate) fn register_bond_metrics(
             (WAL, BondWalCalculator),
             (CarryTotal, finstack_quant_valuations_core::metrics::sensitivities::carry_decomposition::CarryDecompositionCalculator::with_clock(super::carry::BondYieldClock)),
 
-            (Dv01, BondDv01Calculator, NativeMoney),
-            (BucketedDv01, BondBucketedDv01Calculator, NativeMoney),
+            (Dv01, BondDv01Calculator),
+            (BucketedDv01, BondBucketedDv01Calculator),
 
-            (Cs01, BondCs01Calculator, NativeMoney),
-            (BucketedCs01, BondBucketedCs01Calculator, NativeMoney),
+            (Cs01, BondCs01Calculator),
+            (BucketedCs01, BondBucketedCs01Calculator),
             // Always quote-reproducing Z-spread risk, even when CS01 uses a
             // hazard/par-CDS curve.
             (SpreadDuration, BondSpreadDurationCalculator),
@@ -266,7 +266,7 @@ pub(crate) fn register_bond_metrics(
             (MoicToWorst, super::return_metrics::moic::MoicToWorstCalculator),
             (Xirr, super::return_metrics::xirr::XirrCalculator),
             (XirrToWorst, super::return_metrics::xirr::XirrToWorstCalculator),
-            (CrossGammaRatesCredit, CrossFactorCalculator::new(make_rates_bumper, make_credit_bumper), NativeMoney),
+            (CrossGammaRatesCredit, CrossFactorCalculator::new(make_rates_bumper, make_credit_bumper)),
 
         ]
     };

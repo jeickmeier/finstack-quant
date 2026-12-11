@@ -9,4 +9,4 @@ pub(crate) mod engine;
 mod tests;
 
 pub(crate) use engine::validate_measure;
-pub(crate) use engine::{DuplicateMetricRegistration, MetricAggregation, MetricRegistry};
+pub(crate) use engine::{DuplicateMetricRegistration, MetricRegistry};

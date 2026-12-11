@@ -43,10 +43,10 @@ pub(crate) fn register_term_loan_metrics(
         metrics: [
             (Ytw, YtwCalculator),
 
-            (Dv01, super::risk_view::TermLoanParallelDv01Calculator, NativeMoney),
-            (BucketedDv01, super::risk_view::TermLoanBucketedDv01Calculator, NativeMoney),
-            (Cs01, super::risk_view::TermLoanCs01Calculator, NativeMoney),
-            (BucketedCs01, super::risk_view::TermLoanBucketedCs01Calculator, NativeMoney),
+            (Dv01, super::risk_view::TermLoanParallelDv01Calculator),
+            (BucketedDv01, super::risk_view::TermLoanBucketedDv01Calculator),
+            (Cs01, super::risk_view::TermLoanCs01Calculator),
+            (BucketedCs01, super::risk_view::TermLoanBucketedCs01Calculator),
             (Recovery01, super::default_risk::TermLoanRecovery01Calculator),
             (JumpToDefault, super::default_risk::TermLoanJumpToDefaultCalculator),
             (Ytm, YtmCalculator),

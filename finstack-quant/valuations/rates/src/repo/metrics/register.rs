@@ -19,17 +19,17 @@ pub(crate) fn register_repo_metrics(
         registry: registry,
         instrument: InstrumentType::Repo,
         metrics: [
-            (Accrued, super::accrued_interest::AccruedInterestCalculator, NativeMoney),
+            (Accrued, super::accrued_interest::AccruedInterestCalculator),
             (CollateralValue, CollateralValueCalculator),
             (RequiredCollateral, RequiredCollateralCalculator),
             (CollateralCoverage, CollateralCoverageCalculator),
             (RepoInterest, RepoInterestCalculator),
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
             (FundingRisk, FundingRiskCalculator),
             (EffectiveRate, EffectiveRateCalculator),
             (TimeToMaturity, TimeToMaturityCalculator),
             (ImpliedCollateralReturn, super::implied_collateral_return::ImpliedCollateralReturnCalculator),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
             // Repo-specific risk metrics (custom metrics)
         ]
     };

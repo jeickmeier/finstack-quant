@@ -17,8 +17,8 @@ pub(crate) fn register_snowball_metrics(
         metrics: [
             (BucketedDv01, UnifiedDv01Calculator::new(
                 Dv01CalculatorConfig::triangular_key_rate(),
-            ), NativeMoney),
-            (Dv01, UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_combined()), NativeMoney),
+            )),
+            (Dv01, UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_combined())),
         ]
     }
     Ok(())

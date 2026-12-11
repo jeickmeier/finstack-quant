@@ -20,13 +20,13 @@ pub(crate) fn register_cds_tranche_metrics(
             (RiskyPv01, RiskyPv01Calculator),
             (Correlation01, Correlation01Calculator),
             (Recovery01, super::recovery01::Recovery01Calculator),
-            (Cs01, super::cs01::CdsTrancheCs01Calculator, NativeMoney),
-            (BucketedCs01, super::cs01::CdsTrancheBucketedCs01Calculator, NativeMoney),
+            (Cs01, super::cs01::CdsTrancheCs01Calculator),
+            (BucketedCs01, super::cs01::CdsTrancheBucketedCs01Calculator),
             (ParSpread, ParSpreadCalculator),
             (ExpectedLoss, ExpectedLossCalculator),
             (JumpToDefault, JumpToDefaultCalculator),
-            (Dv01, super::dv01::CdsTrancheDv01Calculator(false), NativeMoney),
-            (BucketedDv01, super::dv01::CdsTrancheDv01Calculator(true), NativeMoney),
+            (Dv01, super::dv01::CdsTrancheDv01Calculator(false)),
+            (BucketedDv01, super::dv01::CdsTrancheDv01Calculator(true)),
         ]
     }
     Ok(())

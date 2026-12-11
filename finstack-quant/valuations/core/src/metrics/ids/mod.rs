@@ -13,6 +13,7 @@
 //! - **Standardized sensitivity metrics**: Dividend01, Inflation01, Prepayment01, Default01, Severity01, Conversion01, Nav01, Carry01, Hurdle01, Dv01Domestic, Dv01Foreign, Fx01, Correlation01, FxVega, ConvexityAdjustmentRisk
 //! - **Custom metrics**: User-defined metrics with dynamic identifiers
 
+mod basis;
 mod composite;
 mod credit;
 mod equity_volatility;

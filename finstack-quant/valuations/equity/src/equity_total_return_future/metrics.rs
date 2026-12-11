@@ -41,7 +41,7 @@ pub(crate) fn register_equity_total_return_future_metrics(
         instrument: finstack_quant_valuations_core::pricer::InstrumentType::EquityTotalReturnFuture,
         metrics: [
             (FuturesPrice, FuturesPrice),
-            (Delta, Delta, PositionOnly),
+            (Delta, Delta),
             (Spread01, Spread01),
         ]
     }

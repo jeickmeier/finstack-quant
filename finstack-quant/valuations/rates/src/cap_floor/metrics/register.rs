@@ -22,21 +22,21 @@ pub(crate) fn register_cap_floor_metrics(
         registry: registry,
         instrument: InstrumentType::CapFloor,
         metrics: [
-            (Delta, DeltaCalculator, PositionOnly),
-            (Gamma, GammaCalculator, PositionOnly),
-            (Vega, super::vega::VegaCalculator, PositionOnly),
+            (Delta, DeltaCalculator),
+            (Gamma, GammaCalculator),
+            (Vega, super::vega::VegaCalculator),
             (HwSigmaVega, super::vega::HwSigmaVegaCalculator),
-            (Dv01, crate::rate_bucketed_dv01::RateDv01(false), NativeMoney),
-            (Theta, super::theta::ThetaCalculator, ThetaPeriodMoney),
+            (Dv01, crate::rate_bucketed_dv01::RateDv01(false)),
+            (Theta, super::theta::ThetaCalculator),
             // Rho = parallel bump of the discount curve only. Routing through
             // the unified DV01 calculator keeps Rho aligned with the workspace
             // bump-size config and central-difference convention.
             (Rho, UnifiedDv01Calculator::new(
                 Dv01CalculatorConfig::parallel_discount_only(),
-            ), NativeMoney),
+            )),
             (ImpliedVol, super::implied_vol::ImpliedVolCalculator),
             (ForwardPv01, ForwardPv01Calculator),
-            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true), NativeMoney),
+            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true)),
         ]
     }
     Ok(())

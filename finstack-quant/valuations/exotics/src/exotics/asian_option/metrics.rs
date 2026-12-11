@@ -19,13 +19,13 @@ pub(crate) fn register_asian_option_metrics(
             registry: registry,
             instrument: InstrumentType::AsianOption,
             metrics: [
-                (Vega, finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::GenericFdVega, PositionOnly),
-                (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
-                (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
-                (Delta, GenericFdDelta, PositionOnly),
-                (Gamma, GenericFdGamma, PositionOnly),
-                (Vanna, GenericFdVanna, PositionOnly),
-                (Volga, GenericFdVolga, PositionOnly),
+                (Vega, finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::GenericFdVega),
+                (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
+                (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
+                (Delta, GenericFdDelta),
+                (Gamma, GenericFdGamma),
+                (Vanna, GenericFdVanna),
+                (Volga, GenericFdVolga),
             ]
         }
     }

@@ -15,19 +15,19 @@ pub(crate) fn register_swaption_metrics(
         registry: registry,
         instrument: InstrumentType::Swaption,
         metrics: [
-            (Delta, DeltaCalculator, PositionOnly),
-            (Gamma, GammaCalculator, PositionOnly),
-            (Vega, VegaCalculator, PositionOnly),
+            (Delta, DeltaCalculator),
+            (Gamma, GammaCalculator),
+            (Vega, VegaCalculator),
             (HwSigmaVega, super::vega::HwSigmaVegaCalculator),
-            (Dv01, crate::rate_bucketed_dv01::RateDv01(false), NativeMoney),
+            (Dv01, crate::rate_bucketed_dv01::RateDv01(false)),
             // Rho bumps ONLY the discount/funding curve (holding the forward swap
             // rate fixed) — this is the correct option rho definition.  Using
             // `parallel_combined()` would also move the forward curve, conflating
             // discounting sensitivity with delta and producing the wrong sign for
             // receiver swaptions and wrong magnitude for payers.
-            (Rho, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_discount_only()), NativeMoney),
+            (Rho, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_discount_only())),
             (ImpliedVol, ImpliedVolCalculator),
-            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true), NativeMoney),
+            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true)),
         ]
     }
     Ok(())
@@ -52,11 +52,11 @@ pub(crate) fn register_bermudan_swaption_metrics(
         registry: registry,
         instrument: InstrumentType::BermudanSwaption,
         metrics: [
-            (Delta, BermudanDeltaCalculator, PositionOnly),
-            (Dv01, BermudanDv01Calculator, NativeMoney),
+            (Delta, BermudanDeltaCalculator),
+            (Dv01, BermudanDv01Calculator),
             (Gamma, BermudanGammaCalculator {
                 bump_bp: super::bermudan_greeks::DEFAULT_GAMMA_BUMP_BP,
-            }, PositionOnly),
+            }),
             // Registered under `HwSigmaVega`, NOT `Vega`: this is a Hull-White
             // short-rate σ bump (a model-parameter vega) and lives on a
             // different vol axis than the Black-vol `Vega` reported for

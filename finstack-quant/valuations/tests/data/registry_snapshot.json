@@ -1029,7 +1029,12 @@
       ]
     },
     "commodity_future_option": {
-      "basis": {},
+      "basis": {
+        "delta": "position_only/none",
+        "gamma": "position_only/none",
+        "theta": "theta_period_money/none",
+        "vega": "position_only/none"
+      },
       "metrics": [
         "breakeven",
         "carry_total",
@@ -1456,7 +1461,12 @@
       ]
     },
     "equity_future_option": {
-      "basis": {},
+      "basis": {
+        "delta": "position_only/none",
+        "gamma": "position_only/none",
+        "theta": "theta_period_money/none",
+        "vega": "position_only/none"
+      },
       "metrics": [
         "breakeven",
         "carry_total",
@@ -1726,7 +1736,12 @@
       ]
     },
     "fx_future_option": {
-      "basis": {},
+      "basis": {
+        "delta": "position_only/none",
+        "gamma": "position_only/none",
+        "theta": "theta_period_money/none",
+        "vega": "position_only/none"
+      },
       "metrics": [
         "breakeven",
         "carry_total",
@@ -2126,6 +2141,8 @@
     },
     "levered_real_estate_equity": {
       "basis": {
+        "bucketed_dv01": "native_money/direct_rate",
+        "dv01": "native_money/direct_rate",
         "theta": "theta_period_money/none"
       },
       "metrics": [
@@ -2822,7 +2839,12 @@
       ]
     },
     "volatility_index_future_option": {
-      "basis": {},
+      "basis": {
+        "delta": "position_only/none",
+        "gamma": "position_only/none",
+        "theta": "theta_period_money/none",
+        "vega": "position_only/none"
+      },
       "metrics": [
         "breakeven",
         "carry_total",

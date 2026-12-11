@@ -11,9 +11,12 @@
 ///
 /// `metrics` entries name a built-in `MetricId` variant; the optional `custom`
 /// list takes string ids registered through `MetricId::custom`. Every
-/// calculator is wrapped in an `Arc`. The optional third tuple element
-/// names a [`MetricAggregation`](crate::metrics::MetricAggregation) variant.
-/// Without it the owner supplies no sizing or aggregation convention.
+/// calculator is wrapped in an `Arc`. An entry takes the key's canonical
+/// sizing and shock declaration, [`MetricId::basis`](crate::metrics::MetricId::basis).
+/// The optional third tuple element names a
+/// [`MetricAggregation`](crate::metrics::MetricAggregation) variant and is
+/// only for an instrument whose value scales differently from the canonical
+/// declaration, or for a custom key, which declares nothing without it.
 ///
 /// See unit tests and `examples/` for usage.
 #[macro_export]
@@ -37,17 +40,23 @@ macro_rules! register_metrics {
                 Arc::new($calculator), &[$instrument] $(, $aggregation)?);
         )*
         $($(
-            $crate::register_metrics!(@register $registry, MetricId::custom($custom_id),
+            $crate::register_metrics!(@custom $registry, MetricId::custom($custom_id),
                 Arc::new($custom_calculator), &[$instrument] $(, $custom_aggregation)?);
         )*)?
     }};
     (@register $registry:expr_2021, $id:expr_2021, $calculator:expr_2021, $instruments:expr_2021) => {
         $registry.register_metric($id, $calculator, $instruments)?
     };
-    (@register $registry:expr_2021, $id:expr_2021, $calculator:expr_2021, $instruments:expr_2021,
+    // A custom key never inherits a standard key's declaration, even when it
+    // extends one (`delta::leg1`).
+    (@custom $registry:expr_2021, $id:expr_2021, $calculator:expr_2021, $instruments:expr_2021) => {
+        $registry.register_metric_as($id, $calculator, $instruments, None)?
+    };
+    (@$arm:ident $registry:expr_2021, $id:expr_2021, $calculator:expr_2021, $instruments:expr_2021,
         $aggregation:ident) => {
-        $registry.register_aggregate_metric(
-            $id, $calculator, $instruments, $crate::metrics::MetricAggregation::$aggregation,
+        $registry.register_metric_as(
+            $id, $calculator, $instruments,
+            Some($crate::metrics::MetricAggregation::$aggregation),
         )?
     };
 }
@@ -98,7 +107,8 @@ mod tests {
             registry: registry,
             instrument: InstrumentType::Bond,
             metrics: [
-                (Accrued, DummyCalculator, NativeMoney),
+                (Accrued, DummyCalculator),
+                (Delta, DummyCalculator, FactorQuantity),
                 (Ytm, DummyCalculator),
             ],
             custom: [("custom_metric", DummyCalculator, NativeMoney)]
@@ -114,11 +124,22 @@ mod tests {
             basis.aggregation,
             crate::metrics::MetricAggregation::NativeMoney
         );
-        assert!(
+        let aggregation = |id: &MetricId| {
             registry
-                .declared_basis(&MetricId::Ytm, InstrumentType::Bond)
-                .is_none()
+                .declared_basis(id, InstrumentType::Bond)
+                .map(|basis| basis.aggregation)
+        };
+        // A bare entry takes the key's canonical declaration; a third element
+        // overrides it for this instrument.
+        assert_eq!(
+            aggregation(&MetricId::Accrued),
+            Some(crate::metrics::MetricAggregation::NativeMoney)
         );
+        assert_eq!(
+            aggregation(&MetricId::Delta),
+            Some(crate::metrics::MetricAggregation::FactorQuantity)
+        );
+        assert_eq!(aggregation(&MetricId::Ytm), None);
         Ok(())
     }
 }

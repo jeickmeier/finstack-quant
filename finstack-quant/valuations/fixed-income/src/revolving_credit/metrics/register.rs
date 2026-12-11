@@ -43,19 +43,19 @@ pub(crate) fn register_revolving_credit_metrics(
         registry: registry,
         instrument: InstrumentType::RevolvingCredit,
         metrics: [
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
             // CS01: with a credit curve, requires quote-space replay via its
             // calibration recipe; without one, falls back to z-spread CS01.
             // Hazard01 measures direct intensity bp sensitivity directly.
             (Cs01, crate::cs01_z_spread::ZSpreadParallelCs01::<
                 crate::revolving_credit::RevolvingCredit,
-            >::hazard_when_credit_curve(), NativeMoney),
+            >::hazard_when_credit_curve()),
             (BucketedCs01, crate::cs01_z_spread::ZSpreadBucketedCs01::<
                 crate::revolving_credit::RevolvingCredit,
-            >::hazard_when_credit_curve(), NativeMoney),
-            (Hazard01, crate::cs01_direct_hazard::DirectHazardParallelHazard01, NativeMoney),
-            (BucketedHazard01, crate::cs01_direct_hazard::DirectHazardBucketedHazard01, NativeMoney),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
+            >::hazard_when_credit_curve()),
+            (Hazard01, crate::cs01_direct_hazard::DirectHazardParallelHazard01),
+            (BucketedHazard01, crate::cs01_direct_hazard::DirectHazardBucketedHazard01),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
             (Recovery01, super::exposure::Recovery01Calculator),
             (JumpToDefault, super::exposure::JumpToDefaultCalculator),
             // Quote metrics on the settlement schedule (LSTA convention: a
@@ -65,7 +65,7 @@ pub(crate) fn register_revolving_credit_metrics(
             (AllInRate, super::quotes::AllInRateCalculator),
             (OidEirAmortization, super::oid_eir::OidEirAmortizationCalculator),
             (OidEirRate, super::oid_eir::OidEirRateCalculator),
-            (Accrued, super::quotes::AccruedInterestCalculator, NativeMoney),
+            (Accrued, super::quotes::AccruedInterestCalculator),
         ],
         custom: [
             ("utilization_rate", UtilizationRateCalculator),

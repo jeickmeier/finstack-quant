@@ -202,6 +202,8 @@ impl Default for MetricRegistry {
 impl MetricRegistry {
     /// Register a metric calculator with explicit ID and applicability.
     ///
+    /// The output takes the key's canonical declaration, [`MetricId::basis`].
+    ///
     /// Duplicate default or instrument-specific registrations return
     /// [`DuplicateMetricRegistration`] without mutation. Use
     /// [`Self::replace_metric`] for intentional overwrites.
@@ -218,14 +220,8 @@ impl MetricRegistry {
         calculator: Arc<dyn MetricCalculator>,
         applicable_to: &[InstrumentType],
     ) -> std::result::Result<(), DuplicateMetricRegistration> {
-        self.register_owner(
-            id,
-            MetricOwner {
-                calculator,
-                basis: None,
-            },
-            applicable_to,
-        )
+        let basis = id.basis();
+        self.register_owner(id, MetricOwner { calculator, basis }, applicable_to)
     }
 
     fn register_owner(
@@ -265,7 +261,8 @@ impl MetricRegistry {
         Ok(())
     }
 
-    /// Register a calculator whose output the owner admits for linear aggregation.
+    /// Register a calculator whose output scales differently from the key's
+    /// canonical declaration, or under a custom key, which is declared here.
     ///
     /// # Arguments
     ///
@@ -273,33 +270,19 @@ impl MetricRegistry {
     /// * `calculator` - Owner implementation of the declared measure.
     /// * `applicable_to` - Instrument types covered by the declaration. An empty
     ///   slice declares the policy on the universal calculator.
-    /// * `aggregation` - Units in which callers may scale and aggregate values.
-    pub fn register_aggregate_metric(
+    /// * `aggregation` - How callers may scale and total this owner's values;
+    ///   `None` declares a value that does not scale with holding size. The
+    ///   shock stays the key's canonical one.
+    pub fn register_metric_as(
         &mut self,
         id: MetricId,
         calculator: Arc<dyn MetricCalculator>,
         applicable_to: &[InstrumentType],
-        aggregation: MetricAggregation,
+        aggregation: Option<MetricAggregation>,
     ) -> std::result::Result<(), DuplicateMetricRegistration> {
-        let base = id.base_str();
-        let shock = if base == MetricId::Dv01.as_str()
-            || base == MetricId::BucketedDv01.as_str()
-            || base == MetricId::Pv01.as_str()
-        {
-            ShockBasis::DirectRate
-        } else if base == MetricId::Cs01.as_str() || base == MetricId::BucketedCs01.as_str() {
-            ShockBasis::ParSpread
-        } else if base == MetricId::Hazard01.as_str() || base == MetricId::BucketedHazard01.as_str()
-        {
-            ShockBasis::HazardRate
-        } else {
-            ShockBasis::None
-        };
-        let owner = MetricOwner {
-            calculator,
-            basis: Some(MetricBasis::new(aggregation, shock)),
-        };
-        self.register_owner(id, owner, applicable_to)
+        let shock = id.basis().map_or(ShockBasis::None, |basis| basis.shock);
+        let basis = aggregation.map(|aggregation| MetricBasis::new(aggregation, shock));
+        self.register_owner(id, MetricOwner { calculator, basis }, applicable_to)
     }
 
     fn output_owner(&self, id: &MetricId, instrument_type: InstrumentType) -> Option<&MetricOwner> {
@@ -408,6 +391,9 @@ impl MetricRegistry {
     }
 
     /// Deliberately replace metric registrations for tests or controlled overrides.
+    ///
+    /// The replacement declares no sizing: the caller's calculator need not
+    /// keep the convention of the owner it replaces.
     ///
     /// # Arguments
     ///

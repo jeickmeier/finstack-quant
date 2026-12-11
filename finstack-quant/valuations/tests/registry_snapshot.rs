@@ -19,3 +19,28 @@ fn standard_registries_match_the_pinned_snapshot() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// A registration may scale a standard key differently from its canonical
+/// declaration only where the economics differ. Each such case is listed here,
+/// so a new one is a deliberate change.
+#[test]
+fn only_listed_registrations_override_a_keys_canonical_basis() {
+    use finstack_quant_valuations::pricer::STANDARD;
+
+    let metrics = STANDARD.metrics();
+    let mut overrides = Vec::new();
+    for instrument_type in STANDARD.pricers().all_models_grouped().into_keys() {
+        for id in metrics.metrics_for_instrument(instrument_type) {
+            if id.is_custom() {
+                continue;
+            }
+            if metrics.declared_basis(&id, instrument_type) != id.basis() {
+                overrides.push(format!("{instrument_type}/{id}"));
+            }
+        }
+    }
+    overrides.sort();
+    // Spot equity delta is a share quantity; CDS option theta shortens the
+    // model's time integral instead of rolling the calendar date.
+    assert_eq!(overrides, ["cds_option/theta", "equity/delta"]);
+}

@@ -137,14 +137,14 @@ pub(crate) fn register_asset_backed_facility_metrics(
         metrics: [
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(
                 finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()
-            ), NativeMoney),
-            (Cs01, ZSpreadParallelCs01::<AssetBackedFacility>::hazard_when_credit_curve(), NativeMoney),
-            (BucketedCs01, ZSpreadBucketedCs01::<AssetBackedFacility>::hazard_when_credit_curve(), NativeMoney),
-            (Hazard01, DirectHazardParallelHazard01, NativeMoney),
-            (BucketedHazard01, DirectHazardBucketedHazard01, NativeMoney),
+            )),
+            (Cs01, ZSpreadParallelCs01::<AssetBackedFacility>::hazard_when_credit_curve()),
+            (BucketedCs01, ZSpreadBucketedCs01::<AssetBackedFacility>::hazard_when_credit_curve()),
+            (Hazard01, DirectHazardParallelHazard01),
+            (BucketedHazard01, DirectHazardBucketedHazard01),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(
                 finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()
-            ), NativeMoney),
+            )),
             (AbfBorrowingBase, AbfBorrowingBaseCalculator),
             (AbfBorrowingBaseCushion, AbfBorrowingBaseCushionCalculator),
             (AbfAdvanceRateUtilization, AbfAdvanceRateUtilizationCalculator),

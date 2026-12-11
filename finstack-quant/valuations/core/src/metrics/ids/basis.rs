@@ -1,0 +1,60 @@
+//! Position sizing and shock declaration for standard metrics.
+//!
+//! One table says how each standard key scales with a holding and which
+//! market shock defines it. A registration takes this declaration unless it
+//! names a different aggregation for its instrument. A key absent from the
+//! table declares none: its value (a yield, price or ratio) is not scaled by
+//! holding size. Custom keys are declared where they are registered.
+
+use super::MetricId;
+use crate::metrics::{MetricAggregation, MetricBasis, ShockBasis};
+
+impl MetricId {
+    /// Canonical sizing and shock declaration of this key.
+    ///
+    /// Composite keys resolve by their base name, so
+    /// `bucketed_dv01::USD-OIS::10y` shares the `bucketed_dv01` declaration.
+    /// Returns `None` for a custom key and for a standard key whose value does
+    /// not scale with holding size.
+    pub fn basis(&self) -> Option<MetricBasis> {
+        let base = self.base_str();
+        let (aggregation, shock) = match base {
+            "dv01" | "bucketed_dv01" | "pv01" => {
+                (MetricAggregation::NativeMoney, ShockBasis::DirectRate)
+            }
+            "cs01" | "bucketed_cs01" => (MetricAggregation::NativeMoney, ShockBasis::ParSpread),
+            "hazard01" | "bucketed_hazard01" => {
+                (MetricAggregation::NativeMoney, ShockBasis::HazardRate)
+            }
+            "accrued"
+            | "bucketed_vega"
+            | "cross_gamma_credit_vol"
+            | "cross_gamma_rates_credit"
+            | "dividend01"
+            | "foreign_rho"
+            | "fx01"
+            | "inflation01"
+            | "inflation_convexity"
+            | "ir_convexity"
+            | "pv_fixed"
+            | "pv_float"
+            | "pv_inflation"
+            | "pv_primary"
+            | "pv_reference"
+            | "rho"
+            | "spread_gamma" => (MetricAggregation::NativeMoney, ShockBasis::None),
+            "theta" => (MetricAggregation::ThetaPeriodMoney, ShockBasis::None),
+            "cross_gamma_fx_rates"
+            | "cross_gamma_fx_vol"
+            | "cross_gamma_spot_credit"
+            | "cross_gamma_spot_vol"
+            | "delta"
+            | "gamma"
+            | "vanna"
+            | "vega"
+            | "volga" => (MetricAggregation::PositionOnly, ShockBasis::None),
+            _ => return None,
+        };
+        Some(MetricBasis::new(aggregation, shock))
+    }
+}

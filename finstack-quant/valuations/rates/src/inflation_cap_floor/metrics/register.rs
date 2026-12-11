@@ -19,11 +19,11 @@ pub(crate) fn register_inflation_cap_floor_metrics(
         registry: registry,
         instrument: InstrumentType::InflationCapFloor,
         metrics: [
-            (Vega, VegaCalculator, PositionOnly),
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
-            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
-            (Inflation01, crate::inflation_fd::Inflation01Calculator::<InflationCapFloor>::new(), NativeMoney),
-            (InflationConvexity, crate::inflation_fd::InflationGammaCalculator::<InflationCapFloor>::new(), NativeMoney),
+            (Vega, VegaCalculator),
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
+            (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
+            (Inflation01, crate::inflation_fd::Inflation01Calculator::<InflationCapFloor>::new()),
+            (InflationConvexity, crate::inflation_fd::InflationGammaCalculator::<InflationCapFloor>::new()),
         ]
     };
     Ok(())

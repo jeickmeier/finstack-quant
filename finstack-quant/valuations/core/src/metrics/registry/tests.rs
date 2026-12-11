@@ -1,5 +1,6 @@
 use super::*;
 use crate::instruments::Instrument;
+use crate::metrics::MetricAggregation;
 use crate::metrics::ids::{MetricGroup, MetricId};
 use crate::metrics::traits::{MetricCalculator, MetricContext};
 use crate::pricer::InstrumentType;
@@ -527,11 +528,11 @@ fn aggregation_requires_a_declared_owner_and_a_real_quantity_factor() {
         })
     };
     registry
-        .register_aggregate_metric(
+        .register_metric_as(
             MetricId::Delta,
             calculator(),
             &[bond.key()],
-            MetricAggregation::FactorQuantity,
+            Some(MetricAggregation::FactorQuantity),
         )
         .unwrap();
     let named = MetricId::composite(&MetricId::Delta, &["AAPL"]);
@@ -580,24 +581,22 @@ fn rate_discovery_is_shared_across_buckets_but_never_across_owners() {
     let bond = MockInstrument::new(InstrumentType::Bond);
     let replay = Arc::new(Replay(AtomicUsize::new(0)));
     registry
-        .register_aggregate_metric(
+        .register_metric(
             MetricId::BucketedDv01,
             Arc::<Replay>::clone(&replay),
             &[bond.key()],
-            MetricAggregation::NativeMoney,
         )
         .unwrap();
     let ids = ["2y", "5y", "10y"]
         .map(|tenor| MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", tenor]));
     registry
-        .register_aggregate_metric(
+        .register_metric(
             ids[2].clone(),
             Arc::new(SuccessCalculator {
                 value: 1.0,
                 deps: vec![],
             }),
             &[bond.key()],
-            MetricAggregation::NativeMoney,
         )
         .unwrap();
     let market = MarketContext::new();
@@ -640,11 +639,10 @@ fn direct_rate_roles_and_separate_curve_reprices_are_distinct() {
     ] {
         let mut registry = MetricRegistry::new();
         registry
-            .register_aggregate_metric(
+            .register_metric(
                 MetricId::Pv01,
                 Arc::new(UnifiedDv01Calculator::new(config)),
                 &[bond.key()],
-                MetricAggregation::NativeMoney,
             )
             .unwrap();
         let basis = registry
@@ -652,4 +650,22 @@ fn direct_rate_roles_and_separate_curve_reprices_are_distinct() {
             .unwrap();
         assert_eq!(basis.shock, expected);
     }
+}
+
+#[test]
+fn money_declarations_carry_a_currency_unit() {
+    let mut declared = 0;
+    for id in MetricId::get_standard() {
+        let Some(basis) = id.basis() else { continue };
+        declared += 1;
+        if matches!(
+            basis.aggregation,
+            MetricAggregation::NativeMoney | MetricAggregation::ThetaPeriodMoney
+        ) {
+            assert_eq!(id.unit(), crate::metrics::MetricUnit::Currency, "{id}");
+        }
+    }
+    // Every name in the basis table is a standard key; a misspelt one would
+    // match nothing and drop out of this count.
+    assert_eq!(declared, 34);
 }
