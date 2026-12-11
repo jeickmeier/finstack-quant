@@ -667,5 +667,5 @@ fn money_declarations_carry_a_currency_unit() {
     }
     // Every name in the basis table is a standard key; a misspelt one would
     // match nothing and drop out of this count.
-    assert_eq!(declared, 34);
+    assert_eq!(declared, 35);
 }

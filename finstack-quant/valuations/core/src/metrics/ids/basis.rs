@@ -41,6 +41,11 @@ impl MetricId {
             | "pv_inflation"
             | "pv_primary"
             | "pv_reference"
+            // Every instrument bumps recovery by 0.01, but a hazard curve that
+            // carries its par quotes is rebuilt and a hand-built one is held,
+            // and structured credit bumps pool recovery. A total over a book
+            // that mixes them adds unlike experiments.
+            | "recovery01"
             | "rho"
             | "spread_gamma" => (MetricAggregation::NativeMoney, ShockBasis::None),
             "theta" => (MetricAggregation::ThetaPeriodMoney, ShockBasis::None),

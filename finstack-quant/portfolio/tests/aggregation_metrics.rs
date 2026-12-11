@@ -411,6 +411,7 @@ fn summable_metrics_scale_with_quantity_and_short_sign() {
     let mut measures = IndexMap::new();
     measures.insert(MetricId::Dv01, 2.5);
     measures.insert(MetricId::Ytm, 0.05);
+    measures.insert(MetricId::Recovery01, 4.0);
 
     let instrument: Arc<dyn Instrument> = Arc::new(FixedMetricInstrument::new(
         "RISKY",
@@ -465,6 +466,9 @@ fn summable_metrics_scale_with_quantity_and_short_sign() {
     assert_eq!(long_metrics.metrics.get("dv01"), Some(&5.0));
     assert_eq!(short_metrics.metrics.get("dv01"), Some(&-7.5));
     assert_eq!(metrics.get_total("dv01"), Some(-2.5));
+    assert_eq!(long_metrics.metrics.get("recovery01"), Some(&8.0));
+    assert_eq!(short_metrics.metrics.get("recovery01"), Some(&-12.0));
+    assert_eq!(metrics.get_total("recovery01"), Some(-4.0));
 }
 
 fn single_fixed_metric_book(

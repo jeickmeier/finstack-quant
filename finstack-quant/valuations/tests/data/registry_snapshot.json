@@ -553,6 +553,7 @@
         "cross_gamma_rates_credit": "native_money/none",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
+        "recovery01": "native_money/none",
         "theta": "theta_period_money/none",
         "vega": "position_only/none"
       },
@@ -710,6 +711,7 @@
         "bucketed_dv01": "native_money/direct_rate",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
+        "recovery01": "native_money/none",
         "theta": "theta_period_money/none"
       },
       "metrics": [
@@ -749,6 +751,7 @@
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
         "gamma": "position_only/none",
+        "recovery01": "native_money/none",
         "theta": "position_only/none",
         "vega": "position_only/none"
       },
@@ -786,6 +789,7 @@
         "bucketed_dv01": "native_money/direct_rate",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
+        "recovery01": "native_money/none",
         "theta": "theta_period_money/none"
       },
       "metrics": [
@@ -1274,6 +1278,7 @@
         "bucketed_dv01": "native_money/direct_rate",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
+        "recovery01": "native_money/none",
         "spread_gamma": "native_money/none",
         "theta": "theta_period_money/none"
       },
@@ -2428,6 +2433,7 @@
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
         "hazard01": "native_money/hazard_rate",
+        "recovery01": "native_money/none",
         "theta": "theta_period_money/none"
       },
       "metrics": [
@@ -2504,6 +2510,7 @@
         "bucketed_dv01": "native_money/direct_rate",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
+        "recovery01": "native_money/none",
         "theta": "theta_period_money/none"
       },
       "metrics": [
@@ -2562,6 +2569,7 @@
         "bucketed_dv01": "native_money/direct_rate",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
+        "recovery01": "native_money/none",
         "theta": "theta_period_money/none"
       },
       "metrics": [
@@ -2681,6 +2689,7 @@
         "bucketed_dv01": "native_money/direct_rate",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
+        "recovery01": "native_money/none",
         "theta": "theta_period_money/none"
       },
       "metrics": [

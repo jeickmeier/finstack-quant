@@ -18,6 +18,10 @@
   aggregate as native money.
 - `ir_convexity` and `inflation_convexity` report unit `currency` (was
   `unknown`), matching their native-money aggregation.
+- `recovery01` aggregates as native money on every instrument that reports
+  it, so portfolios and composites scale it by holding size and total it. A
+  total over hazard curves that mix quoted and hand-built knots adds a
+  recalibrated bump to a frozen-curve bump.
 
 ### Metric keys are consolidated onto canonical identifiers
 
