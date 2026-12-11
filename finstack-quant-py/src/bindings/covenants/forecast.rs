@@ -56,8 +56,21 @@ impl PyCovenantForecastConfig {
         text_signature = "(*, scope='maintenance', stochastic=False, num_paths=0, volatility=None, random_seed=None, antithetic=False, reference_date=None, breach_probability_threshold=0.05)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
+        // The keyword is a Python `int`; the wire form of a seed is its
+        // decimal string.
+        let fields = fields.map(|given| given.copy()).transpose()?;
+        if let Some(fields) = &fields
+            && let Some(seed) = fields.get_item("random_seed")?
+            && let Ok(seed) = seed.extract::<u64>()
+        {
+            fields.set_item("random_seed", seed.to_string())?;
+        }
         Ok(Self::from_inner(
-            crate::bindings::json_bridge::fields_from_py(py, fields, "CovenantForecastConfig")?,
+            crate::bindings::json_bridge::fields_from_py(
+                py,
+                fields.as_ref(),
+                "CovenantForecastConfig",
+            )?,
         ))
     }
 

@@ -277,9 +277,8 @@ sigma lookup. Vanilla vanna and volga independently fetch a strike surface.
 The existing FX chart uses the scalar query forward and spot-and-rates
 materializer through WASM. See the [shared FX adapter](../../../../finstack-quant/valuations/fx/src/shared.rs),
 [vanilla risk methods](../../../../finstack-quant/valuations/fx/src/fx_option/types.rs),
-[Python binding](../../../../finstack-quant-py/src/bindings/models/volatility.rs),
-[WASM binding](../../../../finstack-quant-wasm/src/api/models/volatility.rs) and
-[FX surface chart](../../../../finstack-quant-ui/registry/models/components/fx-surface-chart/fx-surface-chart.tsx).
+[Python binding](../../../../finstack-quant-py/src/bindings/models/volatility.rs) and
+[WASM binding](../../../../finstack-quant-wasm/src/api/models/volatility.rs).
 
 ## Relationship to the accepted FX quote-source boundary
 

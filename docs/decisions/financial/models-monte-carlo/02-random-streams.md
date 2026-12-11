@@ -122,9 +122,13 @@
    rejects QMC. Keep RNGs and derivation Rust-only. Reconcile the
    existing product controls, error mappings, schemas and replay
    metadata. Preserve exact `u64` values in Python integers,
-   JavaScript safe integers or BigInt inputs, BigInt for full-width
-   JS replay output, and exact integer tokens in raw JSON parsed by
-   Rust. Reject lossy JS numbers and invalid unsigned seed values.
+   JavaScript safe integers or canonical decimal strings as input, and
+   canonical decimal strings in JSON and in JS replay output. Reject lossy JS numbers
+   and invalid unsigned seed values. (Amended 2026-12-11 by the owner:
+   a seed was an integer token in JSON and a BigInt in JS input and
+   output, and a JS BigInt is now rejected; a
+   JSON number above 2^53 is rounded by `JSON.parse`, so the wire form
+   is now the decimal string Statements seeds already used.)
    [Accepted Sobol profile](../core-numerics/sobol-sequences.md),
    [dedicated RQMC](03-randomized-qmc.md).
 
@@ -149,7 +153,7 @@ The block cursor wraps on overflow. The normal fill removes a spare before it ch
 | Fresh stream, one normal, empty normal fill, one uniform, one normal, one uniform | First normal consumes uniforms 0 and 1. The uniform outputs use slots 2 and 3. The intervening normal is the original sine spare. |
 | One raw uniform left, with no spare | One normal fails without advancing. One uniform can still consume the final raw slot. With a spare and no raw slots, a one-normal fill succeeds and a two-normal fill fails without discarding the spare. |
 | Two different component boundaries and two Unicode forms | `("ab","c") -> fdf3a083ef9bc024` and `("a","bc") -> d2b3f5819298d9d6`. U+00E9 with an empty label gives `5fec201c1dfca99a`. U+0065 followed by U+0301 with an empty label gives `1722465d43cfa6a0`. |
-| Existing seed and full-width transport fixtures | `("TEST-001","base") -> f4f7d33fea0c2ce9`. Preserve literal zero and `2^64-1` in admitted exact carriers. A JS Number for `2^53` is outside the safe-integer contract. Use BigInt or exact raw JSON for full-width seeds. |
+| Existing seed and full-width transport fixtures | `("TEST-001","base") -> f4f7d33fea0c2ce9`. Preserve literal zero and `2^64-1` in admitted exact carriers. A JS Number for `2^53` is outside the safe-integer contract. Use the canonical decimal string for full-width seeds, in JSON and in JS input and output; a JS BigInt is rejected. |
 
 Qualification includes published block vectors, odd/even offsets and
 segmented replay, midpoint endpoint/complement identities, cache and

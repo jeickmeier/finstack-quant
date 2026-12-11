@@ -26,8 +26,9 @@ def finite_diff_delta(
         positive); ``time_to_expiry`` (years); ``option_type`` (``"call"`` or
         ``"put"``). Optional keys, each defaulting to the registry value when
         omitted or ``None``: ``num_paths`` (paths per evaluation, default
-        ``10_000``); ``seed`` (RNG seed, default ``42``); ``num_steps``
-        (time-grid steps, default ``50``); ``bump_size`` (relative Monte Carlo
+        ``10_000``); ``seed`` (RNG seed as a decimal string such as ``"7"``,
+        default ``"42"``); ``num_steps`` (time-grid steps, default ``50``);
+        ``bump_size`` (relative Monte Carlo
         spot shock, default ``0.01`` = 1% of spot, not a closed-form local
         Greek step: the absolute bump is ``max(abs(spot) * bump_size, 1e-8)``
         and must leave a symmetric central stencil above the spot floor);
@@ -58,7 +59,7 @@ def finite_diff_delta(
     ...     "time_to_expiry": 1.0,
     ...     "option_type": "call",
     ...     "num_paths": 200,
-    ...     "seed": 7,
+    ...     "seed": "7",
     ...     "num_steps": 10,
     ... })
     >>> 0 < est.mean < 1 and est.stderr >= 0
@@ -87,8 +88,9 @@ def finite_diff_gamma(
         positive); ``time_to_expiry`` (years); ``option_type`` (``"call"`` or
         ``"put"``). Optional keys, each defaulting to the registry value when
         omitted or ``None``: ``num_paths`` (paths per evaluation, default
-        ``10_000``); ``seed`` (RNG seed, default ``42``); ``num_steps``
-        (time-grid steps, default ``50``); ``bump_size`` (relative Monte Carlo
+        ``10_000``); ``seed`` (RNG seed as a decimal string such as ``"7"``,
+        default ``"42"``); ``num_steps`` (time-grid steps, default ``50``);
+        ``bump_size`` (relative Monte Carlo
         spot shock, default ``0.01`` = 1% of spot, not a closed-form local
         Greek step: the absolute bump is ``max(abs(spot) * bump_size, 1e-8)``
         and must leave a symmetric central stencil above the spot floor);
@@ -119,7 +121,7 @@ def finite_diff_gamma(
     ...     "time_to_expiry": 1.0,
     ...     "option_type": "call",
     ...     "num_paths": 200,
-    ...     "seed": 7,
+    ...     "seed": "7",
     ...     "num_steps": 10,
     ... })
     >>> est.mean > 0 and est.stderr >= 0

@@ -606,9 +606,7 @@ test('portfolioMetricsSeries decodes bucketed metrics', () => {
     false,
     ['bucketed_dv01']
   );
-  const metrics = portfolio.aggregateMetrics(
-    JSON.stringify(valuation, (_, v) => (typeof v === 'bigint' ? Number(v) : v))
-  );
+  const metrics = portfolio.aggregateMetrics(JSON.stringify(valuation));
   const series = portfolio.portfolioMetricsSeries(metrics, 'bucketed_dv01');
   assert.equal(series.length, 11);
   assert.deepEqual(series[0].components, ['USD-OIS', '10y']);

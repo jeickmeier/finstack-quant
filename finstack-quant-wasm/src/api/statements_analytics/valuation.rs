@@ -1,7 +1,7 @@
 //! DCF, WACC, goal-seek, formula explanation, and report WASM entry points.
 
 use crate::api::core::market_context::load_optional_market;
-use crate::utils::input::{from_js_json, js_string, js_string_seq, json_text, json_text_exact};
+use crate::utils::input::{from_js_json, js_string, js_string_seq, json_text};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_statements_analytics::analysis::{Explanation, ExplanationStep};
 use wasm_bindgen::prelude::*;
@@ -78,7 +78,7 @@ pub fn goal_seek(
 /// Rejects malformed model or result JSON, an invalid `period` identifier, a
 /// missing model node or node-period result, an invalid formula used to build
 /// the breakdown, or failure to serialize the explanation to JavaScript.
-/// @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
+/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
 /// @param resultsJson - Evaluated statement-result JSON.
 /// @param nodeId - Stable node identifier used to select the required domain object.
 /// @param period - Model period label for the requested statement value or calculation.
@@ -105,7 +105,7 @@ pub fn explain_formula(
 /// Rejects malformed model or result JSON, an invalid `period` identifier, a
 /// missing model node or node-period result, or an invalid formula used to
 /// build the explanation breakdown.
-/// @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
+/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
 /// @param resultsJson - Evaluated statement-result JSON.
 /// @param nodeId - Stable node identifier used to select the required domain object.
 /// @param period - Model period label for the requested statement value or calculation.
@@ -127,7 +127,7 @@ fn explain_formula_from_js(
     node_id: &JsValue,
     period: &JsValue,
 ) -> Result<Explanation, JsValue> {
-    let model_json: &str = &json_text_exact(model_json, "modelJson")?;
+    let model_json: &str = &json_text(model_json, "modelJson")?;
     let results_json: &str = &json_text(results_json, "resultsJson")?;
     let node_id: &str = &js_string(node_id, "nodeId")?;
     let period: &str = &js_string(period, "period")?;

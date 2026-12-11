@@ -91,6 +91,62 @@
   `pv_inflation` report unit `currency` (was `unknown`), and equity TRS
   `delta` reports `currency` (was `dimensionless` as `index_delta`).
 
+### Random seeds are decimal strings on the wire; no `bigint` is returned
+
+- **Breaking, every host.** A Monte Carlo or forecast seed in JSON is a
+  canonical decimal string (`"seed": "42"`, ASCII digits, no leading zero,
+  at most `18446744073709551615`), as Statements seeds already were. A seed
+  written as a JSON number is rejected. A seed spans the full 64-bit range,
+  and a JSON number above 2^53 is rounded by JavaScript's `JSON.parse`, so a
+  rounded seed replayed a different simulation. Seed values and every
+  simulated result are unchanged; only the quoting moved. The fields:
+  `MonteCarloValuationDetails.seed`, `RunMetadata.seed`,
+  `PathSimulationSpec.seed`, `PathSamplingMethod` seeds, `GbmEuropeanFdSpec`,
+  `HestonMcSettings`, `Hw1fMcConfig`, `PortfolioLossConfig`,
+  `CommodityMcParams`, `MertonMcCalibrationSpec`, `OasConfig` and
+  `CovenantForecastConfig.random_seed`. The schema type is `SeedWire`; Rust
+  fields stay `u64` behind `finstack_quant_core::wire::{seed, optional_seed}`.
+- Python typed arguments and getters keep `int` seeds. Dictionaries and JSON
+  text that go to a wire type take the string: `{"num_paths": 4096, "seed": "7"}`.
+- WASM returns no `bigint`. Every result is plain JSON data that
+  `JSON.stringify` and `JSON.parse` carry exactly; the seed getters of
+  `EuropeanPricer`, `PathDependentPricer` and `LsmcPricer` return the decimal
+  string. A typed seed argument takes a safe-integer `number` or the decimal
+  string. A `bigint` is no longer accepted anywhere: as a typed argument or
+  inside a JSON input object it throws `invalid_type`.
+- The separate host `ValuationResult` contract is removed:
+  `types/valuation-result.d.ts`, `schemas/host/**`, the package export
+  `./contracts/valuation-result.schema.json` and the `generate_contracts`
+  binary. The facade's `ValuationResult` and `ValuationDetails` are the
+  generated `valuations` types.
+- `createWireCodec` no longer maps `int64`/`uint64` to `bigint` and has no
+  `fromHost`; `lossless-json` is no longer a dependency. It validates against
+  the schema over `JSON.parse` and rejects an integer outside the safe range.
+
+### Component registry removed; the WASM package carries the contract layer
+
+- `finstack-quant-ui`, its site and its GitHub Pages preview are removed. The
+  repository ships no UI components; the entries below headed "UI" or
+  "Component registry" describe work that this change deletes. An application
+  that presents engine results uses its own components over the three parts
+  that remain.
+- `schema.get(selector, "bundled")`, in Rust, Python and the WASM facade,
+  returns the canonical contract with every referenced document inlined under
+  `$defs`: one self-contained JSON Schema that validates what the canonical
+  one validates. The other profiles are unchanged.
+- `finstack-quant-wasm/codec` exports `createWireCodec(schema)`: it parses and
+  writes JSON against a bundled schema without loading WebAssembly, and
+  rejects an integer outside the safe range. The package now depends on `zod`.
+- `finstack-quant-wasm/types` already held a type for every schema the
+  registry generated types from; nothing was moved.
+- `mise run ui-*` tasks, the `ui-check` stage of `mise run all` and
+  `mise run slice-gate`, the `Test UI` job and the nightly preview deploy are
+  gone. `mise run wasm-consumer-check -- <tarball>` installs the packed npm
+  tarball into a fresh project and imports the facade and the codec; the
+  artifact build runs it before a release publishes.
+- `scripts/check_ui_boundary.py` is now `scripts/check_docs_boundary.py`
+  (pre-commit hook `docs-boundary`) and guards the docs site only.
+
 ### Variation margin preserves exact CSA rounding boundaries
 
 - VM netting, the minimum-transfer test, and transfer rounding use decimal

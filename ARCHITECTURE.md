@@ -99,13 +99,12 @@ a trait:
 
 One rule outside the Cargo workspace:
 
-- The component registry (`finstack-quant-ui/`) and the docs site
-  (`docs-site/`) read the engine: crate schemas, example inputs, test fixtures
-  and the built WASM package. Nothing under `finstack-quant/`,
-  `finstack-quant-py/` or `finstack-quant-wasm/` reads them back, so the engine
-  builds and tests without them ([ADR 0017](docs/decisions/project/0017-library-first-product.md)).
-  Input that an engine test and the registry both need lives in the engine
-  tree. `scripts/check_ui_boundary.py` enforces that.
+- The docs site (`docs-site/`) reads the engine: crate schemas, example
+  inputs and the built packages. Nothing under `finstack-quant/`,
+  `finstack-quant-py/` or `finstack-quant-wasm/` reads it back, so the engine
+  builds and tests without it ([ADR 0017](docs/decisions/project/0017-library-first-product.md)).
+  Input that an engine test and the docs site both need lives in the engine
+  tree. `scripts/check_docs_boundary.py` enforces that.
 
 ## Cross-cutting invariants
 
@@ -148,7 +147,7 @@ wire tags and examples is `with_instrument_json_registry!` in
 - Python ↔ WASM parity is tracked per namespace in
   `finstack-quant-py/parity_contract.toml`.
 - JSON Schemas (`finstack-quant/*/schemas/`), the TypeScript contract types
-  (`finstack-quant-wasm/types/generated/`), the UI's generated files, the WASM
+  (`finstack-quant-wasm/types/generated/`), the WASM
   facade surface and the registry snapshot are generated from the Rust types.
   `mise run gen-write` regenerates all of them; `mise run gen-check` fails when
   one is stale.

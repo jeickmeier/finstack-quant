@@ -33,8 +33,8 @@
           "description": "What to resample; defaults to growth rates."
         },
         "seed": {
-          "description": "Random seed; the same seed reproduces the same path.",
-          "type": "string"
+          "$ref": "#/$defs/SeedWire",
+          "description": "Random seed; the same seed reproduces the same path."
         },
         "start": {
           "description": "Level at the opening of the forecast suffix, in the series' own units.\nWhen omitted, the value of the slot immediately before the suffix is\nthe base.",
@@ -166,8 +166,8 @@
           ]
         },
         "seed": {
-          "description": "Random seed; the same seed reproduces the same path.",
-          "type": "string"
+          "$ref": "#/$defs/SeedWire",
+          "description": "Random seed; the same seed reproduces the same path."
         },
         "start": {
           "description": "Level at the opening of the forecast suffix, in the series' own units.\nWhen omitted, the value of the slot immediately before the suffix is\nthe base.",
@@ -382,8 +382,8 @@
           "type": "number"
         },
         "seed": {
-          "description": "Random seed; the same seed reproduces the same path.",
-          "type": "string"
+          "$ref": "#/$defs/SeedWire",
+          "description": "Random seed; the same seed reproduces the same path."
         },
         "start": {
           "description": "Level at the opening of the forecast suffix, in the series' own units.\nWhen omitted, the value of the slot immediately before the suffix is\nthe base.",
@@ -509,6 +509,11 @@
         "mode"
       ],
       "type": "object"
+    },
+    "SeedWire": {
+      "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+      "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+      "type": "string"
     },
     "TimeSeriesParams": {
       "additionalProperties": false,

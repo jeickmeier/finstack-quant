@@ -245,10 +245,9 @@
 - Asset simulation uses seed-only PCG, nominal steps and individual jump
   marks. It can consume work for an unused antithetic leg and uses GBM
   drift for CreditGrades without its barrier. The report supplies a
-  default KMV-style barrier and a default master-scale grade. The UI
-  displays these grades. The bond engine also consumes structural PD
-  for its PIK trigger. [UI worker](../../../../finstack-quant-ui/registry/shared/file/services/models.ts),
-  [bond PIK trigger](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/engine.rs).
+  default KMV-style barrier and a default master-scale grade. The bond
+  engine also consumes structural PD for its PIK trigger.
+  [Bond PIK trigger](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/engine.rs).
 
 ## Evidence
 

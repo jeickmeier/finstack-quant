@@ -169,7 +169,8 @@
     Python, WASM, the parity ledger, generated schemas and declarations and
     the UI worker and its fixtures. Hosts pass through required controls,
     nullable results and errors. Python integers and WASM safe integers or
-    bigint preserve exact `u64` seed and stream. Distinguish invalid inputs,
+    decimal strings preserve exact `u64` seed and stream (amended
+    2026-12-11; WASM admitted a bigint). Distinguish invalid inputs,
     unknown states, unsupported recovery and failed or exhausted computations.
     Reconcile ECL's incidental migration-scale dependency under the core
     rating contract. The ECL owner sets downgrade and staging policy.
@@ -211,10 +212,8 @@
   and terminal paths share that jump loop. Lookup clamps some
   out-of-range values, restoration permits same-state events, and the
   default-frequency helper accepts mixed samples and substitutes zero for an
-  empty sample. The UI worker infers default from label order and exposes an
-  optional recovery tolerance. ECL staging consumes the scale for downgrade
-  ordering. [UI worker](../../../../finstack-quant-ui/registry/shared/file/services/models.ts),
-  [ECL staging](../../../../finstack-quant/statements-analytics/src/analysis/ecl/staging.rs).
+  empty sample. ECL staging consumes the scale for downgrade
+  ordering. [ECL staging](../../../../finstack-quant/statements-analytics/src/analysis/ecl/staging.rs).
 
 ## Evidence
 

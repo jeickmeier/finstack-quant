@@ -37,6 +37,7 @@ this matters.
 | [`src/api/`](src/api)                          | Rust bindings, one module per crate domain                                  |
 | [`src/utils/`](src/utils)                      | shared error, serialization, and date conversion helpers                    |
 | [`types/generated/`](types/generated)          | TypeScript types generated from the Rust JSON Schemas, one module per crate |
+| [`codec/`](codec)                              | JSON codec that validates against a bundled schema; loads no WebAssembly    |
 | [`tests/`](tests)                              | four test layers — see [`tests/README.md`](tests/README.md)                 |
 | [`benchmarks/bench.mjs`](benchmarks/bench.mjs) | Node micro-benchmarks against the `pkg-node/` build                         |
 | [`scripts/`](scripts)                          | JSDoc / TypeScript documentation checkers and sync tooling                  |
@@ -222,11 +223,11 @@ that `mise run rust-test` runs; run it alone with
 
 For LSMC valuations, `standard_error` measures pricing-path sampling uncertainty
 under the frozen fitted exercise policy and excludes regression approximation,
-time-grid discretization, and model error. Monte Carlo valuation details expose
-their full-width deterministic `seed` as a JavaScript `bigint`. Serialize such a
-result with `valuations.valuationResultToJson(result)`, which writes the canonical
-JSON (the same text as Python `ValuationResult.to_json()`) with every integer exact;
-ordinary `JSON.stringify(result)` throws when Monte Carlo details are present.
+time-grid discretization, and model error. Monte Carlo valuation details carry
+their full-width deterministic `seed` as a decimal string, so a result is plain
+JSON data and `JSON.stringify(result)` keeps it exactly.
+`valuations.valuationResultToJson(result)` validates it in Rust and writes the
+canonical JSON (the same text as Python `ValuationResult.to_json()`).
 
 **Errors.** Exports throw a real `Error` whose `name` is `FinstackError` and whose
 `kind` is the Rust error kind: `not_found`, `validation`, or `computation`.
@@ -278,12 +279,13 @@ numbers and reach Rust, which rejects them wherever a finite value is required. 
 arrays take a `Float64Array` or an array of `number`s; a string, a plain object or a
 non-number item throws. An optional number or number array treats `undefined` and
 `null` as omitted. Integers must be whole numbers in range (`1.5`, `-1`, `NaN` and `"5"`
-throw rather than truncate or wrap); 64-bit seeds take a safe-integer `number` or an
-exact `bigint`; booleans must be `true` or `false`.
+throw rather than truncate or wrap); 64-bit seeds take a safe-integer `number` or a
+decimal string such as `"18446744073709551615"`; booleans must be `true` or `false`.
 JSON inputs (`*Json` parameters, typed `JsonInput`) take JSON text or the equivalent
 plain object/array, and objects get the same unknown-field checks as text;
-`NaN`, `Infinity`, `Map`s, class instances and WASM handles inside them throw.
-Returned 64-bit values (Monte Carlo seeds, `DayCount.calendarDays`) are `bigint`.
+`NaN`, `Infinity`, `bigint`s, `Map`s, class instances and WASM handles inside them throw.
+No value crosses as a `bigint`: a returned 64-bit Monte Carlo seed is a decimal string,
+in a result and on a pricer handle alike.
 
 **Determinism.** Simulation entry points are seeded; where the seed is optional
 (`models.monteCarlo.priceHeston`) the Rust registry supplies a fixed
@@ -323,14 +325,69 @@ types the facade signatures use (`CalibrationEnvelope`, `MaterializationReport`,
 `skipLibCheck: false`, and `tests/facade/contract_types.test.mjs` type-checks real
 runtime outputs against them.
 
-`types/valuation-result.d.ts` and `schemas/host/1/valuation_result.schema.json`
-are generated from Rust for the facade's bigint-enabled result serializer.
-The facade re-exports all five typed detail variants through `ValuationDetails`.
-Import validation metadata from
-`finstack-quant-wasm/contracts/valuation-result.schema.json`; its `int64`/`uint64`
-fields describe host `bigint` values, while JSON export uses integer tokens.
-Monte Carlo counts describe their existing `u32` serialization and remain numbers.
-`mise run gen-write` regenerates them and `mise run gen-check` checks them.
+## Presenting server-side results
+
+An application that prices on a server (for example with the Python package)
+and renders in the browser does not need to load WebAssembly. It uses three
+parts of this package, which is the whole contract between the engine and a
+user interface; the repository ships no UI components.
+
+| Part                                  | Import                                                                                                | Loads WASM          |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------- |
+| Types generated from the Rust schemas | `import type { valuations } from 'finstack-quant-wasm/types'`                                         | no                  |
+| JSON codec that checks a schema       | `import { createWireCodec } from 'finstack-quant-wasm/codec'`                                         | no                  |
+| Schemas                               | `schema.get(selector, 'bundled')` here, or `finstack_quant.schema.get(selector, "bundled")` in Python | only when read here |
+
+The `"bundled"` profile is the canonical contract with every referenced
+document inlined under `$defs`. The codec takes that form and rejects a
+schema that still references another document. Serve the schema from the same
+process that prices, so the browser validates against the engine version that
+produced the payload:
+
+```python
+# server (Python)
+from finstack_quant import schema
+
+VALUATION_RESULT_SCHEMA = schema.get("valuation_result.schema.json", "bundled")  # JSON text
+payload = result.to_json()  # the canonical JSON of a ValuationResult
+```
+
+```ts
+import init, { schema } from 'finstack-quant-wasm';
+import type { ValuationResult } from 'finstack-quant-wasm';
+import { createWireCodec } from 'finstack-quant-wasm/codec';
+
+// This sample reads the schema and a payload from the facade so that it runs
+// on its own. A server-priced application fetches both texts from its
+// service and needs neither `init` nor `schema`.
+await init();
+const bundled = schema.get('valuation_result.schema.json', 'bundled');
+const payloadText = JSON.stringify((bundled.examples as unknown[])[0]);
+
+const codec = createWireCodec(bundled);
+// Throws if the payload breaks the schema.
+const result = codec.parse(payloadText) as ValuationResult;
+result.value.currency; // 'USD'
+// Validates again and writes JSON text.
+const text: string = codec.stringify(result);
+```
+
+Two rules:
+
+- **Engine JSON is plain JSON.** Every integer written as a number fits the
+  safe range, decimal amounts are strings, and a 64-bit random seed is a
+  decimal string such as `"18446744073709551615"`. `JSON.parse` and
+  `JSON.stringify` therefore carry a payload exactly, and it matches the
+  types under `finstack-quant-wasm/types`. The codec adds the check against
+  the schema and rejects an integer outside the safe range.
+- **Pin one version.** Types, codec and schema describe one engine version.
+  Install the npm package at the version of the Python package on the server.
+
+`tests/facade/codec.test.mjs` covers the codec, and
+`tests/facade/contract_types.test.mjs` parses engine-written JSON with it and
+type-checks the result against `ValuationResult`. `mise run
+wasm-consumer-check -- <tarball>` installs a packed tarball into a fresh
+project and imports the codec from it.
 
 ## WASM Object Disposal
 

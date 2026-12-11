@@ -311,8 +311,9 @@ implemented and qualified.
 The Statements typed forecast and validation staging contract was accepted
 on 2026-11-15. It covers explicit method parameters, shared static checks,
 runtime history and horizon checks, and exact stochastic seeds.
-The typed specification, static and runtime checks and exact seeds,
-including a JavaScript `bigint`, are implemented and qualified.
+The typed specification, static and runtime checks and exact seeds
+are implemented and qualified; since 2026-12-11 a JavaScript seed is its
+decimal wire text and a `bigint` is rejected.
 [STATEMENTS-CONTRACTS-003](statements-contracts/03-forecast-parameter-contract.md#accepted-decision-for-typed-forecasts-and-validation-staging).
 
 The Statements formula grammar and dispatch contract was accepted on

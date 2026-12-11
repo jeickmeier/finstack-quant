@@ -10,7 +10,7 @@ import * as wasm from '../../pkg/finstack_quant_wasm.js';
  * const heston = models.hestonParams({ v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 });
  * const estimate = models.monteCarlo.priceHeston(contract, heston, {
  *   num_paths: 5000,
- *   seed: 42,
+ *   seed: "42",
  * });
  * console.log(estimate.mean.amount, estimate.mean.currency);
  * ```

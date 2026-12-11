@@ -4,7 +4,7 @@ use super::JsPortfolio;
 use crate::utils::input::{js_opt_bool, js_opt_string_seq};
 
 use crate::api::core::market_context::JsMarketContext;
-use crate::utils::{to_js_err, to_js_value_with_bigints};
+use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_portfolio::metrics::{PortfolioMetrics, aggregate_metrics};
 use finstack_quant_portfolio::valuation::{
     PortfolioValuation, PortfolioValuationOptions, RequestedMetrics,
@@ -35,8 +35,7 @@ use wasm_bindgen::prelude::*;
 ///   keyword.
 ///
 /// Each position's `valuation_result` matches what `priceInstrument` returns:
-/// the 64-bit Monte Carlo `seed` is a `BigInt` and path counts are plain
-/// numbers, so serialize one with `valuations.valuationResultToJson`.
+/// plain JSON data, with the 64-bit Monte Carlo `seed` as a decimal string.
 /// `position_values` and `by_entity` are plain objects keyed by id: JavaScript
 /// enumerates integer-like ids (such as `"10"`, `"2"`) in ascending numeric
 /// order before other keys, not in the Rust (and Python) insertion order; take
@@ -57,7 +56,7 @@ pub fn value_portfolio(
     #[wasm_bindgen(unchecked_optional_param_type = "string[]")] metrics: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let valuation = value(portfolio, market, strict_risk.as_ref(), metrics.as_ref())?;
-    to_js_value_with_bigints(&valuation)
+    to_js_value(&valuation)
 }
 
 /// Value a portfolio and aggregate its metrics on the native valuation.
@@ -80,7 +79,7 @@ pub fn value_portfolio(
 /// @param market - Native market handle supplying curves, quotes and FX spots.
 /// @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false to retain the admitted PV on an isolated risk error.
 /// @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.
-/// @returns Portfolio valuation with exact BigInt fields, and financial totals and subtotals with coverage and units.
+/// @returns Portfolio valuation, and financial totals and subtotals with coverage and units.
 /// @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.
 #[wasm_bindgen(js_name = valuePortfolioWithMetrics, unchecked_return_type = "{ valuation: PortfolioValuation; metrics: PortfolioMetrics }")]
 pub fn value_portfolio_with_metrics(
@@ -97,7 +96,7 @@ pub fn value_portfolio_with_metrics(
 
     let valuation = value(portfolio, market, strict_risk.as_ref(), metrics.as_ref())?;
     let metrics = aggregate_metrics(&valuation).map_err(to_js_err)?;
-    to_js_value_with_bigints(&ValuationWithMetrics { valuation, metrics })
+    to_js_value(&ValuationWithMetrics { valuation, metrics })
 }
 
 /// Roll position values up the portfolio's book hierarchy.

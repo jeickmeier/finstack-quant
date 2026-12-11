@@ -14,7 +14,7 @@
 // Hand-written declarations below are limited to host-only shapes: wasm-bindgen
 // handle classes and namespaces, error objects, argument aliases, and the few
 // results whose JavaScript form differs from the JSON wire (typed arrays,
-// numeric non-finite values, lossless `bigint` valuation integers).
+// numeric non-finite values).
 //
 // Map key order: results keyed by an identifier (position, entity, node or
 // period ids) are plain objects. JavaScript enumerates integer-like keys
@@ -674,15 +674,14 @@ export type RiskBudgetResult = WithFields<
   { positions: PositionBudgetEntry[] }
 >;
 
-type HostValuationResult = import('../types/valuation-result.js').ValuationResult;
+type HostValuationResult = generated.valuations.ValuationResult;
 
 /**
  * Valuation envelope returned by the `priceInstrument*` entry points (Rust `ValuationResult`).
  *
- * Generated from the host valuation-result schema: the 64-bit Monte Carlo
- * `seed` is a lossless `bigint` and path counts are plain numbers, so serialize
- * stochastic results with `valuations.valuationResultToJson` rather than
- * `JSON.stringify`. The emitted-field presence is stricter than the schema's
+ * It is plain JSON data: every integer is a `number` and the 64-bit Monte
+ * Carlo `seed` is a decimal string, so `JSON.stringify` and `JSON.parse`
+ * carry it exactly. The emitted-field presence is stricter than the schema's
  * input view: `details`, `explanation` and `provenance` are omitted rather
  * than `null` when absent.
  * `provenance` is stamped on every priced result.
@@ -1217,10 +1216,11 @@ export type MarketContextCurve =
   | VolCube;
 
 /**
- * Rendering of a published JSON Schema: the validation contract, or the
- * self-contained projection for structured-output generation.
+ * Rendering of a published JSON Schema: the validation contract, the same
+ * contract bundled with every referenced document, or the self-contained
+ * projection for structured-output generation.
  */
-export type SchemaProfile = 'canonical' | 'llm';
+export type SchemaProfile = 'canonical' | 'bundled' | 'llm';
 
 /**
  * One published JSON Schema, as listed by a `schema.index()` call.
@@ -1371,13 +1371,12 @@ export interface LatentFactorKindClass {
 /**
  * Convergence and reproducibility diagnostics for a Monte Carlo valuation.
  */
-export type MonteCarloValuationDetails =
-  import('../types/valuation-result.js').MonteCarloValuationDetails;
+export type MonteCarloValuationDetails = generated.valuations.MonteCarloValuationDetails;
 
 /**
- * Model-specific native detail, generated from Rust with exact host integer representations.
+ * Model-specific native detail of a valuation, one variant per model family.
  */
-export type ValuationDetails = import('../types/valuation-result.js').ValuationDetails;
+export type ValuationDetails = generated.valuations.ValuationDetails;
 
 /**
  * The credit-model keys of a structured-credit deal or asset-backed facility (Rust `CreditModelConfig`); on an instrument they sit beside its own keys.
@@ -1410,7 +1409,7 @@ export interface FxHandle extends WasmOwned {
    * @param model - Optional pricing-model identifier; omit to use the instrument's default model.
    * @param metrics - Optional canonical metric IDs such as `"delta"`, `"vega"`, `"hvar"`, or `"expected_shortfall"`. Omit, `null`, or `undefined` for a valuation-only result.
    * @param extras - Optional `PriceExtras` (plain object or JSON text); omit, `null`, or `undefined` for none. Keys, each optional: `metric_pricing_overrides` - a `MetricPricingOverrides` JSON object patch applied before validation (only supplied fields replace stored overrides, `bump_config` fields merge, an explicit `null` clears a nullable field; omitted keeps the envelope configuration); `market_history` - a `MarketHistory` object required by historical risk metrics such as `"hvar"` (omitted prices without history); `explain` - boolean, default `false`; `true` attaches a step trace as `result.explanation`.
-   * @returns Structured `ValuationResult` for the selected model, preserving Monte Carlo seeds as lossless JavaScript `BigInt` values.
+   * @returns Structured `ValuationResult` for the selected model; a Monte Carlo seed is a decimal string.
    * @throws Error - Throws a JavaScript exception if the instrument, market or `extras` JSON is invalid (including an unknown `extras` key); `metrics` is not a string array; `asOf`, `model`, or a metric identifier is invalid; required market data is missing; pricing or a metric calculation fails; or the valuation cannot be converted to JavaScript.
    */
   price(
@@ -1471,9 +1470,9 @@ export interface WorkoutLgdBuilderClass {
  *
  * Objects are written to JSON by the binding before Rust parses them, so the
  * Rust type's unknown-field checks apply either way. `NaN`/`Infinity`, array
- * holes, functions, `Map`/`Date`/class instances and WASM handles throw a
- * `TypeError` with `kind: "invalid_type"`; `bigint` values are written as
- * exact integers and typed arrays as arrays.
+ * holes, functions, `bigint` values, `Map`/`Date`/class instances and WASM
+ * handles throw a `TypeError` with `kind: "invalid_type"`; typed arrays are
+ * written as arrays.
  *
  * The object arm is `object`, not `Record<string, unknown>`, so a value typed
  * as one of the generated interfaces (the `FinancialModelSpec` a builder

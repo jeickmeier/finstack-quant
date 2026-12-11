@@ -73,8 +73,6 @@ mise run python-examples
   invariants that must hold across releases.
 - [`CONTRACTS.md`](CONTRACTS.md): maintained contract catalog, including
   generation and CI drift checks.
-- [`REMOVING_THE_UI.md`](REMOVING_THE_UI.md): how to remove the component
-  registry without taking the quant engine or the analyst reader with it.
 
 ## Package Surfaces
 

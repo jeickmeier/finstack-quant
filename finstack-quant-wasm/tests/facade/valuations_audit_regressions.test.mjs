@@ -429,7 +429,7 @@ test('commodity MC diagnostics survive serialization and position scaling', () =
   assert.ok(details.standard_error > 0);
   assert.equal(Number(details.estimator_paths), 2000);
   assert.equal(Number(details.simulated_paths), 2000);
-  assert.equal(details.seed, 42n);
+  assert.equal(details.seed, '42');
   assert.equal(details.time_grid.length, 253);
   assert.equal(details.time_grid[0], 0);
   assert.equal(details.antithetic || details.sobol || details.brownian_bridge, false);

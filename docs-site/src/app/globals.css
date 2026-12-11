@@ -11,7 +11,7 @@
 
 @source '../../node_modules/fumadocs-ui/dist/**/*.js';
 
-/* The reader's type and radius scale, shared with the component registry's theme. */
+/* The reader's type and radius scale. */
 @custom-variant dark (&:where(.dark, .dark *));
 @theme {
   --font-sans: "IBM Plex Sans", sans-serif;

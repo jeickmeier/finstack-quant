@@ -148,11 +148,9 @@ resolve the stated scope question explicitly.
   cleanup did not inspect or change those settings.
 - **Independent library and presentation use:** audit the existing headless
   and installed-consumer checks against
-  [ADR 0017](project/0017-library-first-product.md), including display-only
-  components that do not require WASM or a computation provider. Fill any
-  coverage gaps. The [UI removal guide](../REMOVING_THE_UI.md) still documents
-  test and generation seams that must be adjusted during removal; this ADR
-  does not establish that deleting the UI directory alone works.
+  [ADR 0017](project/0017-library-first-product.md), including an application
+  that prices server-side and reads results through the WASM package's types
+  and codec without loading WASM. Fill any coverage gaps.
 - **Complete consumer support matrix:** under
   [ADR 0018](project/0018-platform-and-runtime-support.md), specify consumer
   version commitments and verification levels across Rust, Python, WASM, and

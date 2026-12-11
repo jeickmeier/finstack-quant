@@ -320,8 +320,7 @@ Self-consistent strike root finding or constrained convex regression would be al
 
 Actual consumers include the [Python](../../../../finstack-quant-py/src/bindings/models/volatility.rs)
 and [WASM](../../../../finstack-quant-wasm/src/api/models/volatility.rs)
-smiles, [cube-node service](../../../../finstack-quant-ui/registry/shared/file/services/models.ts)
-and [cube-slice component](../../../../finstack-quant-ui/registry/models/components/vol-cube-slice/vol-cube-slice.tsx).
+smiles.
 See the [delta and discrete-price references](../../../REFERENCES.md#sabr-delta-and-finite-strike-grid).
 
 ## Follow-up tracking

@@ -23,11 +23,8 @@ from scripts import slice_gate
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 TASKS = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))["tasks"]
-# CI steps that prepare a runner (dependencies) rather than check anything;
-# Test UI downloads the dev WASM packages uploaded by Test WASM.
-RUNNER_SETUP = {"ui-sync"}
-# Local build-order stages of `all`: they compile what later stages run, so
-# compiling never overlaps ui-check; each CI job builds what it runs itself.
+# Local build-order stages of `all`: they compile what later stages run; each
+# CI job builds what it runs itself.
 LOCAL_BUILD = {"rust-build-tests"}
 MISE_RUN = re.compile(r"mise run ([a-z0-9-]+(?: --[a-z-]+)*)")
 
@@ -143,14 +140,14 @@ def test_all_runs_exactly_the_checks_workflow(tmp_path: Path) -> None:
     groups, result = _record_pr_gate(tmp_path)
     assert result.returncode == 0, result.stderr
     local = {task for group in groups for task in group} - LOCAL_BUILD
-    ci = {run.split()[0] for run in _workflow_runs("checks.yml")} - RUNNER_SETUP
+    ci = {run.split()[0] for run in _workflow_runs("checks.yml")}
     assert local == ci, f"only in `all`: {sorted(local - ci)}; only in checks.yml: {sorted(ci - local)}"
     assert local == set(slice_gate.STAGES.values())
     assert groups == [
         ["pre-commit-run", "all-audit"],
         ["wasm-test"],
         ["rust-build-tests"],
-        ["gen-check", "ui-check"],
+        ["gen-check"],
         ["rust-test"],
         ["python-test"],
         ["python-examples"],
@@ -166,14 +163,13 @@ def test_all_runs_exactly_the_checks_workflow(tmp_path: Path) -> None:
                 ["all-audit"],
                 ["wasm-test"],
                 ["rust-build-tests"],
-                ["gen-check", "ui-check"],
+                ["gen-check"],
                 ["rust-test"],
                 ["python-test"],
                 ["python-examples"],
             ],
         ),
-        ("gen-check", [["gen-check", "ui-check"], ["rust-test"], ["python-test"], ["python-examples"]]),
-        ("ui-check", [["ui-check"], ["rust-test"], ["python-test"], ["python-examples"]]),
+        ("gen-check", [["gen-check"], ["rust-test"], ["python-test"], ["python-examples"]]),
         ("rust-test", [["rust-test"], ["python-test"], ["python-examples"]]),
         ("python-test", [["python-test"], ["python-examples"]]),
         ("python-examples", [["python-examples"]]),
@@ -351,12 +347,12 @@ def test_all_sets_gen_skip_build_only_after_rust_build_tests(tmp_path: Path) -> 
     full_records, full_res = _record_gate_calls(tmp_path / "full")
     assert full_res.returncode == 0, full_res.stderr
     gen_full = {cmd: gen_skip for cmd, gen_skip, _skip_build in full_records}
-    assert gen_full["run gen-check ::: ui-check"] == "1"
+    assert gen_full["run gen-check"] == "1"
 
     resume_records, resume_res = _record_gate_calls(tmp_path / "resume", resume_from="gen-check")
     assert resume_res.returncode == 0, resume_res.stderr
     gen_resume = {cmd: gen_skip for cmd, gen_skip, _skip_build in resume_records}
-    assert gen_resume["run gen-check ::: ui-check"] == ""
+    assert gen_resume["run gen-check"] == ""
 
 
 def test_all_full_propagates_skip_build_for_pr_built_and_late_resume(tmp_path: Path) -> None:

@@ -195,7 +195,7 @@ test('clean and dirty targets share coupon-crossing settlement', () => {
       hw1f_sigma: 0.01,
       prepay_beta: 7,
       credit_loading: 0.3,
-      seed: 42,
+      seed: '42',
       tolerance: 1e-10,
     };
     const oas = valuations.instruments.trancheOas(
@@ -208,6 +208,25 @@ test('clean and dirty targets share coupon-crossing settlement', () => {
     );
     assert.ok(Math.abs(oas.oas) < 1e-8);
     assert.ok(Math.abs(oas.model_price - clean) < 1e-8);
+    const breakeven = valuations.instruments.trancheBreakevenCdr(
+      deal,
+      id,
+      JSON.stringify(f.market),
+      asOf
+    );
+    assert.ok(Number.isFinite(breakeven) && breakeven >= 0);
+    // A discount margin exists for floating-rate tranches only; this one is fixed.
+    assert.throws(
+      () =>
+        valuations.instruments.trancheDiscountMargin(
+          deal,
+          id,
+          JSON.stringify(f.market),
+          asOf,
+          clean
+        ),
+      (e) => e.kind === 'validation' && /floating-rate/.test(e.message)
+    );
   } finally {
     deal.free();
   }

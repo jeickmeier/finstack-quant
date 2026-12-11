@@ -14,9 +14,9 @@
 //! strict walker, then parsed by `serde_json` like any other JSON input, so
 //! every `#[serde(deny_unknown_fields)]` in the Rust types applies. The walker
 //! keeps object key order, writes integral numbers without a fraction,
-//! writes `BigInt` values as exact digits, drops `undefined` object
-//! properties (as `JSON.stringify` does) and rejects everything JSON cannot
-//! represent exactly: non-finite numbers, array holes, functions, symbols and
+//! drops `undefined` object properties (as `JSON.stringify` does) and rejects
+//! everything JSON cannot represent exactly: non-finite numbers, `BigInt`
+//! values (a 64-bit seed is a decimal string), array holes, functions, symbols and
 //! non-plain objects such as `Map`, `Date` or wasm-bindgen handles.
 
 use finstack_quant_core::dates::Date;
@@ -302,7 +302,8 @@ pub fn js_opt_int<T: TryFrom<i64>>(
     }
 }
 
-/// An unsigned 64-bit integer argument: a safe-integer `number` or a `BigInt`.
+/// An unsigned 64-bit integer argument: a safe-integer `number`, or the
+/// canonical decimal string a result carries its seed as.
 ///
 /// # Arguments
 ///
@@ -312,24 +313,33 @@ pub fn js_opt_int<T: TryFrom<i64>>(
 /// # Errors
 ///
 /// Throws a `TypeError` (`kind: "invalid_type"`) when `value` is neither a
-/// non-negative safe integer nor a `BigInt` in `0..=2^64 - 1`.
+/// non-negative safe integer nor a string of ASCII digits without a leading
+/// zero whose value fits 64 bits; a `BigInt` throws.
 pub fn js_u64(value: &JsValue, label: &str) -> Result<u64, JsValue> {
     if value.as_f64().is_some() {
         return js_uint(value, label);
     }
-    if value.is_bigint() {
-        let digits = bigint_digits(value).unwrap_or_default();
-        return digits.parse::<u64>().map_err(|_| {
+    let Some(text) = value.as_string() else {
+        return Err(invalid_type(
+            label,
+            &format!(
+                "expected a number or a decimal string, got {}",
+                type_name(value)
+            ),
+        ));
+    };
+    let canonical = !text.is_empty()
+        && text.bytes().all(|byte| byte.is_ascii_digit())
+        && (text == "0" || !text.starts_with('0'));
+    text.parse::<u64>()
+        .ok()
+        .filter(|_| canonical)
+        .ok_or_else(|| {
             invalid_type(
                 label,
-                &format!("{digits} is not an unsigned 64-bit integer"),
+                &format!("'{text}' is not an unsigned 64-bit integer"),
             )
-        });
-    }
-    Err(invalid_type(
-        label,
-        &format!("expected a number or BigInt, got {}", type_name(value)),
-    ))
+        })
 }
 
 /// An optional unsigned 64-bit integer argument; `null` and `undefined` mean absent.
@@ -425,36 +435,6 @@ pub fn js_string_seq(value: &JsValue, label: &str) -> Result<Vec<String>, JsValu
 /// string nor a plain object/array, or when it contains a value JSON cannot
 /// represent exactly.
 pub fn json_text(value: &JsValue, label: &str) -> Result<String, JsValue> {
-    json_text_as(value, label, BigIntAs::Number)
-}
-
-/// [`json_text`] for a wire whose exact unsigned integers are decimal
-/// strings (a Statements seed): a `BigInt` is written as that wire text, so
-/// `{ seed: 9007199254740993n }` and `{ seed: "9007199254740993" }` are the
-/// same document.
-///
-/// # Arguments
-///
-/// * `value` - The JavaScript argument.
-/// * `label` - The camelCase argument name, used in the error message.
-///
-/// # Errors
-///
-/// As [`json_text`].
-pub fn json_text_exact(value: &JsValue, label: &str) -> Result<String, JsValue> {
-    json_text_as(value, label, BigIntAs::Text)
-}
-
-/// How a `BigInt` is written to JSON text.
-#[derive(Clone, Copy)]
-enum BigIntAs {
-    /// Bare digits: an exact JSON integer.
-    Number,
-    /// A quoted decimal string: the exact-integer wire text.
-    Text,
-}
-
-fn json_text_as(value: &JsValue, label: &str, bigint: BigIntAs) -> Result<String, JsValue> {
     if let Some(text) = value.as_string() {
         return Ok(text);
     }
@@ -465,8 +445,7 @@ fn json_text_as(value: &JsValue, label: &str, bigint: BigIntAs) -> Result<String
         ));
     }
     let mut out = String::new();
-    write_json(value, &mut out, label, 0, bigint)
-        .map_err(|problem| invalid_type(label, &problem))?;
+    write_json(value, &mut out, label, 0).map_err(|problem| invalid_type(label, &problem))?;
     Ok(out)
 }
 
@@ -478,7 +457,7 @@ fn json_text_as(value: &JsValue, label: &str, bigint: BigIntAs) -> Result<String
 /// # Arguments
 ///
 /// * `value` - The JavaScript argument: `null`, a boolean, finite number,
-///   string, BigInt, array, typed array or plain object.
+///   string, array, typed array or plain object.
 /// * `label` - The camelCase argument name, used in the error message.
 ///
 /// # Errors
@@ -487,8 +466,7 @@ fn json_text_as(value: &JsValue, label: &str, bigint: BigIntAs) -> Result<String
 /// nested in it) is `undefined`, non-finite, or not JSON-representable.
 pub fn js_json_value(value: &JsValue, label: &str) -> Result<serde_json::Value, JsValue> {
     let mut out = String::new();
-    write_json(value, &mut out, label, 0, BigIntAs::Number)
-        .map_err(|problem| invalid_type(label, &problem))?;
+    write_json(value, &mut out, label, 0).map_err(|problem| invalid_type(label, &problem))?;
     serde_json::from_str(&out).map_err(|error| {
         super::to_js_err(finstack_quant_core::Error::Validation(format!(
             "{label}: {error}"
@@ -511,26 +489,6 @@ pub fn js_json_value(value: &JsValue, label: &str) -> Result<serde_json::Value, 
 /// validation error naming `label` when the JSON does not match `T`.
 pub fn from_js_json<T: DeserializeOwned>(value: &JsValue, label: &str) -> Result<T, JsValue> {
     let text = json_text(value, label)?;
-    serde_json::from_str(&text).map_err(|error| {
-        super::to_js_err(finstack_quant_core::Error::Validation(format!(
-            "{label}: {error}"
-        )))
-    })
-}
-
-/// [`from_js_json`] for a wire whose exact unsigned integers are decimal
-/// strings: a `BigInt` is read as that wire text (see [`json_text_exact`]).
-///
-/// # Arguments
-///
-/// * `value` - The JavaScript argument.
-/// * `label` - The camelCase argument name, used in the error message.
-///
-/// # Errors
-///
-/// As [`from_js_json`].
-pub fn from_js_json_exact<T: DeserializeOwned>(value: &JsValue, label: &str) -> Result<T, JsValue> {
-    let text = json_text_exact(value, label)?;
     serde_json::from_str(&text).map_err(|error| {
         super::to_js_err(finstack_quant_core::Error::Validation(format!(
             "{label}: {error}"
@@ -783,13 +741,6 @@ fn all_finite_numbers(array: &Array) -> bool {
     })
 }
 
-fn bigint_digits(value: &JsValue) -> Option<String> {
-    js_sys::BigInt::from(value.clone())
-        .to_string(10)
-        .ok()
-        .and_then(|s| s.as_string())
-}
-
 fn type_name(value: &JsValue) -> String {
     value
         .js_typeof()
@@ -921,13 +872,7 @@ fn write_number(number: f64, path: &str, out: &mut String) -> Result<(), String>
     Ok(())
 }
 
-fn write_json(
-    value: &JsValue,
-    out: &mut String,
-    path: &str,
-    depth: usize,
-    bigint: BigIntAs,
-) -> Result<(), String> {
+fn write_json(value: &JsValue, out: &mut String, path: &str, depth: usize) -> Result<(), String> {
     if depth > MAX_DEPTH {
         return Err(format!("{path} nests deeper than {MAX_DEPTH} levels"));
     }
@@ -940,16 +885,9 @@ fn write_json(
     } else if let Some(text) = value.as_string() {
         out.push_str(&serde_json::to_string(&text).map_err(|e| e.to_string())?);
     } else if value.is_bigint() {
-        let digits = bigint_digits(value)
-            .ok_or_else(|| format!("{path} is a BigInt that could not be formatted"))?;
-        match bigint {
-            BigIntAs::Number => out.push_str(&digits),
-            BigIntAs::Text => {
-                out.push('"');
-                out.push_str(&digits);
-                out.push('"');
-            }
-        }
+        return Err(format!(
+            "{path} is a BigInt; pass a number, or a decimal string for a 64-bit seed"
+        ));
     } else if Array::is_array(value) || js_sys::ArrayBuffer::is_view(value) {
         let items = Array::from(value);
         out.push('[');
@@ -963,7 +901,7 @@ fn write_json(
                     "{item_path} is undefined (array holes are not JSON)"
                 ));
             }
-            write_json(&item, out, &item_path, depth + 1, bigint)?;
+            write_json(&item, out, &item_path, depth + 1)?;
         }
         out.push(']');
     } else if is_plain_object(value) {
@@ -983,12 +921,12 @@ fn write_json(
             first = false;
             out.push_str(&serde_json::to_string(&name).map_err(|e| e.to_string())?);
             out.push(':');
-            write_json(&item, out, &format!("{path}.{name}"), depth + 1, bigint)?;
+            write_json(&item, out, &format!("{path}.{name}"), depth + 1)?;
         }
         out.push('}');
     } else {
         return Err(format!(
-            "{path} is a {} that JSON cannot represent (expected a plain object, array, string, number, boolean, BigInt or null)",
+            "{path} is a {} that JSON cannot represent (expected a plain object, array, string, number, boolean or null)",
             type_name(value)
         ));
     }

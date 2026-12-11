@@ -687,7 +687,7 @@ impl JsMertonModel {
     /// @param numPaths - Number of paths to simulate; a safe non-negative integer.
     /// @param numSteps - Number of time steps per path; at least 1.
     /// @param horizon - Simulation horizon in years; positive and finite.
-    /// @param seed - Seed for reproducible draws, as a safe integer or `bigint`; the Rust generator (PCG64) gives equal paths for equal seeds in every host.
+    /// @param seed - Seed for reproducible draws, as a safe integer or a decimal string; the Rust generator (PCG64) gives equal paths for equal seeds in every host.
     /// @param antithetic - When `true`, use antithetic variates for variance reduction.
     /// @returns The simulated paths.
     ///
@@ -702,7 +702,7 @@ impl JsMertonModel {
         #[wasm_bindgen(js_name = "numPaths", unchecked_param_type = "number")] num_paths: JsValue,
         #[wasm_bindgen(js_name = "numSteps", unchecked_param_type = "number")] num_steps: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] horizon: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number | bigint")] seed: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | string")] seed: JsValue,
         #[wasm_bindgen(unchecked_param_type = "boolean")] antithetic: JsValue,
     ) -> Result<JsSimulatedPaths, JsValue> {
         let num_paths: usize = js_uint(&num_paths, "numPaths")?;

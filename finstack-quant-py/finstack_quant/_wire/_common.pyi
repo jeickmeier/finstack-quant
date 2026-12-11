@@ -2958,46 +2958,6 @@ class DiscountObligationRule(TypedDict):
     obligation carried at its purchase price (`80.0` = 80% of par).
     """
 
-class DistributionParams(TypedDict):
-    """
-    Parameters of [`ForecastSpec::Normal`] and [`ForecastSpec::LogNormal`].
-    """
-
-    correlation: NotRequired[float | None]
-    """
-    Correlation with `correlation_with`, in [-1, 1]; Monte Carlo evaluation only.
-    """
-    correlation_with: NotRequired[str | None]
-    """
-    Node whose shocks this one correlates with; Monte Carlo evaluation only.
-    """
-    max: NotRequired[float | None]
-    """
-    Upper bound clamped onto generated values, in the line's base units.
-    """
-    mean: float
-    """
-    Mean shock per period, as the method applies it.
-    """
-    min: NotRequired[float | None]
-    """
-    Lower bound clamped onto generated values, in the line's base units.
-    """
-    seed: str
-    """
-    Random seed; the same seed reproduces the same path.
-    """
-    start: NotRequired[float | None]
-    """
-    Level at the opening of the forecast suffix, in the series' own units.
-    When omitted, the value of the slot immediately before the suffix is
-    the base.
-    """
-    std_dev: float
-    """
-    Standard deviation of the shock per period; non-negative.
-    """
-
 class DividendCash(TypedDict):
     """
     Cash dividend: fixed dollar amount
@@ -3700,53 +3660,6 @@ class ForecastSpecCurvePct(TypedDict):
 
     method: Literal["curve_pct"]
     params: CurvePctParams
-
-class ForecastSpecNormal(TypedDict):
-    """
-    Sample an additive random walk.
-    """
-
-    method: Literal["normal"]
-    params: DistributionParams
-
-class ForecastSpecLogNormal(TypedDict):
-    """
-    Sample a multiplicative random walk for positive values.
-    """
-
-    method: Literal["log_normal"]
-    params: DistributionParams
-
-class ForecastStream(TypedDict):
-    """
-    Replay provenance of one stochastic forecast node in a single run.
-
-    The generator is the shared PCG64 started at `state` on stream `stream`
-    (`Pcg64Rng::new_with_stream(state, stream)`). Both are derived from the
-    versioned key: the key version, the configured seed, the node and the
-    single-run mode. Unsigned 64-bit values are decimal strings in JSON.
-    """
-
-    node_id: str
-    """
-    The stochastic forecast node.
-    """
-    seed: str
-    """
-    The forecast method's exact configured seed.
-    """
-    state: str
-    """
-    Effective PCG64 starting state.
-    """
-    stream: str
-    """
-    Effective PCG64 stream selector.
-    """
-    stream_version: int
-    """
-    Version of the mapping from the key to the stream.
-    """
 
 class ForecastTimingDatedReceipts(TypedDict):
     """
@@ -5602,50 +5515,6 @@ class MaturityConstraints(TypedDict):
 
 CorrelationMatrixItem: TypeAlias = list[float]
 
-class MeanRevertingParams(TypedDict):
-    """
-    Parameters of [`ForecastSpec::MeanReverting`].
-    """
-
-    correlation: NotRequired[float | None]
-    """
-    Correlation with `correlation_with`, in [-1, 1]; Monte Carlo evaluation only.
-    """
-    correlation_with: NotRequired[str | None]
-    """
-    Node whose shocks this one correlates with; Monte Carlo evaluation only.
-    """
-    long_run_mean: float
-    """
-    Long-run level the process reverts to, in the line's base units.
-    """
-    max: NotRequired[float | None]
-    """
-    Upper bound clamped onto generated values, in the line's base units.
-    """
-    min: NotRequired[float | None]
-    """
-    Lower bound clamped onto generated values, in the line's base units.
-    """
-    reversion_speed: float
-    """
-    Fraction of the gap closed each period, a decimal in (0, 1].
-    """
-    seed: str
-    """
-    Random seed; the same seed reproduces the same path.
-    """
-    start: NotRequired[float | None]
-    """
-    Level at the opening of the forecast suffix, in the series' own units.
-    When omitted, the value of the slot immediately before the suffix is
-    the base.
-    """
-    std_dev: float
-    """
-    Standard deviation of the shock per period; non-negative.
-    """
-
 class FirstPassage(TypedDict):
     barrier_growth_rate: float
     """
@@ -5663,45 +5532,6 @@ MertonBarrierType: TypeAlias = _host_MertonBarrierType | Literal["terminal"] | M
 """
 Barrier monitoring type for default determination.
 """
-
-class MertonMcCalibrationSpecDict(TypedDict):
-    """
-    Calibration settings for MC-to-market matching.
-
-    When set on [`MertonMcConfig::calibration`], the pricer runs a low-path
-    bisection to solve for a structural parameter so that the cash base-case
-    MC price matches the target market quote, then re-prices with full paths.
-    """
-
-    bracket: NotRequired[tuple[float, float] | list[float] | None]
-    """
-    Search bracket for the calibrated parameter (low, high).
-    When `None`, auto-brackets based on the calibration parameter type.
-    """
-    low_paths: int
-    """
-    Number of independent MC estimators used during calibration iterations (low paths).
-    """
-    max_iterations: int
-    """
-    Maximum bisection iterations.
-    """
-    parameter: CalibrationParameter
-    """
-    Which structural parameter to solve for.
-    """
-    seed: NotRequired[int | None]
-    """
-    Optional seed override used for the calibration run.
-    """
-    target: BondQuoteInput
-    """
-    Target market quote to match (interpreted at quote/settlement date).
-    """
-    tolerance_pv: float
-    """
-    Absolute tolerance on the **PV residual** (currency units at `as_of`).
-    """
 
 class MertonModelDict(TypedDict):
     """
@@ -6393,31 +6223,6 @@ class PathPoint(TypedDict):
     """
     Time in years from valuation date
     """
-
-class RandomSample(TypedDict):
-    count: int
-    """
-    Target number of paths to capture on average.
-    """
-    seed: int
-    """
-    Seed used by the deterministic sampling rule.
-    """
-
-class PathSamplingMethodRandomSample(TypedDict):
-    """
-    Deterministic sample with target size `count`.
-
-    The engine uses deterministic Bernoulli sampling, so `count` is the
-    target number of captured paths on average rather than a strict promise.
-    """
-
-    random_sample: RandomSample
-
-PathSamplingMethod: TypeAlias = Literal["all"] | PathSamplingMethodRandomSample
-"""
-Records how a captured dataset was selected from the full simulation.
-"""
 
 PayReceive: TypeAlias = Literal["pay", "receive"]
 """
@@ -8465,87 +8270,6 @@ class RraoPosition(TypedDict):
     Gross notional amount.
     """
 
-class RunMetadata(TypedDict):
-    """
-    Reproducibility metadata stamped on a Monte Carlo pricing run.
-
-    Records the execution policy that produced an estimate so results are
-    auditable and replayable: the same `(seed, num_paths, num_steps,
-    chunk_size)` reproduces the run bit-for-bit regardless of thread count on
-    the same build target; cross-target bit identity is not promised (see the
-    determinism notes on [`crate::monte_carlo::engine::McEngine::price`]).
-    """
-
-    antithetic: NotRequired[bool]
-    """
-    Whether antithetic variates were enabled.
-    """
-    chunk_size: NotRequired[int]
-    """
-    Effective chunk size of the deterministic reduction tree.
-    """
-    num_steps: NotRequired[int]
-    """
-    Number of time-grid steps.
-    """
-    seed: NotRequired[int | None]
-    """
-    Root RNG seed, when the calling pricer derived the stream from one.
-
-    `None` when the engine was driven by an externally constructed
-    [`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe.
-    """
-    use_parallel: NotRequired[bool]
-    """
-    Whether the run used the parallel execution path.
-    """
-
-class RunProvenance(TypedDict):
-    """
-    What a result was evaluated from.
-
-    A consumer that is handed a result checks this against the model, period
-    plan and run it expects before trusting the cells.
-    """
-
-    forecast_streams: NotRequired[list[ForecastStream]]
-    """
-    The random stream of every stochastic forecast node in a single run,
-    in model node order: enough to replay its draws.
-    """
-    market_content_hash: NotRequired[str | None]
-    """
-    Canonical snapshot hash of the market held for an explicitly priced run.
-    Absent if the supplied provider cannot furnish a coherent capture.
-    """
-    model_content_hash: str
-    """
-    Canonical content hash of the evaluated model
-    ([`FinancialModelSpec::content_hash`](crate::types::FinancialModelSpec::content_hash)).
-    """
-    model_id: str
-    """
-    Identifier of the evaluated model.
-    """
-    observation_cutoff: ObservationCutoff
-    """
-    Observations the run was allowed to read.
-    """
-    run_id: str
-    """
-    Identity of this evaluation run: the canonical content hash of the
-    fields above, including the market snapshot identity when it was supplied.
-    """
-    source_snapshot: NotRequired[str | None]
-    """
-    Identity of the source snapshot the model's observations came from.
-    """
-    valuation_date: NotRequired[DateWire | None]
-    """
-    Valuation date the capital structure was priced at, when the run used
-    a market.
-    """
-
 class SabrParameterDataDict(TypedDict):
     """
     Data-only SABR parameters for one volatility-cube node.
@@ -8782,6 +8506,17 @@ class SeasonalParams(TypedDict):
     """
     Periods per seasonal cycle.
     """
+
+SeedWire: TypeAlias = str
+"""
+Schema of a random seed on the wire: the canonical decimal string of an
+unsigned 64-bit integer.
+
+A seed spans the full `u64` range, and an integer above 2^53 does not
+survive a JSON number in every host: JavaScript rounds it, and a rounded
+seed replays a different simulation. A string carries all 64 bits
+everywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:
+"""
 
 Seniority: TypeAlias = Literal["senior_secured", "senior", "subordinated", "junior"]
 """
@@ -11585,7 +11320,7 @@ class BootstrapParams(TypedDict):
     """
     What to resample; defaults to growth rates.
     """
-    seed: str
+    seed: SeedWire
     """
     Random seed; the same seed reproduces the same path.
     """
@@ -13330,6 +13065,46 @@ class DiscountCurveTransform(TypedDict):
     Original, untransformed interpolation pillars.
     """
 
+class DistributionParams(TypedDict):
+    """
+    Parameters of [`ForecastSpec::Normal`] and [`ForecastSpec::LogNormal`].
+    """
+
+    correlation: NotRequired[float | None]
+    """
+    Correlation with `correlation_with`, in [-1, 1]; Monte Carlo evaluation only.
+    """
+    correlation_with: NotRequired[str | None]
+    """
+    Node whose shocks this one correlates with; Monte Carlo evaluation only.
+    """
+    max: NotRequired[float | None]
+    """
+    Upper bound clamped onto generated values, in the line's base units.
+    """
+    mean: float
+    """
+    Mean shock per period, as the method applies it.
+    """
+    min: NotRequired[float | None]
+    """
+    Lower bound clamped onto generated values, in the line's base units.
+    """
+    seed: SeedWire
+    """
+    Random seed; the same seed reproduces the same path.
+    """
+    start: NotRequired[float | None]
+    """
+    Level at the opening of the forecast suffix, in the series' own units.
+    When omitted, the value of the slot immediately before the suffix is
+    the base.
+    """
+    std_dev: float
+    """
+    Standard deviation of the shock per period; non-negative.
+    """
+
 class DividendEvent(TypedDict):
     """
     One gross cash distribution per entitled share on its schedule's share basis.
@@ -13821,6 +13596,22 @@ class ForecastSpecGrowthPct(TypedDict):
     method: Literal["growth_pct"]
     params: GrowthPctParams
 
+class ForecastSpecNormal(TypedDict):
+    """
+    Sample an additive random walk.
+    """
+
+    method: Literal["normal"]
+    params: DistributionParams
+
+class ForecastSpecLogNormal(TypedDict):
+    """
+    Sample a multiplicative random walk for positive values.
+    """
+
+    method: Literal["log_normal"]
+    params: DistributionParams
+
 class ForecastSpecOverride(TypedDict):
     """
     Set exact values for chosen periods, carrying forward between them.
@@ -13845,14 +13636,6 @@ class ForecastSpecSeasonal(TypedDict):
     method: Literal["seasonal"]
     params: SeasonalParams
 
-class ForecastSpecMeanReverting(TypedDict):
-    """
-    Sample a mean-reverting AR(1) process.
-    """
-
-    method: Literal["mean_reverting"]
-    params: MeanRevertingParams
-
 class ForecastSpecBootstrap(TypedDict):
     """
     Resample changes from a historical series.
@@ -13869,26 +13652,36 @@ class ForecastSpecFadeToTarget(TypedDict):
     method: Literal["fade_to_target"]
     params: FadeToTargetParams
 
-ForecastSpec: TypeAlias = (
-    _host_ForecastSpec
-    | ForecastSpecForwardFill
-    | ForecastSpecGrowthPct
-    | ForecastSpecCurvePct
-    | ForecastSpecNormal
-    | ForecastSpecLogNormal
-    | ForecastSpecOverride
-    | ForecastSpecTimeSeries
-    | ForecastSpecSeasonal
-    | ForecastSpecMeanReverting
-    | ForecastSpecBootstrap
-    | ForecastSpecFadeToTarget
-)
-"""
-A forecast method with its typed parameters.
+class ForecastStream(TypedDict):
+    """
+    Replay provenance of one stochastic forecast node in a single run.
 
-Serializes as `{ "method": ..., "params": { ... } }`. `params` may be
-omitted when the method needs none.
-"""
+    The generator is the shared PCG64 started at `state` on stream `stream`
+    (`Pcg64Rng::new_with_stream(state, stream)`). Both are derived from the
+    versioned key: the key version, the configured seed, the node and the
+    single-run mode. Unsigned 64-bit values are decimal strings in JSON.
+    """
+
+    node_id: str
+    """
+    The stochastic forecast node.
+    """
+    seed: SeedWire
+    """
+    The forecast method's exact configured seed.
+    """
+    state: SeedWire
+    """
+    Effective PCG64 starting state.
+    """
+    stream: SeedWire
+    """
+    Effective PCG64 stream selector.
+    """
+    stream_version: int
+    """
+    Version of the mapping from the key to the stream.
+    """
 
 class FormulaCheckSpecDict(TypedDict):
     """
@@ -14781,6 +14574,89 @@ class McConfig(TypedDict):
     factor uncorrelated (kept fixed in 2‑factor mode).
     """
 
+class MeanRevertingParams(TypedDict):
+    """
+    Parameters of [`ForecastSpec::MeanReverting`].
+    """
+
+    correlation: NotRequired[float | None]
+    """
+    Correlation with `correlation_with`, in [-1, 1]; Monte Carlo evaluation only.
+    """
+    correlation_with: NotRequired[str | None]
+    """
+    Node whose shocks this one correlates with; Monte Carlo evaluation only.
+    """
+    long_run_mean: float
+    """
+    Long-run level the process reverts to, in the line's base units.
+    """
+    max: NotRequired[float | None]
+    """
+    Upper bound clamped onto generated values, in the line's base units.
+    """
+    min: NotRequired[float | None]
+    """
+    Lower bound clamped onto generated values, in the line's base units.
+    """
+    reversion_speed: float
+    """
+    Fraction of the gap closed each period, a decimal in (0, 1].
+    """
+    seed: SeedWire
+    """
+    Random seed; the same seed reproduces the same path.
+    """
+    start: NotRequired[float | None]
+    """
+    Level at the opening of the forecast suffix, in the series' own units.
+    When omitted, the value of the slot immediately before the suffix is
+    the base.
+    """
+    std_dev: float
+    """
+    Standard deviation of the shock per period; non-negative.
+    """
+
+class MertonMcCalibrationSpecDict(TypedDict):
+    """
+    Calibration settings for MC-to-market matching.
+
+    When set on [`MertonMcConfig::calibration`], the pricer runs a low-path
+    bisection to solve for a structural parameter so that the cash base-case
+    MC price matches the target market quote, then re-prices with full paths.
+    """
+
+    bracket: NotRequired[tuple[float, float] | list[float] | None]
+    """
+    Search bracket for the calibrated parameter (low, high).
+    When `None`, auto-brackets based on the calibration parameter type.
+    """
+    low_paths: int
+    """
+    Number of independent MC estimators used during calibration iterations (low paths).
+    """
+    max_iterations: int
+    """
+    Maximum bisection iterations.
+    """
+    parameter: CalibrationParameter
+    """
+    Which structural parameter to solve for.
+    """
+    seed: NotRequired[SeedWire | None]
+    """
+    Optional seed override used for the calibration run.
+    """
+    target: BondQuoteInput
+    """
+    Target market quote to match (interpreted at quote/settlement date).
+    """
+    tolerance_pv: float
+    """
+    Absolute tolerance on the **PV residual** (currency units at `as_of`).
+    """
+
 class MertonMcConfigDict(TypedDict):
     """
     Configuration for Monte Carlo PIK bond pricing.
@@ -15253,30 +15129,30 @@ class OvernightCouponConvention(TypedDict):
     Whether any contractual spread is compounded or added afterward.
     """
 
-class PathDataset(TypedDict):
+class RandomSample(TypedDict):
+    count: int
     """
-    Captured-path collection plus the metadata needed to interpret it.
+    Target number of paths to capture on average.
+    """
+    seed: SeedWire
+    """
+    Seed used by the deterministic sampling rule.
+    """
 
-    The dataset may contain every path or only a deterministic sample of the
-    full simulation, depending on the value of `sampling_method`.
+class PathSamplingMethodRandomSample(TypedDict):
+    """
+    Deterministic sample with target size `count`.
+
+    The engine uses deterministic Bernoulli sampling, so `count` is the
+    target number of captured paths on average rather than a strict promise.
     """
 
-    num_paths_total: int
-    """
-    Total number of paths simulated by the engine.
-    """
-    paths: list[SimulatedPath]
-    """
-    Captured paths in deterministic order.
-    """
-    process_params: ProcessParams
-    """
-    Metadata needed to interpret captured state vectors.
-    """
-    sampling_method: PathSamplingMethod
-    """
-    Sampling method used to retain `paths`.
-    """
+    random_sample: RandomSample
+
+PathSamplingMethod: TypeAlias = Literal["all"] | PathSamplingMethodRandomSample
+"""
+Records how a captured dataset was selected from the full simulation.
+"""
 
 class FixedAmount(TypedDict):
     amount: Money
@@ -16150,6 +16026,87 @@ class RoundingContext(TypedDict):
     version: int
     """
     Schema version for forward compatibility.
+    """
+
+class RunMetadata(TypedDict):
+    """
+    Reproducibility metadata stamped on a Monte Carlo pricing run.
+
+    Records the execution policy that produced an estimate so results are
+    auditable and replayable: the same `(seed, num_paths, num_steps,
+    chunk_size)` reproduces the run bit-for-bit regardless of thread count on
+    the same build target; cross-target bit identity is not promised (see the
+    determinism notes on [`crate::monte_carlo::engine::McEngine::price`]).
+    """
+
+    antithetic: NotRequired[bool]
+    """
+    Whether antithetic variates were enabled.
+    """
+    chunk_size: NotRequired[int]
+    """
+    Effective chunk size of the deterministic reduction tree.
+    """
+    num_steps: NotRequired[int]
+    """
+    Number of time-grid steps.
+    """
+    seed: NotRequired[SeedWire | None]
+    """
+    Root RNG seed, when the calling pricer derived the stream from one.
+
+    `None` when the engine was driven by an externally constructed
+    [`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe.
+    """
+    use_parallel: NotRequired[bool]
+    """
+    Whether the run used the parallel execution path.
+    """
+
+class RunProvenance(TypedDict):
+    """
+    What a result was evaluated from.
+
+    A consumer that is handed a result checks this against the model, period
+    plan and run it expects before trusting the cells.
+    """
+
+    forecast_streams: NotRequired[list[ForecastStream]]
+    """
+    The random stream of every stochastic forecast node in a single run,
+    in model node order: enough to replay its draws.
+    """
+    market_content_hash: NotRequired[str | None]
+    """
+    Canonical snapshot hash of the market held for an explicitly priced run.
+    Absent if the supplied provider cannot furnish a coherent capture.
+    """
+    model_content_hash: str
+    """
+    Canonical content hash of the evaluated model
+    ([`FinancialModelSpec::content_hash`](crate::types::FinancialModelSpec::content_hash)).
+    """
+    model_id: str
+    """
+    Identifier of the evaluated model.
+    """
+    observation_cutoff: ObservationCutoff
+    """
+    Observations the run was allowed to read.
+    """
+    run_id: str
+    """
+    Identity of this evaluation run: the canonical content hash of the
+    fields above, including the market snapshot identity when it was supplied.
+    """
+    source_snapshot: NotRequired[str | None]
+    """
+    Identity of the source snapshot the model's observations came from.
+    """
+    valuation_date: NotRequired[DateWire | None]
+    """
+    Valuation date the capital structure was priced at, when the run used
+    a market.
     """
 
 class ScalarTimeSeriesDict(TypedDict):
@@ -18126,6 +18083,35 @@ class FloatingRateSpecDict(TypedDict):
     Spread/margin over index in basis points. Uses Decimal for exact representation.
     """
 
+class ForecastSpecMeanReverting(TypedDict):
+    """
+    Sample a mean-reverting AR(1) process.
+    """
+
+    method: Literal["mean_reverting"]
+    params: MeanRevertingParams
+
+ForecastSpec: TypeAlias = (
+    _host_ForecastSpec
+    | ForecastSpecForwardFill
+    | ForecastSpecGrowthPct
+    | ForecastSpecCurvePct
+    | ForecastSpecNormal
+    | ForecastSpecLogNormal
+    | ForecastSpecOverride
+    | ForecastSpecTimeSeries
+    | ForecastSpecSeasonal
+    | ForecastSpecMeanReverting
+    | ForecastSpecBootstrap
+    | ForecastSpecFadeToTarget
+)
+"""
+A forecast method with its typed parameters.
+
+Serializes as `{ "method": ..., "params": { ... } }`. `params` may be
+omitted when the method needs none.
+"""
+
 class InstrumentPricingOverrides(TypedDict):
     """
     Instrument-owned pricing inputs that can materially change valuation.
@@ -18231,24 +18217,6 @@ class MetricPricingOverridesDict(TypedDict):
     var_config: NotRequired[VarConfig | None]
     """
     Historical VaR / Expected Shortfall configuration override.
-    """
-
-class MonteCarloResult(TypedDict):
-    """
-    Monte Carlo pricing result with optional captured paths.
-    """
-
-    estimate: MoneyEstimate
-    """
-    Discounted pricing estimate for the full simulation.
-    """
-    paths: NotRequired[PathDataset | None]
-    """
-    Optional captured-path subset for diagnostics and visualization.
-    """
-    run: NotRequired[RunMetadata | None]
-    """
-    Reproducibility metadata for the run (execution policy and seed).
     """
 
 class NdfDict(TypedDict):
@@ -18421,6 +18389,31 @@ class OtcMarginSpecDict(TypedDict):
     for non-credit instruments and non-SIMM margin methodologies.
     """
 
+class PathDataset(TypedDict):
+    """
+    Captured-path collection plus the metadata needed to interpret it.
+
+    The dataset may contain every path or only a deterministic sample of the
+    full simulation, depending on the value of `sampling_method`.
+    """
+
+    num_paths_total: int
+    """
+    Total number of paths simulated by the engine.
+    """
+    paths: list[SimulatedPath]
+    """
+    Captured paths in deterministic order.
+    """
+    process_params: ProcessParams
+    """
+    Metadata needed to interpret captured state vectors.
+    """
+    sampling_method: PathSamplingMethod
+    """
+    Sampling method used to retain `paths`.
+    """
+
 class PathSimulationSpec(TypedDict):
     """
     Complete, serializable description of one path simulation.
@@ -18456,7 +18449,7 @@ class PathSimulationSpec(TypedDict):
     """
     Discretization scheme; defaults to the process's canonical scheme.
     """
-    seed: int
+    seed: SeedWire
     """
     Root seed of the Philox generator. The same spec always reproduces the
     same paths bit for bit.
@@ -27230,6 +27223,24 @@ class LookbackOptionDict(TypedDict):
     Volatility surface ID
     """
 
+class MonteCarloResult(TypedDict):
+    """
+    Monte Carlo pricing result with optional captured paths.
+    """
+
+    estimate: MoneyEstimate
+    """
+    Discounted pricing estimate for the full simulation.
+    """
+    paths: NotRequired[PathDataset | None]
+    """
+    Optional captured-path subset for diagnostics and visualization.
+    """
+    run: NotRequired[RunMetadata | None]
+    """
+    Reproducibility metadata for the run (execution policy and seed).
+    """
+
 class OvernightCoupon(TypedDict):
     """
     An original overnight coupon retained for cutoff-specific exercise claims.
@@ -30579,6 +30590,7 @@ __all__ = [
     "SchemeSpec",
     "SeasonalMode",
     "SeasonalParams",
+    "SeedWire",
     "Seniority",
     "SensitivityBucket",
     "SensitivityStep",

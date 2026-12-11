@@ -1,8 +1,6 @@
 //! WASM binding for `finstack_quant_core::market_data::term_structures::HazardCurve`.
 
-use crate::utils::input::{
-    from_js_json, from_js_json_exact, js_f64, js_f64_seq, js_string, js_string_seq,
-};
+use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_string, js_string_seq};
 use std::sync::Arc;
 
 use crate::api::core::currency::JsCurrency;
@@ -113,7 +111,7 @@ impl JsHazardCurve {
         #[wasm_bindgen(js_name = "calendarId", unchecked_optional_param_type = "string")]
         calendar_id: Option<JsValue>,
     ) -> Result<JsHazardCurve, JsValue> {
-        let points = from_js_json_exact::<Vec<(String, f64)>>(&points, "points")?
+        let points = from_js_json::<Vec<(String, f64)>>(&points, "points")?
             .into_iter()
             .map(|(date, quote)| Ok((parse_iso_date(&date)?, quote)))
             .collect::<Result<Vec<_>, JsValue>>()?;

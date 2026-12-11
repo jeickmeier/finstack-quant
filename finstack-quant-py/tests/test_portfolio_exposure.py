@@ -44,7 +44,7 @@ def test_dated_paths_reprice_signed_positions_without_mutating_the_market() -> N
                 "initial_state": [100.0],
                 "time_grid": {"type": "times", "times": [0.0, 1.0]},
                 "num_paths": 5,
-                "seed": 42,
+                "seed": "42",
                 "antithetic": True,
             },
         )

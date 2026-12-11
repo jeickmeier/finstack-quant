@@ -49,6 +49,8 @@ pub struct GbmEuropeanFdSpec {
     pub num_paths: Option<usize>,
     /// RNG seed; `None` uses the registry binding default.
     #[serde(default)]
+    #[serde(with = "finstack_quant_core::wire::optional_seed")]
+    #[schemars(with = "Option<finstack_quant_core::wire::SeedWire>")]
     pub seed: Option<u64>,
     /// Time steps per path; `None` uses the registry binding default.
     #[serde(default)]

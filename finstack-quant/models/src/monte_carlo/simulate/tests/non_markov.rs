@@ -303,7 +303,7 @@ fn json_specs_need_every_curve_and_reject_unknown_fields() {
             "initial_state": [100.0],
             "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 4},
             "num_paths": 2,
-            "seed": 1,
+            "seed": "1",
         }))
     };
     let tagged = |process: &ProcessSpec| serde_json::to_value(process).unwrap();

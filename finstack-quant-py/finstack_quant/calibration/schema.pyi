@@ -45,8 +45,10 @@ def get(selector: str, profile: str = "canonical") -> str:
     selector : str
         Registry path, schema identifier, or trailing schema filename.
     profile : str, optional
-        ``"canonical"`` returns the published validator contract; ``"llm"``
-        returns its self-contained authoring projection.
+        ``"canonical"`` returns the published validator contract;
+        ``"bundled"`` returns the same contract with every referenced document
+        inlined under ``$defs``; ``"llm"`` returns its self-contained
+        authoring projection, which is not a validator.
 
     Returns
     -------

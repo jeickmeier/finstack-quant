@@ -69,6 +69,8 @@ pub struct MertonMcCalibrationSpec {
     /// When `None`, auto-brackets based on the calibration parameter type.
     pub bracket: Option<(f64, f64)>,
     /// Optional seed override used for the calibration run.
+    #[serde(default, with = "finstack_quant_core::wire::optional_seed")]
+    #[schemars(with = "Option<finstack_quant_core::wire::SeedWire>")]
     pub seed: Option<u64>,
 }
 

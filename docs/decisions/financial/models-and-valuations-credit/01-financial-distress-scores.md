@@ -169,9 +169,7 @@ do not validate the complete affine score before the result.
 The [tagged report](../../../../finstack-quant/models/src/credit/scoring/report.rs)
 maps native probabilities through the registry-default
 master scale. The [score result](../../../../finstack-quant/models/src/credit/scoring/types.rs)
-stores a free-form model label and derived fields. The
-[credit scorecard](../../../../finstack-quant-ui/registry/models/components/credit-scorecard/credit-scorecard.tsx)
-uses the report and displays that grade and central PD.
+stores a free-form model label and derived fields.
 
 ## Independent review evidence
 

@@ -78,7 +78,7 @@ def gbm_spot_paths(num_steps, num_paths, seed):
         "initial_state": [100.0],
         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": num_steps},
         "num_paths": num_paths,
-        "seed": seed,
+        "seed": str(seed),
     })
     return summary.to_numpy()[:, :, 0]
 

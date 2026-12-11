@@ -434,6 +434,7 @@ from finstack_quant._wire._common import (
     ScenarioPricingOverrides as ScenarioPricingOverrides,
     ScheduledFee as ScheduledFee,
     SchemaVersion as SchemaVersion,
+    SeedWire as SeedWire,
     SeriesInterpolation as SeriesInterpolation,
     SettlementType as SettlementType,
     Severity as Severity,
@@ -1954,7 +1955,7 @@ class MonteCarloValuationDetails(TypedDict):
     """
     Registered model used for the simulation.
     """
-    seed: int
+    seed: SeedWire
     """
     Deterministic random seed used for the run.
     """
@@ -2095,7 +2096,7 @@ class OasConfig(TypedDict):
     """
     Rate-dependent prepayment sensitivity `β`.
     """
-    seed: int
+    seed: SeedWire
     """
     RNG seed (deterministic, reproducible results).
     """
@@ -5352,6 +5353,7 @@ __all__ = [
     "ScenarioTableFieldUnits",
     "ScheduledFee",
     "SchemaVersion",
+    "SeedWire",
     "SensitivityBumps",
     "SeriesInterpolation",
     "SettlementType",

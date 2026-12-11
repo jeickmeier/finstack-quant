@@ -33,7 +33,7 @@ def _gbm_spot_paths(num_steps: int, num_paths: int, seed: int) -> np.ndarray:
         "initial_state": [100.0],
         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": num_steps},
         "num_paths": num_paths,
-        "seed": seed,
+        "seed": str(seed),
     })
     return np.asarray(summary.values).reshape(summary.num_simulated_paths, len(summary.times))
 

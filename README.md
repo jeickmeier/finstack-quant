@@ -73,7 +73,6 @@ finstack-quant/
 │   └── tests/                    # umbrella-level integration tests
 ├── finstack-quant-py/            # PyO3 bindings; builds the `finstack_quant` package
 ├── finstack-quant-wasm/          # wasm-bindgen bindings + hand-written JS facade (macros/: plain_docs)
-├── finstack-quant-ui/            # shadcn registry; crate-first React components (site/: its guides and gallery)
 ├── docs-site/                    # the analyst program's documentation reader
 ├── benchmarks/                   # materialization benchmark fixtures and notes
 ├── docs/                         # references, contracts, serde policy, design notes
@@ -185,25 +184,28 @@ over the declarations wasm-bindgen writes from the Rust bindings. The
 the public API. See
 [`finstack-quant-wasm/README.md`](finstack-quant-wasm/README.md).
 
-### UI components and docs site
+### Presenting results in your own application
 
-[`finstack-quant-ui/`](finstack-quant-ui/README.md) is a shadcn-style
-component registry: offline JSON Schema bundles, generated wire interfaces,
-lossless adapters, and React components that render `finstack-quant-wasm`
-results. It holds no financial logic. Its guide pages and gallery are their
-own application in `finstack-quant-ui/site`, deployed from the nightly build as
-a pre-beta preview at <https://jeickmeier.github.io/finstack-quant/>. [`docs-site/`](docs-site/README.md)
-is the static documentation reader for the analyst program. It executes the
-Python curriculum against a freshly built extension at publish time. To drop the
-registry and keep the engine and the analyst reader, follow
-[`docs/REMOVING_THE_UI.md`](docs/REMOVING_THE_UI.md).
+This repository ships no UI components. An application that prices
+server-side (for example with `finstack-quant-py`) and renders in the browser
+takes three things from the engine:
 
-```bash
-mise run wasm-pkg
-mise run ui-sync
-mise run ui-check       # generation drift, types, and focused tests
-mise run ui-docs-build  # export the registry site (guides and gallery)
-```
+- **Types.** `finstack-quant-wasm/types` holds the TypeScript types generated
+  from the Rust JSON schemas, one namespace per crate. Importing them loads no
+  WebAssembly.
+- **Schemas.** `schema.get(selector, "bundled")`, in Python and in the WASM
+  facade, returns a contract with every referenced document inlined, so one
+  JSON document validates a payload anywhere.
+- **Codec.** `finstack-quant-wasm/codec` parses and writes JSON against a
+  bundled schema and keeps 64-bit integers exact, which `JSON.parse` does not.
+
+See [`finstack-quant-wasm/README.md`](finstack-quant-wasm/README.md).
+
+### Docs site
+
+[`docs-site/`](docs-site/README.md) is the static documentation reader for the
+analyst program. It executes the Python curriculum against a freshly built
+extension at publish time.
 
 ## Conventions
 
@@ -269,7 +271,7 @@ Union failures are reported at the offending field rather than at the enclosing
 `oneOf`, and unit-enum mismatches list the accepted spellings.
 
 The same registry is reachable from Python as `finstack_quant.schema`, with
-`index()`, `get(selector, profile="canonical")`, `validate(selector, payload)`,
+`index()`, `get(selector, profile="canonical")` (also `"bundled"` and `"llm"`), `validate(selector, payload)`,
 and `domains()`. These are the schema wire surface: `index`, `get`, and
 `validate` return JSON strings, and `validate` takes `payload` as a JSON string
 too — pass `json.dumps(payload)`, not a `dict`. Only `domains()` returns a
@@ -354,7 +356,7 @@ are written for POSIX shells.
 ## Common commands
 
 `mise.toml` defines tasks named `<domain>-<action>`. `rust-*` / `python-*` /
-`wasm-*` / `ui-*` are per-surface, `gen-*` covers generated files, and `all`
+`wasm-*` are per-surface, `gen-*` covers generated files, and `all`
 is the gate. `*-fmt` tasks mutate; `*-lint` tasks are check-only. Run
 `mise tasks` for the full list; [`scripts/README.md`](scripts/README.md) maps
 every checker to the convention it enforces and the stage that runs it.
@@ -362,7 +364,7 @@ every checker to the convention it enforces and the stage that runs it.
 | Command | Purpose |
 |---|---|
 | `mise run all` | The pre-PR gate: exactly what CI runs on a pull request; `--full` adds the nightly tier (docs, doctests, slow suites) without coverage, `--release` the release gates |
-| `mise run gen-write` | Regenerate every generated file: schemas, fixtures, TypeScript bindings and declarations, UI files, the facade surface and the registry snapshot |
+| `mise run gen-write` | Regenerate every generated file: schemas, fixtures, TypeScript bindings and declarations, the facade surface and the registry snapshot |
 | `mise run gen-check` | Fail if any generated file is stale (non-mutating) |
 | `mise run all-fmt` | Format Rust, Python, and WASM; auto-fix Python and WASM (mutating) |
 | `mise run all-build` | Explicitly build Rust, Python, and WASM artifacts |
@@ -383,8 +385,6 @@ every checker to the convention it enforces and the stage that runs it.
 | `mise run wasm-pkg` | Build the optimized release web and Node WASM packages |
 | `mise run wasm-test` | Run wasm-bindgen and Node facade tests |
 | `mise run wasm-test-built` | Rerun Node facade tests against the already built WASM package |
-| `mise run ui-fmt` | Format the UI package with Prettier (mutating) |
-| `mise run ui-check` | The UI gate: generator and fixture drift, formatting, registry and token rules, `tsc`, and Vitest |
 | `mise run docs-site-install` | Install everything the docs site needs, from a fresh clone |
 | `mise run docs-site-dev` | Serve the docs site at <http://localhost:3000> |
 | `mise run docs-site-build` | Execute every lesson and notebook, check the evidence, and export the static site |

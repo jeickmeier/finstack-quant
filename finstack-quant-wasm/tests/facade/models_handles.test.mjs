@@ -81,7 +81,7 @@ test('every serde handle round-trips its canonical JSON', () => {
 
 test('simulation batches round-trip and expose their paths', () => {
   const simulator = new credit.migration.MigrationSimulator(generator(), 5);
-  const batch = simulator.simulate(0, 20, 7n);
+  const batch = simulator.simulate(0, 20, '7');
   assert.equal(batch.length, 20);
   assert.equal(batch.paths.length, 20);
   const copy = credit.migration.RatingPaths.fromJson(batch.toJson());
@@ -95,7 +95,7 @@ test('simulation batches round-trip and expose their paths', () => {
   assert.equal(path.defaulted(), path.defaultTime() !== undefined);
   assert.equal(simulator.horizon, 5);
   assert.equal(simulator.generator.nStates, 3);
-  // Equal seeds give equal paths; the seed may be a number or a bigint.
+  // Equal seeds give equal paths; the seed may be a number or a decimal string.
   assert.equal(simulator.simulate(0, 20, 7).toJson(), batch.toJson());
 });
 
@@ -365,7 +365,7 @@ test('correlation handles expose their accessors and reject bad input', () => {
   const exposures = [
     { id: 'A', notional: 100, default_probability: 0.02, lgd: 0.6, factor_loadings: [0.4] },
   ];
-  const config = { num_paths: 100, seed: 1, confidence: 0.95, copula: { type: 'gaussian' } };
+  const config = { num_paths: 100, seed: '1', confidence: 0.95, copula: { type: 'gaussian' } };
   const result = correlation.simulatePortfolioLoss(exposures, config);
   assert.equal(result.losses.length, 100);
   const signed = [{ ...exposures[0], default_probability: 0.5, factor_loadings: [0, -1] }];
@@ -499,11 +499,11 @@ test('liquidity models validate their inputs', () => {
 test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   const european = new monteCarlo.EuropeanPricer();
   assert.ok(european.numPaths > 0);
-  assert.equal(typeof european.seed, 'bigint');
+  assert.match(european.seed, /^(?:0|[1-9][0-9]{0,19})$/);
   assert.equal(typeof european.useParallel, 'boolean');
-  const explicit = new monteCarlo.EuropeanPricer(500, 7n, false);
+  const explicit = new monteCarlo.EuropeanPricer(500, '7', false);
   assert.equal(explicit.numPaths, 500);
-  assert.equal(explicit.seed, 7n);
+  assert.equal(explicit.seed, '7');
   // The default currency and step count come from the registry too.
   const call = explicit.priceGbm({
     spot: 100,
@@ -555,7 +555,7 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   const asian = new monteCarlo.PathDependentPricer(500, 7, false, true);
   assert.equal(asian.antithetic, true);
   assert.equal(asian.numPaths, 500);
-  assert.equal(asian.seed, 7n);
+  assert.equal(asian.seed, '7');
   assert.equal(typeof asian.useSobol, 'boolean');
   assert.equal(typeof asian.useBrownianBridge, 'boolean');
   assert.equal(asian.useParallel, false);
@@ -606,7 +606,7 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   assert.equal(lsmc.basis, 'polynomial');
   assert.equal(lsmc.basisDegree, 3);
   assert.equal(lsmc.numPaths, 500);
-  assert.equal(lsmc.seed, 7n);
+  assert.equal(lsmc.seed, '7');
   assert.equal(lsmc.antithetic, false);
   assert.equal(lsmc.useParallel, false);
   assert.throws(() => new monteCarlo.LsmcPricer(500, 7, false, 10, 'nope'), kind('validation'));
@@ -633,7 +633,7 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     initial_state: [100],
     time_grid: { type: 'uniform', expiry: 1, num_steps: 4 },
     num_paths: 3,
-    seed: 42,
+    seed: '42',
   };
   const paths = monteCarlo.simulatePaths(spec);
   assert.equal(paths.num_simulated_paths, 3);
@@ -967,7 +967,7 @@ test('local volatility is a plain object with free-function twins', () => {
       initial_state: [100],
       time_grid: { type: 'times', times },
       num_paths: 4,
-      seed: 813,
+      seed: '813',
       antithetic: true,
     });
     assert.deepEqual(paths.times, times);
@@ -1048,7 +1048,7 @@ test('local volatility is a plain object with free-function twins', () => {
     initial_state: [100],
     time_grid: { type: 'uniform', expiry: 1.0, num_steps: 4 },
     num_paths: 3,
-    seed: 5,
+    seed: '5',
   });
   assert.deepEqual(paths.factor_names, ['spot']);
   assert.ok(paths.values.every((spot) => spot > 0));
@@ -1060,7 +1060,7 @@ test('local volatility is a plain object with free-function twins', () => {
         initial_state: [100],
         time_grid: { type: 'uniform', expiry: 1.0, num_steps: 4 },
         num_paths: 3,
-        seed: 5,
+        seed: '5',
       }),
     message(/scheme 'milstein' is not available for process 'local_vol'/)
   );
@@ -1135,7 +1135,7 @@ test('changing-forward calibrated skew reprices every discounted market call', (
     initial_state: [spot],
     time_grid: { type: 'uniform', expiry: 1, num_steps: 40 },
     num_paths: 20000,
-    seed: 2709,
+    seed: '2709',
     antithetic: true,
   });
   const stride = paths.times.length;

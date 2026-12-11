@@ -165,8 +165,8 @@ fn error_message(error: JsValue) -> String {
 ///
 /// `JSON.stringify` on a `Map` yields `{}`, so round-tripping through
 /// `js_sys::JSON::stringify` catches the Map regression that plain property
-/// reads would silently pass. Full-width integer metadata is exposed as
-/// BigInt, so the test serializes those values as exact decimal strings.
+/// reads would silently pass. The result holds no `BigInt` (a seed is a
+/// decimal string), so plain `JSON.stringify` must accept it.
 fn valuation_object(result: JsValue) -> serde_json::Value {
     assert!(
         result.is_object(),
@@ -176,11 +176,7 @@ fn valuation_object(result: JsValue) -> serde_json::Value {
         !result.is_instance_of::<js_sys::Map>(),
         "pricing bindings must not return an ES2015 Map"
     );
-    let replacer = js_sys::Function::new_with_args(
-        "key, value",
-        "return typeof value === 'bigint' ? value.toString() : value;",
-    );
-    let stringified: String = js_sys::JSON::stringify_with_replacer(&result, replacer.as_ref())
+    let stringified: String = js_sys::JSON::stringify(&result)
         .expect("valuation object must be JSON-stringifiable")
         .into();
     let parsed: serde_json::Value =
@@ -351,7 +347,7 @@ fn assert_deterministic_structured_credit_details(parsed: &serde_json::Value) {
     assert_eq!(parsed["details"]["type"], "structured_credit_stochastic");
     let details = &parsed["details"]["data"];
     // Path counts use the wire::count adapter, so they cross the pricing
-    // boundary as plain numbers next to the BigInt-serialized result.
+    // boundary as plain numbers.
     assert_eq!(details["pricing_mode"]["monte_carlo"]["num_paths"], 2);
     assert_eq!(details["pricing_mode"]["monte_carlo"]["antithetic"], true);
     assert_eq!(details["num_paths"], 4, "two antithetic estimator pairs");

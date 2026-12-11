@@ -121,6 +121,8 @@ pub struct RunMetadata {
     /// `None` when the engine was driven by an externally constructed
     /// [`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe.
     #[serde(default)]
+    #[serde(with = "finstack_quant_core::wire::optional_seed")]
+    #[schemars(with = "Option<finstack_quant_core::wire::SeedWire>")]
     pub seed: Option<u64>,
     /// Whether the run used the parallel execution path.
     #[serde(default)]

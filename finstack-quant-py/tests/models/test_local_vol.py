@@ -78,7 +78,7 @@ def test_calibration_replays_term_structure_and_simulates_at_hidden_tenors() -> 
             "initial_state": [100.0],
             "time_grid": {"type": "times", "times": times},
             "num_paths": 4,
-            "seed": 813,
+            "seed": "813",
             "antithetic": True,
         })
         assert result.times == times
@@ -209,7 +209,7 @@ def test_local_vol_process_with_a_flat_surface_reprices_black_scholes() -> None:
         "initial_state": [100.0],
         "time_grid": {"type": "uniform", "expiry": expiry, "num_steps": 10},
         "num_paths": 20_000,
-        "seed": 11,
+        "seed": "11",
         "antithetic": True,
     })
 
@@ -240,7 +240,7 @@ def test_local_vol_process_with_a_flat_surface_reprices_black_scholes() -> None:
             "initial_state": [100.0],
             "time_grid": {"type": "uniform", "expiry": expiry, "num_steps": 2},
             "num_paths": 2,
-            "seed": 1,
+            "seed": "1",
         })
 
 
@@ -260,7 +260,7 @@ def test_changing_forward_skew_reprices_each_discounted_market_call() -> None:
         "initial_state": [spot],
         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 40},
         "num_paths": 20_000,
-        "seed": 2709,
+        "seed": "2709",
         "antithetic": True,
     })
     values = paths.values

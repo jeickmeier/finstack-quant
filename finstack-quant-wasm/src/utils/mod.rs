@@ -19,5 +19,5 @@ pub use error::{
 pub use serialize::to_js_value;
 pub(crate) use serialize::{
     encode_non_finite, restore_non_finite_at, restore_non_finite_map, restore_non_finite_rows,
-    to_js_rows_numeric, to_js_table_numeric, to_js_value_numeric, to_js_value_with_bigints,
+    to_js_rows_numeric, to_js_table_numeric, to_js_value_numeric,
 };

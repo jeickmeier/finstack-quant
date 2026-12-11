@@ -203,7 +203,7 @@ const cases = {
       stochastic: true,
       volatility: 0.2,
       num_paths: 2000,
-      random_seed: 7,
+      random_seed: '7',
       antithetic: true,
       reference_date: '2025-12-31',
     }),

@@ -93,9 +93,14 @@ const seeded = (seed) => ({
   },
 });
 
-test('a bigint seed is the same seed as its wire text', () => {
-  const text = statements.financialModelContentHash(seeded('9007199254740993'));
-  assert.equal(statements.financialModelContentHash(seeded(9007199254740993n)), text);
+const rejectsBigInt = (error) => error.kind === 'invalid_type' && /BigInt/.test(error.message);
+
+test('a seed is its wire text and a bigint seed is rejected', () => {
+  assert.equal(typeof statements.financialModelContentHash(seeded('9007199254740993')), 'string');
+  assert.throws(
+    () => statements.financialModelContentHash(seeded(9007199254740993n)),
+    rejectsBigInt
+  );
 
   const suite = {
     name: 'Seeded model checks',
@@ -115,7 +120,10 @@ test('a bigint seed is the same seed as its wire text', () => {
   };
   const report = statements_analytics.runChecks(seeded('9007199254740993'), suite);
   assert.equal(report.summary.passed, 1);
-  assert.deepEqual(statements_analytics.runChecks(seeded(9007199254740993n), suite), report);
+  assert.throws(
+    () => statements_analytics.runChecks(seeded(9007199254740993n), suite),
+    rejectsBigInt
+  );
 
   const run = (seed) => {
     const evaluator = new statements.Evaluator();
@@ -125,10 +133,11 @@ test('a bigint seed is the same seed as its wire text', () => {
       evaluator.free();
     }
   };
-  assert.equal(run(18446744073709551615n).seed, '18446744073709551615');
+  assert.equal(run('18446744073709551615').seed, '18446744073709551615');
+  assert.throws(() => run(18446744073709551615n), rejectsBigInt);
 });
 
-test('scenario application, sensitivity analysis, and formula explanations accept bigint forecast seeds', () => {
+test('scenario application, sensitivity analysis, and formula explanations reject bigint forecast seeds', () => {
   const textSeed = seeded('9007199254740993');
   const bigintSeed = seeded(9007199254740993n);
   const evaluator = new statements.Evaluator();
@@ -159,10 +168,10 @@ test('scenario application, sensitivity analysis, and formula explanations accep
     const explainText = (spec) =>
       statements_analytics.explainFormulaText(spec, results, 'profit', period);
 
-    assert.deepEqual(apply(bigintSeed), apply(textSeed));
-    assert.deepEqual(sensitivity(bigintSeed), sensitivity(textSeed));
-    assert.deepEqual(explain(bigintSeed), explain(textSeed));
-    assert.equal(explainText(bigintSeed), explainText(textSeed));
+    for (const entry of [apply, sensitivity, explain, explainText]) {
+      assert.ok(entry(textSeed) !== undefined);
+      assert.throws(() => entry(bigintSeed), rejectsBigInt);
+    }
   } finally {
     market.free();
     evaluator.free();

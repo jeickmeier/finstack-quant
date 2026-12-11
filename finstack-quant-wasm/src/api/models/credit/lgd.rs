@@ -83,7 +83,7 @@ impl JsBetaRecovery {
 
     /// Draw recovery rates with a seeded generator.
     /// @param nSamples - Number of draws; a safe non-negative integer.
-    /// @param seed - Seed for reproducible draws, as a safe integer or `bigint`.
+    /// @param seed - Seed for reproducible draws, as a safe integer or a decimal string.
     /// @returns The sampled recovery rates.
     ///
     /// # Errors
@@ -94,7 +94,7 @@ impl JsBetaRecovery {
     pub fn sample_seeded(
         &self,
         #[wasm_bindgen(js_name = "nSamples", unchecked_param_type = "number")] n_samples: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number | bigint")] seed: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | string")] seed: JsValue,
     ) -> Result<Box<[f64]>, JsValue> {
         let n_samples: usize = js_uint(&n_samples, "nSamples")?;
         let seed = js_u64(&seed, "seed")?;

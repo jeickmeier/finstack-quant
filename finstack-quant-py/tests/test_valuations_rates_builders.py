@@ -499,7 +499,7 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
     assert diagnostics["make_whole_training_simulated_paths"] == 0
     assert diagnostics["estimator_paths"] == 2
     assert diagnostics["simulated_paths"] == 4
-    assert diagnostics["seed"] > 2**53 - 1
+    assert int(diagnostics["seed"]) > 2**53 - 1
 
 
 def test_bond_getters_and_pricing_helpers() -> None:

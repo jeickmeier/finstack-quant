@@ -1,0 +1,709 @@
+{
+  "taxonomy": "corporate",
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "revenue",
+      "name": "Revenue",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Net revenue for the period.",
+      "aliases": [
+        "rev",
+        "revenues",
+        "total revenue",
+        "total revenues",
+        "net revenue",
+        "net revenues",
+        "sales",
+        "net sales",
+        "total net sales",
+        "total sales",
+        "turnover"
+      ]
+    },
+    {
+      "id": "cogs",
+      "name": "Cost of goods sold",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Reported cost of sales, with its depreciation and amortization included. A charge is positive.",
+      "aliases": [
+        "cogs",
+        "cost of goods sold",
+        "cost of sales",
+        "cost of revenue",
+        "cost of revenues",
+        "cost of products sold",
+        "direct costs"
+      ]
+    },
+    {
+      "id": "gross_profit",
+      "name": "Gross profit",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Revenue less cost of goods sold.",
+      "aliases": [
+        "gross profit",
+        "gross margin",
+        "gross income"
+      ],
+      "derivation": "revenue - cogs"
+    },
+    {
+      "id": "opex",
+      "name": "Operating expenses",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Reported operating expenses other than COGS, with their depreciation and amortization included. A charge is positive.",
+      "aliases": [
+        "opex",
+        "operating expenses",
+        "total operating expenses",
+        "operating costs",
+        "sg&a",
+        "sga",
+        "selling general and administrative"
+      ]
+    },
+    {
+      "id": "operating_income",
+      "name": "Operating income",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Gross profit less operating expenses.",
+      "aliases": [
+        "operating income",
+        "operating profit",
+        "income from operations",
+        "operating income loss",
+        "profit from operations"
+      ],
+      "derivation": "gross_profit - opex"
+    },
+    {
+      "id": "ebit",
+      "name": "EBIT",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Earnings before interest and tax, equal to operating income under the accepted earnings contract.",
+      "aliases": [
+        "ebit",
+        "earnings before interest and taxes",
+        "earnings before interest and tax"
+      ],
+      "derivation": "operating_income"
+    },
+    {
+      "id": "depreciation",
+      "name": "Depreciation",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Depreciation included in COGS and OPEX.",
+      "aliases": [
+        "depreciation",
+        "depreciation expense",
+        "depreciation of property plant and equipment"
+      ]
+    },
+    {
+      "id": "amortization",
+      "name": "Amortization",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Amortization of intangibles included in COGS and OPEX.",
+      "aliases": [
+        "amortization",
+        "amortisation",
+        "amortization expense",
+        "amortization of intangibles",
+        "amortization of intangible assets"
+      ]
+    },
+    {
+      "id": "depreciation_amortization",
+      "name": "Depreciation and amortization",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Combined depreciation and amortization included in COGS and OPEX.",
+      "aliases": [
+        "d&a",
+        "da",
+        "depreciation and amortization",
+        "depreciation & amortization",
+        "depreciation and amortisation",
+        "depreciation amortization"
+      ],
+      "derivation": "depreciation + amortization"
+    },
+    {
+      "id": "ebitda",
+      "name": "EBITDA",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "EBIT plus the depreciation and amortization included in COGS and OPEX. Reported, unadjusted EBITDA; add-backs belong to the adjustments bridge.",
+      "aliases": [
+        "ebitda",
+        "reported ebitda",
+        "earnings before interest taxes depreciation and amortization"
+      ],
+      "derivation": "ebit + depreciation_amortization"
+    },
+    {
+      "id": "interest_expense",
+      "name": "Interest expense",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Interest recognized in the income statement, including recognized PIK. A charge is positive.",
+      "aliases": [
+        "interest expense",
+        "interest expense net",
+        "net interest expense",
+        "finance costs",
+        "finance expense",
+        "interest and financing costs"
+      ]
+    },
+    {
+      "id": "ebt",
+      "name": "Earnings before tax",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "EBIT less interest expense.",
+      "aliases": [
+        "ebt",
+        "pretax income",
+        "pre-tax income",
+        "income before taxes",
+        "income before income taxes",
+        "earnings before taxes",
+        "profit before tax",
+        "income loss before income taxes"
+      ],
+      "derivation": "ebit - interest_expense"
+    },
+    {
+      "id": "tax_expense",
+      "name": "Income tax expense",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Statement income tax expense. A charge is positive; a credit is negative.",
+      "aliases": [
+        "tax expense",
+        "income tax expense",
+        "income taxes",
+        "provision for income taxes",
+        "income tax provision",
+        "taxation"
+      ]
+    },
+    {
+      "id": "net_income",
+      "name": "Net income",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Earnings before tax less income tax expense.",
+      "aliases": [
+        "net income",
+        "net income loss",
+        "net profit",
+        "net earnings",
+        "profit for the period",
+        "profit for the year",
+        "net loss"
+      ],
+      "derivation": "ebt - tax_expense"
+    },
+    {
+      "id": "operating_tax",
+      "name": "Operating tax",
+      "statement": "income",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Operating tax expense before financing effects, separate from statement tax expense. A credit is negative.",
+      "aliases": [
+        "operating tax",
+        "operating taxes",
+        "nopat tax",
+        "tax on ebit"
+      ]
+    },
+    {
+      "id": "cash",
+      "name": "Cash",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end unrestricted cash and cash equivalents.",
+      "aliases": [
+        "cash",
+        "cash and cash equivalents",
+        "cash & cash equivalents",
+        "cash and equivalents",
+        "cash and bank balances"
+      ]
+    },
+    {
+      "id": "accounts_receivable",
+      "name": "Accounts receivable",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end trade receivables.",
+      "aliases": [
+        "accounts receivable",
+        "accounts receivable net",
+        "trade receivables",
+        "receivables",
+        "trade and other receivables",
+        "ar"
+      ]
+    },
+    {
+      "id": "inventory",
+      "name": "Inventory",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end inventories.",
+      "aliases": [
+        "inventory",
+        "inventories",
+        "stock",
+        "stocks"
+      ]
+    },
+    {
+      "id": "current_assets",
+      "name": "Current assets",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end total current assets.",
+      "aliases": [
+        "current assets",
+        "total current assets"
+      ]
+    },
+    {
+      "id": "ppe",
+      "name": "Property, plant and equipment",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end net property, plant and equipment.",
+      "aliases": [
+        "ppe",
+        "pp&e",
+        "property plant and equipment",
+        "property plant and equipment net",
+        "net ppe",
+        "fixed assets",
+        "tangible fixed assets"
+      ]
+    },
+    {
+      "id": "total_assets",
+      "name": "Total assets",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end total assets.",
+      "aliases": [
+        "total assets",
+        "assets total"
+      ]
+    },
+    {
+      "id": "accounts_payable",
+      "name": "Accounts payable",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end trade payables.",
+      "aliases": [
+        "accounts payable",
+        "trade payables",
+        "payables",
+        "trade and other payables",
+        "ap"
+      ]
+    },
+    {
+      "id": "current_liabilities",
+      "name": "Current liabilities",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end total current liabilities.",
+      "aliases": [
+        "current liabilities",
+        "total current liabilities"
+      ]
+    },
+    {
+      "id": "total_debt",
+      "name": "Total debt",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end gross interest-bearing debt, before cash offsets.",
+      "aliases": [
+        "total debt",
+        "gross debt",
+        "total borrowings",
+        "borrowings",
+        "total indebtedness",
+        "funded debt",
+        "interest bearing debt"
+      ]
+    },
+    {
+      "id": "total_liabilities",
+      "name": "Total liabilities",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end total liabilities.",
+      "aliases": [
+        "total liabilities",
+        "liabilities total"
+      ]
+    },
+    {
+      "id": "retained_earnings",
+      "name": "Retained earnings",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "either",
+      "description": "Period-end retained earnings; a deficit is negative.",
+      "aliases": [
+        "retained earnings",
+        "accumulated deficit",
+        "retained earnings accumulated deficit",
+        "accumulated earnings",
+        "retained profits"
+      ]
+    },
+    {
+      "id": "total_equity",
+      "name": "Total equity",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "either",
+      "description": "Period-end total shareholders' equity; a deficit is negative.",
+      "aliases": [
+        "total equity",
+        "total shareholders equity",
+        "total stockholders equity",
+        "shareholders equity",
+        "stockholders equity",
+        "total equity deficit",
+        "net assets",
+        "book equity"
+      ]
+    },
+    {
+      "id": "working_capital",
+      "name": "Working capital",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "either",
+      "description": "Current assets less current liabilities.",
+      "aliases": [
+        "working capital",
+        "net working capital",
+        "nwc"
+      ],
+      "derivation": "current_assets - current_liabilities"
+    },
+    {
+      "id": "operating_invested_capital",
+      "name": "Operating invested capital",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end operating assets less non-interest-bearing operating liabilities, including required operating cash and excluding excess cash and nonoperating assets.",
+      "aliases": [
+        "invested capital",
+        "operating invested capital",
+        "capital employed"
+      ]
+    },
+    {
+      "id": "total_liquidity",
+      "name": "Total liquidity",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end cash plus undrawn committed facilities.",
+      "aliases": [
+        "total liquidity",
+        "liquidity",
+        "available liquidity"
+      ]
+    },
+    {
+      "id": "cfo",
+      "name": "Cash from operations",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Net cash from operating activities.",
+      "aliases": [
+        "cfo",
+        "cash from operations",
+        "cash flow from operations",
+        "net cash provided by operating activities",
+        "net cash from operating activities",
+        "cash flows from operating activities",
+        "operating cash flow"
+      ]
+    },
+    {
+      "id": "cfi",
+      "name": "Cash from investing",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Net cash from investing activities; a net outflow is negative.",
+      "aliases": [
+        "cfi",
+        "cash from investing",
+        "net cash used in investing activities",
+        "net cash from investing activities",
+        "cash flows from investing activities"
+      ]
+    },
+    {
+      "id": "cff",
+      "name": "Cash from financing",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Net cash from financing activities; a net outflow is negative.",
+      "aliases": [
+        "cff",
+        "cash from financing",
+        "net cash used in financing activities",
+        "net cash from financing activities",
+        "net cash provided by financing activities",
+        "cash flows from financing activities"
+      ]
+    },
+    {
+      "id": "net_change_in_cash",
+      "name": "Net change in cash",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Operating, investing and financing cash flow combined.",
+      "aliases": [
+        "net change in cash",
+        "net increase decrease in cash",
+        "net increase in cash",
+        "change in cash",
+        "net cash flow",
+        "total cash flow"
+      ],
+      "derivation": "cfo + cfi + cff"
+    },
+    {
+      "id": "capex",
+      "name": "Capital expenditures",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Capital expenditure cash outflow, stated positive.",
+      "aliases": [
+        "capex",
+        "capital expenditures",
+        "capital expenditure",
+        "purchases of property plant and equipment",
+        "purchase of property and equipment",
+        "additions to property plant and equipment"
+      ]
+    },
+    {
+      "id": "ppe_additions",
+      "name": "PP&E additions",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Additions to property, plant and equipment in the asset roll-forward, stated positive.",
+      "aliases": [
+        "ppe additions",
+        "additions to ppe",
+        "fixed asset additions"
+      ]
+    },
+    {
+      "id": "intangible_additions",
+      "name": "Intangible additions",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Additions to intangible assets, stated positive.",
+      "aliases": [
+        "intangible additions",
+        "additions to intangibles",
+        "purchases of intangible assets",
+        "capitalized software",
+        "capitalised development costs"
+      ]
+    },
+    {
+      "id": "change_in_working_capital",
+      "name": "Change in working capital",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Working-capital effect on operating cash flow, signed as on the cash flow statement: a build in working capital is negative.",
+      "aliases": [
+        "change in working capital",
+        "changes in working capital",
+        "changes in operating assets and liabilities",
+        "working capital changes",
+        "change in net working capital"
+      ]
+    },
+    {
+      "id": "dividends",
+      "name": "Dividends paid",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Cash dividends paid, stated positive.",
+      "aliases": [
+        "dividends paid",
+        "dividends",
+        "distributions paid",
+        "distributions to shareholders",
+        "dividends paid to shareholders"
+      ]
+    },
+    {
+      "id": "dividends_declared",
+      "name": "Dividends declared",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Dividends charged against equity in the period, stated positive.",
+      "aliases": [
+        "dividends declared",
+        "dividends declared and paid"
+      ]
+    },
+    {
+      "id": "cash_interest",
+      "name": "Cash interest",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Cash interest paid, excluding PIK, stated positive.",
+      "aliases": [
+        "cash interest",
+        "cash interest paid",
+        "interest paid",
+        "cash paid for interest"
+      ]
+    },
+    {
+      "id": "cash_taxes",
+      "name": "Cash taxes",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Cash income taxes paid, stated positive.",
+      "aliases": [
+        "cash taxes",
+        "cash taxes paid",
+        "income taxes paid",
+        "taxes paid",
+        "cash paid for income taxes"
+      ]
+    },
+    {
+      "id": "free_cash_flow",
+      "name": "Free cash flow",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Levered free cash flow: cash from operations less capital expenditures.",
+      "aliases": [
+        "free cash flow",
+        "fcf",
+        "levered free cash flow"
+      ],
+      "derivation": "cfo - capex"
+    },
+    {
+      "id": "funds_from_operations",
+      "name": "Funds from operations",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "either",
+      "description": "Operating cash flow before working-capital changes.",
+      "aliases": [
+        "funds from operations",
+        "ffo"
+      ],
+      "derivation": "cfo - change_in_working_capital"
+    },
+    {
+      "id": "cash_burn",
+      "name": "Cash burn",
+      "statement": "cash_flow",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Cash consumed in the period, stated positive, for liquidity runway.",
+      "aliases": [
+        "cash burn",
+        "burn",
+        "net burn",
+        "monthly burn"
+      ]
+    },
+    {
+      "id": "scheduled_cash_interest_due",
+      "name": "Scheduled cash interest due",
+      "statement": "debt_service",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Scheduled cash interest on borrowings, recognized once on its contractual due date whether or not paid.",
+      "aliases": [
+        "scheduled cash interest",
+        "scheduled interest"
+      ]
+    },
+    {
+      "id": "scheduled_principal_due",
+      "name": "Scheduled principal due",
+      "statement": "debt_service",
+      "kind": "flow",
+      "normal_sign": "positive",
+      "description": "Scheduled principal (amortization and maturity) on borrowings, recognized once on its contractual due date whether or not paid.",
+      "aliases": [
+        "scheduled principal",
+        "scheduled amortization",
+        "mandatory amortization",
+        "scheduled debt repayment"
+      ]
+    }
+  ]
+}

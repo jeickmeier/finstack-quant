@@ -2,11 +2,10 @@
 
 /// Serde adapter for a count that hosts must receive as an ordinary number.
 ///
-/// Result payloads that embed a Monte Carlo `ValuationResult` are serialized
-/// for JavaScript with 64-bit integers mapped to `BigInt`, because MC seeds
-/// span the full `u64` range. A `usize` count next to such a result would
-/// otherwise also arrive as a `BigInt`. This adapter writes the count as a
-/// `u32`, which every serializer emits as a plain number; the JSON text is
+/// A `usize` serializes as a 64-bit integer, which a JavaScript number does
+/// not carry in full and which the schema would publish as `uint64`. This
+/// adapter writes the count as a `u32`, which every serializer emits as a
+/// plain number and the schema publishes as `uint32`; the JSON text is
 /// unchanged. Deserialization accepts any unsigned integer that fits `usize`.
 ///
 /// # Examples
@@ -67,8 +66,8 @@ pub mod count {
 /// Serde adapter for a list of counts or indices that hosts must receive as
 /// ordinary numbers.
 ///
-/// The list form of [`count`]: each element is written as a `u32` so that a
-/// BigInt-preserving JavaScript serializer still emits plain numbers.
+/// The list form of [`count`]: each element is written as a `u32`, a plain
+/// number in every host.
 pub mod counts {
     use serde::Deserialize;
     use serde::ser::SerializeSeq;
@@ -117,8 +116,8 @@ pub mod counts {
 /// Serde adapter for a signed count (for example a day span) that hosts must
 /// receive as an ordinary number.
 ///
-/// The signed form of [`count`]: the value is written as an `i32` so that a
-/// BigInt-preserving JavaScript serializer still emits a plain number.
+/// The signed form of [`count`]: the value is written as an `i32`, a plain
+/// number in every host.
 pub mod signed_count {
     use serde::Deserialize;
 

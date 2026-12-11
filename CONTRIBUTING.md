@@ -38,7 +38,6 @@ While iterating, use the smallest relevant task:
 | Rust libraries | `mise run rust-lint-crate -- <package>`, `mise run rust-test-crate -- <package>` |
 | Python bindings | `mise run python-build`, then `mise run python-test-file -- <file>` |
 | WASM bindings | `mise run wasm-test`, then `mise run wasm-test-built` |
-| UI registry | `mise run ui-fmt`, `mise run ui-check` |
 | Examples | `mise run python-examples` |
 | Generated files | `mise run gen-write`, `mise run gen-check` |
 
@@ -114,7 +113,7 @@ blocks direct pushes, force-pushes, and deletion of `master`.
 3. Open a pull request into `master`. The PR workflow
    ([`.github/workflows/pr.yml`](.github/workflows/pr.yml)) runs the fast
    check tier: lint, generated-artifact drift, the fast Rust, Python, and WASM
-   tests, the UI registry check, and the supply-chain audit, in under 15
+   tests, and the supply-chain audit, in under 15
    minutes. It reports one status check, `PR gate`, which must pass before the
    pull request can merge. `mise run all` runs the same checks locally. The
    full tier (coverage, docs and doctests, the slow suites) runs nightly on
@@ -133,9 +132,9 @@ on `master` catches the rare pair of changes that merge cleanly but fail
 together.
 
 Branches worked on in parallel often conflict in generated files: JSON schemas,
-WASM contract types, the UI registry, and the pinned UI fixtures. Resolve such a
+WASM contract types and the pinned snapshots. Resolve such a
 conflict by taking `master`'s version and regenerating, not by editing the
-file. `mise run gen-write` regenerates all of them, the UI fixtures included.
+file. `mise run gen-write` regenerates all of them.
 The Generated artifacts job (`mise run gen-check`) and the test stages fail on
 any generated file left stale.
 

@@ -386,6 +386,7 @@ export type {
   ScenarioPricingOverrides,
   ScheduledFee,
   SchemaVersion,
+  SeedWire,
   SeriesInterpolation,
   SettlementType,
   Severity,
@@ -2033,7 +2034,7 @@ export interface MonteCarloValuationDetails {
   /**
    * Deterministic random seed used for the run.
    */
-  seed: number;
+  seed: _common.SeedWire;
   /**
    * Total number of simulated paths, including antithetic partners.
    */
@@ -3822,7 +3823,7 @@ export interface OasConfig {
   /**
    * RNG seed (deterministic, reproducible results).
    */
-  seed: number;
+  seed: _common.SeedWire;
   /**
    * Couple a systematic stochastic-credit factor (correlated default/prepay stress).
    */

@@ -109,7 +109,7 @@ _NATIVE_SCOPES = {
     "margin.CsaSpec": ("margin", "CsaSpec"),
     "models.volatility.SabrSmile": ("models.volatility", "SabrSmile"),
 }
-_SOURCE_DIRS = ("finstack-quant", "finstack-quant-py", "finstack-quant-wasm", "finstack-quant-ui", "examples/notebooks")
+_SOURCE_DIRS = ("finstack-quant", "finstack-quant-py", "finstack-quant-wasm", "examples/notebooks")
 _SOURCE_TYPES = {".rs", ".py", ".pyi", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".ipynb", ".md", ".mdx"}
 _IGNORED_DIRS = {"target", "node_modules", "dist", "pkg", "pkg-node", "coverage", "__pycache__"}
 _RUST_NONCODE = re.compile(
@@ -692,14 +692,10 @@ def test_retired_pathways_are_absent_from_source_and_facade() -> None:
         facade,
         PYTHON / "wire_host_types.toml",
         PYTHON / "parity_contract.toml",
-        ROOT / "finstack-quant-ui/tests/models/options/cases.json",
     ):
         source = manifest.read_text(encoding="utf-8")
         for pattern in (_RETIRED_WORD, _RETIRED_SCOPED_REFERENCE):
             failures.extend(f"{manifest.relative_to(ROOT)}: {match[0]}" for match in pattern.finditer(source))
-    gallery = ROOT / "finstack-quant-ui/site/src/components/registry-gallery/data.json"
-    option_cases = json.loads(gallery.read_text(encoding="utf-8"))["options"]
-    failures.extend(f"{gallery.relative_to(ROOT)}: options.{name}" for name in sorted(_RETIRED & option_cases.keys()))
     failures.extend(
         f"{facade.relative_to(ROOT)}: {name}"
         for name in _retired_facade_members(json.loads(facade.read_text(encoding="utf-8")))

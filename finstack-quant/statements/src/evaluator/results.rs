@@ -401,16 +401,16 @@ pub struct ForecastStream {
     /// Version of the mapping from the key to the stream.
     pub stream_version: u32,
     /// The forecast method's exact configured seed.
-    #[serde(with = "crate::types::forecast_seed")]
-    #[schemars(with = "String")]
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub seed: u64,
     /// Effective PCG64 starting state.
-    #[serde(with = "crate::types::forecast_seed")]
-    #[schemars(with = "String")]
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub state: u64,
     /// Effective PCG64 stream selector.
-    #[serde(with = "crate::types::forecast_seed")]
-    #[schemars(with = "String")]
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub stream: u64,
 }
 

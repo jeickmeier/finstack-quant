@@ -156,7 +156,7 @@ file digest.
 
 `mise run gen-write` is the one write path for every generated artifact: the
 schemas, the core reference tables, the WASM contract types, the facade
-declaration and surface, the UI's generated files and fixtures, and the pinned
+declaration and surface, and the pinned
 registry snapshot. Every schema generator supports `--write`, `--check`,
 `--list`, and `--output-root`; `gen-write` builds only the generator binaries
 and runs them from `target/debug` through

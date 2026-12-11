@@ -1,6 +1,7 @@
 //! Deterministic JSON Schema assembly helpers.
 
 mod artifacts;
+mod bundle;
 /// Shared diagnostics for compiled JSON Schema validators.
 pub mod diagnostics;
 mod externalize;
@@ -12,6 +13,7 @@ mod tests;
 mod validator;
 
 pub use artifacts::ARTIFACTS;
+pub use bundle::bundle;
 pub use externalize::{ExternalSchemaDefinition, externalize_schema_definitions};
 pub use generator::{
     SCHEMA_INDEX_VERSION, SchemaGenerationCommand, SchemaGenerationMode, build_schema_index,

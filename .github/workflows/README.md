@@ -5,8 +5,7 @@ CI workflows and issue templates for finstack-quant.
 The checks come in two tiers:
 
 - **Fast tier**, `checks.yml`: lint, generated-artifact drift, the
-  uninstrumented fast tests on all three surfaces, the component-registry
-  check, and the supply-chain audit.
+  uninstrumented fast tests on all three surfaces, and the supply-chain audit.
   It is the pull request gate and must finish in under 15 minutes on a warm
   `master` cache.
 - **Full tier**, `full-checks.yml`: Rust and Python coverage and the SonarQube
@@ -20,8 +19,8 @@ The other workflows call them:
   can merge.
 - `nightly.yml` runs both tiers every night, with the fast Rust and Python
   suites run once (under coverage, in the full tier), and, when `master` moved, builds
-  the release artifacts, publishes them as the rolling `nightly` pre-release
-  and redeploys the component-registry preview to GitHub Pages.
+  the release artifacts and publishes them as the rolling `nightly`
+  pre-release.
 - `release.yml` runs when a `vX.Y.Z` or `vX.Y.Z-rc.N` tag is pushed. It runs
   both tiers plus the release-only gates (version metadata, upstream check,
   publish checks, semver), then builds and publishes the release or release
@@ -45,10 +44,10 @@ runs under nextest's `slow` profile, locally and in CI, which kills a test at
 
 | File | Triggers | What it runs |
 | --- | --- | --- |
-| `checks.yml` | manual; called by `pr.yml`, `nightly.yml` and `release.yml` | The fast tier: supply-chain audit, lint, generated-artifact drift, the uninstrumented fast tests on all three surfaces, and the component-registry check. |
+| `checks.yml` | manual; called by `pr.yml`, `nightly.yml` and `release.yml` | The fast tier: supply-chain audit, lint, generated-artifact drift, and the uninstrumented fast tests on all three surfaces. |
 | `full-checks.yml` | manual on any branch; called by `nightly.yml` and `release.yml` | The full tier: Rust and Python coverage, SonarQube (`master` only), docs and doctests, and the slow Rust and Python suites. |
 | `pr.yml` | pull request into `master` or `release/**` | The fast tier, the upstream check for release branches, then the `PR gate` check the rulesets require. |
-| `nightly.yml` | daily 06:00 UTC; manual | Both tiers, then, if `master` moved, `build-artifacts.yml` at `X.Y.Z-dev.YYYYMMDDHHMM`, the rolling `nightly` pre-release and the component-registry preview on GitHub Pages. |
+| `nightly.yml` | daily 06:00 UTC; manual | Both tiers, then, if `master` moved, `build-artifacts.yml` at `X.Y.Z-dev.YYYYMMDDHHMM`, and the rolling `nightly` pre-release. |
 | `release.yml` | push of a `vX.Y.Z` or `vX.Y.Z-rc.N` tag | Version metadata check, both tiers, the upstream check, publish checks, and semver. If all pass, `build-artifacts.yml`, then the GitHub Release (a pre-release for `-rc.N`). |
 | `build-artifacts.yml` | called by `nightly.yml` and `release.yml` | Wheels, sdist and WASM packages, stamped with the caller's version. |
 | `backport.yml` | pull request into `master` merged or labeled | A cherry-pick pull request into each `release/X.Y` named by a `backport release/X.Y` label. |
@@ -68,16 +67,13 @@ fails the run on its own:
 - **Supply-chain Security** (`all-audit`) gates nothing else.
 - **Lint** (`pre-commit-run`) runs the check-stage hooks, including formatting checks.
 - **Generated artifacts** (`gen-check`) builds the `gen_*`,
-  `gen_registry_snapshot`, and `generate_contracts` binaries (`--bins`) and
+  and `gen_registry_snapshot` binaries (`--bins`) and
   restores Test Rust's Rust cache read-only.
 - **Test Rust** (`rust-test`) runs under `NEXTEST_PROFILE=ci`. **Test Rust**,
   **Test Python** (`python-test`) and **Test WASM** (`wasm-test`) write Job
   Summaries with `scripts/ci_report.py`.
 - **Test Python** then runs `python-examples`: every example notebook, executed
   on a copy against the extension the tests built.
-- **Test UI** (`ui-check`) runs after **Test WASM**, downloads the
-  `wasm-dev-packages` artifact (`finstack-quant-wasm/pkg` and `pkg-node`) that
-  `wasm-test` built, runs `ui-sync`, and checks the component registry.
 
 The tier's budget is under 15 minutes wall clock on a warm `master` cache. The
 `ci` nextest profile (`.config/nextest.toml`) reports a test as slow at 20 s
@@ -225,16 +221,8 @@ Runs at 06:00 UTC and on manual dispatch, on `master` only:
    them at the built commit: a pre-release, never marked latest, whose notes
    list the commits since the previous nightly. It is recreated rather than
    edited because asset names carry the version.
-5. **Deploy registry preview**, when the build's `registry-export` output is
-   `true`: deploys the GitHub Pages artifact the Registry export job uploaded
-   (the registry site, with the npm tarball its native-backed items install
-   under `/pkg/`), then runs `finstack-quant-ui/scripts/verify-public.mjs`
-   against the public address with that artifact as the reference. It does not
-   wait for step 4. The `github-pages` environment admits deployments from
-   `master` only.
 
-A failed check or build leaves the previous nightly in place, and a failed
-Registry export leaves the previous preview in place. If publishing
+A failed check or build leaves the previous nightly in place. If publishing
 fails after the delete, the next run rebuilds it, since `master` no longer
 matches a `nightly` tag. Download the latest with
 `gh release download nightly`.
@@ -258,14 +246,10 @@ locally; it is also how `master` is bumped after a release branch is cut.
 - **Source dist**: `maturin sdist`.
 - **WASM / npm**: `mise run wasm-pkg` (the size-optimized web package and the
   Node package), then the npm tarball plus one archive per target.
-- **Registry export** (advisory): after WASM / npm, stamps the version,
-  regenerates the component-registry manifests and runs
-  `mise run ui-release-check` against the npm tarball. It installs the pricing
-  workbench from the served export into a fresh application. The job is
-  `continue-on-error`, so a failure shows on the run without failing the
-  workflow or blocking the callers' publish jobs. When it passes it uploads
-  the site as the GitHub Pages artifact and sets the workflow's
-  `registry-export` output to `true`; only `nightly.yml` deploys it.
+- **npm consumer check**: after WASM / npm, `mise run wasm-consumer-check`
+  installs the npm tarball into a fresh project, with it as the only source
+  of the package, and imports the facade and the codec from it. A failure
+  fails the workflow, so a caller does not publish that tarball.
 
 The `dist-*` workflow artifacts are kept 7 days; the GitHub Release is the
 durable copy.
@@ -342,8 +326,7 @@ task cannot be reproduced locally at all.
 Local equivalents:
 
 - `mise run all` is the fast tier: `pre-commit-run`, `gen-check`, the fast
-  tests on all three surfaces, `ui-check` against the WASM packages those tests
-  build, and `all-audit`. It never regenerates; run `mise run gen-write` first
+  tests on all three surfaces, and `all-audit`. It never regenerates; run `mise run gen-write` first
   when a generator or wire type changed, so a stale generated file fails here
   as it would in the Generated artifacts job.
 - `mise run all --full` adds the full tier without coverage: `all-doc`;

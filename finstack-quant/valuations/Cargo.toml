@@ -74,11 +74,6 @@ name = "gen_registry_snapshot"
 path = "src/bin/gen_registry_snapshot.rs"
 test = false
 
-[[bin]]
-name = "generate_contracts"
-path = "src/bin/generate_contracts.rs"
-test = false
-
 [lints]
 workspace = true
 

@@ -15,10 +15,7 @@ const inputs = readdirSync(GENERATED, { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile() && entry.name.endsWith('.ts') && entry.name !== 'index.ts')
   .map((entry) => path.join(entry.parentPath, entry.name))
   .sort(byCodeUnit);
-inputs.push(
-  path.join(PACKAGE, 'types/valuation-result.d.ts'),
-  path.join(PACKAGE, 'src/prelude.d.ts')
-);
+inputs.push(path.join(PACKAGE, 'src/prelude.d.ts'));
 
 const program = ts.createProgram(inputs, {
   module: ts.ModuleKind.NodeNext,

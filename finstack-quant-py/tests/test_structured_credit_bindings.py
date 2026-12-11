@@ -42,7 +42,7 @@ _DETERMINISTIC_OAS_CONFIG = {
     "hw1f_sigma": 0.01,
     "prepay_beta": 7.0,
     "credit_loading": 0.3,
-    "seed": 42,
+    "seed": "42",
     "tolerance": 1e-7,
 }
 

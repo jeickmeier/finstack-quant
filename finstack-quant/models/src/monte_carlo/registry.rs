@@ -104,6 +104,7 @@ pub(crate) struct PathDependentPricerDefaults {
 #[serde(deny_unknown_fields)]
 pub(crate) struct LsmcRuntimeDefaults {
     /// Root RNG seed.
+    #[serde(with = "finstack_quant_core::wire::seed")]
     pub seed: u64,
     /// Whether parallel execution is requested by default.
     pub use_parallel: bool,
@@ -134,6 +135,7 @@ pub(crate) struct ConveniencePricerDefaults {
     /// Number of Monte Carlo paths.
     pub num_paths: usize,
     /// Root RNG seed.
+    #[serde(with = "finstack_quant_core::wire::seed")]
     pub seed: u64,
     /// Whether parallel execution is requested by default.
     pub use_parallel: bool,
@@ -148,6 +150,7 @@ pub(crate) struct ConvenienceLsmcDefaults {
     /// Number of Monte Carlo paths.
     pub num_paths: usize,
     /// Root RNG seed.
+    #[serde(with = "finstack_quant_core::wire::seed")]
     pub seed: u64,
     /// Whether parallel execution is requested by default.
     pub use_parallel: bool,
@@ -168,6 +171,7 @@ pub(crate) struct ConvenienceGreekDefaults {
     /// Number of Monte Carlo paths.
     pub num_paths: usize,
     /// Root RNG seed.
+    #[serde(with = "finstack_quant_core::wire::seed")]
     pub seed: u64,
     /// Default number of time steps.
     pub num_steps: usize,

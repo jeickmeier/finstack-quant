@@ -2,7 +2,7 @@
 
 use super::spec::{parse_config, scenario_spec};
 use crate::api::core::market_context::load_market_text;
-use crate::utils::input::{js_opt_string, js_string, json_text, json_text_exact, opt_json_text};
+use crate::utils::input::{js_opt_string, js_string, json_text, opt_json_text};
 use crate::utils::{parse_iso_date, to_js_err};
 use finstack_quant_attribution::PnlBucketShare;
 use finstack_quant_core::Error;
@@ -49,7 +49,7 @@ fn extract_instruments(
 /// warning, not an error.
 /// @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.
 /// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
-/// @param modelJson - Optional FinancialModelSpec object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text. Omit for market-only scenarios.
+/// @param modelJson - Optional FinancialModelSpec object or JSON text. A forecast seed is a decimal string. Omit for market-only scenarios.
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
 /// @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
 /// @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.
@@ -75,7 +75,7 @@ pub fn apply_scenario(
     let model_json = model_json
         .as_ref()
         .filter(|model| !model.is_null() && !model.is_undefined())
-        .map(|model| json_text_exact(model, "modelJson"))
+        .map(|model| json_text(model, "modelJson"))
         .transpose()?;
     let as_of: &str = &js_string(&as_of, "asOf")?;
     let instruments_json = opt_json_text(instruments_json.as_ref(), "instrumentsJson")?;

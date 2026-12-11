@@ -62,7 +62,7 @@ def test_path_simulation_rejects_oversized_output_before_grid_allocation() -> No
             "initial_state": [100.0],
             "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 64_000_000},
             "num_paths": 1,
-            "seed": 42,
+            "seed": "42",
         })
 
 

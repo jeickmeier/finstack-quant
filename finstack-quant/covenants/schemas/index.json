@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_forecast_config.schema.json",
-      "bytes": 4466,
+      "bytes": 5562,
       "kind": "input",
       "path": "schemas/covenants/1/covenant_forecast_config.schema.json",
       "summary": "Covenant forecast configuration.",

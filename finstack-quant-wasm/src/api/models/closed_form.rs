@@ -18,8 +18,7 @@
 //! `docs/REFERENCES.md#black-1976`.
 
 use crate::utils::input::{
-    from_js_json, from_js_json_exact, js_bool, js_f64, js_opt_f64, js_opt_string, js_string,
-    js_uint, opt_from_js_json,
+    from_js_json, js_bool, js_f64, js_opt_f64, js_opt_string, js_string, js_uint, opt_from_js_json,
 };
 use crate::utils::to_js_err;
 use finstack_quant_core::wire::serde_parse;
@@ -82,7 +81,7 @@ pub fn option_calculation(
 pub fn option_market_params(
     #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams")] market: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let market: OptionMarketParams = from_js_json_exact(&market, "market")?;
+    let market: OptionMarketParams = from_js_json(&market, "market")?;
     market.validate_allow_zero_vol().map_err(to_js_err)?;
     crate::utils::to_js_value(&market)
 }
@@ -97,7 +96,7 @@ pub fn option_contract_params(
     contract: JsValue,
 ) -> Result<JsValue, JsValue> {
     let contract: finstack_quant_models::types::OptionContractParams =
-        from_js_json_exact(&contract, "contract")?;
+        from_js_json(&contract, "contract")?;
     contract.validate().map_err(to_js_err)?;
     crate::utils::to_js_value(&contract)
 }
@@ -110,7 +109,7 @@ pub fn option_contract_params(
 pub fn option_market_params_contract(
     #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams")] market: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let market: OptionMarketParams = from_js_json_exact(&market, "market")?;
+    let market: OptionMarketParams = from_js_json(&market, "market")?;
     crate::utils::to_js_value(&market.contract())
 }
 
@@ -126,7 +125,7 @@ pub fn option_contract_params_with_volatility(
     #[wasm_bindgen(unchecked_param_type = "number")] volatility: JsValue,
 ) -> Result<JsValue, JsValue> {
     let contract: finstack_quant_models::types::OptionContractParams =
-        from_js_json_exact(&contract, "contract")?;
+        from_js_json(&contract, "contract")?;
     let volatility = js_f64(&volatility, "volatility")?;
     crate::utils::to_js_value(&contract.with_volatility(volatility).map_err(to_js_err)?)
 }
@@ -149,7 +148,7 @@ pub fn bs_price(
     #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
     market: JsValue,
 ) -> Result<f64, JsValue> {
-    bs_price_core(&from_js_json_exact(&market, "market")?).map_err(to_js_err)
+    bs_price_core(&from_js_json(&market, "market")?).map_err(to_js_err)
 }
 
 fn option_axis(value: Option<&JsValue>, field: &str) -> Result<Option<Vec<f64>>, JsValue> {
@@ -181,7 +180,7 @@ pub fn bs_price_many(
     )]
     strikes: Option<JsValue>,
 ) -> Result<js_sys::Float64Array, JsValue> {
-    let market = from_js_json_exact(&market, "market")?;
+    let market = from_js_json(&market, "market")?;
     let spots = option_axis(spots.as_ref(), "spots")?;
     let strikes = option_axis(strikes.as_ref(), "strikes")?;
     let values = finstack_quant_models::closed_form::bs_price_many(
@@ -215,7 +214,7 @@ pub fn bs_greeks_many(
     #[wasm_bindgen(js_name = "thetaDaysPerYear", unchecked_optional_param_type = "number")]
     theta_days_per_year: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let market = from_js_json_exact(&market, "market")?;
+    let market = from_js_json(&market, "market")?;
     let spots = option_axis(spots.as_ref(), "spots")?;
     let strikes = option_axis(strikes.as_ref(), "strikes")?;
     let theta = js_opt_f64(theta_days_per_year.as_ref(), "thetaDaysPerYear")?
@@ -739,7 +738,7 @@ pub fn quanto_option_price(
 pub fn heston_params(
     #[wasm_bindgen(unchecked_param_type = "generated.models.HestonParams")] heston: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let heston: HestonParams = from_js_json_exact(&heston, "heston")?;
+    let heston: HestonParams = from_js_json(&heston, "heston")?;
     crate::utils::to_js_value(&heston)
 }
 

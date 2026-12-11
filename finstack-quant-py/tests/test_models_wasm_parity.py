@@ -62,7 +62,7 @@ REL_TOL = 1e-9
 ABS_TOL = 1e-12
 
 MERTON = (100.0, 0.25, 80.0, 0.05)
-PATH_GRID = {"time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 4}, "num_paths": 3, "seed": 42}
+PATH_GRID = {"time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 4}, "num_paths": 3, "seed": "42"}
 ROUGH_BERGOMI = {
     "type": "rough_bergomi",
     "r": 0.03,
@@ -141,7 +141,7 @@ PATH_SPECS = {
         "initial_state": [0.04],
         "time_grid": {"type": "times", "times": [0.0, 0.25, 0.5, 1.0]},
         "num_paths": 3,
-        "seed": 42,
+        "seed": "42",
     },
     "rough_bergomi": {
         "process": ROUGH_BERGOMI,
@@ -704,7 +704,7 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
     european = lambda: monte_carlo.EuropeanPricer(2000, 42, False)  # noqa: E731
     asian = lambda: monte_carlo.PathDependentPricer(2000, 42, False)  # noqa: E731
     lsmc = lambda: monte_carlo.LsmcPricer(2000, 42, False, 20)  # noqa: E731
-    fd = {"num_paths": 2000, "seed": 42}
+    fd = {"num_paths": 2000, "seed": "42"}
     return {
         "monte_carlo.european": lambda: [
             _money(european().price_gbm(_gbm("call"))),

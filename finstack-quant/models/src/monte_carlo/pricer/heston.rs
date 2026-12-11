@@ -62,7 +62,10 @@ pub struct HestonMcSettings {
     /// Independent path estimators in `2..=10_000_000`; each antithetic pair
     /// counts once.
     pub num_paths: Option<usize>,
-    /// Root seed of the Philox path streams.
+    /// Root seed of the Philox path streams, a canonical decimal string in
+    /// JSON.
+    #[serde(default, with = "finstack_quant_core::wire::optional_seed")]
+    #[schemars(with = "Option<finstack_quant_core::wire::SeedWire>")]
     pub seed: Option<u64>,
     /// Uniform time steps per path between `0` and expiry.
     pub num_steps: Option<usize>,

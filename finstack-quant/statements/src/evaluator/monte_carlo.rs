@@ -49,8 +49,8 @@ pub struct MonteCarloConfig {
     /// Base random seed used to derive per-path streams: an exact unsigned
     /// 64-bit integer, a canonical decimal string in JSON (`"42"`, never the
     /// number `42`) so every host carries it exactly.
-    #[serde(with = "crate::types::forecast_seed")]
-    #[schemars(with = "String")]
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub seed: u64,
     /// Node identifiers to report. Required: at least one, each a node of
     /// the model, none repeated. Only these are sampled and stored.
@@ -325,8 +325,8 @@ pub struct MonteCarloResults {
     pub n_paths: usize,
     /// The run's exact base seed, a decimal string in JSON: an unsigned
     /// 64-bit value does not fit a JavaScript number.
-    #[serde(with = "crate::types::forecast_seed")]
-    #[schemars(with = "String")]
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub seed: u64,
     /// Version of the mapping from the seed, path and node to a random
     /// stream. With the seed it replays any path from the result alone.

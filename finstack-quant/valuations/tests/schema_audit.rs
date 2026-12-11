@@ -129,6 +129,8 @@ mod generated_schema_contract {
     const JSON_SCHEMA_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
     const SCHEMA_ID_HOST: &str = "https://finstack_quant.dev/";
     const DECIMAL_PATTERN: &str = r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$";
+    /// Pattern of a 64-bit random seed (`finstack_quant_core::wire::SeedWire`).
+    const SEED_PATTERN: &str = r"^(?:0|[1-9][0-9]{0,19})$";
     const COMMON_SCHEMA_HOST: &str = "https://finstack_quant.dev/schemas/common/1/";
     const CASHFLOW_SCHEMA_HOST: &str = "https://finstack_quant.dev/schemas/cashflow/1/";
     const COMMON_SCHEMA_FILES: &[(&str, &str)] = &[
@@ -467,7 +469,8 @@ mod generated_schema_contract {
         match value {
             Value::Object(map) => {
                 if let Some(pattern) = map.get("pattern").and_then(Value::as_str)
-                    && (pattern != DECIMAL_PATTERN || !schema_accepts_string(value))
+                    && ((pattern != DECIMAL_PATTERN && pattern != SEED_PATTERN)
+                        || !schema_accepts_string(value))
                 {
                     out.push(format!("{path} pattern={pattern:?}"));
                 }

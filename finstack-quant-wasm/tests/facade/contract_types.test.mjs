@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createWireCodec } from '../../codec/codec.mjs';
 import init, {
   analytics,
   attribution,
@@ -26,6 +27,7 @@ import init, {
   models,
   portfolio,
   scenarios,
+  schema,
   statements,
   statements_analytics,
   valuations,
@@ -59,9 +61,10 @@ const BARRIER = new URL(
 );
 
 /**
- * TypeScript source for a runtime value, keeping its JavaScript form: a
- * `bigint` stays a bigint literal, non-finite numbers stay `NaN` /
- * `Infinity`, and typed arrays stay typed arrays.
+ * TypeScript source for a runtime value, keeping its JavaScript form:
+ * non-finite numbers stay `NaN` / `Infinity`, and typed arrays stay typed
+ * arrays. A `bigint` is written as a bigint literal so that it fails the
+ * type check: no published type admits one.
  */
 function literal(value) {
   if (typeof value === 'bigint') return `${value}n`;
@@ -191,7 +194,7 @@ test('materialization bundles and reports match the generated types', () => {
   typecheck(declarations);
 });
 
-test('a Monte Carlo valuation matches the bigint host contract', () => {
+test('a Monte Carlo valuation matches the generated result type', () => {
   const golden = JSON.parse(readFileSync(BARRIER, 'utf8'));
   const envelope = structuredClone(golden.instrument);
   Object.assign(envelope.instrument.spec, {
@@ -206,8 +209,36 @@ test('a Monte Carlo valuation matches the bigint host contract', () => {
     'monte_carlo_gbm',
     []
   );
-  assert.equal(typeof result.details.data.seed, 'bigint');
+  assert.equal(typeof result.details.data.seed, 'string');
   typecheck([['valuation', 'fq.ValuationResult', result]]);
+});
+
+test('server JSON parsed by the codec matches the generated result type', () => {
+  // The path of an application that prices in Python and renders in the
+  // browser: canonical JSON text (what Python `ValuationResult.to_json()`
+  // writes), parsed against the bundled schema with no engine in the page.
+  const golden = JSON.parse(readFileSync(BARRIER, 'utf8'));
+  const envelope = structuredClone(golden.instrument);
+  Object.assign(envelope.instrument.spec, {
+    monitoring: { type: 'discrete', observation_dates: ['2026-05-29', '2026-06-30', '2026-07-30'] },
+    monitoring_start_date: '2026-05-29',
+    instrument_pricing_overrides: { model_config: { mc_paths: 256 } },
+  });
+  const text = valuations.valuationResultToJson(
+    valuations.instruments.priceInstrument(
+      JSON.stringify(envelope),
+      JSON.stringify(golden.market.data),
+      '2026-04-30',
+      'monte_carlo_gbm',
+      []
+    )
+  );
+  const codec = createWireCodec(schema.get('valuation_result.schema.json', 'bundled'));
+  const parsed = codec.parse(text);
+  assert.deepEqual(parsed, JSON.parse(text));
+  assert.ok(text.includes(`"seed":"${parsed.details.data.seed}"`), 'the seed text is exact');
+  assert.equal(valuations.valuationResultToJson(codec.stringify(parsed)), text);
+  typecheck([['parsed', 'fq.ValuationResult', parsed]]);
 });
 
 const AS_OF = '2025-01-15';
@@ -418,7 +449,7 @@ test('namespace results match their published result types', () => {
     models.factor.risk.evaluateRiskBudget(['A', 'B'], [60, 40], [1, 0], 100),
   ]);
 
-  // portfolio: attribution results and the bigint valuation route.
+  // portfolio: attribution results and a Monte Carlo valuation.
   const sectors = JSON.stringify([
     {
       sector: 'A',
@@ -479,7 +510,7 @@ test('namespace results match their published result types', () => {
   );
   assert.equal(
     typeof valuation.position_values.BARRIER.valuation_result.details.data.seed,
-    'bigint'
+    'string'
   );
   declarations.push(['portfolio_valuation', 'fq.PortfolioValuation', valuation]);
   declarations.push([

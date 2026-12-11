@@ -98,7 +98,8 @@ def simulate_paths(spec: PathSimulationSpec) -> PathSummary:
           increasing year fractions.
         - ``num_paths`` : int in ``[1, 100_000]``, the number of independent
           random streams.
-        - ``seed`` : int, root seed of the Philox generator.
+        - ``seed`` : str, root seed of the Philox generator as a decimal
+          string of an unsigned 64-bit integer, for example ``"7"``.
         - ``antithetic`` : bool, default ``False``. When ``True`` each stream's
           path is followed by its antithetic partner, driven by the negated
           normal draws.
@@ -139,7 +140,7 @@ def simulate_paths(spec: PathSimulationSpec) -> PathSummary:
     ...     "initial_state": [100.0],
     ...     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 2},
     ...     "num_paths": 3,
-    ...     "seed": 7,
+    ...     "seed": "7",
     ... }
     >>> paths = simulate_paths(spec)
     >>> (paths.num_paths, paths.times, paths.factor_names)

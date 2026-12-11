@@ -172,8 +172,7 @@ Owner: [liability_management.rs](../../../../finstack-quant/models/src/credit/li
 
 Existing [Python terms and presentation](../../../../finstack-quant-py/src/bindings/models/credit/liability_management.rs),
 [WASM adapter](../../../../finstack-quant-wasm/src/api/models/credit/liability_management.rs),
-[schema registry](../../../../finstack-quant/models/src/schema.rs),
-and [exchange card](../../../../finstack-quant-ui/registry/models/components/liability-management-card/exchange-offer-card.tsx)
+and [schema registry](../../../../finstack-quant/models/src/schema.rs)
 locate the observed public fields and hurdle presentation.
 
 ### Independent review evidence

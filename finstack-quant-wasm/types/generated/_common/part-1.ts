@@ -1,6 +1,46 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FbmSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricId, MetricPricingOverrides, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathSamplingMethod, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProcessSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, ScenarioPricingOverrides, SchemaVersion, SchemeSpec, SeasonalMode, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TimeGridSpec, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VolInterpolationMode, VolModel, VolQuoteType, VolSurfaceAxis, WaterfallStyle, WeightingMethod } from './part-0.js';
+import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FbmSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricId, MetricPricingOverrides, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathSamplingMethod, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProcessSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, ScenarioPricingOverrides, SchemaVersion, SchemeSpec, SeasonalMode, SeedWire, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TimeGridSpec, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VolInterpolationMode, VolModel, VolQuoteType, VolSurfaceAxis, WaterfallStyle, WeightingMethod } from './part-0.js';
 
+/**
+ * Contract specifications for interest rate futures.
+ *
+ * Encapsulates exchange-defined contract parameters and optional convexity
+ * adjustment for pricing.
+ */
+export interface FutureContractSpecs {
+  /**
+   * Optional pre-computed convexity adjustment (in rate terms).
+   *
+   * # Usage
+   *
+   * - `Some(0.0)`: Explicitly disable model-based adjustment (strict mode)
+   * - `Some(x)`: Use fixed adjustment of `x` (e.g., from broker quote)
+   * - `None`: Term futures use `vol_surface_id`; overnight futures use explicit
+   *   `hw1f_mean_reversion` and `hw1f_sigma` in instrument model configuration.
+   *
+   * # Market Practice
+   *
+   * For calibration, use `Some(0.0)` and let the curve fitting process
+   * implicitly absorb the convexity. For pricing with a pre-built curve,
+   * either:
+   * - Use a fixed adjustment from broker/vendor data
+   * - Provide a volatility surface for model-based calculation
+   */
+  convexity_adjustment?: number | null;
+  /**
+   * Number of delivery months (e.g., 3 for quarterly contracts)
+   */
+  delivery_months: number;
+  /**
+   * Face value of one contract in currency units (e.g., $1,000,000 for
+   * Eurodollar/SOFR futures)
+   */
+  face_value: number;
+  /**
+   * Tick size in price points (e.g., 0.0025 = 0.25bp for SOFR futures)
+   */
+  tick_size: number;
+}
 /**
  * Standardized position, multiplier, and lifecycle terms for a listed future.
  */
@@ -7081,7 +7121,7 @@ export interface BootstrapParams {
   /**
    * Random seed; the same seed reproduces the same path.
    */
-  seed: string;
+  seed: SeedWire;
   /**
    * Level at the opening of the forecast suffix, in the series' own units.
    * When omitted, the value of the slot immediately before the suffix is
@@ -9411,7 +9451,7 @@ export interface DistributionParams {
   /**
    * Random seed; the same seed reproduces the same path.
    */
-  seed: string;
+  seed: SeedWire;
   /**
    * Level at the opening of the forecast suffix, in the series' own units.
    * When omitted, the value of the slot immediately before the suffix is
@@ -9738,7 +9778,7 @@ export interface MeanRevertingParams {
   /**
    * Random seed; the same seed reproduces the same path.
    */
-  seed: string;
+  seed: SeedWire;
   /**
    * Level at the opening of the forecast suffix, in the series' own units.
    * When omitted, the value of the slot immediately before the suffix is
@@ -9766,15 +9806,15 @@ export interface ForecastStream {
   /**
    * The forecast method's exact configured seed.
    */
-  seed: string;
+  seed: SeedWire;
   /**
    * Effective PCG64 starting state.
    */
-  state: string;
+  state: SeedWire;
   /**
    * Effective PCG64 stream selector.
    */
-  stream: string;
+  stream: SeedWire;
   /**
    * Version of the mapping from the key to the stream.
    */
@@ -10938,7 +10978,7 @@ export interface RunMetadata {
    * `None` when the engine was driven by an externally constructed
    * [`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe.
    */
-  seed?: number | null;
+  seed?: SeedWire | null;
   /**
    * Whether the run used the parallel execution path.
    */
@@ -10983,7 +11023,7 @@ export interface PathSimulationSpec {
    * Root seed of the Philox generator. The same spec always reproduces the
    * same paths bit for bit.
    */
-  seed: number;
+  seed: SeedWire;
   /**
    * Simulation dates.
    */

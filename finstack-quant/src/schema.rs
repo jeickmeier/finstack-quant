@@ -278,13 +278,16 @@ pub fn index_for_domain(domain: &str) -> Result<Value> {
         .clone()
 }
 
-/// Render a published schema in canonical or LLM projection form.
+/// Render a published schema in canonical, bundled or LLM projection form.
 ///
 /// # Arguments
 ///
 /// * `artifact` - Published schema selected from a domain or workspace registry.
-/// * `profile` - `"canonical"` for the validation contract or `"llm"` for a
-///   self-contained projection intended for structured-output generation.
+/// * `profile` - `"canonical"` for the validation contract, which names shared
+///   contracts by absolute `$id`; `"bundled"` for the same contract with every
+///   referenced document inlined under `$defs`, for a validator that holds no
+///   other document; or `"llm"` for a self-contained projection intended for
+///   structured-output generation, which is not a validator.
 ///
 /// # Errors
 ///
@@ -298,6 +301,9 @@ pub fn render_profile(artifact: &SchemaArtifact, profile: &str) -> Result<Value>
     };
     match profile {
         "canonical" => Ok(canonical),
+        "bundled" => finstack_quant_core::schema::bundle(&canonical, &|id: &str| {
+            cache.document(id).ok().flatten().cloned()
+        }),
         "llm" => {
             let _ = reachable_resource_ids(&canonical, |id| cache.document(id))?;
             finstack_quant_core::schema::project_llm(
@@ -307,7 +313,7 @@ pub fn render_profile(artifact: &SchemaArtifact, profile: &str) -> Result<Value>
             )
         }
         other => Err(Error::Validation(format!(
-            "unknown schema profile {other:?}; expected canonical or llm"
+            "unknown schema profile {other:?}; expected canonical, bundled or llm"
         ))),
     }
 }
@@ -649,6 +655,76 @@ mod tests {
         assert_eq!(
             validate(bond_artifact, &bad_date).expect("typed report"),
             envelope_failures
+        );
+    }
+
+    #[test]
+    #[ignore = "slow: covered by mise run rust-test --slow"]
+    fn bundled_profile_is_self_contained_and_accepts_every_published_example() {
+        fn external_refs(node: &Value, found: &mut Vec<String>) {
+            match node {
+                Value::Object(object) => {
+                    if let Some(Value::String(target)) = object.get("$ref")
+                        && !target.starts_with('#')
+                    {
+                        found.push(target.clone());
+                    }
+                    object
+                        .values()
+                        .for_each(|child| external_refs(child, found));
+                }
+                Value::Array(items) => items.iter().for_each(|child| external_refs(child, found)),
+                _ => {}
+            }
+        }
+        let mut inlined = 0;
+        for artifact in artifacts() {
+            let canonical = render_profile(artifact, "canonical").expect("canonical");
+            let bundled = render_profile(artifact, "bundled").expect("bundled");
+            let mut remaining = Vec::new();
+            external_refs(&bundled, &mut remaining);
+            assert_eq!(remaining, Vec::<String>::new(), "{}", artifact.id);
+            assert_eq!(bundled["$id"], canonical["$id"], "{}", artifact.id);
+            let mut before = Vec::new();
+            external_refs(&canonical, &mut before);
+            if before.is_empty() {
+                assert_eq!(bundled, canonical, "{}", artifact.id);
+                continue;
+            }
+            inlined += 1;
+            // No corpus resource is registered: the bundle must stand alone.
+            let validator = jsonschema::options()
+                .should_validate_formats(true)
+                .build(&bundled)
+                .unwrap_or_else(|error| panic!("{}: {error}", artifact.id));
+            let examples = canonical["examples"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            for example in &examples {
+                assert!(validator.is_valid(example), "{} example", artifact.id);
+                assert!(
+                    validate(artifact, example)
+                        .expect("canonical verdict")
+                        .is_empty(),
+                    "{} example",
+                    artifact.id
+                );
+            }
+        }
+        assert!(
+            inlined > 100,
+            "only {inlined} artifacts had references to inline"
+        );
+    }
+
+    #[test]
+    fn unknown_profile_names_the_accepted_ones() {
+        let artifact = find("bond.schema.json").expect("bond artifact");
+        let error = render_profile(artifact, "compact").expect_err("unknown profile");
+        assert!(
+            error.to_string().contains("canonical, bundled or llm"),
+            "{error}"
         );
     }
 

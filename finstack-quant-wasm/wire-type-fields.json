@@ -1608,7 +1608,6 @@
   "ComparisonOp": [],
   "CompositeExclusion": [],
   "CompositeExposureReport": ["aggregates", "paths", "reporting_currency"],
-  "CompositeExposureReport1": ["aggregates", "paths", "reporting_currency"],
   "CompositeHistoryResult": [],
   "CompositeHistoryRow": [
     "cashflows",
@@ -3781,7 +3780,6 @@
   ],
   "InstrumentContribution": ["active_contribution", "contribution", "id", "return", "weight"],
   "InstrumentCurves": ["credit_curves", "discount_curves", "forward_curves", "inflation_curves"],
-  "InstrumentCurves1": ["credit_curves", "discount_curves", "forward_curves", "inflation_curves"],
   "InstrumentEnvelope": ["instrument", "schema"],
   "InstrumentExerciseOverride": ["call", "id", "put"],
   "InstrumentJson": ["spec", "type"],
@@ -4180,14 +4178,6 @@
     "series_ids",
     "volatility_dependencies"
   ],
-  "MarketDependencies1": [
-    "credit_index_ids",
-    "curves",
-    "fx_pairs",
-    "market_scalar_ids",
-    "series_ids",
-    "volatility_dependencies"
-  ],
   "MarketDependency": [],
   "MarketFactorKey": [],
   "MarketFreshnessPolicy": ["as_of_timestamp", "max_age_seconds", "snapshot_timestamp"],
@@ -4418,23 +4408,6 @@
   "ModelParamsSnapshot": [],
   "ModificationSpec": ["rate_reduction_bp", "share_of_delinquent", "term_extension_months"],
   "Money": ["amount", "currency"],
-  "Money1": ["amount", "currency"],
-  "Money10": ["amount", "currency"],
-  "Money11": ["amount", "currency"],
-  "Money12": ["amount", "currency"],
-  "Money13": ["amount", "currency"],
-  "Money14": ["amount", "currency"],
-  "Money15": ["amount", "currency"],
-  "Money16": ["amount", "currency"],
-  "Money17": ["amount", "currency"],
-  "Money2": ["amount", "currency"],
-  "Money3": ["amount", "currency"],
-  "Money4": ["amount", "currency"],
-  "Money5": ["amount", "currency"],
-  "Money6": ["amount", "currency"],
-  "Money7": ["amount", "currency"],
-  "Money8": ["amount", "currency"],
-  "Money9": ["amount", "currency"],
   "MoneyEstimate": [
     "ci_95",
     "max",
@@ -5725,14 +5698,6 @@
     "timestamp",
     "version"
   ],
-  "ResultsMeta1": [
-    "fx_policy_applied",
-    "numeric_mode",
-    "parallel",
-    "rounding",
-    "timestamp",
-    "version"
-  ],
   "RetainedEarningsReconciliation": [
     "dividends_node",
     "dividends_sign_convention",
@@ -5849,13 +5814,6 @@
   "RoughHestonFourierParams": ["hurst", "kappa", "rho", "theta", "v0", "vol_of_vol"],
   "RoughHestonParams": ["hurst", "kappa", "q", "r", "rho", "theta", "v0", "vol_of_vol"],
   "RoundingContext": [
-    "ingest_scale_by_currency",
-    "mode",
-    "output_scale_by_currency",
-    "tolerances",
-    "version"
-  ],
-  "RoundingContext1": [
     "ingest_scale_by_currency",
     "mode",
     "output_scale_by_currency",
@@ -6061,6 +6019,7 @@
     "portfolio_weight",
     "sector"
   ],
+  "SeedWire": [],
   "Seniority": [],
   "SeniorityCalibration": ["classes", "source"],
   "SeniorityClass": [],
@@ -6364,7 +6323,6 @@
     "waterfall_rules"
   ],
   "StructuredCreditPricingMode": ["monte_carlo"],
-  "StructuredCreditPricingMode1": ["monte_carlo"],
   "StructuredCreditTranche": ["deal", "id", "tranche_id"],
   "StubKind": [],
   "StudentTFit": [
@@ -6595,7 +6553,6 @@
   "TimeSeriesParams": ["alpha", "beta", "historical", "max", "method", "min", "phi", "window"],
   "ToggleExerciseModel": [],
   "ToleranceConfig": ["generic_epsilon"],
-  "ToleranceConfig1": ["generic_epsilon"],
   "TornadoEntry": ["downside", "parameter_id", "upside"],
   "TouchType": [],
   "TraceEntry": ["kind"],
@@ -6784,18 +6741,6 @@
     "sensitivity_bumps"
   ],
   "ValuationResult": [
-    "as_of",
-    "details",
-    "explanation",
-    "instrument_id",
-    "measures",
-    "meta",
-    "metric_failure",
-    "provenance",
-    "schema_version",
-    "value"
-  ],
-  "ValuationResult1": [
     "as_of",
     "details",
     "explanation",

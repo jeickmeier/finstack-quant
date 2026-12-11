@@ -104,6 +104,7 @@ export type {
   RunMetadata,
   SabrParameters,
   SchemeSpec,
+  SeedWire,
   SimulatedPath,
   StochasticDefaultSpec,
   StochasticPrepaySpec,
@@ -1623,7 +1624,7 @@ export interface GbmEuropeanFdSpec {
   /**
    * RNG seed; `None` uses the registry binding default.
    */
-  seed?: number | null;
+  seed?: _common.SeedWire | null;
   /**
    * Spot level at time `0`.
    */
@@ -1720,9 +1721,10 @@ export interface HestonMcSettings {
    */
   num_steps?: number | null;
   /**
-   * Root seed of the Philox path streams.
+   * Root seed of the Philox path streams, a canonical decimal string in
+   * JSON.
    */
-  seed?: number | null;
+  seed?: _common.SeedWire | null;
 }
 /**
  * Heston stochastic volatility model parameters.
@@ -2478,7 +2480,7 @@ export interface PortfolioLossConfig {
   /**
    * Root seed for path-indexed Philox streams.
    */
-  seed: number;
+  seed: _common.SeedWire;
   [k: string]: unknown;
 }
 /**

@@ -1,6 +1,6 @@
 //! European option COS pricing using canonical option inputs.
 
-use crate::utils::input::{from_js_json_exact, js_f64};
+use crate::utils::input::{from_js_json, js_f64};
 use crate::utils::to_js_err;
 use finstack_quant_models::fourier::cos::{
     CosConfig, bs_cos_price as rust_bs_cos_price,
@@ -30,12 +30,8 @@ pub fn bs_cos_price(
     market: JsValue,
     #[wasm_bindgen(unchecked_param_type = "generated.models.CosConfig | string")] config: JsValue,
 ) -> Result<f64, JsValue> {
-    let market: OptionMarketParams = from_js_json_exact(&market, "market")?;
-    rust_bs_cos_price(
-        &market,
-        &from_js_json_exact::<CosConfig>(&config, "config")?,
-    )
-    .map_err(to_js_err)
+    let market: OptionMarketParams = from_js_json(&market, "market")?;
+    rust_bs_cos_price(&market, &from_js_json::<CosConfig>(&config, "config")?).map_err(to_js_err)
 }
 
 /// Price a European option under the Variance Gamma process.
@@ -55,13 +51,13 @@ pub fn vg_cos_price(
     #[wasm_bindgen(unchecked_param_type = "number")] nu: JsValue,
     #[wasm_bindgen(unchecked_param_type = "generated.models.CosConfig | string")] config: JsValue,
 ) -> Result<f64, JsValue> {
-    let contract: OptionContractParams = from_js_json_exact(&contract, "contract")?;
+    let contract: OptionContractParams = from_js_json(&contract, "contract")?;
     rust_vg_cos_price(
         &contract,
         js_f64(&sigma, "sigma")?,
         js_f64(&theta, "theta")?,
         js_f64(&nu, "nu")?,
-        &from_js_json_exact::<CosConfig>(&config, "config")?,
+        &from_js_json::<CosConfig>(&config, "config")?,
     )
     .map_err(to_js_err)
 }
@@ -85,14 +81,14 @@ pub fn merton_jump_cos_price(
     #[wasm_bindgen(unchecked_param_type = "number")] lambda: JsValue,
     #[wasm_bindgen(unchecked_param_type = "generated.models.CosConfig | string")] config: JsValue,
 ) -> Result<f64, JsValue> {
-    let contract: OptionContractParams = from_js_json_exact(&contract, "contract")?;
+    let contract: OptionContractParams = from_js_json(&contract, "contract")?;
     rust_merton_jump_cos_price(
         &contract,
         js_f64(&sigma, "sigma")?,
         js_f64(&mu_jump, "muJump")?,
         js_f64(&sigma_jump, "sigmaJump")?,
         js_f64(&lambda, "lambda")?,
-        &from_js_json_exact::<CosConfig>(&config, "config")?,
+        &from_js_json::<CosConfig>(&config, "config")?,
     )
     .map_err(to_js_err)
 }
