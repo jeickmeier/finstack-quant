@@ -1,8 +1,9 @@
 //! Regenerate or verify the pinned standard pricer and metric registry snapshot.
 //!
 //! `tests/data/registry_snapshot.json` lists, per instrument type, the
-//! registered model keys and the applicable metric identifiers, plus the
-//! universal metric list. It guards the registry refactors of the valuations
+//! registered model keys, the applicable metric identifiers and each metric's
+//! declared aggregation and shock, plus the universal metric list. A metric
+//! absent from `basis` declares none, so it is not scaled by holding size. It guards the registry refactors of the valuations
 //! crate split: assembling the registries from per-family tables must leave
 //! both maps byte-identical.
 //!
@@ -29,9 +30,15 @@ fn current_snapshot() -> Result<String, String> {
             .iter()
             .map(ToString::to_string)
             .collect();
+        let mut basis = BTreeMap::new();
+        for id in metrics.metrics_for_instrument(instrument_type) {
+            if let Some(declared) = metrics.declared_basis(&id, instrument_type) {
+                basis.insert(id.to_string(), basis_label(declared)?);
+            }
+        }
         by_type.insert(
             instrument_type.to_string(),
-            serde_json::json!({ "models": models, "metrics": applicable }),
+            serde_json::json!({ "models": models, "metrics": applicable, "basis": basis }),
         );
     }
     let universal: Vec<String> = metrics
@@ -47,6 +54,21 @@ fn current_snapshot() -> Result<String, String> {
         .map_err(|error| format!("serialize registry snapshot: {error}"))?;
     text.push('\n');
     Ok(text)
+}
+
+/// Render a declaration as `aggregation/shock` in the wire spelling of each.
+fn basis_label(basis: finstack_quant_valuations::metrics::MetricBasis) -> Result<String, String> {
+    let wire = |value: Result<Value, serde_json::Error>| match value {
+        Ok(Value::String(text)) => Ok(text),
+        other => Err(format!(
+            "metric basis did not serialize to a string: {other:?}"
+        )),
+    };
+    Ok(format!(
+        "{}/{}",
+        wire(serde_json::to_value(basis.aggregation))?,
+        wire(serde_json::to_value(basis.shock))?
+    ))
 }
 
 /// Every instrument type entry plus the universal metric list, by key.
