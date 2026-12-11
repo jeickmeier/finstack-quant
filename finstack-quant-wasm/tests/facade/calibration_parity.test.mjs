@@ -165,14 +165,10 @@ test('cdsQuoteUpfront validates typed parameters and preserves the quoted paymen
   assert.equal(paidAtSettlement.upfront_pct, -0.01);
 });
 
-test('volQuoteOptionVol defaults the option type in Rust', () => {
+test('volQuoteOptionVol matches the shared golden', () => {
   assert.deepEqual(
     plain(calibration.volQuoteOptionVol('O', 'AAPL', '2027-05-08', 155.0, 0.28)),
     GOLDEN.quotes.option_vol
-  );
-  assert.throws(
-    () => calibration.volQuoteOptionVol('O', 'AAPL', '2027-05-08', 155.0, 0.28, 'straddle'),
-    validation
   );
 });
 

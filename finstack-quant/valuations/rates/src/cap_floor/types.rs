@@ -10,8 +10,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::IndexId;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
-use finstack_quant_models::types::ExerciseStyle;
-use finstack_quant_valuations_core::instruments::SettlementType;
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use finstack_quant_valuations_core::market::conventions::RateIndexKind;
 use rust_decimal::Decimal;
@@ -208,6 +206,9 @@ pub struct OvernightCouponConvention {
 
 /// Interest rate option instrument.
 ///
+/// Every caplet and floorlet is European and cash-settled; the contract has no
+/// exercise-style or settlement election.
+///
 /// # Pre-1.0 API evolution
 ///
 /// Compounded-RFR contractual terms and contractual spread are typed public
@@ -278,14 +279,6 @@ pub struct CapFloor {
     pub business_day_convention: BusinessDayConvention,
     /// Optional holiday calendar identifier for schedule and roll conventions
     pub calendar_id: Option<CalendarId>,
-    /// Exercise style (defaults to European; caps/floors are virtually always European)
-    #[serde(default)]
-    #[builder(default)]
-    pub exercise_style: ExerciseStyle,
-    /// Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::settlement_cash")]
-    #[builder(default = SettlementType::Cash)]
-    pub settlement: SettlementType,
     /// Discount curve identifier
     pub discount_curve_id: CurveId,
     /// Forward curve identifier
@@ -377,8 +370,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(CapFloor);
 /// Inputs of [`CapFloor::new`].
 ///
 /// The constructor fixes the remaining terms: short-front stub, Modified
-/// Following, no holiday calendar, European exercise, cash settlement and
-/// zero index spread.
+/// Following, no holiday calendar and zero index spread.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -519,7 +511,7 @@ impl CapFloor {
 
     /// Create a cap, floor, caplet or floorlet with the standard schedule
     /// conventions (short-front stub, modified-following, no holiday calendar,
-    /// European exercise, cash settlement, zero spread).
+    /// zero spread).
     ///
     /// # Arguments
     ///
@@ -559,8 +551,6 @@ impl CapFloor {
             stub: StubKind::ShortFront,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
             calendar_id: None,
-            exercise_style: ExerciseStyle::European,
-            settlement: SettlementType::Cash,
             discount_curve_id,
             forward_curve_id,
             index_id,
@@ -899,18 +889,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
                 }
                 _ => {}
             }
-        }
-        if !matches!(self.exercise_style, ExerciseStyle::European) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CapFloor '{}' supports European exercise only; got {}",
-                self.id, self.exercise_style
-            )));
-        }
-        if !matches!(self.settlement, SettlementType::Cash) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CapFloor '{}' supports cash settlement only",
-                self.id
-            )));
         }
         Ok(())
     }

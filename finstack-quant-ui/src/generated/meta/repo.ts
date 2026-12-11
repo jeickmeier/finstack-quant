@@ -27,9 +27,7 @@ export default [
             "id": "REPO-GC-7D",
             "maturity": "2024-01-09",
             "repo_rate": "0.0525",
-            "repo_type": "term",
-            "start_date": "2024-01-02",
-            "triparty": false
+            "start_date": "2024-01-02"
           },
           "type": "repo"
         },
@@ -244,29 +242,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/CollateralAssetClass/oneOf/7",
     "const": "mutual_funds",
     "description": "Eligible mutual funds or exchange-traded funds."
-  },
-  {
-    "path": "#/$defs/d_14a62f080bbe0ca4aa87",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoType",
-    "description": "Type of repurchase agreement."
-  },
-  {
-    "path": "#/$defs/d_14a62f080bbe0ca4aa87/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoType/oneOf/0",
-    "const": "term",
-    "description": "Term repo with fixed maturity date"
-  },
-  {
-    "path": "#/$defs/d_14a62f080bbe0ca4aa87/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoType/oneOf/1",
-    "const": "open",
-    "description": "Open repo that can be terminated with notice"
-  },
-  {
-    "path": "#/$defs/d_14a62f080bbe0ca4aa87/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoType/oneOf/2",
-    "const": "overnight",
-    "description": "Overnight repo maturing next business day"
   },
   {
     "path": "#/$defs/d_18f3ba1ec18ab2be13b2",
@@ -885,13 +860,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json#"
   },
   {
-    "path": "#/$defs/d_911098148b688bb268ba/properties/repo_type",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/Repo/properties/repo_type",
-    "description": "Type of repo",
-    "ref": "#/$defs/RepoType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/RepoType"
-  },
-  {
     "path": "#/$defs/d_911098148b688bb268ba/properties/scenario_pricing_overrides",
     "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/Repo/properties/scenario_pricing_overrides",
     "description": "Scenario-only pricing adjustments.",
@@ -904,11 +872,6 @@ export default [
     "description": "Start date of the repo",
     "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_911098148b688bb268ba/properties/triparty",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json#/$defs/Repo/properties/triparty",
-    "description": "Whether this is a tri-party repo"
   },
   {
     "path": "#/$defs/d_948cdc4db846a21357a4",

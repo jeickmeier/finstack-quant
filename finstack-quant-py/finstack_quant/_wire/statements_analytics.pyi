@@ -3114,14 +3114,6 @@ IFRS 9 Financial Instruments, Section 5.5 -- Impairment. `docs/REFERENCES.md#ifr
 class StagingConfigDict(TypedDict):
     """
     Configuration for IFRS 9 stage classification.
-
-    Controls the quantitative and qualitative thresholds used in the staging
-    waterfall, plus curing rules for step-down from higher stages.
-
-    Every field may be omitted from the serde document: an omitted field takes
-    its value from [`StagingConfig::default`] (the embedded default IFRS 9
-    policy). An explicit `null` `pd_delta_relative` disables the relative
-    trigger. Unknown keys are rejected.
     """
 
     cure_periods_stage2_to_1: NotRequired[int]
@@ -5308,10 +5300,6 @@ class EclConfig(TypedDict):
     """
     LGD methodology label; see [`LgdType`] for the formulas each variant
     applies and the companion field it requires.
-    """
-    staging: StagingConfig
-    """
-    Staging configuration for IFRS 9.
     """
     ttc_lgd: NotRequired[float | None]
     """

@@ -816,11 +816,7 @@ class TestFxOption:
         opt = FxOption.example()
         assert opt.option_type == "call"
         assert opt.strike == 1.12
-        assert opt.delta_convention == {
-            "kind": "forward",
-            "premium_currency": "USD",
-            "venue": "generic_interbank",
-        }
+        assert opt.delta_convention == {"premium_currency": "USD"}
         assert opt.day_count == DayCount.ACT_365F
         assert opt.notional.currency == EUR
 
@@ -836,7 +832,7 @@ class TestFxOption:
             "option_type": "call",
             "spot_basis": {"type": "cash"},
             "delivery": {"type": "cash_at_expiry"},
-            "delta_convention": {"kind": "spot", "premium_currency": "USD", "venue": "desk"},
+            "delta_convention": {"premium_currency": "USD"},
         })
         assert opt.domestic_discount_curve_id == "USD-OIS"
         assert opt.foreign_discount_curve_id == "EUR-OIS"
@@ -859,7 +855,7 @@ class TestFxOption:
             .quote_currency(USD)
             .strike(1.1)
             .option_type("put")
-            .delta_convention({"kind": "spot", "premium_currency": "USD", "venue": "desk"})
+            .delta_convention({"premium_currency": "USD"})
             .expiry("2025-06-15")
             .day_count("act_360")
             .notional(Money(1_000_000.0, EUR))
@@ -887,7 +883,7 @@ class TestFxOption:
                 .quote_currency(USD)
                 .strike(1.1)
                 .option_type("call")
-                .delta_convention({"kind": "spot", "premium_currency": "USD", "venue": "desk"})
+                .delta_convention({"premium_currency": "USD"})
                 .expiry("2025-06-15")
                 .notional(Money(1_000_000.0, EUR))
                 .domestic_discount_curve_id("USD-OIS")

@@ -188,8 +188,6 @@ class ImMethodology(_FactoryOnly):
     """ISDA SIMM (sensitivities-based, OTC derivatives)."""
     SCHEDULE: ImMethodology
     """BCBS-IOSCO regulatory schedule approach."""
-    INTERNAL_MODEL: ImMethodology
-    """Internal model approved by regulator."""
     CLEARING_HOUSE: ImMethodology
     """Clearing house (CCP-specific) methodology."""
 
@@ -201,8 +199,8 @@ class ImMethodology(_FactoryOnly):
         Parameters
         ----------
         name : str
-            Lower-case wire label: ``"simm"``, ``"schedule"``, ``"haircut"``,
-            ``"internal_model"`` or ``"clearing_house"``. Other spellings
+            Lower-case wire label: ``"simm"``, ``"schedule"``, ``"haircut"``
+            or ``"clearing_house"``. Other spellings
             such as ``"SIMM"`` are rejected.
 
         Returns

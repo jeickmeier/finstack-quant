@@ -2909,7 +2909,7 @@ export type DeflationProtection = "none" | "maturity_only" | "all_payments";
 /**
  * Indexation method for inflation adjustment
  */
-export type IndexationMethod = "canadian" | "tips" | "uk" | "french" | "japanese";
+export type IndexationMethod = "canadian" | "tips" | "uk" | "french";
 /**
  * Contractual observation lag for inflation index reference dates.
  *
@@ -2974,7 +2974,7 @@ export type CollateralAssetClass =
  * schedule approach may be used. SIMM is the industry standard for large
  * dealers due to its risk-sensitivity.
  */
-export type ImMethodology = "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+export type ImMethodology = "haircut" | "simm" | "schedule" | "clearing_house";
 /**
  * Margin call frequency.
  *
@@ -3079,14 +3079,6 @@ export type SettlementType = "physical" | "cash";
  * a swaption. Wire values: `black`, `normal`.
  */
 export type VolatilityModel = "black" | "normal";
-/**
- * Co-terminal vs non-co-terminal Bermudan exercise.
- *
- * This distinction affects pricing methodology and calibration:
- * - Co-terminal: All exercise dates lead to the same swap end date
- * - Non-co-terminal: Each exercise date may have a different remaining swap tenor
- */
-export type BermudanType = "co_terminal" | "non_co_terminal";
 /**
  * Position direction for futures and forwards.
  */
@@ -3244,10 +3236,6 @@ export type CollateralType =
  * and operational complexity.
  */
 export type RepoMarginType = "none" | "mark_to_market" | "net_exposure" | "triparty";
-/**
- * Type of repurchase agreement.
- */
-export type RepoType = "term" | "open" | "overnight";
 /**
  * Regional ISDA CDS schedule family.
  *
@@ -3435,10 +3423,6 @@ export type FxOptionDelivery =
  * Holder direction of a physically delivered FX option.
  */
 export type FxOptionPosition = "long" | "short";
-/**
- * Pair/venue FX delta quoting convention selected by the contract.
- */
-export type FxDeltaConventionKind = "spot" | "forward" | "premium_adjusted_spot" | "premium_adjusted_forward";
 /**
  * Payout type for digital (binary) options.
  */
@@ -12273,10 +12257,6 @@ export interface BermudanSwaption {
    */
   attributes: Attributes;
   /**
-   * Co-terminal or non-co-terminal exercise
-   */
-  bermudan_type: BermudanType;
-  /**
    * Bermudan exercise schedule
    */
   exercise_schedule: BermudanSchedule;
@@ -12665,6 +12645,9 @@ export interface FutureOptionExercise {
 /**
  * Interest rate option instrument.
  *
+ * Every caplet and floorlet is European and cash-settled; the contract has no
+ * exercise-style or settlement election.
+ *
  * # Pre-1.0 API evolution
  *
  * Compounded-RFR contractual terms and contractual spread are typed public
@@ -12694,10 +12677,6 @@ export interface CapFloor {
    * Discount curve identifier
    */
   discount_curve_id: Id;
-  /**
-   * Exercise style (defaults to European; caps/floors are virtually always European)
-   */
-  exercise_style?: ExerciseStyle;
   /**
    * Forward curve identifier
    */
@@ -12758,10 +12737,6 @@ export interface CapFloor {
    * Scenario-only pricing adjustments.
    */
   scenario_pricing_overrides?: ScenarioPricingOverrides;
-  /**
-   * Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)
-   */
-  settlement?: SettlementType;
   /**
    * Contractual margin added to the referenced rate, in basis points (10 = 10bp).
    *
@@ -13233,10 +13208,6 @@ export interface Repo {
    */
   repo_rate: DecimalWire;
   /**
-   * Type of repo
-   */
-  repo_type: RepoType;
-  /**
    * Scenario-only pricing adjustments.
    */
   scenario_pricing_overrides?: ScenarioPricingOverrides;
@@ -13244,10 +13215,6 @@ export interface Repo {
    * Start date of the repo
    */
   start_date: DateWire;
-  /**
-   * Whether this is a tri-party repo
-   */
-  triparty: boolean;
 }
 /**
  * Specification of collateral backing a repo.
@@ -15119,7 +15086,7 @@ export interface FxOption {
    */
   delivery: FxOptionDelivery;
   /**
-   * Pair/venue delta convention and premium currency.
+   * Premium-currency convention for the premium-adjusted delta metrics.
    */
   delta_convention: FxDeltaConvention;
   /**
@@ -15181,21 +15148,17 @@ export interface FxOption {
   vol_surface_id: Id;
 }
 /**
- * Explicit venue and premium-currency convention for FX delta reporting.
+ * Premium-currency convention for FX delta reporting.
+ *
+ * The premium currency decides whether premium-adjusted deltas apply; the
+ * delta metrics report every quoting convention (spot, forward and their
+ * premium-adjusted forms) as separate metrics.
  */
 export interface FxDeltaConvention {
-  /**
-   * Delta convention quoted by the venue.
-   */
-  kind: FxDeltaConventionKind;
   /**
    * Currency in which the option premium is paid.
    */
   premium_currency: Currency;
-  /**
-   * Non-empty market venue or quoting-source identifier.
-   */
-  venue: string;
 }
 /**
  * FX digital (binary) option instrument.
@@ -17390,10 +17353,6 @@ export interface Tarn {
    * future coupon date without coupon accrual.
    */
   target_coupon: number;
-  /**
-   * Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-   */
-  vol_surface_id?: Id | null;
 }
 /**
  * Snowball structured note.
@@ -17425,10 +17384,6 @@ export interface Snowball {
    * Attributes.
    */
   attributes: Attributes;
-  /**
-   * Optional Bermudan call provision.
-   */
-  call_provision?: BermudanCallProvision | null;
   /**
    * Optional cap on each period coupon.
    */
@@ -17500,32 +17455,6 @@ export interface Snowball {
    * Snowball or inverse floater variant.
    */
   variant: SnowballVariant;
-  /**
-   * Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-   */
-  vol_surface_id?: Id | null;
-}
-/**
- * Bermudan call provision for callable exotics.
- *
- * Allows the issuer to terminate the note on specified call dates
- * at a specified call price (typically par).
- */
-export interface BermudanCallProvision {
-  /**
-   * Dates on which the issuer can call (must be sorted ascending).
-   */
-  call_dates: DateWire[];
-  /**
-   * End of the no-call (lockout) period. Call dates on or before this
-   * date are dropped (exclusive bound); `None` means no lockout.
-   */
-  lockout_end?: DateWire | null;
-  /**
-   * Redemption price in percent of par (`100.0` = par). The pricer pays
-   * `notional * price_pct_of_par / 100` at exercise.
-   */
-  price_pct_of_par: number;
 }
 /**
  * CMS Spread Option.
@@ -18610,6 +18539,28 @@ export interface CallableRangeAccrual {
    * Scenario-only pricing adjustments.
    */
   scenario_pricing_overrides?: ScenarioPricingOverrides;
+}
+/**
+ * Bermudan call provision for callable exotics.
+ *
+ * Allows the issuer to terminate the note on specified call dates
+ * at a specified call price (typically par).
+ */
+export interface BermudanCallProvision {
+  /**
+   * Dates on which the issuer can call (must be sorted ascending).
+   */
+  call_dates: DateWire[];
+  /**
+   * End of the no-call (lockout) period. Call dates on or before this
+   * date are dropped (exclusive bound); `None` means no lockout.
+   */
+  lockout_end?: DateWire | null;
+  /**
+   * Redemption price in percent of par (`100.0` = par). The pricer pays
+   * `notional * price_pct_of_par / 100` at exercise.
+   */
+  price_pct_of_par: number;
 }
 /**
  * Contract terms of a range accrual note, without identity or pricing overrides.

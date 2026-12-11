@@ -21,11 +21,9 @@ use finstack_quant_models::credit::{AssetDynamics, MertonBarrierType, MertonMode
 pub struct MertonMcCalibrationOutput {
     /// Merton model with the calibrated parameter.
     pub calibrated_merton: MertonModel,
-    /// PV at `as_of` produced by the calibration (low-path).
-    pub calibrated_pv: f64,
     /// PV at `as_of` implied by the market quote (target).
     pub target_pv: f64,
-    /// PV residual = calibrated_pv - target_pv.
+    /// PV residual: model PV at the solved parameter minus `target_pv`.
     pub residual_pv: f64,
     /// Number of bisection iterations used.
     pub iterations: usize,
@@ -195,18 +193,17 @@ pub fn calibrate_parameter_to_market(
         seed: spec.seed.unwrap_or(full_run.seed),
         antithetic: full_run.antithetic,
     };
-    let eval = |x: f64| -> Result<(f64, f64)> {
+    let eval = |x: f64| -> Result<f64> {
         let m = with_parameter(base_merton, spec.parameter, x)?;
         let pv = mc_cash_pv(&bond_cash, as_of, discount_rate, base_config, &low_run, m)?;
-        Ok((pv, pv - target_pv))
+        Ok(pv - target_pv)
     };
 
-    let (pv_lo, mut f_lo) = eval(lo)?;
-    let (pv_hi, f_hi) = eval(hi)?;
+    let mut f_lo = eval(lo)?;
+    let f_hi = eval(hi)?;
     if f_lo == 0.0 {
         return Ok(MertonMcCalibrationOutput {
             calibrated_merton: with_parameter(base_merton, spec.parameter, lo)?,
-            calibrated_pv: pv_lo,
             target_pv,
             residual_pv: 0.0,
             iterations: 0,
@@ -216,7 +213,6 @@ pub fn calibrate_parameter_to_market(
     if f_hi == 0.0 {
         return Ok(MertonMcCalibrationOutput {
             calibrated_merton: with_parameter(base_merton, spec.parameter, hi)?,
-            calibrated_pv: pv_hi,
             target_pv,
             residual_pv: 0.0,
             iterations: 0,
@@ -238,16 +234,13 @@ pub fn calibrate_parameter_to_market(
 
     let mut iterations = 0usize;
     let mut mid = 0.5 * (lo + hi);
-    let mut pv_mid = 0.0;
     let mut f_mid = 0.0;
     let mut converged = false;
 
     for i in 0..spec.max_iterations.max(1) {
         iterations = i + 1;
         mid = 0.5 * (lo + hi);
-        let (pv, f) = eval(mid)?;
-        pv_mid = pv;
-        f_mid = f;
+        f_mid = eval(mid)?;
 
         if f_mid.abs() <= spec.tolerance_pv.max(0.0) {
             converged = true;
@@ -279,7 +272,6 @@ pub fn calibrate_parameter_to_market(
     let calibrated_merton = with_parameter(base_merton, spec.parameter, mid)?;
     Ok(MertonMcCalibrationOutput {
         calibrated_merton,
-        calibrated_pv: pv_mid,
         target_pv,
         residual_pv: f_mid,
         iterations,

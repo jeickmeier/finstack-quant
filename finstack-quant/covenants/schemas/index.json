@@ -71,15 +71,6 @@
       "summary": "A projected covenant breach.",
       "title": "FutureBreach",
       "type_name": "FutureBreach"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/covenants/1/hash_map_metric_source.schema.json",
-      "bytes": 496,
-      "kind": "input",
-      "path": "schemas/covenants/1/hash_map_metric_source.schema.json",
-      "summary": "Map-backed metric source for tests, bindings, and simple callers.",
-      "title": "HashMapMetricSource",
-      "type_name": "HashMapMetricSource"
     }
   ],
   "schema_index_version": 1

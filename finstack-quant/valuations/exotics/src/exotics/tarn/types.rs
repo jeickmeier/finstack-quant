@@ -84,9 +84,6 @@ pub struct Tarn {
     pub forward_curve_id: CurveId,
     /// Discount curve ID for PV calculations.
     pub discount_curve_id: CurveId,
-    /// Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vol_surface_id: Option<CurveId>,
     /// Day count convention for coupon accrual.
     pub day_count: DayCount,
     /// Instrument-owned pricing inputs.
@@ -199,7 +196,6 @@ impl Tarn {
             index_tenor: Tenor::semi_annual(),
             forward_curve_id: CurveId::new("USD-SOFR-6M"),
             discount_curve_id: CurveId::new("USD-OIS"),
-            vol_surface_id: Some(CurveId::new("USD-SOFR-HW-VOL")),
             day_count: DayCount::Act360,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
@@ -233,15 +229,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for Tarn {
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(self.discount_curve_id.clone());
         deps.add_forward_curve(self.forward_curve_id.clone());
-        if let Some(vol_surface_id) = &self.vol_surface_id {
-            deps.add_volatility_dependency(
-                finstack_quant_valuations_core::instruments::VolatilityDependency::new(
-                    vol_surface_id.clone(),
-                    None,
-                    None,
-                ),
-            );
-        }
         Ok(deps)
     }
 
@@ -292,7 +279,6 @@ mod tests {
             index_tenor: Tenor::semi_annual(),
             forward_curve_id: CurveId::new("USD-SOFR-6M"),
             discount_curve_id: CurveId::new("USD-OIS"),
-            vol_surface_id: Some(CurveId::new("USD-SOFR-HW-VOL")),
             day_count: DayCount::Act360,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),

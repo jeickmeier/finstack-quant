@@ -29,7 +29,7 @@ leaf `mod.rs` rustdoc.
 | `fx_future_option/` | Options on listed FX futures | Listed-future option lifecycle and settlement terms |
 | `fx_swap/` | FX swaps with near and far legs | Near leg at spot, far leg at the CIP forward; standard far maturities use calendar `Tenor`, explicit business-day roll and EOM policy |
 | `ndf/` | Non-deliverable forwards on restricted pairs | `NdfQuoteConvention::BasePerSettlement` (default, standard for Asian NDFs) or `SettlementPerBase`; typed `NdfFixingSource` (`Pboc`, `Cnhfix`, `Rbi`, `Kftc`, `Ptax`, `Taifx`, `PhpBval`, `Jisdor`, `Bnm`, `Other`). Standard maturities use calendar `Tenor`; post-fixing valuation requires an observed rate after the fixing date |
-| `fx_option/` | Same-day cash-settled European FX calls and puts | Garman–Kohlhagen (1983). The shape is structurally European and has no physical-settlement mode. `FxDeltaConvention` records venue, premium currency and quoted delta kind; metrics expose spot, forward, premium-adjusted spot and premium-adjusted forward delta separately |
+| `fx_option/` | Same-day cash-settled European FX calls and puts | Garman–Kohlhagen (1983). The shape is structurally European and has no physical-settlement mode. `FxDeltaConvention` records the premium currency; metrics expose spot, forward, premium-adjusted spot and premium-adjusted forward delta separately |
 | `fx_barrier_option/` | Knock-in / knock-out FX barriers | `Monitoring::Continuous` uses Reiner–Rubinstein (1991); `Monitoring::Discrete { observation_dates }` uses GBM Monte Carlo and observes only contractual dates. MC results carry standard error, path counts, seed, time grid and variance-reduction diagnostics |
 | `fx_digital_option/` | FX binaries | `DigitalPayoutType::CashOrNothing` (fixed cash in the payout currency) or `AssetOrNothing` (one unit of the base currency), Garman–Kohlhagen forms. Cash call + cash put = discounted payout |
 | `fx_touch_option/` | One-touch and no-touch (American binaries) | `TouchType` = `OneTouch` / `NoTouch`; `BarrierDirection` sets η. One-touch supports `AtHit` or `AtExpiry`; no-touch is valid only with `AtExpiry`. Rubinstein–Reiner (1991) closed form assumes continuous monitoring |
@@ -55,7 +55,7 @@ root exports only the `FX` family static. Headline types are also flat at
 option's `BarrierDirection` and `PayoutTiming` are `finstack_quant_core::types`.
 
 Family-path-only types include `fx_option::{FxDeltaConvention,
-FxDeltaConventionKind, FxOptionBuilder}`,
+FxOptionBuilder}`,
 `fx_forward::FxForwardBuilder`, `fx_variance_swap::FxVarianceSwapBuilder` and
 `ndf::NdfFixingSource`; `NdfQuoteConvention` and the barrier `Monitoring`
 are re-exported at `finstack_quant_valuations::instruments` (`Monitoring`
@@ -100,7 +100,7 @@ reached through the standard metric registry.
   the `ValuationResult`, satisfying the workspace FX-policy-visibility
   invariant. A new FX instrument that triangulates should do the same.
 - **Delta conventions are explicit.** `FxOption::delta_convention` records the
-  pair's venue convention and premium currency. Metrics report unadjusted spot
+  premium currency. Metrics report unadjusted spot
   and forward delta plus distinct premium-adjusted spot and forward delta.
 - **Event dates are end-of-day.** Fixing, expiry, delivery and settlement remain
   live on their contractual date and are extinguished on the following

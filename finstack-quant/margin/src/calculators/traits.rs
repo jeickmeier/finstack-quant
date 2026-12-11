@@ -281,7 +281,7 @@ impl ImResult {
 ///         let im = Money::new(mtm.amount().abs() * self.fixed_rate, mtm.currency()).expect("valid money fixture");
 ///         Ok(ImResult::simple(
 ///             im,
-///             ImMethodology::InternalModel,
+///             ImMethodology::Schedule,
 ///             as_of,
 ///             10,
 ///         ))

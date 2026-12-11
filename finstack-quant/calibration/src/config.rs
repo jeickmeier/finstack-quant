@@ -280,9 +280,6 @@ pub struct DiscountCurveSolveConfig {
     pub df_hard_max: f64,
     /// Whether to use a sequential bootstrap to seed a global solve.
     pub bootstrap_seed_global_solve: bool,
-    /// Override final-curve monotonicity enforcement (None = policy-driven).
-    #[serde(default)]
-    pub allow_non_monotonic_final: Option<bool>,
     /// Weighting scheme for global solve residuals.
     #[serde(default)]
     pub weighting_scheme: ResidualWeightingScheme,
@@ -311,7 +308,6 @@ impl Default for DiscountCurveSolveConfig {
             df_hard_min: 1e-12,
             df_hard_max: 1e6,
             bootstrap_seed_global_solve: true,
-            allow_non_monotonic_final: None,
             weighting_scheme: ResidualWeightingScheme::default(),
             // `jacobian_step_size` is used as a *relative* bump size (h = max(eps, |p|*eps)).
             // For typical discount-curve zero rates (~1-5%), `1e-8` can make PV differences

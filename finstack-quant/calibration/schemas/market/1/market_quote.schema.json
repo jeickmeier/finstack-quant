@@ -97,21 +97,6 @@
       "description": "Stable identifier for an Interest Rate Future contract (e.g., \"CME:SR3\").\n\nUsed to look up [`IrFutureConventions`](crate::market::conventions::IrFutureConventions)\nfrom the convention registry.",
       "type": "string"
     },
-    "OptionType": {
-      "description": "Option payoff direction used by analytical and numerical model engines.",
-      "oneOf": [
-        {
-          "const": "call",
-          "description": "Call option.",
-          "type": "string"
-        },
-        {
-          "const": "put",
-          "description": "Put option.",
-          "type": "string"
-        }
-      ]
-    },
     "Pillar": {
       "description": "The maturity pillar of a quote.\n\nThe pillar represents the maturity of the instrument referenced by the quote. OTC instruments\n(swaps, deposits) typically use `Tenor` (e.g., \"5Y\") to allow rolling headers that automatically\nadjust as the valuation date changes. Futures or bespoke runs may use `Date` to pin a specific\nmaturity date.\n\nThe JSON wire form is externally tagged: `{\"tenor\": {\"count\": 5, \"unit\": \"years\"}}`\nor `{\"date\": \"2029-06-20\"}`. A bare string such as `\"5Y\"` is rejected.\n\n# Examples\n\nUsing a tenor pillar:\n```rust\nuse finstack_quant_calibration::quotes::Pillar;\n\n# fn example() -> finstack_quant_core::Result<()> {\nlet pillar = Pillar::Tenor(\"5Y\".parse()?);\n# Ok(())\n# }\n```\n\nUsing a date pillar:\n```rust\nuse finstack_quant_calibration::quotes::Pillar;\nuse finstack_quant_core::dates::Date;\n\nlet pillar = Pillar::Date(Date::from_calendar_date(2029, time::Month::June, 20).unwrap());\n```",
       "oneOf": [
@@ -739,10 +724,6 @@
                   "$ref": "#/$defs/QuoteId",
                   "description": "Unique identifier for the quote."
                 },
-                "option_type": {
-                  "$ref": "#/$defs/OptionType",
-                  "description": "Option type (Call or Put)."
-                },
                 "strike": {
                   "description": "Strike",
                   "format": "double",
@@ -753,7 +734,7 @@
                   "description": "Underlying identifier"
                 },
                 "vol": {
-                  "description": "Implied volatility in decimal units (for example, `0.20` for 20%).",
+                  "description": "Implied volatility in decimal units (for example, `0.20` for 20%).\n\nCalls and puts at one strike share a Black implied volatility\nunder put-call parity, so the quote carries no payoff direction.",
                   "format": "double",
                   "type": "number"
                 }
@@ -763,8 +744,7 @@
                 "underlying",
                 "expiry",
                 "strike",
-                "vol",
-                "option_type"
+                "vol"
               ],
               "type": "object"
             }

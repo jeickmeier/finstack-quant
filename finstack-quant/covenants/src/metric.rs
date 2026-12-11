@@ -1,7 +1,6 @@
 //! Covenant operating metric identifiers and metric lookup sources.
 
 use finstack_quant_core::FxHashMap;
-use serde::{Deserialize, Serialize};
 
 mod metric_id {
     /// Marker for [`CovenantMetricId`].
@@ -33,8 +32,10 @@ pub trait CovenantMetricSource: Send + Sync {
 }
 
 /// Map-backed metric source for tests, bindings, and simple callers.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+///
+/// Hosts pass a plain `{metric_id: number}` map: see [`Self::from_pairs`] and
+/// [`Self::from_json`].
+#[derive(Debug, Clone, Default)]
 pub struct HashMapMetricSource {
     metrics: FxHashMap<CovenantMetricId, f64>,
 }

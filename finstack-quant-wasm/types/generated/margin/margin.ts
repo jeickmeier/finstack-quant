@@ -67,7 +67,7 @@ export type CorrelationScenario = "low" | "medium" | "high";
  * schedule approach may be used. SIMM is the industry standard for large
  * dealers due to its risk-sensitivity.
  */
-export type ImMethodology = "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+export type ImMethodology = "haircut" | "simm" | "schedule" | "clearing_house";
 /**
  * Margin call frequency.
  *

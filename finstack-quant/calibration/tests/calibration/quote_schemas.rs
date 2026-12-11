@@ -16,7 +16,6 @@ use finstack_quant_calibration::quotes::{Pillar, QuoteId};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_core::types::UnderlyingId;
-use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::market::conventions::ids::{
     CdsConventionKey, CdsDocClause, InflationSwapConventionId, XccyConventionId,
 };
@@ -257,7 +256,6 @@ fn quote_serialization_roundtrip() {
         expiry: d(2024, time::Month::December, 20),
         strike: 4500.0,
         vol: 0.20,
-        option_type: OptionType::Call,
     };
     let vol_json = serde_json::to_string(&vol).expect("serialize vol");
     let vol_parsed: VolQuote = serde_json::from_str(&vol_json).expect("deserialize vol");
@@ -369,7 +367,6 @@ fn quote_denies_unknown_fields() {
         "expiry": "2024-12-20",
         "strike": 4500.0,
         "vol": 0.20,
-        "option_type": "call",
         "convention": "USD-EQUITY",
         "extra": 123
       }

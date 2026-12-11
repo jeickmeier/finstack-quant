@@ -558,9 +558,11 @@ class VolQuote(_FactoryOnly):
         expiry: str,
         strike: float,
         vol: float,
-        option_type: Literal["call", "put"] | None = None,
     ) -> VolQuote:
         """Build a listed-option implied-volatility quote.
+
+        Calls and puts at one strike share a Black implied volatility under
+        put-call parity, so the quote carries no payoff direction.
 
         Parameters
         ----------
@@ -574,9 +576,6 @@ class VolQuote(_FactoryOnly):
             Absolute strike in the underlying's price units.
         vol : float
             Black implied volatility, annualized decimal (``0.2`` for 20%).
-        option_type : str | None, default None
-            ``"call"`` or ``"put"``. ``None`` uses the Rust authoring default
-            ``VolQuote::DEFAULT_OPTION_TYPE`` (``"call"``).
 
         Returns
         -------
@@ -586,13 +585,12 @@ class VolQuote(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a field is empty, ``vol`` is not positive, or ``option_type`` is
-            not recognized.
+            If a field is empty or ``vol`` is not positive.
 
         Examples:
         --------
         >>> from finstack_quant.calibration import VolQuote
-        >>> VolQuote.option_vol("v1", "SPX", "2026-01-15", 4500.0, 0.18, "put").type
+        >>> VolQuote.option_vol("v1", "SPX", "2026-01-15", 4500.0, 0.18).type
         'option_vol'
 
         """

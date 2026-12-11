@@ -195,12 +195,6 @@ getters!(JsRepo, "Repo", |i| {
     /// Read the contract's haircut.
     /// @returns Haircut percentage (as decimal, e.g., 0.02 = 2%)
     haircut as haircut: "number" => json(i.haircut),
-    /// Read the contract's repo type.
-    /// @returns Type of repo
-    repo_type as repoType: "generated.valuations.Repo['repo_type']" => json(i.repo_type),
-    /// Read the contract's triparty.
-    /// @returns Whether this is a tri-party repo
-    triparty as triparty: "boolean" => json(i.triparty),
     /// Read the contract's day count.
     /// @returns Day count convention for interest calculations
     day_count as dayCount: "DayCount" => day_count(i.day_count),
@@ -274,16 +268,6 @@ setters!(JsRepoBuilder, "RepoBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     haircut as haircut: "number" => js_f64,
-    /// Set the contract's repo type.
-    /// @param value - Type of repo
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    repo_type as repoType: "generated.valuations.Repo['repo_type']" => js_wire,
-    /// Set the contract's triparty.
-    /// @param value - Whether this is a tri-party repo
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    triparty as triparty: "boolean" => js_bool,
     /// Set the contract's business day convention.
     /// @param value - Business day convention
     /// @returns The active builder.

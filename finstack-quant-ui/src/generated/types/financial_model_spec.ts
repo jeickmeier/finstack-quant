@@ -14935,7 +14935,7 @@ export interface DD935E8Af56B4A92Db192 {
    *
    * Options include SIMM, regulatory schedule, or CCP methodology.
    */
-  methodology: "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+  methodology: "haircut" | "simm" | "schedule" | "clearing_house";
   /**
    * Margin Period of Risk in business days.
    *
@@ -16408,6 +16408,9 @@ export interface DB559Ae4814037C7E11Ce4 {
 /**
  * Interest rate option instrument.
  *
+ * Every caplet and floorlet is European and cash-settled; the contract has no
+ * exercise-style or settlement election.
+ *
  * # Pre-1.0 API evolution
  *
  * Compounded-RFR contractual terms and contractual spread are typed public
@@ -16678,10 +16681,6 @@ export interface DB925Ced0Cbd67041A76F {
    */
   discount_curve_id: string;
   /**
-   * Exercise style (defaults to European; caps/floors are virtually always European)
-   */
-  exercise_style?: "european" | "american" | "bermudan";
-  /**
    * A phantom-typed identifier that prevents mixing different kinds of IDs.
    *
    * This type wraps a string identifier with a phantom type parameter to ensure
@@ -16800,10 +16799,6 @@ export interface DB925Ced0Cbd67041A76F {
    */
   rate_option_type: "cap" | "floor" | "caplet" | "floorlet";
   scenario_pricing_overrides?: DB559Ae4814037C7E11Ce5;
-  /**
-   * Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)
-   */
-  settlement?: "physical" | "cash";
   /**
    * Exact decimal encoded only as a JSON string.
    *

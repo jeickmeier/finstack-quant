@@ -364,36 +364,6 @@ class CapFloor(_FactoryOnly):
         """
         ...
     @property
-    def exercise_style(self) -> str:
-        """
-        Exercise style (serde string).
-
-        Returns
-        -------
-        str
-            ``"european"`` unless overridden.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def settlement(self) -> str:
-        """
-        Settlement type (serde string).
-
-        Returns
-        -------
-        str
-            ``"cash"`` unless overridden.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
     def discount_curve_id(self) -> str:
         """
         Discount curve identifier.
@@ -936,46 +906,6 @@ class CapFloorBuilder(_FactoryOnly):
         ------
         ValueError
             If the builder was already consumed by ``build()``.
-        """
-        ...
-    def exercise_style(self, value: str) -> CapFloorBuilder:
-        """
-        Set the exercise style.
-
-        Parameters
-        ----------
-        value : str
-            Exercise style (serde string). Default ``"european"``.
-
-        Returns
-        -------
-        CapFloorBuilder
-            ``self``, for chaining.
-
-        Raises
-        ------
-        ValueError
-            If the builder was already consumed by ``build()`` or ``value`` is not a recognized name.
-        """
-        ...
-    def settlement(self, value: str) -> CapFloorBuilder:
-        """
-        Set the settlement type.
-
-        Parameters
-        ----------
-        value : str
-            Settlement type (serde string). Default ``"cash"``.
-
-        Returns
-        -------
-        CapFloorBuilder
-            ``self``, for chaining.
-
-        Raises
-        ------
-        ValueError
-            If the builder was already consumed by ``build()`` or ``value`` is not a recognized name.
         """
         ...
     def discount_curve_id(self, value: str) -> CapFloorBuilder:

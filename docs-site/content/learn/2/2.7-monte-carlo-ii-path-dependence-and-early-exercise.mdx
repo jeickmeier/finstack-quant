@@ -497,7 +497,6 @@ bermudan = (
     .underlying_fixed_leg(fixed_leg)
     .underlying_float_leg(float_leg)
     .exercise_schedule({"exercise_dates": ["2028-01-18", "2029-01-16"], "lockout_end": None})
-    .bermudan_type("co_terminal")
     .vol_surface_id("USD-SWPNVOL")
     .instrument_pricing_overrides({
         "model_config": {

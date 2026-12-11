@@ -539,7 +539,7 @@ fn fx_delta_vol_surface_option_is_attributed_by_every_repricing_method() {
     use finstack_quant_core::types::{CurveId, InstrumentId};
     use finstack_quant_valuations::instruments::fx::FxSpotBasis;
     use finstack_quant_valuations::instruments::fx::fx_option::{
-        FxDeltaConvention, FxDeltaConventionKind, FxOption, FxOptionDelivery,
+        FxDeltaConvention, FxOption, FxOptionDelivery,
     };
 
     let start = date!(2025 - 01 - 02);
@@ -595,9 +595,7 @@ fn fx_delta_vol_surface_option_is_attributed_by_every_repricing_method() {
         .quote_currency(Currency::USD)
         .strike(1.22)
         .option_type(OptionType::Call)
-        .delta_convention(
-            FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test").unwrap(),
-        )
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
         .expiry(date!(2025 - 07 - 02))
         .day_count(DayCount::Act365F)
         .notional(Money::new(1_000_000.0, Currency::EUR).unwrap())

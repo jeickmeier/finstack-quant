@@ -2,52 +2,17 @@
   "$defs": {
     "FxDeltaConvention": {
       "additionalProperties": false,
-      "description": "Explicit venue and premium-currency convention for FX delta reporting.",
+      "description": "Premium-currency convention for FX delta reporting.\n\nThe premium currency decides whether premium-adjusted deltas apply; the\ndelta metrics report every quoting convention (spot, forward and their\npremium-adjusted forms) as separate metrics.",
       "properties": {
-        "kind": {
-          "$ref": "#/$defs/FxDeltaConventionKind",
-          "description": "Delta convention quoted by the venue."
-        },
         "premium_currency": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
           "description": "Currency in which the option premium is paid."
-        },
-        "venue": {
-          "description": "Non-empty market venue or quoting-source identifier.",
-          "type": "string"
         }
       },
       "required": [
-        "kind",
-        "premium_currency",
-        "venue"
+        "premium_currency"
       ],
       "type": "object"
-    },
-    "FxDeltaConventionKind": {
-      "description": "Pair/venue FX delta quoting convention selected by the contract.",
-      "oneOf": [
-        {
-          "const": "spot",
-          "description": "Unadjusted spot delta.",
-          "type": "string"
-        },
-        {
-          "const": "forward",
-          "description": "Unadjusted forward delta.",
-          "type": "string"
-        },
-        {
-          "const": "premium_adjusted_spot",
-          "description": "Premium-adjusted spot delta.",
-          "type": "string"
-        },
-        {
-          "const": "premium_adjusted_forward",
-          "description": "Premium-adjusted forward delta.",
-          "type": "string"
-        }
-      ]
     },
     "FxOption": {
       "additionalProperties": false,
@@ -72,7 +37,7 @@
         },
         "delta_convention": {
           "$ref": "#/$defs/FxDeltaConvention",
-          "description": "Pair/venue delta convention and premium currency."
+          "description": "Premium-currency convention for the premium-adjusted delta metrics."
         },
         "domestic_discount_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -302,9 +267,7 @@
             "type": "cash_at_expiry"
           },
           "delta_convention": {
-            "kind": "forward",
-            "premium_currency": "USD",
-            "venue": "generic_interbank"
+            "premium_currency": "USD"
           },
           "domestic_discount_curve_id": "USD-OIS",
           "expiry": "2030-06-21",

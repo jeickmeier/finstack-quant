@@ -219,7 +219,6 @@ def compute() -> dict[str, Any]:
             str(ImMethodology.HAIRCUT),
             str(ImMethodology.SIMM),
             str(ImMethodology.SCHEDULE),
-            str(ImMethodology.INTERNAL_MODEL),
             str(ImMethodology.CLEARING_HOUSE),
             str(ImMethodology.from_name("simm")),
         ],

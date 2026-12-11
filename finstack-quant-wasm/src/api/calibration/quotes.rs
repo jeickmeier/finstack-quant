@@ -264,13 +264,12 @@ pub fn cds_quote_upfront(
 /// @param expiry - ISO-8601 option expiry date.
 /// @param strike - Absolute strike in underlying price units.
 /// @param vol - Black implied volatility as an annualized decimal (`0.28` is 28%).
-/// @param optionType - `"call"` or `"put"`; defaults to `"call"`.
 /// @returns A validated `VolQuote` object tagged `option_vol`.
 ///
 /// # Errors
 ///
 /// Throws a `TypeError` (`kind: "invalid_type"`) for a wrong argument type and
-/// a `FinstackError` (`kind: "validation"`) if the expiry is not an ISO-8601 date, the option type is unknown or a numeric input is invalid.
+/// a `FinstackError` (`kind: "validation"`) if the expiry is not an ISO-8601 date or a numeric input is invalid.
 #[wasm_bindgen(js_name = volQuoteOptionVol, unchecked_return_type = "generated.calibration.VolQuote")]
 pub fn vol_quote_option_vol(
     #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -278,20 +277,13 @@ pub fn vol_quote_option_vol(
     #[wasm_bindgen(unchecked_param_type = "string")] expiry: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] vol: JsValue,
-    #[wasm_bindgen(
-        js_name = "optionType",
-        unchecked_optional_param_type = "string | null"
-    )]
-    option_type: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let option_type = js_opt_string(option_type.as_ref(), "optionType")?;
     let quote = VolQuote::option_vol(
         js_string(&id, "id")?,
         js_string(&underlying, "underlying")?,
         js_date(&expiry, "expiry")?,
         js_f64(&strike, "strike")?,
         js_f64(&vol, "vol")?,
-        option_type.as_deref(),
     )
     .map_err(to_js_err)?;
     to_js_value(&quote)

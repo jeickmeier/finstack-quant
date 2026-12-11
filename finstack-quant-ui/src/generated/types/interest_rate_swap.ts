@@ -1364,7 +1364,7 @@ export interface D_71C7Dfd12D3C79D088E8 {
    *
    * Options include SIMM, regulatory schedule, or CCP methodology.
    */
-  methodology: "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+  methodology: "haircut" | "simm" | "schedule" | "clearing_house";
   /**
    * Margin Period of Risk in business days.
    *

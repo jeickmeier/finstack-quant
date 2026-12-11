@@ -1568,11 +1568,6 @@
           "const": "xccy_basis",
           "type": "string"
         },
-        "method": {
-          "$ref": "#/$defs/CalibrationMethod",
-          "default": "bootstrap",
-          "description": "Sequential bootstrap method. `GlobalSolve` is unsupported and rejected."
-        },
         "rate_anchor_collateral": {
           "additionalProperties": {
             "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json"

@@ -20,7 +20,7 @@ use finstack_quant_test_utils::assert::approx_eq;
 pub use finstack_quant_test_utils::assert::in_range;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_fx::fx_option::{FxDeltaConvention, FxDeltaConventionKind, FxOption};
+use finstack_quant_valuations_fx::fx_option::{FxDeltaConvention, FxOption};
 use std::sync::Arc;
 
 /// Standard currency pairs for testing.
@@ -153,10 +153,7 @@ pub fn build_call_option(_as_of: Date, expiry: Date, strike: f64, notional: f64)
         .quote_currency(QUOTE)
         .strike(strike)
         .option_type(OptionType::Call)
-        .delta_convention(
-            FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test")
-                .expect("valid delta convention"),
-        )
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
         .expiry(expiry)
         .day_count(DayCount::Act365F)
         .notional(Money::new(notional, BASE).expect("valid money fixture"))
@@ -178,10 +175,7 @@ pub fn build_put_option(_as_of: Date, expiry: Date, strike: f64, notional: f64) 
         .quote_currency(QUOTE)
         .strike(strike)
         .option_type(OptionType::Put)
-        .delta_convention(
-            FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test")
-                .expect("valid delta convention"),
-        )
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
         .expiry(expiry)
         .day_count(DayCount::Act365F)
         .notional(Money::new(notional, BASE).expect("valid money fixture"))

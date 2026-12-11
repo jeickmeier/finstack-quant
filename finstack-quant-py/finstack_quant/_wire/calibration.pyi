@@ -1271,11 +1271,6 @@ NsVariant: TypeAlias = Literal["ns", "nss"]
 Nelson-Siegel model variant selector.
 """
 
-OptionType: TypeAlias = Literal["call", "put"]
-"""
-Option payoff direction used by analytical and numerical model engines.
-"""
-
 class OvernightProjection(TypedDict):
     """
     A named overnight projection role supplied by the fitted discount evaluator.
@@ -2834,10 +2829,6 @@ class StepParamsXccyBasis(TypedDict):
     only when explicitly requested.
     """
     kind: Literal["xccy_basis"]
-    method: NotRequired[CalibrationMethod]
-    """
-    Sequential bootstrap method. `GlobalSolve` is unsupported and rejected.
-    """
     rate_anchor_collateral: NotRequired[dict[str, Currency]]
     """
     Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.
@@ -3293,10 +3284,6 @@ class OptionVol(TypedDict):
     """
     Unique identifier for the quote.
     """
-    option_type: OptionType
-    """
-    Option type (Call or Put).
-    """
     strike: float
     """
     Strike
@@ -3308,6 +3295,9 @@ class OptionVol(TypedDict):
     vol: float
     """
     Implied volatility in decimal units (for example, `0.20` for 20%).
+
+    Calls and puts at one strike share a Black implied volatility
+    under put-call parity, so the quote carries no payoff direction.
     """
 
 class VolQuoteOptionVol(TypedDict):
@@ -4195,10 +4185,6 @@ class CalibrationStepXccyBasis(TypedDict):
     only when explicitly requested.
     """
     kind: Literal["xccy_basis"]
-    method: NotRequired[CalibrationMethod]
-    """
-    Sequential bootstrap method. `GlobalSolve` is unsupported and rejected.
-    """
     rate_anchor_collateral: NotRequired[dict[str, Currency]]
     """
     Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.
@@ -4740,10 +4726,6 @@ class DiscountCurveSolveConfig(TypedDict):
     - Scan and finite-difference step sizes are finite and strictly positive
     """
 
-    allow_non_monotonic_final: NotRequired[bool | None]
-    """
-    Override final-curve monotonicity enforcement (None = policy-driven).
-    """
     bootstrap_seed_global_solve: NotRequired[bool]
     """
     Whether to use a sequential bootstrap to seed a global solve.
@@ -7456,7 +7438,6 @@ __all__ = [
     "MarketScalar",
     "NelsonSiegelModel",
     "NsVariant",
-    "OptionType",
     "OvernightProjection",
     "PiecewiseConstantCurve",
     "PiecewiseLinearAdjustment",

@@ -14508,17 +14508,6 @@ export type BasketExpense =
       type: "accrued";
     };
 /**
- * Co-terminal vs non-co-terminal Bermudan exercise.
- *
- * This distinction affects pricing methodology and calibration:
- * - Co-terminal: All exercise dates lead to the same swap end date
- * - Non-co-terminal: Each exercise date may have a different remaining swap tenor
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "BermudanType".
- */
-export type BermudanType = "co_terminal" | "non_co_terminal";
-/**
  * Binary operators for expressions.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
@@ -15600,13 +15589,6 @@ export type FutureOptionSettlement =
  */
 export type FxConversionPolicy = "cashflow_date" | "period_end";
 /**
- * Pair/venue FX delta quoting convention selected by the contract.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "FxDeltaConventionKind".
- */
-export type FxDeltaConventionKind = "spot" | "forward" | "premium_adjusted_spot" | "premium_adjusted_forward";
-/**
  * Settlement profile of the FX option.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
@@ -15664,7 +15646,7 @@ export type FxSpotBasis =
  * This interface was referenced by `SharedDefs`'s JSON-Schema
  * via the `definition` "ImMethodology".
  */
-export type ImMethodology = "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+export type ImMethodology = "haircut" | "simm" | "schedule" | "clearing_house";
 /**
  * Pricing mode for CDS indices.
  *
@@ -15678,7 +15660,7 @@ export type IndexPricing = "single_curve" | "constituents";
  * This interface was referenced by `SharedDefs`'s JSON-Schema
  * via the `definition` "IndexationMethod".
  */
-export type IndexationMethod = "canadian" | "tips" | "uk" | "french" | "japanese";
+export type IndexationMethod = "canadian" | "tips" | "uk" | "french";
 /**
  * Expiry convention of the annualized inflation-option volatility surface.
  *
@@ -16278,13 +16260,6 @@ export type RepoDayCountWire = "act_360" | "act_365f";
  * via the `definition` "RepoMarginType".
  */
 export type RepoMarginType = "none" | "mark_to_market" | "net_exposure" | "triparty";
-/**
- * Type of repurchase agreement.
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "RepoType".
- */
-export type RepoType = "term" | "open" | "overnight";
 /**
  * Where the interest earned on the deal reserve account is paid.
  *
@@ -17546,10 +17521,9 @@ export interface SharedDefs {
   BasketConstituent?: BasketConstituent;
   BasketExpense?: BasketExpense;
   BasketPricingConfig?: BasketPricingConfig1;
-  BermudanCallProvision?: BermudanCallProvision;
+  BermudanCallProvision?: BermudanCallProvision1;
   BermudanSchedule?: BermudanSchedule1;
   BermudanSwaption?: BermudanSwaption;
-  BermudanType?: BermudanType;
   BinOp?: BinOp;
   Bond?: Bond;
   BondFuture?: BondFuture;
@@ -17713,7 +17687,6 @@ export interface SharedDefs {
   FxBarrierOption?: FxBarrierOption;
   FxConversionPolicy?: FxConversionPolicy;
   FxDeltaConvention?: FxDeltaConvention1;
-  FxDeltaConventionKind?: FxDeltaConventionKind;
   FxDigitalOption?: FxDigitalOption;
   FxForward?: FxForward;
   FxFuture?: FxFuture;
@@ -17847,7 +17820,6 @@ export interface SharedDefs {
   RepoDayCountWire?: RepoDayCountWire;
   RepoMarginSpec?: RepoMarginSpec;
   RepoMarginType?: RepoMarginType;
-  RepoType?: RepoType;
   ReserveAccountSpec?: ReserveAccountSpec;
   ReserveInterestDestination?: ReserveInterestDestination;
   ReserveTarget?: ReserveTarget;
@@ -33294,7 +33266,7 @@ export interface InflationLinkedBond {
   /**
    * Indexation method
    */
-  indexation_method: "canadian" | "tips" | "uk" | "french" | "japanese";
+  indexation_method: "canadian" | "tips" | "uk" | "french";
   inflation_index_id: Id49;
   instrument_pricing_overrides?: InstrumentPricingOverrides12;
   issue_date: Date59;
@@ -34489,7 +34461,7 @@ export interface ImParameters {
    *
    * Options include SIMM, regulatory schedule, or CCP methodology.
    */
-  methodology: "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+  methodology: "haircut" | "simm" | "schedule" | "clearing_house";
   /**
    * Margin Period of Risk in business days.
    *
@@ -38018,7 +37990,7 @@ export interface FloatLegSpec4 {
  *
  * ```
  * use finstack_quant_valuations_rates::swaption::{
- *     BermudanSwaption, BermudanSchedule, BermudanType,
+ *     BermudanSwaption, BermudanSchedule,
  * };
  * use finstack_quant_valuations_core::instruments::SettlementType;
  *
@@ -38031,10 +38003,6 @@ export interface FloatLegSpec4 {
  */
 export interface BermudanSwaption {
   attributes: Attributes22;
-  /**
-   * Co-terminal or non-co-terminal exercise
-   */
-  bermudan_type: "co_terminal" | "non_co_terminal";
   exercise_schedule: BermudanSchedule;
   id: Id71;
   instrument_pricing_overrides?: InstrumentPricingOverrides21;
@@ -38954,6 +38922,9 @@ export interface FutureOptionExercise {
 /**
  * Interest rate option instrument.
  *
+ * Every caplet and floorlet is European and cash-settled; the contract has no
+ * exercise-style or settlement election.
+ *
  * # Pre-1.0 API evolution
  *
  * Compounded-RFR contractual terms and contractual spread are typed public
@@ -38974,10 +38945,6 @@ export interface CapFloor {
   calendar_id?: Id9 | null;
   day_count: DayCount24;
   discount_curve_id: Id78;
-  /**
-   * Exercise style (defaults to European; caps/floors are virtually always European)
-   */
-  exercise_style?: "european" | "american" | "bermudan";
   forward_curve_id: Id79;
   frequency: Tenor13;
   id: Id80;
@@ -39014,10 +38981,6 @@ export interface CapFloor {
    */
   rate_option_type: "cap" | "floor" | "caplet" | "floorlet";
   scenario_pricing_overrides?: ScenarioPricingOverrides24;
-  /**
-   * Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)
-   */
-  settlement?: "physical" | "cash";
   spread_bp?: Decimal25;
   start_date: Date80;
   strike: Decimal26;
@@ -40490,16 +40453,8 @@ export interface Repo {
   maturity: Date87;
   metric_pricing_overrides?: MetricPricingOverrides28;
   repo_rate: Decimal31;
-  /**
-   * Type of repo
-   */
-  repo_type: "term" | "open" | "overnight";
   scenario_pricing_overrides?: ScenarioPricingOverrides28;
   start_date: Date88;
-  /**
-   * Whether this is a tri-party repo
-   */
-  triparty: boolean;
 }
 /**
  * Attributes for scenario selection and tagging
@@ -45299,18 +45254,10 @@ export interface Attributes44 {
   tags?: string[];
 }
 /**
- * Pair/venue delta convention and premium currency.
+ * Premium-currency convention for the premium-adjusted delta metrics.
  */
 export interface FxDeltaConvention {
-  /**
-   * Delta convention quoted by the venue.
-   */
-  kind: "spot" | "forward" | "premium_adjusted_spot" | "premium_adjusted_forward";
   premium_currency: Currency21;
-  /**
-   * Non-empty market venue or quoting-source identifier.
-   */
-  venue: string;
 }
 /**
  * Instrument-owned pricing inputs.
@@ -50644,10 +50591,6 @@ export interface Tarn {
    * future coupon date without coupon accrual.
    */
   target_coupon: number;
-  /**
-   * Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-   */
-  vol_surface_id?: Id9 | null;
 }
 /**
  * Attributes for scenario selection.
@@ -50952,10 +50895,6 @@ export interface ScenarioPricingOverrides64 {
 export interface Snowball {
   attributes: Attributes66;
   /**
-   * Optional Bermudan call provision.
-   */
-  call_provision?: BermudanCallProvision | null;
-  /**
    * Optional cap on each period coupon.
    */
   coupon_cap?: number | null;
@@ -50992,10 +50931,6 @@ export interface Snowball {
    * Snowball or inverse floater variant.
    */
   variant: "snowball" | "inverse_floater";
-  /**
-   * Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-   */
-  vol_surface_id?: Id9 | null;
 }
 /**
  * Attributes.
@@ -51011,31 +50946,6 @@ export interface Attributes66 {
    * User-defined tags for categorization.
    */
   tags?: string[];
-}
-/**
- * Bermudan call provision for callable exotics.
- *
- * Allows the issuer to terminate the note on specified call dates
- * at a specified call price (typically par).
- *
- * This interface was referenced by `SharedDefs`'s JSON-Schema
- * via the `definition` "BermudanCallProvision".
- */
-export interface BermudanCallProvision {
-  /**
-   * Dates on which the issuer can call (must be sorted ascending).
-   */
-  call_dates: Date1[];
-  /**
-   * End of the no-call (lockout) period. Call dates on or before this
-   * date are dropped (exclusive bound); `None` means no lockout.
-   */
-  lockout_end?: Date1 | null;
-  /**
-   * Redemption price in percent of par (`100.0` = par). The pricer pays
-   * `notional * price_pct_of_par / 100` at exercise.
-   */
-  price_pct_of_par: number;
 }
 /**
  * Parsed financial tenor.
@@ -53535,7 +53445,7 @@ export interface ValuationDiscounts {
  */
 export interface CallableRangeAccrual {
   attributes: Attributes73;
-  call_provision: BermudanCallProvision1;
+  call_provision: BermudanCallProvision;
   id: Id235;
   instrument_pricing_overrides?: InstrumentPricingOverrides72;
   metric_pricing_overrides?: MetricPricingOverrides72;
@@ -53558,12 +53468,9 @@ export interface Attributes73 {
   tags?: string[];
 }
 /**
- * Bermudan call provision for callable exotics.
- *
- * Allows the issuer to terminate the note on specified call dates
- * at a specified call price (typically par).
+ * Bermudan call provision.
  */
-export interface BermudanCallProvision1 {
+export interface BermudanCallProvision {
   /**
    * Dates on which the issuer can call (must be sorted ascending).
    */
@@ -59289,6 +59196,31 @@ export interface BasketPricingConfig1 {
   fx_policy: "cashflow_date" | "period_end";
 }
 /**
+ * Bermudan call provision for callable exotics.
+ *
+ * Allows the issuer to terminate the note on specified call dates
+ * at a specified call price (typically par).
+ *
+ * This interface was referenced by `SharedDefs`'s JSON-Schema
+ * via the `definition` "BermudanCallProvision".
+ */
+export interface BermudanCallProvision1 {
+  /**
+   * Dates on which the issuer can call (must be sorted ascending).
+   */
+  call_dates: Date1[];
+  /**
+   * End of the no-call (lockout) period. Call dates on or before this
+   * date are dropped (exclusive bound); `None` means no lockout.
+   */
+  lockout_end?: Date1 | null;
+  /**
+   * Redemption price in percent of par (`100.0` = par). The pricer pays
+   * `notional * price_pct_of_par / 100` at exercise.
+   */
+  price_pct_of_par: number;
+}
+/**
  * Bermudan exercise schedule specification.
  *
  * Defines the exercise dates and constraints for a Bermudan swaption.
@@ -60211,21 +60143,17 @@ export interface FutureOptionTerms5 {
   underlying_price_change_per_bp?: number | null;
 }
 /**
- * Explicit venue and premium-currency convention for FX delta reporting.
+ * Premium-currency convention for FX delta reporting.
+ *
+ * The premium currency decides whether premium-adjusted deltas apply; the
+ * delta metrics report every quoting convention (spot, forward and their
+ * premium-adjusted forms) as separate metrics.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
  * via the `definition` "FxDeltaConvention".
  */
 export interface FxDeltaConvention1 {
-  /**
-   * Delta convention quoted by the venue.
-   */
-  kind: "spot" | "forward" | "premium_adjusted_spot" | "premium_adjusted_forward";
   premium_currency: Currency21;
-  /**
-   * Non-empty market venue or quoting-source identifier.
-   */
-  venue: string;
 }
 /**
  * Index underlying parameters for total return swaps and index-linked instruments.

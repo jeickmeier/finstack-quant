@@ -437,7 +437,7 @@ fn bench_credit_vol(c: &mut Criterion) {
             ids.push(id.clone());
             quotes.push(serde_json::json!({"kind":"vol_quote","option_vol":{
                 "id":id,"underlying":underlying,"expiry":expiry,"strike":strike,
-                "vol":parameters.implied_vol(0.01,strike,t, VolQuoteType::BlackLognormal).expect("quote"),"option_type":"call"
+                "vol":parameters.implied_vol(0.01,strike,t, VolQuoteType::BlackLognormal).expect("quote")
             }}));
         }
     }

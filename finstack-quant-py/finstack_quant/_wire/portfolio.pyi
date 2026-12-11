@@ -1384,9 +1384,7 @@ cannot be compared or mixed accidentally, preventing entire classes of bugs.
 safely share and clone IDs with minimal synchronization overhead.
 """
 
-ImMethodology: TypeAlias = (
-    _host_ImMethodology | Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
-)
+ImMethodology: TypeAlias = _host_ImMethodology | Literal["haircut", "simm", "schedule", "clearing_house"]
 """
 Initial margin calculation methodology.
 
@@ -1579,7 +1577,7 @@ class LinkedReturnDict(TypedDict):
     Number of sub-periods linked.
     """
 
-LoadPhase: TypeAlias = Literal["parse", "version", "structure", "semantic", "canonicalize", "hash", "build"]
+LoadPhase: TypeAlias = Literal["parse", "version", "structure", "semantic", "hash", "build"]
 """
 Stage of persisted artifact loading that produced a diagnostic.
 """

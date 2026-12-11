@@ -28,7 +28,6 @@ py_getters!(PyBermudanSwaption("BermudanSwaption", module = "finstack_quant.valu
     vol_surface_id -> String = s.inner.vol_surface_id.to_string();
     underlying_fixed_leg -> super::legs::PyFixedLegSpec = super::legs::PyFixedLegSpec::from_inner(s.inner.underlying_fixed_leg.clone());
     underlying_float_leg -> super::legs::PyFloatLegSpec = super::legs::PyFloatLegSpec::from_inner(s.inner.underlying_float_leg.clone());
-    bermudan_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.bermudan_type);
 
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
 
@@ -53,9 +52,6 @@ py_builder_setters!(PyBermudanSwaptionBuilder("BermudanSwaptionBuilder", module 
     exercise_schedule(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "exercise_schedule")?;
     } => |b| b.exercise_schedule(value);
-    bermudan_type(value: &str) {
-        let value = crate::bindings::extract::parse_label(value, "bermudan_type")?;
-    } => |b| b.bermudan_type(value);
     underlying_fixed_leg(value: &super::legs::PyFixedLegSpec) {
         let value = value.inner.clone();
     } => |b| b.underlying_fixed_leg(value);

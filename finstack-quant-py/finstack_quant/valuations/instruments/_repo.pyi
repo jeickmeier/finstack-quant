@@ -15,7 +15,6 @@ from finstack_quant._wire.valuations import (
     CollateralSpec,
     InstrumentPricingOverrides,
     RepoMarginSpec,
-    RepoType,
     ScenarioPricingOverrides,
 )
 
@@ -152,8 +151,8 @@ class Repo(_FactoryOnly):
         >>> repo = Repo.overnight(
         ...     "REPO-ON", Money(10_000_000, "USD"), collateral, 0.0525, "2024-01-05", "usny", "USD-OIS"
         ... )
-        >>> (repo.start_date, repo.maturity, repo.repo_type)
-        (datetime.date(2024, 1, 5), datetime.date(2024, 1, 8), 'overnight')
+        >>> (repo.start_date, repo.maturity)
+        (datetime.date(2024, 1, 5), datetime.date(2024, 1, 8))
         """
         ...
 
@@ -220,8 +219,8 @@ class Repo(_FactoryOnly):
         >>> repo = Repo.term(
         ...     "REPO-GC-7D", Money(10_000_000, "USD"), collateral, 0.0525, "2024-01-02", "2024-01-09", "USD-OIS"
         ... )
-        >>> (repo.maturity, repo.repo_type)
-        (datetime.date(2024, 1, 9), 'term')
+        >>> repo.maturity
+        datetime.date(2024, 1, 9)
         """
         ...
 
@@ -288,8 +287,8 @@ class Repo(_FactoryOnly):
         >>> repo = Repo.open(
         ...     "REPO-OPEN", Money(10_000_000, "USD"), collateral, 0.0525, "2024-01-02", "2024-01-03", "USD-OIS"
         ... )
-        >>> (repo.maturity, repo.repo_type)
-        (datetime.date(2024, 1, 3), 'open')
+        >>> repo.maturity
+        datetime.date(2024, 1, 3)
         """
         ...
 
@@ -601,36 +600,6 @@ class Repo(_FactoryOnly):
         ...
 
     @property
-    def repo_type(self) -> object:
-        """Read the contract's repo type.
-
-        Returns
-        -------
-        object
-            Type of repo
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
-    def triparty(self) -> bool:
-        """Read the contract's triparty.
-
-        Returns
-        -------
-        bool
-            Whether this is a tri-party repo
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def day_count(self) -> DayCount:
         """Read the contract's day count.
 
@@ -861,46 +830,6 @@ class RepoBuilder(_FactoryOnly):
         ----------
         value : float
             Haircut percentage (as decimal, e.g., 0.02 = 2%)
-
-        Returns
-        -------
-        RepoBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def repo_type(self, value: RepoType) -> RepoBuilder:
-        """Set the contract's repo type.
-
-        Parameters
-        ----------
-        value : RepoType
-            Type of repo
-
-        Returns
-        -------
-        RepoBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def triparty(self, value: bool) -> RepoBuilder:
-        """Set the contract's triparty.
-
-        Parameters
-        ----------
-        value : bool
-            Whether this is a tri-party repo
 
         Returns
         -------

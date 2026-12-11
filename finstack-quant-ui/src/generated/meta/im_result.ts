@@ -156,12 +156,6 @@ export default [
   {
     "path": "#/$defs/d_95dc3115c59ff9404f17/oneOf/3",
     "source": "https://finstack_quant.dev/schemas/margin/1/im_result.schema.json#/$defs/ImMethodology/oneOf/3",
-    "const": "internal_model",
-    "description": "Internal model approved by regulator\n\nBank's proprietary VaR or ES-based model approved by supervisor.\nMust meet regulatory backtesting and validation requirements."
-  },
-  {
-    "path": "#/$defs/d_95dc3115c59ff9404f17/oneOf/4",
-    "source": "https://finstack_quant.dev/schemas/margin/1/im_result.schema.json#/$defs/ImMethodology/oneOf/4",
     "const": "clearing_house",
     "description": "Clearing house methodology\n\nCCP-specific IM calculation (typically VaR or SPAN-based).\nExamples: LCH SwapClear, CME, ICE Clear Credit"
   },

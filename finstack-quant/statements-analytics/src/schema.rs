@@ -80,17 +80,17 @@ use crate::{
     analysis::RecoveryWaterfallSpec, analysis::RegressionResult, analysis::RelativeValueReport,
     analysis::RelativeValueReportConfig, analysis::RelativeValueResult, analysis::ScenarioDiff,
     analysis::ScenarioResults, analysis::ScenarioSet, analysis::ScoringDimension,
-    analysis::SensitivityResult, analysis::StageResult, analysis::StatementCovenantAssessment,
-    analysis::StatementCovenantForecast, analysis::StatementCovenantSpec,
-    analysis::StatementScoringMapping, analysis::StatementValuationCut,
-    analysis::TerminalFcffBasis, analysis::TornadoEntry, analysis::TrendCheck,
-    analysis::VarianceConfig, analysis::WaccInputs, analysis::WeightedEclResult,
-    analysis::WeightedImpairedEclResult, analysis::WorkingCapitalConsistency,
-    extensions::CorkscrewConfig, extensions::CorkscrewReport, extensions::ScorecardConfig,
-    extensions::ScorecardReport, templates::cash_tax::LeveragedTaxNodes,
-    templates::cash_tax::LeveragedTaxSpec, templates::real_estate::LeaseSpec,
-    templates::real_estate::ManagementFeeSpec, templates::real_estate::PropertyTemplateNodes,
-    templates::working_capital::WorkingCapitalNodes,
+    analysis::SensitivityResult, analysis::StageResult, analysis::StagingConfig,
+    analysis::StatementCovenantAssessment, analysis::StatementCovenantForecast,
+    analysis::StatementCovenantSpec, analysis::StatementScoringMapping,
+    analysis::StatementValuationCut, analysis::TerminalFcffBasis, analysis::TornadoEntry,
+    analysis::TrendCheck, analysis::VarianceConfig, analysis::WaccInputs,
+    analysis::WeightedEclResult, analysis::WeightedImpairedEclResult,
+    analysis::WorkingCapitalConsistency, extensions::CorkscrewConfig, extensions::CorkscrewReport,
+    extensions::ScorecardConfig, extensions::ScorecardReport,
+    templates::cash_tax::LeveragedTaxNodes, templates::cash_tax::LeveragedTaxSpec,
+    templates::real_estate::LeaseSpec, templates::real_estate::ManagementFeeSpec,
+    templates::real_estate::PropertyTemplateNodes, templates::working_capital::WorkingCapitalNodes,
     templates::working_capital::WorkingCapitalSpec,
 };
 
@@ -742,6 +742,14 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "stage_result",
         Output,
         "IFRS 9 stage classification with its ordered trigger audit trail."
+    )
+    .with_packager(package_schema),
+    finstack_quant_core::schema_artifact!(
+        StagingConfig,
+        "statements_analytics",
+        "staging_config",
+        Input,
+        "Configuration for IFRS 9 stage classification."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(

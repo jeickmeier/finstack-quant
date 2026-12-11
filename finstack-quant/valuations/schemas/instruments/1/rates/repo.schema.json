@@ -332,10 +332,6 @@
           "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
           "description": "Repo rate (annual, as decimal)"
         },
-        "repo_type": {
-          "$ref": "#/$defs/RepoType",
-          "description": "Type of repo"
-        },
         "scenario_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
           "description": "Scenario-only pricing adjustments."
@@ -343,10 +339,6 @@
         "start_date": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
           "description": "Start date of the repo"
-        },
-        "triparty": {
-          "description": "Whether this is a tri-party repo",
-          "type": "boolean"
         }
       },
       "required": [
@@ -357,8 +349,6 @@
         "start_date",
         "maturity",
         "haircut",
-        "repo_type",
-        "triparty",
         "day_count",
         "discount_curve_id",
         "attributes"
@@ -457,26 +447,6 @@
         }
       ]
     },
-    "RepoType": {
-      "description": "Type of repurchase agreement.",
-      "oneOf": [
-        {
-          "const": "term",
-          "description": "Term repo with fixed maturity date",
-          "type": "string"
-        },
-        {
-          "const": "open",
-          "description": "Open repo that can be terminated with notice",
-          "type": "string"
-        },
-        {
-          "const": "overnight",
-          "description": "Overnight repo maturing next business day",
-          "type": "string"
-        }
-      ]
-    },
     "repo": {
       "additionalProperties": false,
       "properties": {
@@ -522,9 +492,7 @@
           "id": "REPO-GC-7D",
           "maturity": "2024-01-09",
           "repo_rate": "0.0525",
-          "repo_type": "term",
-          "start_date": "2024-01-02",
-          "triparty": false
+          "start_date": "2024-01-02"
         },
         "type": "repo"
       },

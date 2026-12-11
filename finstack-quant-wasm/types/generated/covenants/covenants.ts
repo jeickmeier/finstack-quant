@@ -866,12 +866,3 @@ export interface FutureBreach {
    */
   threshold: number;
 }
-/**
- * Map-backed metric source for tests, bindings, and simple callers.
- */
-export interface HashMapMetricSource {
-  metrics: {
-    [k: string]: number;
-  };
-  [k: string]: unknown;
-}

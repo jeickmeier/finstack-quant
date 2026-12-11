@@ -14,10 +14,8 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations::instruments::fx::fx_option::FxDeltaConvention;
 use finstack_quant_valuations::instruments::fx::fx_option::FxOption;
-use finstack_quant_valuations::instruments::fx::fx_option::{
-    FxDeltaConvention, FxDeltaConventionKind,
-};
 use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations::instruments::{
     OptionGreekKind, OptionGreeksProvider, OptionGreeksRequest,
@@ -221,10 +219,7 @@ fn build_fx_call_option(expiry: Date, strike: f64, notional: f64) -> FxOption {
         .quote_currency(Currency::USD)
         .strike(strike)
         .option_type(OptionType::Call)
-        .delta_convention(
-            FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test")
-                .expect("valid delta convention"),
-        )
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
         .expiry(expiry)
         .day_count(DayCount::Act365F)
         .notional(Money::new(notional, Currency::EUR).expect("valid money fixture"))

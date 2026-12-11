@@ -418,10 +418,6 @@ export type MarketDatum =
              */
             id: QuoteId;
             /**
-             * Option type (Call or Put).
-             */
-            option_type: OptionType;
-            /**
              * Strike
              */
             strike: number;
@@ -431,6 +427,9 @@ export type MarketDatum =
             underlying: valuations.Id;
             /**
              * Implied volatility in decimal units (for example, `0.20` for 20%).
+             *
+             * Calls and puts at one strike share a Black implied volatility
+             * under put-call parity, so the quote carries no payoff direction.
              */
             vol: number;
           };
@@ -798,10 +797,6 @@ export type CdsUpfrontBasis = "clean" | "actual_cash";
  * from the convention registry.
  */
 export type InflationSwapConventionId = string;
-/**
- * Option payoff direction used by analytical and numerical model engines.
- */
-export type OptionType = "call" | "put";
 /**
  * Identifier for Swaption market conventions (e.g., "USD", "EUR").
  *
@@ -1603,10 +1598,6 @@ export type CalibrationStep =
        */
       interpolation?: InterpStyle;
       kind: "xccy_basis";
-      /**
-       * Sequential bootstrap method. `GlobalSolve` is unsupported and rejected.
-       */
-      method?: CalibrationMethod;
       /**
        * Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.
        * Each deposit or swap must be collateralized in the domestic currency of the XCCY pair.
@@ -3503,10 +3494,6 @@ export type MarketQuote =
              */
             id: QuoteId;
             /**
-             * Option type (Call or Put).
-             */
-            option_type: OptionType;
-            /**
              * Strike
              */
             strike: number;
@@ -3516,6 +3503,9 @@ export type MarketQuote =
             underlying: valuations.Id;
             /**
              * Implied volatility in decimal units (for example, `0.20` for 20%).
+             *
+             * Calls and puts at one strike share a Black implied volatility
+             * under put-call parity, so the quote carries no payoff direction.
              */
             vol: number;
           };
@@ -4354,10 +4344,6 @@ export type StepParams =
       interpolation?: InterpStyle;
       kind: "xccy_basis";
       /**
-       * Sequential bootstrap method. `GlobalSolve` is unsupported and rejected.
-       */
-      method?: CalibrationMethod;
-      /**
        * Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.
        * Each deposit or swap must be collateralized in the domestic currency of the XCCY pair.
        */
@@ -4408,10 +4394,6 @@ export type VolQuote =
          */
         id: QuoteId;
         /**
-         * Option type (Call or Put).
-         */
-        option_type: OptionType;
-        /**
          * Strike
          */
         strike: number;
@@ -4421,6 +4403,9 @@ export type VolQuote =
         underlying: valuations.Id;
         /**
          * Implied volatility in decimal units (for example, `0.20` for 20%).
+         *
+         * Calls and puts at one strike share a Black implied volatility
+         * under put-call parity, so the quote carries no payoff direction.
          */
         vol: number;
       };
@@ -4647,10 +4632,6 @@ export interface CalibrationConfig {
  * - Scan and finite-difference step sizes are finite and strictly positive
  */
 export interface DiscountCurveSolveConfig {
-  /**
-   * Override final-curve monotonicity enforcement (None = policy-driven).
-   */
-  allow_non_monotonic_final?: boolean | null;
   /**
    * Whether to use a sequential bootstrap to seed a global solve.
    */

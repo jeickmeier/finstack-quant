@@ -15,7 +15,6 @@ use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use finstack_quant_core::types::{CurveId, IndexId, UnderlyingId};
 use finstack_quant_core::{Error, Result};
-use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::market::conventions::ids::{
     CdsConventionKey, CdsDocClause, InflationSwapConventionId, IrFutureContractId,
     SwaptionConventionId, XccyConventionId,
@@ -297,8 +296,6 @@ impl CdsQuote {
 }
 
 impl VolQuote {
-    /// Option type label of an option-vol quote authored without one.
-    pub const DEFAULT_OPTION_TYPE: &'static str = "call";
     /// Swaption convention identifier of a swaption quote authored without one.
     pub const DEFAULT_SWAPTION_CONVENTION: &'static str = "USD";
     /// Cap (`true`) or floor (`false`) side of a cap/floor quote authored without one.
@@ -313,30 +310,23 @@ impl VolQuote {
     /// * `expiry` - Option expiry date.
     /// * `strike` - Absolute strike in underlying price units (> 0).
     /// * `vol` - Black implied volatility as an annualized decimal (`0.28` for 28%).
-    /// * `option_type` - Optional payoff direction (`"call"` or `"put"`); `None` uses [`Self::DEFAULT_OPTION_TYPE`].
     ///
     /// # Errors
     ///
-    /// Returns a validation error if `option_type` is unknown or the quote fails [`VolQuote::validate`].
+    /// Returns a validation error if the quote fails [`VolQuote::validate`].
     pub fn option_vol(
         id: impl Into<QuoteId>,
         underlying: impl Into<UnderlyingId>,
         expiry: Date,
         strike: f64,
         vol: f64,
-        option_type: Option<&str>,
     ) -> Result<Self> {
-        let option_type: OptionType = option_type
-            .unwrap_or(Self::DEFAULT_OPTION_TYPE)
-            .parse()
-            .map_err(Error::Validation)?;
         let quote = Self::OptionVol {
             id: id.into(),
             underlying: underlying.into(),
             expiry,
             strike,
             vol,
-            option_type,
         };
         quote.validate()?;
         Ok(quote)
@@ -666,13 +656,6 @@ mod tests {
 
     #[test]
     fn vol_quote_applies_authoring_defaults() {
-        let option = VolQuote::option_vol("O", "AAPL", date!(2027 - 05 - 08), 155.0, 0.28, None)
-            .expect("option vol");
-        assert_eq!(
-            serde_json::to_value(&option).expect("wire")["option_vol"]["option_type"],
-            "call"
-        );
-
         let swaption = VolQuote::swaption_vol(
             "S",
             date!(2027 - 05 - 08),

@@ -39,7 +39,6 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::types::UnderlyingId;
-use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::svi::SviParams;
 use time::Month;
 
@@ -145,7 +144,6 @@ fn svi_option_quotes(base_date: Date) -> Vec<MarketQuote> {
                 expiry: expiry_date,
                 strike,
                 vol,
-                option_type: OptionType::Call,
             }));
         }
     }
@@ -342,7 +340,6 @@ fn calibrated_surfaces_preserve_total_variance_between_published_expiries() {
                 expiry,
                 strike,
                 vol,
-                option_type: OptionType::Call,
             }));
         }
     }
@@ -442,7 +439,6 @@ fn surface_acceptance_policy_preserves_fit_and_execution_controls() {
                 expiry: base_date + time::Duration::days(365),
                 strike,
                 vol,
-                option_type: OptionType::Call,
             })
         })
         .collect();
@@ -591,7 +587,6 @@ fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
                 vol: params
                     .implied_vol((strike / SPOT).ln(), f64::from(years))
                     .expect("vol"),
-                option_type: OptionType::Call,
             }));
         }
     }

@@ -272,7 +272,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_config.schema.json",
-      "bytes": 12705,
+      "bytes": 7761,
       "kind": "input",
       "path": "schemas/statements_analytics/1/ecl_config.schema.json",
       "summary": "Configuration for ECL calculation.",
@@ -701,6 +701,15 @@
       "summary": "IFRS 9 stage classification with its ordered trigger audit trail.",
       "title": "StageResult",
       "type_name": "StageResult"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/staging_config.schema.json",
+      "bytes": 4267,
+      "kind": "input",
+      "path": "schemas/statements_analytics/1/staging_config.schema.json",
+      "summary": "Configuration for IFRS 9 stage classification.",
+      "title": "StagingConfig",
+      "type_name": "StagingConfig"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_assessment.schema.json",

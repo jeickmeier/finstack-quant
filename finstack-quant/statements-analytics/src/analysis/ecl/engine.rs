@@ -42,7 +42,6 @@ use finstack_quant_core::{Error, Result};
 use finstack_quant_models::credit::lgd::DownturnLgd;
 use serde::{Deserialize, Serialize};
 
-use super::staging::StagingConfig;
 use super::types::{Exposure, PdTermStructure, Stage};
 
 // Macro scenario
@@ -123,7 +122,9 @@ pub enum LgdType {
 
 /// Configuration for ECL calculation.
 ///
-/// Controls time bucket granularity, staging parameters, and LGD methodology.
+/// Controls time bucket granularity and LGD methodology. Stage classification
+/// takes its own [`StagingConfig`](crate::analysis::StagingConfig) through
+/// [`classify_stage_from_curves`](crate::analysis::classify_stage_from_curves).
 /// Probability-weighted scenarios are supplied once, alongside their PD sources
 /// to [`compute_ecl_weighted_from_curves`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -134,9 +135,6 @@ pub struct EclConfig {
     /// Must be finite and at least 0.0001 years, limiting a 100-year
     /// exposure to one million buckets. Default: quarterly (0.25).
     pub bucket_width_years: f64,
-
-    /// Staging configuration for IFRS 9.
-    pub staging: StagingConfig,
 
     /// LGD methodology label; see [`LgdType`] for the formulas each variant
     /// applies and the companion field it requires.
@@ -152,7 +150,7 @@ pub struct EclConfig {
 }
 
 impl EclConfig {
-    /// Validate staging thresholds, finite bucket width, LGD methodology
+    /// Validate finite bucket width and LGD methodology
     /// parameters. Scenario weights are validated
     /// where PD sources are supplied.
     ///
@@ -166,7 +164,6 @@ impl EclConfig {
     ///
     /// Returns [`Error::Validation`] when any invariant is violated.
     pub fn validate(&self) -> Result<()> {
-        self.staging.validate()?;
         if !self.bucket_width_years.is_finite() || self.bucket_width_years < 1e-4 {
             return Err(Error::Validation(
                 "bucket_width_years must be finite and at least 0.0001 years".to_string(),
@@ -618,8 +615,7 @@ pub fn compute_ecl_from_curve(
 ///   its ID, probability weight, optional decimal LGD override in `[0, 1]`,
 ///   and reporting-date PD curve. Weights must be finite, non-negative, and
 ///   sum to 1 within `1e-6`.
-/// * `config` - Integration bucket width in years, LGD methodology, staging
-///   policy.
+/// * `config` - Integration bucket width in years and LGD methodology.
 ///
 /// # LGD methodology interaction
 ///
@@ -871,7 +867,7 @@ mod tests {
             current,
             origination,
             elapsed_years,
-            &config.staging,
+            &crate::analysis::StagingConfig::default(),
         )
         .unwrap();
         let pd_sources = vec![(&scenario, current)];

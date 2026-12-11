@@ -563,9 +563,7 @@ remaining risk runs off.
 | `SqrtTime` | `sqrt(max(1 − t/T, 0))` | DV01-style risk ∝ √(remaining time) |
 """
 
-ImMethodology: TypeAlias = (
-    _host_ImMethodology | Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
-)
+ImMethodology: TypeAlias = _host_ImMethodology | Literal["haircut", "simm", "schedule", "clearing_house"]
 """
 Initial margin calculation methodology.
 

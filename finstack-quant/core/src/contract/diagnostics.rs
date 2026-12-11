@@ -18,8 +18,6 @@ pub enum LoadPhase {
     Structure,
     /// Domain invariants and references were checked.
     Semantic,
-    /// The validated artifact was converted to canonical JSON bytes.
-    Canonicalize,
     /// A content digest was calculated or checked.
     Hash,
     /// Runtime domain objects were built from the validated payload.

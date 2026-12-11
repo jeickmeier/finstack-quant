@@ -306,7 +306,6 @@ def render_ecl_defaults(root: Path) -> str:
         "pub(crate) fn default_ecl_config() -> EclConfig {",
         "    EclConfig {",
         f"        bucket_width_years: {_fmt_f64(ecl['bucket_width_years'])},",
-        "        staging: default_staging_config(),",
         f"        lgd_type: {lgd_type},",
         "        ttc_lgd: None,",
         "        downturn_lgd: None,",

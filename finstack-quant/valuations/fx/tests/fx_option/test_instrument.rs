@@ -12,7 +12,7 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_fx::fx_option::{FxDeltaConvention, FxDeltaConventionKind, FxOption};
+use finstack_quant_valuations_fx::fx_option::{FxDeltaConvention, FxOption};
 use time::macros::date;
 
 #[test]
@@ -26,10 +26,7 @@ fn test_builder_pattern_creates_valid_option() {
         .quote_currency(Currency::USD)
         .strike(1.20)
         .option_type(OptionType::Call)
-        .delta_convention(
-            FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test")
-                .expect("valid delta convention"),
-        )
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
         .expiry(date!(2025 - 01 - 01))
         .day_count(DayCount::Act365F)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
@@ -105,10 +102,7 @@ fn test_builder_with_explicit_pair_fields() {
         .quote_currency(quote_currency)
         .strike(1.20)
         .option_type(OptionType::Call)
-        .delta_convention(
-            FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test")
-                .expect("valid delta convention"),
-        )
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
         .expiry(date!(2025 - 01 - 01))
         .day_count(DayCount::Act365F)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))

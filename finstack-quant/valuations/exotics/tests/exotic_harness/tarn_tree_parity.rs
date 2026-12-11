@@ -121,7 +121,6 @@ fn floating_note_tarn(start_date: Date, payment_dates: Vec<Date>) -> Tarn {
         index_tenor: Tenor::semi_annual(),
         forward_curve_id: CurveId::new("USD-SOFR-6M"),
         discount_curve_id: CurveId::new("USD-OIS"),
-        vol_surface_id: Some(CurveId::new("USD-SOFR-HW-VOL")),
         day_count: DayCount::Act365F,
         instrument_pricing_overrides: Default::default(),
         metric_pricing_overrides: Default::default(),

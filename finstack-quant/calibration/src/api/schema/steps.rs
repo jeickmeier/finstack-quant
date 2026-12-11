@@ -450,9 +450,6 @@ pub struct XccyBasisParams {
     /// Each deposit or swap must be collateralized in the domestic currency of the XCCY pair.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub rate_anchor_collateral: std::collections::BTreeMap<String, Currency>,
-    /// Sequential bootstrap method. `GlobalSolve` is unsupported and rejected.
-    #[serde(default)]
-    pub method: CalibrationMethod,
     /// Interpolation style for the constructed foreign discount curve.
     ///
     /// Defaults to log-linear discount factors. `Linear` remains available

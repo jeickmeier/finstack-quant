@@ -101,7 +101,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/exposure_cash_vm.schema.json",
-      "bytes": 44800,
+      "bytes": 44519,
       "kind": "input",
       "path": "schemas/portfolio/1/exposure_cash_vm.schema.json",
       "summary": "Cash variation margin terms and signed settled balance at exposure valuation.",
@@ -110,7 +110,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/exposure_simulation_config.schema.json",
-      "bytes": 97401,
+      "bytes": 97120,
       "kind": "input",
       "path": "schemas/portfolio/1/exposure_simulation_config.schema.json",
       "summary": "Dated simulated market states, factor mappings, legal scope and optional cash collateral.",
@@ -236,7 +236,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/materialization_report.schema.json",
-      "bytes": 9433,
+      "bytes": 9260,
       "kind": "output",
       "path": "schemas/portfolio/1/materialization_report.schema.json",
       "summary": "Retained diagnostics, bundle counts and phase timings from a portfolio load.",
@@ -281,7 +281,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json",
-      "bytes": 46537,
+      "bytes": 46256,
       "kind": "output",
       "path": "schemas/portfolio/1/portfolio_margin_result.schema.json",
       "summary": "Portfolio-wide margin calculation results.",

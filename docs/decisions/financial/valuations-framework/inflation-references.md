@@ -202,8 +202,8 @@ first-of-month Step/Linear geometry, not alternative issue-specific anchors.
 - [Deacon–Derry–Mirfendereski](../../../REFERENCES.md#deacon-derry-mirfendereski-2004) and [Kerkhof](../../../REFERENCES.md#kerkhof-2005) are canonical inflation-model context. The precise publication/default policy remains a repository choice awaiting approval.
 
 The live [indexed bond helper](../../../../finstack-quant/valuations/fixed-income/src/inflation_linked_bond/indexation.rs)
-can bypass cutoff admission in its public index ratio and uses first-of-month
-geometry in its Japanese branch. Its unpublished-floor path can substitute
+can bypass cutoff admission in its public index ratio; it has no Japanese
+branch. Its unpublished-floor path can substitute
 a reference date for missing publication data. [Calibration](../../../../finstack-quant/calibration/src/targets/inflation.rs)
 still builds source-side lag metadata and a separate quote-anchor plan.
 The [inflation option](../../../../finstack-quant/valuations/rates/src/inflation_cap_floor/types.rs)

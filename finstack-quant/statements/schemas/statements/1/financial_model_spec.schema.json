@@ -1329,7 +1329,7 @@
     },
     "CapFloor": {
       "additionalProperties": false,
-      "description": "Interest rate option instrument.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
+      "description": "Interest rate option instrument.\n\nEvery caplet and floorlet is European and cash-settled; the contract has no\nexercise-style or settlement election.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -1358,11 +1358,6 @@
         "discount_curve_id": {
           "$ref": "#/$defs/Id",
           "description": "Discount curve identifier"
-        },
-        "exercise_style": {
-          "$ref": "#/$defs/ExerciseStyle",
-          "default": "european",
-          "description": "Exercise style (defaults to European; caps/floors are virtually always European)"
         },
         "forward_curve_id": {
           "$ref": "#/$defs/Id",
@@ -1438,11 +1433,6 @@
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
-        },
-        "settlement": {
-          "$ref": "#/$defs/SettlementType",
-          "default": "cash",
-          "description": "Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)"
         },
         "spread_bp": {
           "$ref": "#/$defs/DecimalWire",
@@ -5362,26 +5352,6 @@
       ],
       "type": "object"
     },
-    "ExerciseStyle": {
-      "description": "Exercise schedule convention for option models.",
-      "oneOf": [
-        {
-          "const": "european",
-          "description": "Exercise only at expiry.",
-          "type": "string"
-        },
-        {
-          "const": "american",
-          "description": "Exercise at any eligible time through expiry.",
-          "type": "string"
-        },
-        {
-          "const": "bermudan",
-          "description": "Exercise on a finite schedule of eligible dates.",
-          "type": "string"
-        }
-      ]
-    },
     "FacilitySelection": {
       "description": "The facilities a prepayment may repay.\n\nEligibility is elected, never implied: either every eligible facility of\nthe structure (its term loans and revolvers), or the named ones.",
       "oneOf": [
@@ -6517,11 +6487,6 @@
         {
           "const": "schedule",
           "description": "BCBS-IOSCO regulatory schedule approach\n\nGrid-based IM calculation using notional × rate based on asset class and maturity.\nSimpler but typically more conservative than SIMM.\n\nExample rates:\n- Interest Rate: 0-2yr: 1%, 2-5yr: 2%, 5+yr: 4%\n- Credit: 2-5yr: 5%, 5+yr: 10%\n- Equity: 15%\n- FX: 6%",
-          "type": "string"
-        },
-        {
-          "const": "internal_model",
-          "description": "Internal model approved by regulator\n\nBank's proprietary VaR or ES-based model approved by supervisor.\nMust meet regulatory backtesting and validation requirements.",
           "type": "string"
         },
         {

@@ -63,7 +63,7 @@ umbrella). All fifteen directories are `pub mod`; the crate root exports only th
 `InterestRateSwap`, `BasisSwap`, `XccySwap`, `CapFloor`, `RateOptionType`,
 `Swaption`, `BermudanSwaption`, `CmsSwap`, `CmsOption`, `CmsSpreadOption`,
 `Deposit`, `ForwardRateAgreement`, `InterestRateFuture`,
-`Repo`, `RepoType`, `CollateralSpec`, `CollateralType`,
+`Repo`, `CollateralSpec`, `CollateralType`,
 `InflationSwap`, `YoYInflationSwap`, `InflationCapFloor`.
 
 Reachable only under the family path — not exhaustive, but the types callers
@@ -71,7 +71,7 @@ actually reach for: the builders (`CapFloorBuilder`,
 `SwaptionBuilder`, `RepoBuilder`, `InflationSwapBuilder`,
 `YoYInflationSwapBuilder`, `InflationCapFloorBuilder`), `CapFloorVolType`,
 `OvernightCouponConvention`, `OvernightSpreadCompounding`,
-`swaption::{BermudanSchedule, BermudanType, CashSettlementMethod,
+`swaption::{BermudanSchedule, CashSettlementMethod,
 BermudanSwaptionPricer, BermudanSwaptionTreeValuator,
 SimpleSwaptionBlackPricer, SimpleSwaptionNormalPricer}`, `xccy_swap::XccySwapLeg`,
 `cms_swap::{FundingLeg, FundingLegSpec}` and `ir_future::FutureContractSpecs`.

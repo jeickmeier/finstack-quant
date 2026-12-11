@@ -28,8 +28,7 @@
         "2030-12-31"
       ],
       "start_date": "2026-06-30",
-      "target_coupon": 0.15,
-      "vol_surface_id": "USD-SOFR-HW-VOL"
+      "target_coupon": 0.15
     },
     "type": "tarn"
   },

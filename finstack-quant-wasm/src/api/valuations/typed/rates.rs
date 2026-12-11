@@ -703,12 +703,6 @@ getters!(JsCapFloor, "CapFloor", |i| {
         /// Holiday calendar identifier.
         /// @returns Calendar id, or `null`.
         calendar_id as calendarId: "string | null" => opt_text(i.calendar_id),
-        /// Exercise style (serde string).
-        /// @returns `"european"` unless overridden.
-        exercise_style as exerciseStyle: "NonNullable<generated.valuations.CapFloor['exercise_style']>" => json(i.exercise_style),
-        /// Settlement type (serde string).
-        /// @returns `"cash"` unless overridden.
-        settlement as settlement: "NonNullable<generated.valuations.CapFloor['settlement']>" => json(i.settlement),
         /// Discount curve identifier.
         /// @returns Curve id used for discounting.
         discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
@@ -824,16 +818,6 @@ setters!(JsCapFloorBuilder, "CapFloorBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         calendar_id as calendarId: "string" => id,
-        /// Set the exercise style.
-        /// @param value - Exercise style (serde string). Default `"european"`.
-        /// @returns The builder, for chaining.
-        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
-        exercise_style as exerciseStyle: "NonNullable<generated.valuations.CapFloor['exercise_style']>" => js_wire,
-        /// Set the settlement type.
-        /// @param value - Settlement type (serde string). Default `"cash"`.
-        /// @returns The builder, for chaining.
-        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
-        settlement as settlement: "NonNullable<generated.valuations.CapFloor['settlement']>" => js_wire,
         /// Set the discount curve identifier.
         /// @param value - Discount curve identifier.
         /// @returns The builder, for chaining.

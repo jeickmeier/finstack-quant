@@ -211,8 +211,7 @@ fn equity_dependency_fixture(
                     "underlying": "AAPL",
                     "expiry": "2026-01-02",
                     "strike": 100.0,
-                    "vol": 0.20,
-                    "option_type": "call"
+                    "vol": 0.20
                 }
             },
             {"kind": "price", "id": "AAPL", "scalar": {"unitless": 100.0}},

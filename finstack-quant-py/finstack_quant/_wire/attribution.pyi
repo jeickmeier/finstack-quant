@@ -960,15 +960,6 @@ class BenchmarkRelativeContribution(TypedDict):
     Brinson-Fachler selection effect.
     """
 
-BermudanType: TypeAlias = Literal["co_terminal", "non_co_terminal"]
-"""
-Co-terminal vs non-co-terminal Bermudan exercise.
-
-This distinction affects pricing methodology and calibration:
-- Co-terminal: All exercise dates lead to the same swap end date
-- Non-co-terminal: Each exercise date may have a different remaining swap tenor
-"""
-
 BinOp: TypeAlias = Literal["add", "sub", "mul", "div", "mod", "eq", "ne", "lt", "le", "gt", "ge", "and", "or"]
 """
 Binary operators for expressions.
@@ -3363,10 +3354,19 @@ every query names its policy. Period averages are not point queries; an
 owner that needs one computes the oriented aggregate itself.
 """
 
-FxDeltaConventionKind: TypeAlias = Literal["spot", "forward", "premium_adjusted_spot", "premium_adjusted_forward"]
-"""
-Pair/venue FX delta quoting convention selected by the contract.
-"""
+class FxDeltaConvention(TypedDict):
+    """
+    Premium-currency convention for FX delta reporting.
+
+    The premium currency decides whether premium-adjusted deltas apply; the
+    delta metrics report every quoting convention (spot, forward and their
+    premium-adjusted forms) as separate metrics.
+    """
+
+    premium_currency: Currency
+    """
+    Currency in which the option premium is paid.
+    """
 
 class FxMatrixState(TypedDict):
     """
@@ -3619,9 +3619,7 @@ cannot be compared or mixed accidentally, preventing entire classes of bugs.
 safely share and clone IDs with minimal synchronization overhead.
 """
 
-ImMethodology: TypeAlias = (
-    _host_ImMethodology | Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
-)
+ImMethodology: TypeAlias = _host_ImMethodology | Literal["haircut", "simm", "schedule", "clearing_house"]
 """
 Initial margin calculation methodology.
 
@@ -3681,7 +3679,7 @@ class IndexUnderlyingParams(TypedDict):
     Optional yield curve/scalar identifier for carry calculation
     """
 
-IndexationMethod: TypeAlias = Literal["canadian", "tips", "uk", "french", "japanese"]
+IndexationMethod: TypeAlias = Literal["canadian", "tips", "uk", "french"]
 """
 Indexation method for inflation adjustment
 """
@@ -6344,11 +6342,6 @@ Repo margin type.
 
 Different margin mechanisms offer varying levels of protection
 and operational complexity.
-"""
-
-RepoType: TypeAlias = Literal["term", "open", "overnight"]
-"""
-Type of repurchase agreement.
 """
 
 class ReserveInterestDestinationWaterfall(TypedDict):
@@ -10564,24 +10557,6 @@ class FxAttribution(TypedDict):
     """
     P&L by (from_currency, to_currency) pair, serialized with
     `"{FROM}/{TO}"` keys (e.g. `"EUR/USD"`).
-    """
-
-class FxDeltaConvention(TypedDict):
-    """
-    Explicit venue and premium-currency convention for FX delta reporting.
-    """
-
-    kind: FxDeltaConventionKind
-    """
-    Delta convention quoted by the venue.
-    """
-    premium_currency: Currency
-    """
-    Currency in which the option premium is paid.
-    """
-    venue: str
-    """
-    Non-empty market venue or quoting-source identifier.
     """
 
 class FxOptionDeliveryPhysical(TypedDict):
@@ -14963,10 +14938,6 @@ class RepoDict(TypedDict):
     """
     Repo rate (annual, as decimal)
     """
-    repo_type: RepoType
-    """
-    Type of repo
-    """
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
     Scenario-only pricing adjustments.
@@ -14974,10 +14945,6 @@ class RepoDict(TypedDict):
     start_date: DateWire
     """
     Start date of the repo
-    """
-    triparty: bool
-    """
-    Whether this is a tri-party repo
     """
 
 class ResultsMeta(TypedDict):
@@ -15350,10 +15317,6 @@ class SnowballDict(TypedDict):
     """
     Attributes.
     """
-    call_provision: NotRequired[BermudanCallProvision | None]
-    """
-    Optional Bermudan call provision.
-    """
     coupon_cap: NotRequired[float | None]
     """
     Optional cap on each period coupon.
@@ -15424,10 +15387,6 @@ class SnowballDict(TypedDict):
     variant: SnowballVariant
     """
     Snowball or inverse floater variant.
-    """
-    vol_surface_id: NotRequired[Id | None]
-    """
-    Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
     """
 
 class StepUpCouponSpecDict(TypedDict):
@@ -15710,10 +15669,6 @@ class TarnDict(TypedDict):
 
     A zero target is allowed and represents redemption at the first
     future coupon date without coupon accrual.
-    """
-    vol_surface_id: NotRequired[Id | None]
-    """
-    Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
     """
 
 class TermLoanDict(TypedDict):
@@ -17175,10 +17130,6 @@ class BermudanSwaptionDict(TypedDict):
     """
     Attributes for scenario selection and tagging
     """
-    bermudan_type: BermudanType
-    """
-    Co-terminal or non-co-terminal exercise
-    """
     exercise_schedule: BermudanSchedule
     """
     Bermudan exercise schedule
@@ -17280,6 +17231,9 @@ class CapFloorDict(TypedDict):
     """
     Interest rate option instrument.
 
+    Every caplet and floorlet is European and cash-settled; the contract has no
+    exercise-style or settlement election.
+
     # Pre-1.0 API evolution
 
     Compounded-RFR contractual terms and contractual spread are typed public
@@ -17308,10 +17262,6 @@ class CapFloorDict(TypedDict):
     discount_curve_id: Id
     """
     Discount curve identifier
-    """
-    exercise_style: NotRequired[ExerciseStyle]
-    """
-    Exercise style (defaults to European; caps/floors are virtually always European)
     """
     forward_curve_id: Id
     """
@@ -17369,10 +17319,6 @@ class CapFloorDict(TypedDict):
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
     Scenario-only pricing adjustments.
-    """
-    settlement: NotRequired[SettlementType]
-    """
-    Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)
     """
     spread_bp: NotRequired[DecimalWire]
     """
@@ -20957,7 +20903,7 @@ class FxOptionDict(TypedDict):
     """
     delta_convention: FxDeltaConvention
     """
-    Pair/venue delta convention and premium currency.
+    Premium-currency convention for the premium-adjusted delta metrics.
     """
     domestic_discount_curve_id: Id
     """
@@ -25698,7 +25644,6 @@ __all__ = [
     "BermudanCallProvision",
     "BermudanSchedule",
     "BermudanSwaption",
-    "BermudanType",
     "BinOp",
     "Bond",
     "BondFuture",
@@ -25921,7 +25866,6 @@ __all__ = [
     "FxConfig",
     "FxConversionPolicy",
     "FxDeltaConvention",
-    "FxDeltaConventionKind",
     "FxDeltaVolSurface",
     "FxDigitalOption",
     "FxForward",
@@ -26123,7 +26067,6 @@ __all__ = [
     "RepoDayCountWire",
     "RepoMarginSpec",
     "RepoMarginType",
-    "RepoType",
     "ReserveAccountSpec",
     "ReserveInterestDestination",
     "ReserveTarget",

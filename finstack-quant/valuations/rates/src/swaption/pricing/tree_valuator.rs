@@ -38,7 +38,6 @@
 use super::hw_cashflows::{HwExerciseNode, HwExerciseTerms, HwSwaptionCashflows};
 use crate::swaption::BermudanSwaption;
 use crate::swaption::PreparedHullWhiteModel;
-use crate::swaption::types::BermudanType;
 use finstack_quant_core::FxHashSet;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
@@ -84,18 +83,6 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
         if swaption.get_forward_curve_id() != swaption.get_discount_curve_id() {
             return Err(finstack_quant_core::Error::Validation(
                 super::bermudan::single_curve_only_message("Bermudan tree"),
-            ));
-        }
-
-        // Non-co-terminal Bermudans require per-exercise-date swap end dates,
-        // which this valuator does not yet support. Reject early with a clear
-        // message rather than silently pricing incorrectly.
-        if swaption.bermudan_type == BermudanType::NonCoTerminal {
-            return Err(finstack_quant_core::Error::Validation(
-                "Non-co-terminal Bermudan swaptions are not yet supported by the tree valuator. \
-                 Each exercise date would require a different swap end date, which is not \
-                 implemented. Use BermudanType::CoTerminal instead."
-                    .into(),
             ));
         }
 

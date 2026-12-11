@@ -42,11 +42,6 @@
           "const": "french",
           "description": "French OATi/OAT€i model",
           "type": "string"
-        },
-        {
-          "const": "japanese",
-          "description": "Japanese JGBi model",
-          "type": "string"
         }
       ]
     },

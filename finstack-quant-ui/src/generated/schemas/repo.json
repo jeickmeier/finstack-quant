@@ -25,9 +25,7 @@
           "id": "REPO-GC-7D",
           "maturity": "2024-01-09",
           "repo_rate": "0.0525",
-          "repo_type": "term",
-          "start_date": "2024-01-02",
-          "triparty": false
+          "start_date": "2024-01-02"
         },
         "type": "repo"
       },
@@ -218,26 +216,6 @@
         {
           "const": "mutual_funds",
           "description": "Eligible mutual funds or exchange-traded funds.",
-          "type": "string"
-        }
-      ]
-    },
-    "d_14a62f080bbe0ca4aa87": {
-      "description": "Type of repurchase agreement.",
-      "oneOf": [
-        {
-          "const": "term",
-          "description": "Term repo with fixed maturity date",
-          "type": "string"
-        },
-        {
-          "const": "open",
-          "description": "Open repo that can be terminated with notice",
-          "type": "string"
-        },
-        {
-          "const": "overnight",
-          "description": "Overnight repo maturing next business day",
           "type": "string"
         }
       ]
@@ -828,10 +806,6 @@
           "$ref": "#/$defs/d_18f3ba1ec18ab2be13b2",
           "description": "Repo rate (annual, as decimal)"
         },
-        "repo_type": {
-          "$ref": "#/$defs/d_14a62f080bbe0ca4aa87",
-          "description": "Type of repo"
-        },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/d_f80c8a31d359e1cb5dd4",
           "description": "Scenario-only pricing adjustments."
@@ -839,10 +813,6 @@
         "start_date": {
           "$ref": "#/$defs/d_1b2ccb88c9229e7463e8",
           "description": "Start date of the repo"
-        },
-        "triparty": {
-          "description": "Whether this is a tri-party repo",
-          "type": "boolean"
         }
       },
       "required": [
@@ -853,8 +823,6 @@
         "start_date",
         "maturity",
         "haircut",
-        "repo_type",
-        "triparty",
         "day_count",
         "discount_curve_id",
         "attributes"

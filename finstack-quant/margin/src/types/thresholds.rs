@@ -466,17 +466,13 @@ impl ImParameters {
     }
 
     /// Shared construction path for the methodology-keyed constructors.
-    ///
-    /// [`ImMethodology::InternalModel`] reuses the SIMM defaults because the
-    /// internal-model calculator is a stub — when a dedicated defaults block
-    /// is added to the registry, update this match arm.
     pub(crate) fn from_registry_defaults(
         methodology: ImMethodology,
         currency: Currency,
         registry: &crate::registry::MarginRegistry,
     ) -> Result<Self> {
         let defaults = match methodology {
-            ImMethodology::Simm | ImMethodology::InternalModel => &registry.defaults.im.simm,
+            ImMethodology::Simm => &registry.defaults.im.simm,
             ImMethodology::Schedule => &registry.defaults.im.schedule,
             ImMethodology::ClearingHouse => &registry.defaults.im.cleared,
             ImMethodology::Haircut => &registry.defaults.im.repo_haircut,

@@ -3597,12 +3597,6 @@ export default [
   {
     "path": "#/$defs/d_47ed0f9044bf578f21e2/oneOf/3",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/ImMethodology/oneOf/3",
-    "const": "internal_model",
-    "description": "Internal model approved by regulator\n\nBank's proprietary VaR or ES-based model approved by supervisor.\nMust meet regulatory backtesting and validation requirements."
-  },
-  {
-    "path": "#/$defs/d_47ed0f9044bf578f21e2/oneOf/4",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/ImMethodology/oneOf/4",
     "const": "clearing_house",
     "description": "Clearing house methodology\n\nCCP-specific IM calculation (typically VaR or SPAN-based).\nExamples: LCH SwapClear, CME, ICE Clear Credit"
   },
@@ -9004,7 +8998,7 @@ export default [
   {
     "path": "#/$defs/d_b925ced0cbd67041a76f",
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/CapFloor",
-    "description": "Interest rate option instrument.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility."
+    "description": "Interest rate option instrument.\n\nEvery caplet and floorlet is European and cash-settled; the contract has no\nexercise-style or settlement election.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility."
   },
   {
     "path": "#/$defs/d_b925ced0cbd67041a76f/properties/attributes",
@@ -9049,14 +9043,6 @@ export default [
     "description": "Discount curve identifier",
     "ref": "#/$defs/Id",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/Id"
-  },
-  {
-    "path": "#/$defs/d_b925ced0cbd67041a76f/properties/exercise_style",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/CapFloor/properties/exercise_style",
-    "default": "european",
-    "description": "Exercise style (defaults to European; caps/floors are virtually always European)",
-    "ref": "#/$defs/ExerciseStyle",
-    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/ExerciseStyle"
   },
   {
     "path": "#/$defs/d_b925ced0cbd67041a76f/properties/forward_curve_id",
@@ -9167,14 +9153,6 @@ export default [
     "description": "Scenario-only pricing adjustments.",
     "ref": "#/$defs/ScenarioPricingOverrides",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/ScenarioPricingOverrides"
-  },
-  {
-    "path": "#/$defs/d_b925ced0cbd67041a76f/properties/settlement",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/CapFloor/properties/settlement",
-    "default": "cash",
-    "description": "Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)",
-    "ref": "#/$defs/SettlementType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/SettlementType"
   },
   {
     "path": "#/$defs/d_b925ced0cbd67041a76f/properties/spread_bp",
@@ -10605,29 +10583,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/AntiDilutionPolicy/oneOf/2",
     "const": "weighted_average",
     "description": "Broad-based weighted average: conversion price is adjusted based on the\nweighted average of the old and new share prices, factoring in shares."
-  },
-  {
-    "path": "#/$defs/d_ead8055e75e6ac0353b0",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/ExerciseStyle",
-    "description": "Exercise schedule convention for option models."
-  },
-  {
-    "path": "#/$defs/d_ead8055e75e6ac0353b0/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/ExerciseStyle/oneOf/0",
-    "const": "european",
-    "description": "Exercise only at expiry."
-  },
-  {
-    "path": "#/$defs/d_ead8055e75e6ac0353b0/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/ExerciseStyle/oneOf/1",
-    "const": "american",
-    "description": "Exercise at any eligible time through expiry."
-  },
-  {
-    "path": "#/$defs/d_ead8055e75e6ac0353b0/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json#/$defs/ExerciseStyle/oneOf/2",
-    "const": "bermudan",
-    "description": "Exercise on a finite schedule of eligible dates."
   },
   {
     "path": "#/$defs/d_ecf01e9ce3301a5016bd",

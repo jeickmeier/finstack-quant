@@ -25,7 +25,6 @@
           ],
           "lockout_end": null
         },
-        "bermudan_type": "co_terminal",
         "underlying_fixed_leg": {
           "discount_curve_id": "D",
           "rate": "0.03",
@@ -243,8 +242,6 @@
           "stub": "short_front",
           "business_day_convention": "modified_following",
           "calendar_id": null,
-          "exercise_style": "european",
-          "settlement": "cash",
           "discount_curve_id": "D",
           "forward_curve_id": "D",
           "vol_surface_id": "USD-CAPFLOOR-VOL",
@@ -482,8 +479,7 @@
         "underlying": "AAPL",
         "expiry": "2027-05-08",
         "strike": 155.0,
-        "vol": 0.28,
-        "option_type": "call"
+        "vol": 0.28
       }
     },
     "swaption_vol": {
@@ -791,7 +787,6 @@
       "base_date": "2026-05-08",
       "fx_spot": 1.1,
       "domestic_discount_id": "USD-OIS",
-      "method": "bootstrap",
       "interpolation": "log_linear",
       "extrapolation": "extend",
       "conventions": {

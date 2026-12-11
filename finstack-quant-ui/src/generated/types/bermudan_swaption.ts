@@ -379,7 +379,7 @@ export interface D_2A0Ca8Ab319Aae74249A {
  *
  * ```
  * use finstack_quant_valuations_rates::swaption::{
- *     BermudanSwaption, BermudanSchedule, BermudanType,
+ *     BermudanSwaption, BermudanSchedule,
  * };
  * use finstack_quant_valuations_core::instruments::SettlementType;
  *
@@ -389,10 +389,6 @@ export interface D_2A0Ca8Ab319Aae74249A {
  */
 export interface DB532A9F21Fa25370D47C {
   attributes: Attributes;
-  /**
-   * Co-terminal or non-co-terminal exercise
-   */
-  bermudan_type: "co_terminal" | "non_co_terminal";
   exercise_schedule: DBb0C4C397737A24Ff8Ed;
   id: Id;
   instrument_pricing_overrides?: InstrumentPricingOverrides;

@@ -5,7 +5,7 @@ use finstack_quant_calibration::api::schema::{StepParams, XccyBasisParams};
 use finstack_quant_calibration::quotes::MarketQuote;
 use finstack_quant_calibration::quotes::RateQuote;
 use finstack_quant_calibration::quotes::{Pillar, QuoteId};
-use finstack_quant_calibration::{CalibrationConfig, CalibrationMethod, RatesStepConventions};
+use finstack_quant_calibration::{CalibrationConfig, RatesStepConventions};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -48,7 +48,6 @@ fn params(day_count: DayCount) -> StepParams {
         fx_spot: 1.1,
         domestic_discount_id: "USD-OIS".into(),
         rate_anchor_collateral: [("EUR-DEP-1Y".to_string(), Currency::USD)].into(),
-        method: CalibrationMethod::Bootstrap,
         interpolation: InterpStyle::LogLinear,
         extrapolation: ExtrapolationPolicy::Flat,
         conventions: RatesStepConventions {
@@ -238,22 +237,4 @@ fn xccy_basis_rejects_rates_only_and_wrong_collateral() {
             .to_string()
             .contains("collateralized in USD")
     );
-}
-
-#[test]
-fn xccy_basis_rejects_unimplemented_global_solve() {
-    let mut step = params(DayCount::Act365F);
-    if let StepParams::XccyBasis(p) = &mut step {
-        p.method = CalibrationMethod::GlobalSolve {
-            use_analytical_jacobian: false,
-        };
-    }
-    let error = cal_utils::execute_step(
-        &step,
-        &[deposit(0.03), xccy_basis()],
-        &market(DayCount::Act365F, date!(2025 - 01 - 02)),
-        &config(),
-    )
-    .expect_err("unsupported method must not silently bootstrap");
-    assert!(error.to_string().contains("supports only Bootstrap"));
 }

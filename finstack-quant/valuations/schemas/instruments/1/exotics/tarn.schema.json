@@ -73,17 +73,6 @@
           "description": "Target cumulative coupon level (triggers early redemption).\n\nA zero target is allowed and represents redemption at the first\nfuture coupon date without coupon accrual.",
           "format": "double",
           "type": "number"
-        },
-        "vol_surface_id": {
-          "anyOf": [
-            {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
         }
       },
       "required": [
@@ -155,8 +144,7 @@
             "2030-12-31"
           ],
           "start_date": "2026-06-30",
-          "target_coupon": 0.15,
-          "vol_surface_id": "USD-SOFR-HW-VOL"
+          "target_coupon": 0.15
         },
         "type": "tarn"
       },

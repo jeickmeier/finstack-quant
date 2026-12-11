@@ -368,7 +368,6 @@ mod tests {
     use crate::quotes::VolQuote;
     use finstack_quant_core::dates::Date;
     use finstack_quant_core::types::UnderlyingId;
-    use finstack_quant_models::types::OptionType;
     use time::Month;
 
     fn base_date() -> Date {
@@ -428,14 +427,13 @@ mod tests {
                 expiry,
                 strike,
                 vol,
-                option_type: OptionType::Call,
             })
         })
         .collect()
     }
 
     #[test]
-    fn same_strike_calls_and_puts_do_not_identify_five_parameters() {
+    fn same_strike_companion_quotes_do_not_identify_five_parameters() {
         let mut quotes = sample_quotes()[0..3].to_vec();
         for (i, quote) in quotes.clone().into_iter().take(2).enumerate() {
             if let MarketQuote::Vol(VolQuote::OptionVol {
@@ -447,12 +445,11 @@ mod tests {
             }) = quote
             {
                 quotes.push(MarketQuote::Vol(VolQuote::OptionVol {
-                    id: QuoteId::new(format!("companion-put-{i}")),
+                    id: QuoteId::new(format!("companion-{i}")),
                     underlying,
                     expiry,
                     strike,
                     vol,
-                    option_type: OptionType::Put,
                 }));
             }
         }
@@ -467,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn call_and_put_companions_both_reprice_after_the_fit() {
+    fn same_strike_companion_quotes_both_reprice_after_the_fit() {
         let t = 182.0 / 365.0;
         let mut params = base_params();
         params.target_expiries = vec![t, 2.0 * t];
@@ -481,22 +478,17 @@ mod tests {
             let expiry = base_date() + time::Duration::days(days);
             for &strike in &params.target_strikes {
                 quotes.push(MarketQuote::Vol(VolQuote::OptionVol {
-                    id: QuoteId::new(format!("call-{days}-{strike}")),
+                    id: QuoteId::new(format!("quote-{days}-{strike}")),
                     underlying: UnderlyingId::new("SPX"),
                     expiry,
                     strike,
                     vol: truth.implied_vol((strike / 100.0).ln(), t).expect("vol"),
-                    option_type: OptionType::Call,
                 }));
             }
         }
         let mut companion = quotes[2].clone();
-        if let MarketQuote::Vol(VolQuote::OptionVol {
-            id, option_type, ..
-        }) = &mut companion
-        {
-            *id = QuoteId::new("atm-put");
-            *option_type = OptionType::Put;
+        if let MarketQuote::Vol(VolQuote::OptionVol { id, .. }) = &mut companion {
+            *id = QuoteId::new("atm-companion");
         }
         quotes.push(companion);
         let (_, report) = solve(
@@ -505,8 +497,8 @@ mod tests {
             &MarketContext::new(),
             &CalibrationConfig::default(),
         )
-        .expect("matching call and put");
-        for id in ["call-182-100", "atm-put"] {
+        .expect("matching companion quote");
+        for id in ["quote-182-100", "atm-companion"] {
             assert!(report.residuals[id].abs() <= params.slice_vol_tolerance);
         }
         assert_eq!(report.residuals.len(), quotes.len());
@@ -567,7 +559,6 @@ mod tests {
             expiry: Date::from_calendar_date(2025, Month::July, 2).expect("valid expiry"),
             strike: 0.0,
             vol: 0.30,
-            option_type: OptionType::Call,
         });
 
         let err = solve(
@@ -832,7 +823,6 @@ mod tests {
                 expiry: e1,
                 strike,
                 vol,
-                option_type: OptionType::Call,
             }));
         }
         for (strike, vol) in smile_long {
@@ -842,7 +832,6 @@ mod tests {
                 expiry: e2,
                 strike,
                 vol,
-                option_type: OptionType::Call,
             }));
         }
 

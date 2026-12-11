@@ -356,12 +356,6 @@ export default [
     "description": "French OATi/OAT€i model"
   },
   {
-    "path": "#/$defs/d_498f3f3985f26cec3145/oneOf/4",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/inflation_linked_bond.schema.json#/$defs/IndexationMethod/oneOf/4",
-    "const": "japanese",
-    "description": "Japanese JGBi model"
-  },
-  {
     "path": "#/$defs/d_4ac4dad3ab3a5d25d3f9",
     "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/VolSurfaceExtrapolation",
     "description": "Policy for evaluating volatility surfaces outside their calibrated grid.\n\nMarket-standard production systems typically make this choice explicit because\nextrapolation can materially affect PV and greeks.\n\n# Market Standards\n\n- **Error**: Conservative approach for production systems; forces explicit handling.\n- **Clamp**: Simple flat extrapolation; common for quick prototyping."

@@ -5899,7 +5899,6 @@
       "dayCount",
       "defaultModel",
       "discountCurveId",
-      "exerciseStyle",
       "expiry",
       "forwardCurveId",
       "frequency",
@@ -5913,7 +5912,6 @@
       "premium",
       "rateOptionType",
       "scenarioPricingOverrides",
-      "settlement",
       "spreadBp",
       "startDate",
       "strike",
@@ -6587,8 +6585,7 @@
       "paymentDates",
       "scenarioPricingOverrides",
       "startDate",
-      "targetCoupon",
-      "volSurfaceId"
+      "targetCoupon"
     ]
   },
   "valuations.instruments.TarnBuilder": {
@@ -6612,8 +6609,7 @@
       "paymentDates",
       "scenarioPricingOverrides",
       "startDate",
-      "targetCoupon",
-      "volSurfaceId"
+      "targetCoupon"
     ],
     "getters": []
   },
@@ -6624,7 +6620,6 @@
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
-      "callProvision",
       "couponCap",
       "couponFloor",
       "dayCount",
@@ -6643,8 +6638,7 @@
       "paymentDates",
       "scenarioPricingOverrides",
       "startDate",
-      "variant",
-      "volSurfaceId"
+      "variant"
     ]
   },
   "valuations.instruments.SnowballBuilder": {
@@ -6654,7 +6648,6 @@
     "methods": [
       "attributes",
       "build",
-      "callProvision",
       "couponCap",
       "couponFloor",
       "dayCount",
@@ -6672,8 +6665,7 @@
       "paymentDates",
       "scenarioPricingOverrides",
       "startDate",
-      "variant",
-      "volSurfaceId"
+      "variant"
     ],
     "getters": []
   },
@@ -7557,7 +7549,6 @@
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
-      "bermudanType",
       "defaultModel",
       "exerciseSchedule",
       "expiry",
@@ -7579,7 +7570,6 @@
     "statics": [],
     "methods": [
       "attributes",
-      "bermudanType",
       "build",
       "exerciseSchedule",
       "free",
@@ -8316,10 +8306,8 @@
       "maturity",
       "metricPricingOverrides",
       "repoRate",
-      "repoType",
       "scenarioPricingOverrides",
-      "startDate",
-      "triparty"
+      "startDate"
     ]
   },
   "valuations.instruments.RepoBuilder": {
@@ -8343,10 +8331,8 @@
       "maturity",
       "metricPricingOverrides",
       "repoRate",
-      "repoType",
       "scenarioPricingOverrides",
-      "startDate",
-      "triparty"
+      "startDate"
     ],
     "getters": []
   },
@@ -9119,7 +9105,6 @@
       "calendarId",
       "dayCount",
       "discountCurveId",
-      "exerciseStyle",
       "forwardCurveId",
       "free",
       "frequency",
@@ -9133,7 +9118,6 @@
       "premium",
       "rateOptionType",
       "scenarioPricingOverrides",
-      "settlement",
       "spreadBp",
       "startDate",
       "strike",

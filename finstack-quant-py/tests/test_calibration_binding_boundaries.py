@@ -30,7 +30,6 @@ from finstack_quant.calibration import (
     RateQuote,
     SolverConfig,
     ValidationConfig,
-    VolQuote,
     VolSurfaceParams,
     XccyQuote,
     calibrate,
@@ -206,8 +205,6 @@ def test_omitted_optional_fields_take_the_rust_authoring_defaults() -> None:
     """Optional quote and typed step fields use Rust defaults."""
     futures = json.loads(RateQuote.futures("F", "CME:SR3", "2026-09-15", 96.5, convexity_adjustment=None).to_json())
     assert futures["convexity_adjustment"] == 0.0
-    option = json.loads(VolQuote.option_vol("O", "AAPL", "2027-05-08", 155.0, 0.28, option_type=None).to_json())
-    assert option["option_vol"]["option_type"] == "call"
     hazard = CalibrationStep(
         "ACME",
         HazardCurveParams(

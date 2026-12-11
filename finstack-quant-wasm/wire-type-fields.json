@@ -462,7 +462,6 @@
   "BermudanSchedule": ["exercise_dates", "lockout_end"],
   "BermudanSwaption": [
     "attributes",
-    "bermudan_type",
     "exercise_schedule",
     "id",
     "instrument_pricing_overrides",
@@ -487,7 +486,6 @@
     "underlying_start_date",
     "vol_surface_id"
   ],
-  "BermudanType": [],
   "BetaRecovery": ["alpha", "beta_param", "mean", "std_dev"],
   "BetaResult": ["beta", "ci_lower", "ci_upper", "confidence_level", "n_obs", "std_err"],
   "BetaShrinkage": [],
@@ -755,7 +753,6 @@
     "calendar_id",
     "day_count",
     "discount_curve_id",
-    "exercise_style",
     "forward_curve_id",
     "frequency",
     "id",
@@ -768,7 +765,6 @@
     "premium",
     "rate_option_type",
     "scenario_pricing_overrides",
-    "settlement",
     "spread_bp",
     "start_date",
     "strike",
@@ -2343,7 +2339,6 @@
     "pricing_forward_id"
   ],
   "DiscountCurveSolveConfig": [
-    "allow_non_monotonic_final",
     "bootstrap_seed_global_solve",
     "df_hard_max",
     "df_hard_min",
@@ -2469,7 +2464,7 @@
   "EcfSweepTier": ["max_threshold", "sweep_percentage"],
   "EcfTerm": ["type"],
   "EclBucket": ["discount_factor", "ead", "ecl", "lgd", "marginal_pd", "t_end", "t_start"],
-  "EclConfig": ["bucket_width_years", "downturn_lgd", "lgd_type", "staging", "ttc_lgd"],
+  "EclConfig": ["bucket_width_years", "downturn_lgd", "lgd_type", "ttc_lgd"],
   "EclResult": ["buckets", "ecl", "exposure_id", "horizon", "meta", "stage"],
   "EclScenario": ["id", "lgd_override", "pd_schedule", "weight"],
   "EclScenarioMeasurement": ["status"],
@@ -3208,8 +3203,7 @@
   "FxConstructor": ["prototype"],
   "FxConversionPolicy": [],
   "FxConversionRecord": ["date", "from", "rate", "source", "to"],
-  "FxDeltaConvention": ["kind", "premium_currency", "venue"],
-  "FxDeltaConventionKind": [],
+  "FxDeltaConvention": ["premium_currency"],
   "FxDeltaVolSurface": [
     "atm_convention",
     "atm_vols",
@@ -3545,7 +3539,6 @@
   "GrowthPctParams": ["max", "min", "rate", "start"],
   "GrowthRateConsistency": ["max_decline_pct", "max_period_growth_pct", "nodes", "scope"],
   "Haircut01": ["collateral_value", "current_haircut", "pv_change"],
-  "HashMapMetricSource": ["metrics"],
   "HazardCalibrationInput": ["pillar_date", "pillar_time", "quote"],
   "HazardCalibrationRecipe": [
     "calibration_config",
@@ -5798,10 +5791,8 @@
     "maturity",
     "metric_pricing_overrides",
     "repo_rate",
-    "repo_type",
     "scenario_pricing_overrides",
-    "start_date",
-    "triparty"
+    "start_date"
   ],
   "RepoDayCountWire": [],
   "RepoMarginSpec": [
@@ -5816,7 +5807,6 @@
     "substitution_allowed"
   ],
   "RepoMarginType": [],
-  "RepoType": [],
   "RequestedMetrics": ["metrics", "mode"],
   "ReserveAccountSpec": ["covers_principal_at_final", "release_excess", "replenish", "target"],
   "ReserveInterestDestination": ["kind"],
@@ -6296,7 +6286,6 @@
   "SkippedMetric": ["metric_id", "position_id", "value"],
   "Snowball": [
     "attributes",
-    "call_provision",
     "coupon_cap",
     "coupon_floor",
     "day_count",
@@ -6313,8 +6302,7 @@
     "payment_dates",
     "scenario_pricing_overrides",
     "start_date",
-    "variant",
-    "vol_surface_id"
+    "variant"
   ],
   "SnowballVariant": [],
   "SolverConfig": ["max_iterations", "tolerance"],
@@ -6611,8 +6599,7 @@
     "payment_dates",
     "scenario_pricing_overrides",
     "start_date",
-    "target_coupon",
-    "vol_surface_id"
+    "target_coupon"
   ],
   "TaylorAttributionConfig": ["credit_spread_bump_bp", "include_gamma", "rate_bump_bp", "vol_bump"],
   "TbaTerm": [],
@@ -7225,7 +7212,6 @@
     "extrapolation",
     "fx_spot",
     "interpolation",
-    "method",
     "rate_anchor_collateral"
   ],
   "XccyConventionId": [],

@@ -3044,7 +3044,7 @@ export default [
   {
     "path": "#/$defs/BermudanSwaption",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanSwaption",
-    "description": "Bermudan swaption with multiple exercise dates.\n\nA Bermudan swaption gives the holder the right to enter into an interest rate\nswap at any of a set of predetermined exercise dates. This is the most common\ntype of exotic swaption in the market, used extensively for:\n\n- Callable bond hedging\n- Mortgage prepayment risk management\n- Structured product hedging\n\n# Pricing Methods\n\nBermudan swaptions require numerical methods for pricing:\n- **Hull-White Tree** (default): Industry standard, calibrated to swaption\n  volatility. Official PV and risk use this path unless a caller selects\n  [`finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F`].\n- **LSMC**: Longstaff-Schwartz Monte Carlo, opt-in for path-dependent\n  validation and model comparison.\n\n# Example\n\n```\nuse finstack_quant_valuations_rates::swaption::{\n    BermudanSwaption, BermudanSchedule, BermudanType,\n};\nuse finstack_quant_valuations_core::instruments::SettlementType;\n\n// Create a 10NC2 (10-year swap, callable after 2 years)\nlet swaption = BermudanSwaption::example().expect(\"example\");\n```"
+    "description": "Bermudan swaption with multiple exercise dates.\n\nA Bermudan swaption gives the holder the right to enter into an interest rate\nswap at any of a set of predetermined exercise dates. This is the most common\ntype of exotic swaption in the market, used extensively for:\n\n- Callable bond hedging\n- Mortgage prepayment risk management\n- Structured product hedging\n\n# Pricing Methods\n\nBermudan swaptions require numerical methods for pricing:\n- **Hull-White Tree** (default): Industry standard, calibrated to swaption\n  volatility. Official PV and risk use this path unless a caller selects\n  [`finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F`].\n- **LSMC**: Longstaff-Schwartz Monte Carlo, opt-in for path-dependent\n  validation and model comparison.\n\n# Example\n\n```\nuse finstack_quant_valuations_rates::swaption::{\n    BermudanSwaption, BermudanSchedule,\n};\nuse finstack_quant_valuations_core::instruments::SettlementType;\n\n// Create a 10NC2 (10-year swap, callable after 2 years)\nlet swaption = BermudanSwaption::example().expect(\"example\");\n```"
   },
   {
     "path": "#/$defs/BermudanSwaption/properties/attributes",
@@ -3052,13 +3052,6 @@ export default [
     "description": "Attributes for scenario selection and tagging",
     "ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json#"
-  },
-  {
-    "path": "#/$defs/BermudanSwaption/properties/bermudan_type",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanSwaption/properties/bermudan_type",
-    "description": "Co-terminal or non-co-terminal exercise",
-    "ref": "#/$defs/BermudanType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanType"
   },
   {
     "path": "#/$defs/BermudanSwaption/properties/exercise_schedule",
@@ -3136,23 +3129,6 @@ export default [
     "description": "Volatility surface ID for calibration",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
-  },
-  {
-    "path": "#/$defs/BermudanType",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanType",
-    "description": "Co-terminal vs non-co-terminal Bermudan exercise.\n\nThis distinction affects pricing methodology and calibration:\n- Co-terminal: All exercise dates lead to the same swap end date\n- Non-co-terminal: Each exercise date may have a different remaining swap tenor"
-  },
-  {
-    "path": "#/$defs/BermudanType/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanType/oneOf/0",
-    "const": "co_terminal",
-    "description": "All exercise dates lead to same swap end date (most common)"
-  },
-  {
-    "path": "#/$defs/BermudanType/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanType/oneOf/1",
-    "const": "non_co_terminal",
-    "description": "Exercise dates may have different swap end dates"
   },
   {
     "path": "#/$defs/BinOp",
@@ -4003,7 +3979,7 @@ export default [
   {
     "path": "#/$defs/CapFloor",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CapFloor",
-    "description": "Interest rate option instrument.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility."
+    "description": "Interest rate option instrument.\n\nEvery caplet and floorlet is European and cash-settled; the contract has no\nexercise-style or settlement election.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility."
   },
   {
     "path": "#/$defs/CapFloor/properties/attributes",
@@ -4048,14 +4024,6 @@ export default [
     "description": "Discount curve identifier",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
-  },
-  {
-    "path": "#/$defs/CapFloor/properties/exercise_style",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CapFloor/properties/exercise_style",
-    "default": "european",
-    "description": "Exercise style (defaults to European; caps/floors are virtually always European)",
-    "ref": "#/$defs/ExerciseStyle",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ExerciseStyle"
   },
   {
     "path": "#/$defs/CapFloor/properties/forward_curve_id",
@@ -4166,14 +4134,6 @@ export default [
     "description": "Scenario-only pricing adjustments.",
     "ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json#"
-  },
-  {
-    "path": "#/$defs/CapFloor/properties/settlement",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CapFloor/properties/settlement",
-    "default": "cash",
-    "description": "Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)",
-    "ref": "#/$defs/SettlementType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/SettlementType"
   },
   {
     "path": "#/$defs/CapFloor/properties/spread_bp",
@@ -18931,14 +18891,7 @@ export default [
   {
     "path": "#/$defs/FxDeltaConvention",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConvention",
-    "description": "Explicit venue and premium-currency convention for FX delta reporting."
-  },
-  {
-    "path": "#/$defs/FxDeltaConvention/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConvention/properties/kind",
-    "description": "Delta convention quoted by the venue.",
-    "ref": "#/$defs/FxDeltaConventionKind",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind"
+    "description": "Premium-currency convention for FX delta reporting.\n\nThe premium currency decides whether premium-adjusted deltas apply; the\ndelta metrics report every quoting convention (spot, forward and their\npremium-adjusted forms) as separate metrics."
   },
   {
     "path": "#/$defs/FxDeltaConvention/properties/premium_currency",
@@ -18946,40 +18899,6 @@ export default [
     "description": "Currency in which the option premium is paid.",
     "ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#"
-  },
-  {
-    "path": "#/$defs/FxDeltaConvention/properties/venue",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConvention/properties/venue",
-    "description": "Non-empty market venue or quoting-source identifier."
-  },
-  {
-    "path": "#/$defs/FxDeltaConventionKind",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind",
-    "description": "Pair/venue FX delta quoting convention selected by the contract."
-  },
-  {
-    "path": "#/$defs/FxDeltaConventionKind/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind/oneOf/0",
-    "const": "spot",
-    "description": "Unadjusted spot delta."
-  },
-  {
-    "path": "#/$defs/FxDeltaConventionKind/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind/oneOf/1",
-    "const": "forward",
-    "description": "Unadjusted forward delta."
-  },
-  {
-    "path": "#/$defs/FxDeltaConventionKind/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind/oneOf/2",
-    "const": "premium_adjusted_spot",
-    "description": "Premium-adjusted spot delta."
-  },
-  {
-    "path": "#/$defs/FxDeltaConventionKind/oneOf/3",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind/oneOf/3",
-    "const": "premium_adjusted_forward",
-    "description": "Premium-adjusted forward delta."
   },
   {
     "path": "#/$defs/FxDigitalOption",
@@ -19396,7 +19315,7 @@ export default [
   {
     "path": "#/$defs/FxOption/properties/delta_convention",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxOption/properties/delta_convention",
-    "description": "Pair/venue delta convention and premium currency.",
+    "description": "Premium-currency convention for the premium-adjusted delta metrics.",
     "ref": "#/$defs/FxDeltaConvention",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConvention"
   },
@@ -20301,12 +20220,6 @@ export default [
   {
     "path": "#/$defs/ImMethodology/oneOf/3",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ImMethodology/oneOf/3",
-    "const": "internal_model",
-    "description": "Internal model approved by regulator\n\nBank's proprietary VaR or ES-based model approved by supervisor.\nMust meet regulatory backtesting and validation requirements."
-  },
-  {
-    "path": "#/$defs/ImMethodology/oneOf/4",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ImMethodology/oneOf/4",
     "const": "clearing_house",
     "description": "Clearing house methodology\n\nCCP-specific IM calculation (typically VaR or SPAN-based).\nExamples: LCH SwapClear, CME, ICE Clear Credit"
   },
@@ -20393,12 +20306,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/IndexationMethod/oneOf/3",
     "const": "french",
     "description": "French OATi/OAT€i model"
-  },
-  {
-    "path": "#/$defs/IndexationMethod/oneOf/4",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/IndexationMethod/oneOf/4",
-    "const": "japanese",
-    "description": "Japanese JGBi model"
   },
   {
     "path": "#/$defs/IndexPricing",
@@ -27991,13 +27898,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json#"
   },
   {
-    "path": "#/$defs/Repo/properties/repo_type",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Repo/properties/repo_type",
-    "description": "Type of repo",
-    "ref": "#/$defs/RepoType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoType"
-  },
-  {
     "path": "#/$defs/Repo/properties/scenario_pricing_overrides",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Repo/properties/scenario_pricing_overrides",
     "description": "Scenario-only pricing adjustments.",
@@ -28010,11 +27910,6 @@ export default [
     "description": "Start date of the repo",
     "ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
-  },
-  {
-    "path": "#/$defs/Repo/properties/triparty",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Repo/properties/triparty",
-    "description": "Whether this is a tri-party repo"
   },
   {
     "path": "#/$defs/RepoDayCountWire",
@@ -28121,29 +28016,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginType/oneOf/3",
     "const": "triparty",
     "description": "Tri-party repo managed by a third-party agent.\n\nA tri-party agent (e.g., Bank of New York Mellon, J.P. Morgan)\nmanages collateral allocation, substitution, and margin calls."
-  },
-  {
-    "path": "#/$defs/RepoType",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoType",
-    "description": "Type of repurchase agreement."
-  },
-  {
-    "path": "#/$defs/RepoType/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoType/oneOf/0",
-    "const": "term",
-    "description": "Term repo with fixed maturity date"
-  },
-  {
-    "path": "#/$defs/RepoType/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoType/oneOf/1",
-    "const": "open",
-    "description": "Open repo that can be terminated with notice"
-  },
-  {
-    "path": "#/$defs/RepoType/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoType/oneOf/2",
-    "const": "overnight",
-    "description": "Overnight repo maturing next business day"
   },
   {
     "path": "#/$defs/ReserveAccountSpec",
@@ -29130,21 +29002,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json#"
   },
   {
-    "path": "#/$defs/Snowball/properties/call_provision",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/call_provision",
-    "description": "Optional Bermudan call provision."
-  },
-  {
-    "path": "#/$defs/Snowball/properties/call_provision/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/call_provision/anyOf/0",
-    "ref": "#/$defs/BermudanCallProvision",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanCallProvision"
-  },
-  {
-    "path": "#/$defs/Snowball/properties/call_provision/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/call_provision/anyOf/1"
-  },
-  {
     "path": "#/$defs/Snowball/properties/coupon_cap",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/coupon_cap",
     "description": "Optional cap on each period coupon.",
@@ -29262,21 +29119,6 @@ export default [
     "description": "Snowball or inverse floater variant.",
     "ref": "#/$defs/SnowballVariant",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/SnowballVariant"
-  },
-  {
-    "path": "#/$defs/Snowball/properties/vol_surface_id",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/vol_surface_id",
-    "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
-  },
-  {
-    "path": "#/$defs/Snowball/properties/vol_surface_id/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/vol_surface_id/anyOf/0",
-    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
-  },
-  {
-    "path": "#/$defs/Snowball/properties/vol_surface_id/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/vol_surface_id/anyOf/1"
   },
   {
     "path": "#/$defs/SnowballVariant",
@@ -30779,21 +30621,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Tarn/properties/target_coupon",
     "description": "Target cumulative coupon level (triggers early redemption).\n\nA zero target is allowed and represents redemption at the first\nfuture coupon date without coupon accrual.",
     "format": "double"
-  },
-  {
-    "path": "#/$defs/Tarn/properties/vol_surface_id",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Tarn/properties/vol_surface_id",
-    "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
-  },
-  {
-    "path": "#/$defs/Tarn/properties/vol_surface_id/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Tarn/properties/vol_surface_id/anyOf/0",
-    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
-  },
-  {
-    "path": "#/$defs/Tarn/properties/vol_surface_id/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Tarn/properties/vol_surface_id/anyOf/1"
   },
   {
     "path": "#/$defs/TbaTerm",
@@ -33083,12 +32910,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanSwaption"
   },
   {
-    "path": "#/properties/BermudanType",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/BermudanType",
-    "ref": "#/$defs/BermudanType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanType"
-  },
-  {
     "path": "#/properties/BinOp",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/BinOp",
     "ref": "#/$defs/BinOp",
@@ -34067,12 +33888,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConvention"
   },
   {
-    "path": "#/properties/FxDeltaConventionKind",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/FxDeltaConventionKind",
-    "ref": "#/$defs/FxDeltaConventionKind",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind"
-  },
-  {
     "path": "#/properties/FxDigitalOption",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/FxDigitalOption",
     "ref": "#/$defs/FxDigitalOption",
@@ -34869,12 +34684,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/RepoMarginType",
     "ref": "#/$defs/RepoMarginType",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginType"
-  },
-  {
-    "path": "#/properties/RepoType",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/RepoType",
-    "ref": "#/$defs/RepoType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoType"
   },
   {
     "path": "#/properties/ReserveAccountSpec",

@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/csa_spec.schema.json",
-      "bytes": 18748,
+      "bytes": 18467,
       "kind": "input",
       "path": "schemas/margin/1/csa_spec.schema.json",
       "summary": "Credit Support Annex specification (ISDA standard).",
@@ -128,7 +128,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/im_result.schema.json",
-      "bytes": 13094,
+      "bytes": 12813,
       "kind": "output",
       "path": "schemas/margin/1/im_result.schema.json",
       "summary": "Initial margin calculation result.",
@@ -137,7 +137,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/margin.schema.json",
-      "bytes": 32809,
+      "bytes": 32528,
       "kind": "input",
       "path": "schemas/margin/1/margin.schema.json",
       "summary": "One of three closed root shapes: an OTC margin spec, a CSA spec, or a margin call.",

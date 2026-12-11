@@ -288,7 +288,6 @@
             "calibration_config": {
               "compute_diagnostics": false,
               "discount_curve": {
-                "allow_non_monotonic_final": null,
                 "bootstrap_seed_global_solve": true,
                 "df_hard_max": 1000000.0,
                 "df_hard_min": 1e-12,

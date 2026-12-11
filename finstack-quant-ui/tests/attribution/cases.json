@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "finstack-quant/attribution/tests/fixtures/production_convertible_credit.json",
-      "sha256": "24c5a1bcf68873f804fd3d10e482620b35f1585047fb8bd08a30e5bbd241d138"
+      "sha256": "47246999b23d19bf251135f3fb7213a745853d66f4ba2384bc8ed04e91e679a8"
     },
     {
       "path": "finstack-quant-ui/src/fixtures/results/bond.json",

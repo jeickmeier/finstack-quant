@@ -2550,13 +2550,12 @@ export interface CalibrationNamespace {
    * @param expiry - ISO-8601 option expiry date.
    * @param strike - Absolute strike in underlying price units.
    * @param vol - Black implied volatility as an annualized decimal (`0.28` is 28%).
-   * @param optionType - `"call"` or `"put"`; defaults to `"call"`.
    * @returns A validated `VolQuote` object tagged `option_vol`.
    *
    * # Errors
    *
    * Throws a `TypeError` (`kind: "invalid_type"`) for a wrong argument type and
-   * a `FinstackError` (`kind: "validation"`) if the expiry is not an ISO-8601 date, the option type is unknown or a numeric input is invalid.
+   * a `FinstackError` (`kind: "validation"`) if the expiry is not an ISO-8601 date or a numeric input is invalid.
    */
   readonly volQuoteOptionVol: typeof wasm.volQuoteOptionVol;
   /**

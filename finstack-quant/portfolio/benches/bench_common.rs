@@ -58,9 +58,7 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
 use finstack_quant_valuations::instruments::fixed_income::{
     AntiDilutionPolicy, ConversionPolicy, ConversionSpec, DividendAdjustment,
 };
-use finstack_quant_valuations::instruments::fx::fx_option::{
-    FxDeltaConvention, FxDeltaConventionKind, FxOption,
-};
+use finstack_quant_valuations::instruments::fx::fx_option::{FxDeltaConvention, FxOption};
 use finstack_quant_valuations::instruments::fx::fx_spot::FxSpot;
 use finstack_quant_valuations::instruments::rates::deposit::Deposit;
 use finstack_quant_valuations::instruments::rates::inflation_swap::InflationSwap;
@@ -955,8 +953,7 @@ pub fn create_institutional_portfolio(num_positions: usize) -> Portfolio {
             .strike(1.15)
             .option_type(OptionType::Call)
             .delta_convention(
-                FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "benchmark")
-                    .expect("valid benchmark FX delta convention"),
+                FxDeltaConvention::new(Currency::USD),
             )
             .expiry(maturity_2y())
             .day_count(DayCount::Act365F)

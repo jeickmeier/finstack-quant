@@ -3370,11 +3370,6 @@
           "type": "string"
         },
         {
-          "const": "internal_model",
-          "description": "Internal model approved by regulator\n\nBank's proprietary VaR or ES-based model approved by supervisor.\nMust meet regulatory backtesting and validation requirements.",
-          "type": "string"
-        },
-        {
           "const": "clearing_house",
           "description": "Clearing house methodology\n\nCCP-specific IM calculation (typically VaR or SPAN-based).\nExamples: LCH SwapClear, CME, ICE Clear Credit",
           "type": "string"
@@ -8579,7 +8574,7 @@
     },
     "d_b925ced0cbd67041a76f": {
       "additionalProperties": false,
-      "description": "Interest rate option instrument.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
+      "description": "Interest rate option instrument.\n\nEvery caplet and floorlet is European and cash-settled; the contract has no\nexercise-style or settlement election.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/d_87642a02554ab08b56e3",
@@ -8608,11 +8603,6 @@
         "discount_curve_id": {
           "$ref": "#/$defs/d_557de6d70142abc041e8",
           "description": "Discount curve identifier"
-        },
-        "exercise_style": {
-          "$ref": "#/$defs/d_ead8055e75e6ac0353b0",
-          "default": "european",
-          "description": "Exercise style (defaults to European; caps/floors are virtually always European)"
         },
         "forward_curve_id": {
           "$ref": "#/$defs/d_557de6d70142abc041e8",
@@ -8688,11 +8678,6 @@
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/d_b559ae4814037c7e11ce",
           "description": "Scenario-only pricing adjustments."
-        },
-        "settlement": {
-          "$ref": "#/$defs/d_41400fa97d0aa5d1d17d",
-          "default": "cash",
-          "description": "Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)"
         },
         "spread_bp": {
           "$ref": "#/$defs/d_b375e274438ab847f1fc",
@@ -10060,26 +10045,6 @@
         {
           "const": "weighted_average",
           "description": "Broad-based weighted average: conversion price is adjusted based on the\nweighted average of the old and new share prices, factoring in shares.",
-          "type": "string"
-        }
-      ]
-    },
-    "d_ead8055e75e6ac0353b0": {
-      "description": "Exercise schedule convention for option models.",
-      "oneOf": [
-        {
-          "const": "european",
-          "description": "Exercise only at expiry.",
-          "type": "string"
-        },
-        {
-          "const": "american",
-          "description": "Exercise at any eligible time through expiry.",
-          "type": "string"
-        },
-        {
-          "const": "bermudan",
-          "description": "Exercise on a finite schedule of eligible dates.",
           "type": "string"
         }
       ]

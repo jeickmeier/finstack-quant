@@ -454,13 +454,6 @@ class FutureBreach(TypedDict):
     Threshold value
     """
 
-class HashMapMetricSource(TypedDict):
-    """
-    Map-backed metric source for tests, bindings, and simple callers.
-    """
-
-    metrics: dict[str, float]
-
 Id: TypeAlias = str
 """
 A phantom-typed identifier that prevents mixing different kinds of IDs.
@@ -1133,7 +1126,6 @@ __all__ = [
     "DatedCovenantReports",
     "DatedMetrics",
     "FutureBreach",
-    "HashMapMetricSource",
     "Id",
     "PositiveF64Wire",
     "ResultsMeta",

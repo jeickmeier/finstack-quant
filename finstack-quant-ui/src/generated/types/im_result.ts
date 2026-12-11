@@ -39,7 +39,7 @@ export interface ImResultWire {
   /**
    * Methodology used for calculation
    */
-  methodology: "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+  methodology: "haircut" | "simm" | "schedule" | "clearing_house";
   /**
    * Margin Period of Risk in business days used in calculation
    */

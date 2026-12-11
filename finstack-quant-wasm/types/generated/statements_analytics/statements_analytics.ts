@@ -4639,102 +4639,9 @@ export interface EclConfig {
    */
   lgd_type: LgdType;
   /**
-   * Staging configuration for IFRS 9.
-   */
-  staging: StagingConfig;
-  /**
    * Cycle-average LGD used when `lgd_type == `[`LgdType::ThroughTheCycle`].
    */
   ttc_lgd?: number | null;
-}
-/**
- * Configuration for IFRS 9 stage classification.
- *
- * Controls the quantitative and qualitative thresholds used in the staging
- * waterfall, plus curing rules for step-down from higher stages.
- *
- * Every field may be omitted from the serde document: an omitted field takes
- * its value from [`StagingConfig::default`] (the embedded default IFRS 9
- * policy). An explicit `null` `pd_delta_relative` disables the relative
- * trigger. Unknown keys are rejected.
- */
-export interface StagingConfig {
-  /**
-   * Curing configuration: minimum consecutive performing periods
-   * required to move from Stage 2 back to Stage 1. Default: 3.
-   *
-   * The default is a pragmatic 3-period observation window; EBA
-   * GL on default uses a 3-month probation for Stage 2 → 1 (see
-   * EBA/GL/2016/07 §32).
-   */
-  cure_periods_stage2_to_1?: number;
-  /**
-   * Curing configuration: minimum consecutive performing periods
-   * required to move from Stage 3 to Stage 2. Default: 12.
-   *
-   * The default matches the EBA GL on default probation window of
-   * 12 months for cure out of default (EBA/GL/2016/07 §71–§72). If
-   * your internal policy uses a shorter probation, override this
-   * field explicitly.
-   */
-  cure_periods_stage3_to_2?: number;
-  /**
-   * DPD threshold for Stage 2 backstop (IFRS 9 B5.5.19 rebuttable
-   * presumption). Default: 30.
-   */
-  dpd_stage2_threshold?: number;
-  /**
-   * DPD threshold for Stage 3 (absolute backstop). Default: 90.
-   */
-  dpd_stage3_threshold?: number;
-  /**
-   * Absolute PD increase threshold for SICR (e.g., 0.01 = 1 pp).
-   * If the lifetime PD has increased by more than this amount since
-   * origination, the exposure is classified as Stage 2.
-   */
-  pd_delta_absolute?: number;
-  /**
-   * Relative PD increase threshold for SICR (e.g., 2.0 = PD doubled).
-   * `Some(threshold)` applies current_pd / origination_pd > threshold;
-   * the threshold must be finite and non-negative. `None` disables this
-   * trigger. Positive current PD against zero origination PD is undefined
-   * and errors when this trigger is enabled; both PDs zero mean no increase.
-   * Default: `Some(2.0)`.
-   */
-  pd_delta_relative?: number | null;
-  /**
-   * Whether any qualitative SICR flag triggers Stage 2.
-   */
-  qualitative_triggers_enabled?: boolean;
-  /**
-   * Rating downgrade notches that trigger Stage 2 (IFRS 9 B5.5.17(f):
-   * external credit rating downgrade as a SICR indicator).
-   *
-   * [`classify_stage_from_curves`] fires [`StagingTrigger::RatingDowngrade`] when
-   * `position(current) - position(origination) >= rating_downgrade_notches`
-   * on the configured scale (see [`Self::rating_scale_labels`]). Example:
-   * 3 means a 3-notch downgrade from origination triggers SICR. A `0`
-   * threshold disables the trigger entirely.
-   */
-  rating_downgrade_notches?: number;
-  /**
-   * Ordered rating-scale labels (best -> worst) used to count downgrade
-   * notches for the `rating_downgrade_notches` trigger. When `None`, the
-   * core 10-state S&P/Fitch scale (AAA, AA, A, BBB, BB, B, CCC, CC, C, D)
-   * is used. Ratings not present on the scale never fire the trigger.
-   */
-  rating_scale_labels?: string[] | null;
-  /**
-   * Whether objective default-evidence flags (bankruptcy,
-   * distressed modification, cross-default,
-   * `other_default_evidence`) trigger Stage 3 classification,
-   * independently of the 90 DPD backstop. Defaults to `true`.
-   *
-   * Disable only when such triggers are controlled by an upstream
-   * credit-event engine that already mapped them into DPD or
-   * previous-stage state.
-   */
-  stage3_qualitative_triggers_enabled?: boolean;
 }
 /**
  * ECL result for a single exposure under a single scenario.
@@ -7407,6 +7314,87 @@ export interface StageResult {
    */
   triggers: StagingTrigger[];
   [k: string]: unknown;
+}
+/**
+ * Configuration for IFRS 9 stage classification.
+ */
+export interface StagingConfig {
+  /**
+   * Curing configuration: minimum consecutive performing periods
+   * required to move from Stage 2 back to Stage 1. Default: 3.
+   *
+   * The default is a pragmatic 3-period observation window; EBA
+   * GL on default uses a 3-month probation for Stage 2 → 1 (see
+   * EBA/GL/2016/07 §32).
+   */
+  cure_periods_stage2_to_1?: number;
+  /**
+   * Curing configuration: minimum consecutive performing periods
+   * required to move from Stage 3 to Stage 2. Default: 12.
+   *
+   * The default matches the EBA GL on default probation window of
+   * 12 months for cure out of default (EBA/GL/2016/07 §71–§72). If
+   * your internal policy uses a shorter probation, override this
+   * field explicitly.
+   */
+  cure_periods_stage3_to_2?: number;
+  /**
+   * DPD threshold for Stage 2 backstop (IFRS 9 B5.5.19 rebuttable
+   * presumption). Default: 30.
+   */
+  dpd_stage2_threshold?: number;
+  /**
+   * DPD threshold for Stage 3 (absolute backstop). Default: 90.
+   */
+  dpd_stage3_threshold?: number;
+  /**
+   * Absolute PD increase threshold for SICR (e.g., 0.01 = 1 pp).
+   * If the lifetime PD has increased by more than this amount since
+   * origination, the exposure is classified as Stage 2.
+   */
+  pd_delta_absolute?: number;
+  /**
+   * Relative PD increase threshold for SICR (e.g., 2.0 = PD doubled).
+   * `Some(threshold)` applies current_pd / origination_pd > threshold;
+   * the threshold must be finite and non-negative. `None` disables this
+   * trigger. Positive current PD against zero origination PD is undefined
+   * and errors when this trigger is enabled; both PDs zero mean no increase.
+   * Default: `Some(2.0)`.
+   */
+  pd_delta_relative?: number | null;
+  /**
+   * Whether any qualitative SICR flag triggers Stage 2.
+   */
+  qualitative_triggers_enabled?: boolean;
+  /**
+   * Rating downgrade notches that trigger Stage 2 (IFRS 9 B5.5.17(f):
+   * external credit rating downgrade as a SICR indicator).
+   *
+   * [`classify_stage_from_curves`] fires [`StagingTrigger::RatingDowngrade`] when
+   * `position(current) - position(origination) >= rating_downgrade_notches`
+   * on the configured scale (see [`Self::rating_scale_labels`]). Example:
+   * 3 means a 3-notch downgrade from origination triggers SICR. A `0`
+   * threshold disables the trigger entirely.
+   */
+  rating_downgrade_notches?: number;
+  /**
+   * Ordered rating-scale labels (best -> worst) used to count downgrade
+   * notches for the `rating_downgrade_notches` trigger. When `None`, the
+   * core 10-state S&P/Fitch scale (AAA, AA, A, BBB, BB, B, CCC, CC, C, D)
+   * is used. Ratings not present on the scale never fire the trigger.
+   */
+  rating_scale_labels?: string[] | null;
+  /**
+   * Whether objective default-evidence flags (bankruptcy,
+   * distressed modification, cross-default,
+   * `other_default_evidence`) trigger Stage 3 classification,
+   * independently of the 90 DPD backstop. Defaults to `true`.
+   *
+   * Disable only when such triggers are controlled by an upstream
+   * credit-event engine that already mapped them into DPD or
+   * previous-stage state.
+   */
+  stage3_qualitative_triggers_enabled?: boolean;
 }
 /**
  * Effective covenant terms and available evidence by dated period.

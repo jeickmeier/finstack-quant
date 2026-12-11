@@ -124,7 +124,6 @@ py_getters!(PyRepo("Repo", module = "finstack_quant.valuations.instruments._repo
 
     cash_amount -> PyMoney = PyMoney::from_inner(s.inner.cash_amount);
     haircut -> f64 = s.inner.haircut;
-    triparty -> bool = s.inner.triparty;
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
     calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
@@ -150,10 +149,6 @@ py_builder_setters!(PyRepoBuilder("RepoBuilder", module = "finstack_quant.valuat
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.maturity(value);
     haircut(value: f64) => |b| b.haircut(value);
-    repo_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "repo_type")?;
-    } => |b| b.repo_type(value);
-    triparty(value: bool) => |b| b.triparty(value);
     day_count(value: &Bound<'_, PyAny>) {
         let value = extract_day_count(value)?;
     } => |b| b.day_count(value);
@@ -179,6 +174,5 @@ py_py_getters!(PyRepo("Repo", module = "finstack_quant.valuations.instruments._r
     repo_rate -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.repo_rate);
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
-    repo_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.repo_type);
     margin_spec -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.margin_spec);
 });

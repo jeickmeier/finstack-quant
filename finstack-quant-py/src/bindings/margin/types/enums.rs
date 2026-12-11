@@ -58,7 +58,6 @@ label_enum!(
         HAIRCUT => Haircut,
         SIMM => Simm,
         SCHEDULE => Schedule,
-        INTERNAL_MODEL => InternalModel,
         CLEARING_HOUSE => ClearingHouse,
     }
 );

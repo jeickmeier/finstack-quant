@@ -477,7 +477,6 @@ fn test_metric_date_handling_uses_adjusted_dates() {
     use finstack_quant_core::dates::{BusinessDayConvention, DayCount};
     use finstack_quant_core::types::Attributes;
     use finstack_quant_core::types::CurveId;
-    use finstack_quant_valuations_rates::repo::RepoType;
 
     // Create a repo with WEEKEND dates (Saturday -> Monday adjustment expected)
     // Saturday Jan 4, 2025 -> Monday Jan 6, 2025 (Following BDC with TARGET2 calendar)
@@ -495,8 +494,6 @@ fn test_metric_date_handling_uses_adjusted_dates() {
         .start_date(start_saturday)
         .maturity(maturity_saturday)
         .haircut(0.02)
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act360)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))
@@ -518,8 +515,6 @@ fn test_metric_date_handling_uses_adjusted_dates() {
         .start_date(start_monday)
         .maturity(maturity_monday)
         .haircut(0.02)
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act360)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))

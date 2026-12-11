@@ -140,7 +140,7 @@ fn monthly_cpi_has_the_same_reference_month_in_index_and_hybrid_sources() {
     let expected = (300.0 + 3.0 * 15.0 / 31.0) / 300.0;
     for market in [&historical, &hybrid] {
         let actual = bond
-            .index_ratio_from_market(date!(2025 - 01 - 16), market, date!(2025 - 01 - 16))
+            .index_ratio_from_market(date!(2025 - 01 - 16), market)
             .expect("reference CPI");
         assert!((actual - expected).abs() < 1e-12, "{actual} vs {expected}");
     }
@@ -271,8 +271,6 @@ fn m23_repo_conveniences_reject_currencies_without_explicit_defaults() {
         .maturity(date!(2025 - 01 - 22))
         .day_count(DayCount::Act365F)
         .haircut(0.02)
-        .repo_type(finstack_quant_valuations::instruments::rates::repo::RepoType::Term)
-        .triparty(false)
         .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Following)
         .discount_curve_id("GBP-OIS".into())
         .calendar_id_opt(Some("gblo".into()))

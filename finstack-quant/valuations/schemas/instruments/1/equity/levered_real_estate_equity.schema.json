@@ -4334,10 +4334,6 @@
           "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
           "description": "Repo rate (annual, as decimal)"
         },
-        "repo_type": {
-          "$ref": "#/$defs/RepoType",
-          "description": "Type of repo"
-        },
         "scenario_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
           "description": "Scenario-only pricing adjustments."
@@ -4345,10 +4341,6 @@
         "start_date": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
           "description": "Start date of the repo"
-        },
-        "triparty": {
-          "description": "Whether this is a tri-party repo",
-          "type": "boolean"
         }
       },
       "required": [
@@ -4359,8 +4351,6 @@
         "start_date",
         "maturity",
         "haircut",
-        "repo_type",
-        "triparty",
         "day_count",
         "discount_curve_id",
         "attributes"
@@ -4455,26 +4445,6 @@
         {
           "const": "triparty",
           "description": "Tri-party repo managed by a third-party agent.\n\nA tri-party agent (e.g., Bank of New York Mellon, J.P. Morgan)\nmanages collateral allocation, substitution, and margin calls.",
-          "type": "string"
-        }
-      ]
-    },
-    "RepoType": {
-      "description": "Type of repurchase agreement.",
-      "oneOf": [
-        {
-          "const": "term",
-          "description": "Term repo with fixed maturity date",
-          "type": "string"
-        },
-        {
-          "const": "open",
-          "description": "Open repo that can be terminated with notice",
-          "type": "string"
-        },
-        {
-          "const": "overnight",
-          "description": "Overnight repo maturing next business day",
           "type": "string"
         }
       ]

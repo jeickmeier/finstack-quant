@@ -1041,8 +1041,8 @@ class FxOption(_FactoryOnly):
     Vanilla FX option priced with Garman–Kohlhagen (typed wrapper for the
     canonical Rust ``FxOption``). ``strike`` is quoted as quote currency per
     unit of base currency; the notional is in ``base_currency``. The option
-    carries its pair/venue delta convention so Greeks are reported the way
-    the desk quotes them.
+    carries its premium currency, which the premium-adjusted delta metrics
+    use.
 
     Construct via :meth:`FxOption.builder`, :meth:`FxOption.european`,
     :meth:`FxOption.example` or :meth:`FxOption.from_json`. Every public Rust
@@ -1052,8 +1052,8 @@ class FxOption(_FactoryOnly):
     --------
     >>> from finstack_quant.valuations.instruments import FxOption
     >>> opt = FxOption.example()
-    >>> (opt.option_type, opt.strike, opt.delta_convention["kind"])
-    ('call', 1.12, 'forward')
+    >>> (opt.option_type, opt.strike, opt.delta_convention["premium_currency"])
+    ('call', 1.12, 'USD')
     """
 
     @property
@@ -1342,11 +1342,8 @@ class FxOption(_FactoryOnly):
             - ``option_type`` (str): ``"call"`` or ``"put"`` on the base currency.
             - ``spot_basis`` (dict): cash spot or outright with a booked spot value date.
             - ``delivery`` (dict): cash at expiry or physical exchange on a fixed date.
-            - ``delta_convention`` (dict): ``{"kind", "premium_currency",
-              "venue"}`` with ``kind`` one of ``"spot"``, ``"forward"``,
-              ``"premium_adjusted_spot"``, ``"premium_adjusted_forward"``,
-              ``premium_currency`` the base or quote code and ``venue`` a
-              non-empty quoting-source identifier.
+            - ``delta_convention`` (dict): ``{"premium_currency"}`` with
+              ``premium_currency`` the base or quote code the premium is paid in.
 
         Returns
         -------
@@ -1357,8 +1354,8 @@ class FxOption(_FactoryOnly):
         ------
         ValueError
             If ``params`` has a missing, unknown or malformed key, the
-            currencies coincide, the premium currency is neither leg, the venue
-            is blank, or the notional is not positive.
+            currencies coincide, the premium currency is neither leg, or the
+            notional is not positive.
 
         Examples
         --------
@@ -1375,7 +1372,7 @@ class FxOption(_FactoryOnly):
         ...     "option_type": "call",
         ...     "spot_basis": {"type": "cash"},
         ...     "delivery": {"type": "cash_at_expiry"},
-        ...     "delta_convention": {"kind": "spot", "premium_currency": "USD", "venue": "desk"},
+        ...     "delta_convention": {"premium_currency": "USD"},
         ... })
         >>> (opt.domestic_discount_curve_id, opt.foreign_discount_curve_id)
         ('USD-OIS', 'EUR-OIS')
@@ -1483,7 +1480,7 @@ class FxOption(_FactoryOnly):
         Returns
         -------
         dict[str, str]
-            ``{"kind", "premium_currency", "venue"}``.
+            ``{"premium_currency"}``.
 
         Notes
         -----
@@ -1634,7 +1631,7 @@ class FxOptionBuilder(_FactoryOnly):
     ...     .quote_currency("USD")
     ...     .strike(1.12)
     ...     .option_type("call")
-    ...     .delta_convention({"kind": "spot", "premium_currency": "USD", "venue": "desk"})
+    ...     .delta_convention({"premium_currency": "USD"})
     ...     .expiry("2025-06-15")
     ...     .notional(Money(1_000_000.0, Currency("EUR")))
     ...     .domestic_discount_curve_id("USD-OIS")
@@ -1642,8 +1639,8 @@ class FxOptionBuilder(_FactoryOnly):
     ...     .vol_surface_id("EURUSD-VOL")
     ...     .build()
     ... )
-    >>> opt.delta_convention["venue"]
-    'desk'
+    >>> opt.delta_convention["premium_currency"]
+    'USD'
     """
 
     def delivery(self, value: FxOptionDelivery) -> FxOptionBuilder:
@@ -1788,17 +1785,14 @@ class FxOptionBuilder(_FactoryOnly):
         ...
     def delta_convention(self, value: FxDeltaConvention) -> FxOptionBuilder:
         """
-        Set the pair/venue delta convention and premium currency.
+        Set the premium-currency convention for the premium-adjusted delta metrics.
 
         Parameters
         ----------
         value : FxDeltaConvention
-            ``FxDeltaConvention`` serde form, as a ``dict``,
-            every key required: ``kind`` (``"spot"``, ``"forward"``,
-            ``"premium_adjusted_spot"`` or ``"premium_adjusted_forward"``),
-            ``premium_currency`` (ISO-4217 code or ``Currency``; must be the
-            base or quote currency, checked by ``build()``) and ``venue``
-            (non-blank market venue or quoting-source identifier). The
+            ``FxDeltaConvention`` serde form, as a ``dict`` with the one
+            required key ``premium_currency`` (ISO-4217 code or ``Currency``;
+            must be the base or quote currency, checked by ``build()``). The
             ``FxOption.delta_convention`` getter returns this shape.
 
         Returns
@@ -1809,7 +1803,7 @@ class FxOptionBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the builder was already consumed by ``build()``, ``value`` does not match the ``FxDeltaConvention`` shape (an unknown ``kind`` or key, a missing key) or ``venue`` is blank.
+            If the builder was already consumed by ``build()``, ``value`` does not match the ``FxDeltaConvention`` shape (an unknown or missing key).
         """
         ...
     def expiry(self, value: datetime.date | datetime.datetime | pd.Timestamp | str) -> FxOptionBuilder:

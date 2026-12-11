@@ -705,7 +705,7 @@ pub(super) fn ndf_trade_date_params() -> Result<Vec<Value>> {
 
 /// A 6M EUR/USD call on forward delta, premium in USD.
 pub(super) fn fx_option_params() -> Result<Vec<Value>> {
-    use crate::instruments::fx::fx_option::{FxDeltaConvention, FxDeltaConventionKind};
+    use crate::instruments::fx::fx_option::FxDeltaConvention;
     use finstack_quant_core::types::{CurveId, InstrumentId};
     example(&crate::instruments::fx::fx_option::FxOptionParams {
         spot_basis: crate::instruments::fx::FxSpotBasis::Cash,
@@ -718,11 +718,7 @@ pub(super) fn fx_option_params() -> Result<Vec<Value>> {
         notional: Money::from((1_000_000_i64, Currency::EUR)),
         vol_surface_id: CurveId::new("EURUSD-VOL"),
         option_type: finstack_quant_models::types::OptionType::Call,
-        delta_convention: FxDeltaConvention::new(
-            FxDeltaConventionKind::Forward,
-            Currency::USD,
-            "generic_interbank",
-        )?,
+        delta_convention: FxDeltaConvention::new(Currency::USD),
     })
 }
 

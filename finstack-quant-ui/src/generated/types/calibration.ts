@@ -601,7 +601,6 @@ export type Local2 =
       fx_spot: number;
       interpolation?: Local77;
       kind: "xccy_basis";
-      method?: Local19;
       /**
        * Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.
        * Each deposit or swap must be collateralized in the domestic currency of the XCCY pair.
@@ -1390,10 +1389,6 @@ export interface Local37 {
  */
 export interface Local38 {
   /**
-   * Override final-curve monotonicity enforcement (None = policy-driven).
-   */
-  allow_non_monotonic_final?: boolean | null;
-  /**
    * Whether to use a sequential bootstrap to seed a global solve.
    */
   bootstrap_seed_global_solve?: boolean;
@@ -1782,16 +1777,15 @@ export type Local47 =
             expiry: Local10;
             id: Local33;
             /**
-             * Option type (Call or Put).
-             */
-            option_type: "call" | "put";
-            /**
              * Strike
              */
             strike: number;
             underlying: Local56;
             /**
              * Implied volatility in decimal units (for example, `0.20` for 20%).
+             *
+             * Calls and puts at one strike share a Black implied volatility
+             * under put-call parity, so the quote carries no payoff direction.
              */
             vol: number;
           };

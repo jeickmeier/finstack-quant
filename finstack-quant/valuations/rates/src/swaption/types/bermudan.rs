@@ -14,7 +14,7 @@ use finstack_quant_valuations_core::instruments::PayReceive;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
-use super::definitions::{BermudanSchedule, BermudanType};
+use super::definitions::BermudanSchedule;
 use super::swaption::{VanillaSwaptionUnderlier, vanilla_underlier};
 use finstack_quant_valuations_core::instruments::SettlementType;
 
@@ -43,7 +43,7 @@ use finstack_quant_valuations_core::instruments::SettlementType;
 ///
 /// ```
 /// use finstack_quant_valuations_rates::swaption::{
-///     BermudanSwaption, BermudanSchedule, BermudanType,
+///     BermudanSwaption, BermudanSchedule,
 /// };
 /// use finstack_quant_valuations_core::instruments::SettlementType;
 ///
@@ -72,8 +72,6 @@ pub struct BermudanSwaption {
     pub vol_surface_id: CurveId,
     /// Bermudan exercise schedule
     pub exercise_schedule: BermudanSchedule,
-    /// Co-terminal or non-co-terminal exercise
-    pub bermudan_type: BermudanType,
     /// Complete fixed leg of the underlying swap.
     pub underlying_fixed_leg: FixedLegSpec,
     /// Complete floating leg of the underlying swap.
@@ -308,7 +306,6 @@ impl BermudanSwaption {
                 swap_end,
                 Tenor::semi_annual(),
             )?,
-            bermudan_type: BermudanType::CoTerminal,
             underlying_fixed_leg,
             underlying_float_leg,
             instrument_pricing_overrides: Default::default(),
@@ -360,7 +357,6 @@ impl BermudanSwaption {
             settlement: SettlementType::Physical,
             vol_surface_id,
             exercise_schedule,
-            bermudan_type: BermudanType::CoTerminal,
             underlying_fixed_leg,
             underlying_float_leg,
             instrument_pricing_overrides: Default::default(),

@@ -60,9 +60,6 @@ getters!(JsTarn, "Tarn", |i| {
     /// Read the contract's discount curve id.
     /// @returns Discount curve ID for PV calculations.
     discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
-    /// Read the contract's vol surface id.
-    /// @returns Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-    vol_surface_id as volSurfaceId: "string | null" => opt_text(i.vol_surface_id),
     /// Read the contract's day count.
     /// @returns Day count convention for coupon accrual.
     day_count as dayCount: "DayCount" => day_count(i.day_count),
@@ -138,11 +135,6 @@ setters!(JsTarnBuilder, "TarnBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     discount_curve_id as discountCurveId: "string" => id,
-    /// Set the contract's vol surface id.
-    /// @param value - Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    vol_surface_id as volSurfaceId: "string | null" => optional_id via vol_surface_id_opt,
 });
 common_setters!(JsTarnBuilder, "TarnBuilder");
 

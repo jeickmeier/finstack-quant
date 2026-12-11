@@ -686,7 +686,6 @@ mod tests {
     use finstack_quant_core::types::{CurveId, UnderlyingId};
     use finstack_quant_models::correlation::CopulaSpec;
     use finstack_quant_models::rates::hull_white::HullWhiteParams;
-    use finstack_quant_models::types::OptionType;
     use finstack_quant_valuations_core::market::conventions::ids::{
         CdsConventionKey, CdsDocClause, SwaptionConventionId,
     };
@@ -1364,7 +1363,6 @@ mod tests {
                 expiry: expiry_1,
                 strike: 80.0,
                 vol: 0.30,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-1-90"),
@@ -1372,7 +1370,6 @@ mod tests {
                 expiry: expiry_1,
                 strike: 90.0,
                 vol: 0.24,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-1-100"),
@@ -1380,7 +1377,6 @@ mod tests {
                 expiry: expiry_1,
                 strike: 100.0,
                 vol: 0.20,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-1-110"),
@@ -1388,7 +1384,6 @@ mod tests {
                 expiry: expiry_1,
                 strike: 110.0,
                 vol: 0.22,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-1-120"),
@@ -1396,7 +1391,6 @@ mod tests {
                 expiry: expiry_1,
                 strike: 120.0,
                 vol: 0.27,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-2-80"),
@@ -1404,7 +1398,6 @@ mod tests {
                 expiry: expiry_2,
                 strike: 80.0,
                 vol: 0.32,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-2-90"),
@@ -1412,7 +1405,6 @@ mod tests {
                 expiry: expiry_2,
                 strike: 90.0,
                 vol: 0.27,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-2-100"),
@@ -1420,7 +1412,6 @@ mod tests {
                 expiry: expiry_2,
                 strike: 100.0,
                 vol: 0.23,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-2-110"),
@@ -1428,7 +1419,6 @@ mod tests {
                 expiry: expiry_2,
                 strike: 110.0,
                 vol: 0.24,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-2-120"),
@@ -1436,7 +1426,6 @@ mod tests {
                 expiry: expiry_2,
                 strike: 120.0,
                 vol: 0.28,
-                option_type: OptionType::Call,
             }),
         ];
 

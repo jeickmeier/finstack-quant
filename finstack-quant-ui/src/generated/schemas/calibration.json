@@ -11,7 +11,6 @@
         "settings": {
           "compute_diagnostics": false,
           "discount_curve": {
-            "allow_non_monotonic_final": null,
             "bootstrap_seed_global_solve": true,
             "df_hard_max": 1000000,
             "df_hard_min": 1e-12,
@@ -1177,11 +1176,6 @@
             "kind": {
               "const": "xccy_basis",
               "type": "string"
-            },
-            "method": {
-              "$ref": "#/$defs/d_3ae1d648491d93be37b3",
-              "default": "bootstrap",
-              "description": "Sequential bootstrap method. `GlobalSolve` is unsupported and rejected."
             },
             "rate_anchor_collateral": {
               "additionalProperties": {
@@ -2372,14 +2366,6 @@
       "additionalProperties": false,
       "description": "Discount-curve specific numerical solver configuration.\n\nControls the search space and numerical stability of the discount curve\nbootstrapping or global solve process.\n\n# Invariants\n- `0 < df_hard_min < df_hard_max`, with finite bounds\n- `scan_grid_points` > 0\n- Scan and finite-difference step sizes are finite and strictly positive\n\n# Examples\n```\nuse finstack_quant_calibration::DiscountCurveSolveConfig;\n\nlet config = DiscountCurveSolveConfig {\n    scan_grid_points: 64,\n    df_hard_min: 1e-10,\n    ..Default::default()\n};\n```",
       "properties": {
-        "allow_non_monotonic_final": {
-          "default": null,
-          "description": "Override final-curve monotonicity enforcement (None = policy-driven).",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "bootstrap_seed_global_solve": {
           "default": true,
           "description": "Whether to use a sequential bootstrap to seed a global solve.",
@@ -3180,10 +3166,6 @@
                       "$ref": "#/$defs/d_5faecdb7b217a77d4df7",
                       "description": "Unique identifier for the quote."
                     },
-                    "option_type": {
-                      "$ref": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OptionType",
-                      "description": "Option type (Call or Put)."
-                    },
                     "strike": {
                       "description": "Strike",
                       "format": "double",
@@ -3194,7 +3176,7 @@
                       "description": "Underlying identifier"
                     },
                     "vol": {
-                      "description": "Implied volatility in decimal units (for example, `0.20` for 20%).",
+                      "description": "Implied volatility in decimal units (for example, `0.20` for 20%).\n\nCalls and puts at one strike share a Black implied volatility\nunder put-call parity, so the quote carries no payoff direction.",
                       "format": "double",
                       "type": "number"
                     }
@@ -3204,8 +3186,7 @@
                     "underlying",
                     "expiry",
                     "strike",
-                    "vol",
-                    "option_type"
+                    "vol"
                   ],
                   "type": "object"
                 }
@@ -6159,7 +6140,6 @@
         "discount_curve": {
           "$ref": "#/$defs/d_65447e12defc07e99879",
           "default": {
-            "allow_non_monotonic_final": null,
             "bootstrap_seed_global_solve": true,
             "df_hard_max": 1000000,
             "df_hard_min": 1e-12,
@@ -6329,7 +6309,6 @@
           "default": {
             "compute_diagnostics": false,
             "discount_curve": {
-              "allow_non_monotonic_final": null,
               "bootstrap_seed_global_solve": true,
               "df_hard_max": 1000000,
               "df_hard_min": 1e-12,

@@ -1,6 +1,5 @@
 //! Snowball / Inverse Floater structured note instrument definition.
 
-use crate::exotics::BermudanCallProvision;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
@@ -96,11 +95,6 @@ pub struct Snowball {
     pub index_tenor: Tenor,
     /// Discount curve ID.
     pub discount_curve_id: CurveId,
-    /// Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vol_surface_id: Option<CurveId>,
-    /// Optional Bermudan call provision.
-    pub call_provision: Option<BermudanCallProvision>,
     /// Day count convention.
     pub day_count: DayCount,
     /// Instrument-owned pricing inputs.
@@ -195,10 +189,6 @@ impl Snowball {
             })?;
         }
 
-        if let Some(ref call) = self.call_provision {
-            call.validate()?;
-        }
-
         Ok(())
     }
 
@@ -229,8 +219,6 @@ impl Snowball {
             forward_curve_id: CurveId::new("USD-SOFR-6M"),
             index_tenor: Tenor::semi_annual(),
             discount_curve_id: CurveId::new("USD-OIS"),
-            vol_surface_id: Some(CurveId::new("USD-SOFR-HW-VOL")),
-            call_provision: None,
             day_count: DayCount::Act360,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
@@ -265,8 +253,6 @@ impl Snowball {
             forward_curve_id: CurveId::new("USD-SOFR-3M"),
             index_tenor: Tenor::quarterly(),
             discount_curve_id: CurveId::new("USD-OIS"),
-            vol_surface_id: Some(CurveId::new("USD-SOFR-HW-VOL")),
-            call_provision: None,
             day_count: DayCount::Act360,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
@@ -373,15 +359,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for Snowball {
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(self.discount_curve_id.clone());
         deps.add_forward_curve(self.forward_curve_id.clone());
-        if let Some(vol_surface_id) = &self.vol_surface_id {
-            deps.add_volatility_dependency(
-                finstack_quant_valuations_core::instruments::VolatilityDependency::new(
-                    vol_surface_id.clone(),
-                    None,
-                    None,
-                ),
-            );
-        }
         Ok(deps)
     }
 
@@ -418,13 +395,12 @@ mod tests {
 
     #[test]
     // schema-rejection-test
-    fn retired_callable_key_is_rejected() {
+    fn retired_call_provision_key_is_rejected() {
         let mut json = serde_json::to_value(Snowball::example().expect("example")).expect("json");
         let obj = json.as_object_mut().expect("object");
-        let provision = obj.remove("call_provision").expect("call_provision");
-        obj.insert("callable".to_string(), provision);
-        let err = serde_json::from_value::<Snowball>(json).expect_err("callable is retired");
-        assert!(err.to_string().contains("callable"), "{err}");
+        obj.insert("call_provision".to_string(), serde_json::Value::Null);
+        let err = serde_json::from_value::<Snowball>(json).expect_err("call_provision is retired");
+        assert!(err.to_string().contains("call_provision"), "{err}");
     }
 
     #[test]

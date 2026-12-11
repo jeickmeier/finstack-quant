@@ -8,9 +8,7 @@
         "type": "cash_at_expiry"
       },
       "delta_convention": {
-        "kind": "forward",
-        "premium_currency": "USD",
-        "venue": "generic_interbank"
+        "premium_currency": "USD"
       },
       "domestic_discount_curve_id": "USD-OIS",
       "expiry": "2030-06-21",

@@ -338,16 +338,8 @@ export interface D_911098148B688Bb268Ba {
   maturity: Date;
   metric_pricing_overrides?: MetricPricingOverrides;
   repo_rate: Decimal;
-  /**
-   * Type of repo
-   */
-  repo_type: "term" | "open" | "overnight";
   scenario_pricing_overrides?: ScenarioPricingOverrides;
   start_date: Date1;
-  /**
-   * Whether this is a tri-party repo
-   */
-  triparty: boolean;
 }
 /**
  * Attributes for scenario selection and tagging

@@ -29,8 +29,6 @@ pub enum IndexationMethod {
     Uk,
     /// French OATi/OAT€i model
     French,
-    /// Japanese JGBi model
-    Japanese,
 }
 
 impl std::fmt::Display for IndexationMethod {
@@ -40,7 +38,6 @@ impl std::fmt::Display for IndexationMethod {
             IndexationMethod::Tips => write!(f, "tips"),
             IndexationMethod::Uk => write!(f, "uk"),
             IndexationMethod::French => write!(f, "french"),
-            IndexationMethod::Japanese => write!(f, "japanese"),
         }
     }
 }
@@ -54,7 +51,6 @@ impl std::str::FromStr for IndexationMethod {
             "tips" => Ok(IndexationMethod::Tips),
             "uk" => Ok(IndexationMethod::Uk),
             "french" => Ok(IndexationMethod::French),
-            "japanese" => Ok(IndexationMethod::Japanese),
             _ => Err(format!("Unknown indexation method: {s}")),
         }
     }
@@ -84,10 +80,9 @@ impl IndexationMethod {
     pub fn standard_lag(&self) -> InflationLag {
         match self {
             IndexationMethod::Uk => InflationLag::months(8), // Legacy UK Gilts (pre-Sep 2005)
-            IndexationMethod::Canadian
-            | IndexationMethod::Tips
-            | IndexationMethod::French
-            | IndexationMethod::Japanese => InflationLag::months(3),
+            IndexationMethod::Canadian | IndexationMethod::Tips | IndexationMethod::French => {
+                InflationLag::months(3)
+            }
         }
     }
 }
@@ -804,7 +799,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationLinked
                     .get(&flow.get_date())
                     .copied()
                     .unwrap_or_else(|| flow.get_date());
-                match self.index_ratio_from_market(reference_date, market, as_of) {
+                match self.index_ratio_from_market(reference_date, market) {
                     Ok(ratio) => Some((flow.get_date(), ratio)),
                     Err(err) => {
                         tracing::warn!(

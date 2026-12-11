@@ -521,7 +521,7 @@ option = (
     .quote_currency("USD")
     .strike(strike)
     .option_type("call")
-    .delta_convention({"kind": "forward", "premium_currency": "USD", "venue": "generic_interbank"})
+    .delta_convention({"premium_currency": "USD"})
     .expiry(expiry)
     .notional(Money(1_000_000, "EUR"))
     .domestic_discount_curve_id("USD-OIS")

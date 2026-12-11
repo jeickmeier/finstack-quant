@@ -25,7 +25,6 @@ struct RepoDefaultSpecs {
     calendar_id: &'static str,
     day_count: DayCount,
     business_day_convention: BusinessDayConvention,
-    triparty: bool,
 }
 
 fn repo_defaults_for_currency(
@@ -37,49 +36,10 @@ fn repo_defaults_for_currency(
             calendar_id: "usny",
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::Following,
-            triparty: false,
         }),
         _ => Err(Error::Validation(format!(
             "No repo defaults for {currency}; use Repo::builder with explicit contract conventions"
         ))),
-    }
-}
-
-/// Type of repurchase agreement.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[non_exhaustive]
-#[serde(rename_all = "snake_case")]
-pub enum RepoType {
-    /// Term repo with fixed maturity date
-    #[default]
-    Term,
-    /// Open repo that can be terminated with notice
-    Open,
-    /// Overnight repo maturing next business day
-    Overnight,
-}
-
-impl std::fmt::Display for RepoType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            RepoType::Term => write!(f, "term"),
-            RepoType::Open => write!(f, "open"),
-            RepoType::Overnight => write!(f, "overnight"),
-        }
-    }
-}
-
-impl std::str::FromStr for RepoType {
-    type Err = String;
-
-    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
-        match s {
-            "term" => Ok(RepoType::Term),
-            "open" => Ok(RepoType::Open),
-            "overnight" => Ok(RepoType::Overnight),
-            _ => Err(format!("Unknown repo type: {s}")),
-        }
     }
 }
 
@@ -215,10 +175,6 @@ pub struct Repo {
     pub maturity: Date,
     /// Haircut percentage (as decimal, e.g., 0.02 = 2%)
     pub haircut: f64,
-    /// Type of repo
-    pub repo_type: RepoType,
-    /// Whether this is a tri-party repo
-    pub triparty: bool,
     /// Day count convention for interest calculations
     pub day_count: DayCount,
     /// Business day convention
@@ -386,8 +342,6 @@ impl Repo {
             .start_date(adj_start)
             .maturity(maturity)
             .haircut(defaults.haircut)
-            .repo_type(RepoType::Overnight)
-            .triparty(defaults.triparty)
             .day_count(defaults.day_count)
             .business_day_convention(defaults.business_day_convention)
             .calendar_id_opt(Some(cal_id))
@@ -418,8 +372,6 @@ impl Repo {
             .start_date(start_date)
             .maturity(maturity)
             .haircut(defaults.haircut)
-            .repo_type(RepoType::Term)
-            .triparty(defaults.triparty)
             .day_count(defaults.day_count)
             .business_day_convention(defaults.business_day_convention)
             .calendar_id_opt(Some(defaults.calendar_id.into()))
@@ -450,8 +402,6 @@ impl Repo {
             .start_date(start_date)
             .maturity(initial_maturity)
             .haircut(defaults.haircut)
-            .repo_type(RepoType::Open)
-            .triparty(defaults.triparty)
             .day_count(defaults.day_count)
             .business_day_convention(defaults.business_day_convention)
             .calendar_id_opt(Some(defaults.calendar_id.into()))
@@ -885,8 +835,6 @@ mod tests {
             .start_date(start_saturday)
             .maturity(maturity_saturday)
             .haircut(0.02)
-            .repo_type(RepoType::Term)
-            .triparty(false)
             .day_count(DayCount::Act360)
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(Some("target2".into()))
@@ -966,8 +914,6 @@ mod tests {
             .start_date(date(2025, 1, 4)) // Saturday
             .maturity(date(2025, 1, 11)) // Saturday
             .haircut(0.02)
-            .repo_type(RepoType::Term)
-            .triparty(false)
             .day_count(DayCount::Act360)
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(None) // No calendar - should cause error
@@ -1001,8 +947,6 @@ mod tests {
             .start_date(date(2025, 1, 4))
             .maturity(date(2025, 1, 11))
             .haircut(0.02)
-            .repo_type(RepoType::Term)
-            .triparty(false)
             .day_count(DayCount::Act360)
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(Some("NONEXISTENT_CALENDAR".into()))
@@ -1048,8 +992,6 @@ mod tests {
             .start_date(start_saturday)
             .maturity(maturity_saturday)
             .haircut(0.02)
-            .repo_type(RepoType::Term)
-            .triparty(false)
             .day_count(DayCount::Act360)
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(Some("target2".into()))
@@ -1068,8 +1010,6 @@ mod tests {
             .start_date(start_monday)
             .maturity(maturity_monday)
             .haircut(0.02)
-            .repo_type(RepoType::Term)
-            .triparty(false)
             .day_count(DayCount::Act360)
             .business_day_convention(BusinessDayConvention::Following)
             .calendar_id_opt(Some("target2".into()))
@@ -1250,7 +1190,6 @@ mod tests {
             usd.business_day_convention,
             BusinessDayConvention::Following
         );
-        assert!(!usd.triparty);
 
         let eur = repo_defaults_for_currency(Currency::EUR);
         assert!(

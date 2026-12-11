@@ -12,7 +12,7 @@ use finstack_quant_core::schema::SchemaArtifact;
 use crate::templates::CovenantTemplate;
 use crate::{
     CovenantEngine, CovenantForecast, CovenantForecastConfig, CovenantReport, DatedCovenantReports,
-    DatedMetrics, FutureBreach, HashMapMetricSource,
+    DatedMetrics, FutureBreach,
 };
 
 /// The crate's complete schema registry.
@@ -72,12 +72,5 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "future_breach",
         Output,
         "A projected covenant breach."
-    ),
-    finstack_quant_core::schema_artifact!(
-        HashMapMetricSource,
-        "covenants",
-        "hash_map_metric_source",
-        Input,
-        "Map-backed metric source for tests, bindings, and simple callers."
     ),
 ];

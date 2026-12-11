@@ -31,7 +31,7 @@ Gross IM is nonnegative Money already calculated at the desired positive MPOR; c
 2. If no IM terms exist, `apply_im_terms` errors; otherwise target=`max(gross_IM-threshold,0)` and raw_transfer=target-current.
 3. Return zero transfer iff abs(raw_transfer)<MTA; equality transfers. There is no IM rounding and no extra MPOR scaling. Positive transfer adds collateral to this one-way account; negative returns excess. Segregation is returned as a custody flag without discounting gross IM.
 4. Bilateral SIMM/schedule constructors change only an existing IM methodology; they preserve no-IM agreements. Cleared constructors create a clearing-house CSA with registry defaults, currency-derived `<CCY>-OIS`, zero-lag/one-unit VM rounding and CCP timing.
-5. OTC validation requires cleared status iff methodology is ClearingHouse when IM exists. Credit-specific validation additionally requires explicit SIMM CQ-sector or CNQ classification. InternalModel remains an enum and reuses SIMM defaults; it has no calculator in this slice.
+5. OTC validation requires cleared status iff methodology is ClearingHouse when IM exists. Credit-specific validation additionally requires explicit SIMM CQ-sector or CNQ classification. There is no internal-model methodology: `ImMethodology` names only methodologies with a calculator.
 6. NettingSetId distinguishes `(counterparty,csa)` bilateral keys from CCP-only cleared keys; this is identity, not an enforceability determination or numerical netting operation.
 
 ## Selection, controls and limitations

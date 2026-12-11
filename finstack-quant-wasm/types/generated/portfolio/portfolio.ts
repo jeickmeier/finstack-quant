@@ -1129,7 +1129,7 @@ export type RiskMeasure =
  * schedule approach may be used. SIMM is the industry standard for large
  * dealers due to its risk-sensitivity.
  */
-export type ImMethodology = "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+export type ImMethodology = "haircut" | "simm" | "schedule" | "clearing_house";
 /**
  * Margin call frequency.
  *
@@ -1160,7 +1160,7 @@ export type CurveType = "discount" | "forward" | "hazard" | "inflation" | "base_
 /**
  * Stage of persisted artifact loading that produced a diagnostic.
  */
-export type LoadPhase = "parse" | "version" | "structure" | "semantic" | "canonicalize" | "hash" | "build";
+export type LoadPhase = "parse" | "version" | "structure" | "semantic" | "hash" | "build";
 /**
  * Severity assigned to a persisted artifact diagnostic.
  */

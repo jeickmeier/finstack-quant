@@ -53,122 +53,29 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use super::pricer;
 use finstack_quant_valuations_core::impl_instrument_base;
 
-/// Pair/venue FX delta quoting convention selected by the contract.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum FxDeltaConventionKind {
-    /// Unadjusted spot delta.
-    Spot,
-    /// Unadjusted forward delta.
-    Forward,
-    /// Premium-adjusted spot delta.
-    PremiumAdjustedSpot,
-    /// Premium-adjusted forward delta.
-    PremiumAdjustedForward,
-}
-
-impl std::fmt::Display for FxDeltaConventionKind {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::Spot => "spot",
-            Self::Forward => "forward",
-            Self::PremiumAdjustedSpot => "premium_adjusted_spot",
-            Self::PremiumAdjustedForward => "premium_adjusted_forward",
-        })
-    }
-}
-
-impl std::str::FromStr for FxDeltaConventionKind {
-    type Err = String;
-
-    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
-        match value {
-            "spot" => Ok(Self::Spot),
-            "forward" => Ok(Self::Forward),
-            "premium_adjusted_spot" => Ok(Self::PremiumAdjustedSpot),
-            "premium_adjusted_forward" => Ok(Self::PremiumAdjustedForward),
-            _ => Err(format!(
-                "invalid FX delta convention '{value}'; expected spot, forward, \
-                 premium_adjusted_spot, or premium_adjusted_forward"
-            )),
-        }
-    }
-}
-/// Explicit venue and premium-currency convention for FX delta reporting.
+/// Premium-currency convention for FX delta reporting.
+///
+/// The premium currency decides whether premium-adjusted deltas apply; the
+/// delta metrics report every quoting convention (spot, forward and their
+/// premium-adjusted forms) as separate metrics.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields, remote = "Self")]
+#[serde(deny_unknown_fields)]
 pub struct FxDeltaConvention {
-    /// Delta convention quoted by the venue.
-    pub kind: FxDeltaConventionKind,
     /// Currency in which the option premium is paid.
     pub premium_currency: Currency,
-    /// Non-empty market venue or quoting-source identifier.
-    pub venue: String,
-}
-
-impl serde::Serialize for FxDeltaConvention {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        Self::serialize(self, serializer)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for FxDeltaConvention {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let value = Self::deserialize(deserializer)?;
-        value.validate().map_err(serde::de::Error::custom)?;
-        Ok(value)
-    }
 }
 
 impl FxDeltaConvention {
-    /// Create an explicit FX delta convention.
+    /// Create an FX delta convention.
     ///
     /// # Arguments
     ///
-    /// * `kind` - Spot, forward, or premium-adjusted quoting convention.
-    /// * `premium_currency` - Currency in which premium is paid.
-    /// * `venue` - Non-empty venue or quoting-source identifier.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error when `venue` is blank (see [`Self::validate`]).
-    pub fn new(
-        kind: FxDeltaConventionKind,
-        premium_currency: Currency,
-        venue: impl Into<String>,
-    ) -> finstack_quant_core::Result<Self> {
-        let convention = Self {
-            kind,
-            premium_currency,
-            venue: venue.into(),
-        };
-        convention.validate()?;
-        Ok(convention)
-    }
-
-    /// Check the convention's own invariant: the venue is not blank.
-    ///
-    /// [`Self::new`] runs this; call it on a value deserialized from its
-    /// serde form, which does not. Whether the premium currency belongs to an
-    /// option's pair is checked by [`FxOption::validate`].
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error when `venue` is empty or only whitespace.
-    pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        if self.venue.trim().is_empty() {
-            return Err(finstack_quant_core::Error::Validation(
-                "FX delta convention venue must not be blank".to_string(),
-            ));
-        }
-        Ok(())
+    /// * `premium_currency` - Currency in which the option premium is paid;
+    ///   [`FxOption::validate`] requires it to be the option's base or quote
+    ///   currency.
+    pub fn new(premium_currency: Currency) -> Self {
+        Self { premium_currency }
     }
 }
 
@@ -255,7 +162,7 @@ pub struct FxOption {
     pub strike: f64,
     /// Option type (call or put on base currency)
     pub option_type: OptionType,
-    /// Pair/venue delta convention and premium currency.
+    /// Premium-currency convention for the premium-adjusted delta metrics.
     pub delta_convention: FxDeltaConvention,
     /// Option expiry date
     #[cfg_attr(
@@ -334,7 +241,7 @@ pub struct FxOptionParams {
     pub vol_surface_id: CurveId,
     /// `call` or `put` on the base currency.
     pub option_type: OptionType,
-    /// Delta quoting convention: kind, premium currency (base or quote) and venue.
+    /// Premium-currency convention: the base or quote currency the premium is paid in.
     pub delta_convention: FxDeltaConvention,
 }
 
@@ -366,7 +273,6 @@ impl FxOption {
                 self.delta_convention.premium_currency, self.base_currency, self.quote_currency
             )));
         }
-        self.delta_convention.validate()?;
         if !self.strike.is_finite() || self.strike < 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "FxOption strike must be finite and non-negative, got {}",
@@ -401,11 +307,7 @@ impl FxOption {
             .quote_currency(Currency::USD)
             .strike(1.12)
             .option_type(OptionType::Call)
-            .delta_convention(FxDeltaConvention::new(
-                FxDeltaConventionKind::Forward,
-                Currency::USD,
-                "generic_interbank",
-            )?)
+            .delta_convention(FxDeltaConvention::new(Currency::USD))
             .expiry(crate::market_inputs::FAR_EXPIRY)
             .day_count(DayCount::Act365F)
             .notional(Money::from((1_000_000_i64, Currency::EUR)))
@@ -471,77 +373,6 @@ impl FxOption {
         target_price: f64,
     ) -> Result<f64> {
         pricer::implied_vol(self, market, as_of, target_price)
-    }
-
-    /// Calculate the Delta-Neutral Straddle (DNS) strike.
-    ///
-    /// The DNS strike is the strike where the call delta equals the negative of
-    /// the put delta. This is the interbank convention for "ATM" options.
-    ///
-    /// For unadjusted spot or forward delta conventions:
-    /// ```text
-    /// K_DNS = F × exp(0.5 × σ² × T)
-    /// ```
-    ///
-    /// For premium-adjusted spot or forward delta conventions:
-    /// ```text
-    /// K_DNS = F × exp(-0.5 × σ² × T)
-    /// ```
-    ///
-    /// # Arguments
-    ///
-    /// * `forward` - Forward FX rate `S · DF_foreign / DF_domestic`
-    /// * `vol` - ATM volatility (decimal, e.g., 0.10 for 10%)
-    /// * `time_to_expiry` - Time to expiry in years
-    /// * `convention` - Delta convention kind (usually `option.delta_convention.kind`);
-    ///   only whether it is premium-adjusted changes the DNS formula
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use finstack_quant_valuations_fx::fx_option::{
-    ///     FxDeltaConventionKind, FxOption,
-    /// };
-    ///
-    /// let forward = 1.111;
-    /// let vol = 0.10; // 10% vol
-    /// let t = 0.5; // 6 months
-    ///
-    /// // Spot delta DNS (Bloomberg default)
-    /// let k_dns_spot = FxOption::atm_dns_strike_for_convention(
-    ///     forward, vol, t, FxDeltaConventionKind::Spot,
-    /// );
-    ///
-    /// // Forward delta DNS (interbank standard)
-    /// let k_dns_fwd = FxOption::atm_dns_strike_for_convention(
-    ///     forward, vol, t, FxDeltaConventionKind::Forward,
-    /// );
-    ///
-    /// // Both DNS strikes sit above the forward by half the variance.
-    /// assert!(k_dns_spot > forward);
-    /// assert!(k_dns_fwd > forward);
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - Wystup, U. (2006). *FX Options and Structured Products*. Chapter 2. `docs/REFERENCES.md#wystup-fx-options`
-    /// - Clark, I. J. (2011). *Foreign Exchange Option Pricing*. Chapter 3. `docs/REFERENCES.md#clark-fx-options`
-    pub fn atm_dns_strike_for_convention(
-        forward: f64,
-        vol: f64,
-        time_to_expiry: f64,
-        convention: FxDeltaConventionKind,
-    ) -> f64 {
-        let variance = vol * vol * time_to_expiry;
-        match convention {
-            FxDeltaConventionKind::Spot | FxDeltaConventionKind::Forward => {
-                forward * (0.5_f64 * variance).exp()
-            }
-            FxDeltaConventionKind::PremiumAdjustedSpot
-            | FxDeltaConventionKind::PremiumAdjustedForward => {
-                forward * (-0.5_f64 * variance).exp()
-            }
-        }
     }
 }
 
@@ -879,10 +710,7 @@ mod validation_tests {
             .quote_currency(Currency::USD)
             .strike(1.0)
             .option_type(OptionType::Call)
-            .delta_convention(
-                FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test")
-                    .expect("valid delta convention"),
-            )
+            .delta_convention(FxDeltaConvention::new(Currency::USD))
             .expiry(crate::market_inputs::FAR_EXPIRY)
             .notional(Money::from((1_000_000_i64, Currency::USD)))
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
@@ -904,11 +732,11 @@ mod validation_tests {
         json["strike"] = serde_json::json!(-1.0);
         assert!(serde_json::from_value::<FxOption>(json).is_err());
 
-        let blank_conv = serde_json::json!({
+        let retired_keys = serde_json::json!({
             "kind": "forward",
             "premium_currency": "USD",
-            "venue": "   "
+            "venue": "generic_interbank"
         });
-        assert!(serde_json::from_value::<FxDeltaConvention>(blank_conv).is_err());
+        assert!(serde_json::from_value::<FxDeltaConvention>(retired_keys).is_err());
     }
 }

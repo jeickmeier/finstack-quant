@@ -94,12 +94,6 @@ pub enum ImMethodology {
     /// - FX: 6%
     Schedule,
 
-    /// Internal model approved by regulator
-    ///
-    /// Bank's proprietary VaR or ES-based model approved by supervisor.
-    /// Must meet regulatory backtesting and validation requirements.
-    InternalModel,
-
     /// Clearing house methodology
     ///
     /// CCP-specific IM calculation (typically VaR or SPAN-based).
@@ -113,7 +107,6 @@ impl fmt::Display for ImMethodology {
             ImMethodology::Haircut => write!(f, "haircut"),
             ImMethodology::Simm => write!(f, "simm"),
             ImMethodology::Schedule => write!(f, "schedule"),
-            ImMethodology::InternalModel => write!(f, "internal_model"),
             ImMethodology::ClearingHouse => write!(f, "clearing_house"),
         }
     }
@@ -127,7 +120,6 @@ impl std::str::FromStr for ImMethodology {
             "haircut" => Ok(ImMethodology::Haircut),
             "simm" => Ok(ImMethodology::Simm),
             "schedule" => Ok(ImMethodology::Schedule),
-            "internal_model" => Ok(ImMethodology::InternalModel),
             "clearing_house" => Ok(ImMethodology::ClearingHouse),
             other => Err(format!("Unknown IM methodology: {}", other)),
         }

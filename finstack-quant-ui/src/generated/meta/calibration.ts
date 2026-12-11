@@ -13,7 +13,6 @@ export default [
           "settings": {
             "compute_diagnostics": false,
             "discount_curve": {
-              "allow_non_monotonic_final": null,
               "bootstrap_seed_global_solve": true,
               "df_hard_max": 1000000,
               "df_hard_min": 1e-12,
@@ -515,14 +514,6 @@ export default [
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/11/properties/kind",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/11/properties/kind",
     "const": "xccy_basis"
-  },
-  {
-    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/11/properties/method",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/11/properties/method",
-    "default": "bootstrap",
-    "description": "Sequential bootstrap method. `GlobalSolve` is unsupported and rejected.",
-    "ref": "#/$defs/CalibrationMethod",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationMethod"
   },
   {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/11/properties/rate_anchor_collateral",
@@ -2472,12 +2463,6 @@ export default [
     "description": "Discount-curve specific numerical solver configuration.\n\nControls the search space and numerical stability of the discount curve\nbootstrapping or global solve process.\n\n# Invariants\n- `0 < df_hard_min < df_hard_max`, with finite bounds\n- `scan_grid_points` > 0\n- Scan and finite-difference step sizes are finite and strictly positive\n\n# Examples\n```\nuse finstack_quant_calibration::DiscountCurveSolveConfig;\n\nlet config = DiscountCurveSolveConfig {\n    scan_grid_points: 64,\n    df_hard_min: 1e-10,\n    ..Default::default()\n};\n```"
   },
   {
-    "path": "#/$defs/d_65447e12defc07e99879/properties/allow_non_monotonic_final",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/DiscountCurveSolveConfig/properties/allow_non_monotonic_final",
-    "default": null,
-    "description": "Override final-curve monotonicity enforcement (None = policy-driven)."
-  },
-  {
     "path": "#/$defs/d_65447e12defc07e99879/properties/bootstrap_seed_global_solve",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/DiscountCurveSolveConfig/properties/bootstrap_seed_global_solve",
     "default": true,
@@ -3655,13 +3640,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/QuoteId"
   },
   {
-    "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/4/oneOf/0/properties/option_vol/properties/option_type",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/4/oneOf/0/properties/option_vol/properties/option_type",
-    "description": "Option type (Call or Put).",
-    "ref": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OptionType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/OptionType"
-  },
-  {
     "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/4/oneOf/0/properties/option_vol/properties/strike",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/4/oneOf/0/properties/option_vol/properties/strike",
     "description": "Strike",
@@ -3677,7 +3655,7 @@ export default [
   {
     "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/4/oneOf/0/properties/option_vol/properties/vol",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/4/oneOf/0/properties/option_vol/properties/vol",
-    "description": "Implied volatility in decimal units (for example, `0.20` for 20%).",
+    "description": "Implied volatility in decimal units (for example, `0.20` for 20%).\n\nCalls and puts at one strike share a Black implied volatility\nunder put-call parity, so the quote carries no payoff direction.",
     "format": "double"
   },
   {
@@ -6629,7 +6607,6 @@ export default [
     "path": "#/$defs/d_e1605cebc97720bf2277/properties/discount_curve",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationConfig/properties/discount_curve",
     "default": {
-      "allow_non_monotonic_final": null,
       "bootstrap_seed_global_solve": true,
       "df_hard_max": 1000000,
       "df_hard_min": 1e-12,
@@ -6847,7 +6824,6 @@ export default [
     "default": {
       "compute_diagnostics": false,
       "discount_curve": {
-        "allow_non_monotonic_final": null,
         "bootstrap_seed_global_solve": true,
         "df_hard_max": 1000000,
         "df_hard_min": 1e-12,

@@ -1944,11 +1944,6 @@ class EvalWarningGappedSample(TypedDict):
 
     gapped_sample: GappedSample
 
-ExerciseStyle: TypeAlias = Literal["european", "american", "bermudan"]
-"""
-Exercise schedule convention for option models.
-"""
-
 class FacilitySelectionNamed(TypedDict):
     """
     The listed instrument ids only. Each must be a term loan or revolver
@@ -2278,9 +2273,7 @@ cannot be compared or mixed accidentally, preventing entire classes of bugs.
 safely share and clone IDs with minimal synchronization overhead.
 """
 
-ImMethodology: TypeAlias = (
-    _host_ImMethodology | Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
-)
+ImMethodology: TypeAlias = _host_ImMethodology | Literal["haircut", "simm", "schedule", "clearing_house"]
 """
 Initial margin calculation methodology.
 
@@ -9939,6 +9932,9 @@ class CapFloorDict(TypedDict):
     """
     Interest rate option instrument.
 
+    Every caplet and floorlet is European and cash-settled; the contract has no
+    exercise-style or settlement election.
+
     # Pre-1.0 API evolution
 
     Compounded-RFR contractual terms and contractual spread are typed public
@@ -9967,10 +9963,6 @@ class CapFloorDict(TypedDict):
     discount_curve_id: Id
     """
     Discount curve identifier
-    """
-    exercise_style: NotRequired[ExerciseStyle]
-    """
-    Exercise style (defaults to European; caps/floors are virtually always European)
     """
     forward_curve_id: Id
     """
@@ -10028,10 +10020,6 @@ class CapFloorDict(TypedDict):
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
     Scenario-only pricing adjustments.
-    """
-    settlement: NotRequired[SettlementType]
-    """
-    Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)
     """
     spread_bp: NotRequired[DecimalWire]
     """
@@ -11503,7 +11491,6 @@ __all__ = [
     "EligibleCollateralSchedule",
     "EndogenousHazardSpec",
     "EvalWarning",
-    "ExerciseStyle",
     "FacilitySelection",
     "FadeToTargetParams",
     "FeeStep",

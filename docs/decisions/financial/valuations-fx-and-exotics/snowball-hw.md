@@ -139,11 +139,11 @@ The shared note adapter attaches MC diagnostics. Only combined parallel DV01 and
 
 `MonteCarloHullWhite1F` is the default for both variants. `Discounting` is registered but rejects the snowball variant and all callable structures. Shared HW parameter/config resolution is the same CapFloor-family strict resolver described in the callable range record.
 
-Reject valuation strictly after start (unless already matured, which is zero), because realized coupon/fixing state is unavailable. Callable snowballs error even though a call provision is representable. Payment dates strictly increase; gearing positive, floor finite/nonnegative, cap above floor, and snowball initial coupon nonnegative. Shared defaults: 10,000 estimator streams, antithetic true, four minimum inter-event steps.
+Reject valuation strictly after start (unless already matured, which is zero), because realized coupon/fixing state is unavailable. The snowball has no call provision; callable snowballs are not representable. Payment dates strictly increase; gearing positive, floor finite/nonnegative, cap above floor, and snowball initial coupon nonnegative. Shared defaults: 10,000 estimator streams, antithetic true, four minimum inter-event steps.
 
 ## Limitations, failure and fallback
 
-Snowball gearing omission and deterministic-basis dynamics are observed choices. The explicit discounting route approximates cap/floor convexity. Seasoned and callable contracts are unsupported, not silently approximated. Payment date is treated as already settled on that date (`as_of>=final_payment`), unlike FX end-of-day treatment. Declared volatility dependencies do not imply surface-based sigma risk.
+Snowball gearing omission and deterministic-basis dynamics are observed choices. The explicit discounting route approximates cap/floor convexity. Seasoned contracts are unsupported, not silently approximated; callable contracts are not representable. Payment date is treated as already settled on that date (`as_of>=final_payment`), unlike FX end-of-day treatment. The note declares no volatility dependency: Hull-White sigma comes from model configuration or calibrated cap/floor parameters, not a surface.
 
 ## Alternatives and tradeoffs
 

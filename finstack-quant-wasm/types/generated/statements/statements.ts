@@ -1315,10 +1315,6 @@ export type PeriodScope = "all_periods" | "actuals_only" | "forecast_only";
  */
 export type NodeSelection = AllNodes | Id[];
 /**
- * Exercise schedule convention for option models.
- */
-export type ExerciseStyle = "european" | "american" | "bermudan";
-/**
  * Whether a contractual spread is included in overnight daily compounding.
  *
  * ISDA-standard RFR coupons normally compound only the overnight index and add
@@ -1330,10 +1326,6 @@ export type OvernightSpreadCompounding = "exclude" | "include";
  * Type of interest rate option
  */
 export type RateOptionType = "cap" | "floor" | "caplet" | "floorlet";
-/**
- * Settlement type for options
- */
-export type SettlementType = "physical" | "cash";
 /**
  * Volatility convention for cap/floor pricing.
  *
@@ -1988,7 +1980,7 @@ export type CollateralAssetClass =
  * schedule approach may be used. SIMM is the industry standard for large
  * dealers due to its risk-sensitivity.
  */
-export type ImMethodology = "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+export type ImMethodology = "haircut" | "simm" | "schedule" | "clearing_house";
 /**
  * Margin call frequency.
  *
@@ -2055,6 +2047,10 @@ export type CashSettlementMethod = "collateralized_cash_price" | "par_yield" | "
  * Option payoff direction used by analytical and numerical model engines.
  */
 export type OptionType = "call" | "put";
+/**
+ * Settlement type for options
+ */
+export type SettlementType = "physical" | "cash";
 /**
  * Volatility convention (Black lognormal or Bachelier normal) used to price
  * a swaption. Wire values: `black`, `normal`.
@@ -5114,6 +5110,9 @@ export interface NonFiniteCheck {
 /**
  * Interest rate option instrument.
  *
+ * Every caplet and floorlet is European and cash-settled; the contract has no
+ * exercise-style or settlement election.
+ *
  * # Pre-1.0 API evolution
  *
  * Compounded-RFR contractual terms and contractual spread are typed public
@@ -5143,10 +5142,6 @@ export interface CapFloor {
    * Discount curve identifier
    */
   discount_curve_id: Id;
-  /**
-   * Exercise style (defaults to European; caps/floors are virtually always European)
-   */
-  exercise_style?: ExerciseStyle;
   /**
    * Forward curve identifier
    */
@@ -5207,10 +5202,6 @@ export interface CapFloor {
    * Scenario-only pricing adjustments.
    */
   scenario_pricing_overrides?: ScenarioPricingOverrides;
-  /**
-   * Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)
-   */
-  settlement?: SettlementType;
   /**
    * Contractual margin added to the referenced rate, in basis points (10 = 10bp).
    *

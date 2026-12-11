@@ -3046,15 +3046,11 @@
     },
     "BermudanSwaption": {
       "additionalProperties": false,
-      "description": "Bermudan swaption with multiple exercise dates.\n\nA Bermudan swaption gives the holder the right to enter into an interest rate\nswap at any of a set of predetermined exercise dates. This is the most common\ntype of exotic swaption in the market, used extensively for:\n\n- Callable bond hedging\n- Mortgage prepayment risk management\n- Structured product hedging\n\n# Pricing Methods\n\nBermudan swaptions require numerical methods for pricing:\n- **Hull-White Tree** (default): Industry standard, calibrated to swaption\n  volatility. Official PV and risk use this path unless a caller selects\n  [`finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F`].\n- **LSMC**: Longstaff-Schwartz Monte Carlo, opt-in for path-dependent\n  validation and model comparison.\n\n# Example\n\n```\nuse finstack_quant_valuations_rates::swaption::{\n    BermudanSwaption, BermudanSchedule, BermudanType,\n};\nuse finstack_quant_valuations_core::instruments::SettlementType;\n\n// Create a 10NC2 (10-year swap, callable after 2 years)\nlet swaption = BermudanSwaption::example().expect(\"example\");\n```",
+      "description": "Bermudan swaption with multiple exercise dates.\n\nA Bermudan swaption gives the holder the right to enter into an interest rate\nswap at any of a set of predetermined exercise dates. This is the most common\ntype of exotic swaption in the market, used extensively for:\n\n- Callable bond hedging\n- Mortgage prepayment risk management\n- Structured product hedging\n\n# Pricing Methods\n\nBermudan swaptions require numerical methods for pricing:\n- **Hull-White Tree** (default): Industry standard, calibrated to swaption\n  volatility. Official PV and risk use this path unless a caller selects\n  [`finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F`].\n- **LSMC**: Longstaff-Schwartz Monte Carlo, opt-in for path-dependent\n  validation and model comparison.\n\n# Example\n\n```\nuse finstack_quant_valuations_rates::swaption::{\n    BermudanSwaption, BermudanSchedule,\n};\nuse finstack_quant_valuations_core::instruments::SettlementType;\n\n// Create a 10NC2 (10-year swap, callable after 2 years)\nlet swaption = BermudanSwaption::example().expect(\"example\");\n```",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "description": "Attributes for scenario selection and tagging"
-        },
-        "bermudan_type": {
-          "$ref": "#/$defs/BermudanType",
-          "description": "Co-terminal or non-co-terminal exercise"
         },
         "exercise_schedule": {
           "$ref": "#/$defs/BermudanSchedule",
@@ -3108,27 +3104,11 @@
         "settlement",
         "vol_surface_id",
         "exercise_schedule",
-        "bermudan_type",
         "underlying_fixed_leg",
         "underlying_float_leg",
         "attributes"
       ],
       "type": "object"
-    },
-    "BermudanType": {
-      "description": "Co-terminal vs non-co-terminal Bermudan exercise.\n\nThis distinction affects pricing methodology and calibration:\n- Co-terminal: All exercise dates lead to the same swap end date\n- Non-co-terminal: Each exercise date may have a different remaining swap tenor",
-      "oneOf": [
-        {
-          "const": "co_terminal",
-          "description": "All exercise dates lead to same swap end date (most common)",
-          "type": "string"
-        },
-        {
-          "const": "non_co_terminal",
-          "description": "Exercise dates may have different swap end dates",
-          "type": "string"
-        }
-      ]
     },
     "BinOp": {
       "description": "Binary operators for expressions.",
@@ -4225,7 +4205,7 @@
     },
     "CapFloor": {
       "additionalProperties": false,
-      "description": "Interest rate option instrument.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
+      "description": "Interest rate option instrument.\n\nEvery caplet and floorlet is European and cash-settled; the contract has no\nexercise-style or settlement election.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -4254,11 +4234,6 @@
         "discount_curve_id": {
           "$ref": "#/$defs/Id",
           "description": "Discount curve identifier"
-        },
-        "exercise_style": {
-          "$ref": "#/$defs/ExerciseStyle",
-          "default": "european",
-          "description": "Exercise style (defaults to European; caps/floors are virtually always European)"
         },
         "forward_curve_id": {
           "$ref": "#/$defs/Id",
@@ -4334,11 +4309,6 @@
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
-        },
-        "settlement": {
-          "$ref": "#/$defs/SettlementType",
-          "default": "cash",
-          "description": "Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)"
         },
         "spread_bp": {
           "$ref": "#/$defs/DecimalWire",
@@ -14162,52 +14132,17 @@
     },
     "FxDeltaConvention": {
       "additionalProperties": false,
-      "description": "Explicit venue and premium-currency convention for FX delta reporting.",
+      "description": "Premium-currency convention for FX delta reporting.\n\nThe premium currency decides whether premium-adjusted deltas apply; the\ndelta metrics report every quoting convention (spot, forward and their\npremium-adjusted forms) as separate metrics.",
       "properties": {
-        "kind": {
-          "$ref": "#/$defs/FxDeltaConventionKind",
-          "description": "Delta convention quoted by the venue."
-        },
         "premium_currency": {
           "$ref": "#/$defs/Currency",
           "description": "Currency in which the option premium is paid."
-        },
-        "venue": {
-          "description": "Non-empty market venue or quoting-source identifier.",
-          "type": "string"
         }
       },
       "required": [
-        "kind",
-        "premium_currency",
-        "venue"
+        "premium_currency"
       ],
       "type": "object"
-    },
-    "FxDeltaConventionKind": {
-      "description": "Pair/venue FX delta quoting convention selected by the contract.",
-      "oneOf": [
-        {
-          "const": "spot",
-          "description": "Unadjusted spot delta.",
-          "type": "string"
-        },
-        {
-          "const": "forward",
-          "description": "Unadjusted forward delta.",
-          "type": "string"
-        },
-        {
-          "const": "premium_adjusted_spot",
-          "description": "Premium-adjusted spot delta.",
-          "type": "string"
-        },
-        {
-          "const": "premium_adjusted_forward",
-          "description": "Premium-adjusted forward delta.",
-          "type": "string"
-        }
-      ]
     },
     "FxDigitalOption": {
       "additionalProperties": false,
@@ -14523,7 +14458,7 @@
         },
         "delta_convention": {
           "$ref": "#/$defs/FxDeltaConvention",
-          "description": "Pair/venue delta convention and premium currency."
+          "description": "Premium-currency convention for the premium-adjusted delta metrics."
         },
         "domestic_discount_curve_id": {
           "$ref": "#/$defs/Id",
@@ -15277,11 +15212,6 @@
           "type": "string"
         },
         {
-          "const": "internal_model",
-          "description": "Internal model approved by regulator\n\nBank's proprietary VaR or ES-based model approved by supervisor.\nMust meet regulatory backtesting and validation requirements.",
-          "type": "string"
-        },
-        {
           "const": "clearing_house",
           "description": "Clearing house methodology\n\nCCP-specific IM calculation (typically VaR or SPAN-based).\nExamples: LCH SwapClear, CME, ICE Clear Credit",
           "type": "string"
@@ -15422,11 +15352,6 @@
         {
           "const": "french",
           "description": "French OATi/OAT€i model",
-          "type": "string"
-        },
-        {
-          "const": "japanese",
-          "description": "Japanese JGBi model",
           "type": "string"
         }
       ]
@@ -23759,10 +23684,6 @@
           "$ref": "#/$defs/DecimalWire",
           "description": "Repo rate (annual, as decimal)"
         },
-        "repo_type": {
-          "$ref": "#/$defs/RepoType",
-          "description": "Type of repo"
-        },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
@@ -23770,10 +23691,6 @@
         "start_date": {
           "$ref": "#/$defs/DateWire",
           "description": "Start date of the repo"
-        },
-        "triparty": {
-          "description": "Whether this is a tri-party repo",
-          "type": "boolean"
         }
       },
       "required": [
@@ -23784,8 +23701,6 @@
         "start_date",
         "maturity",
         "haircut",
-        "repo_type",
-        "triparty",
         "day_count",
         "discount_curve_id",
         "attributes"
@@ -23887,26 +23802,6 @@
         {
           "const": "triparty",
           "description": "Tri-party repo managed by a third-party agent.\n\nA tri-party agent (e.g., Bank of New York Mellon, J.P. Morgan)\nmanages collateral allocation, substitution, and margin calls.",
-          "type": "string"
-        }
-      ]
-    },
-    "RepoType": {
-      "description": "Type of repurchase agreement.",
-      "oneOf": [
-        {
-          "const": "term",
-          "description": "Term repo with fixed maturity date",
-          "type": "string"
-        },
-        {
-          "const": "open",
-          "description": "Open repo that can be terminated with notice",
-          "type": "string"
-        },
-        {
-          "const": "overnight",
-          "description": "Overnight repo maturing next business day",
           "type": "string"
         }
       ]
@@ -25491,17 +25386,6 @@
           "$ref": "#/$defs/Attributes",
           "description": "Attributes."
         },
-        "call_provision": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/BermudanCallProvision"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional Bermudan call provision."
-        },
         "coupon_cap": {
           "description": "Optional cap on each period coupon.",
           "format": "double",
@@ -25579,17 +25463,6 @@
         "variant": {
           "$ref": "#/$defs/SnowballVariant",
           "description": "Snowball or inverse floater variant."
-        },
-        "vol_surface_id": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
         }
       },
       "required": [
@@ -26966,17 +26839,6 @@
           "description": "Target cumulative coupon level (triggers early redemption).\n\nA zero target is allowed and represents redemption at the first\nfuture coupon date without coupon accrual.",
           "format": "double",
           "type": "number"
-        },
-        "vol_surface_id": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
         }
       },
       "required": [

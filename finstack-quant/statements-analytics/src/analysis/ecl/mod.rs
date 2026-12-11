@@ -14,7 +14,7 @@
 //! ```
 //! use finstack_quant_statements_analytics::analysis::{
 //!     classify_stage_from_curves, compute_ecl_weighted_from_curves, EclConfig, Exposure,
-//!     MacroScenario, PdTermStructure, QualitativeFlags, RawPdCurve, Stage,
+//!     MacroScenario, PdTermStructure, QualitativeFlags, RawPdCurve, Stage, StagingConfig,
 //! };
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -49,7 +49,7 @@
 //! config.validate()?;
 //! let scenario = MacroScenario { id: "base".into(), weight: finstack_quant_core::wire::DecimalWire("1.0".parse()?), lgd_override: None };
 //! let origination_pd = PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.10)])?);
-//! let staging = classify_stage_from_curves(&exposure, &pd_curve, &origination_pd, 0.0, &config.staging)?;
+//! let staging = classify_stage_from_curves(&exposure, &pd_curve, &origination_pd, 0.0, &StagingConfig::default())?;
 //! let pd_sources = vec![(&scenario, &pd_curve)];
 //! let ecl = compute_ecl_weighted_from_curves(&exposure, staging.stage, &pd_sources, &config)?;
 //!
