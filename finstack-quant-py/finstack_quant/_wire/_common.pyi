@@ -64,6 +64,7 @@ from finstack_quant.covenants import CovenantReport as _host_CovenantReport
 from finstack_quant.covenants import CovenantSpec as _host_CovenantSpec
 from finstack_quant.covenants import CovenantType as _host_CovenantType
 from finstack_quant.covenants import CovenantWaiver as _host_CovenantWaiver
+from finstack_quant.covenants import FutureBreach as _host_FutureBreach
 from finstack_quant.covenants import SpringingCondition as _host_SpringingCondition
 from finstack_quant.covenants import ThresholdSchedule as _host_ThresholdSchedule
 from finstack_quant.margin import ClearingStatus as _host_ClearingStatus
@@ -3913,7 +3914,7 @@ is redeemed). Cash taken from principal this way is reported as
 [`WaterfallDistribution::principal_used_for_interest`].
 """
 
-class FutureBreach(TypedDict):
+class FutureBreachDict(TypedDict):
     """
     A projected covenant breach.
     """
@@ -29813,6 +29814,8 @@ FormulaCheckSpec: TypeAlias = _host_FormulaCheckSpec | FormulaCheckSpecDict
 ForwardRateAgreement: TypeAlias = _host_ForwardRateAgreement | ForwardRateAgreementDict
 
 FrtbSensitivities: TypeAlias = _host_FrtbSensitivities | FrtbSensitivitiesDict
+
+FutureBreach: TypeAlias = _host_FutureBreach | FutureBreachDict
 
 FutureOptionTerms: TypeAlias = _host_FutureOptionTerms | FutureOptionTermsDict
 

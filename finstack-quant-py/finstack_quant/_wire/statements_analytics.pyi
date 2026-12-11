@@ -7,6 +7,9 @@ Names listed in ``__all__`` are Rust type names.
 from __future__ import annotations
 
 from finstack_quant.statements_analytics import AccountType as _host_AccountType
+from finstack_quant.statements_analytics import BridgeChart as _host_BridgeChart
+from finstack_quant.statements_analytics import BridgeStep as _host_BridgeStep
+from finstack_quant.statements_analytics import CapitalStructureSummary as _host_CapitalStructureSummary
 from finstack_quant.statements_analytics import CapitalStructureTranche as _host_CapitalStructureTranche
 from finstack_quant.statements_analytics import CeclConfig as _host_CeclConfig
 from finstack_quant.statements_analytics import CeclResult as _host_CeclResult
@@ -14,28 +17,39 @@ from finstack_quant.statements_analytics import CompanyMetrics as _host_CompanyM
 from finstack_quant.statements_analytics import CorkscrewAccount as _host_CorkscrewAccount
 from finstack_quant.statements_analytics import CorkscrewConfig as _host_CorkscrewConfig
 from finstack_quant.statements_analytics import CorkscrewReport as _host_CorkscrewReport
+from finstack_quant.statements_analytics import CorporateAnalysis as _host_CorporateAnalysis
 from finstack_quant.statements_analytics import CorporateDcfRequest as _host_CorporateDcfRequest
 from finstack_quant.statements_analytics import CorporateValuationResult as _host_CorporateValuationResult
 from finstack_quant.statements_analytics import CovenantCushionRow as _host_CovenantCushionRow
 from finstack_quant.statements_analytics import CreditAssessment as _host_CreditAssessment
 from finstack_quant.statements_analytics import CreditAssessmentPoint as _host_CreditAssessmentPoint
+from finstack_quant.statements_analytics import CreditContextReport as _host_CreditContextReport
 from finstack_quant.statements_analytics import CreditContextSpec as _host_CreditContextSpec
 from finstack_quant.statements_analytics import CreditMapping as _host_CreditMapping
+from finstack_quant.statements_analytics import CreditMeasureRow as _host_CreditMeasureRow
 from finstack_quant.statements_analytics import CreditScoringModel as _host_CreditScoringModel
+from finstack_quant.statements_analytics import DcfDistributionResult as _host_DcfDistributionResult
 from finstack_quant.statements_analytics import DcfInputs as _host_DcfInputs
 from finstack_quant.statements_analytics import DcfOptions as _host_DcfOptions
 from finstack_quant.statements_analytics import DcfProjection as _host_DcfProjection
 from finstack_quant.statements_analytics import DcfSensitivityEndpoint as _host_DcfSensitivityEndpoint
+from finstack_quant.statements_analytics import DcfSensitivityGridResult as _host_DcfSensitivityGridResult
 from finstack_quant.statements_analytics import DcfSensitivityGridSpec as _host_DcfSensitivityGridSpec
 from finstack_quant.statements_analytics import DcfSensitivityPair as _host_DcfSensitivityPair
 from finstack_quant.statements_analytics import DcfShockReport as _host_DcfShockReport
 from finstack_quant.statements_analytics import DependencyTree as _host_DependencyTree
+from finstack_quant.statements_analytics import DimensionScore as _host_DimensionScore
+from finstack_quant.statements_analytics import EclBucket as _host_EclBucket
 from finstack_quant.statements_analytics import EclConfig as _host_EclConfig
+from finstack_quant.statements_analytics import EclResult as _host_EclResult
 from finstack_quant.statements_analytics import EclScenario as _host_EclScenario
+from finstack_quant.statements_analytics import EclScenarioOutcome as _host_EclScenarioOutcome
 from finstack_quant.statements_analytics import Explanation as _host_Explanation
+from finstack_quant.statements_analytics import ExplanationStep as _host_ExplanationStep
 from finstack_quant.statements_analytics import Exposure as _host_Exposure
 from finstack_quant.statements_analytics import ForecastMetrics as _host_ForecastMetrics
 from finstack_quant.statements_analytics import FreeRentWindowSpec as _host_FreeRentWindowSpec
+from finstack_quant.statements_analytics import GoalSeekResult as _host_GoalSeekResult
 from finstack_quant.statements_analytics import GoalSeekSpec as _host_GoalSeekSpec
 from finstack_quant.statements_analytics import ImpairedEclResult as _host_ImpairedEclResult
 from finstack_quant.statements_analytics import ImpairedEclScenario as _host_ImpairedEclScenario
@@ -43,10 +57,14 @@ from finstack_quant.statements_analytics import ImpairedExposure as _host_Impair
 from finstack_quant.statements_analytics import LboCheckMappings as _host_LboCheckMappings
 from finstack_quant.statements_analytics import LboDebtFunding as _host_LboDebtFunding
 from finstack_quant.statements_analytics import LboEarnings as _host_LboEarnings
+from finstack_quant.statements_analytics import LboExitBridge as _host_LboExitBridge
 from finstack_quant.statements_analytics import LboFunding as _host_LboFunding
+from finstack_quant.statements_analytics import LboFundingResult as _host_LboFundingResult
 from finstack_quant.statements_analytics import LboRequest as _host_LboRequest
+from finstack_quant.statements_analytics import LboResult as _host_LboResult
 from finstack_quant.statements_analytics import LeaseGrowthConvention as _host_LeaseGrowthConvention
 from finstack_quant.statements_analytics import LeaseSpec as _host_LeaseSpec
+from finstack_quant.statements_analytics import LeveragedTaxNodes as _host_LeveragedTaxNodes
 from finstack_quant.statements_analytics import ManagementFeeBase as _host_ManagementFeeBase
 from finstack_quant.statements_analytics import ManagementFeeSpec as _host_ManagementFeeSpec
 from finstack_quant.statements_analytics import MaturityWallBucket as _host_MaturityWallBucket
@@ -68,6 +86,7 @@ from finstack_quant.statements_analytics import RelativeValueResult as _host_Rel
 from finstack_quant.statements_analytics import RenewalSpec as _host_RenewalSpec
 from finstack_quant.statements_analytics import RentRollOutputNodes as _host_RentRollOutputNodes
 from finstack_quant.statements_analytics import RentStepSpec as _host_RentStepSpec
+from finstack_quant.statements_analytics import ScenarioDiff as _host_ScenarioDiff
 from finstack_quant.statements_analytics import ScenarioResults as _host_ScenarioResults
 from finstack_quant.statements_analytics import ScenarioSet as _host_ScenarioSet
 from finstack_quant.statements_analytics import ScorecardConfig as _host_ScorecardConfig
@@ -75,15 +94,21 @@ from finstack_quant.statements_analytics import ScorecardMetric as _host_Scoreca
 from finstack_quant.statements_analytics import ScorecardReport as _host_ScorecardReport
 from finstack_quant.statements_analytics import ScoringDimension as _host_ScoringDimension
 from finstack_quant.statements_analytics import SensitivityConfig as _host_SensitivityConfig
+from finstack_quant.statements_analytics import SensitivityResult as _host_SensitivityResult
 from finstack_quant.statements_analytics import Stage as _host_Stage
 from finstack_quant.statements_analytics import StageResult as _host_StageResult
 from finstack_quant.statements_analytics import StagingConfig as _host_StagingConfig
+from finstack_quant.statements_analytics import StatementCovenantAssessment as _host_StatementCovenantAssessment
+from finstack_quant.statements_analytics import StatementCovenantForecast as _host_StatementCovenantForecast
 from finstack_quant.statements_analytics import StatementCovenantSpec as _host_StatementCovenantSpec
 from finstack_quant.statements_analytics import StatementScoringMapping as _host_StatementScoringMapping
 from finstack_quant.statements_analytics import StatementValuationCut as _host_StatementValuationCut
 from finstack_quant.statements_analytics import TerminalFcffBasis as _host_TerminalFcffBasis
 from finstack_quant.statements_analytics import ThreeStatementMapping as _host_ThreeStatementMapping
 from finstack_quant.statements_analytics import TornadoEntry as _host_TornadoEntry
+from finstack_quant.statements_analytics import VarianceConfig as _host_VarianceConfig
+from finstack_quant.statements_analytics import VarianceReport as _host_VarianceReport
+from finstack_quant.statements_analytics import VarianceRow as _host_VarianceRow
 from finstack_quant.statements_analytics import WaccInputs as _host_WaccInputs
 from finstack_quant.statements_analytics import WeightedEclResult as _host_WeightedEclResult
 from finstack_quant.statements_analytics import WeightedImpairedEclResult as _host_WeightedImpairedEclResult
@@ -183,7 +208,7 @@ AccountType: TypeAlias = _host_AccountType | Literal["asset", "liability", "equi
 Type of balance sheet account.
 """
 
-class BridgeStep(TypedDict):
+class BridgeStepDict(TypedDict):
     """
     Single driver contribution entry in a bridge chart.
     """
@@ -1154,7 +1179,7 @@ The conditions are tested in declaration order and the first that holds is
 reported.
 """
 
-class DimensionScore(TypedDict):
+class DimensionScoreDict(TypedDict):
     """
     Decomposed score for a single dimension.
     """
@@ -1189,7 +1214,7 @@ class DimensionScore(TypedDict):
     (raw, before the direction convention is applied).
     """
 
-class EclBucket(TypedDict):
+class EclBucketDict(TypedDict):
     """
     ECL result for a single time bucket.
     """
@@ -1268,7 +1293,7 @@ class EclScenarioMeasurementUnavailable(TypedDict):
     """
     status: Literal["unavailable"]
 
-class ExplanationStep(TypedDict):
+class ExplanationStepDict(TypedDict):
     """
     Step in a calculation breakdown.
     """
@@ -1380,7 +1405,7 @@ class GoalSeekDriverCell(TypedDict):
     Existing forecast period identifier.
     """
 
-class GoalSeekResult(TypedDict):
+class GoalSeekResultDict(TypedDict):
     """
     Outcome of a `goal_seek` solve.
     """
@@ -1648,7 +1673,7 @@ LboEarningsBasis: TypeAlias = Literal["as_observed", "trailing_additive"]
 How a matched earnings observation is read.
 """
 
-class LboExitBridge(TypedDict):
+class LboExitBridgeDict(TypedDict):
     """
     Signed exit equity and available sized and funded returns.
     """
@@ -1726,7 +1751,7 @@ class LboFundingDict(TypedDict):
     Nonnegative adviser, financing, and transaction expenses paid at close.
     """
 
-class LboFundingResult(TypedDict):
+class LboFundingResultDict(TypedDict):
     """
     Reconciled funding gap and identified debt proportions.
     """
@@ -1756,7 +1781,7 @@ class LboFundingResult(TypedDict):
     Uses less debt cash proceeds, before applying sponsor cash.
     """
 
-class LboResult(TypedDict):
+class LboResultDict(TypedDict):
     """
     Reconciled sources and uses and qualified sponsor returns.
     """
@@ -1812,7 +1837,7 @@ Convention that determines how `growth_rate` compounds in a lease.
   explicitly; omitted / defaulted values are never per-period.
 """
 
-class LeveragedTaxNodes(TypedDict):
+class LeveragedTaxNodesDict(TypedDict):
     """
     Generated node identifiers for a leveraged cash-tax schedule.
     """
@@ -3235,7 +3260,7 @@ ValuationInput: TypeAlias = ValuationInputEnterpriseValue | ValuationInputEbitda
 Valuation input defining reorganization enterprise value for one recovery case.
 """
 
-class VarianceConfig(TypedDict):
+class VarianceConfigDict(TypedDict):
     """
     Configuration for variance analysis between two `StatementResult`.
     """
@@ -3257,7 +3282,7 @@ class VarianceConfig(TypedDict):
     Periods to include in the variance report.
     """
 
-class VarianceRow(TypedDict):
+class VarianceRowDict(TypedDict):
     """
     One row of variance output.
 
@@ -3411,7 +3436,7 @@ class WorkingCapitalSpec(TypedDict):
     Statement node ID holding per-period revenue (positive flow).
     """
 
-class BridgeChart(TypedDict):
+class BridgeChartDict(TypedDict):
     """
     Bridge chart for a single target metric and period.
     """
@@ -4008,7 +4033,7 @@ class CreditContextSpecDict(TypedDict):
     Expected statement and capital run identity.
     """
 
-class CreditMeasureRow(TypedDict):
+class CreditMeasureRowDict(TypedDict):
     """
     Per-period calculation evidence for one of the elected credit measures.
     """
@@ -4034,7 +4059,7 @@ class CreditMeasureRow(TypedDict):
     Ratio, absence or explicit inapplicability.
     """
 
-class DcfDistributionResult(TypedDict):
+class DcfDistributionResultDict(TypedDict):
     """
     Coherent repriced Monte Carlo enterprise and equity values by path and quantile.
     """
@@ -4075,7 +4100,7 @@ class DcfProjectionDict(TypedDict):
     Terminal value is discounted to the same cut on its own ACT/365.25 tenor.
     """
 
-class DcfSensitivityGridResult(TypedDict):
+class DcfSensitivityGridResultDict(TypedDict):
     """
     Rectangular enterprise-value results and unavailable endpoints.
     """
@@ -4132,7 +4157,7 @@ class EclConfigDict(TypedDict):
     Cycle-average LGD used when `lgd_type == `[`LgdType::ThroughTheCycle`].
     """
 
-class EclResult(TypedDict):
+class EclResultDict(TypedDict):
     """
     ECL result for a single exposure under a single scenario.
     """
@@ -4184,7 +4209,7 @@ EclScenarioMeasurement: TypeAlias = (
 Availability of one scenario allowance.
 """
 
-class EclScenarioOutcome(TypedDict):
+class EclScenarioOutcomeDict(TypedDict):
     """
     A scenario weight and its measured or unavailable allowance.
     """
@@ -5221,7 +5246,7 @@ class SensitivityConfigDict(TypedDict):
     Target metrics to track
     """
 
-class SensitivityResult(TypedDict):
+class SensitivityResultDict(TypedDict):
     """
     Results of sensitivity analysis.
     """
@@ -5285,7 +5310,7 @@ class StatementCovenantPeriod(TypedDict):
     Stored reporting period selected by the caller.
     """
 
-class VarianceReport(TypedDict):
+class VarianceReportDict(TypedDict):
     """
     Full variance report between a baseline and comparison.
     """
@@ -5329,7 +5354,7 @@ class WeightedEclResultDict(TypedDict):
     Assigned impairment stage.
     """
 
-class CapitalStructureSummary(TypedDict):
+class CapitalStructureSummaryDict(TypedDict):
     """
     Debt stack by seniority at one period: leverage and coverage through each payment class, and the maturity wall.
     """
@@ -5489,7 +5514,7 @@ class CorporateDcfRequestDict(TypedDict):
     Projection selection and normalized annual terminal basis.
     """
 
-class CreditContextReport(TypedDict):
+class CreditContextReportDict(TypedDict):
     """
     Dated credit measurements and coverage for an identified borrowing.
     """
@@ -5572,7 +5597,7 @@ class RelativeValueReportConfig(TypedDict):
     the metrics are used as given.
     """
 
-class ScenarioDiff(TypedDict):
+class ScenarioDiffDict(TypedDict):
     """
     Variance-style diff between two evaluated scenarios.
     """
@@ -5590,7 +5615,7 @@ class ScenarioDiff(TypedDict):
     Underlying variance report.
     """
 
-class StatementCovenantAssessment(TypedDict):
+class StatementCovenantAssessmentDict(TypedDict):
     """
     Effective covenant terms and available evidence by dated period.
     """
@@ -5608,7 +5633,7 @@ class StatementCovenantAssessment(TypedDict):
     Maintenance or incurrence selection.
     """
 
-class StatementCovenantForecast(TypedDict):
+class StatementCovenantForecastDict(TypedDict):
     """
     Qualified forecast, breach evidence and per-period coverage.
     """
@@ -5644,7 +5669,7 @@ class WeightedImpairedEclResultDict(TypedDict):
     Measures and coverage in exact scenario input order.
     """
 
-class CorporateAnalysis(TypedDict):
+class CorporateAnalysisDict(TypedDict):
     """
     Unified analysis result combining statement, equity, and credit perspectives.
     """
@@ -5686,6 +5711,12 @@ class CorporateAnalysisOptions(TypedDict):
     Optional dated equity valuation request. Its cut applies to the entire run.
     """
 
+BridgeChart: TypeAlias = _host_BridgeChart | BridgeChartDict
+
+BridgeStep: TypeAlias = _host_BridgeStep | BridgeStepDict
+
+CapitalStructureSummary: TypeAlias = _host_CapitalStructureSummary | CapitalStructureSummaryDict
+
 CapitalStructureTranche: TypeAlias = _host_CapitalStructureTranche | CapitalStructureTrancheDict
 
 CeclConfig: TypeAlias = _host_CeclConfig | CeclConfigDict
@@ -5700,6 +5731,8 @@ CorkscrewConfig: TypeAlias = _host_CorkscrewConfig | CorkscrewConfigDict
 
 CorkscrewReport: TypeAlias = _host_CorkscrewReport | CorkscrewReportDict
 
+CorporateAnalysis: TypeAlias = _host_CorporateAnalysis | CorporateAnalysisDict
+
 CorporateDcfRequest: TypeAlias = _host_CorporateDcfRequest | CorporateDcfRequestDict
 
 CorporateValuationResult: TypeAlias = _host_CorporateValuationResult | CorporateValuationResultDict
@@ -5710,15 +5743,23 @@ CreditAssessment: TypeAlias = _host_CreditAssessment | CreditAssessmentDict
 
 CreditAssessmentPoint: TypeAlias = _host_CreditAssessmentPoint | CreditAssessmentPointDict
 
+CreditContextReport: TypeAlias = _host_CreditContextReport | CreditContextReportDict
+
 CreditContextSpec: TypeAlias = _host_CreditContextSpec | CreditContextSpecDict
 
 CreditMapping: TypeAlias = _host_CreditMapping | CreditMappingDict
+
+CreditMeasureRow: TypeAlias = _host_CreditMeasureRow | CreditMeasureRowDict
+
+DcfDistributionResult: TypeAlias = _host_DcfDistributionResult | DcfDistributionResultDict
 
 DcfInputs: TypeAlias = _host_DcfInputs | DcfInputsDict
 
 DcfOptions: TypeAlias = _host_DcfOptions | DcfOptionsDict
 
 DcfProjection: TypeAlias = _host_DcfProjection | DcfProjectionDict
+
+DcfSensitivityGridResult: TypeAlias = _host_DcfSensitivityGridResult | DcfSensitivityGridResultDict
 
 DcfSensitivityGridSpec: TypeAlias = _host_DcfSensitivityGridSpec | DcfSensitivityGridSpecDict
 
@@ -5728,17 +5769,29 @@ DcfShockReport: TypeAlias = _host_DcfShockReport | DcfShockReportDict
 
 DependencyTree: TypeAlias = _host_DependencyTree | DependencyTreeDict
 
+DimensionScore: TypeAlias = _host_DimensionScore | DimensionScoreDict
+
+EclBucket: TypeAlias = _host_EclBucket | EclBucketDict
+
 EclConfig: TypeAlias = _host_EclConfig | EclConfigDict
+
+EclResult: TypeAlias = _host_EclResult | EclResultDict
 
 EclScenario: TypeAlias = _host_EclScenario | EclScenarioDict
 
+EclScenarioOutcome: TypeAlias = _host_EclScenarioOutcome | EclScenarioOutcomeDict
+
 Explanation: TypeAlias = _host_Explanation | ExplanationDict
+
+ExplanationStep: TypeAlias = _host_ExplanationStep | ExplanationStepDict
 
 Exposure: TypeAlias = _host_Exposure | ExposureDict
 
 ForecastMetrics: TypeAlias = _host_ForecastMetrics | ForecastMetricsDict
 
 FreeRentWindowSpec: TypeAlias = _host_FreeRentWindowSpec | FreeRentWindowSpecDict
+
+GoalSeekResult: TypeAlias = _host_GoalSeekResult | GoalSeekResultDict
 
 GoalSeekSpec: TypeAlias = _host_GoalSeekSpec | GoalSeekSpecDict
 
@@ -5754,11 +5807,19 @@ LboDebtFunding: TypeAlias = _host_LboDebtFunding | LboDebtFundingDict
 
 LboEarnings: TypeAlias = _host_LboEarnings | LboEarningsDict
 
+LboExitBridge: TypeAlias = _host_LboExitBridge | LboExitBridgeDict
+
 LboFunding: TypeAlias = _host_LboFunding | LboFundingDict
+
+LboFundingResult: TypeAlias = _host_LboFundingResult | LboFundingResultDict
 
 LboRequest: TypeAlias = _host_LboRequest | LboRequestDict
 
+LboResult: TypeAlias = _host_LboResult | LboResultDict
+
 LeaseSpec: TypeAlias = _host_LeaseSpec | LeaseSpecDict
+
+LeveragedTaxNodes: TypeAlias = _host_LeveragedTaxNodes | LeveragedTaxNodesDict
 
 ManagementFeeSpec: TypeAlias = _host_ManagementFeeSpec | ManagementFeeSpecDict
 
@@ -5800,6 +5861,8 @@ RentRollOutputNodes: TypeAlias = _host_RentRollOutputNodes | RentRollOutputNodes
 
 RentStepSpec: TypeAlias = _host_RentStepSpec | RentStepSpecDict
 
+ScenarioDiff: TypeAlias = _host_ScenarioDiff | ScenarioDiffDict
+
 ScenarioSet: TypeAlias = _host_ScenarioSet | ScenarioSetDict
 
 ScorecardConfig: TypeAlias = _host_ScorecardConfig | ScorecardConfigDict
@@ -5812,9 +5875,15 @@ ScoringDimension: TypeAlias = _host_ScoringDimension | ScoringDimensionDict
 
 SensitivityConfig: TypeAlias = _host_SensitivityConfig | SensitivityConfigDict
 
+SensitivityResult: TypeAlias = _host_SensitivityResult | SensitivityResultDict
+
 StageResult: TypeAlias = _host_StageResult | StageResultDict
 
 StagingConfig: TypeAlias = _host_StagingConfig | StagingConfigDict
+
+StatementCovenantAssessment: TypeAlias = _host_StatementCovenantAssessment | StatementCovenantAssessmentDict
+
+StatementCovenantForecast: TypeAlias = _host_StatementCovenantForecast | StatementCovenantForecastDict
 
 StatementCovenantSpec: TypeAlias = _host_StatementCovenantSpec | StatementCovenantSpecDict
 
@@ -5825,6 +5894,12 @@ StatementValuationCut: TypeAlias = _host_StatementValuationCut | StatementValuat
 ThreeStatementMapping: TypeAlias = _host_ThreeStatementMapping | ThreeStatementMappingDict
 
 TornadoEntry: TypeAlias = _host_TornadoEntry | TornadoEntryDict
+
+VarianceConfig: TypeAlias = _host_VarianceConfig | VarianceConfigDict
+
+VarianceReport: TypeAlias = _host_VarianceReport | VarianceReportDict
+
+VarianceRow: TypeAlias = _host_VarianceRow | VarianceRowDict
 
 WaccInputs: TypeAlias = _host_WaccInputs | WaccInputsDict
 
