@@ -1,4 +1,5 @@
 //! Untimed assertions for the cashflow benchmark fixtures.
+#![allow(dead_code)]
 
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::cashflow::CFKind;
@@ -116,11 +117,14 @@ pub(super) fn floating_bullet(
     coupons: usize,
     overnight: bool,
 ) {
+    use finstack_quant_core::dates::{BusinessDayConvention, Tenor, adjust, calendar_by_id_strict};
+
     rows(schedule, coupons + 2);
     assert_eq!(schedule.get_meta().issue_date, Some(base));
     let maturity = base.add_months(years * 12).expect("fixture maturity");
     assert_eq!(schedule.get_meta().maturity, Some(maturity));
     assert_eq!(schedule.coupons().count(), coupons);
+    let sofr = calendar_by_id_strict("sofr").expect("sofr calendar");
     let mut business_days = 0;
     let mut date = base;
     while date < maturity {
@@ -131,9 +135,21 @@ pub(super) fn floating_bullet(
         schedule.get_meta().projected_fixings.len(),
         if overnight { business_days } else { coupons }
     );
-    for fixing in &schedule.get_meta().projected_fixings {
-        assert_eq!(fixing.series_id, "FIXING:USD-SOFR-3M");
-        close(fixing.value.expect("projected raw fixing"), 0.045, 1e-11);
+    if overnight {
+        for fixing in &schedule.get_meta().projected_fixings {
+            assert_eq!(fixing.series_id, "FIXING:USD-SOFR-3M");
+            let mut obs_end = fixing.date + time::Duration::days(1);
+            while obs_end.is_weekend() {
+                obs_end += time::Duration::days(1);
+            }
+            let delta = (obs_end - fixing.date).whole_days() as f64 / 360.0;
+            let expected_raw = (0.045 * delta).exp_m1() / delta;
+            close(
+                fixing.value.expect("projected raw fixing"),
+                expected_raw,
+                1e-11,
+            );
+        }
     }
     for (index, flow) in schedule.coupons().enumerate() {
         assert_eq!(flow.get_kind(), CFKind::Floating);
@@ -150,15 +166,19 @@ pub(super) fn floating_bullet(
         );
         let days = (accrual.get_end() - accrual.get_start()).whole_days() as f64;
         close(flow.get_accrual_factor(), days / 360.0, 1e-12);
-        let mut reset = accrual.get_start();
-        if !overnight {
-            for _ in 0..2 {
-                reset -= time::Duration::days(1);
-                while reset.is_weekend() {
-                    reset -= time::Duration::days(1);
-                }
-            }
-        }
+        let reset = if overnight {
+            accrual.get_start()
+        } else {
+            adjust(
+                accrual
+                    .get_start()
+                    .add_business_days(-2, sofr)
+                    .expect("term reset lag"),
+                BusinessDayConvention::ModifiedFollowing,
+                sofr,
+            )
+            .expect("term reset date")
+        };
         assert_eq!(flow.get_reset_date(), Some(reset));
         let mut payment = accrual.get_end();
         while payment.is_weekend() {
@@ -169,17 +189,41 @@ pub(super) fn floating_bullet(
             let mut growth = 1.0;
             let mut cursor = accrual.get_start();
             while cursor < accrual.get_end() {
-                let mut next = cursor + time::Duration::days(1);
-                while next.is_weekend() {
-                    next += time::Duration::days(1);
+                let mut obs_start = cursor;
+                while obs_start.is_weekend() {
+                    obs_start -= time::Duration::days(1);
                 }
-                next = next.min(accrual.get_end());
-                growth *= 1.0 + 0.045 * (next - cursor).whole_days() as f64 / 360.0;
-                cursor = next;
+                let mut obs_end = obs_start + time::Duration::days(1);
+                while obs_end.is_weekend() {
+                    obs_end += time::Duration::days(1);
+                }
+                let obs_delta = (obs_end - obs_start).whole_days() as f64 / 360.0;
+                let raw_on = (0.045 * obs_delta).exp_m1() / obs_delta;
+                let weight_end = obs_end.min(accrual.get_end());
+                growth *= 1.0 + raw_on * (weight_end - cursor).whole_days() as f64 / 360.0;
+                cursor = weight_end;
             }
             growth - 1.0
         } else {
-            0.045 * days / 360.0
+            let deposit_start = reset.add_business_days(2, sofr).expect("term spot start");
+            let deposit_end = Tenor::quarterly()
+                .add_to_date(
+                    deposit_start,
+                    Some(sofr),
+                    BusinessDayConvention::ModifiedFollowing,
+                )
+                .expect("term deposit end");
+            let index_alpha = (deposit_end - deposit_start).whole_days() as f64 / 360.0;
+            let expected_raw = (0.045 * index_alpha).exp_m1() / index_alpha;
+            let fixing = &schedule.get_meta().projected_fixings[index];
+            assert_eq!(fixing.series_id, "FIXING:USD-SOFR-3M");
+            assert_eq!(fixing.date, reset);
+            close(
+                fixing.value.expect("projected term raw fixing"),
+                expected_raw,
+                1e-11,
+            );
+            expected_raw * days / 360.0
         };
         close(
             flow.get_amount().amount(),
