@@ -546,17 +546,26 @@ run = [
   # without compiling bindings on the host. `cargo run`
   # cannot select the workspace, so the binaries run from the target directory.
   "cargo build --workspace --exclude finstack-quant-py --exclude finstack-quant-wasm --bins",
-  { tasks = ["gen-write-schema-registries", "gen-write-registry-snapshot"] },
+  { tasks = [
+    "gen-write-schema-registries",
+    "gen-write-registry-snapshot",
+  ] },
   # TypeScript contract types and Python wire TypedDict stubs read the schemas
   # above and write to disjoint output trees, so they run concurrently.
-  { tasks = ["gen-write-contracts-ts", "gen-write-contracts-py"] },
+  { tasks = [
+    "gen-write-contracts-ts",
+    "gen-write-contracts-py",
+  ] },
   # The facade declarations and the facade surface read the built WASM
   # packages; `index.d.ts` is generated over wasm-bindgen's declarations.
   { task = "wasm-build-dev" },
   "node finstack-quant-wasm/scripts/gen-facade-dts.mjs",
   # Both snapshot updaters format with Prettier in-memory and write only when
   # changed, to disjoint files (`schema_parity.golden.json` and `facade-surface.json`).
-  { tasks = ["gen-write-schema-parity", "gen-write-facade-surface"] },
+  { tasks = [
+    "gen-write-schema-parity",
+    "gen-write-facade-surface",
+  ] },
   # Last, so every file written above is listed.
   "uv run --no-sync python scripts/generation_digest.py --write-manifest",
 ]
@@ -867,18 +876,12 @@ stage=""
 # The fast `dev` profile, shared with wasm-test. wasm-pkg builds the optimized
 # release packages.
 description = "Build the WASM web package for development (wasm-pkg for release)"
-run = [
-  { task = "wasm-compile-dev" },
-  { task = "wasm-bindgen-web" },
-]
+run = [{ task = "wasm-compile-dev" }, { task = "wasm-bindgen-web" }]
 
 [tasks.wasm-build-node]
 # The Node twin of wasm-build; wasm-test and gen-write build both via wasm-build-dev.
 description = "Build the WASM Node package for development (wasm-pkg for release)"
-run = [
-  { task = "wasm-compile-dev" },
-  { task = "wasm-bindgen-node" },
-]
+run = [{ task = "wasm-compile-dev" }, { task = "wasm-bindgen-node" }]
 
 [tasks.wasm-build-dev]
 # Compile the dev wasm32 cdylib once, then generate web (`pkg/`) and Node
@@ -888,9 +891,7 @@ run = [
 # host RAM can hold both (~80x the `.wasm` size) and sequentially on smaller
 # hosts (e.g. 7 GiB CI runners) to prevent swap thrashing or OOM kills.
 description = "Build both development WASM packages (web + node) from a single Cargo compile"
-run = [
-  { task = "wasm-compile-dev" },
-  '''
+run = [{ task = "wasm-compile-dev" }, '''
 set -eu
 target_dir="${CARGO_TARGET_DIR:-target}"
 case "$target_dir" in
@@ -959,8 +960,7 @@ else
   wait "$child_pid"
   child_pid=""
 fi
-''',
-]
+''']
 
 [tasks.wasm-pkg]
 description = "Build the release WASM packages (web + node targets)"
@@ -1305,4 +1305,12 @@ run = 'SKIP="${SKIP:+$SKIP,}rust-lint,python-lint,python-typecheck,wasm-lint" uv
 
 [tasks.pre-commit-run]
 description = "Run the check-stage pre-commit hooks on the full tree, overlapping independent lint domains (the CI Lint job)"
-run = [{ tasks = ["pre-commit-hooks", "rust-lint", "python-lint", "python-typecheck", "wasm-lint"] }]
+run = [
+  { tasks = [
+    "pre-commit-hooks",
+    "rust-lint",
+    "python-lint",
+    "python-typecheck",
+    "wasm-lint",
+  ] },
+]
