@@ -132,3 +132,50 @@ fn every_future_option_prices_from_market_quote_implied_volatility() {
     check_wrapper!(CommodityFutureOption);
     check_wrapper!(VolatilityIndexFutureOption);
 }
+
+macro_rules! check_sizing {
+    ($ty:ty) => {{
+        use finstack_quant_valuations::instruments::Instrument;
+        use finstack_quant_valuations::metrics::{MetricAggregation, MetricId};
+
+        let mut option = <$ty>::example().expect("example");
+        let market = market(option.terms.discount_curve_id.as_str());
+        option.terms = european_terms(&option.terms, FutureOptionModel::Black76);
+        option.instrument_pricing_overrides =
+            InstrumentPricingOverrides::default().with_implied_volatility(0.25);
+        let result = option
+            .price_with_metrics(
+                &market,
+                as_of(),
+                &[MetricId::Theta, MetricId::Delta, MetricId::Vega],
+                finstack_quant_valuations::instruments::PricingOptions::default(),
+            )
+            .expect("price with metrics");
+        let bases = option.family().metrics().metric_bases_in_market(
+            result.measures.keys(),
+            &option,
+            &market,
+        );
+        let aggregation = |id: &MetricId| bases.get(id).map(|basis| basis.aggregation);
+        assert_eq!(
+            aggregation(&MetricId::Theta),
+            Some(MetricAggregation::ThetaPeriodMoney),
+            "{}",
+            stringify!($ty)
+        );
+        // A portfolio totals theta only with the horizon it was measured over.
+        assert_eq!(result.measures.get(&MetricId::ThetaPeriodDays), Some(&1.0));
+        for greek in [MetricId::Delta, MetricId::Vega] {
+            assert_eq!(aggregation(&greek), Some(MetricAggregation::PositionOnly));
+        }
+    }};
+}
+
+#[test]
+fn every_future_option_sizes_theta_as_period_money_and_greeks_per_position() {
+    check_sizing!(InterestRateFutureOption);
+    check_sizing!(EquityFutureOption);
+    check_sizing!(FxFutureOption);
+    check_sizing!(CommodityFutureOption);
+    check_sizing!(VolatilityIndexFutureOption);
+}

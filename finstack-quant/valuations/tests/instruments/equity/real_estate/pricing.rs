@@ -544,6 +544,26 @@ fn test_levered_real_estate_equity_value_is_asset_minus_debt() {
         diff.abs() < 1e-2,
         "expected pv_eq == pv_asset - pv_financing (diff={diff}); pv_asset={pv_asset}, pv_fin={pv_fin}, pv_eq={pv_eq}"
     );
+
+    // Rate risk is a currency amount per basis point, so a portfolio may scale
+    // and total it like the financing instruments' own.
+    use finstack_quant_valuations::metrics::{MetricAggregation, MetricId, ShockBasis};
+    let result = levered
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Dv01],
+            finstack_quant_valuations::instruments::PricingOptions::default(),
+        )
+        .expect("levered dv01");
+    assert!(result.measures[&MetricId::Dv01].is_finite());
+    let basis = levered
+        .family()
+        .metrics()
+        .metric_basis_in_market(&MetricId::Dv01, &levered, &market)
+        .expect("dv01 declares a basis");
+    assert_eq!(basis.aggregation, MetricAggregation::NativeMoney);
+    assert_ne!(basis.shock, ShockBasis::None);
 }
 
 #[test]
