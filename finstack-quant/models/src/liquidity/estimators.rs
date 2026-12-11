@@ -327,4 +327,34 @@ mod tests {
     fn amihud_nan_return() {
         assert!(amihud_illiquidity(&[f64::NAN], &[100.0]).is_err());
     }
+
+    #[test]
+    fn amihud_mixed_zero_subnormal_and_normal()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let tiny = f64::from_bits(1);
+        let returns = [0.0, tiny, 0.01, 0.0, tiny, -0.02];
+        let volumes = [100.0, 4.0, 2.0, 50.0, 4.0, 5.0];
+        let got = mean_return_per_volume(&returns, &volumes, 4.0)?
+            .ok_or_else(|| std::io::Error::other("expected Amihud estimate"))?;
+        let expected = ((0.01 / 2.0 + 0.02 / 5.0) / 6.0) * 4.0 + (2.0 * tiny) / 6.0;
+        assert!((got - expected).abs() <= 1e-16 * expected);
+
+        let small = tiny * 8.0;
+        let scaled_subnormal =
+            mean_return_per_volume(&[0.0, small, 0.0, 0.0], &[4.0, 4.0, 4.0, 4.0], 4.0)?
+                .ok_or_else(|| std::io::Error::other("expected subnormal estimate"))?;
+        assert_eq!(scaled_subnormal, small / 4.0);
+        Ok(())
+    }
+
+    #[test]
+    fn amihud_boundary_minus_one_and_negative_zero()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let got = amihud_illiquidity(&[-1.0, -0.0, 0.5, -0.5], &[10.0, 20.0, 10.0, 10.0])?
+            .ok_or_else(|| std::io::Error::other("expected boundary estimate"))?;
+        let expected = (1.0 / 10.0 + 0.0 + 0.5 / 10.0 + 0.5 / 10.0) / 4.0;
+        assert!((got - expected).abs() < 1e-15);
+        assert!(amihud_illiquidity(&[-1.0001], &[10.0]).is_err());
+        Ok(())
+    }
 }

@@ -312,11 +312,11 @@ impl RandomFactorLoadingCopula {
             Ok(location) => {
                 if let Ok(_guard) = self.cache_write_lock.lock() {
                     let seq = self.cache_seq.load(Ordering::Relaxed);
-                    self.cache_seq.store(seq + 1, Ordering::Release);
+                    self.cache_seq.store(seq + 1, Ordering::Relaxed);
+                    fence(Ordering::Release);
                     self.cached_corr_bits.store(corr_bits, Ordering::Relaxed);
                     self.cached_loc_bits
                         .store(location.to_bits(), Ordering::Relaxed);
-                    fence(Ordering::Release);
                     self.cache_seq.store(seq + 2, Ordering::Release);
                 }
                 location
@@ -753,5 +753,38 @@ mod tests {
             rfl_prob,
             gaussian_prob
         );
+    }
+
+    #[test]
+    fn concurrent_seqlock_reads_match_single_threaded_bits() {
+        let copula =
+            std::sync::Arc::new(RandomFactorLoadingCopula::new(0.25).expect("valid loading vol"));
+        let threshold = -1.2;
+        let factors = [0.4, -0.3];
+        let expected_a = copula
+            .conditional_default_prob(threshold, &factors, 0.25)
+            .to_bits();
+        let expected_b = copula
+            .conditional_default_prob(threshold, &factors, 0.65)
+            .to_bits();
+
+        std::thread::scope(|scope| {
+            for worker in 0..4 {
+                let shared = std::sync::Arc::clone(&copula);
+                scope.spawn(move || {
+                    for iter in 0..200 {
+                        let (rho, expected) = if (worker + iter) % 2 == 0 {
+                            (0.25, expected_a)
+                        } else {
+                            (0.65, expected_b)
+                        };
+                        let actual = shared
+                            .conditional_default_prob(threshold, &factors, rho)
+                            .to_bits();
+                        assert_eq!(actual, expected);
+                    }
+                });
+            }
+        });
     }
 }

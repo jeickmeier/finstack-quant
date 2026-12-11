@@ -666,3 +666,31 @@ fn simulate_terminal_state(
 ) -> usize {
     simulate_gillespie(jump_table, initial_state, horizon, rng, |_, _| {})
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serde_round_trip_rebuilds_jump_table_and_preserves_paths() -> Result<()> {
+        let scale = RatingScale::custom(
+            vec!["A".to_string(), "B".to_string(), "D".to_string()],
+            Some("D"),
+        )?;
+        let generator =
+            GeneratorMatrix::new(scale, &[-0.2, 0.15, 0.05, 0.04, -0.14, 0.1, 0.0, 0.0, 0.0])?;
+        let original = MigrationSimulator::new(generator, 5.0)?;
+        let json =
+            serde_json::to_string(&original).map_err(|e| Error::Validation(e.to_string()))?;
+        let deserialized: MigrationSimulator =
+            serde_json::from_str(&json).map_err(|e| Error::Validation(e.to_string()))?;
+
+        let orig_paths = original.simulate(0, 32, 42)?;
+        let round_paths = deserialized.simulate(0, 32, 42)?;
+        assert_eq!(orig_paths.len(), round_paths.len());
+        for (a, b) in orig_paths.iter().zip(round_paths.iter()) {
+            assert_eq!(a.transitions(), b.transitions());
+        }
+        Ok(())
+    }
+}
