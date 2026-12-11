@@ -469,7 +469,7 @@ fn node_kinds_admit_only_their_own_sources() {
     };
     let rejected = |node: NodeSpec, expected: &str| {
         let mut model = base();
-        model.add_node(node);
+        model.nodes.insert(node.node_id.clone(), node);
         let error = model.validate_semantics().expect_err(expected);
         assert!(error.to_string().contains(expected), "{error}");
     };
@@ -498,7 +498,8 @@ fn node_kinds_admit_only_their_own_sources() {
     );
 
     let mut mixed = base();
-    mixed.add_node(
+    mixed.nodes.insert(
+        "m".into(),
         NodeSpec::new("m", NodeType::Mixed)
             .with_formula("revenue")
             .with_forecast(ForecastSpec::growth(0.1)),

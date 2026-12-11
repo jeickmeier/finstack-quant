@@ -60,7 +60,7 @@ pub(super) fn require_close_to_close_forecast(inst: &FxVarianceSwap) -> Result<(
 
 /// Gaussian independent-increment projection calibrated to the smile-replicated
 /// cumulative expected quadratic variation. Rates are deterministic domestic
-/// and foreign discount curves. For each unsettled return, E[R²] = q + m²,
+/// and foreign discount curves. For each unsettled return, `E[R²] = q + m²`,
 /// where m includes log FX carry, -q/2, and the observed partial return.
 ///
 /// This is exact for deterministic instantaneous variance and deterministic

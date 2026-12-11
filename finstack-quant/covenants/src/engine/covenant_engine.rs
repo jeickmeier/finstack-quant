@@ -11,8 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Availability and contractual applicability of an individual test.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CovenantAssessmentState {
     /// The selected test is outside the effective window or was made inactive.
@@ -28,8 +27,7 @@ pub enum CovenantAssessmentState {
 }
 
 /// Evidence for an explicitly selected covenant on one observation date.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantAssessment {
     /// Stable covenant instance key.
@@ -51,8 +49,7 @@ pub struct CovenantAssessment {
 /// Only `specs` is required on the wire: `breach_history`, `windows` and
 /// `waivers` default to empty, so `{"specs": [...]}` is a complete engine
 /// document.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantEngine {
     /// Active covenant specifications
@@ -66,6 +63,11 @@ pub struct CovenantEngine {
     /// Active waivers and amendments
     #[serde(default)]
     pub waivers: Vec<CovenantWaiver>,
+    /// Configuration in force for evaluation, echoed on every report's `meta`.
+    /// Not part of the wire form; set with [`Self::with_config`].
+    #[serde(skip)]
+    #[schemars(skip)]
+    config: finstack_quant_core::config::FinstackConfig,
 }
 
 impl Default for CovenantEngine {
@@ -87,7 +89,21 @@ impl CovenantEngine {
             breach_history: Vec::new(),
             windows: Vec::new(),
             waivers: Vec::new(),
+            config: finstack_quant_core::config::FinstackConfig::default(),
         }
+    }
+
+    /// Evaluate under `config`, stamping its numeric and rounding context on
+    /// every report's `meta`.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - Configuration in force for this engine's evaluations; the
+    ///   default configuration applies when this is not called.
+    #[must_use]
+    pub fn with_config(mut self, config: finstack_quant_core::config::FinstackConfig) -> Self {
+        self.config = config;
+        self
     }
 
     /// Build a covenant engine from the specifications of a validated template.
@@ -346,6 +362,17 @@ impl CovenantEngine {
     }
 
     fn assess_spec_at(
+        &self,
+        spec: &CovenantSpec,
+        context: &dyn CovenantMetricSource,
+        test_date: Date,
+    ) -> finstack_quant_core::Result<(CovenantAssessmentState, CovenantReport)> {
+        let (state, mut report) = self.assess_spec_unstamped(spec, context, test_date)?;
+        report.meta = finstack_quant_core::config::results_meta(&self.config);
+        Ok((state, report))
+    }
+
+    fn assess_spec_unstamped(
         &self,
         spec: &CovenantSpec,
         context: &dyn CovenantMetricSource,

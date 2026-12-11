@@ -428,14 +428,11 @@ impl MarketContext {
     /// # use finstack_quant_core::market_data::context::MarketContext;
     /// # use finstack_quant_core::currency::Currency;
     /// # use finstack_quant_core::market_data::surfaces::{
-    /// #     FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
+    /// #     FxDeltaVolSurface,
     /// # };
     /// # use finstack_quant_core::money::fx::CurrencyPair;
     /// # let pair = CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid pair");
     /// # let surface = FxDeltaVolSurface::builder("EURUSD-DELTA-VOL", pair)
-    /// #     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-    /// #     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-    /// #     .butterfly_convention(FxButterflyConvention::Smile)
     /// #     .expiries(&[0.25, 0.5, 1.0])
     /// #     .atm_vols(&[0.08, 0.085, 0.09])
     /// #     .rr_25d(&[0.01, 0.012, 0.015])

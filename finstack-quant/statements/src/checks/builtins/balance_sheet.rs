@@ -23,8 +23,7 @@ use crate::types::NodeId;
 /// relative reference of the tolerance is `|assets|`. A period with a
 /// missing balance is incomplete and names the nodes without a value; the
 /// check passes only when every period is complete and within tolerance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct BalanceSheetArticulation {
     /// Node IDs whose values represent total assets.
     pub assets_nodes: Vec<NodeId>,

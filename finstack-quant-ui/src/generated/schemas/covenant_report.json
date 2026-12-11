@@ -2,6 +2,31 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Covenant check result.",
+  "examples": [
+    {
+      "actual_value": 4.4,
+      "covenant_id": "max_total_leverage",
+      "covenant_type": "Debt/EBITDA <= 4.50x",
+      "details": null,
+      "headroom": -0.0352941176471,
+      "headroom_raw": -0.15,
+      "meta": {
+        "fx_policy_applied": null,
+        "numeric_mode": "f64",
+        "rounding": {
+          "ingest_scale_by_currency": {},
+          "output_scale_by_currency": {},
+          "tolerances": {
+            "generic_epsilon": 1e-10
+          },
+          "version": 1
+        },
+        "version": "0.11.0"
+      },
+      "passed": false,
+      "threshold": 4.25
+    }
+  ],
   "properties": {
     "actual_value": {
       "description": "Actual value of the metric",
@@ -60,7 +85,7 @@
         },
         "version": "0.11.0"
       },
-      "description": "Audit stamp: numeric mode, rounding context, and FX policy in force."
+      "description": "Audit stamp: numeric mode and rounding context of the configuration in\nforce. Engine reports echo the engine's\n[`CovenantEngine::with_config`](crate::CovenantEngine::with_config)\nconfiguration; hand-built reports carry the default configuration."
     },
     "passed": {
       "description": "Whether the covenant passed",

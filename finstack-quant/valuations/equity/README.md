@@ -27,7 +27,7 @@ re-exported alongside `RealEstateAsset` under `instruments::equity::real_estate`
 | `equity_future/`, `equity_future_option/` | Listed futures and options on them | Cost-of-carry fair value, daily variation margin, listed lifecycle terms |
 | `equity_total_return_future/` | Total-return futures | Financing-spread fair value |
 | `equity_trs/` | Equity total return swaps | Shared TRS engine (`instruments::pricing::TrsEngine`), dividend settlement conventions, `Marginable` |
-| `variance_swap/` | Variance and volatility swaps | Realised-variance accrual with `EquityPriceSeriesPolicy`, Carr-Madan replication fair strike |
+| `variance_swap/` | Variance and volatility swaps | Realised-variance accrual, Carr-Madan replication fair strike |
 | `autocallable/`, `cliquet_option/` | Path-dependent structured notes | Monte Carlo over `finstack_quant_models::monte_carlo::payoff::{autocallable, cliquet}` |
 | `vol_index_future/`, `vol_index_future_option/` | VIX-style futures and options | Forward-variance fair value, Black-76 options |
 | `dcf_equity/` | Discounted-cash-flow equity | Explicit forecasts plus `TerminalValueSpec` |
@@ -49,9 +49,9 @@ assert!(!option.id().is_empty());
 Import path: `finstack_quant_valuations_equity::<leaf>::<Type>` (or
 `finstack_quant_valuations::instruments::equity::<leaf>::<Type>` through the
 umbrella); the crate root exports only the `EQUITY` family static and
-`EquityPathModel`. The headline types (`Equity`, `EquityOption`, `EquityFuture`,
+`EquityUnderlyingParams`. The headline types (`Equity`, `EquityOption`, `EquityFuture`,
 `EquityFutureOption`, `EquityTotalReturnFuture`, `EquityTotalReturnSwap`,
-`VarianceSwap`, `EquityPriceSeriesPolicy`, `Autocallable`, `FinalPayoffType`,
+`VarianceSwap`, `Autocallable`, `FinalPayoffType`,
 `CliquetOption`, `VolatilityIndexFuture`, `VolatilityIndexFutureOption`,
 `DiscountedCashFlow`, `TerminalValueSpec`, `PrivateMarketsFund`) are also flat at
 `finstack_quant_valuations::instruments`.

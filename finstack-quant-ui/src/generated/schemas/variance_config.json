@@ -2,6 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Configuration for variance analysis between two `StatementResult`.",
+  "examples": [
+    {
+      "baseline_label": "base",
+      "comparison_label": "downside",
+      "metrics": [
+        "revenue",
+        "ebitda"
+      ],
+      "periods": [
+        "2025Q1",
+        "2025Q2"
+      ]
+    }
+  ],
   "properties": {
     "baseline_label": {
       "description": "Human-readable name for the baseline (e.g. `\"management_case\"`).",

@@ -127,9 +127,6 @@ fn bench_discount_and_forward_steps(c: &mut Criterion) {
         base_date,
         index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
         discount_curve_id: "USD-OIS".into(),
-        method: CalibrationMethod::GlobalSolve {
-            use_analytical_jacobian: false,
-        },
         interpolation: Default::default(),
         extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
         conventions: Default::default(),

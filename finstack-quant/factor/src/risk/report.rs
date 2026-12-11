@@ -4,7 +4,7 @@
 //!
 //! [`position_risk_report`] runs the existing kernels
 //! ([`parametric_var_decomposition`], the historical VaR/ES decomposition,
-//! [`evaluate_risk_budget_from_decomposition`], [`build_stress_attribution`])
+//! [`evaluate_risk_budget_from_decomposition`], [`build_stress_attribution`](super::build_stress_attribution))
 //! from one [`PositionRiskRequest`], so a host does not reshape matrices or
 //! decide which analyses apply to which source.
 //!
@@ -43,8 +43,7 @@ use super::{
 };
 
 /// Where a position VaR/ES decomposition comes from.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PositionRiskSource {
     /// Euler allocation under normal returns.
@@ -70,8 +69,7 @@ pub enum PositionRiskSource {
 }
 
 /// Target shares of portfolio VaR checked against the decomposition.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionRiskBudget {
     /// Target fraction of portfolio VaR per position, in `[0, 1]` and summing
@@ -84,8 +82,7 @@ pub struct PositionRiskBudget {
 }
 
 /// One position risk report request.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionRiskRequest {
     /// Position identifiers, in the order of the source's rows.
@@ -102,8 +99,7 @@ pub struct PositionRiskRequest {
 }
 
 /// Result of a [`PositionRiskRequest`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PositionRiskReport {
     /// Portfolio and per-position VaR/ES (losses negative).
     pub decomposition: PositionRiskDecomposition,

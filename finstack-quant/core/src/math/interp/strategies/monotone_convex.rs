@@ -30,7 +30,7 @@ pub struct MonotoneConvexStrategy {
     fd: Box<[f64]>,
     /// Instantaneous forward rates f_i at each knot (length n).
     f: Box<[f64]>,
-    /// Segment widths (knots[i+1] - knots[i]).
+    /// Segment widths (`knots[i+1] - knots[i]`).
     dt: Box<[f64]>,
 }
 

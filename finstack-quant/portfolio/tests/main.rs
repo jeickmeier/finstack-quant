@@ -31,7 +31,6 @@ mod optimization_semantics;
 mod overnight_alias;
 #[path = "performance/context_bump.rs"]
 mod performance_context_bump;
-#[cfg(feature = "json-schema")]
 mod portfolio_schema_contract;
 mod replay;
 mod report_serialization;

@@ -23,6 +23,7 @@ use finstack_quant_core::money::Money;
 #[derive(Debug, Clone)]
 struct ContinuousExtremum {
     volatility: f64,
+    vol_sq: f64,
     previous: Option<(f64, f64)>,
     /// Running extremum in log-spot space, avoiding per-step `exp()` calls;
     /// exponentiated once when evaluating the terminal payoff.
@@ -39,6 +40,7 @@ impl ContinuousExtremum {
         }
         Ok(Self {
             volatility,
+            vol_sq: volatility * volatility,
             previous: None,
             extreme_log: 0.0,
             has_log_sample: false,
@@ -74,7 +76,7 @@ impl ContinuousExtremum {
                         "Continuous lookback event times must be nondecreasing".into(),
                     ));
                 }
-                let variance = self.volatility * self.volatility * dt;
+                let variance = self.vol_sq * dt;
                 let root = if variance == 0.0 {
                     (current - log_spot).abs()
                 } else {
@@ -283,6 +285,7 @@ impl Payoff for Lookback {
     /// # Errors
     ///
     /// Returns an error if `SPOT` is missing or non-finite at an in-window event.
+    #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if state.step <= self.maturity_step && self.monitoring.observes(state.step) {
             let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
@@ -310,6 +313,18 @@ impl Payoff for Lookback {
         };
         let intrinsic = self.option_type.intrinsic(extreme, self.strike);
         Money::from_model_value(intrinsic * self.notional, currency)
+    }
+
+    #[inline]
+    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+        let extreme = match &self.bridge {
+            Some(bridge) => {
+                bridge.resolved_extreme(self.extreme_spot, self.option_type == OptionType::Call)
+            }
+            None => self.extreme_spot,
+        };
+        let intrinsic = self.option_type.intrinsic(extreme, self.strike);
+        super::model_value_amount(intrinsic * self.notional, currency)
     }
 
     fn reset(&mut self) {
@@ -455,6 +470,7 @@ impl Payoff for FloatingStrikeLookback {
     /// # Errors
     ///
     /// Returns an error if `SPOT` is missing or non-finite at an in-window event.
+    #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if state.step <= self.maturity_step {
             let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
@@ -490,6 +506,18 @@ impl Payoff for FloatingStrikeLookback {
         // reset states) could produce negative values without this guard.
         let payoff = self.option_type.intrinsic(self.terminal_spot, extreme);
         Money::from_model_value(payoff * self.notional, currency)
+    }
+
+    #[inline]
+    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+        let extreme = match &self.bridge {
+            Some(bridge) => {
+                bridge.resolved_extreme(self.extreme_spot, self.option_type == OptionType::Put)
+            }
+            None => self.extreme_spot,
+        };
+        let payoff = self.option_type.intrinsic(self.terminal_spot, extreme);
+        super::model_value_amount(payoff * self.notional, currency)
     }
 
     fn reset(&mut self) {

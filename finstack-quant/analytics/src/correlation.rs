@@ -8,10 +8,9 @@ use serde::{Deserialize, Serialize, Serializer};
 use std::collections::HashSet;
 
 /// A finite common-sample Pearson matrix with its observation provenance.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "CorrelationWire", deny_unknown_fields)]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct CorrelationResult {
     /// Ordered unique ticker labels for both matrix axes.
     pub tickers: Vec<String>,
@@ -20,16 +19,10 @@ pub struct CorrelationResult {
     /// Number of shared return observations used for every entry.
     pub n_obs: usize,
     /// First included return-ending date, excluding the initial wealth date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Last included return-ending date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end_date: Date,
 }
 

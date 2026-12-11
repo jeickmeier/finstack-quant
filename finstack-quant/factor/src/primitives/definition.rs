@@ -7,8 +7,7 @@ use finstack_quant_core::types::CurveId;
 use serde::{Deserialize, Serialize};
 
 /// How a factor movement translates to market-data perturbations.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum MarketMapping {
     /// Parallel shift to one or more curves.
@@ -49,8 +48,7 @@ pub enum MarketMapping {
 }
 
 /// Complete definition of a risk factor.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorDefinition {
     /// Unique factor identifier.

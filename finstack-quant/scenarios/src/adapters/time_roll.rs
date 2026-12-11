@@ -306,7 +306,7 @@ fn instrument_carry(
     };
     let price =
         |priced: &dyn Instrument, market: &MarketContext, as_of: Date| priced.value(market, as_of);
-    let pv_new = finstack_quant_valuations::metrics::rolled_value(
+    let pv_new = finstack_quant_valuations::metrics::sensitivities::theta::rolled_value(
         instrument,
         markets.opening,
         rolled,
@@ -376,7 +376,7 @@ fn fold_instrument_pnl_rows(rows: Vec<InstrumentPnlRow>) -> InstrumentPnlResult 
 ///   falls inside the roll (an option expiring in the window is valued at
 ///   expiry). An instrument with nothing left to pay at `old_date` carries 0.
 /// - `PV_rolled(end)` comes from
-///   [`rolled_value`](finstack_quant_valuations::metrics::rolled_value): the
+///   [`rolled_value`](finstack_quant_valuations::metrics::sensitivities::theta::rolled_value): the
 ///   instrument with the observation state theta holds over the roll (the
 ///   opening spot, the opening volatility of an equity option or swaption),
 ///   valued on the rolled market. A capped instrument is valued on the

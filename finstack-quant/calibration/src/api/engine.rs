@@ -482,18 +482,6 @@ fn aggregate_plan_report(
             "unverified"
         },
     );
-    report.update_metadata(
-        "market_quote_side",
-        match config.market_freshness.quote_side {
-            crate::config::MarketQuoteSide::Mid => "mid",
-            crate::config::MarketQuoteSide::Bid => "bid",
-            crate::config::MarketQuoteSide::Ask => "ask",
-        },
-    );
-    report.update_metadata(
-        "bid_ask_validation",
-        "not_applicable_single_side_quote_schema",
-    );
     if let Some(timestamp) = config.market_freshness.snapshot_timestamp.as_ref() {
         report.update_metadata("market_snapshot_timestamp", timestamp);
     }

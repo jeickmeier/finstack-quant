@@ -396,9 +396,9 @@ def _double_money(m: Any) -> Any:
 
 
 def test_statement_enum_pickle_uses_the_public_variant_factory() -> None:
-    from finstack_quant.statements import ForecastMethod, NodeType, NumericMode
+    from finstack_quant.statements import ForecastMethod, NodeType
 
-    for value in (ForecastMethod.OVERRIDE, ForecastMethod.SEASONAL, NodeType.MIXED, NumericMode.FLOAT64):
+    for value in (ForecastMethod.OVERRIDE, ForecastMethod.SEASONAL, NodeType.MIXED):
         restored = pickle.loads(pickle.dumps(value))  # noqa: S301
         assert type(restored) is type(value)
         assert restored == value

@@ -239,9 +239,9 @@ print(
 
 credit_specs = [
     CovenantSpec(
-        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "3M", "net-leverage"), "net_leverage"
+        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "net-leverage").with_test_frequency("3M"), "net_leverage"
     ),
-    CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "3M", "debt-service"), "dscr"),
+    CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "debt-service").with_test_frequency("3M"), "dscr"),
 ]
 credit_engine = CovenantEngine(credit_specs)
 credit_engine.validate()
@@ -582,12 +582,8 @@ Measure the allowance on one PD schedule, exposure and discount rate: twelve-mon
 ```python exec id=performing-and-lifetime-ecl role=build
 from finstack_quant.statements_analytics import EclScenario, compute_ecl, compute_ecl_weighted
 
-base_ecl = compute_ecl(
-    performing_comparator, physical_schedules["base"], stage=Stage.STAGE_1, bucket_width_years=0.25
-)
-lifetime_ecl = compute_ecl(
-    watched_borrower, physical_schedules["base"], stage=Stage.STAGE_2, bucket_width_years=0.25
-)
+base_ecl = compute_ecl(performing_comparator, physical_schedules["base"], stage=Stage.STAGE_1)
+lifetime_ecl = compute_ecl(watched_borrower, physical_schedules["base"], stage=Stage.STAGE_2)
 
 scenario_weights = {"base": "0.60", "downside": "0.25", "severe": "0.15"}
 fixed_lgd_scenarios = [
@@ -604,12 +600,8 @@ joint_scenarios = [
     for name, weight in scenario_weights.items()
 ]
 
-weighted_native = compute_ecl_weighted(
-    watched_borrower, fixed_lgd_scenarios, stage=Stage.STAGE_2, bucket_width_years=0.25
-)
-joint_native = compute_ecl_weighted(
-    watched_borrower, joint_scenarios, stage=Stage.STAGE_2, bucket_width_years=0.25
-)
+weighted_native = compute_ecl_weighted(watched_borrower, fixed_lgd_scenarios, stage=Stage.STAGE_2)
+joint_native = compute_ecl_weighted(watched_borrower, joint_scenarios, stage=Stage.STAGE_2)
 joint_pd_lgd_ecl = joint_native.ecl
 
 print(
@@ -703,9 +695,7 @@ amortizing_exposure = Exposure(
     qualitative_flags=QualitativeFlags(watchlist=True),
     ead_schedule=ead_knots,
 )
-amortizing_loss = compute_ecl(
-    amortizing_exposure, physical_schedules["base"], stage=Stage.STAGE_2, bucket_width_years=0.25
-)
+amortizing_loss = compute_ecl(amortizing_exposure, physical_schedules["base"], stage=Stage.STAGE_2)
 
 # Independent integration on the union of the quarterly PD and published exposure knots.
 ead_times, ead_balances = zip(*ead_knots)
@@ -822,10 +812,9 @@ clean_allowance = compute_ecl(
     performing_comparator,
     physical_schedules["base"],
     stage=clean_stage.stage,
-    bucket_width_years=0.25,
 ).ecl
 watch_allowance = compute_ecl(
-    watched_borrower, physical_schedules["base"], stage=watch_stage.stage, bucket_width_years=0.25
+    watched_borrower, physical_schedules["base"], stage=watch_stage.stage
 ).ecl
 print(
     f"Same credit curve: Stage1={clean_allowance:,.2f}; Stage2={watch_allowance:,.2f}; allowance jump={watch_allowance - clean_allowance:,.2f}; ratio={watch_allowance / clean_allowance:.4f}"

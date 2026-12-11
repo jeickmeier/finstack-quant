@@ -27,14 +27,11 @@ use crate::dates::{Date, DayCount, DayCountContext, DayCountContextState, Holida
 /// ```
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields, try_from = "VolatilityClockFields")]
-#[cfg_attr(
-    feature = "json-schema",
-    derive(schemars::JsonSchema),
-    schemars(!try_from, deny_unknown_fields)
-)]
+#[derive(schemars::JsonSchema)]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct VolatilityClock {
     /// Valuation reference date anchored to year fraction `0.0`.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     reference_date: Date,
     /// Day-count convention used to measure expiry times from `reference_date`.
     day_count: DayCount,
@@ -44,7 +41,7 @@ pub struct VolatilityClock {
     /// Cached calendar handle resolved once during [`VolatilityClock::new`]
     /// (which also backs `Deserialize` via `TryFrom<VolatilityClockFields>`).
     #[serde(skip)]
-    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    #[schemars(skip)]
     resolved_calendar: Option<&'static dyn HolidayCalendar>,
 }
 

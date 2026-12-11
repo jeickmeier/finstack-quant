@@ -1,7 +1,5 @@
 use super::super::VolQuoteType;
-use super::conventions::{
-    DEFAULT_FX_DELTA_REL_TOL, FxAtmConvention, FxButterflyConvention, FxDeltaConvention,
-};
+use super::conventions::DEFAULT_FX_DELTA_REL_TOL;
 use super::delta_math::{
     fx_option_delta_to_strike, fx_smile_pillars_checked, interpolate_fx_wing_vols,
     recover_fx_wing_vols,
@@ -21,9 +19,6 @@ fn eurusd() -> CurrencyPair {
 #[test]
 fn rejects_quotes_with_non_positive_implied_wing_volatilities() {
     let err = FxDeltaVolSurface::builder("EURUSD-VOL", eurusd())
-        .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-        .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-        .butterfly_convention(FxButterflyConvention::Smile)
         .expiries(&[0.25, 1.0])
         .atm_vols(&[0.08, 0.08])
         .rr_25d(&[0.0, 0.0])
@@ -45,9 +40,6 @@ fn exposes_explicit_quote_delta_atm_butterfly_pair_and_clock_conventions() {
     )
     .expect("clock");
     let surface = FxDeltaVolSurface::builder("EURUSD-VOL", eurusd())
-        .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-        .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-        .butterfly_convention(FxButterflyConvention::Smile)
         .expiries(&[0.25, 1.0])
         .atm_vols(&[0.08, 0.09])
         .rr_25d(&[0.01, 0.015])
@@ -59,21 +51,6 @@ fn exposes_explicit_quote_delta_atm_butterfly_pair_and_clock_conventions() {
     assert_eq!(surface.pair(), eurusd());
     assert_eq!(surface.expiry_clock(), Some(&clock));
     assert_eq!(surface.quote_type(), VolQuoteType::BlackLognormal);
-    assert_eq!(
-        surface.delta_convention(),
-        FxDeltaConvention::ForwardUnadjusted
-    );
-    assert_eq!(
-        surface.atm_convention(),
-        FxAtmConvention::DeltaNeutralStraddle
-    );
-    assert_eq!(surface.butterfly_convention(), FxButterflyConvention::Smile);
-    assert_eq!(surface.delta_convention().to_string(), "forward_unadjusted");
-    assert_eq!(
-        surface.atm_convention().to_string(),
-        "delta_neutral_straddle"
-    );
-    assert_eq!(surface.butterfly_convention().to_string(), "smile");
 }
 
 #[test]

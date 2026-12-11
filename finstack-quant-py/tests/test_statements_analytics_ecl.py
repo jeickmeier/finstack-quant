@@ -312,14 +312,17 @@ def test_same_rating_pd_deterioration_reaches_stage_two() -> None:
 
 
 def test_performing_ecl_rejects_stage_three_and_invalid_buckets() -> None:
-    from finstack_quant.statements_analytics import Stage, compute_ecl
+    from finstack_quant.statements_analytics import EclConfig, Stage, compute_ecl
 
     exposure = _exposure(ead=100.0, lgd=1.0, eir=0.1)
     with pytest.raises(ValueError, match="dated carrying and recovery"):
         compute_ecl(exposure, [(1.0, 0.1)], stage=Stage.STAGE_3)
-    for invalid in [float("nan"), float("inf")]:
+    for width in [0.0, 1.0e-5, -0.25]:
         with pytest.raises(ValueError, match="bucket_width_years"):
-            compute_ecl(exposure, [(1.0, 0.1)], stage=Stage.STAGE_2, bucket_width_years=invalid)
+            EclConfig(bucket_width_years=width)
+    for invalid in [float("nan"), float("inf")]:
+        with pytest.raises(ValueError, match="non-finite"):
+            EclConfig(bucket_width_years=invalid)
         with pytest.raises(ValueError, match=r"(?i)knot"):
             compute_ecl(exposure, [(0.0, 0.0), (invalid, 0.1)], stage=Stage.STAGE_2)
 
@@ -400,3 +403,92 @@ def test_staging_probabilities_are_required_and_validated() -> None:
         classify_stage(exposure, 1.01, 0.02)
     with pytest.raises(ValueError, match="finite probabilities"):
         classify_stage(exposure, 0.01, float("nan"))
+
+
+def _host_fixture() -> Exposure:
+    """Fixture pinned identically by the Rust request tests and the WASM facade tests."""
+    return _exposure(id="host", ead=100.0, lgd=0.4, eir=0.0, remaining_maturity_years=2.0, ccf=0.0)
+
+
+def test_compute_ecl_config_selects_the_lgd_methodology() -> None:
+    """Golden values match ``request::tests::compute_ecl_applies_the_configured_lgd_methodology``."""
+    from finstack_quant.models.credit.lgd import DownturnLgd
+    from finstack_quant.statements_analytics import EclConfig, EclScenario, compute_ecl, compute_ecl_weighted
+
+    exposure = _host_fixture()
+    schedule = [(0.0, 0.0), (2.0, 0.2)]
+    assert compute_ecl(exposure, schedule, "stage2").ecl == pytest.approx(8.0, abs=1e-12)
+    assert compute_ecl(exposure, schedule, "stage2", EclConfig()).ecl == pytest.approx(8.0, abs=1e-12)
+
+    ttc = EclConfig(lgd_type="through_the_cycle", ttc_lgd=0.5)
+    assert ttc.lgd_type == "through_the_cycle"
+    assert compute_ecl(exposure, schedule, "stage2", ttc).ecl == pytest.approx(10.0, abs=1e-12)
+
+    floor = DownturnLgd.regulatory_floor(0.1, 0.0)
+    downturn = EclConfig(lgd_type="downturn", downturn_lgd=floor)
+    assert downturn.downturn_lgd is not None
+    assert downturn.downturn_lgd.adjust(0.4) == pytest.approx(0.5)
+    assert compute_ecl(exposure, schedule, "stage2", downturn).ecl == pytest.approx(10.0, abs=1e-12)
+    assert EclConfig.from_json(downturn.to_json()).lgd_type == "downturn"
+    assert pickle.loads(pickle.dumps(ttc)).ttc_lgd == 0.5  # noqa: S301
+
+    overridden = [EclScenario(id="base", weight="1", pd_schedule=schedule, lgd_override=0.3)]
+    with pytest.raises(ValueError, match=r"(?i)through"):
+        compute_ecl_weighted(exposure, overridden, "stage2", ttc)
+
+
+def test_ecl_config_rejects_inconsistent_lgd_methodology() -> None:
+    from finstack_quant.statements_analytics import EclConfig
+
+    with pytest.raises(ValueError, match="ttc_lgd"):
+        EclConfig(lgd_type="through_the_cycle")
+    with pytest.raises(ValueError, match="downturn_lgd"):
+        EclConfig(lgd_type="downturn")
+    with pytest.raises(ValueError, match="ttc_lgd"):
+        EclConfig(ttc_lgd=0.5)
+    with pytest.raises(ValueError, match="unknown variant"):
+        EclConfig(lgd_type="stressed")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="unknown field"):
+        EclConfig(bucket_width=0.25)  # type: ignore[call-arg]
+
+
+def test_compute_cecl_matches_the_rust_golden() -> None:
+    """Golden values match ``request::tests::compute_cecl_matches_the_engine_and_rejects_missing_evidence``."""
+    from finstack_quant.statements_analytics import CeclConfig, CeclResult, EclScenario, compute_cecl
+
+    exposure = _host_fixture()
+    scenarios = [
+        EclScenario(id="base", weight="0.75", pd_schedule=[(0.0, 0.0), (2.0, 0.2)]),
+        EclScenario(id="down", weight="0.25", pd_schedule=[(0.0, 0.0), (2.0, 0.4)], lgd_override=0.5),
+    ]
+    result = compute_cecl(exposure, scenarios)
+    assert result.ecl == pytest.approx(11.0, abs=1e-12)
+    assert result.exposure_id == "host"
+    assert result.horizon == 2.0
+    assert result.methodology == "pd_lgd_ead"
+    assert compute_cecl(exposure, scenarios, CeclConfig()).ecl == result.ecl
+    assert CeclResult.from_json(result.to_json()).ecl == result.ecl
+
+    warm = CeclConfig(methodology="warm", warm_annual_loss_rate=0.01)
+    assert compute_cecl(exposure, [], warm).ecl == pytest.approx(2.0, abs=1e-12)
+
+    linear = CeclConfig(forecast_horizon_years=1.0, reversion_method={"linear": {"reversion_years": 1.0}})
+    assert linear.reversion_method == {"linear": {"reversion_years": 1.0}}
+    assert pickle.loads(pickle.dumps(linear)).forecast_horizon_years == 1.0  # noqa: S301
+    assert compute_cecl(exposure, scenarios, linear).ecl > 0.0
+
+
+def test_compute_cecl_rejects_missing_or_short_evidence() -> None:
+    from finstack_quant.statements_analytics import CeclConfig, EclScenario, compute_cecl
+
+    exposure = _host_fixture()
+    absent = [EclScenario(id="base", weight="1")]
+    with pytest.raises(ValueError, match="no PD schedule"):
+        compute_cecl(exposure, absent)
+    short = [EclScenario(id="base", weight="1", pd_schedule=[(0.0, 0.0), (1.0, 0.1)])]
+    with pytest.raises(ValueError, match="must cover"):
+        compute_cecl(exposure, short)
+    with pytest.raises(ValueError, match="sum to exactly one"):
+        compute_cecl(exposure, [])
+    with pytest.raises(ValueError, match="warm_annual_loss_rate"):
+        CeclConfig(methodology="warm")

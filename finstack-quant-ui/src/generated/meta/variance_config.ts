@@ -4,6 +4,20 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/variance_config.schema.json#",
     "description": "Configuration for variance analysis between two `StatementResult`.",
+    "examples": [
+      {
+        "baseline_label": "base",
+        "comparison_label": "downside",
+        "metrics": [
+          "revenue",
+          "ebitda"
+        ],
+        "periods": [
+          "2025Q1",
+          "2025Q2"
+        ]
+      }
+    ],
     "title": "VarianceConfig"
   },
   {

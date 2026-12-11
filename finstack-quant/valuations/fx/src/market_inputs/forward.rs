@@ -127,8 +127,9 @@ pub(crate) fn event_has_occurred(event_date: Date, as_of: Date) -> bool {
 }
 
 /// Value-date basis of the selected ordered FX quote.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FxSpotBasis {
     /// The selected quote is cash FX at the valuation date.
@@ -136,10 +137,7 @@ pub enum FxSpotBasis {
     /// The selected outright is quoted for a stated value date.
     ValueDate {
         /// Fixed value date of the spot quote.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         date: Date,
     },
 }

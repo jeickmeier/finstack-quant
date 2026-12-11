@@ -162,7 +162,6 @@ fn spread_equivalent_metrics_are_unique_and_standard() {
 fn test_cross_gamma_metric_ids_exist_and_parse() {
     let pairs = [
         (MetricId::CrossGammaRatesCredit, "cross_gamma_rates_credit"),
-        (MetricId::CrossGammaRatesVol, "cross_gamma_rates_vol"),
         (MetricId::CrossGammaSpotVol, "cross_gamma_spot_vol"),
         (MetricId::CrossGammaSpotCredit, "cross_gamma_spot_credit"),
         (MetricId::CrossGammaFxVol, "cross_gamma_fx_vol"),

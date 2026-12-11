@@ -10,6 +10,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Covenant metric values observed on one date.",
+  "examples": [
+    {
+      "date": "2026-03-31",
+      "metrics": {
+        "debt_to_ebitda": 3.9,
+        "interest_coverage": 3.1
+      }
+    }
+  ],
   "properties": {
     "date": {
       "$ref": "#/$defs/DateWire",

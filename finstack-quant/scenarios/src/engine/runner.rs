@@ -266,7 +266,7 @@ pub fn apply_scenario(
 
 /// Deterministic scenario applicator.
 ///
-/// Owns the active [`FinstackConfig`](finstack_quant_core::config::FinstackConfig)
+/// Owns the active [`FinstackConfig`]
 /// (stamped into reports) and the quote-recalibration provider used by
 /// solve-to-par ParCDS shocks and hazard time-roll replay. Every constructor
 /// attaches a fresh [`CachedRecalibrationProvider`]; callers sharing one cache

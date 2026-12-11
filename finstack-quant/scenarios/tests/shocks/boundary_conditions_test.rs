@@ -439,7 +439,10 @@ fn test_statement_shock_negative_percent() {
         values.insert(period.id, AmountOrScalar::Scalar(100.0));
     }
 
-    model.add_node(NodeSpec::new("Revenue", NodeType::Value).with_values(values));
+    model.nodes.insert(
+        "Revenue".into(),
+        NodeSpec::new("Revenue", NodeType::Value).with_values(values),
+    );
 
     let scenario = ScenarioSpec {
         id: "negative_stmt".into(),
@@ -536,7 +539,10 @@ fn test_statement_assign_extreme_value() {
         values.insert(period.id, AmountOrScalar::Scalar(100.0));
     }
 
-    model.add_node(NodeSpec::new("TestNode", NodeType::Value).with_values(values));
+    model.nodes.insert(
+        "TestNode".into(),
+        NodeSpec::new("TestNode", NodeType::Value).with_values(values),
+    );
 
     let scenario = ScenarioSpec {
         id: "extreme_assign".into(),

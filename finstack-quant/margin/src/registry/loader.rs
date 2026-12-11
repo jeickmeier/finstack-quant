@@ -11,8 +11,7 @@ use tracing::{debug, info};
 
 use super::simm_validation::validate_simm_params;
 use super::types::{
-    AssetClassDefault, CcpParams, MarginDefaults, MarginRegistry, ParsedCcpRegistry,
-    ScheduleImSchedule, SimmParams, VmDefaults,
+    AssetClassDefault, MarginDefaults, MarginRegistry, ScheduleImSchedule, SimmParams, VmDefaults,
 };
 use super::validation::{to_validation, validate_haircut, validate_non_negative};
 use super::{embedded, wire};
@@ -62,6 +61,14 @@ pub(crate) fn embedded_registry() -> Result<&'static MarginRegistry> {
 pub(crate) fn build_registry(overlay: Option<&Value>) -> Result<MarginRegistry> {
     let mut root = embedded::load_embedded_root()?;
     if let Some(ov) = overlay {
+        if ov.get("ccp").is_some() {
+            return Err(Error::Validation(
+                "margin registry overlay section 'ccp' is not supported: CCP conservative \
+                 parameters are compile-time constants generated from \
+                 ccp_methodologies.v1.json"
+                    .to_string(),
+            ));
+        }
         debug!("Applying margin registry overlay");
         finstack_quant_core::wire::merge_json(&mut root, ov);
     }
@@ -70,13 +77,11 @@ pub(crate) fn build_registry(overlay: Option<&Value>) -> Result<MarginRegistry> 
     let (collateral_defaults, collateral_schedules) =
         parse_collateral_schedules(root.get("collateral_schedules"))?;
     let defaults = parse_defaults(root.get("defaults"))?;
-    let parsed_ccp = parse_ccp(root.get("ccp"))?;
     let simm = parse_simm(root.get("simm"))?;
 
     info!(
         schedules = schedule_im.len(),
         collateral_schedules = collateral_schedules.len(),
-        ccps = parsed_ccp.ccp.len(),
         simm_versions = simm.len(),
         has_overlay = overlay.is_some(),
         "Margin registry loaded"
@@ -87,10 +92,6 @@ pub(crate) fn build_registry(overlay: Option<&Value>) -> Result<MarginRegistry> 
         schedule_im,
         collateral_asset_class_defaults: collateral_defaults,
         collateral_schedules,
-        #[cfg(test)]
-        ccp: parsed_ccp.ccp,
-        #[cfg(test)]
-        ccp_default_params: parsed_ccp.ccp_default_params,
         simm,
     })
 }
@@ -248,7 +249,6 @@ pub(super) fn parse_collateral_schedules(
         let schedule = EligibleCollateralSchedule {
             eligible,
             default_haircut: entry.record.default_haircut,
-            rehypothecation_allowed: entry.record.rehypothecation_allowed,
         };
         for id in entry.ids {
             if schedules.insert(id.clone(), schedule.clone()).is_some() {
@@ -286,53 +286,7 @@ pub(super) fn parse_defaults(value: Option<&Value>) -> Result<MarginDefaults> {
     Ok(MarginDefaults {
         vm,
         im: file.defaults.im,
-        timing: file.defaults.timing,
         cleared_settlement: file.defaults.cleared_settlement,
-    })
-}
-
-pub(super) fn parse_ccp(value: Option<&Value>) -> Result<ParsedCcpRegistry> {
-    let Some(val) = value else {
-        return Err(Error::Validation("ccp section missing".to_string()));
-    };
-    let file: wire::CcpFile = serde_json::from_value(val.clone()).map_err(to_validation)?;
-    check_envelope(
-        file.schema.as_deref(),
-        file.version,
-        "finstack_quant.margin.ccp.v1",
-    )?;
-    let mut map = FxHashMap::default();
-    let mut default_params: Option<CcpParams> = None;
-    for entry in file.entries {
-        validate_non_negative("ccp.conservative_rate", entry.record.conservative_rate)?;
-        let record = CcpParams {
-            mpor_days: entry.record.mpor_days,
-            conservative_rate: entry.record.conservative_rate,
-        };
-        if entry.record.is_default {
-            if default_params.is_some() {
-                return Err(Error::Validation("duplicate ccp default entry".to_string()));
-            }
-            if entry.ids.is_empty() {
-                return Err(Error::Validation(
-                    "ccp default entry requires at least one id".to_string(),
-                ));
-            }
-            default_params = Some(record.clone());
-        }
-        for id in entry.ids {
-            if map.insert(id.clone(), record.clone()).is_some() {
-                return Err(Error::Validation(format!("duplicate ccp id '{id}'")));
-            }
-        }
-    }
-    let Some(_default_params) = default_params else {
-        return Err(Error::Validation("ccp default entry missing".to_string()));
-    };
-    Ok(ParsedCcpRegistry {
-        ccp: map,
-        #[cfg(test)]
-        ccp_default_params: _default_params,
     })
 }
 

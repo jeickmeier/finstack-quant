@@ -23,8 +23,7 @@ use std::sync::Arc;
 const CSR_VERTICES: [&str; 5] = ["0.5Y", "1Y", "3Y", "5Y", "10Y"];
 
 /// Sourced identity and approved non-securitisation CSR risk bucket.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CsrQuoteClassification {
     /// Authoritative issuer identifier matching the executed calibration quotes.
@@ -38,16 +37,12 @@ pub struct CsrQuoteClassification {
     /// Identifier of the classification evidence admitted for this date.
     pub source_id: String,
     /// Information cut of the supplied issuer, bucket and seniority assignment.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
 }
 
 /// Exact market source and quote grid for one classified issuer CDS curve.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CsrQuoteSource {
     /// Exact hazard curve in the issuer market.
@@ -236,8 +231,7 @@ fn check_vertex(vertex: &str, quote: &CdsQuote, source: &CsrQuoteSource) -> Resu
 }
 
 /// Position reprices at an exact issuer credit spread vertex.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CsrQuoteRisk {
     /// Issuer spread curve that was rebuilt on the selected quote.
     pub curve_id: CurveId,
@@ -248,14 +242,10 @@ pub struct CsrQuoteRisk {
 }
 
 /// Exact ordinary non-securitisation CDS input and its position evidence.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CsrQuoteDelta {
     /// Portfolio valuation date for the classification and pricing.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Trading book to which all positions and reporting FX belong.
     pub portfolio_id: String,

@@ -24,8 +24,9 @@ fn default_true() -> bool {
 }
 
 /// How undrawn revolving-credit availability is treated in default claim sizing.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RevolverDefaultDrawPolicy {
     /// Revolver claim equals the period-end drawn balance (plus accrued/arrears
@@ -43,8 +44,7 @@ pub enum RevolverDefaultDrawPolicy {
 }
 
 /// Valuation input defining reorganization enterprise value for one recovery case.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ValuationInput {
     /// Explicit enterprise value in the reporting currency.
@@ -60,8 +60,7 @@ pub enum ValuationInput {
 }
 
 /// One reorganization valuation scenario in a [`RecoveryWaterfallSpec`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryValuationCase {
     /// Unique case label (e.g., `"downside_4x"`, `"base_6x"`).
@@ -71,8 +70,7 @@ pub struct RecoveryValuationCase {
 }
 
 /// Input specification for [`recovery_waterfall`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryWaterfallSpec {
     /// Capital-structure summary configuration defining the reporting period,
@@ -107,8 +105,7 @@ pub struct RecoveryWaterfallSpec {
 
 /// Default claim sizing, attachment/detachment points, and optional market
 /// creation metrics for one tranche in a [`RecoveryWaterfallReport`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryTrancheClaim {
     /// Tranche identifier.
@@ -153,8 +150,7 @@ pub struct RecoveryTrancheClaim {
 }
 
 /// One tranche's recovery outcome under one valuation case.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrancheRecovery {
     /// Tranche identifier.
@@ -188,8 +184,7 @@ pub struct TrancheRecovery {
 }
 
 /// Recovery allocation results for a single valuation case.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryCaseResult {
     /// Valuation case label.
@@ -220,8 +215,7 @@ pub struct RecoveryCaseResult {
 
 /// Full EV-to-tranche recovery waterfall report returned by
 /// [`recovery_waterfall`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryWaterfallReport {
     /// Reporting period.
@@ -846,6 +840,7 @@ fn allocate_class_apr(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::HandSetResult;
     use finstack_quant_core::dates::build_periods;
     use finstack_quant_statements::capital_structure::{
         CapitalStructureCashflows, CashflowBreakdown, PaymentClassSpec, WaterfallSpec,

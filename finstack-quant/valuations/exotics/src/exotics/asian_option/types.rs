@@ -53,8 +53,8 @@ use finstack_quant_valuations_core::impl_instrument_base;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct AsianOption {
     /// Unique instrument identifier
@@ -68,20 +68,14 @@ pub struct AsianOption {
     /// Averaging method (arithmetic or geometric)
     pub averaging_method: AveragingMethod,
     /// Option expiry date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Dates on which underlying is observed for averaging.
     ///
     /// **Note**: These dates should be pre-adjusted for business day conventions.
     /// The pricer uses these dates directly without further adjustment.
     /// See struct-level documentation for business day convention guidance.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub fixing_dates: Vec<Date>,
     /// Number of underlying units the option is written on; PV and Greeks scale linearly with it.
     pub quantity: f64,
@@ -130,10 +124,7 @@ pub struct AsianOption {
     /// `fixing_dates` and are on or before the valuation date are considered.
     #[builder(default)]
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
     pub past_fixings: Vec<(Date, f64)>,
 }
 

@@ -24,7 +24,7 @@ rustc-hash = { workspace = true }
 lru = { version = "0.18", default-features = false }
 indexmap = { workspace = true, features = ["serde"] }
 rust_decimal = { workspace = true }
-schemars = { workspace = true, optional = true }
+schemars = { workspace = true }
 libm = { workspace = true }
 nalgebra = { version = "0.35", default-features = false, features = ["std", "serde-serialize"] }
 # Exact binary-rational weights preserve consequential quantile/tail residuals.
@@ -33,7 +33,7 @@ num-rational = "0.4"
 num-traits = "0.2"
 tracing = { version = "0.1", default-features = false, features = ["attributes"] }
 
-jsonschema = { version = "0.28", default-features = false, optional = true }
+jsonschema = { version = "0.28", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 time = { workspace = true, features = ["wasm-bindgen"] }
@@ -43,15 +43,9 @@ time = { workspace = true, features = ["wasm-bindgen"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon = "1.11"
 
-[features]
-default = ["json-schema", "jsonschema-validate"]
-json-schema = ["dep:schemars"]
-jsonschema-validate = ["json-schema", "dep:jsonschema"]
-
 [[bin]]
 name = "gen_core_schemas"
 path = "src/bin/gen_core_schemas.rs"
-required-features = ["json-schema"]
 test = false
 
 [build-dependencies]

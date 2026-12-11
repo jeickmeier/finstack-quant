@@ -12,7 +12,7 @@ use time::Month;
 /// deserialization applies the same validation as [`FiscalConfig::new`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "FiscalConfigFields", into = "FiscalConfigFields")]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(schemars::JsonSchema)]
 pub struct FiscalConfig {
     /// The month when the fiscal year starts.
     start_month: Month,
@@ -21,13 +21,12 @@ pub struct FiscalConfig {
 }
 
 /// Wire shape of [`FiscalConfig`]: plain month and day numbers.
-#[derive(serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct FiscalConfigFields {
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 1, max = 12)))]
+    #[schemars(range(min = 1, max = 12))]
     start_month: u8,
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 1, max = 31)))]
+    #[schemars(range(min = 1, max = 31))]
     start_day: u8,
 }
 
@@ -133,17 +132,18 @@ impl FiscalConfig {
 }
 
 /// A concrete period with start/end dates and actual/forecast flag.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct Period {
     /// Identifier of this period.
     pub id: PeriodId,
     /// Inclusive start date.
-    #[cfg_attr(feature = "json-schema", schemars(with = "String", extend("format" = "date")))]
+    #[schemars(with = "String", extend("format" = "date"))]
     pub start: Date,
     /// Exclusive end date.
-    #[cfg_attr(feature = "json-schema", schemars(with = "String", extend("format" = "date")))]
+    #[schemars(with = "String", extend("format" = "date"))]
     pub end: Date,
     /// True when this period is part of the "actuals" subset.
     pub is_actual: bool,
@@ -155,10 +155,11 @@ pub struct Period {
 /// run of model periods. Each [`Period`] uses the crate-wide `[start, end)`
 /// interval convention, so the `end` of one period naturally aligns with the
 /// `start` of the next.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "PeriodPlanWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct PeriodPlan {
     /// Calendar context of every period in the plan, retained once.
     pub(super) calendar: PeriodCalendar,

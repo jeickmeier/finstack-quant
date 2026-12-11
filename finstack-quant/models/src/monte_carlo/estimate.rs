@@ -52,8 +52,7 @@ pub fn independent_estimator_stats(
 /// simulated discounted payoff. Pricing APIs usually wrap the mean and
 /// confidence interval in [`finstack_quant_core::money::Money`] after choosing a
 /// currency.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Estimate {
     /// Mean of the discounted path values.

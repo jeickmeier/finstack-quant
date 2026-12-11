@@ -448,14 +448,14 @@
             [
               "US912828XG33",
               {
-                "amount": "4613.7452641315",
+                "amount": "4613.7452641358",
                 "currency": "USD"
               }
             ]
           ],
           "total_carry": {
             "USD": {
-              "amount": "4613.7452641315",
+              "amount": "4613.7452641358",
               "currency": "USD"
             }
           },

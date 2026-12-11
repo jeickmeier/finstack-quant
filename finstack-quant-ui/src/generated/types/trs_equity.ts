@@ -1327,7 +1327,6 @@ export interface DCaf9Af9533Be213246B7 {
    * Contractual business-day calendar for calls and settlements.
    */
   calendar_id: string;
-  call_timing: DD57703E0673Eafb40852;
   collateral_curve_id: Id3;
   eligible_collateral: D_034592F0Aa2133Cc6603;
   /**
@@ -1342,27 +1341,6 @@ export interface DCaf9Af9533Be213246B7 {
    */
   im_params?: DBcbfd40D0Be718Fa0B1B | null;
   vm_params: D_5B15Bcb648E98C9285Ec;
-}
-/**
- * Margin call timing parameters.
- */
-export interface DD57703E0673Eafb40852 {
-  /**
-   * Grace period for collateral delivery (business days)
-   */
-  delivery_grace_days: number;
-  /**
-   * Dispute resolution window (business days)
-   */
-  dispute_resolution_days: number;
-  /**
-   * Notification deadline (hours after valuation, e.g., 13:00 local time)
-   */
-  notification_deadline_hours: number;
-  /**
-   * Response deadline (hours after notification)
-   */
-  response_deadline_hours: number;
 }
 /**
  * Eligible collateral schedule.
@@ -1380,13 +1358,6 @@ export interface D_034592F0Aa2133Cc6603 {
    * List of eligible collateral types with haircuts
    */
   eligible: DCd306119063790Bb5790[];
-  /**
-   * Whether rehypothecation of posted collateral is permitted
-   *
-   * For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-   * For VM, rehypothecation may be permitted by bilateral agreement.
-   */
-  rehypothecation_allowed?: boolean;
 }
 /**
  * Single collateral eligibility entry.
@@ -1484,7 +1455,7 @@ export interface DBcbfd40D0Be718Fa0B1B {
    *
    * Options include SIMM, regulatory schedule, or CCP methodology.
    */
-  methodology: "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+  methodology: "haircut" | "simm" | "schedule" | "clearing_house";
   /**
    * Margin Period of Risk in business days.
    *

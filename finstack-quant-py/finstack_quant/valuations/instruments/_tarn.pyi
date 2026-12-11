@@ -433,21 +433,6 @@ class Tarn(_FactoryOnly):
         ...
 
     @property
-    def vol_surface_id(self) -> str | None:
-        """Read the contract's vol surface id.
-
-        Returns
-        -------
-        str | None
-            Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def day_count(self) -> DayCount:
         """Read the contract's day count.
 
@@ -678,26 +663,6 @@ class TarnBuilder(_FactoryOnly):
         ----------
         value : str
             Discount curve ID for PV calculations.
-
-        Returns
-        -------
-        TarnBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def vol_surface_id(self, value: str | None) -> TarnBuilder:
-        """Set the contract's vol surface id.
-
-        Parameters
-        ----------
-        value : str | None
-            Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
 
         Returns
         -------

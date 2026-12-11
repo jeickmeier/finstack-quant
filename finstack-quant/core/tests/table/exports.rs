@@ -12,9 +12,8 @@ use finstack_quant_core::market_data::scalars::{
     SeriesInterpolation,
 };
 use finstack_quant_core::market_data::surfaces::{
-    FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-    SabrParameterData, VolCube, VolCubeExpirySlice, VolInterpolationMode, VolQuoteType, VolSurface,
-    VolSurfaceAxis,
+    FxDeltaVolSurface, SabrParameterData, VolCube, VolCubeExpirySlice, VolInterpolationMode,
+    VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, DiscountCurve, ForwardCurve, HazardCurve, InflationCurve, PriceCurve,
@@ -501,9 +500,6 @@ fn fx_delta_vol_surface_table_adds_ten_delta_columns_only_when_quoted() {
             "EURUSD-DELTA-VOL",
             CurrencyPair::new(Currency::EUR, Currency::USD).expect("pair"),
         )
-        .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-        .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-        .butterfly_convention(FxButterflyConvention::Smile)
         .expiries(&[0.25, 1.0])
         .atm_vols(&[0.08, 0.09])
         .rr_25d(&[0.01, 0.015])

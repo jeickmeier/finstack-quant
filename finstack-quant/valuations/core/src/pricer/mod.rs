@@ -17,7 +17,7 @@
 //! - `family`: [`crate::pricer::Family`], the registration unit
 //!
 //! Registration lives with the instruments. Each instrument family declares a
-//! [`Family`](crate::pricer::Family) `static` beside its instruments, holding the pricer and metric
+//! [`Family`] `static` beside its instruments, holding the pricer and metric
 //! tables for the types it owns (`RATES`, `FIXED_INCOME`, `STRUCTURED_CREDIT`, `CREDIT`,
 //! `EQUITY`, `FX`, `EXOTICS` in the umbrella crate). The umbrella's `STANDARD` family merges
 //! them all and adds the composite instruments (`Composite`, `Basket`) that can hold any leg;

@@ -58,8 +58,8 @@ const MAX_REASONABLE_RATE: f64 = 0.50;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct ForwardRateAgreement {
     /// Unique identifier
@@ -68,29 +68,17 @@ pub struct ForwardRateAgreement {
     pub notional: Money,
     /// Rate fixing date. If `None`, inferred from `start_date - reset_lag_days` business days.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub fixing_date: Option<Date>,
     /// Interest period start date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Interest period end date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Fixed rate (decimal, e.g., 0.05 for 5%)
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub fixed_rate: Decimal,
     /// Day count convention for interest accrual
     pub day_count: DayCount,

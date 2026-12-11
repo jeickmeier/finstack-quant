@@ -48,8 +48,7 @@ fn default_days_basis() -> f64 {
 /// - `ap = (cogs * periods_per_year) * (dpo / days_basis)`
 /// - `nwc = ar + inventory - ap`
 /// - `change_in_nwc = nwc - prior_nwc` (positive = cash outflow)
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkingCapitalSpec {
     /// Statement node ID holding per-period revenue (positive flow).
@@ -120,8 +119,7 @@ impl Default for WorkingCapitalSpec {
 }
 
 /// Node identifiers created by [`add_working_capital_schedule`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkingCapitalNodes {
     /// Period-end Accounts Receivable node ID.

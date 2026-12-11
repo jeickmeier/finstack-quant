@@ -35,8 +35,6 @@ py_getters!(PyTarn("Tarn", module = "finstack_quant.valuations.instruments._tarn
 
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
-    vol_surface_id -> Option<String> = s.inner.vol_surface_id.as_ref().map(ToString::to_string);
-
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
 });
 
@@ -65,9 +63,6 @@ py_builder_setters!(PyTarnBuilder("TarnBuilder", module = "finstack_quant.valuat
     discount_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.discount_curve_id(value);
-    vol_surface_id(value: Option<&str>) {
-        let value = value.map(Into::into);
-    } => |b| b.vol_surface_id_opt(value);
     day_count(value: &Bound<'_, PyAny>) {
         let value = extract_day_count(value)?;
     } => |b| b.day_count(value);

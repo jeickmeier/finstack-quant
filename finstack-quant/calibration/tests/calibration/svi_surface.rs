@@ -39,7 +39,6 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::types::UnderlyingId;
-use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::svi::SviParams;
 use time::Month;
 
@@ -145,7 +144,6 @@ fn svi_option_quotes(base_date: Date) -> Vec<MarketQuote> {
                 expiry: expiry_date,
                 strike,
                 vol,
-                option_type: OptionType::Call,
             }));
         }
     }
@@ -342,7 +340,6 @@ fn calibrated_surfaces_preserve_total_variance_between_published_expiries() {
                 expiry,
                 strike,
                 vol,
-                option_type: OptionType::Call,
             }));
         }
     }
@@ -442,7 +439,6 @@ fn surface_acceptance_policy_preserves_fit_and_execution_controls() {
                 expiry: base_date + time::Duration::days(365),
                 strike,
                 vol,
-                option_type: OptionType::Call,
             })
         })
         .collect();
@@ -568,7 +564,10 @@ fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
         sigma: 0.1,
     };
     truth.validate().expect("necessary SVI conditions");
-    assert!(truth.butterfly_violation(-1.5, 1.5, 201, 1e-10).is_some());
+    assert!(
+        (0..=200).any(|i| truth.durrleman_g(-1.5 + 0.015 * f64::from(i)) < -1e-10),
+        "the truth slice must violate Durrleman's condition"
+    );
     let strikes: Vec<_> = [-0.5_f64, -0.3, -0.1, 0.0, 0.1, 0.2, 0.3, 0.5]
         .iter()
         .map(|k| SPOT * k.exp())
@@ -591,7 +590,6 @@ fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
                 vol: params
                     .implied_vol((strike / SPOT).ln(), f64::from(years))
                     .expect("vol"),
-                option_type: OptionType::Call,
             }));
         }
     }

@@ -1,6 +1,6 @@
 //! Python bindings for structural credit model specifications.
 
-mod lgd;
+pub(crate) mod lgd;
 mod liability_management;
 mod migration;
 mod pd;

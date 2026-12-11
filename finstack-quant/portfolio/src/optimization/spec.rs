@@ -17,8 +17,7 @@ use serde::{Deserialize, Serialize};
 /// internal [`PortfolioOptimizationProblem`] which holds a live `Portfolio`.
 /// Bindings deserialize this spec, build the `Portfolio` from the embedded
 /// [`PortfolioSpec`], and then run the optimizer.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioOptimizationSpec {
     /// Portfolio specification (same format as `value_portfolio`).

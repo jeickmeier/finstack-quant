@@ -6,7 +6,6 @@ use crate::instruments::Instrument;
 use crate::instruments::envelope::{MAX_JSON_BYTES, instrument_load_error};
 use crate::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
 use crate::instruments::lifecycle::ValidatedPricingLifecycle;
-#[cfg(feature = "json-schema")]
 use crate::instruments::pricing_overrides::{InstrumentPricingOverrides, MetricPricingOverrides};
 use crate::metrics::MetricId;
 use crate::metrics::risk::MarketHistory;
@@ -497,8 +496,7 @@ pub(super) fn resolve_model_key(
 /// assert!(extras.market_history.is_none());
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PriceExtras {
     /// JSON object patch merged into the instrument’s stored metric controls
@@ -508,19 +506,13 @@ pub struct PriceExtras {
     /// configuration. The raw object preserves field presence. `None` keeps
     /// the instrument's stored overrides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<MetricPricingOverridesPatch>")
-    )]
+    #[schemars(with = "Option<MetricPricingOverridesPatch>")]
     pub metric_pricing_overrides: Option<Map<String, Value>>,
     /// Call-time JSON object patch for instrument-owned market quotes and model
     /// controls. Only supplied fields replace stored values. Setting a nullable
     /// leaf to null clears it, while omitted leaves keep their original values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<InstrumentPricingOverrides>")
-    )]
+    #[schemars(with = "Option<InstrumentPricingOverrides>")]
     pub instrument_pricing_overrides: Option<Value>,
     /// Historical market scenarios for the historical risk metrics (`hvar`,
     /// `expected_shortfall`). `None` prices without history; requesting
@@ -529,10 +521,7 @@ pub struct PriceExtras {
     pub market_history: Option<MarketHistory>,
     /// Per-request configuration for metric settings and monetary conventions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<serde_json::Map<String, Value>>")
-    )]
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
     pub config: Option<finstack_quant_core::config::FinstackConfig>,
     /// When `true`, attaches a step trace to the result as `explanation`.
     /// Defaults to `false` (no trace).
@@ -543,7 +532,6 @@ pub struct PriceExtras {
 // The patch uses the same wire fields as the stored configuration, but must
 // have its own schema name so host generators never substitute a value wrapper
 // that loses key presence.
-#[cfg(feature = "json-schema")]
 #[derive(schemars::JsonSchema)]
 #[schemars(
     with = "MetricPricingOverrides",

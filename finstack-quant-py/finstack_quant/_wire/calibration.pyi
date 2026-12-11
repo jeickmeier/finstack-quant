@@ -26,40 +26,96 @@ from finstack_quant.calibration import VolQuote as _host_VolQuote
 from finstack_quant.calibration import XccyQuote as _host_XccyQuote
 from finstack_quant.calibration.hull_white import CapFloorCalibrationConfig as _host_CapFloorCalibrationConfig
 from finstack_quant.calibration.hull_white import CapFloorQuote as _host_CapFloorQuote
-from finstack_quant.calibration.hull_white import HullWhiteCalibrationParams as _host_HullWhiteCalibrationParams
 from finstack_quant.calibration.hull_white import (
     PiecewiseSigmaCalibrationConfig as _host_PiecewiseSigmaCalibrationConfig,
 )
 from finstack_quant.calibration.hull_white import SwaptionQuote as _host_SwaptionQuote
-from finstack_quant.cashflows.builder import FloatingLegCompounding as _host_FloatingLegCompounding
-from finstack_quant.core.config import RoundingMode as _host_RoundingMode
-from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
-from finstack_quant.core.dates import VolatilityClock as _host_VolatilityClock
-from finstack_quant.core.market_data import FxConversionPolicy as _host_FxConversionPolicy
-from finstack_quant.core.market_data import FxDeltaVolSurface as _host_FxDeltaVolSurface
-from finstack_quant.core.market_data import InflationExpectedRelease as _host_InflationExpectedRelease
-from finstack_quant.core.market_data import InflationIndex as _host_InflationIndex
-from finstack_quant.core.market_data import InflationObservation as _host_InflationObservation
-from finstack_quant.core.market_data import SabrParameterData as _host_SabrParameterData
-from finstack_quant.core.market_data import ScalarTimeSeries as _host_ScalarTimeSeries
-from finstack_quant.core.market_data import VolCube as _host_VolCube
-from finstack_quant.core.market_data import VolSurface as _host_VolSurface
-from finstack_quant.models.correlation import CopulaSpec as _host_CopulaSpec
-from finstack_quant.models.volatility import SabrParameters as _host_SabrParameters
-from finstack_quant.models.volatility import SviParams as _host_SviParams
 from typing import TypeAlias
 
-from typing import Any, Literal, NotRequired, TypedDict
-
-from finstack_quant._wire.valuations import (
-    BusinessDayConvention,
-    Currency,
-    DateWire,
-    DayCount,
-    Id,
-    Money,
-    Tenor,
+from finstack_quant._wire._common import (
+    BusinessDayConvention as BusinessDayConvention,
+    CapFloorHullWhiteKey as CapFloorHullWhiteKey,
+    CapFloorHullWhiteModel as CapFloorHullWhiteModel,
+    CapFloorHullWhiteVolatility as CapFloorHullWhiteVolatility,
+    CdsDateRegime as CdsDateRegime,
+    CdsDocClause as CdsDocClause,
+    CdsValuationConvention as CdsValuationConvention,
+    CopulaSpec as CopulaSpec,
+    CreditIndexState as CreditIndexState,
+    Currency as Currency,
+    CurrencyPair as CurrencyPair,
+    CurveAdjustmentSegment as CurveAdjustmentSegment,
+    CurveState as CurveState,
+    DateWire as DateWire,
+    DayCount as DayCount,
+    DayCountContextState as DayCountContextState,
+    DiscountCurveTransform as DiscountCurveTransform,
+    DividendEvent as DividendEvent,
+    DividendSchedule as DividendSchedule,
+    ExplanationTrace as ExplanationTrace,
+    ExtrapolationPolicy as ExtrapolationPolicy,
+    FloatingLegCompounding as FloatingLegCompounding,
+    ForwardCurveTransform as ForwardCurveTransform,
+    FxConfig as FxConfig,
+    FxConversionPolicy as FxConversionPolicy,
+    FxDeltaVolSurface as FxDeltaVolSurface,
+    FxMatrixState as FxMatrixState,
+    HazardCalibrationInput as HazardCalibrationInput,
+    HazardCalibrationRecipe as HazardCalibrationRecipe,
+    HazardConditionSource as HazardConditionSource,
+    HierarchyNode as HierarchyNode,
+    HierarchyNodeEntry as HierarchyNodeEntry,
+    HullWhiteCalibrationParams as HullWhiteCalibrationParams,
+    Id as Id,
+    InflationExpectedRelease as InflationExpectedRelease,
+    InflationIndex as InflationIndex,
+    InflationObservation as InflationObservation,
+    InflationSeries as InflationSeries,
+    InterpStyle as InterpStyle,
+    MarketContextState as MarketContextState,
+    MarketDataHierarchy as MarketDataHierarchy,
+    MarketDataTarget as MarketDataTarget,
+    MarketScalar as MarketScalar,
+    NelsonSiegelModel as NelsonSiegelModel,
+    OvernightProjection as OvernightProjection,
+    PiecewiseConstantCurve as PiecewiseConstantCurve,
+    PiecewiseLinearAdjustment as PiecewiseLinearAdjustment,
+    PositiveF64Wire as PositiveF64Wire,
+    PriceCurveKind as PriceCurveKind,
+    RateCalibrationCurveRole as RateCalibrationCurveRole,
+    RateCalibrationExecution as RateCalibrationExecution,
+    RateCalibrationMethod as RateCalibrationMethod,
+    RateCalibrationOisCompounding as RateCalibrationOisCompounding,
+    RateCalibrationPillar as RateCalibrationPillar,
+    RateCalibrationQuote as RateCalibrationQuote,
+    RateCalibrationRecipe as RateCalibrationRecipe,
+    RateQuoteBinding as RateQuoteBinding,
+    ResultsMeta as ResultsMeta,
+    RoundingContext as RoundingContext,
+    RoundingMode as RoundingMode,
+    SabrParameterData as SabrParameterData,
+    SabrParameters as SabrParameters,
+    ScalarTimeSeries as ScalarTimeSeries,
+    SchemaVersion as SchemaVersion,
+    Seniority as Seniority,
+    SeriesExtrapolation as SeriesExtrapolation,
+    SeriesInterpolation as SeriesInterpolation,
+    StudentTFit as StudentTFit,
+    SviParams as SviParams,
+    Tenor as Tenor,
+    ToleranceConfig as ToleranceConfig,
+    TraceEntry as TraceEntry,
+    TrancheCorrelationBinding as TrancheCorrelationBinding,
+    TrancheCreditEvent as TrancheCreditEvent,
+    VolCube as VolCube,
+    VolInterpolationMode as VolInterpolationMode,
+    VolQuoteType as VolQuoteType,
+    VolSurface as VolSurface,
+    VolSurfaceAxis as VolSurfaceAxis,
+    VolatilityClock as VolatilityClock,
 )
+
+from typing import Any, Literal, NotRequired, TypedDict
 
 class GlobalSolve(TypedDict):
     use_analytical_jacobian: bool
@@ -93,6 +149,294 @@ CalibrationSchema: TypeAlias = Literal["finstack_quant.calibration/1"]
 """
 Exact schema marker accepted by calibration envelopes.
 """
+
+class CalibrationStepHazard(TypedDict):
+    """
+    Hazard curve calibration.
+    """
+
+    id: str
+    """
+    Unique identifier for the object being calibrated in this step.
+    """
+    quote_set: str
+    """
+    Reference to a named quote set in the parent plan.
+    """
+    base_date: DateWire
+    """
+    Base date for the curve.
+    """
+    cds_valuation_convention: NotRequired[CdsValuationConvention | None]
+    """
+    Optional CDS valuation convention used by synthetic CDS instruments
+    during hazard calibration and rebootstrap.
+    """
+    currency: Currency
+    """
+    Currency of the curve.
+    """
+    curve_id: Id
+    """
+    Identifier for the hazard curve being built.
+    """
+    discount_curve_id: Id
+    """
+    Identifier for the discount curve to use.
+    """
+    doc_clause: NotRequired[str | None]
+    """
+    Optional CDS documentation-clause assertion.
+
+    Hazard schedule conventions come from the quote `CdsConventionKey`. When
+    this field is set, it must be consistent with those quote-derived
+    conventions (the exact clause, including its restructuring terms).
+    """
+    entity: str
+    """
+    Entity name.
+    """
+    kind: Literal["hazard"]
+    method: NotRequired[CalibrationMethod]
+    """
+    Calibration method to use.
+    """
+    notional: NotRequired[float]
+    """
+    Notional used to price synthetic CDS instruments during calibration.
+
+    Calibration normalizes residuals by notional, so this is typically left as
+    the unit-notional default unless you have a specific reason to change it.
+    """
+    recovery_rate: float
+    """
+    Required recovery-rate assumption as a decimal fraction in `[0, 1]`.
+    """
+    seniority: Seniority
+    """
+    Seniority of the debt. Authoring defaults to senior unsecured.
+    """
+
+class CalibrationStepInflation(TypedDict):
+    """
+    Inflation curve calibration.
+    """
+
+    id: str
+    """
+    Unique identifier for the object being calibrated in this step.
+    """
+    quote_set: str
+    """
+    Reference to a named quote set in the parent plan.
+    """
+    base_cpi: float
+    """
+    Explicit contractual reference CPI at the start date, after lag and interpolation.
+    This denominator is independent of the projection source's origin CPI.
+    """
+    base_date: DateWire
+    """
+    Valuation and calibration-instrument start date, independent of the source origin.
+    """
+    calendar_id: NotRequired[str | None]
+    """
+    Source-clock holiday calendar; required for business-day clocks.
+    """
+    currency: Currency
+    """
+    Currency of the curve.
+    """
+    curve_id: Id
+    """
+    Identifier for the inflation curve being built.
+    """
+    day_count: DayCount
+    """
+    Complete source-clock convention used for every projected anchor.
+    """
+    discount_curve_id: Id
+    """
+    Identifier for the discount curve to use.
+    """
+    extrapolation: ExtrapolationPolicy
+    """
+    Explicit scalar CPI tail policy, applied without lag or normalization.
+    """
+    index: str
+    """
+    Reference index (e.g. "USA-CPI-U").
+    """
+    interpolation: InterpStyle
+    """
+    Interpolation style for the curve.
+    """
+    kind: Literal["inflation"]
+    method: NotRequired[CalibrationMethod]
+    """
+    Calibration method to use.
+    """
+    notional: NotRequired[float]
+    """
+    Notional used to price synthetic inflation swaps during calibration.
+
+    Calibration normalizes residuals by notional, so this is typically left as
+    the unit-notional default unless you have a specific reason to change it.
+    """
+    observation_lag: str
+    """
+    Explicit contractual month observation lag (e.g. "3M"); "none" means zero months.
+    Overrides the quote convention's lag without changing the projection source origin.
+    """
+    source_base_cpi: float
+    """
+    Finite positive absolute CPI level at the projection source's origin.
+    """
+    source_base_date: DateWire
+    """
+    Explicit original date of the absolute CPI projection source.
+    """
+
+class CalibrationStepBaseCorrelation(TypedDict):
+    """
+    Base correlation calibration.
+    """
+
+    id: str
+    """
+    Unique identifier for the object being calibrated in this step.
+    """
+    quote_set: str
+    """
+    Reference to a named quote set in the parent plan.
+    """
+    base_date: DateWire
+    """
+    Base date for the calibration.
+    """
+    business_day_convention: NotRequired[BusinessDayConvention | None]
+    """
+    Business day convention for synthetic tranche schedule adjustments.
+    """
+    calendar_id: NotRequired[str | None]
+    """
+    Optional calendar identifier for schedule generation and date adjustments.
+    """
+    copula: CopulaSpec
+    """
+    Fixed dependence law used to infer all detachment correlations.
+    """
+    currency: Currency
+    """
+    Currency used for synthetic tranche pricing.
+    """
+    curve_id: Id
+    """
+    Explicit output ID, unique to this fitted index series, version and maturity.
+    """
+    date_regime: CdsDateRegime
+    """
+    Contractual date regime of the synthetic tranches (record
+    CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
+    Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
+    frequency and stub. Required; there is no default regime.
+    """
+    day_count: NotRequired[DayCount | None]
+    """
+    Day count convention for synthetic tranche premium accrual.
+    """
+    detachment_points: NotRequired[list[float]]
+    """
+    Expected tranche detachment points as decimals in `(0, 1]` (e.g. `0.03`
+    for 3%), the same unit as `CdsTrancheQuote.detachment`. When non-empty,
+    every quote must match one point and every point must be quoted.
+    """
+    discount_curve_id: Id
+    """
+    Discount curve identifier for pricing.
+    """
+    frequency: NotRequired[Tenor | None]
+    """
+    Payment frequency for synthetic tranches (e.g., quarterly).
+    """
+    index_id: str
+    """
+    Credit index identifier (e.g., CDX, iTraxx).
+    """
+    index_version: int
+    """
+    Published version of the series, starting at one.
+    """
+    kind: Literal["base_correlation"]
+    maturity: DateWire
+    """
+    Literal contractual maturity of every calibration tranche.
+    """
+    notional: NotRequired[float]
+    """
+    Notional used to price synthetic tranches during calibration.
+
+    Calibration can be expressed in upfront % terms, so this is typically left
+    as unit-notional unless you have a specific reason to change it.
+    """
+    series: int
+    """
+    Series number of the credit index.
+    """
+
+class CalibrationStepStudentT(TypedDict):
+    """
+    Student-t copula degrees of freedom calibration.
+    """
+
+    id: str
+    """
+    Unique identifier for the object being calibrated in this step.
+    """
+    quote_set: str
+    """
+    Reference to a named quote set in the parent plan.
+    """
+    base_date: DateWire
+    """
+    Valuation close used for quote accrual and protection.
+    """
+    correlation: float
+    """
+    Market-implied flat correlation for the tranche.
+    """
+    date_regime: CdsDateRegime
+    """
+    Contractual tranche schedule, matching the terms of the observed quote.
+    """
+    df_bounds: NotRequired[tuple[float, float] | list[float]]
+    """
+    Feasible domain for `df` as `(lower_bound, upper_bound)`.
+
+    Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
+    smaller than the upper bound. A typical range is `(2.1, 50.0)`.
+    """
+    discount_curve_id: Id
+    """
+    Discounting source for settlement, premium and protection cashflows.
+    """
+    fit_id: str
+    """
+    Authored market ID for the fitted degrees of freedom and companion correlation basis.
+    """
+    initial_df: NotRequired[float]
+    """
+    Starting guess for degrees of freedom (typically 4-10).
+    """
+    kind: Literal["student_t"]
+    notional: float
+    """
+    Positive original pool notional in the tranche quote currency.
+    """
+    tranche_instrument_id: str
+    """
+    Identifier for the reference tranche instrument.
+    """
 
 class CalibrationStepHullWhite(TypedDict):
     """
@@ -135,31 +479,6 @@ class CalibrationStepHullWhite(TypedDict):
     """
     kind: Literal["hull_white"]
 
-class CapFloorHullWhiteKey(TypedDict):
-    """
-    Market identities of a calibrated cap/floor volatility strip.
-    """
-
-    discount_curve_id: Id
-    """
-    Discount curve used for premium and coupon present values.
-    """
-    forward_curve_id: Id
-    """
-    Projection curve used for the coupon's term forward rate.
-    """
-    index_id: Id
-    """
-    Contractual rate index defining the quoted caplet schedule.
-    """
-
-class CapFloorHullWhiteVolatilityScalar(TypedDict):
-    """
-    Positive constant short-rate volatility.
-    """
-
-    scalar: float
-
 class CapFloorQuoteDict(TypedDict):
     """
     Cap or floor volatility quote in year fractions for the direct Hull-White calibrators.
@@ -187,197 +506,28 @@ class CapFloorQuoteDict(TypedDict):
     (`0.0088` is 88 bp). Finite and positive.
     """
 
-CdsDateRegime: TypeAlias = Literal["standard", "bespoke"]
-"""
-Named contractual date regime of a CDS product.
+class CdsConventionKey(TypedDict):
+    """
+    Key to look up CDS conventions (Currency + DocClause).
 
-The regime owns how the premium grid, its stub and its endpoints are
-derived; no regime is inferred and none is a default.
-"""
+    CDS conventions are identified by both currency and documentation clause, as different
+    clauses have different market conventions. Used to look up [`CdsConventionSpec`](crate::market::conventions::CdsConventionSpec)
+    from the convention registry.
+    """
 
-CdsDocClause: TypeAlias = Literal[
-    "cr14",
-    "mr14",
-    "mm14",
-    "xr14",
-    "isda_na",
-    "isda_eu",
-    "isda_as",
-    "isda_au",
-    "isda_nz",
-    "custom",
-]
-"""
-CDS market standard documentation clauses.
-
-Represents the ISDA documentation clause used for CDS contracts. Different clauses
-define different restructuring events and settlement procedures. Used as part of
-[`CdsConventionKey`] to look up CDS conventions.
-"""
+    currency: Currency
+    """
+    The currency of the CDS.
+    """
+    doc_clause: CdsDocClause
+    """
+    The documentation clause (e.g. CR14, MM14).
+    """
 
 CdsUpfrontBasis: TypeAlias = Literal["clean", "actual_cash"]
 """
 Representation of a single-name CDS upfront quote.
 """
-
-CdsValuationConvention: TypeAlias = Literal[
-    "isda_dirty",
-    "bloomberg_cdsw_clean",
-    "bloomberg_cdsw_clean_full_premium",
-    "quant_lib_isda_parity",
-]
-"""
-Valuation presentation and pricing policy for CDS marks.
-
-Each variant bundles a coherent set of choices (premium-leg accrual schedule,
-Act/360 accrual day counting, accrual-on-default bias, clean/dirty NPV,
-par-spread denominator). Mixing those choices via separate boolean
-overrides is intentionally not supported — the variants here are the only
-conventions traded in practice.
-"""
-
-class CopulaSpecGaussian(TypedDict):
-    """
-    One-factor Gaussian copula (market standard default).
-
-    Simple and fast, but lacks tail dependence.
-    """
-
-    type: Literal["gaussian"]
-
-class CopulaSpecStudentT(TypedDict):
-    """
-    Student-t copula with specified degrees of freedom.
-
-    Captures tail dependence - joint extreme defaults are more likely
-    than Gaussian predicts. Lower df = more tail dependence.
-
-    Typical calibration: df ∈ [4, 10] for CDX tranches.
-
-    # Invariant
-
-    `degrees_of_freedom` **must** be in `(2, 1e8]`. Programmatic
-    construction and [`CopulaSpec::build`] both reject invalid values.
-    """
-
-    degrees_of_freedom: float
-    """
-    Degrees of freedom (must lie in `(2, 1e8]`)
-    """
-    type: Literal["student_t"]
-
-class CopulaSpecRandomFactorLoading(TypedDict):
-    """
-    Random Factor Loading copula (stochastic correlation).
-
-    Models correlation itself as random, capturing the empirical
-    observation that correlation increases during market stress.
-    """
-
-    loading_volatility: float
-    """
-    Volatility of the factor loading (correlation vol proxy)
-    """
-    type: Literal["random_factor_loading"]
-
-class CopulaSpecMultiFactor(TypedDict):
-    """
-    Two-factor Gaussian copula with one global and one shared sector factor.
-    """
-
-    type: Literal["multi_factor"]
-
-CopulaSpec: TypeAlias = (
-    _host_CopulaSpec | CopulaSpecGaussian | CopulaSpecStudentT | CopulaSpecRandomFactorLoading | CopulaSpecMultiFactor
-)
-"""
-Copula model specification for configuration and serialization.
-
-Allows copula selection without constructing the full model,
-enabling deferred construction with market data.
-"""
-
-class CurrencyPair(TypedDict):
-    """
-    An ordered `base/quote` currency pair parsed from host text.
-
-    [`FromStr`](std::str::FromStr) accepts the slash form `"EUR/USD"` and the
-    six-letter compact form `"EURUSD"`. Each half parses with [`Currency`]'s
-    case-insensitive, non-trimming parser, so a bad half reports the code it
-    rejected. Orientation is kept: a quote on the pair means
-    `1 base = rate quote`.
-    """
-
-    base: Currency
-    """
-    Base (from) currency: one unit of it is worth `rate` quote units.
-    """
-    quote: Currency
-    """
-    Quote (to) currency in which the rate is expressed.
-    """
-
-class CurveAdjustmentSegment(TypedDict):
-    slope: float
-    """
-    Function slope on this segment.
-    """
-    start: float
-    """
-    Segment origin in the source curve's time coordinates.
-    """
-    value: float
-    """
-    Right-hand function value at the segment origin.
-    """
-
-class CurveStateBaseCorrelation(TypedDict):
-    """
-    BaseCorrelation curve state
-    """
-
-    correlations: list[float]
-    detachment_points: list[float]
-    id: Id
-    type: Literal["base_correlation"]
-
-class DayCountContextState(TypedDict):
-    """
-    Serializable snapshot of [`DayCountContext`] state for persistence and interchange.
-
-    This struct captures the optional context parameters (calendar, frequency, business-day basis)
-    needed to reconstruct a [`DayCountContext`] at runtime using the built-in calendar lookup.
-    `Default` is the empty context (no calendar, frequency, basis, coupon
-    period or termination status), the snapshot of
-    [`DayCountContext::default`].
-    """
-
-    bus_basis: NotRequired[int | None]
-    """
-    Optional custom business-day divisor (defaults to 252 when `None`).
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Optional calendar code (e.g. "target2").
-    """
-    coupon_period: NotRequired[tuple[DateWire, DateWire] | list[DateWire] | None]
-    """
-    Optional unadjusted regular ICMA reference period or ACT/365L enclosing
-    coupon `(start, end)`, serialized as two ISO dates.
-
-    Required for exact ICMA accrual on round-trip. `None` selects the
-    frequency-only ICMA calculation path; ACT/365L requires these dates.
-    """
-    end_is_termination_date: NotRequired[bool | None]
-    """
-    Whether the later accrual endpoint is the contractual termination
-    date; `None` (omitted or `null` on the wire) means unspecified, which
-    30E/360 ISDA rejects.
-    """
-    frequency: NotRequired[Tenor | None]
-    """
-    Optional coupon frequency, required for ACT/ACT ISMA.
-    """
 
 class DependencyNode(TypedDict):
     """
@@ -406,27 +556,6 @@ class DependencyNode(TypedDict):
     """
     Market-object IDs the step produces, including scalar and series outputs.
     """
-
-class DividendEvent(TypedDict):
-    """
-    One gross cash distribution per entitled share on its schedule's share basis.
-    """
-
-    amount: Money
-    event_id: str
-    ex_date: DateWire
-    pay_date: DateWire
-
-class DividendSchedule(TypedDict):
-    """
-    Validated distributions for one security, share basis and currency.
-    """
-
-    currency: Currency
-    events: list[DividendEvent]
-    id: Id
-    share_basis: str
-    underlying: Id
 
 class EnvelopeErrorMissingDependency(TypedDict):
     """
@@ -640,344 +769,39 @@ class ExplainOpts(TypedDict):
     every entry.
     """
 
-ExtrapolationPolicy: TypeAlias = Literal["flat", "extend", "error"]
-"""
-Extrapolation policy for evaluation outside the knot range.
-
-Every interpolation strategy honours this policy at both ends of the knot
-range. Callers must choose an explicit policy:
-
-- `Flat`: hold the boundary ordinate constant outside the knot range
-  (and return derivative `0.0` strictly outside the knot range).
-- `Extend`: extend the boundary segment's slope in the interpolation style's
-  working space (table below).
-- `Error`: refuse to extrapolate; return an explicit error for queries
-  outside `[knots[0], knots[last]]`.
-
-What `Extend` extends depends on the [`InterpStyle`]:
-
-| Style | `Extend` extends | On a discount-factor curve | On a rate-valued curve |
-|---|---|---|---|
-| `Linear` | the value linearly | - | rates keep trending |
-| `CubicHermite` | the value linearly, with the end-knot slope | - | rates keep trending |
-| `LogLinear` | `ln(value)` linearly | flat forward rate | - |
-| `PiecewiseQuadraticForward` | `ln(value)` linearly | flat forward rate | - |
-| `MonotoneConvex` | the boundary instantaneous forward | flat forward rate | - |
-
-The market-standard tail for a discount-factor curve is a flat forward
-rate (`Extend` with a log-space style). For a curve that stores rates or
-spreads, holding the last rate constant is `Flat`.
-"""
-
 FittedExpiryExtrapolation: TypeAlias = Literal["error", "flat_total_variance"]
 """
 Tail used when sampling fitted equity smile slices outside their expiry range.
 """
 
-class CompoundedInArrears(TypedDict):
-    lookback_days: int
+class FittedSliceParametersSabr(TypedDict):
     """
-    Business days by which observation dates move backward while the
-    day-count weights stay on the original accrual dates ("lookback
-    without observation shift", ISDA 2021 / ARRC). `0` is plain
-    in-arrears, the cleared-OIS convention.
+    SABR parameters (`alpha`, `beta`, `nu`, `rho` and the optional
+    displacement `shift`).
     """
 
-class FloatingLegCompoundingCompoundedInArrears(TypedDict):
-    """
-    Compounded in arrears (overnight RFR rates).
+    sabr: SabrParameters
 
-    `Coupon = Notional × [∏(1 + rᵢ·dᵢ/B) − 1]` over the daily observations
-    of the accrual period.
+class FittedSliceParametersSvi(TypedDict):
     """
-
-    compounded_in_arrears: CompoundedInArrears
-
-class CompoundedWithObservationShift(TypedDict):
-    shift_days: int
-    """
-    Business days to shift both observation dates and weights.
+    Raw SVI total-variance parameters (`a`, `b`, `rho`, `m`, `sigma`) in
+    log-moneyness `ln(K / F)`.
     """
 
-class FloatingLegCompoundingCompoundedWithObservationShift(TypedDict):
-    """
-    Compounded in arrears with ISDA 2021 observation shift: both the
-    observation dates and their day-count weights move back
-    (ISDA 2021 Definitions Section 4.5(c)).
-    """
+    svi: SviParams
 
-    compounded_with_observation_shift: CompoundedWithObservationShift
-
-class CompoundedWithRateCutoff(TypedDict):
-    cutoff_days: int
-    """
-    Business days before period end over which the rate is frozen.
-    """
-
-class FloatingLegCompoundingCompoundedWithRateCutoff(TypedDict):
-    """
-    Compounded in arrears with a rate cut-off near the period end.
-
-    The last `cutoff_days` business-day observations are frozen at the
-    fixing immediately preceding them: for fixings `b_1..b_n` the source is
-    `b_{n-cutoff}`, so a positive cut-off must leave a preceding fixing.
-    Reference: ARRC, December 3, 2021 Statement, Appendix A ("Lockout").
-    """
-
-    compounded_with_rate_cutoff: CompoundedWithRateCutoff
-
-FloatingLegCompounding: TypeAlias = (
-    _host_FloatingLegCompounding
-    | Literal["simple"]
-    | Literal["simple_average"]
-    | FloatingLegCompoundingCompoundedInArrears
-    | FloatingLegCompoundingCompoundedWithObservationShift
-    | FloatingLegCompoundingCompoundedWithRateCutoff
-)
+FittedSliceParameters: TypeAlias = FittedSliceParametersSabr | FittedSliceParametersSvi
 """
-How the fixings of one accrual period combine into the period rate.
+Smile-model parameters fitted to one expiry slice of a volatility surface.
 
-One canonical enum for every floating leg and coupon: swaps, basis and
-cross-currency legs, TRS financing, IR futures, FRN / loan / structured
-credit coupons.
-
-| Variant | Period rate | Typical use |
-|---------|-------------|-------------|
-| `simple` | One term fixing / forward over the period | EURIBOR, Term SOFR, legacy IBOR |
-| `simple_average` | `(Σ rᵢ·dᵢ) / D` of daily overnight fixings | Averaged overnight loans, Fed-Funds futures |
-| `compounded_in_arrears` | `[∏(1 + rᵢ·dᵢ/B) − 1]·B/D` | SOFR / SONIA / €STR / TONA OIS (lookback 0) |
-| `compounded_with_observation_shift` | as above, observations and weights shifted | ISDA 2021 observation shift |
-| `compounded_with_rate_cutoff` | as above, last fixings frozen | ARRC lockout / SWPM "Rate Cut-Off Days" |
-
-Day counts are business days and must be non-negative.
-
-# References
-
-- ISDA 2021 Definitions, compounded RFR conventions `docs/REFERENCES.md#isda-2021-definitions`
-- ARRC (2020). "SOFR: A User's Guide." `docs/REFERENCES.md#arrc-sofr-users-guide`
-- BoE SONIA conventions `docs/REFERENCES.md#boe-sonia-key-features`
+The wire form is externally tagged by model: `{"sabr": {...}}` or
+`{"svi": {...}}`.
 """
-
-FxAtmConvention: TypeAlias = Literal["delta_neutral_straddle"]
-"""
-At-the-money strike convention on [`FxDeltaVolSurface`].
-"""
-
-FxButterflyConvention: TypeAlias = Literal["smile"]
-"""
-Butterfly quote convention on [`FxDeltaVolSurface`].
-"""
-
-class FxConfig(TypedDict):
-    """
-    Configuration for [`FxMatrix`](crate::money::fx::FxMatrix) behaviour
-    (record CORE-CONVENTIONS-013 #5, resolution O9).
-
-    The routing choice is explicit: there is no default pivot and no default
-    configuration. `cache_capacity` may be omitted on the wire and then takes
-    the operational default.
-    """
-
-    cache_capacity: NotRequired[int]
-    """
-    Maximum number of provider-observed quotes retained in the LRU cache.
-    """
-    pivot_currency: Currency | None
-    """
-    Single pivot for `from -> pivot -> to` cross routing, or `None` for
-    direct quotes only. Required on the wire (`null` disables routing).
-
-    Only this one pivot is tried: no alternative pivot, multi-hop search or
-    market-order inference. A pair whose market convention routes through
-    another currency needs its direct quote seeded explicitly.
-    """
-
-FxConversionPolicy: TypeAlias = _host_FxConversionPolicy | Literal["cashflow_date", "period_end"]
-"""
-Provider-selection purpose of a point-date FX query (record
-CORE-CONVENTIONS-013 #1/#2).
-
-The policy tells a provider which source purpose the rate serves; it does
-not calculate dates or choose spot versus forward. There is no default:
-every query names its policy. Period averages are not point queries; an
-owner that needs one computes the oriented aggregate itself.
-"""
-
-class FxMatrixState(TypedDict):
-    """
-    Serializable state of an FxMatrix.
-    Contains the configuration and cached quotes that can be persisted and restored.
-    Serialization fails with an ordinary serializer error if any captured
-    explicit or provider rate is non-finite or non-positive, including rates
-    that overflow after a mutable underlying provider changes under a shock.
-    """
-
-    config: FxConfig
-    """
-    Matrix configuration, including pivot and cache capacity.
-    """
-    pinned_quotes: list[
-        tuple[Currency, Currency, str, FxConversionPolicy, float] | list[Currency | str | FxConversionPolicy | float]
-    ]
-    """
-    Pinned, date/policy-scoped quotes as `(from, to, on, policy, rate)`.
-
-    Required: a snapshot that omits it would silently re-derive those
-    dates from the provider instead of restoring the pinned fixings.
-    """
-    provider_pinned_quotes: list[
-        tuple[Currency, Currency, str, FxConversionPolicy, float] | list[Currency | str | FxConversionPolicy | float]
-    ]
-    """
-    Captured date/policy-scoped provider quotes. These override captured
-    pair-global provider quotes for their scope while remaining below
-    explicit matrix quotes in either direction. Required even when empty.
-    """
-    provider_quotes: list[tuple[Currency, Currency, float] | list[Currency | float]]
-    """
-    Captured provider quotes, below explicit global and date/policy-pinned
-    quotes in lookup priority. Market-context restoration uses these to
-    rebuild a quote-only provider; arbitrary live provider behavior is not
-    serialized. Required even when the provider has no snapshot quotes.
-    """
-    quotes: list[tuple[Currency, Currency, float] | list[Currency | float]]
-    """
-    Pair-global quotes as source, target, rate tuples.
-    """
-
-FxSurfaceDeltaConvention: TypeAlias = Literal["forward_unadjusted"]
-"""
-Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.
-"""
-
-class HazardCalibrationInput(TypedDict):
-    """
-    One atomic quote binding retained for hazard calibration replay.
-    """
-
-    pillar_date: DateWire
-    """
-    Contractual pillar date resolved from the quote and CDS conventions.
-    """
-    pillar_time: float
-    """
-    Frozen year-fraction pillar time used by the original solve.
-    """
-    quote: Any
-    """
-    Exact serialized typed CDS quote.
-    """
-
-class HazardCalibrationRecipe(TypedDict):
-    """
-    Exact valuation-layer inputs required to replay a hazard-curve calibration.
-
-    The core market-data crate stores these payloads without interpreting them;
-    the calibration crate deserializes them back into its canonical
-    `HazardCurveParams`, typed CDS quotes, and `CalibrationConfig`. Keeping the
-    complete serde payloads avoids replacing date pillars with rounded tenors or
-    silently substituting current defaults for the original solver policy.
-    """
-
-    calibration_config: Any
-    """
-    Exact serialized `CalibrationConfig`, including solver and validation policy.
-    """
-    calibration_inputs: list[HazardCalibrationInput]
-    """
-    Original par-spread or upfront inputs used to calibrate the curve.
-    """
-    hazard_params: Any
-    """
-    Exact serialized `HazardCurveParams` used for the original solve.
-    """
-    spread_risk_inputs: list[HazardCalibrationInput]
-    """
-    Par-spread-only inputs used for quote-space spread risk.
-    """
-
-class HazardConditionSource(TypedDict):
-    """
-    Source coordinate anchor and original piecewise-constant hazard schedule
-    retained across [`HazardCurve::condition`] transformations so dated survival
-    integrates directly on the retained source timeline.
-    """
-
-    base_date: DateWire
-    """
-    Original untransformed curve base date.
-    """
-    knot_points: list[tuple[float, float] | list[float]]
-    """
-    Original `(time_years, hazard_rate)` pillars from `base_date`.
-    """
-
-class HullWhiteCalibrationParamsDict(TypedDict):
-    """
-    Validated constant-parameter Hull-White one-factor model.
-    """
-
-    kappa: float
-    sigma: float
 
 HullWhiteVolatilityMode: TypeAlias = Literal["scalar", "piecewise"]
 """
 Parameters for Hull-White 1-factor calibration to cap/floor volatility quotes.
 """
-
-class InflationExpectedReleaseDict(TypedDict):
-    """
-    One expected-release schedule assumption for a monthly CPI/RPI reference period.
-    """
-
-    expected_release: DateWire
-    """
-    Scheduled or expected release date on or after `reference_month`.
-    """
-    known_on: DateWire
-    """
-    Inclusive date on or before the snapshot `knowledge_date` when this release assumption was known.
-    """
-    reference_month: DateWire
-    """
-    Canonical first calendar day of the reference inflation month (`day() == 1`).
-    """
-
-class InflationObservationDict(TypedDict):
-    """
-    One published monthly CPI/RPI fixing record inside an [`InflationIndex`] snapshot.
-    """
-
-    available_on: DateWire
-    """
-    Inclusive end-of-day availability date for this selected observation version.
-    """
-    reference_month: DateWire
-    """
-    Canonical first calendar day of the reference inflation month (`day() == 1`).
-    """
-    value: float
-    """
-    Published finite, strictly positive index level.
-    """
-
-class InflationSeries(TypedDict):
-    """
-    Publication identity and units of an observed or projected inflation level.
-    """
-
-    reference_base: str
-    """
-    Published reference period and index scale, for example `1982-84=100`.
-    """
-    seasonally_adjusted: bool
-    """
-    True for seasonally adjusted levels and false for unadjusted levels.
-    """
-    series_id: str
-    """
-    Publisher-qualified identifier of the statistical series.
-    """
 
 InflationSwapConventionId: TypeAlias = str
 """
@@ -987,143 +811,12 @@ Used to look up [`InflationSwapConventions`](crate::market::conventions::Inflati
 from the convention registry.
 """
 
-InterpStyle: TypeAlias = Literal[
-    "linear",
-    "log_linear",
-    "monotone_convex",
-    "cubic_hermite",
-    "piecewise_quadratic_forward",
-]
-"""
-Enum of supported interpolation styles. The default is `Linear`.
-"""
-
 IrFutureContractId: TypeAlias = str
 """
 Stable identifier for an Interest Rate Future contract (e.g., "CME:SR3").
 
 Used to look up [`IrFutureConventions`](crate::market::conventions::IrFutureConventions)
 from the convention registry.
-"""
-
-class MarketDataTargetDiscountCurve(TypedDict):
-    """
-    Discount curve stored in `curves`.
-    """
-
-    id: Id
-    kind: Literal["discount_curve"]
-
-class MarketDataTargetForwardCurve(TypedDict):
-    """
-    Forward curve stored in `curves`.
-    """
-
-    id: Id
-    kind: Literal["forward_curve"]
-
-class MarketDataTargetParametricCurve(TypedDict):
-    """
-    Parametric yield curve stored in `curves`.
-    """
-
-    id: Id
-    kind: Literal["parametric_curve"]
-
-class MarketDataTargetHazardCurve(TypedDict):
-    """
-    Hazard / survival curve stored in `curves`.
-    """
-
-    id: Id
-    kind: Literal["hazard_curve"]
-
-class MarketDataTargetInflationCurve(TypedDict):
-    """
-    Inflation curve stored in `curves`.
-    """
-
-    id: Id
-    kind: Literal["inflation_curve"]
-
-class MarketDataTargetPriceCurve(TypedDict):
-    """
-    Forward price curve (`PriceCurveKind::Price`) stored in `curves`.
-    """
-
-    id: Id
-    kind: Literal["price_curve"]
-
-class MarketDataTargetVolIndexCurve(TypedDict):
-    """
-    Volatility index curve (`PriceCurveKind::VolIndex`) stored in `curves`.
-    """
-
-    id: Id
-    kind: Literal["vol_index_curve"]
-
-class MarketDataTargetBaseCorrelation(TypedDict):
-    """
-    Base correlation curve stored in `curves`.
-    """
-
-    id: Id
-    kind: Literal["base_correlation"]
-
-class MarketDataTargetVolSurface(TypedDict):
-    """
-    Implied volatility surface stored in `surfaces`.
-    """
-
-    id: Id
-    kind: Literal["vol_surface"]
-
-class MarketDataTargetPriceScalar(TypedDict):
-    """
-    Monetary scalar price (`MarketScalar::Price`) stored in `prices`.
-    """
-
-    id: Id
-    kind: Literal["price_scalar"]
-
-class MarketDataTargetUnitlessScalar(TypedDict):
-    """
-    Unitless scalar quote (`MarketScalar::Unitless`) stored in `prices`.
-    """
-
-    id: Id
-    kind: Literal["unitless_scalar"]
-
-class MarketDataTargetSeries(TypedDict):
-    """
-    Time series stored in `series`.
-    """
-
-    id: Id
-    kind: Literal["series"]
-
-MarketDataTarget: TypeAlias = (
-    MarketDataTargetDiscountCurve
-    | MarketDataTargetForwardCurve
-    | MarketDataTargetParametricCurve
-    | MarketDataTargetHazardCurve
-    | MarketDataTargetInflationCurve
-    | MarketDataTargetPriceCurve
-    | MarketDataTargetVolIndexCurve
-    | MarketDataTargetBaseCorrelation
-    | MarketDataTargetVolSurface
-    | MarketDataTargetPriceScalar
-    | MarketDataTargetUnitlessScalar
-    | MarketDataTargetSeries
-)
-"""
-Canonical family-typed identifier for an addressable entry in
-[`MarketContext`](crate::market_data::context::MarketContext).
-
-Identifiers in `MarketContext` are namespace-local: the same `CurveId` may
-coexist across distinct stores (for example a `VolSurface` and a
-`ScalarTimeSeries`). `MarketDataTarget` pairs an exact [`CurveId`] with the
-exact store and subkind to select without multi-store probing.
 """
 
 MarketDatumFxSpot = TypedDict(
@@ -1137,6 +830,21 @@ MarketDatumFxSpot = TypedDict(
     },
 )
 
+class MarketDatumPrice(TypedDict):
+    """
+    Spot price for a single asset.
+    """
+
+    id: str
+    """
+    Stable identifier (e.g., asset ticker).
+    """
+    kind: Literal["price"]
+    scalar: MarketScalar
+    """
+    Scalar value (unitless or monetary).
+    """
+
 class MarketDatumDividendSchedule(TypedDict):
     """
     Dividend schedule for an underlier.
@@ -1148,6 +856,33 @@ class MarketDatumDividendSchedule(TypedDict):
     kind: Literal["dividend_schedule"]
     share_basis: str
     underlying: Id
+
+class MarketDatumFixingSeries(TypedDict):
+    """
+    Generic scalar time series (CPI, historical fixings, ...).
+    """
+
+    currency: NotRequired[Currency | None]
+    """
+    Optional currency
+    """
+    extrapolation: SeriesExtrapolation
+    """
+    Right-tail extrapolation policy
+    """
+    id: str
+    """
+    Series identifier
+    """
+    interpolation: SeriesInterpolation
+    """
+    Interpolation method
+    """
+    kind: Literal["fixing_series"]
+    observations: list[tuple[DateWire, float] | list[DateWire | float]]
+    """
+    Observations as (date, value) pairs
+    """
 
 class MarketDatumInflationFixings(TypedDict):
     """
@@ -1177,145 +912,153 @@ class MarketDatumInflationFixings(TypedDict):
     """
     series: NotRequired[InflationSeries | None]
 
-MarketQuoteSide: TypeAlias = Literal["mid", "bid", "ask"]
-"""
-Selected side of the market snapshot.
-"""
-
-class MarketScalarUnitless(TypedDict):
+class MarketDatumCreditIndex(TypedDict):
     """
-    Single market observable that doesn't require a full curve.
-
-    Represents point-in-time market data like spot prices, spreads, or unitless
-    parameters. Stored in [`MarketContext`](crate::market_data::context::MarketContext)
-    alongside curves for simple lookups.
-
-    # Use Cases
-
-    - **Spot prices**: Equity spots, commodity prices, FX spots
-    - **Recovery rates**: Credit recovery assumptions (unitless)
-    - **Correlation parameters**: Equity-FX correlation, basis correlations
-    - **Spreads**: Credit spreads, basis spreads (unitless or monetary)
-    - **Multipliers**: Beta, vega notionals, adjustment factors
+    Credit-index reference state.
     """
 
-    unitless: float
-
-class MarketScalarPrice(TypedDict):
+    base_correlation_curve_id: str
     """
-    Single market observable that doesn't require a full curve.
-
-    Represents point-in-time market data like spot prices, spreads, or unitless
-    parameters. Stored in [`MarketContext`](crate::market_data::context::MarketContext)
-    alongside curves for simple lookups.
-
-    # Use Cases
-
-    - **Spot prices**: Equity spots, commodity prices, FX spots
-    - **Recovery rates**: Credit recovery assumptions (unitless)
-    - **Correlation parameters**: Equity-FX correlation, basis correlations
-    - **Spreads**: Credit spreads, basis spreads (unitless or monetary)
-    - **Multipliers**: Beta, vega notionals, adjustment factors
+    ID of the base correlation curve (must exist in context curves)
     """
-
-    price: Money
-
-MarketScalar: TypeAlias = MarketScalarUnitless | MarketScalarPrice
-"""
-Single market observable that doesn't require a full curve.
-
-Represents point-in-time market data like spot prices, spreads, or unitless
-parameters. Stored in [`MarketContext`](crate::market_data::context::MarketContext)
-alongside curves for simple lookups.
-
-# Use Cases
-
-- **Spot prices**: Equity spots, commodity prices, FX spots
-- **Recovery rates**: Credit recovery assumptions (unitless)
-- **Correlation parameters**: Equity-FX correlation, basis correlations
-- **Spreads**: Credit spreads, basis spreads (unitless or monetary)
-- **Multipliers**: Beta, vega notionals, adjustment factors
-"""
-
-class NelsonSiegelModelNs(TypedDict):
+    correlation_bindings: NotRequired[list[TrancheCorrelationBinding]]
     """
-    Four-parameter Nelson-Siegel.
+    Exact dated correlation sources for calibrated tranches of this index.
+    """
+    id: str
+    """
+    Unique identifier for this credit index
+    """
+    index_credit_curve_id: str
+    """
+    ID of the index hazard curve (must exist in context curves)
+    """
+    issuer_credit_curve_ids: NotRequired[dict[str, Any] | None]
+    """
+    Optional map of issuer ID → hazard curve ID
+    """
+    issuer_recovery_rates: NotRequired[dict[str, Any] | None]
+    """
+    Optional map of issuer ID → recovery rate
+    """
+    issuer_weights: NotRequired[dict[str, Any] | None]
+    """
+    Optional map of issuer ID → weight
+    """
+    kind: Literal["credit_index"]
+    num_constituents: int
+    """
+    Number of constituents
+    """
+    recovery_rate: float
+    """
+    Recovery rate
     """
 
-    beta0: float
-    beta1: float
-    beta2: float
-    tau: float
-    variant: Literal["ns"]
-
-class NelsonSiegelModelNss(TypedDict):
+class MarketDatumFxVolSurface(TypedDict):
     """
-    Six-parameter Nelson-Siegel-Svensson.
+    FX delta-vol surface.
     """
 
-    beta0: float
-    beta1: float
-    beta2: float
-    beta3: float
-    tau1: float
-    tau2: float
-    variant: Literal["nss"]
+    atm_vols: list[float]
+    """
+    ATM delta-neutral straddle vols per expiry.
+    """
+    bf_10d: NotRequired[list[float] | None]
+    """
+    Optional 10-delta arithmetic smile butterfly per expiry.
+    """
+    bf_25d: list[float]
+    """
+    25-delta arithmetic smile butterfly per expiry.
+    """
+    expiries: list[float]
+    """
+    Expiry times in years.
+    """
+    expiry_clock: NotRequired[VolatilityClock | None]
+    """
+    Optional volatility clock translating calendar expiry dates to `expiries`.
+    """
+    id: Id
+    """
+    Surface identifier.
+    """
+    kind: Literal["fx_vol_surface"]
+    pair: CurrencyPair
+    """
+    Currency pair (`base/quote`) matching quoted FX forward orientation.
+    """
+    rr_10d: NotRequired[list[float] | None]
+    """
+    Optional 10-delta risk reversal per expiry.
+    """
+    rr_25d: list[float]
+    """
+    25-delta risk reversal per expiry.
+    """
 
-NelsonSiegelModel: TypeAlias = NelsonSiegelModelNs | NelsonSiegelModelNss
-"""
-Validated Nelson-Siegel or Nelson-Siegel-Svensson model parameters.
-"""
+class MarketDatumVolCube(TypedDict):
+    """
+    Generic vol cube.
+    """
+
+    expiries: list[float]
+    """
+    Option expiries in years, strictly increasing. Indexes the first axis.
+    """
+    expiry_clock: NotRequired[VolatilityClock | None]
+    forwards: list[float]
+    """
+    Row-major: forwards[expiry_idx * n_tenors + tenor_idx]
+    """
+    id: str
+    """
+    Identifier the cube is registered and looked up under.
+    """
+    interpolation_mode: VolInterpolationMode
+    """
+    How volatilities are interpolated between the cube's grid points.
+    """
+    kind: Literal["vol_cube"]
+    params: list[SabrParameterData]
+    """
+    Row-major: params[expiry_idx * n_tenors + tenor_idx]
+    """
+    tenors: list[float]
+    """
+    Underlying swap tenors in years, strictly increasing. Indexes the
+    second axis.
+    """
+
+class MarketFreshnessPolicy(TypedDict):
+    """
+    Audit metadata and freshness policy for calibration inputs.
+
+    The snapshot age is `as_of_timestamp - snapshot_timestamp`. Both instants
+    are caller inputs, so validation never reads the wall clock and the same
+    envelope always validates the same way.
+    """
+
+    as_of_timestamp: NotRequired[str | None]
+    """
+    RFC3339 instant at which freshness is assessed (normally the caller's
+    clock when it submits the envelope). Required with `snapshot_timestamp`
+    and `max_age_seconds`.
+    """
+    max_age_seconds: NotRequired[int | None]
+    """
+    Maximum permitted snapshot age in seconds, measured at `as_of_timestamp`.
+    """
+    snapshot_timestamp: NotRequired[str | None]
+    """
+    RFC3339 timestamp at which the quote snapshot was captured.
+    """
 
 NsVariant: TypeAlias = Literal["ns", "nss"]
 """
 Nelson-Siegel model variant selector.
 """
-
-OptionType: TypeAlias = Literal["call", "put"]
-"""
-Option payoff direction used by analytical and numerical model engines.
-"""
-
-class OvernightProjection(TypedDict):
-    """
-    A named overnight projection role supplied by the fitted discount evaluator.
-    """
-
-    index_id: Id
-    """
-    Exact overnight fixing benchmark authorized for discount-backed projection.
-    """
-    projection_curve_id: Id
-    """
-    Market identifier for the projection role. A distinct ID publishes an exact named view.
-    """
-
-Time: TypeAlias = float
-
-Value: TypeAlias = float
-
-class PiecewiseConstantCurve(TypedDict):
-    """
-    A finite, right-continuous piecewise-constant curve.
-    """
-
-    times: list[Time]
-    values: list[Value]
-
-class PiecewiseLinearAdjustment(TypedDict):
-    """
-    A flat function representation: repeated shocks merge on a breakpoint union
-    rather than forming a recursively nested transformation history.
-    """
-
-    initial_value: float
-    """
-    Constant value before the first breakpoint.
-    """
-    segments: list[CurveAdjustmentSegment]
-    """
-    Sorted, merged linear segments.
-    """
 
 class PillarTenor(TypedDict):
     """
@@ -1350,20 +1093,28 @@ The JSON wire form is externally tagged: `{"tenor": {"count": 5, "unit": "years"
 or `{"date": "2029-06-20"}`. A bare string such as `"5Y"` is rejected.
 """
 
-PositiveF64Wire: TypeAlias = float
-"""
-Finite JSON number that is strictly greater than zero.
+class PriorMarketObjectCapFloorHw1fModel(TypedDict):
+    """
+    Complete cap/floor Hull-White fit for its discount curve, projection curve and index.
+    """
 
-This type is used by serde field adapters so runtime deserialization and
-generated schemas enforce the same positive-number contract.
-"""
-
-PriceCurveKind: TypeAlias = Literal["price", "vol_index"]
-"""
-Level family a [`PriceCurve`] represents.
-
-The kind determines level validation and the typed market-context lookup.
-"""
+    base_date: DateWire
+    """
+    Valuation date at which the volatility clock starts.
+    """
+    kappa: float
+    """
+    Mean reversion in inverse model years, finite and positive.
+    """
+    key: CapFloorHullWhiteKey
+    """
+    Market roles identifying the fitted strip.
+    """
+    kind: Literal["cap_floor_hw1f_model"]
+    volatility: CapFloorHullWhiteVolatility
+    """
+    Volatility fitted together with this mean reversion.
+    """
 
 class PriorMarketObjectStudentTFit(TypedDict):
     """
@@ -1418,6 +1169,163 @@ class PriorMarketObjectStudentTFit(TypedDict):
     series: int
     """
     Published index series.
+    """
+
+class PriorMarketObjectDiscountCurve(TypedDict):
+    """
+    Pre-built discount-factor curve.
+    """
+
+    base: DateWire
+    """
+    Base date
+    """
+    calendar_id: NotRequired[str | None]
+    """
+    Registered holiday calendar id of the business-day time axis.
+    """
+    day_count: DayCount
+    """
+    Day count convention for discount time basis
+    """
+    extrapolation: ExtrapolationPolicy
+    """
+    Extrapolation policy
+    """
+    fx_policy: NotRequired[str | None]
+    """
+    Opaque FX policy stamp; see [`DiscountCurve::fx_policy`].
+    """
+    id: str
+    """
+    Curve identifier
+    """
+    interp_style: InterpStyle
+    """
+    Interpolation style
+    """
+    kind: Literal["discount_curve"]
+    knot_points: list[tuple[float, float] | list[float]]
+    """
+    Time/value pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
+    """
+    rate_calibration: NotRequired[RateCalibrationRecipe | None]
+    """
+    Exact typed calibration replay recipe.
+    """
+    transform: NotRequired[DiscountCurveTransform | None]
+    """
+    Canonical source interpolation and accumulated continuous transformations.
+    """
+
+class PriorMarketObjectForwardCurve(TypedDict):
+    """
+    Pre-built forward-rate curve.
+    """
+
+    base: DateWire
+    """
+    Base date.
+    """
+    calendar_id: NotRequired[str | None]
+    """
+    Registered holiday calendar id of the business-day time axis.
+    """
+    day_count: DayCount
+    """
+    Day-count convention for projection factor time basis.
+    """
+    extrapolation: ExtrapolationPolicy
+    """
+    Extrapolation policy.
+    """
+    fx_policy: NotRequired[str | None]
+    """
+    Opaque FX policy stamp; see [`ForwardCurve::fx_policy`].
+    """
+    id: str
+    """
+    Curve identifier.
+    """
+    index_tenor: NotRequired[Tenor | None]
+    """
+    Optional index accrual tenor metadata.
+    """
+    interp_style: InterpStyle
+    """
+    Interpolation style.
+    """
+    kind: Literal["forward_curve"]
+    knot_points: list[tuple[float, float] | list[float]]
+    """
+    Time/factor pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
+    """
+    rate_calibration: NotRequired[RateCalibrationRecipe | None]
+    """
+    Exact typed calibration replay recipe.
+    """
+    transform: NotRequired[ForwardCurveTransform | None]
+    """
+    Canonical source interpolation and accumulated continuous transformations.
+    """
+
+class PriorMarketObjectHazardCurve(TypedDict):
+    """
+    Pre-built default hazard-rate curve.
+    """
+
+    adjustment: NotRequired[PiecewiseLinearAdjustment | None]
+    """
+    Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
+    """
+    base: DateWire
+    """
+    Base date.
+    """
+    calendar_id: NotRequired[str | None]
+    """
+    Registered holiday calendar id of the business-day time axis.
+    """
+    currency: NotRequired[Currency | None]
+    """
+    Currency.
+    """
+    day_count: DayCount
+    """
+    Day count convention.
+    """
+    fx_policy: NotRequired[str | None]
+    """
+    Opaque FX policy stamp; see [`crate::market_data::term_structures::DiscountCurve::fx_policy`].
+    """
+    hazard_calibration: NotRequired[HazardCalibrationRecipe | None]
+    """
+    Exact calibration replay inputs.
+    """
+    id: str
+    """
+    Curve identifier.
+    """
+    issuer: NotRequired[str | None]
+    """
+    Optional issuer.
+    """
+    kind: Literal["hazard_curve"]
+    knot_points: list[tuple[float, float] | list[float]]
+    """
+    Strictly positive ending `(time_years, hazard_rate)` pillars.
+    """
+    recovery_rate: float
+    """
+    Recovery rate in `[0, 1]`.
+    """
+    seniority: NotRequired[Seniority | None]
+    """
+    Seniority.
+    """
+    source: NotRequired[HazardConditionSource | None]
+    """
+    Source coordinate anchor for conditioned curves.
     """
 
 class PriorMarketObjectInflationCurve(TypedDict):
@@ -1579,6 +1487,76 @@ class PriorMarketObjectVolatilityIndexCurve(TypedDict):
     Native level family.
     """
 
+class PriorMarketObjectVolSurface(TypedDict):
+    """
+    Pre-built volatility surface (expiry x strike).
+    """
+
+    displacements: NotRequired[list[float] | None]
+    """
+    Additive displacements in forward/strike units, one per expiry for shifted Black quotes.
+    """
+    expiries: list[float]
+    """
+    Strictly positive option expiry times in years.
+    """
+    expiry_clock: NotRequired[VolatilityClock | None]
+    """
+    Optional calibration clock mapping calendar dates to source expiry year fractions.
+    """
+    flat: NotRequired[bool]
+    """
+    Marks a flat surface: its one stored node (expiry 1, secondary
+    coordinate 1) is the volatility at every expiry and every strike or
+    tenor. Written only when true; a surface without it is an observed grid.
+    """
+    id: str
+    """
+    Surface identifier.
+    """
+    interpolation_mode: VolInterpolationMode
+    """
+    Interpolation contract.
+    """
+    kind: Literal["vol_surface"]
+    quote_type: VolQuoteType
+    """
+    Quote convention.
+    """
+    secondary_axis: VolSurfaceAxis
+    """
+    Semantic meaning of the secondary axis.
+    """
+    secondary_values: list[float]
+    """
+    Secondary-axis coordinates (absolute strikes or positive underlying tenors).
+    """
+    vols_row_major: list[float]
+    """
+    Volatility values in row-major order.
+    """
+
+PriorMarketObject: TypeAlias = (
+    PriorMarketObjectCapFloorHw1fModel
+    | PriorMarketObjectStudentTFit
+    | PriorMarketObjectDiscountCurve
+    | PriorMarketObjectForwardCurve
+    | PriorMarketObjectHazardCurve
+    | PriorMarketObjectInflationCurve
+    | PriorMarketObjectBaseCorrelationCurve
+    | PriorMarketObjectParametricCurve
+    | PriorMarketObjectPriceCurve
+    | PriorMarketObjectVolatilityIndexCurve
+    | PriorMarketObjectVolSurface
+)
+"""
+A pre-built calibrated market object.
+
+Variants are tagged via serde as `{"kind": "<snake_case_variant>", ...}` so
+callers can author flat heterogeneous lists in JSON/YAML. Each wrapped
+curve or surface contributes its own derived JSON Schema.
+"""
+
 QuoteId: TypeAlias = str
 """
 A stable identifier for a market quote (e.g., "USD-OIS-SWAP-5Y").
@@ -1652,274 +1630,6 @@ How `CalibrationConfig` obtains rate bounds.
 
 Market-standard bounds depend on currency/market regime. `AutoCurrency` makes this choice
 explicit and avoids relying on `RateBounds::default()` as an implicit assumption.
-"""
-
-class Discount(TypedDict):
-    projection_curve_id: Id
-    """
-    Projection curve identifier used by the calibration instruments.
-    """
-
-class RateCalibrationCurveRoleDiscount(TypedDict):
-    """
-    Discount curve, linked to the projection curve used to price its instruments.
-    """
-
-    discount: Discount
-
-class LinkedOvernight(TypedDict):
-    discount_curve_id: Id
-    """
-    Source of the calibrated factors and original quote recipe.
-    """
-    index_id: Id
-    """
-    Exact overnight fixing benchmark qualified by the calibration.
-    """
-    projection_curve_id: Id
-    """
-    Identifier under which the overnight projection is queried.
-    """
-
-class RateCalibrationCurveRoleLinkedOvernight(TypedDict):
-    """
-    One fitted discount evaluator authoritatively supplies a named overnight benchmark role.
-    """
-
-    linked_overnight: LinkedOvernight
-
-class Projection(TypedDict):
-    discount_curve_id: Id
-    """
-    Discount curve identifier used by the calibration instruments.
-    """
-
-class RateCalibrationCurveRoleProjection(TypedDict):
-    """
-    Projection curve, linked to the discount curve used to price its instruments.
-    """
-
-    projection: Projection
-
-RateCalibrationCurveRole: TypeAlias = (
-    RateCalibrationCurveRoleDiscount | RateCalibrationCurveRoleLinkedOvernight | RateCalibrationCurveRoleProjection
-)
-"""
-Role of a curve and its linked rate-curve identifier during calibration.
-"""
-
-class GlobalSolve1(TypedDict):
-    use_analytical_jacobian: bool
-    """
-    Whether the original solve requested its specialized Jacobian.
-    """
-
-class RateCalibrationMethodGlobalSolve(TypedDict):
-    """
-    Simultaneous solve of all curve parameters.
-    """
-
-    global_solve: GlobalSolve1
-
-RateCalibrationMethod: TypeAlias = Literal["bootstrap"] | RateCalibrationMethodGlobalSolve
-"""
-Numerical method used to calibrate a rate curve.
-"""
-
-class CompoundedInArrears1(TypedDict):
-    lookback_days: int
-    """
-    Business-day lookback applied to rate observations.
-    """
-
-class RateCalibrationOisCompoundingCompoundedInArrears(TypedDict):
-    """
-    Daily compounding in arrears, optionally with a lookback or observation shift.
-    """
-
-    compounded_in_arrears: CompoundedInArrears1
-
-class CompoundedWithObservationShift1(TypedDict):
-    shift_days: int
-    """
-    Business days by which observations and accrual weights are shifted.
-    """
-
-class RateCalibrationOisCompoundingCompoundedWithObservationShift(TypedDict):
-    """
-    Daily compounding with an ISDA observation shift.
-    """
-
-    compounded_with_observation_shift: CompoundedWithObservationShift1
-
-class CompoundedWithRateCutoff1(TypedDict):
-    cutoff_days: int
-    """
-    Number of business days in the rate-cutoff window.
-    """
-
-class RateCalibrationOisCompoundingCompoundedWithRateCutoff(TypedDict):
-    """
-    Daily compounding with the final observed rate held through a cutoff window.
-    """
-
-    compounded_with_rate_cutoff: CompoundedWithRateCutoff1
-
-RateCalibrationOisCompounding: TypeAlias = (
-    Literal["simple"]
-    | RateCalibrationOisCompoundingCompoundedInArrears
-    | RateCalibrationOisCompoundingCompoundedWithObservationShift
-    | RateCalibrationOisCompoundingCompoundedWithRateCutoff
-)
-"""
-OIS floating-leg compounding convention used during calibration.
-"""
-
-class RateCalibrationPillarTenor(TypedDict):
-    """
-    Relative tenor resolved from the calibration base date.
-    """
-
-    tenor: Tenor
-
-class RateCalibrationPillarDate(TypedDict):
-    """
-    Absolute calendar date.
-    """
-
-    date: DateWire
-
-RateCalibrationPillar: TypeAlias = RateCalibrationPillarTenor | RateCalibrationPillarDate
-"""
-Typed maturity specification retained from an original market quote.
-"""
-
-class Deposit(TypedDict):
-    index_id: Id
-    """
-    Referenced rate index.
-    """
-    pillar: RateCalibrationPillar
-    """
-    Relative-tenor or absolute-date pillar.
-    """
-    rate: float
-    """
-    Quoted deposit rate.
-    """
-
-class RateCalibrationQuoteDeposit(TypedDict):
-    """
-    Money-market deposit quote.
-    """
-
-    deposit: Deposit
-
-class Fra(TypedDict):
-    end: RateCalibrationPillar
-    """
-    FRA end pillar.
-    """
-    index_id: Id
-    """
-    Referenced rate index.
-    """
-    rate: float
-    """
-    Quoted FRA rate.
-    """
-    start: RateCalibrationPillar
-    """
-    FRA start pillar.
-    """
-
-class RateCalibrationQuoteFra(TypedDict):
-    """
-    Forward-rate agreement quote.
-    """
-
-    fra: Fra
-
-class Futures(TypedDict):
-    contract: Id
-    """
-    Convention-registry identifier for the futures contract.
-    """
-    convexity_adjustment: NotRequired[float | None]
-    """
-    Optional pre-computed convexity adjustment.
-    """
-    expiry: DateWire
-    """
-    Futures expiry date.
-    """
-    price: float
-    """
-    Quoted futures price.
-    """
-
-class RateCalibrationQuoteFutures(TypedDict):
-    """
-    Interest-rate futures quote.
-    """
-
-    futures: Futures
-
-class Swap(TypedDict):
-    index_id: Id
-    """
-    Referenced floating-rate index.
-    """
-    pillar: RateCalibrationPillar
-    """
-    Relative-tenor or absolute-date maturity pillar.
-    """
-    rate: float
-    """
-    Quoted fixed rate.
-    """
-    spread_decimal: NotRequired[float | None]
-    """
-    Optional floating-leg spread.
-    """
-
-class RateCalibrationQuoteSwap(TypedDict):
-    """
-    Interest-rate swap quote.
-    """
-
-    swap: Swap
-
-class Basis(TypedDict):
-    index_id: Id
-    """
-    Referenced projection-rate index.
-    """
-    pillar: RateCalibrationPillar
-    """
-    Relative-tenor or absolute-date maturity pillar.
-    """
-    spread_decimal: float
-    """
-    Quoted basis spread in decimal form.
-    """
-
-class RateCalibrationQuoteBasis(TypedDict):
-    """
-    Tenor-basis spread quote versus the linked discount curve.
-    """
-
-    basis: Basis
-
-RateCalibrationQuote: TypeAlias = (
-    RateCalibrationQuoteDeposit
-    | RateCalibrationQuoteFra
-    | RateCalibrationQuoteFutures
-    | RateCalibrationQuoteSwap
-    | RateCalibrationQuoteBasis
-)
-"""
-Lossless rate quote representation used by calibration replay.
 """
 
 class RateQuoteDeposit(TypedDict):
@@ -2047,24 +1757,6 @@ RateQuote: TypeAlias = _host_RateQuote | RateQuoteDeposit | RateQuoteFra | RateQ
 Deposit, FRA, futures or swap rate quote.
 """
 
-class RateQuoteBinding(TypedDict):
-    """
-    Identity and resolved maturity of a quote in its original evaluator.
-    """
-
-    pillar_date: DateWire
-    """
-    Contractual maturity resolved using the instrument conventions.
-    """
-    pillar_time: float
-    """
-    Curve-clock year fraction at the resolved maturity.
-    """
-    quote_id: str
-    """
-    Original stable market quote identifier.
-    """
-
 class RatesStepConventions(TypedDict):
     """
     Step-level conventions for rates calibration (discount and forward curves).
@@ -2119,98 +1811,6 @@ errors (residuals) during optimization.
 - `LinearTime`: Weights increase linearly with time to maturity.
 - `SqrtTime`: Weights increase with the square root of time (market-standard).
 - `InverseDuration`: Weights based on inverse DV01 approximation.
-"""
-
-RoundingMode: TypeAlias = (
-    _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
-)
-"""
-Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
-
-There is no default mode: every financial rounding names one explicitly.
-"""
-
-class SabrParameterDataDict(TypedDict):
-    """
-    Data-only SABR parameters for one volatility-cube node.
-
-    This type records calibrated market data. SABR evaluation, interpolation,
-    calibration, and convention conversion are owned by
-    `finstack-quant-models`.
-    """
-
-    alpha: float
-    """
-    Initial volatility level, strictly positive.
-    """
-    beta: float
-    """
-    CEV exponent in the closed interval `[0, 1]`.
-    """
-    nu: float
-    """
-    Volatility of volatility, nonnegative; zero is the deterministic-volatility limit.
-    """
-    rho: float
-    """
-    Forward-volatility correlation in the open interval `(-1, 1)`.
-    """
-    shift: NotRequired[float | None]
-    """
-    Optional finite displacement applied to forward and strike.
-    """
-
-class SabrParametersDict(TypedDict):
-    """
-    Parameters of a SABR backbone, with an optional signed rate displacement.
-    """
-
-    alpha: float
-    """
-    Initial volatility level, strictly positive.
-    """
-    beta: float
-    """
-    CEV exponent in the closed interval `[0, 1]`.
-    """
-    nu: float
-    """
-    Volatility of volatility, nonnegative; zero is the deterministic-volatility limit.
-    """
-    rho: float
-    """
-    Forward-volatility correlation in the open interval `(-1, 1)`.
-    """
-    shift: NotRequired[float | None]
-    """
-    Optional finite displacement applied to forward and strike.
-    """
-
-SchemaVersion: TypeAlias = int
-"""
-Numeric schema revision for contracts whose sole supported revision is v1.
-"""
-
-Seniority: TypeAlias = Literal["senior_secured", "senior", "subordinated", "junior"]
-"""
-Seniority level for credit exposures.
-
-Order is **not** total — `SeniorSecured` is strictly senior to `Senior`,
-`Subordinated`, and `Junior`, but the relative ordering of `Subordinated`
-vs. `Junior` is jurisdiction-dependent. Do not rely on `Ord` semantics.
-"""
-
-SeriesExtrapolation: TypeAlias = Literal["flat", "error"]
-"""
-Right-tail extrapolation policy for [`ScalarTimeSeries`].
-
-Applies only to dates strictly after the latest observation; queries on an
-empty series or strictly before the earliest observation always fail.
-"""
-
-SeriesInterpolation: TypeAlias = Literal["step", "linear"]
-"""
-Interpolation strategy for [`ScalarTimeSeries`].
 """
 
 class SolverConfigDict(TypedDict):
@@ -2338,15 +1938,6 @@ class StepParamsForward(TypedDict):
     underlying positive projection-factor evaluator.
     """
     kind: Literal["forward"]
-    method: NotRequired[CalibrationMethod]
-    """
-    Calibration method to use.
-
-    Forward curves require [`CalibrationMethod::GlobalSolve`], which is the
-    default (finite-difference Jacobian). Sequential bootstrap is rejected
-    because contractual off-grid reset intervals couple adjacent rates
-    through projection discount factors.
-    """
 
 class StepParamsHazard(TypedDict):
     """
@@ -2834,10 +2425,6 @@ class StepParamsXccyBasis(TypedDict):
     only when explicitly requested.
     """
     kind: Literal["xccy_basis"]
-    method: NotRequired[CalibrationMethod]
-    """
-    Sequential bootstrap method. `GlobalSolve` is unsupported and rejected.
-    """
     rate_anchor_collateral: NotRequired[dict[str, Currency]]
     """
     Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.
@@ -2920,93 +2507,10 @@ class StrictLoadDiagnostic(TypedDict):
     Severity label (`error` or `warning`).
     """
 
-class StudentTFit(TypedDict):
-    """
-    Single-tranche Student-t fit on a dated index and a fixed asset correlation.
-    """
-
-    attachment: float
-    """
-    Original pool principal fraction at which losses begin to affect the tranche.
-    """
-    base_date: DateWire
-    """
-    Valuation close at calibration.
-    """
-    correlation: float
-    """
-    Fixed asset correlation applied at both active tranche boundaries.
-    """
-    degrees_of_freedom: float
-    """
-    Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.
-    """
-    detachment: float
-    """
-    Original pool principal fraction at which the tranche is exhausted.
-    """
-    discount_curve_id: Id
-    """
-    Discount role used to value premium, protection and settlement.
-    """
-    id: str
-    """
-    Authored identifier selected by trades using this fitted law.
-    """
-    index_id: str
-    """
-    Market identifier of the index pool.
-    """
-    index_version: int
-    """
-    Published version within the index series.
-    """
-    maturity: DateWire
-    """
-    Literal contractual maturity of the quoted tranche.
-    """
-    quote_id: str
-    """
-    Identifier of the original tranche quote.
-    """
-    series: int
-    """
-    Published index series.
-    """
-
 SurfaceExtrapolationPolicy: TypeAlias = Literal["error", "clamp"]
 """
 Extrapolation policy for volatility surface construction.
 """
-
-class SviParamsDict(TypedDict):
-    """
-    SVI (Stochastic Volatility Inspired) raw parameterization.
-
-    Represents one slice of the volatility surface at a fixed expiry
-    using five parameters that control the shape of the smile.
-    """
-
-    a: float
-    """
-    Overall variance level.
-    """
-    b: float
-    """
-    Slope of the wings.
-    """
-    m: float
-    """
-    Translation.
-    """
-    rho: float
-    """
-    Rotation / asymmetry parameter.
-    """
-    sigma: float
-    """
-    Smoothing parameter.
-    """
 
 SwapFrequency: TypeAlias = Literal["annual", "semi_annual", "quarterly"]
 """
@@ -3068,141 +2572,6 @@ SwaptionVolConvention: TypeAlias = Literal["normal"] | Literal["lognormal"] | Sw
 """
 Volatility quoting convention for swaptions.
 """
-
-class ToleranceConfigDict(TypedDict):
-    """
-    Numerical tolerance configuration for floating-point comparisons.
-
-    Provides the configurable epsilon for generic floating-point zero-checks.
-    The default is chosen to balance numerical stability with practical
-    precision requirements.
-    """
-
-    generic_epsilon: NotRequired[PositiveF64Wire]
-    """
-    Epsilon for generic floating-point comparisons (default: 1e-10).
-
-    Used for general numerical comparisons where higher tolerance is acceptable.
-    """
-
-class TraceEntryCashflowPv(TypedDict):
-    """
-    Cashflow present value breakdown
-    """
-
-    cashflow_amount: float
-    """
-    Cashflow amount (stored as f64 for JSON simplicity)
-    """
-    cashflow_currency: str
-    """
-    Cashflow currency
-    """
-    curve_id: str
-    """
-    Discount curve ID used
-    """
-    date: DateWire
-    """
-    Cashflow payment date (ISO8601)
-    """
-    discount_factor: float
-    """
-    Discount factor applied
-    """
-    kind: Literal["cashflow_pv"]
-    pv_amount: float
-    """
-    Present value of this cashflow
-    """
-    pv_currency: str
-    """
-    PV currency
-    """
-    survival_probability: NotRequired[float | None]
-    """
-    Conditional survival probability to the payment date, `S(date) / S(as_of)`.
-
-    Present for credit-risky valuations. Model default recovery is
-    attributed separately from the promised contractual payment.
-    """
-
-class TraceEntryComputationStep(TypedDict):
-    """
-    Generic computation step (extensible)
-    """
-
-    description: str
-    """
-    Step description
-    """
-    kind: Literal["computation_step"]
-    metadata: NotRequired[Any]
-    """
-    Arbitrary metadata (JSON object)
-    """
-    name: str
-    """
-    Step name
-    """
-
-TraceEntry: TypeAlias = TraceEntryCashflowPv | TraceEntryComputationStep
-"""
-Domain-specific trace entry types.
-
-Each variant captures relevant details for different types of computations:
-- Calibration: solver steps as generic computation steps
-- Pricing: cashflow-level PV breakdowns
-- Waterfall: step-by-step payment allocations
-"""
-
-class TrancheCorrelationBinding(TypedDict):
-    """
-    Exact contractual scope of one fitted base-correlation curve within an index.
-    """
-
-    copula_fingerprint: str
-    """
-    Canonical digest of the pricing copula, including its fitted-model parameters.
-    """
-    curve_id: Id
-    """
-    Exact market ID of the fitted detachment curve.
-    """
-    index_version: int
-    """
-    Published series version, starting at one.
-    """
-    maturity: DateWire
-    """
-    Literal contractual maturity before payment-date adjustment.
-    """
-    series: int
-    """
-    Published index series number.
-    """
-
-class TrancheCreditEvent(TypedDict):
-    """
-    Recognized principal loss and recovery at the close of one credit event date.
-    """
-
-    date: DateWire
-    """
-    Recognition date. The change affects opening outstanding the following day.
-    """
-    exited_issuers: list[str]
-    """
-    Original-roster issuer IDs exiting a named pool on this date. Empty for a homogeneous pool.
-    """
-    loss: float
-    """
-    Incremental recognized loss as a fraction of original pool principal.
-    """
-    recovered: float
-    """
-    Incremental recovered principal as a fraction of original pool principal.
-    """
 
 class ValidationConfigDict(TypedDict):
     """
@@ -3279,11 +2648,6 @@ ValidationMode: TypeAlias = Literal["warn", "error"]
 Runtime validation behavior for arbitrage/consistency checks.
 """
 
-VolInterpolationMode: TypeAlias = Literal["vol", "total_variance"]
-"""
-Interpolation contract for vol surfaces.
-"""
-
 class OptionVol(TypedDict):
     expiry: DateWire
     """
@@ -3292,10 +2656,6 @@ class OptionVol(TypedDict):
     id: QuoteId
     """
     Unique identifier for the quote.
-    """
-    option_type: OptionType
-    """
-    Option type (Call or Put).
     """
     strike: float
     """
@@ -3308,6 +2668,9 @@ class OptionVol(TypedDict):
     vol: float
     """
     Implied volatility in decimal units (for example, `0.20` for 20%).
+
+    Calls and puts at one strike share a Black implied volatility
+    under put-call parity, so the quote carries no payoff direction.
     """
 
 class VolQuoteOptionVol(TypedDict):
@@ -3317,28 +2680,86 @@ class VolQuoteOptionVol(TypedDict):
 
     option_vol: OptionVol
 
-VolQuoteType: TypeAlias = Literal["black_lognormal", "shifted_black_lognormal", "normal"]
-"""
-Quoting convention of the volatilities stored on a [`VolSurface`].
+class SwaptionVol(TypedDict):
+    convention: SwaptionConventionId
+    """
+    Option exercise conventions
+    """
+    expiry: DateWire
+    """
+    Option expiry
+    """
+    id: QuoteId
+    """
+    Unique identifier for the quote.
+    """
+    maturity: DateWire
+    """
+    Underlying swap maturity date
+    """
+    quote_type: VolQuoteType
+    """
+    Volatility quoting convention. Shifted Black quotes require a
+    `ShiftedLognormal` calibration plan supplying their displacement;
+    Hull-White calibration rejects them because its quote contract
+    carries no displacement.
+    """
+    strike: float
+    """
+    Strike rate
+    """
+    vol: float
+    """
+    Implied volatility in canonical decimal units: absolute rate
+    volatility for normal quotes and Black volatility for lognormal quotes.
+    """
 
-The same `vol_surface_id` channel is read by consumers with very different
-expectations: rates calibrations typically read normal (Bachelier, absolute)
-vols on an `expiry × tenor` ATM matrix, while equity/FX/swaption smile
-consumers read Black (lognormal, relative) vols on `expiry × strike`. The
-stored numbers are an order of magnitude apart (e.g. 0.008 normal vs 0.20
-Black), so misreading one as the other silently mis-prices. Tagging the
-quote type lets consumers enforce their convention via
-[`VolSurface::require_quote_type`].
-"""
+class VolQuoteSwaptionVol(TypedDict):
+    """
+    Interest rate swaption implied volatility quote.
+    """
 
-VolSurfaceAxis: TypeAlias = Literal["strike", "tenor"]
-"""
-Semantic meaning of the secondary axis on a [`VolSurface`].
+    swaption_vol: SwaptionVol
 
-Most option surfaces are defined on `expiry × strike`, but some calibration
-workflows materialize ATM matrices on `expiry × tenor`. Keeping the axis type
-explicit prevents consumers from accidentally interpreting tenor buckets as
-strikes.
+class CapFloorVol(TypedDict):
+    expiry: DateWire
+    """
+    Cap/floor maturity or caplet expiry.
+    """
+    id: QuoteId
+    """
+    Unique identifier for the quote.
+    """
+    is_cap: bool
+    """
+    `true` for cap, `false` for floor.
+    """
+    quote_type: VolQuoteType
+    """
+    Volatility quoting convention. Hull-White calibration accepts
+    normal and unshifted Black quotes; it rejects shifted Black
+    because this quote does not carry a displacement.
+    """
+    strike: float
+    """
+    Strike rate.
+    """
+    vol: float
+    """
+    Implied volatility in canonical decimal units: absolute rate
+    volatility for normal quotes and Black volatility for lognormal quotes.
+    """
+
+class VolQuoteCapFloorVol(TypedDict):
+    """
+    Interest rate cap/floor implied volatility quote.
+    """
+
+    cap_floor_vol: CapFloorVol
+
+VolQuote: TypeAlias = _host_VolQuote | VolQuoteOptionVol | VolQuoteSwaptionVol | VolQuoteCapFloorVol
+"""
+Option, swaption or cap/floor volatility quote.
 """
 
 class VolSurfaceSolveConfig(TypedDict):
@@ -3364,30 +2785,6 @@ class VolSurfaceSolveConfig(TypedDict):
     explanation.
 
     Default: `1e-3` (0.10 vol points in decimal vol).
-    """
-
-class VolatilityClockDict(TypedDict):
-    """
-    Explicit day-count clock translating calendar expiry dates into year fractions
-    relative to a surface or cube reference date.
-
-    Market data objects such as [`FxDeltaVolSurface`](crate::market_data::surfaces::FxDeltaVolSurface)
-    attach an optional `VolatilityClock` so downstream pricers can validate that
-    the surface anchor matches `as_of` and bridge between instrument day-counts
-    and surface variance time without silently assuming a day-count convention.
-    """
-
-    context: NotRequired[DayCountContextState]
-    """
-    Owned, canonicalized day-count context parameters.
-    """
-    day_count: DayCount
-    """
-    Day-count convention used to measure expiry times from `reference_date`.
-    """
-    reference_date: DateWire
-    """
-    Valuation reference date anchored to year fraction `0.0`.
     """
 
 XccyConventionId: TypeAlias = str
@@ -3576,162 +2973,6 @@ class CalibrationStepForward(TypedDict):
     underlying positive projection-factor evaluator.
     """
     kind: Literal["forward"]
-    method: NotRequired[CalibrationMethod]
-    """
-    Calibration method to use.
-
-    Forward curves require [`CalibrationMethod::GlobalSolve`], which is the
-    default (finite-difference Jacobian). Sequential bootstrap is rejected
-    because contractual off-grid reset intervals couple adjacent rates
-    through projection discount factors.
-    """
-
-class CalibrationStepHazard(TypedDict):
-    """
-    Hazard curve calibration.
-    """
-
-    id: str
-    """
-    Unique identifier for the object being calibrated in this step.
-    """
-    quote_set: str
-    """
-    Reference to a named quote set in the parent plan.
-    """
-    base_date: DateWire
-    """
-    Base date for the curve.
-    """
-    cds_valuation_convention: NotRequired[CdsValuationConvention | None]
-    """
-    Optional CDS valuation convention used by synthetic CDS instruments
-    during hazard calibration and rebootstrap.
-    """
-    currency: Currency
-    """
-    Currency of the curve.
-    """
-    curve_id: Id
-    """
-    Identifier for the hazard curve being built.
-    """
-    discount_curve_id: Id
-    """
-    Identifier for the discount curve to use.
-    """
-    doc_clause: NotRequired[str | None]
-    """
-    Optional CDS documentation-clause assertion.
-
-    Hazard schedule conventions come from the quote `CdsConventionKey`. When
-    this field is set, it must be consistent with those quote-derived
-    conventions (the exact clause, including its restructuring terms).
-    """
-    entity: str
-    """
-    Entity name.
-    """
-    kind: Literal["hazard"]
-    method: NotRequired[CalibrationMethod]
-    """
-    Calibration method to use.
-    """
-    notional: NotRequired[float]
-    """
-    Notional used to price synthetic CDS instruments during calibration.
-
-    Calibration normalizes residuals by notional, so this is typically left as
-    the unit-notional default unless you have a specific reason to change it.
-    """
-    recovery_rate: float
-    """
-    Required recovery-rate assumption as a decimal fraction in `[0, 1]`.
-    """
-    seniority: Seniority
-    """
-    Seniority of the debt. Authoring defaults to senior unsecured.
-    """
-
-class CalibrationStepInflation(TypedDict):
-    """
-    Inflation curve calibration.
-    """
-
-    id: str
-    """
-    Unique identifier for the object being calibrated in this step.
-    """
-    quote_set: str
-    """
-    Reference to a named quote set in the parent plan.
-    """
-    base_cpi: float
-    """
-    Explicit contractual reference CPI at the start date, after lag and interpolation.
-    This denominator is independent of the projection source's origin CPI.
-    """
-    base_date: DateWire
-    """
-    Valuation and calibration-instrument start date, independent of the source origin.
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Source-clock holiday calendar; required for business-day clocks.
-    """
-    currency: Currency
-    """
-    Currency of the curve.
-    """
-    curve_id: Id
-    """
-    Identifier for the inflation curve being built.
-    """
-    day_count: DayCount
-    """
-    Complete source-clock convention used for every projected anchor.
-    """
-    discount_curve_id: Id
-    """
-    Identifier for the discount curve to use.
-    """
-    extrapolation: ExtrapolationPolicy
-    """
-    Explicit scalar CPI tail policy, applied without lag or normalization.
-    """
-    index: str
-    """
-    Reference index (e.g. "USA-CPI-U").
-    """
-    interpolation: InterpStyle
-    """
-    Interpolation style for the curve.
-    """
-    kind: Literal["inflation"]
-    method: NotRequired[CalibrationMethod]
-    """
-    Calibration method to use.
-    """
-    notional: NotRequired[float]
-    """
-    Notional used to price synthetic inflation swaps during calibration.
-
-    Calibration normalizes residuals by notional, so this is typically left as
-    the unit-notional default unless you have a specific reason to change it.
-    """
-    observation_lag: str
-    """
-    Explicit contractual month observation lag (e.g. "3M"); "none" means zero months.
-    Overrides the quote convention's lag without changing the projection source origin.
-    """
-    source_base_cpi: float
-    """
-    Finite positive absolute CPI level at the projection source's origin.
-    """
-    source_base_date: DateWire
-    """
-    Explicit original date of the absolute CPI projection source.
-    """
 
 class CalibrationStepVolSurface(TypedDict):
     """
@@ -3878,147 +3119,6 @@ class CalibrationStepSwaptionVol(TypedDict):
     market-appropriate tolerance (e.g., 10–20 normal vol bp), not machine epsilon.
     Normal quotes use decimal rate per square-root year; Black quotes use
     dimensionless annual volatility. Errors are never scaled by vega.
-    """
-
-class CalibrationStepBaseCorrelation(TypedDict):
-    """
-    Base correlation calibration.
-    """
-
-    id: str
-    """
-    Unique identifier for the object being calibrated in this step.
-    """
-    quote_set: str
-    """
-    Reference to a named quote set in the parent plan.
-    """
-    base_date: DateWire
-    """
-    Base date for the calibration.
-    """
-    business_day_convention: NotRequired[BusinessDayConvention | None]
-    """
-    Business day convention for synthetic tranche schedule adjustments.
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Optional calendar identifier for schedule generation and date adjustments.
-    """
-    copula: CopulaSpec
-    """
-    Fixed dependence law used to infer all detachment correlations.
-    """
-    currency: Currency
-    """
-    Currency used for synthetic tranche pricing.
-    """
-    curve_id: Id
-    """
-    Explicit output ID, unique to this fitted index series, version and maturity.
-    """
-    date_regime: CdsDateRegime
-    """
-    Contractual date regime of the synthetic tranches (record
-    CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
-    Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
-    frequency and stub. Required; there is no default regime.
-    """
-    day_count: NotRequired[DayCount | None]
-    """
-    Day count convention for synthetic tranche premium accrual.
-    """
-    detachment_points: NotRequired[list[float]]
-    """
-    Expected tranche detachment points as decimals in `(0, 1]` (e.g. `0.03`
-    for 3%), the same unit as `CdsTrancheQuote.detachment`. When non-empty,
-    every quote must match one point and every point must be quoted.
-    """
-    discount_curve_id: Id
-    """
-    Discount curve identifier for pricing.
-    """
-    frequency: NotRequired[Tenor | None]
-    """
-    Payment frequency for synthetic tranches (e.g., quarterly).
-    """
-    index_id: str
-    """
-    Credit index identifier (e.g., CDX, iTraxx).
-    """
-    index_version: int
-    """
-    Published version of the series, starting at one.
-    """
-    kind: Literal["base_correlation"]
-    maturity: DateWire
-    """
-    Literal contractual maturity of every calibration tranche.
-    """
-    notional: NotRequired[float]
-    """
-    Notional used to price synthetic tranches during calibration.
-
-    Calibration can be expressed in upfront % terms, so this is typically left
-    as unit-notional unless you have a specific reason to change it.
-    """
-    series: int
-    """
-    Series number of the credit index.
-    """
-
-class CalibrationStepStudentT(TypedDict):
-    """
-    Student-t copula degrees of freedom calibration.
-    """
-
-    id: str
-    """
-    Unique identifier for the object being calibrated in this step.
-    """
-    quote_set: str
-    """
-    Reference to a named quote set in the parent plan.
-    """
-    base_date: DateWire
-    """
-    Valuation close used for quote accrual and protection.
-    """
-    correlation: float
-    """
-    Market-implied flat correlation for the tranche.
-    """
-    date_regime: CdsDateRegime
-    """
-    Contractual tranche schedule, matching the terms of the observed quote.
-    """
-    df_bounds: NotRequired[tuple[float, float] | list[float]]
-    """
-    Feasible domain for `df` as `(lower_bound, upper_bound)`.
-
-    Both bounds must be in `(2, 1e8]` and the lower bound must be strictly
-    smaller than the upper bound. A typical range is `(2.1, 50.0)`.
-    """
-    discount_curve_id: Id
-    """
-    Discounting source for settlement, premium and protection cashflows.
-    """
-    fit_id: str
-    """
-    Authored market ID for the fitted degrees of freedom and companion correlation basis.
-    """
-    initial_df: NotRequired[float]
-    """
-    Starting guess for degrees of freedom (typically 4-10).
-    """
-    kind: Literal["student_t"]
-    notional: float
-    """
-    Positive original pool notional in the tranche quote currency.
-    """
-    tranche_instrument_id: str
-    """
-    Identifier for the reference tranche instrument.
     """
 
 class CalibrationStepCapFloorHullWhite(TypedDict):
@@ -4195,10 +3295,6 @@ class CalibrationStepXccyBasis(TypedDict):
     only when explicitly requested.
     """
     kind: Literal["xccy_basis"]
-    method: NotRequired[CalibrationMethod]
-    """
-    Sequential bootstrap method. `GlobalSolve` is unsupported and rejected.
-    """
     rate_anchor_collateral: NotRequired[dict[str, Currency]]
     """
     Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.
@@ -4291,36 +3387,6 @@ class CapFloorCalibrationConfigDict(TypedDict):
     initial_guess: NotRequired[HullWhiteCalibrationParams | None]
     """
     Optional initial guess when solving both κ and σ.
-    """
-
-class CapFloorHullWhiteVolatilityPiecewise(TypedDict):
-    """
-    Right-continuous absolute volatility by ACT/365F time from the model's base date.
-    """
-
-    piecewise: PiecewiseConstantCurve
-
-CapFloorHullWhiteVolatility: TypeAlias = CapFloorHullWhiteVolatilityScalar | CapFloorHullWhiteVolatilityPiecewise
-"""
-Absolute short-rate volatility per square root ACT/365F model year.
-"""
-
-class CdsConventionKey(TypedDict):
-    """
-    Key to look up CDS conventions (Currency + DocClause).
-
-    CDS conventions are identified by both currency and documentation clause, as different
-    clauses have different market conventions. Used to look up [`CdsConventionSpec`](crate::market::conventions::CdsConventionSpec)
-    from the convention registry.
-    """
-
-    currency: Currency
-    """
-    The currency of the CDS.
-    """
-    doc_clause: CdsDocClause
-    """
-    The documentation clause (e.g. CR14, MM14).
     """
 
 class CdsQuoteCdsParSpread(TypedDict):
@@ -4498,220 +3564,6 @@ class CdsUpfrontParams(TypedDict):
     Signed upfront amount as a fraction of notional. Positive amounts are paid by the protection buyer.
     """
 
-class CreditIndexState(TypedDict):
-    """
-    Serializable state for credit index data.
-
-    Instead of serializing `Arc<Curve>` directly, we store curve IDs that
-    reference curves present in the `MarketContextState`.
-    """
-
-    base_correlation_curve_id: str
-    """
-    ID of the base correlation curve (must exist in context curves)
-    """
-    correlation_bindings: NotRequired[list[TrancheCorrelationBinding]]
-    """
-    Exact dated correlation sources for calibrated tranches of this index.
-    """
-    id: str
-    """
-    Unique identifier for this credit index
-    """
-    index_credit_curve_id: str
-    """
-    ID of the index hazard curve (must exist in context curves)
-    """
-    issuer_credit_curve_ids: NotRequired[dict[str, Any] | None]
-    """
-    Optional map of issuer ID → hazard curve ID
-    """
-    issuer_recovery_rates: NotRequired[dict[str, Any] | None]
-    """
-    Optional map of issuer ID → recovery rate
-    """
-    issuer_weights: NotRequired[dict[str, Any] | None]
-    """
-    Optional map of issuer ID → weight
-    """
-    num_constituents: int
-    """
-    Number of constituents
-    """
-    recovery_rate: float
-    """
-    Recovery rate
-    """
-
-class CurveStateHazard(TypedDict):
-    """
-    Hazard curve state
-    """
-
-    adjustment: NotRequired[PiecewiseLinearAdjustment | None]
-    """
-    Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
-    """
-    base: DateWire
-    """
-    Base date.
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Registered holiday calendar id of the business-day time axis.
-    """
-    currency: NotRequired[Currency | None]
-    """
-    Currency.
-    """
-    day_count: DayCount
-    """
-    Day count convention.
-    """
-    fx_policy: NotRequired[str | None]
-    """
-    Opaque FX policy stamp; see [`crate::market_data::term_structures::DiscountCurve::fx_policy`].
-    """
-    hazard_calibration: NotRequired[HazardCalibrationRecipe | None]
-    """
-    Exact calibration replay inputs.
-    """
-    id: str
-    """
-    Curve identifier.
-    """
-    issuer: NotRequired[str | None]
-    """
-    Optional issuer.
-    """
-    knot_points: list[tuple[float, float] | list[float]]
-    """
-    Strictly positive ending `(time_years, hazard_rate)` pillars.
-    """
-    recovery_rate: float
-    """
-    Recovery rate in `[0, 1]`.
-    """
-    seniority: NotRequired[Seniority | None]
-    """
-    Seniority.
-    """
-    source: NotRequired[HazardConditionSource | None]
-    """
-    Source coordinate anchor for conditioned curves.
-    """
-    type: Literal["hazard"]
-
-class CurveStateInflation(TypedDict):
-    """
-    Inflation curve state
-    """
-
-    base_date: DateWire
-    """
-    Anchor date represented by the `t = 0.0` CPI pillar.
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Optional registered holiday calendar identifier (`"brbd"`, `"usny+target2"`, etc.).
-    """
-    day_count: DayCount
-    """
-    Explicit day-count convention.
-    """
-    extrapolation: ExtrapolationPolicy
-    """
-    Explicit extrapolation policy (`flat`, `extend`, or `error`).
-    """
-    id: str
-    """
-    Curve identifier.
-    """
-    interp_style: InterpStyle
-    """
-    Explicit scalar interpolation style (`linear`, `cubic_hermite`, or `log_linear`).
-    """
-    knot_points: list[tuple[float, float] | list[float]]
-    """
-    Strictly increasing `(time_years, cpi_level)` pillars starting at `0.0`.
-    """
-    series: NotRequired[InflationSeries | None]
-    type: Literal["inflation"]
-
-class CurveStatePrice(TypedDict):
-    """
-    Price curve state
-    """
-
-    base: DateWire
-    """
-    Base date
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Registered holiday calendar for the source clock.
-    """
-    day_count: DayCount
-    """
-    Day count convention
-    """
-    extrapolation: ExtrapolationPolicy
-    """
-    Extrapolation policy
-    """
-    id: str
-    """
-    Curve identifier
-    """
-    interp_style: InterpStyle
-    """
-    Interpolation style
-    """
-    knot_points: list[tuple[float, float] | list[float]]
-    """
-    Time/value pairs used to construct the curve
-    """
-    level_kind: PriceCurveKind
-    """
-    Native level family.
-    """
-    type: Literal["price"]
-
-class CurveStateParametric(TypedDict):
-    """
-    Parametric curve state
-    """
-
-    adjustment: NotRequired[PiecewiseLinearAdjustment | None]
-    """
-    Accumulated continuous-zero shock adjustment on the source clock.
-    """
-    base_date: DateWire
-    """
-    Base date.
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Registered holiday calendar id for Bus/252.
-    """
-    day_count: DayCount
-    """
-    Day count convention.
-    """
-    id: str
-    """
-    Curve identifier.
-    """
-    model: NelsonSiegelModel
-    """
-    Validated Nelson-Siegel model parameters.
-    """
-    source_base_date: NotRequired[DateWire | None]
-    """
-    Original anchor date when the curve has been conditioned.
-    """
-    type: Literal["parametric"]
-
 class DependencyGraph(TypedDict):
     """
     Static dependency graph derived from a [`CalibrationEnvelope`].
@@ -4740,10 +3592,6 @@ class DiscountCurveSolveConfig(TypedDict):
     - Scan and finite-difference step sizes are finite and strictly positive
     """
 
-    allow_non_monotonic_final: NotRequired[bool | None]
-    """
-    Override final-curve monotonicity enforcement (None = policy-driven).
-    """
     bootstrap_seed_global_solve: NotRequired[bool]
     """
     Whether to use a sequential bootstrap to seed a global solve.
@@ -4791,27 +3639,6 @@ class DiscountCurveSolveConfig(TypedDict):
     Weighting scheme for global solve residuals.
     """
 
-class DiscountCurveTransform(TypedDict):
-    """
-    Source interpolation and a single accumulated transformation, never a chain
-    of nested curves. The adjustment is stored as its piecewise-linear derivative
-    so evaluating beyond a completed triangular shock does not subtract large
-    quadratic polynomials.
-    """
-
-    adjustment: PiecewiseLinearAdjustment
-    """
-    Cumulative derivative of the additive log-factor adjustment.
-    """
-    source_base_date: DateWire
-    """
-    Original, untransformed curve base date defining the source coordinate system.
-    """
-    source_points: list[tuple[float, float] | list[float]]
-    """
-    Original, untransformed interpolation pillars.
-    """
-
 class EnvelopeErrorStrictLoad(TypedDict):
     """
     Strict bounded contract loading rejected the request or result.
@@ -4849,55 +3676,41 @@ EnvelopeError: TypeAlias = (
 Errors surfaced when an envelope is invalid or calibration fails.
 """
 
-class ExplanationTrace(TypedDict):
+class FittedSlice(TypedDict):
     """
-    Container for detailed execution traces of financial computations.
+    Parameters a surface calibrator fitted to the quotes of one expiry.
 
-    Traces are organized by type (calibration, pricing, waterfall) and contain
-    a sequence of domain-specific entries. Traces can be serialized to JSON for
-    inspection, debugging, or audit purposes.
-
-    Mutation is intentionally single-threaded through `&mut self`. If multiple
-    workers need to append to one trace, wrap it in external synchronization and
-    keep ordering semantics explicit at the call site.
+    The SABR and SVI surface calibrators fit one smile per quoted expiry and
+    then sample those smiles onto the surface's target grid. The gridded
+    surface keeps only the sampled volatilities, so the fitted parameters are
+    recorded here, one entry per quoted expiry in increasing expiry order.
     """
 
-    entries: list[TraceEntry]
+    expiry: float
     """
-    Sequence of trace entries
+    Expiry of the quotes this slice was fitted to, as an Act/365F year
+    fraction from the calibration base date. This is a quoted expiry, not
+    necessarily a node of the surface's target expiry grid.
     """
-    truncated: NotRequired[bool | None]
+    iterations: int
     """
-    Whether the trace was truncated due to size limits
+    Solver iterations spent on this slice (all attempted starts for SABR).
+    The slice iterations sum to [`CalibrationReport::iterations`].
     """
-    type: str
+    max_relative_quote_error: NotRequired[float | None]
     """
-    Type of trace (e.g., "calibration", "pricing", "waterfall")
-    """
+    Largest `|model − market| / market` volatility error of the fitted
+    smile over this slice's quotes, as a decimal fraction of the quoted
+    volatility (`1e-4` is 0.01%). It measures the smile fit itself; the
+    report's residuals measure the gridded surface instead.
 
-class FittedSliceParametersSabr(TypedDict):
+    Present for SABR slices. Absent for SVI slices, whose fit reports no
+    per-slice error.
     """
-    SABR parameters (`alpha`, `beta`, `nu`, `rho` and the optional
-    displacement `shift`).
+    parameters: FittedSliceParameters
     """
-
-    sabr: SabrParameters
-
-class FittedSliceParametersSvi(TypedDict):
+    Fitted model parameters for this expiry.
     """
-    Raw SVI total-variance parameters (`a`, `b`, `rho`, `m`, `sigma`) in
-    log-moneyness `ln(K / F)`.
-    """
-
-    svi: SviParams
-
-FittedSliceParameters: TypeAlias = FittedSliceParametersSabr | FittedSliceParametersSvi
-"""
-Smile-model parameters fitted to one expiry slice of a volatility surface.
-
-The wire form is externally tagged by model: `{"sabr": {...}}` or
-`{"svi": {...}}`.
-"""
 
 class ForwardCurveSolveConfig(TypedDict):
     """
@@ -4924,86 +3737,6 @@ class ForwardCurveSolveConfig(TypedDict):
     weighting_scheme: NotRequired[ResidualWeightingScheme]
     """
     Weighting scheme for global solve residuals.
-    """
-
-class ForwardCurveTransform(TypedDict):
-    """
-    Source interpolation and a single accumulated transformation, never a chain
-    of nested curves. The adjustment is stored as its piecewise-linear derivative
-    so evaluating beyond a completed triangular shock does not subtract large
-    quadratic polynomials.
-    """
-
-    adjustment: PiecewiseLinearAdjustment
-    """
-    Cumulative derivative of the additive log-factor adjustment.
-    """
-    source_base_date: DateWire
-    """
-    Original, untransformed curve base date defining the source coordinate system.
-    """
-    source_points: list[tuple[float, float] | list[float]]
-    """
-    Original, untransformed interpolation pillars.
-    """
-
-class FxDeltaVolSurfaceDict(TypedDict):
-    """
-    Delta-quoted FX volatility surface.
-
-    Stores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,
-    25-delta arithmetic smile butterfly, optional 10-delta wings) together with
-    explicit currency pair, quote profile conventions, and optional [`VolatilityClock`].
-    Models-layer functions perform delta conversion and volatility evaluation.
-    """
-
-    atm_convention: FxAtmConvention
-    """
-    At-the-money strike convention.
-    """
-    atm_vols: list[float]
-    """
-    ATM delta-neutral straddle vols per expiry.
-    """
-    bf_10d: NotRequired[list[float] | None]
-    """
-    Optional 10-delta arithmetic smile butterfly per expiry.
-    """
-    bf_25d: list[float]
-    """
-    25-delta arithmetic smile butterfly per expiry.
-    """
-    butterfly_convention: FxButterflyConvention
-    """
-    Butterfly quote convention.
-    """
-    delta_convention: FxSurfaceDeltaConvention
-    """
-    Delta convention governing wing delta-to-strike conversion.
-    """
-    expiries: list[float]
-    """
-    Expiry times in years.
-    """
-    expiry_clock: NotRequired[VolatilityClock | None]
-    """
-    Optional volatility clock translating calendar expiry dates to `expiries`.
-    """
-    id: Id
-    """
-    Surface identifier.
-    """
-    pair: CurrencyPair
-    """
-    Currency pair (`base/quote`) matching quoted FX forward orientation.
-    """
-    rr_10d: NotRequired[list[float] | None]
-    """
-    Optional 10-delta risk reversal per expiry.
-    """
-    rr_25d: list[float]
-    """
-    25-delta risk reversal per expiry.
     """
 
 class HazardCurveSolveConfig(TypedDict):
@@ -5086,43 +3819,6 @@ class InflationCurveSolveConfig(TypedDict):
     """
     Weighting scheme for global solve residuals.
     """
-
-class InflationIndexDict(TypedDict):
-    """
-    Immutable monthly CPI/RPI observation snapshot at an explicit knowledge date `K`.
-
-    Stores strictly ordered, unique first-of-month [`InflationObservation`] records
-    whose `available_on` satisfies `reference_month <= available_on <= knowledge_date`,
-    together with distinct [`InflationExpectedRelease`] assumptions (`known_on <= knowledge_date`).
-    Empty histories are valid (allowing projection-only markets with release metadata).
-
-    Lookups ([`get_observation`](Self::get_observation) and
-    [`qualified_monthly_observation`](Self::qualified_monthly_observation)) are exact
-    by canonical first-of-month key and perform no lag, interpolation, carry, or
-    seasonal adjustment.
-    """
-
-    currency: Currency
-    """
-    Reporting currency association.
-    """
-    expected_releases: NotRequired[list[InflationExpectedRelease]]
-    """
-    Distinct strictly ascending monthly expected-release schedule assumptions.
-    """
-    id: str
-    """
-    Unique identifier.
-    """
-    knowledge_date: DateWire
-    """
-    Inclusive end-of-day snapshot knowledge cutoff date `K`.
-    """
-    observations: list[InflationObservation]
-    """
-    Strictly ascending canonical monthly fixing observations.
-    """
-    series: NotRequired[InflationSeries | None]
 
 class InflationSwap(TypedDict):
     convention: InflationSwapConventionId
@@ -5474,40 +4170,6 @@ class MarketDatumVolQuote(TypedDict):
     kind: Literal["vol_quote"]
     option_vol: OptionVol
 
-class SwaptionVol(TypedDict):
-    convention: SwaptionConventionId
-    """
-    Option exercise conventions
-    """
-    expiry: DateWire
-    """
-    Option expiry
-    """
-    id: QuoteId
-    """
-    Unique identifier for the quote.
-    """
-    maturity: DateWire
-    """
-    Underlying swap maturity date
-    """
-    quote_type: VolQuoteType
-    """
-    Volatility quoting convention. Shifted Black quotes require a
-    `ShiftedLognormal` calibration plan supplying their displacement;
-    Hull-White calibration rejects them because its quote contract
-    carries no displacement.
-    """
-    strike: float
-    """
-    Strike rate
-    """
-    vol: float
-    """
-    Implied volatility in canonical decimal units: absolute rate
-    volatility for normal quotes and Black volatility for lognormal quotes.
-    """
-
 class MarketDatumVolQuote1(TypedDict):
     """
     Interest rate swaption implied volatility quote.
@@ -5515,35 +4177,6 @@ class MarketDatumVolQuote1(TypedDict):
 
     kind: Literal["vol_quote"]
     swaption_vol: SwaptionVol
-
-class CapFloorVol(TypedDict):
-    expiry: DateWire
-    """
-    Cap/floor maturity or caplet expiry.
-    """
-    id: QuoteId
-    """
-    Unique identifier for the quote.
-    """
-    is_cap: bool
-    """
-    `true` for cap, `false` for floor.
-    """
-    quote_type: VolQuoteType
-    """
-    Volatility quoting convention. Hull-White calibration accepts
-    normal and unshifted Black quotes; it rejects shifted Black
-    because this quote does not carry a displacement.
-    """
-    strike: float
-    """
-    Strike rate.
-    """
-    vol: float
-    """
-    Implied volatility in canonical decimal units: absolute rate
-    volatility for normal quotes and Black volatility for lognormal quotes.
-    """
 
 class MarketDatumVolQuote2(TypedDict):
     """
@@ -5580,179 +4213,6 @@ class MarketDatumXccyQuote(TypedDict):
     Optional spot FX quote (quote currency per 1 unit of base currency).
     """
 
-class MarketDatumPrice(TypedDict):
-    """
-    Spot price for a single asset.
-    """
-
-    id: str
-    """
-    Stable identifier (e.g., asset ticker).
-    """
-    kind: Literal["price"]
-    scalar: MarketScalar
-    """
-    Scalar value (unitless or monetary).
-    """
-
-class MarketDatumFixingSeries(TypedDict):
-    """
-    Generic scalar time series (CPI, historical fixings, ...).
-    """
-
-    currency: NotRequired[Currency | None]
-    """
-    Optional currency
-    """
-    extrapolation: SeriesExtrapolation
-    """
-    Right-tail extrapolation policy
-    """
-    id: str
-    """
-    Series identifier
-    """
-    interpolation: SeriesInterpolation
-    """
-    Interpolation method
-    """
-    kind: Literal["fixing_series"]
-    observations: list[tuple[DateWire, float] | list[DateWire | float]]
-    """
-    Observations as (date, value) pairs
-    """
-
-class MarketDatumCreditIndex(TypedDict):
-    """
-    Credit-index reference state.
-    """
-
-    base_correlation_curve_id: str
-    """
-    ID of the base correlation curve (must exist in context curves)
-    """
-    correlation_bindings: NotRequired[list[TrancheCorrelationBinding]]
-    """
-    Exact dated correlation sources for calibrated tranches of this index.
-    """
-    id: str
-    """
-    Unique identifier for this credit index
-    """
-    index_credit_curve_id: str
-    """
-    ID of the index hazard curve (must exist in context curves)
-    """
-    issuer_credit_curve_ids: NotRequired[dict[str, Any] | None]
-    """
-    Optional map of issuer ID → hazard curve ID
-    """
-    issuer_recovery_rates: NotRequired[dict[str, Any] | None]
-    """
-    Optional map of issuer ID → recovery rate
-    """
-    issuer_weights: NotRequired[dict[str, Any] | None]
-    """
-    Optional map of issuer ID → weight
-    """
-    kind: Literal["credit_index"]
-    num_constituents: int
-    """
-    Number of constituents
-    """
-    recovery_rate: float
-    """
-    Recovery rate
-    """
-
-class MarketDatumFxVolSurface(TypedDict):
-    """
-    FX delta-vol surface.
-    """
-
-    atm_convention: FxAtmConvention
-    """
-    At-the-money strike convention.
-    """
-    atm_vols: list[float]
-    """
-    ATM delta-neutral straddle vols per expiry.
-    """
-    bf_10d: NotRequired[list[float] | None]
-    """
-    Optional 10-delta arithmetic smile butterfly per expiry.
-    """
-    bf_25d: list[float]
-    """
-    25-delta arithmetic smile butterfly per expiry.
-    """
-    butterfly_convention: FxButterflyConvention
-    """
-    Butterfly quote convention.
-    """
-    delta_convention: FxSurfaceDeltaConvention
-    """
-    Delta convention governing wing delta-to-strike conversion.
-    """
-    expiries: list[float]
-    """
-    Expiry times in years.
-    """
-    expiry_clock: NotRequired[VolatilityClock | None]
-    """
-    Optional volatility clock translating calendar expiry dates to `expiries`.
-    """
-    id: Id
-    """
-    Surface identifier.
-    """
-    kind: Literal["fx_vol_surface"]
-    pair: CurrencyPair
-    """
-    Currency pair (`base/quote`) matching quoted FX forward orientation.
-    """
-    rr_10d: NotRequired[list[float] | None]
-    """
-    Optional 10-delta risk reversal per expiry.
-    """
-    rr_25d: list[float]
-    """
-    25-delta risk reversal per expiry.
-    """
-
-class MarketDatumVolCube(TypedDict):
-    """
-    Generic vol cube.
-    """
-
-    expiries: list[float]
-    """
-    Option expiries in years, strictly increasing. Indexes the first axis.
-    """
-    expiry_clock: NotRequired[VolatilityClock | None]
-    forwards: list[float]
-    """
-    Row-major: forwards[expiry_idx * n_tenors + tenor_idx]
-    """
-    id: str
-    """
-    Identifier the cube is registered and looked up under.
-    """
-    interpolation_mode: VolInterpolationMode
-    """
-    How volatilities are interpolated between the cube's grid points.
-    """
-    kind: Literal["vol_cube"]
-    params: list[SabrParameterData]
-    """
-    Row-major: params[expiry_idx * n_tenors + tenor_idx]
-    """
-    tenors: list[float]
-    """
-    Underlying swap tenors in years, strictly increasing. Indexes the
-    second axis.
-    """
-
 MarketDatum: TypeAlias = (
     MarketDatumDeposit
     | MarketDatumFra
@@ -5782,34 +4242,6 @@ A single id-addressable input to the calibrator.
 Each variant is tagged via serde as `{"kind": "<snake_case_variant>", ...}`
 so callers can author flat heterogeneous lists in JSON/YAML.
 """
-
-class MarketFreshnessPolicy(TypedDict):
-    """
-    Audit metadata and freshness policy for calibration inputs.
-
-    The snapshot age is `as_of_timestamp - snapshot_timestamp`. Both instants
-    are caller inputs, so validation never reads the wall clock and the same
-    envelope always validates the same way.
-    """
-
-    as_of_timestamp: NotRequired[str | None]
-    """
-    RFC3339 instant at which freshness is assessed (normally the caller's
-    clock when it submits the envelope). Required with `snapshot_timestamp`
-    and `max_age_seconds`.
-    """
-    max_age_seconds: NotRequired[int | None]
-    """
-    Maximum permitted snapshot age in seconds, measured at `as_of_timestamp`.
-    """
-    quote_side: NotRequired[MarketQuoteSide]
-    """
-    Market side represented by quote values in the envelope.
-    """
-    snapshot_timestamp: NotRequired[str | None]
-    """
-    RFC3339 timestamp at which the quote snapshot was captured.
-    """
 
 MarketQuoteDeposit = TypedDict(
     "MarketQuoteDeposit",
@@ -6012,271 +4444,6 @@ class PiecewiseSigmaCalibrationConfigDict(TypedDict):
     Inclusive lower short-rate volatility search bound.
     """
 
-class PriorMarketObjectCapFloorHw1fModel(TypedDict):
-    """
-    Complete cap/floor Hull-White fit for its discount curve, projection curve and index.
-    """
-
-    base_date: DateWire
-    """
-    Valuation date at which the volatility clock starts.
-    """
-    kappa: float
-    """
-    Mean reversion in inverse model years, finite and positive.
-    """
-    key: CapFloorHullWhiteKey
-    """
-    Market roles identifying the fitted strip.
-    """
-    kind: Literal["cap_floor_hw1f_model"]
-    volatility: CapFloorHullWhiteVolatility
-    """
-    Volatility fitted together with this mean reversion.
-    """
-
-class PriorMarketObjectHazardCurve(TypedDict):
-    """
-    Pre-built default hazard-rate curve.
-    """
-
-    adjustment: NotRequired[PiecewiseLinearAdjustment | None]
-    """
-    Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
-    """
-    base: DateWire
-    """
-    Base date.
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Registered holiday calendar id of the business-day time axis.
-    """
-    currency: NotRequired[Currency | None]
-    """
-    Currency.
-    """
-    day_count: DayCount
-    """
-    Day count convention.
-    """
-    fx_policy: NotRequired[str | None]
-    """
-    Opaque FX policy stamp; see [`crate::market_data::term_structures::DiscountCurve::fx_policy`].
-    """
-    hazard_calibration: NotRequired[HazardCalibrationRecipe | None]
-    """
-    Exact calibration replay inputs.
-    """
-    id: str
-    """
-    Curve identifier.
-    """
-    issuer: NotRequired[str | None]
-    """
-    Optional issuer.
-    """
-    kind: Literal["hazard_curve"]
-    knot_points: list[tuple[float, float] | list[float]]
-    """
-    Strictly positive ending `(time_years, hazard_rate)` pillars.
-    """
-    recovery_rate: float
-    """
-    Recovery rate in `[0, 1]`.
-    """
-    seniority: NotRequired[Seniority | None]
-    """
-    Seniority.
-    """
-    source: NotRequired[HazardConditionSource | None]
-    """
-    Source coordinate anchor for conditioned curves.
-    """
-
-class PriorMarketObjectVolSurface(TypedDict):
-    """
-    Pre-built volatility surface (expiry x strike).
-    """
-
-    displacements: NotRequired[list[float] | None]
-    """
-    Additive displacements in forward/strike units, one per expiry for shifted Black quotes.
-    """
-    expiries: list[float]
-    """
-    Strictly positive option expiry times in years.
-    """
-    expiry_clock: NotRequired[VolatilityClock | None]
-    """
-    Optional calibration clock mapping calendar dates to source expiry year fractions.
-    """
-    flat: NotRequired[bool]
-    """
-    Marks a flat surface: its one stored node (expiry 1, secondary
-    coordinate 1) is the volatility at every expiry and every strike or
-    tenor. Written only when true; a surface without it is an observed grid.
-    """
-    id: str
-    """
-    Surface identifier.
-    """
-    interpolation_mode: VolInterpolationMode
-    """
-    Interpolation contract.
-    """
-    kind: Literal["vol_surface"]
-    quote_type: VolQuoteType
-    """
-    Quote convention.
-    """
-    secondary_axis: VolSurfaceAxis
-    """
-    Semantic meaning of the secondary axis.
-    """
-    secondary_values: list[float]
-    """
-    Secondary-axis coordinates (absolute strikes or positive underlying tenors).
-    """
-    vols_row_major: list[float]
-    """
-    Volatility values in row-major order.
-    """
-
-class RateCalibrationExecution(TypedDict):
-    """
-    Executed evaluator, resolved instruments and original outcome of a rate calibration.
-    """
-
-    accepted: bool
-    """
-    Whether the original fit passed its recorded acceptance policy.
-    """
-    bindings: list[RateQuoteBinding]
-    """
-    Resolved quote identities and maturities, in input order.
-    """
-    calibration_config: Any
-    """
-    Solver controls and residual acceptance thresholds used by the evaluator.
-    """
-    step_params: Any
-    """
-    Discount or projection evaluator parameters, including pricing dependencies.
-    """
-
-class RateCalibrationRecipe(TypedDict):
-    """
-    Benchmark conventions and quotes associated with a rate curve.
-    """
-
-    currency: Currency
-    """
-    Currency of the calibrated curve.
-    """
-    curve_day_count: DayCount
-    """
-    Day count used for the curve's time axis.
-    """
-    execution: NotRequired[RateCalibrationExecution | None]
-    """
-    Original execution evidence. A transcribed benchmark list has no qualified replay.
-    """
-    method: RateCalibrationMethod
-    """
-    Numerical calibration method.
-    """
-    ois_compounding: NotRequired[RateCalibrationOisCompounding | None]
-    """
-    Optional OIS floating-leg compounding override.
-    """
-    quotes: list[RateCalibrationQuote]
-    """
-    Complete typed quote set required for exact replay.
-    """
-    role: RateCalibrationCurveRole
-    """
-    Discount/projection role and linked curve identifier.
-    """
-
-class RoundingContext(TypedDict):
-    """
-    Snapshot of active rounding settings used for result stamping.
-
-    Instances are produced from a [`FinstackConfig`] via `RoundingContext::from` and persisted
-    alongside valuation results.
-    """
-
-    ingest_scale_by_currency: dict[str, int]
-    """
-    Validated ingest scale snapshot by currency code, with values in `0..=28`.
-    """
-    mode: NotRequired[RoundingMode | None]
-    """
-    Explicitly selected rounding mode; absent when none was selected.
-    """
-    output_scale_by_currency: dict[str, int]
-    """
-    Validated output scale snapshot by currency code, with values in `0..=28`.
-    """
-    tolerances: NotRequired[ToleranceConfig]
-    """
-    Tolerance settings snapshot for floating-point comparisons.
-    """
-    version: int
-    """
-    Schema version for forward compatibility.
-    """
-
-class ScalarTimeSeriesDict(TypedDict):
-    """
-    Date-indexed time series with flexible interpolation.
-
-    Provides lightweight storage for historical or forecast data with step or
-    linear interpolation. Unlike full term structures, this is optimized for
-    sparse, irregularly-spaced observations.
-
-    # Storage
-
-    Uses columnar format with parallel arrays:
-    - Dates stored as i32 (days since Unix epoch) for compact size
-    - Values stored as f64
-    - Binary search for O(log n) lookup
-
-    # Interpolation
-
-    - **Step**: Last observation carried forward (LOCF)
-    - **Linear**: Linear interpolation between observations
-
-    # Use Cases
-
-    - **Economic indicators**: GDP, unemployment rate, PMI
-    - **Credit metrics**: Historical credit spreads, CDS levels
-    - **Commodity fundamentals**: Inventory levels, production data
-    - **Any sparse time series**: Where full curve infrastructure is overkill
-    """
-
-    currency: NotRequired[Currency | None]
-    """
-    Optional currency
-    """
-    extrapolation: SeriesExtrapolation
-    """
-    Right-tail extrapolation policy
-    """
-    id: str
-    """
-    Series identifier
-    """
-    interpolation: SeriesInterpolation
-    """
-    Interpolation method
-    """
-    observations: list[tuple[DateWire, float] | list[DateWire | float]]
-    """
-    Observations as (date, value) pairs
-    """
-
 class StepParamsSwaptionVol(TypedDict):
     """
     Swaption volatility surface calibration.
@@ -6379,593 +4546,6 @@ StepParams: TypeAlias = (
 """
 Kind-tagged parameters of one calibration step, flattened into `CalibrationStep`.
 """
-
-class VolCubeDict(TypedDict):
-    """
-    SABR volatility cube on an expiry x tenor grid.
-
-    Each grid node stores a [`SabrParameterData`] and a forward rate. The
-    interpolation mode records how a models-layer evaluator should combine
-    nodes; core performs structural validation only.
-    """
-
-    expiries: list[float]
-    """
-    Option expiries in years, strictly increasing. Indexes the first axis.
-    """
-    expiry_clock: NotRequired[VolatilityClock | None]
-    forwards: list[float]
-    """
-    Row-major: forwards[expiry_idx * n_tenors + tenor_idx]
-    """
-    id: str
-    """
-    Identifier the cube is registered and looked up under.
-    """
-    interpolation_mode: VolInterpolationMode
-    """
-    How volatilities are interpolated between the cube's grid points.
-    """
-    params: list[SabrParameterData]
-    """
-    Row-major: params[expiry_idx * n_tenors + tenor_idx]
-    """
-    tenors: list[float]
-    """
-    Underlying swap tenors in years, strictly increasing. Indexes the
-    second axis.
-    """
-
-class VolQuoteSwaptionVol(TypedDict):
-    """
-    Interest rate swaption implied volatility quote.
-    """
-
-    swaption_vol: SwaptionVol
-
-class VolQuoteCapFloorVol(TypedDict):
-    """
-    Interest rate cap/floor implied volatility quote.
-    """
-
-    cap_floor_vol: CapFloorVol
-
-VolQuote: TypeAlias = _host_VolQuote | VolQuoteOptionVol | VolQuoteSwaptionVol | VolQuoteCapFloorVol
-"""
-Option, swaption or cap/floor volatility quote.
-"""
-
-class VolSurfaceDict(TypedDict):
-    """
-    Volatility surface defined on an expiry × secondary-coordinate grid.
-
-    Internally stores annual volatilities in row-major order as a boxed slice.
-    """
-
-    displacements: NotRequired[list[float] | None]
-    """
-    Additive displacements in forward/strike units, one per expiry for shifted Black quotes.
-    """
-    expiries: list[float]
-    """
-    Strictly positive option expiry times in years.
-    """
-    expiry_clock: NotRequired[VolatilityClock | None]
-    """
-    Optional calibration clock mapping calendar dates to source expiry year fractions.
-    """
-    flat: NotRequired[bool]
-    """
-    Marks a flat surface: its one stored node (expiry 1, secondary
-    coordinate 1) is the volatility at every expiry and every strike or
-    tenor. Written only when true; a surface without it is an observed grid.
-    """
-    id: str
-    """
-    Surface identifier.
-    """
-    interpolation_mode: VolInterpolationMode
-    """
-    Interpolation contract.
-    """
-    quote_type: VolQuoteType
-    """
-    Quote convention.
-    """
-    secondary_axis: VolSurfaceAxis
-    """
-    Semantic meaning of the secondary axis.
-    """
-    secondary_values: list[float]
-    """
-    Secondary-axis coordinates (absolute strikes or positive underlying tenors).
-    """
-    vols_row_major: list[float]
-    """
-    Volatility values in row-major order.
-    """
-
-class CalibrationValidationReportDict(TypedDict):
-    """
-    Structural validation findings and the static step dependency graph.
-    """
-
-    dependency_graph: DependencyGraph
-    """
-    Topological view of the steps' inputs and outputs.
-    """
-    errors: list[EnvelopeError]
-    """
-    All errors found in a single pass; empty if the envelope is valid.
-    """
-
-class CapFloorHullWhiteModel(TypedDict):
-    """
-    Complete fitted model for one cap/floor strip.
-    """
-
-    base_date: DateWire
-    """
-    Valuation date at which the volatility clock starts.
-    """
-    kappa: float
-    """
-    Mean reversion in inverse model years, finite and positive.
-    """
-    key: CapFloorHullWhiteKey
-    """
-    Market roles identifying the fitted strip.
-    """
-    volatility: CapFloorHullWhiteVolatility
-    """
-    Volatility fitted together with this mean reversion.
-    """
-
-class CurveStateDiscount(TypedDict):
-    """
-    Discount curve state
-    """
-
-    base: DateWire
-    """
-    Base date
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Registered holiday calendar id of the business-day time axis.
-    """
-    day_count: DayCount
-    """
-    Day count convention for discount time basis
-    """
-    extrapolation: ExtrapolationPolicy
-    """
-    Extrapolation policy
-    """
-    fx_policy: NotRequired[str | None]
-    """
-    Opaque FX policy stamp; see [`DiscountCurve::fx_policy`].
-    """
-    id: str
-    """
-    Curve identifier
-    """
-    interp_style: InterpStyle
-    """
-    Interpolation style
-    """
-    knot_points: list[tuple[float, float] | list[float]]
-    """
-    Time/value pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
-    """
-    rate_calibration: NotRequired[RateCalibrationRecipe | None]
-    """
-    Exact typed calibration replay recipe.
-    """
-    transform: NotRequired[DiscountCurveTransform | None]
-    """
-    Canonical source interpolation and accumulated continuous transformations.
-    """
-    type: Literal["discount"]
-
-class CurveStateForward(TypedDict):
-    """
-    Forward curve state
-    """
-
-    base: DateWire
-    """
-    Base date.
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Registered holiday calendar id of the business-day time axis.
-    """
-    day_count: DayCount
-    """
-    Day-count convention for projection factor time basis.
-    """
-    extrapolation: ExtrapolationPolicy
-    """
-    Extrapolation policy.
-    """
-    fx_policy: NotRequired[str | None]
-    """
-    Opaque FX policy stamp; see [`ForwardCurve::fx_policy`].
-    """
-    id: str
-    """
-    Curve identifier.
-    """
-    index_tenor: NotRequired[Tenor | None]
-    """
-    Optional index accrual tenor metadata.
-    """
-    interp_style: InterpStyle
-    """
-    Interpolation style.
-    """
-    knot_points: list[tuple[float, float] | list[float]]
-    """
-    Time/factor pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
-    """
-    rate_calibration: NotRequired[RateCalibrationRecipe | None]
-    """
-    Exact typed calibration replay recipe.
-    """
-    transform: NotRequired[ForwardCurveTransform | None]
-    """
-    Canonical source interpolation and accumulated continuous transformations.
-    """
-    type: Literal["forward"]
-
-CurveState: TypeAlias = (
-    CurveStateDiscount
-    | CurveStateForward
-    | CurveStateHazard
-    | CurveStateInflation
-    | CurveStateBaseCorrelation
-    | CurveStatePrice
-    | CurveStateParametric
-)
-"""
-Serializable state representation for any curve type.
-
-Produced when persisting market data snapshots through serde.
-"""
-
-class FittedSlice(TypedDict):
-    """
-    Parameters a surface calibrator fitted to the quotes of one expiry.
-
-    The SABR and SVI surface calibrators fit one smile per quoted expiry and
-    then sample those smiles onto the surface's target grid. The gridded
-    surface keeps only the sampled volatilities, so the fitted parameters are
-    recorded here, one entry per quoted expiry in increasing expiry order.
-    """
-
-    expiry: float
-    """
-    Expiry of the quotes this slice was fitted to, as an Act/365F year
-    fraction from the calibration base date. This is a quoted expiry, not
-    necessarily a node of the surface's target expiry grid.
-    """
-    iterations: int
-    """
-    Solver iterations spent on this slice (all attempted starts for SABR).
-    The slice iterations sum to [`CalibrationReport::iterations`].
-    """
-    max_relative_quote_error: NotRequired[float | None]
-    """
-    Largest `|model − market| / market` volatility error of the fitted
-    smile over this slice's quotes, as a decimal fraction of the quoted
-    volatility (`1e-4` is 0.01%). It measures the smile fit itself; the
-    report's residuals measure the gridded surface instead.
-
-    Present for SABR slices. Absent for SVI slices, whose fit reports no
-    per-slice error.
-    """
-    parameters: FittedSliceParameters
-    """
-    Fitted model parameters for this expiry.
-    """
-
-class PriorMarketObjectDiscountCurve(TypedDict):
-    """
-    Pre-built discount-factor curve.
-    """
-
-    base: DateWire
-    """
-    Base date
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Registered holiday calendar id of the business-day time axis.
-    """
-    day_count: DayCount
-    """
-    Day count convention for discount time basis
-    """
-    extrapolation: ExtrapolationPolicy
-    """
-    Extrapolation policy
-    """
-    fx_policy: NotRequired[str | None]
-    """
-    Opaque FX policy stamp; see [`DiscountCurve::fx_policy`].
-    """
-    id: str
-    """
-    Curve identifier
-    """
-    interp_style: InterpStyle
-    """
-    Interpolation style
-    """
-    kind: Literal["discount_curve"]
-    knot_points: list[tuple[float, float] | list[float]]
-    """
-    Time/value pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
-    """
-    rate_calibration: NotRequired[RateCalibrationRecipe | None]
-    """
-    Exact typed calibration replay recipe.
-    """
-    transform: NotRequired[DiscountCurveTransform | None]
-    """
-    Canonical source interpolation and accumulated continuous transformations.
-    """
-
-class PriorMarketObjectForwardCurve(TypedDict):
-    """
-    Pre-built forward-rate curve.
-    """
-
-    base: DateWire
-    """
-    Base date.
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Registered holiday calendar id of the business-day time axis.
-    """
-    day_count: DayCount
-    """
-    Day-count convention for projection factor time basis.
-    """
-    extrapolation: ExtrapolationPolicy
-    """
-    Extrapolation policy.
-    """
-    fx_policy: NotRequired[str | None]
-    """
-    Opaque FX policy stamp; see [`ForwardCurve::fx_policy`].
-    """
-    id: str
-    """
-    Curve identifier.
-    """
-    index_tenor: NotRequired[Tenor | None]
-    """
-    Optional index accrual tenor metadata.
-    """
-    interp_style: InterpStyle
-    """
-    Interpolation style.
-    """
-    kind: Literal["forward_curve"]
-    knot_points: list[tuple[float, float] | list[float]]
-    """
-    Time/factor pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
-    """
-    rate_calibration: NotRequired[RateCalibrationRecipe | None]
-    """
-    Exact typed calibration replay recipe.
-    """
-    transform: NotRequired[ForwardCurveTransform | None]
-    """
-    Canonical source interpolation and accumulated continuous transformations.
-    """
-
-PriorMarketObject: TypeAlias = (
-    PriorMarketObjectCapFloorHw1fModel
-    | PriorMarketObjectStudentTFit
-    | PriorMarketObjectDiscountCurve
-    | PriorMarketObjectForwardCurve
-    | PriorMarketObjectHazardCurve
-    | PriorMarketObjectInflationCurve
-    | PriorMarketObjectBaseCorrelationCurve
-    | PriorMarketObjectParametricCurve
-    | PriorMarketObjectPriceCurve
-    | PriorMarketObjectVolatilityIndexCurve
-    | PriorMarketObjectVolSurface
-)
-"""
-A pre-built calibrated market object.
-
-Variants are tagged via serde as `{"kind": "<snake_case_variant>", ...}` so
-callers can author flat heterogeneous lists in JSON/YAML. Each wrapped
-curve or surface contributes its own derived JSON Schema.
-"""
-
-class ResultsMeta(TypedDict):
-    """
-    Metadata bundle that accompanies valuation outputs.
-
-    The metadata is intentionally small so it can be attached to reports and
-    downstream data stores for reproducibility and audit trails.
-    """
-
-    fx_policy_applied: NotRequired[str | None]
-    """
-    Optional FX policy applied by the computing layer (human-readable key).
-    """
-    numeric_mode: str
-    """
-    Numeric engine mode used to produce the results.
-
-    Always [`NUMERIC_MODE_F64`] today; a plain string so result
-    envelopes stay wire-compatible across host languages.
-    """
-    parallel: NotRequired[bool]
-    """
-    Whether the producing computation ran in parallel.
-
-    Serial results omit the field entirely so existing payloads and golden
-    files stay byte-identical.
-    """
-    rounding: RoundingContext
-    """
-    Rounding context snapshot applied to IO boundaries.
-    """
-    timestamp: NotRequired[str | None]
-    """
-    Timestamp when result was computed (ISO 8601 format).
-    Useful for audit trails and reproducibility.
-    """
-    version: NotRequired[str | None]
-    """
-    Finstack Quant library version used to produce the result.
-    """
-
-class CalibrationReportDict(TypedDict):
-    """
-    Detailed report of a calibration exercise.
-
-    Consolidates success status, residuals, convergence diagnostics, and optional
-    tracing information. Used by the calibration engine to return results and
-    by risk systems to audit calibration quality.
-    """
-
-    convergence_reason: str
-    """
-    Human-readable reason for convergence or failure.
-    """
-    diagnostics: NotRequired[CalibrationDiagnostics | None]
-    """
-    Optional calibration diagnostics (condition number, per-quote quality, etc.).
-
-    Only populated when `CalibrationConfig::compute_diagnostics` is `true`.
-    Provides detailed information about the quality and stability of the
-    calibration for debugging, auditing, and monitoring purposes.
-    """
-    explanation: NotRequired[ExplanationTrace | None]
-    """
-    Optional detailed trace of the calibration steps (enabled via config).
-    """
-    fitted_slices: NotRequired[list[FittedSlice]]
-    """
-    Smile parameters fitted per quoted expiry, in increasing expiry order.
-
-    Populated by the equity SABR (`vol_surface`) and SVI (`svi_surface`)
-    surface calibrators, whose gridded output surface does not retain the
-    fitted parameters. Empty for every other calibrator, including the
-    swaption SABR cube, which stores its node parameters on the cube.
-    """
-    iterations: int
-    """
-    Number of solver iterations or function evaluations.
-    """
-    max_residual: float
-    """
-    Maximum absolute residual across all instruments, in the residual
-    units of the calibrator that produced this report (raw units for a
-    step report; the largest step `max_residual` for a plan report).
-    """
-    max_residual_ratio: NotRequired[float | None]
-    """
-    Plan-level only: maximum `|residual| / step_tolerance` ratio across
-    every quote of every step. `None` on per-step reports.
-    """
-    metadata: dict[str, str]
-    """
-    Domain-specific metadata (e.g., "type": "yield_curve").
-    """
-    model_version: NotRequired[str | None]
-    """
-    Optional model/methodology version used for this calibration.
-
-    Used for audit trails and regulatory compliance. Examples:
-    - "ISDA Standard Model v1.8.2" for CDS hazard curve calibration
-    - "Multi-curve OIS discounting" for discount curve calibration
-    - "SABR v1.0" for volatility surface calibration
-    """
-    objective_value: float
-    """
-    Final objective function value (usually RMSE).
-    """
-    residual_units: NotRequired[ResidualUnits | None]
-    """
-    Units of [`Self::residuals`], [`Self::max_residual`] and [`Self::rmse`].
-
-    Set by every calibrator in this crate. `None` on reports built directly
-    through [`Self::new`] or `Self::for_type_with_tolerance` without a solver.
-    Missing units are unknown; metadata does not supply a fallback.
-    """
-    residuals: dict[str, float]
-    """
-    Final residuals (fitting errors) by instrument identifier.
-    """
-    results_meta: NotRequired[ResultsMeta]
-    """
-    Results metadata (timestamp, software version, etc.).
-    """
-    rmse: float
-    """
-    Root mean square error of all residuals, in the same units as
-    [`Self::max_residual`].
-    """
-    rmse_ratio: NotRequired[float | None]
-    """
-    Plan-level only: root mean square of `|residual| / step_tolerance`
-    across every quote of every step. `None` on per-step reports.
-    """
-    solver_config: NotRequired[SolverConfig]
-    """
-    Solver configuration used during this calibration run.
-    """
-    solver_method: NotRequired[SolverMethod | None]
-    """
-    Numerical procedure that produced this report.
-
-    Set by every calibrator in this crate. `None` only on reports built
-    directly through [`Self::new`] or `Self::for_type_with_tolerance`
-    without a solver.
-    """
-    success: bool
-    """
-    User-facing success flag. True only if both fitting and validation passed.
-    """
-    success_tolerance: NotRequired[float | None]
-    """
-    Configured tolerance used to determine [`Self::success`] from residuals.
-
-    Set by `Self::for_type_with_tolerance`; `None` for reports built via [`Self::new`]
-    directly (no tolerance gate applied). This is the typed source of truth for the
-    success-gate tolerance; it is distinct from `solver_config.tolerance()`, which controls
-    when the numerical root-finder stops.
-    """
-    validation_error: NotRequired[str | None]
-    """
-    Optional details on validation failures.
-    """
-    validation_passed: NotRequired[bool]
-    """
-    Whether the calibrated market object passed all validation checks.
-    """
-    worst_quote_id: NotRequired[str | None]
-    """
-    Identifier of the quote with the largest absolute residual.
-
-    Derived from `residuals`. `None` only when `residuals` is empty. This
-    is the quote a user should look at first when a step fails to
-    converge — the input most likely to fix.
-    """
-    worst_quote_residual: NotRequired[float | None]
-    """
-    Signed residual of [`Self::worst_quote_id`].
-    """
 
 class CalibrationConfigDict(TypedDict):
     """
@@ -7110,17 +4690,6 @@ class CalibrationConfigDict(TypedDict):
     Volatility-surface specific solver configuration (SABR and SVI).
     """
 
-CalibrationEnvelopeDict = TypedDict(
-    "CalibrationEnvelopeDict",
-    {
-        "$schema": NotRequired[str | None],
-        "market_data": NotRequired[list[MarketDatum]],
-        "plan": "CalibrationPlan",
-        "prior_market": NotRequired[list[PriorMarketObject]],
-        "schema": CalibrationSchema,
-    },
-)
-
 class CalibrationPlanDict(TypedDict):
     """
     A calibration plan containing quote sets and execution steps.
@@ -7150,6 +4719,144 @@ class CalibrationPlanDict(TypedDict):
     steps: list[CalibrationStep]
     """
     Sequence of calibration steps to execute.
+    """
+
+class CalibrationReportDict(TypedDict):
+    """
+    Detailed report of a calibration exercise.
+
+    Consolidates success status, residuals, convergence diagnostics, and optional
+    tracing information. Used by the calibration engine to return results and
+    by risk systems to audit calibration quality.
+    """
+
+    convergence_reason: str
+    """
+    Human-readable reason for convergence or failure.
+    """
+    diagnostics: NotRequired[CalibrationDiagnostics | None]
+    """
+    Optional calibration diagnostics (condition number, per-quote quality, etc.).
+
+    Only populated when `CalibrationConfig::compute_diagnostics` is `true`.
+    Provides detailed information about the quality and stability of the
+    calibration for debugging, auditing, and monitoring purposes.
+    """
+    explanation: NotRequired[ExplanationTrace | None]
+    """
+    Optional detailed trace of the calibration steps (enabled via config).
+    """
+    fitted_slices: NotRequired[list[FittedSlice]]
+    """
+    Smile parameters fitted per quoted expiry, in increasing expiry order.
+
+    Populated by the equity SABR (`vol_surface`) and SVI (`svi_surface`)
+    surface calibrators, whose gridded output surface does not retain the
+    fitted parameters. Empty for every other calibrator, including the
+    swaption SABR cube, which stores its node parameters on the cube.
+    """
+    iterations: int
+    """
+    Number of solver iterations or function evaluations.
+    """
+    max_residual: float
+    """
+    Maximum absolute residual across all instruments, in the residual
+    units of the calibrator that produced this report (raw units for a
+    step report; the largest step `max_residual` for a plan report).
+    """
+    max_residual_ratio: NotRequired[float | None]
+    """
+    Plan-level only: maximum `|residual| / step_tolerance` ratio across
+    every quote of every step. `None` on per-step reports.
+    """
+    metadata: dict[str, str]
+    """
+    Domain-specific metadata (e.g., "type": "yield_curve").
+    """
+    model_version: NotRequired[str | None]
+    """
+    Optional model/methodology version used for this calibration.
+
+    Used for audit trails and regulatory compliance. Examples:
+    - "ISDA Standard Model v1.8.2" for CDS hazard curve calibration
+    - "Multi-curve OIS discounting" for discount curve calibration
+    - "SABR v1.0" for volatility surface calibration
+    """
+    objective_value: float
+    """
+    Final objective function value (usually RMSE).
+    """
+    residual_units: NotRequired[ResidualUnits | None]
+    """
+    Units of [`Self::residuals`], [`Self::max_residual`] and [`Self::rmse`].
+
+    Set by every calibrator in this crate. `None` on reports built directly
+    through [`Self::new`] or `Self::for_type_with_tolerance` without a solver.
+    Missing units are unknown; metadata does not supply a fallback.
+    """
+    residuals: dict[str, float]
+    """
+    Final residuals (fitting errors) by instrument identifier.
+    """
+    results_meta: NotRequired[ResultsMeta]
+    """
+    Results metadata (timestamp, software version, etc.).
+    """
+    rmse: float
+    """
+    Root mean square error of all residuals, in the same units as
+    [`Self::max_residual`].
+    """
+    rmse_ratio: NotRequired[float | None]
+    """
+    Plan-level only: root mean square of `|residual| / step_tolerance`
+    across every quote of every step. `None` on per-step reports.
+    """
+    solver_config: NotRequired[SolverConfig]
+    """
+    Solver configuration used during this calibration run.
+    """
+    solver_method: NotRequired[SolverMethod | None]
+    """
+    Numerical procedure that produced this report.
+
+    Set by every calibrator in this crate. `None` only on reports built
+    directly through [`Self::new`] or `Self::for_type_with_tolerance`
+    without a solver.
+    """
+    success: bool
+    """
+    User-facing success flag. True only if both fitting and validation passed.
+    """
+    success_tolerance: NotRequired[float | None]
+    """
+    Configured tolerance used to determine [`Self::success`] from residuals.
+
+    Set by `Self::for_type_with_tolerance`; `None` for reports built via [`Self::new`]
+    directly (no tolerance gate applied). This is the typed source of truth for the
+    success-gate tolerance; it is distinct from `solver_config.tolerance()`, which controls
+    when the numerical root-finder stops.
+    """
+    validation_error: NotRequired[str | None]
+    """
+    Optional details on validation failures.
+    """
+    validation_passed: NotRequired[bool]
+    """
+    Whether the calibrated market object passed all validation checks.
+    """
+    worst_quote_id: NotRequired[str | None]
+    """
+    Identifier of the quote with the largest absolute residual.
+
+    Derived from `residuals`. `None` only when `residuals` is empty. This
+    is the quote a user should look at first when a step fails to
+    converge — the input most likely to fix.
+    """
+    worst_quote_residual: NotRequired[float | None]
+    """
+    Signed residual of [`Self::worst_quote_id`].
     """
 
 class CalibrationResult(TypedDict):
@@ -7188,132 +4895,30 @@ class CalibrationResultEnvelopeDict(TypedDict):
     Schema marker; current writers emit [`CALIBRATION_SCHEMA`].
     """
 
-class HierarchyNode(TypedDict):
+class CalibrationValidationReportDict(TypedDict):
     """
-    A single node within [`MarketDataHierarchy`].
-
-    Nodes can contain tags (key-value pairs for filtering), ordered child entries,
-    and typed [`MarketDataTarget`] associations.
+    Structural validation findings and the static step dependency graph.
     """
 
-    children: NotRequired[list[HierarchyNodeEntry]]
+    dependency_graph: DependencyGraph
     """
-    Ordered child entries at this level.
+    Topological view of the steps' inputs and outputs.
     """
-    tags: NotRequired[dict[str, str]]
+    errors: list[EnvelopeError]
     """
-    Metadata tags for tag-filter selection.
-    """
-    targets: NotRequired[list[MarketDataTarget]]
-    """
-    Typed market-data targets stored directly at this node in authored order.
+    All errors found in a single pass; empty if the envelope is valid.
     """
 
-class HierarchyNodeEntry(TypedDict):
-    """
-    Named child or root entry preserving authored sequence order at a hierarchy level.
-    """
-
-    name: str
-    """
-    Exact node segment name at this hierarchy level.
-    """
-    node: HierarchyNode
-    """
-    Node metadata tags, child entries, and typed market-data associations.
-    """
-
-class MarketContextState(TypedDict):
-    """
-    Complete serializable state of a MarketContext.
-
-    Provides a stable, versioned snapshot of all market data that can be
-    persisted to JSON and reconstructed deterministically.
-    """
-
-    cap_floor_hw1f_models: NotRequired[list[CapFloorHullWhiteModel]]
-    """
-    Complete cap/floor calibrations in deterministic market-role order.
-    """
-    credit_indices: list[CreditIndexState]
-    """
-    Credit index aggregates (references curves by ID)
-    """
-    curves: list[CurveState]
-    """
-    All curves (discount, forward, hazard, inflation, base correlation)
-    """
-    dividends: list[DividendSchedule]
-    """
-    Dividend schedules
-    """
-    fx: NotRequired[FxMatrixState | None]
-    """
-    FX matrix state (optional)
-    """
-    fx_delta_vol_surfaces: list[FxDeltaVolSurface]
-    """
-    FX delta-quoted volatility surfaces
-    """
-    hierarchy: MarketDataHierarchy | None
-    """
-    Market data hierarchy snapshot, or `null` when no hierarchy is configured.
-
-    The key is mandatory but its value is nullable: `deserialize_with` makes
-    serde demand the key, and the struct-level `required` extension keeps it
-    mandatory in the schema without stripping the `null` branch.
-    """
-    inflation_indices: list[InflationIndex]
-    """
-    Inflation indices
-    """
-    overnight_projections: NotRequired[dict[str, OvernightProjection]]
-    """
-    Overnight roles by authoritative discount source, including conditioned and directly shocked curves.
-    """
-    prices: dict[str, MarketScalar]
-    """
-    Market scalars and prices
-    """
-    published_fixings: NotRequired[dict[str, DateWire]]
-    """
-    Exact benchmark IDs whose scheduled publication was available on the recorded date.
-    """
-    schema_version: SchemaVersion
-    """
-    Required schema version. Only version `1` is accepted.
-    """
-    series: list[ScalarTimeSeries]
-    """
-    Generic time series
-    """
-    student_t_fits: NotRequired[list[StudentTFit]]
-    """
-    Dated single-tranche Student-t fits in authored ID order.
-    """
-    surfaces: list[VolSurface]
-    """
-    Volatility surfaces
-    """
-    vol_cubes: list[VolCube]
-    """
-    SABR volatility cubes
-    """
-
-class MarketDataHierarchy(TypedDict):
-    """
-    Top-level market-data hierarchy containing ordered root entries.
-
-    Each root represents a major organizational branch (such as `"Rates"`,
-    `"Credit"`, `"FX"`, `"Equity"`, or `"Volatility"`). Roots and child levels
-    use explicit name/node entry arrays so numeric-looking names retain their
-    authored sequence across Rust, Python, and JavaScript.
-    """
-
-    roots: list[HierarchyNodeEntry]
-    """
-    Top-level ordered `(name, node)` entries.
-    """
+CalibrationEnvelopeDict = TypedDict(
+    "CalibrationEnvelopeDict",
+    {
+        "$schema": NotRequired[str | None],
+        "market_data": NotRequired[list[MarketDatum]],
+        "plan": CalibrationPlan,
+        "prior_market": NotRequired[list[PriorMarketObject]],
+        "schema": CalibrationSchema,
+    },
+)
 
 CalibrationConfig: TypeAlias = _host_CalibrationConfig | CalibrationConfigDict
 
@@ -7335,43 +4940,17 @@ CapFloorQuote: TypeAlias = _host_CapFloorQuote | CapFloorQuoteDict
 
 CdsTrancheQuote: TypeAlias = _host_CdsTrancheQuote | CdsTrancheQuoteDict
 
-FxDeltaVolSurface: TypeAlias = _host_FxDeltaVolSurface | FxDeltaVolSurfaceDict
-
-HullWhiteCalibrationParams: TypeAlias = _host_HullWhiteCalibrationParams | HullWhiteCalibrationParamsDict
-
-InflationExpectedRelease: TypeAlias = _host_InflationExpectedRelease | InflationExpectedReleaseDict
-
-InflationIndex: TypeAlias = _host_InflationIndex | InflationIndexDict
-
-InflationObservation: TypeAlias = _host_InflationObservation | InflationObservationDict
-
 PiecewiseSigmaCalibrationConfig: TypeAlias = _host_PiecewiseSigmaCalibrationConfig | PiecewiseSigmaCalibrationConfigDict
 
 QuoteQuality: TypeAlias = _host_QuoteQuality | QuoteQualityDict
 
 RateBounds: TypeAlias = _host_RateBounds | RateBoundsDict
 
-SabrParameterData: TypeAlias = _host_SabrParameterData | SabrParameterDataDict
-
-SabrParameters: TypeAlias = _host_SabrParameters | SabrParametersDict
-
-ScalarTimeSeries: TypeAlias = _host_ScalarTimeSeries | ScalarTimeSeriesDict
-
 SolverConfig: TypeAlias = _host_SolverConfig | SolverConfigDict
-
-SviParams: TypeAlias = _host_SviParams | SviParamsDict
 
 SwaptionQuote: TypeAlias = _host_SwaptionQuote | SwaptionQuoteDict
 
-ToleranceConfig: TypeAlias = _host_ToleranceConfig | ToleranceConfigDict
-
 ValidationConfig: TypeAlias = _host_ValidationConfig | ValidationConfigDict
-
-VolCube: TypeAlias = _host_VolCube | VolCubeDict
-
-VolSurface: TypeAlias = _host_VolSurface | VolSurfaceDict
-
-VolatilityClock: TypeAlias = _host_VolatilityClock | VolatilityClockDict
 
 XccyQuote: TypeAlias = _host_XccyQuote | XccyQuoteDict
 
@@ -7422,13 +5001,10 @@ __all__ = [
     "FloatingLegCompounding",
     "ForwardCurveSolveConfig",
     "ForwardCurveTransform",
-    "FxAtmConvention",
-    "FxButterflyConvention",
     "FxConfig",
     "FxConversionPolicy",
     "FxDeltaVolSurface",
     "FxMatrixState",
-    "FxSurfaceDeltaConvention",
     "HazardCalibrationInput",
     "HazardCalibrationRecipe",
     "HazardConditionSource",
@@ -7452,11 +5028,9 @@ __all__ = [
     "MarketDatum",
     "MarketFreshnessPolicy",
     "MarketQuote",
-    "MarketQuoteSide",
     "MarketScalar",
     "NelsonSiegelModel",
     "NsVariant",
-    "OptionType",
     "OvernightProjection",
     "PiecewiseConstantCurve",
     "PiecewiseLinearAdjustment",

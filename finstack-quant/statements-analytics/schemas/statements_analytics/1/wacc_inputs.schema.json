@@ -10,6 +10,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Capital-structure inputs of a weighted-average cost of capital calculation.",
+  "examples": [
+    {
+      "cost_of_debt": 0.06,
+      "cost_of_equity": 0.1,
+      "debt_weight": "0.4",
+      "equity_weight": "0.6",
+      "tax_rate": 0.25
+    }
+  ],
   "properties": {
     "cost_of_debt": {
       "description": "**Pre-tax** cost of debt in decimal form: the marginal borrowing yield\nbefore the tax shield (`0.06` means `6%`).",

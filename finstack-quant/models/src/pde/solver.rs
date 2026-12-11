@@ -5,13 +5,16 @@
 //! [`PdeSolution`] with the solution values and interpolation.
 
 use super::boundary::BoundaryCondition;
-use super::exercise::{EarlyExercise, ExerciseType};
+use super::exercise::{EarlyExercise, ExerciseType, PenaltyScratch};
 use super::grid::Grid1D;
-use super::operator::TridiagOperator;
+use super::operator::{ThomasFactor, TridiagOperator};
 use super::problem::PdeProblem1D;
-use super::stepper::ThetaStepper;
-use super::stepper::{sqrt_graded_time_levels, theta_step};
+use super::stepper::{ThetaStepper, sqrt_graded_time_levels};
 use finstack_quant_core::{Error, Result};
+
+/// Maximum number of pre-factored `alpha.to_bits()` entries cached during a
+/// single time-homogeneous 1D solve in [`Solver1D::march_theta`].
+const MAX_FACTOR1D_SLOTS: usize = 6;
 
 /// Builder for constructing a [`Solver1D`] with a fluent API.
 ///
@@ -148,11 +151,11 @@ impl Solver1D {
     ///   steps, a `Degenerate` boundary is supplied on a 1D edge, a Bermudan
     ///   exercise time is invalid or unaligned, or a step width is non-positive.
     /// - [`Error::Internal`] if a tridiagonal solve encounters a degenerate pivot.
-    pub fn solve(&self, problem: &dyn PdeProblem1D, maturity: f64) -> Result<PdeSolution> {
-        // Validate maturity / step count up front — a non-positive or
-        // non-finite maturity, or zero steps, would otherwise yield a
-        // degenerate "solution" (a NaN time grid, or the bare terminal payoff
-        // with no time evolution). The `is_finite` check also rejects NaN.
+    pub fn solve<P: PdeProblem1D + ?Sized>(
+        &self,
+        problem: &P,
+        maturity: f64,
+    ) -> Result<PdeSolution> {
         if !maturity.is_finite() || maturity <= 0.0 {
             return Err(Error::Validation(format!(
                 "PDE solve requires a strictly positive maturity, got {maturity:e}"
@@ -237,56 +240,144 @@ impl Solver1D {
 
     /// March with the configured theta stepper, projecting onto the payoff on
     /// each Bermudan exercise date.
-    fn march_theta(&self, problem: &dyn PdeProblem1D, levels: &[f64], u: &mut [f64]) -> Result<()> {
-        let mut cached_op = problem
-            .is_time_homogeneous()
-            .then(|| TridiagOperator::assemble(problem, &self.grid, levels[0]));
-        for (i, pair) in levels.windows(2).enumerate() {
-            let (t_from, t_to) = (pair[0], pair[1]);
-            theta_step(
-                problem,
-                &self.grid,
-                u,
-                (t_from, t_to),
-                self.stepper.theta_at(i),
-                cached_op.as_mut(),
-            )?;
-            let Some(exercise) = &self.exercise else {
-                continue;
-            };
-            if !exercise.is_exercise_time(t_to) {
-                continue;
+    fn march_theta<P: PdeProblem1D + ?Sized>(
+        &self,
+        problem: &P,
+        levels: &[f64],
+        u: &mut [f64],
+    ) -> Result<()> {
+        let n = u.len();
+        let mut rhs = vec![0.0; n];
+
+        if problem.is_time_homogeneous() {
+            let mut cached_op = TridiagOperator::assemble(problem, &self.grid, levels[0]);
+            let mut factor_cache: Vec<ThomasFactor> = Vec::with_capacity(MAX_FACTOR1D_SLOTS);
+            let mut next_evict = 0_usize;
+
+            for (i, pair) in levels.windows(2).enumerate() {
+                let (t_from, t_to) = (pair[0], pair[1]);
+                let dt = t_from - t_to;
+                let theta = self.stepper.theta_at(i);
+                if !dt.is_finite() || dt <= 0.0 || !theta.is_finite() {
+                    return Err(Error::Validation(format!(
+                        "invalid time step: dt = {dt:e} must be strictly positive (t_from={t_from:e}, t_to={t_to:e})"
+                    )));
+                }
+
+                let beta = (1.0 - theta) * dt;
+                let alpha = theta * dt;
+                if beta != 0.0 {
+                    cached_op.set_boundary_rhs(
+                        problem.lower_boundary(t_from),
+                        problem.upper_boundary(t_from),
+                    );
+                    cached_op.apply_explicit_into(beta, u, &mut rhs);
+                } else {
+                    for (dst, &src) in rhs.iter_mut().zip(u.iter()) {
+                        *dst = src + 0.0;
+                    }
+                }
+
+                cached_op
+                    .set_boundary_rhs(problem.lower_boundary(t_to), problem.upper_boundary(t_to));
+                cached_op.add_implicit_corrections(alpha, &mut rhs);
+
+                let alpha_bits = alpha.to_bits();
+                if let Some(pos) = factor_cache
+                    .iter()
+                    .position(|f| f.alpha_bits() == alpha_bits)
+                {
+                    factor_cache[pos].solve_into(&rhs, u);
+                } else {
+                    let factor = ThomasFactor::factor(&cached_op, alpha)?;
+                    factor.solve_into(&rhs, u);
+                    if factor_cache.len() < MAX_FACTOR1D_SLOTS {
+                        factor_cache.push(factor);
+                    } else {
+                        factor_cache[next_evict] = factor;
+                        next_evict = (next_evict + 1) % MAX_FACTOR1D_SLOTS;
+                    }
+                }
+
+                if let Some(exercise) = &self.exercise
+                    && exercise.is_exercise_time(t_to)
+                {
+                    exercise.project(u)?;
+                }
             }
-            exercise.project(u)?;
+        } else {
+            let mut op_from = TridiagOperator::empty();
+            let mut op_to = TridiagOperator::empty();
+            let mut op_from_time_bits: Option<u64> = None;
+            let mut thomas_scratch = vec![0.0; n];
+
+            for (i, pair) in levels.windows(2).enumerate() {
+                let (t_from, t_to) = (pair[0], pair[1]);
+                let dt = t_from - t_to;
+                let theta = self.stepper.theta_at(i);
+                if !dt.is_finite() || dt <= 0.0 || !theta.is_finite() {
+                    return Err(Error::Validation(format!(
+                        "invalid time step: dt = {dt:e} must be strictly positive (t_from={t_from:e}, t_to={t_to:e})"
+                    )));
+                }
+
+                let beta = (1.0 - theta) * dt;
+                let alpha = theta * dt;
+                if beta == 0.0 {
+                    for (dst, &src) in rhs.iter_mut().zip(u.iter()) {
+                        *dst = src + 0.0;
+                    }
+                } else {
+                    if op_from_time_bits != Some(t_from.to_bits()) {
+                        op_from.assemble_into(problem, &self.grid, t_from);
+                    }
+                    op_from.apply_explicit_into(beta, u, &mut rhs);
+                }
+
+                op_to.assemble_into(problem, &self.grid, t_to);
+                op_to.add_implicit_corrections(alpha, &mut rhs);
+                op_to.solve_thomas_into(alpha, &rhs, u, &mut thomas_scratch)?;
+                std::mem::swap(&mut op_from, &mut op_to);
+                op_from_time_bits = Some(t_to.to_bits());
+
+                if let Some(exercise) = &self.exercise
+                    && exercise.is_exercise_time(t_to)
+                {
+                    exercise.project(u)?;
+                }
+            }
         }
         Ok(())
     }
 
     /// March an American solve: variable-step BDF2 with the exercise penalty
     /// inside every implicit solve, started by one implicit Euler step.
-    ///
-    /// Crank-Nicolson does not damp the kink the exercise constraint leaves at
-    /// the moving boundary, so once the step outgrows the grid spacing it
-    /// oscillates; BDF2 is L-stable and second order. In time to maturity
-    /// `tau`, with steps `k_n` and `w = k_n / k_(n-1)`, each step solves
-    ///
-    /// ```text
-    /// c0 u_(n+1) - (1+w) u_n + w^2/(1+w) u_(n-1) = k_n (A u_(n+1) + f),  c0 = (1+2w)/(1+w)
-    /// ```
-    ///
-    /// divided through by `c0`, so it is the implicit solve with weight
-    /// `k_n / c0`. The stepper's theta is not used.
-    fn march_american(
+    fn march_american<P: PdeProblem1D + ?Sized>(
         &self,
-        problem: &dyn PdeProblem1D,
+        problem: &P,
         exercise: &EarlyExercise,
         levels: &[f64],
         u: &mut [f64],
     ) -> Result<()> {
+        let n = u.len();
+        exercise.validate(n)?;
+        if let Some(index) = u.iter().position(|value| !value.is_finite()) {
+            return Err(Error::Validation(format!(
+                "non-finite exercise continuation at interior node {index}"
+            )));
+        }
+
         let homogeneous = problem.is_time_homogeneous();
-        let mut cached_op =
-            homogeneous.then(|| TridiagOperator::assemble(problem, &self.grid, levels[0]));
-        let mut previous: Option<(Vec<f64>, f64)> = None;
+        let mut op = if homogeneous {
+            TridiagOperator::assemble(problem, &self.grid, levels[0])
+        } else {
+            TridiagOperator::empty()
+        };
+        let mut rhs = vec![0.0; n];
+        let mut older = vec![0.0; n];
+        let mut scratch = PenaltyScratch::new(n);
+        let mut previous_step: Option<f64> = None;
+
         for pair in levels.windows(2) {
             let (t_from, t_to) = (pair[0], pair[1]);
             let step = t_from - t_to;
@@ -295,35 +386,37 @@ impl Solver1D {
                     "invalid time step: dt = {step:e} must be strictly positive (t_from={t_from:e}, t_to={t_to:e})"
                 )));
             }
-            let (mut rhs, alpha) = match &previous {
-                None => (u.to_vec(), step),
-                Some((older, previous_step)) => {
-                    let w = step / previous_step;
-                    let c0 = (1.0 + 2.0 * w) / (1.0 + w);
-                    let older_weight = w * w / (1.0 + w);
-                    let rhs = u
-                        .iter()
-                        .zip(older)
-                        .map(|(&now, &before)| ((1.0 + w) * now - older_weight * before) / c0)
-                        .collect();
-                    (rhs, step / c0)
-                }
-            };
-            let assembled;
-            let op = match cached_op.as_mut() {
-                Some(op) => {
-                    op.set_boundary_rhs(problem.lower_boundary(t_to), problem.upper_boundary(t_to));
-                    &*op
-                }
+
+            let alpha = match previous_step {
                 None => {
-                    assembled = TridiagOperator::assemble(problem, &self.grid, t_to);
-                    &assembled
+                    rhs.copy_from_slice(u);
+                    step
+                }
+                Some(prev_step) => {
+                    let w = step / prev_step;
+                    let inv_one_plus_w = 1.0 / (1.0 + w);
+                    let c0 = (1.0 + 2.0 * w) * inv_one_plus_w;
+                    let older_weight = w * w * inv_one_plus_w;
+                    let inv_c0 = 1.0 / c0;
+                    let w_now = (1.0 + w) * inv_c0;
+                    let w_older = older_weight * inv_c0;
+                    for ((dst, &now), &before) in rhs.iter_mut().zip(u.iter()).zip(older.iter()) {
+                        *dst = w_now * now - w_older * before;
+                    }
+                    step * inv_c0
                 }
             };
+
+            if homogeneous {
+                op.set_boundary_rhs(problem.lower_boundary(t_to), problem.upper_boundary(t_to));
+            } else {
+                op.assemble_into(problem, &self.grid, t_to);
+            }
+
             op.add_implicit_corrections(alpha, &mut rhs);
-            let current = u.to_vec();
-            exercise.penalized_solve(op, alpha, &rhs, u)?;
-            previous = Some((current, step));
+            older.copy_from_slice(u);
+            exercise.penalized_solve_with_scratch(&op, alpha, &rhs, u, &mut scratch)?;
+            previous_step = Some(step);
         }
         Ok(())
     }

@@ -576,20 +576,6 @@
         }
       ]
     },
-    "d_3c19fd4ab208f14be2b5": {
-      "oneOf": [
-        {
-          "type": "number"
-        },
-        {
-          "enum": [
-            "nan",
-            "inf",
-            "-inf"
-          ]
-        }
-      ]
-    },
     "d_46e9b9f749a497bf5bc2": {
       "additionalProperties": false,
       "description": "What a result was evaluated from.\n\nA consumer that is handed a result checks this against the model, period\nplan and run it expects before trusting the cells.",
@@ -1031,7 +1017,7 @@
                   "type": "string"
                 },
                 "value": {
-                  "$ref": "#/$defs/d_3c19fd4ab208f14be2b5",
+                  "$ref": "#/$defs/d_a176fd07772b7dfa6e59",
                   "description": "The actual non-finite value, encoded as `\"nan\"`, `\"inf\"`, or `\"-inf\"`."
                 }
               },

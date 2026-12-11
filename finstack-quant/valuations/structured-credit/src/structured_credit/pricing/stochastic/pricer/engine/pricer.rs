@@ -76,7 +76,8 @@ impl PreparedPrepayment {
 /// loop, where 10k paths × 360 months would mean millions of identical
 /// `Box<dyn>` allocations plus deep hazard-curve clones — is bit-identical:
 /// every trait method takes `&self` and no model carries cross-call state
-/// (burnout and latent regimes live in the caller's [`PrepaymentPath`]).
+/// (burnout and latent regimes live in the caller's
+/// [`PrepaymentPath`](super::factors::PrepaymentPath)).
 pub(crate) struct PreparedRun {
     /// Checked deterministic specification or built stochastic default model.
     /// Selects the monthly MDR calculation and sources copula marginal PDs.
@@ -94,8 +95,6 @@ pub(crate) struct PreparedRun {
     pub(crate) factor_kappa: f64,
     /// Monthly autocorrelation φ = e^{−κ/12}.
     pub(crate) factor_phi: f64,
-    /// Validated prepay/default factor correlation.
-    pub(crate) factor_correlation: Option<f64>,
     /// Loop-invariant deal simulation (validation, calendar, schedule,
     /// waterfall) prepared once for this run's valuation date.
     pub(crate) sim: PreparedDealSimulation,
@@ -146,7 +145,6 @@ impl StochasticPricer {
         let prepay_model = PreparedPrepayment::new(&self.config.tree_config.prepay_spec)?;
         let copula_rho = self.copula_rho();
         let factor_kappa = self.factor_mean_reversion();
-        let factor_correlation = self.factor_correlation()?;
         let instrument_schedules = if instrument.pool.instruments.is_some() {
             Some(PreparedInstrumentSchedules::prepare(
                 instrument, context, &sim,
@@ -165,7 +163,6 @@ impl StochasticPricer {
             copula_rho,
             factor_kappa,
             factor_phi: (-factor_kappa / 12.0).exp(),
-            factor_correlation,
             sim,
             instrument_schedules,
             asset_correlation,

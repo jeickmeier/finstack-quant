@@ -18,15 +18,11 @@ use crate::types::{AmountOrScalar, NodeId};
 
 /// An explicit opening balance at the first period boundary of a
 /// roll-forward identity.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DatedOpening {
     /// Date of the balance: the start of the model's first period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// The balance on that date, in the units and currency of the
     /// reconciled balance node. A known zero is a typed zero.

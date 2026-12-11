@@ -5,7 +5,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::capital_structure::{CapitalStructureCashflows, CashflowBreakdown};
-use finstack_quant_statements::evaluator::{EvalStats, Evaluator, StatementResult};
+use finstack_quant_statements::evaluator::{EvalStats, Evaluator, ResultCell, StatementResult};
 use finstack_quant_statements::types::{AmountOrScalar, FinancialModelSpec, NodeSpec, NodeType};
 use indexmap::IndexMap;
 
@@ -15,14 +15,13 @@ fn test_results_serialization() {
     let mut results = StatementResult::new();
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
 
-    results.set_scalar("revenue", period, 100_000.0).unwrap();
-    results.set_scalar("cogs", period, 60_000.0).unwrap();
+    results.set_cell("revenue", period, ResultCell::scalar(100_000.0).unwrap());
+    results.set_cell("cogs", period, ResultCell::scalar(60_000.0).unwrap());
 
     results.meta = EvalStats {
         eval_time_ms: Some(42),
         num_nodes: 2,
         num_periods: 1,
-        numeric_mode: finstack_quant_statements::evaluator::NumericMode::Float64,
         parallel: false,
         warnings: Vec::new(),
     };
@@ -469,7 +468,7 @@ fn test_results_to_json_file() {
     let mut results = StatementResult::new();
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
 
-    results.set_scalar("revenue", period, 100_000.0).unwrap();
+    results.set_cell("revenue", period, ResultCell::scalar(100_000.0).unwrap());
 
     // Serialize to JSON string
     let json = serde_json::to_string_pretty(&results).expect("Failed to serialize");

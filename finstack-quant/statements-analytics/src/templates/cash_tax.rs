@@ -21,8 +21,7 @@ fn default_nol_utilization_cap_pct() -> f64 {
 }
 
 /// Configuration for [`add_leveraged_tax_schedule`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LeveragedTaxSpec {
     /// Statement node ID holding operating income (EBIT) before interest expense.
@@ -84,8 +83,7 @@ impl LeveragedTaxSpec {
 }
 
 /// Node identifiers created by [`add_leveraged_tax_schedule`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LeveragedTaxNodes {
     /// Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_pct`).

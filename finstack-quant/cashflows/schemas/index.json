@@ -128,7 +128,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/sculpting_request.schema.json",
-      "bytes": 36515,
+      "bytes": 36490,
       "kind": "input",
       "path": "schemas/cashflow/1/sculpting_request.schema.json",
       "summary": "CFADS forecast, target DSCR profile, coupon/schedule terms, and sizing constraints for debt sculpting.",

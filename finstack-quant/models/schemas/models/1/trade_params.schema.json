@@ -2,7 +2,7 @@
   "$defs": {
     "LiquidityProfile": {
       "additionalProperties": false,
-      "description": "Market microstructure data for a single instrument.\n\nUsers supply this data from their market data systems; the module does not\nfetch it.\n\n# Units\n\n- Prices (`mid`, `bid`, `ask`) are in the instrument's native currency.\n- `avg_daily_volume` is in shares/contracts per day.\n- `avg_trade_size` is in shares/contracts per trade.\n- `spread_volatility` is the standard deviation of the relative spread\n  (spread / mid) over the observation window.\n\n# References\n\n- Bid-ask spread conventions: `docs/REFERENCES.md#hasbrouck-2007`",
+      "description": "Market microstructure data for a single instrument.\n\nUsers supply this data from their market data systems; the module does not\nfetch it.\n\n# Units\n\n- Prices (`mid`, `bid`, `ask`) are in the instrument's native currency.\n- `avg_daily_volume` is in shares/contracts per day.\n- `spread_volatility` is the standard deviation of the relative spread\n  (spread / mid) by default; see [`SpreadVolatilityKind`].\n\n# References\n\n- Bid-ask spread conventions: `docs/REFERENCES.md#hasbrouck-2007`",
       "properties": {
         "ask": {
           "description": "Best ask price.",
@@ -11,11 +11,6 @@
         },
         "avg_daily_volume": {
           "description": "Average daily trading volume in shares/contracts.",
-          "format": "double",
-          "type": "number"
-        },
-        "avg_trade_size": {
-          "description": "Average trade size in shares/contracts.",
           "format": "double",
           "type": "number"
         },
@@ -32,13 +27,6 @@
           "description": "Mid-price (average of bid and ask).",
           "format": "double",
           "type": "number"
-        },
-        "observation_days": {
-          "default": 20,
-          "description": "Observation window in trading days for volume/spread statistics.\n\nDefaults to 20 (one calendar month) when omitted from the wire form.\nUsed to qualify the statistical reliability of ADV and spread\nestimates.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
         },
         "spread_volatility": {
           "description": "Standard deviation of the bid-ask spread.\n\nUsed in the Bangia et al. (1999) LVaR formula. Set to 0.0 if\nspread volatility data is unavailable (degrades to exogenous LVaR).\n\nThe interpretation (relative vs. absolute) is controlled by\n[`Self::spread_volatility_kind`], which defaults to\n[`SpreadVolatilityKind::Relative`] (the original Bangia convention).",
@@ -57,7 +45,6 @@
         "bid",
         "ask",
         "avg_daily_volume",
-        "avg_trade_size",
         "spread_volatility"
       ],
       "type": "object"

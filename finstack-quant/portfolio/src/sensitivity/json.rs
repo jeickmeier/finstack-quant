@@ -35,8 +35,7 @@ pub const DEFAULT_PNL_SCENARIO_POINTS: usize = 5;
 /// assert_eq!(matrix.delta(0, 1)?, 2.0);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SensitivityMatrixJson {
     /// Reporting currency of every monetary sensitivity.

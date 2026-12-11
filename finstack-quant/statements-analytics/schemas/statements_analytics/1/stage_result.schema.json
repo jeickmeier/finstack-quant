@@ -236,6 +236,26 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/stage_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "IFRS 9 stage classification with its ordered trigger audit trail.",
+  "examples": [
+    {
+      "cured": false,
+      "stage": "stage2",
+      "triggers": [
+        {
+          "pd_delta_absolute": {
+            "delta": 0.19,
+            "threshold": 0.01
+          }
+        },
+        {
+          "pd_delta_relative": {
+            "ratio": 20.0,
+            "threshold": 2.0
+          }
+        }
+      ]
+    }
+  ],
   "properties": {
     "cured": {
       "description": "Whether the exposure was cured from a higher stage.",

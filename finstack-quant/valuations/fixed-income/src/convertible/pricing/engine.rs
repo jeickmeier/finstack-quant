@@ -63,7 +63,7 @@ impl ConvertibleModel {
 ///
 /// This is the **instantaneous** conversion value at the valuation date:
 /// dividend-protection ratio accretion (`exp(q * t)`, see
-/// [`DividendAdjustment`](finstack_quant_valuations_fixed_income::DividendAdjustment))
+/// [`DividendAdjustment`](crate::DividendAdjustment))
 /// is 1.0 at `t = 0` and is applied per tree step inside the pricer, not here.
 pub(crate) fn compute_conversion_value(bond: &ConvertibleBond, spot: f64) -> Result<f64> {
     match &bond.conversion.policy {

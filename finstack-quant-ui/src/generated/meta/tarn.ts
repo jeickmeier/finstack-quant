@@ -35,8 +35,7 @@ export default [
               "2030-12-31"
             ],
             "start_date": "2026-06-30",
-            "target_coupon": 0.15,
-            "vol_surface_id": "USD-SOFR-HW-VOL"
+            "target_coupon": 0.15
           },
           "type": "tarn"
         },
@@ -791,21 +790,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/tarn.schema.json#/$defs/Tarn/properties/target_coupon",
     "description": "Target cumulative coupon level (triggers early redemption).\n\nA zero target is allowed and represents redemption at the first\nfuture coupon date without coupon accrual.",
     "format": "double"
-  },
-  {
-    "path": "#/$defs/d_8af284dde09995f0ad8c/properties/vol_surface_id",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/tarn.schema.json#/$defs/Tarn/properties/vol_surface_id",
-    "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
-  },
-  {
-    "path": "#/$defs/d_8af284dde09995f0ad8c/properties/vol_surface_id/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/tarn.schema.json#/$defs/Tarn/properties/vol_surface_id/anyOf/0",
-    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_8af284dde09995f0ad8c/properties/vol_surface_id/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/exotics/tarn.schema.json#/$defs/Tarn/properties/vol_surface_id/anyOf/1"
   },
   {
     "path": "#/$defs/d_948cdc4db846a21357a4",

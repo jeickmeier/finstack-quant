@@ -52,8 +52,17 @@ use crate::{
 /// Level family a [`PriceCurve`] represents.
 ///
 /// The kind determines level validation and the typed market-context lookup.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum PriceCurveKind {
     /// Signed, finite forward prices, for example in USD per barrel.
@@ -105,8 +114,7 @@ impl std::str::FromStr for PriceCurveKind {
 /// # Thread Safety
 ///
 /// Immutable after construction; safe to share via `Arc<PriceCurve>`.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawPriceCurve", into = "RawPriceCurve")]
 pub struct PriceCurve {
     id: CurveId,
@@ -125,14 +133,13 @@ pub struct PriceCurve {
 }
 
 /// Raw serializable state of PriceCurve.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawPriceCurve {
     /// Curve identifier
     pub id: String,
     /// Base date
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub base: Date,
     /// Day count convention
     pub day_count: DayCount,

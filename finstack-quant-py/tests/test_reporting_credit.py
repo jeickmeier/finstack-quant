@@ -137,7 +137,7 @@ def test_credit_tearsheet_accepts_arrow_table_covenants() -> None:
     )
 
     res = _results()
-    covenant = Covenant(CovenantType.max_debt_to_ebitda(4.5), "3M", "max_total_leverage")
+    covenant = Covenant(CovenantType.max_debt_to_ebitda(4.5), "max_total_leverage").with_test_frequency("3M")
     engine = CovenantEngine().add_spec(CovenantSpec(covenant, "debt_to_ebitda"))
     table = reports_table(engine.evaluate({"debt_to_ebitda": 3.2}, "2025-12-31"))
 

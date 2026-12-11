@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/features/1/cross_sectional_op.schema.json",
-      "bytes": 2632,
+      "bytes": 2678,
       "kind": "component",
       "path": "schemas/features/1/cross_sectional_op.schema.json",
       "summary": "Supported cross-sectional transform operation.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/features/1/pairwise_op.schema.json",
-      "bytes": 691,
+      "bytes": 751,
       "kind": "component",
       "path": "schemas/features/1/pairwise_op.schema.json",
       "summary": "Supported pairwise rolling time-series transform operation.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/features/1/panel_transform_result.schema.json",
-      "bytes": 1252,
+      "bytes": 1714,
       "kind": "output",
       "path": "schemas/features/1/panel_transform_result.schema.json",
       "summary": "Ordered result columns from a panel transform pipeline.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/features/1/panel_transform_spec.schema.json",
-      "bytes": 11099,
+      "bytes": 11991,
       "kind": "input",
       "path": "schemas/features/1/panel_transform_spec.schema.json",
       "summary": "Specification for a panel transform pipeline.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/features/1/time_series_op.schema.json",
-      "bytes": 3966,
+      "bytes": 4021,
       "kind": "component",
       "path": "schemas/features/1/time_series_op.schema.json",
       "summary": "Supported time-series transform operation.",

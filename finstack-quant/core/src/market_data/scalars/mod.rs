@@ -40,7 +40,6 @@
 /// Generic market primitives: scalars and ad-hoc time series.
 mod primitives;
 
-/// Monthly CPI/RPI observation snapshots with explicit release availability.
 mod inflation_index;
 
 pub use inflation_index::{

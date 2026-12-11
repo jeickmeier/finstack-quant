@@ -9,6 +9,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::market_data::hierarchy_json::HierarchyJson;
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash, to_canonical_bytes};
 use finstack_quant_core::cashflow::{flat_discount_factor, irr, npv, npv_amounts, xirr};
 use finstack_quant_core::config::{ConfigExtensions, FinstackConfig, RoundingMode};
@@ -21,9 +22,7 @@ use finstack_quant_core::decimal::{f64_to_decimal, f64_to_decimal_model_value, p
 use finstack_quant_core::expr::{BinOp, CompiledExpr, Expr, Function, SimpleContext, UnaryOp};
 use finstack_quant_core::market_data::bumps::*;
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext, MarketContextState};
-use finstack_quant_core::market_data::hierarchy::{
-    HierarchyTarget, MarketDataHierarchy, TagFilter, TagPredicate,
-};
+use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, TagFilter, TagPredicate};
 use finstack_quant_core::market_data::scalars::*;
 use finstack_quant_core::market_data::surfaces::*;
 use finstack_quant_core::market_data::term_structures::*;
@@ -1954,16 +1953,16 @@ fn fa7_t1_scratch_bump_lifo_hierarchy_and_context_state_serde() -> Res {
         VolSurfaceAxis::Strike,
         VolQuoteType::BlackLognormal,
     )?;
-    let hier = MarketDataHierarchy::builder()
+    let hier = HierarchyJson::default()
         .add_node("Credit/Fin")
         .tag("sector", "Fin")
-        .target(MarketDataTarget::HazardCurve(CurveId::new("JPM")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::new("JPM"))])
         .add_node("Credit/Fin/Sub")
         .tag("tier", "T2")
-        .target(MarketDataTarget::HazardCurve(CurveId::new("GS")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::new("GS"))])
         .add_node("Credit/Tech")
         .tag("sector", "Tech")
-        .target(MarketDataTarget::HazardCurve(CurveId::new("AAPL")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::new("AAPL"))])
         .build()?;
     let flt_eq = TagFilter {
         predicates: vec![TagPredicate::Equals {

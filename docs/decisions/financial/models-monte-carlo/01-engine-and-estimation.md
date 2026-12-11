@@ -68,8 +68,8 @@
 
 5. **Assign a deterministic stream to each estimator.** In both serial
    and native parallel pricing, split the declared root stream by the
-   zero-based independent estimator index. Reject failed splitting,
-   nonsplittable streams and quasi-random streams. Remove the serial
+   zero-based independent estimator index. Reject failed splitting
+   and nonsplittable streams; no quasi-random `RandomStream` exists. Remove the serial
    nonsplit branch. Fix the normal draw layout and whether one independent
    payoff uniform is needed at each node, including the origin, before
    running. Each antithetic pair shares this layout and receives the same
@@ -170,7 +170,7 @@ The generic engine composes a caller-selected process, scheme and payoff, evalua
 
 ## Observed algorithm and controls
 
-1. Validate 2–10,000,000 independent estimators, a nonempty grid, state dimension, nonnegative finite discount factor, positive chunk size, payoff maximum event index, model-specific grid, and dedicated scheme identity. Generic pricing rejects injected-noise processes and quasi-random streams.
+1. Validate 2–10,000,000 independent estimators, a nonempty grid, state dimension, nonnegative finite discount factor, positive chunk size, payoff maximum event index, model-specific grid, and dedicated scheme identity. Generic pricing rejects injected-noise processes; no quasi-random `RandomStream` implementation exists.
 2. Prepare the scheme and Cholesky-factor process correlation unless the scheme declares internal correlation. Reset payoff, state and workspace per path; populate state and call the payoff at time zero, then after every step. Uniform draws are supplied only when requested by the payoff.
 3. Use `rng.split(path_id)` for splittable streams. Serial nonsplittable streams advance one cloned stream. Parallel execution requires splitting. Serial/parallel reductions use the same ordered chunks; default chunk size is `(num_paths/64).clamp(100,10000)`.
 4. Antithetic mode runs `(z,-z)` and `(u,1-u)`, records the pair mean as one independent estimator, and reports twice as many simulated paths. Price paths are discounted before online moment updates. Nonfinite final discounted payoffs error.

@@ -24,8 +24,8 @@ use finstack_quant_valuations_core::impl_instrument_base;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 #[builder(validate = FxSwap::validate)]
 pub struct FxSwap {
@@ -36,16 +36,10 @@ pub struct FxSwap {
     /// Quote currency (domestic)
     pub quote_currency: Currency,
     /// Near leg settlement date (spot leg)
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub near_date: Date,
     /// Far leg settlement date (forward leg)
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub far_date: Date,
     /// Notional amount in base currency (exchanged on near, reversed on far)
     pub notional: Money,
@@ -98,8 +92,7 @@ pub struct FxSwap {
 finstack_quant_valuations_core::validate_on_deserialize!(FxSwap);
 
 /// Inputs of [`FxSwap::from_trade_date`].
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FxSwapTradeDateParams {
     /// Unique instrument identifier.
@@ -109,10 +102,7 @@ pub struct FxSwapTradeDateParams {
     /// Quote (domestic) currency: the denominator of the quote.
     pub quote_currency: Currency,
     /// Trade date from which the near (spot) date is rolled.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub trade_date: Date,
     /// Calendar tenor from the near date to the far date, e.g. `6M`.
     pub far_tenor: Tenor,

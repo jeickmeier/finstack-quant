@@ -68,11 +68,8 @@ use crate::PnlAttribution;
 ///   `carry_detail` ARE translated — every Money leaf, including bucket and
 ///   per-issuer maps, moves to target currency at T1 FX so their documented
 ///   reconciliation invariants keep closing after translation.
-///   Remaining detail maps (`rates_detail`, `credit_detail`,
-///   `inflation_detail`, `correlations_detail`, `fx_detail`, `vol_detail`,
-///   `cross_factor_detail`, `model_params_detail`, `scalars_detail`) are
-///   translated the same way so callers cannot mix native and reporting
-///   currency when summing per-curve or per-pair leaves.
+///   `cross_factor_detail` is translated the same way so callers cannot mix
+///   native and reporting currency when summing per-pair leaves.
 /// - `pv_t0` and `pv_t1`, when present, become the opening value at T0 FX and
 ///   the closing value at T1 FX, so `mark_to_market_pnl == pv_t1 − pv_t0`
 ///   still holds. `waterfall_steps` and `sensitivity_steps` amounts are
@@ -673,9 +670,8 @@ mod tests {
     }
 
     #[test]
-    fn translate_converts_remaining_detail_maps() {
-        use crate::{FxAttribution, RatesCurvesAttribution};
-        use finstack_quant_core::types::CurveId;
+    fn translate_converts_cross_factor_detail() {
+        use crate::CrossFactorDetail;
         use indexmap::IndexMap;
 
         let eur = |v: f64| Money::new(v, Currency::EUR).expect("valid money fixture");
@@ -686,23 +682,16 @@ mod tests {
             date!(2025 - 01 - 16),
             AttributionMethod::Parallel,
         );
-        attr.rates_curves_pnl = eur(80.0);
+        attr.rates_curves_pnl = eur(70.0);
+        attr.cross_factor_pnl = eur(10.0);
         attr.compute_residual().expect("residual");
 
-        let mut by_curve = IndexMap::new();
-        by_curve.insert(CurveId::new("EUR-OIS"), eur(50.0));
-        let mut by_tenor = IndexMap::new();
-        by_tenor.insert((CurveId::new("EUR-OIS"), "5Y".to_string()), eur(50.0));
-        attr.rates_detail = Some(RatesCurvesAttribution {
-            by_curve,
-            by_tenor,
-            discount_total: eur(50.0),
-            forward_total: eur(30.0),
-        });
-
         let mut by_pair = IndexMap::new();
-        by_pair.insert((Currency::EUR, Currency::USD), eur(10.0));
-        attr.fx_detail = Some(FxAttribution { by_pair });
+        by_pair.insert("Rates×Credit".to_string(), eur(10.0));
+        attr.cross_factor_detail = Some(CrossFactorDetail {
+            total: eur(10.0),
+            by_pair,
+        });
 
         translate_to_target_currency(
             &mut attr,
@@ -717,24 +706,13 @@ mod tests {
         attr.validate_currencies()
             .expect("every translated amount uses the reporting currency");
 
-        let rates = attr.rates_detail.as_ref().expect("rates detail");
-        assert_eq!(rates.discount_total.currency(), Currency::USD);
-        assert!((rates.discount_total.amount() - 60.0).abs() < 1e-9);
-        assert_eq!(
-            rates.by_curve[&CurveId::new("EUR-OIS")].currency(),
-            Currency::USD
-        );
-        assert!((rates.by_curve[&CurveId::new("EUR-OIS")].amount() - 60.0).abs() < 1e-9);
-        assert_eq!(
-            rates.by_tenor[&(CurveId::new("EUR-OIS"), "5Y".to_string())].currency(),
-            Currency::USD
-        );
-
-        let fx = attr.fx_detail.as_ref().expect("fx detail");
-        assert_eq!(
-            fx.by_pair[&(Currency::EUR, Currency::USD)].currency(),
-            Currency::USD
-        );
-        assert!((fx.by_pair[&(Currency::EUR, Currency::USD)].amount() - 12.0).abs() < 1e-9);
+        let cross = attr
+            .cross_factor_detail
+            .as_ref()
+            .expect("cross-factor detail");
+        assert_eq!(cross.total.currency(), Currency::USD);
+        assert!((cross.total.amount() - 12.0).abs() < 1e-9);
+        assert_eq!(cross.by_pair["Rates×Credit"].currency(), Currency::USD);
+        assert!((cross.by_pair["Rates×Credit"].amount() - 12.0).abs() < 1e-9);
     }
 }

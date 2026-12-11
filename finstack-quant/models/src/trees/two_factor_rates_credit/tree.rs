@@ -230,6 +230,10 @@ pub struct RatesCreditTree {
     /// Mean-reversion reference level for the hazard factor (the calibrated
     /// `t = 0` instantaneous hazard `h₀`). Populated by `calibrate()`.
     pub(super) hazard_ref: f64,
+    /// Precomputed `-kappa_r * sqrt(dt) / (2 * sigma_r)` scale for rate up-prob.
+    pub(super) rate_prob_scale: f64,
+    /// Precomputed `-kappa_h * sqrt(dt) / (2 * sigma_h)` scale for hazard up-prob.
+    pub(super) hazard_prob_scale: f64,
     /// Hazard floor-saturation diagnostic from the most recent `calibrate()`.
     pub(super) hazard_floor_saturation: HazardFloorSaturation,
     /// Explicit calibration coordinates. Empty until calibration succeeds.
@@ -579,6 +583,8 @@ impl RatesCreditTree {
             recovery_rate: 0.0,
             rate_ref: 0.0,
             hazard_ref: 0.0,
+            rate_prob_scale: 0.0,
+            hazard_prob_scale: 0.0,
             hazard_floor_saturation: HazardFloorSaturation::default(),
             calibration_times: Vec::new(),
             rate_terms: BandTable::default(),

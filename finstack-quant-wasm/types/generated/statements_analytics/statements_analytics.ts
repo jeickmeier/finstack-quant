@@ -1,302 +1,95 @@
 // Generated from the finstack-quant-statements-analytics JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
+import type * as _common from '../_common.js';
 import type * as statements from '../statements/index.js';
+
+export type {
+  AllNodes,
+  AmountOrScalar,
+  Attributes,
+  BalanceSheetArticulation,
+  BootstrapParams,
+  BoundsParams,
+  BuiltinCheckSpec,
+  CashReconciliation,
+  CellSource,
+  CheckCategory,
+  CheckComparison,
+  CheckConfig,
+  CheckFinding,
+  CheckOutcome,
+  CheckReport,
+  CheckResult,
+  CheckSeverity,
+  CheckSuiteSpec,
+  CheckSummary,
+  Covenant,
+  CovenantConsequence,
+  CovenantObservationBinding,
+  CovenantReport,
+  CovenantScope,
+  CovenantSpec,
+  CovenantStatementUnit,
+  CovenantType,
+  Currency,
+  CurvePctParams,
+  DateWire,
+  DatedOpening,
+  DayCount,
+  DecimalWire,
+  DistributionParams,
+  DownturnLgd,
+  DownturnMethod,
+  EquityBridge,
+  FadeToTargetParams,
+  ForecastBootstrapMode,
+  ForecastFadeShape,
+  ForecastSpec,
+  ForecastStream,
+  ForecastTrendMethod,
+  FormulaCheckMode,
+  FormulaCheckSpec,
+  FutureBreach,
+  FxConversionRecord,
+  GrowthPctParams,
+  Id,
+  Materiality,
+  MeanRevertingParams,
+  MissingValueCheck,
+  Money,
+  NodeSelection,
+  NodeType,
+  NonFiniteCheck,
+  NonFiniteF64Wire,
+  NonFiniteSentinel,
+  ObservationCutoff,
+  OverrideParams,
+  PeriodId,
+  PeriodScope,
+  PositiveF64Wire,
+  ResultsMeta,
+  RetainedEarningsReconciliation,
+  RoundingContext,
+  RoundingMode,
+  RunProvenance,
+  SeasonalMode,
+  SeasonalParams,
+  SignConventionCheck,
+  SignConventionPolicy,
+  SpringingCondition,
+  Tenor,
+  TenorUnit,
+  TerminalValueSpec,
+  ThresholdSchedule,
+  ThresholdTest,
+  TimeSeriesParams,
+  ToleranceConfig,
+  ValuationDiscounts,
+} from '../_common.js';
 
 /**
  * Type of balance sheet account.
  */
 export type AccountType = "asset" | "liability" | "equity";
-/**
- * The explicit selection of every modeled node (`"all"`).
- */
-export type AllNodes = "all";
-/**
- * Value that can be currency-aware or unitless.
- *
- * Used for node values that can represent:
- * - **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)
- * - **Scalar**: Unitless values (e.g., ratios, percentages, counts)
- */
-export type AmountOrScalar = Money | number;
-/**
- * Exact decimal encoded only as a JSON string.
- *
- * Restoration routes through [`crate::decimal::parse_decimal`], the single
- * exact text-admission rule: JSON numbers, malformed text and inexact values
- * are rejected rather than rounded. Serialization writes canonical
- * fixed-point text with trailing zeros removed and signed zero normalized
- * (`"1.5"`, `"0"`), never scientific notation.
- */
-export type DecimalWire = string;
-/**
- * ISO 4217 currency enumeration
- */
-export type Currency =
-  | "AED"
-  | "AFN"
-  | "ALL"
-  | "AMD"
-  | "ANG"
-  | "AOA"
-  | "ARS"
-  | "AUD"
-  | "AWG"
-  | "AZN"
-  | "BAM"
-  | "BBD"
-  | "BDT"
-  | "BGN"
-  | "BHD"
-  | "BIF"
-  | "BMD"
-  | "BND"
-  | "BOB"
-  | "BRL"
-  | "BSD"
-  | "BTN"
-  | "BWP"
-  | "BYN"
-  | "BZD"
-  | "CAD"
-  | "CDF"
-  | "CHF"
-  | "CLF"
-  | "CLP"
-  | "CNY"
-  | "COP"
-  | "CRC"
-  | "CUC"
-  | "CUP"
-  | "CVE"
-  | "CZK"
-  | "DJF"
-  | "DKK"
-  | "DOP"
-  | "DZD"
-  | "EGP"
-  | "ERN"
-  | "ETB"
-  | "EUR"
-  | "FJD"
-  | "FKP"
-  | "GBP"
-  | "GEL"
-  | "GHS"
-  | "GIP"
-  | "GMD"
-  | "GNF"
-  | "GTQ"
-  | "GYD"
-  | "HKD"
-  | "HNL"
-  | "HRK"
-  | "HTG"
-  | "HUF"
-  | "IDR"
-  | "ILS"
-  | "INR"
-  | "IQD"
-  | "IRR"
-  | "ISK"
-  | "JMD"
-  | "JOD"
-  | "JPY"
-  | "KES"
-  | "KGS"
-  | "KHR"
-  | "KMF"
-  | "KPW"
-  | "KRW"
-  | "KWD"
-  | "KYD"
-  | "KZT"
-  | "LAK"
-  | "LBP"
-  | "LKR"
-  | "LRD"
-  | "LSL"
-  | "LYD"
-  | "MAD"
-  | "MDL"
-  | "MGA"
-  | "MKD"
-  | "MMK"
-  | "MNT"
-  | "MOP"
-  | "MRU"
-  | "MUR"
-  | "MVR"
-  | "MWK"
-  | "MXN"
-  | "MYR"
-  | "MZN"
-  | "NAD"
-  | "NGN"
-  | "NIO"
-  | "NOK"
-  | "NPR"
-  | "NZD"
-  | "OMR"
-  | "PAB"
-  | "PEN"
-  | "PGK"
-  | "PHP"
-  | "PKR"
-  | "PLN"
-  | "PYG"
-  | "QAR"
-  | "RON"
-  | "RSD"
-  | "RUB"
-  | "RWF"
-  | "SAR"
-  | "SBD"
-  | "SCR"
-  | "SDG"
-  | "SEK"
-  | "SGD"
-  | "SHP"
-  | "SLE"
-  | "SLL"
-  | "SOS"
-  | "SRD"
-  | "SSP"
-  | "STN"
-  | "SYP"
-  | "SZL"
-  | "THB"
-  | "TJS"
-  | "TMT"
-  | "TND"
-  | "TOP"
-  | "TRY"
-  | "TTD"
-  | "TWD"
-  | "TZS"
-  | "UAH"
-  | "UGX"
-  | "USD"
-  | "UYU"
-  | "UZS"
-  | "VED"
-  | "VES"
-  | "VND"
-  | "VUV"
-  | "WST"
-  | "XAF"
-  | "XCD"
-  | "XCG"
-  | "XOF"
-  | "XPF"
-  | "YER"
-  | "ZAR"
-  | "ZMW"
-  | "ZWG"
-  | "ZWL";
-/**
- * A phantom-typed identifier that prevents mixing different kinds of IDs.
- *
- * This type wraps a string identifier with a phantom type parameter to ensure
- * type safety at compile time. Different `Id<T>` types with different `T`
- * cannot be compared or mixed accidentally, preventing entire classes of bugs.
- *
- * # Type Parameters
- *
- * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
- *
- * # Invariants
- *
- * - Storage uses `Arc<str>` for efficient cloning
- * - The phantom marker has zero size and runtime cost
- * - Two `Id<T>` values are equal if their string values are equal
- * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
- *
- * # Thread Safety
- *
- * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
- * safely share and clone IDs with minimal synchronization overhead.
- */
-export type Id = string;
-/**
- * What a bootstrap resamples from its historical series.
- */
-export type ForecastBootstrapMode = "growth" | "diff";
-/**
- * Identifier for a Gregorian period like `2025Q1` or a fiscal period like
- * `FY2025W53`.
- */
-export type PeriodId = string;
-/**
- * Tagged enum describing any built-in check in a serializable form.
- *
- * Each variant wraps its check struct, so the struct is the single schema;
- * the JSON shape is the struct's fields plus a `type` tag. Convert into a
- * boxed [`Check`] via [`BuiltinCheckSpec::to_check`].
- */
-export type BuiltinCheckSpec =
-  | (BalanceSheetArticulation & {
-      type: "balance_sheet_articulation";
-      [k: string]: unknown;
-    })
-  | (RetainedEarningsReconciliation & {
-      type: "retained_earnings_reconciliation";
-      [k: string]: unknown;
-    })
-  | (CashReconciliation & {
-      type: "cash_reconciliation";
-      [k: string]: unknown;
-    })
-  | (MissingValueCheck & {
-      type: "missing_value";
-      [k: string]: unknown;
-    })
-  | (SignConventionCheck & {
-      type: "sign_convention";
-      [k: string]: unknown;
-    })
-  | (NonFiniteCheck & {
-      type: "non_finite";
-      [k: string]: unknown;
-    });
-/**
- * Declared sign convention for a flow / magnitude input to a reconciliation
- * check.
- *
- * Each reconciliation declares its input expectation so callers can
- * validate data at construction time rather than at P&L
- * reconciliation. Previously each reconciliation embedded its sign
- * assumptions implicitly (e.g. `CapexReconciliation` expected
- * `capex_cf` to be a positive magnitude while INVARIANTS.md §3
- * documented the CFS convention as negative), which produced silent
- * cross-check failures on any model that used the other convention.
- *
- * # Variants
- *
- * * [`Self::MagnitudePositive`] — the value is a non-negative magnitude;
- *   direction (inflow vs outflow) is encoded in the reconciliation's
- *   formula via `+` / `-` operators. Used by capex, depreciation,
- *   dividends, and disposal magnitudes across the cross-statement
- *   reconciliations.
- * * [`Self::InflowPositive`] — the value is a signed flow where positive
- *   means "inflow" / "addition" and negative means "outflow" /
- *   "reduction". Used by `total_cash_flow` in `CashReconciliation` and
- *   `net_income` in `RetainedEarningsReconciliation`.
- */
-export type SignConventionPolicy = "magnitude_positive" | "inflow_positive";
-/**
- * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
- */
-export type DateWire = string;
-/**
- * Scope that determines which periods a check applies to.
- */
-export type PeriodScope = "all_periods" | "actuals_only" | "forecast_only";
-/**
- * The nodes a validity check covers: every modeled node, selected
- * explicitly, or a named list.
- *
- * The JSON form is the string `"all"` or an array of node identifiers.
- */
-export type NodeSelection = AllNodes | Id[];
 /**
  * Instrument or claim type of a tranche in the debt stack.
  */
@@ -338,36 +131,6 @@ export type ReversionMethod =
       };
     };
 /**
- * Which value source produced a statement cell (one node in one period).
- *
- * The evaluator resolves every unmasked cell by the precedence
- * `Value > Forecast > Formula`. The selected source is recorded on the cell,
- * including when that source's result is unavailable.
- */
-export type CellSource = "value" | "forecast" | "formula";
-/**
- * Category that groups related checks together.
- */
-export type CheckCategory =
-  | "accounting_identity"
-  | "cross_statement_reconciliation"
-  | "internal_consistency"
-  | "credit_reasonableness"
-  | "data_quality";
-/**
- * Severity level for a check finding, ordered from least to most severe.
- */
-export type CheckSeverity = "info" | "warning" | "error";
-/**
- * Verdict of a check, or of a whole report, decided from every outcome
- * before any reporting filter is applied.
- */
-export type CheckOutcome = "pass" | "fail" | "incomplete" | "unevaluated";
-/**
- * How a formula check judges its formula.
- */
-export type FormulaCheckMode = "predicate" | "residual";
-/**
  * Opaque company identifier within a peer set.
  */
 export type CompanyId = string;
@@ -397,11 +160,11 @@ export type CreditMeasureValue =
       /**
        * Positive denominator in reporting currency.
        */
-      denominator: Money;
+      denominator: _common.Money;
       /**
        * Signed numerator in reporting currency.
        */
-      numerator: Money;
+      numerator: _common.Money;
       /**
        * Unitless ratio, where 1.5 represents 1.5x or 150%.
        */
@@ -419,58 +182,6 @@ export type CreditMeasureValue =
       status: "unavailable";
     };
 /**
- * Which explicit observations an evaluation may read.
- *
- * On the wire: `"full_snapshot"`, or `{"through": "2025-04-25"}`.
- */
-export type ObservationCutoff =
-  | "full_snapshot"
-  | {
-      through: DateWire;
-    };
-/**
- * Terminal value calculation method for DCF.
- */
-export type TerminalValueSpec =
-  | {
-      /**
-       * Perpetual stable growth rate as an annual decimal (e.g., 0.02 for
-       * 2%). Must be < WACC.
-       */
-      stable_growth_rate: number;
-      type: "gordon_growth";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Multiple to apply (e.g., 10.0 for 10x EBITDA)
-       */
-      multiple: number;
-      /**
-       * Terminal metric in major currency units (for example, EBITDA).
-       * Required for standalone pricing. A statement DCF can resolve it from a metric node.
-       */
-      terminal_metric?: number | null;
-      type: "exit_multiple";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Half-life of the growth fade in years (e.g., 5.0).
-       */
-      half_life_years: number;
-      /**
-       * Initial high growth rate (e.g., 0.15 for 15%).
-       */
-      high_growth_rate: number;
-      /**
-       * Long-run stable growth rate (e.g., 0.03 for 3%). Must be < WACC.
-       */
-      stable_growth_rate: number;
-      type: "h_model";
-      [k: string]: unknown;
-    };
-/**
  * Explicit source of normalized annual FCFF for a perpetual-growth terminal.
  */
 export type TerminalFcffBasis =
@@ -478,260 +189,16 @@ export type TerminalFcffBasis =
       /**
        * Signed FCFF per year, measured on a nominal currency basis.
        */
-      amount: Money;
+      amount: _common.Money;
       kind: "authored";
     }
   | {
       kind: "trailing_additive";
     };
 /**
- * Consequence of covenant breach
- */
-export type CovenantConsequence =
-  | "default"
-  | {
-      rate_increase: {
-        /**
-         * Increase in basis points
-         */
-        bp_increase: number;
-      };
-    }
-  | {
-      cash_sweep: {
-        /**
-         * Percentage of cash flow to sweep
-         */
-        sweep_percentage: number;
-      };
-    }
-  | "block_distributions"
-  | {
-      require_collateral: {
-        /**
-         * Description of collateral requirement
-         */
-        description: string;
-      };
-    }
-  | {
-      accelerate_maturity: {
-        /**
-         * New accelerated maturity date
-         */
-        new_maturity: DateWire;
-      };
-    }
-  | "draw_stop"
-  | {
-      cash_trap: {
-        /**
-         * Optional reserve account id in a waterfall; falls back to retained cash when omitted.
-         */
-        reserve_id?: string | null;
-        /**
-         * Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
-         */
-        trap_percentage?: number;
-      };
-    };
-/**
- * Type of financial or operational covenant
- */
-export type CovenantType =
-  | {
-      max_debt_to_ebitda: {
-        /**
-         * Maximum allowed ratio
-         */
-        threshold: number;
-      };
-    }
-  | {
-      min_interest_coverage: {
-        /**
-         * Minimum required ratio
-         */
-        threshold: number;
-      };
-    }
-  | {
-      min_fixed_charge_coverage: {
-        /**
-         * Minimum required coverage
-         */
-        threshold: number;
-      };
-    }
-  | {
-      max_total_leverage: {
-        /**
-         * Maximum allowed leverage
-         */
-        threshold: number;
-      };
-    }
-  | {
-      max_senior_leverage: {
-        /**
-         * Maximum allowed senior leverage
-         */
-        threshold: number;
-      };
-    }
-  | {
-      min_asset_coverage: {
-        /**
-         * Minimum required coverage
-         */
-        threshold: number;
-      };
-    }
-  | {
-      negative: {
-        /**
-         * Description of restriction
-         */
-        restriction: string;
-      };
-    }
-  | {
-      affirmative: {
-        /**
-         * Description of requirement
-         */
-        requirement: string;
-      };
-    }
-  | {
-      custom: {
-        /**
-         * Name of metric to test
-         */
-        metric: string;
-        /**
-         * Threshold test (min or max)
-         */
-        test: ThresholdTest;
-      };
-    }
-  | {
-      basket: {
-        /**
-         * Maximum allowed utilization of the basket
-         */
-        limit: number;
-        /**
-         * Basket identifier/metric name
-         */
-        name: string;
-      };
-    }
-  | {
-      min_dscr: {
-        /**
-         * Minimum required coverage
-         */
-        threshold: number;
-      };
-    }
-  | {
-      max_net_debt_to_ebitda: {
-        /**
-         * Maximum allowed ratio
-         */
-        threshold: number;
-      };
-    }
-  | {
-      max_capex: {
-        /**
-         * Maximum allowed capex amount
-         */
-        threshold: number;
-      };
-    }
-  | {
-      min_liquidity: {
-        /**
-         * Minimum required liquidity
-         */
-        threshold: number;
-      };
-    }
-  | {
-      max_ltv: {
-        /**
-         * Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)
-         */
-        threshold: number;
-      };
-    }
-  | {
-      min_debt_yield: {
-        /**
-         * Minimum required debt yield (decimal, e.g. `0.09` for 9%)
-         */
-        threshold: number;
-      };
-    };
-/**
- * Threshold test type (maximum or minimum bound)
- */
-export type ThresholdTest =
-  | {
-      maximum: number;
-    }
-  | {
-      minimum: number;
-    };
-/**
- * Whether a covenant is tested periodically or only upon an action.
- */
-export type CovenantScope = "maintenance" | "incurrence";
-/**
- * Unit of a tenor period.
- */
-export type TenorUnit = "days" | "weeks" | "months" | "years";
-/**
- * Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
- *
- * There is no default mode: every financial rounding names one explicitly.
- */
-export type RoundingMode = "bankers" | "midpoint_away_from_zero" | "toward_zero" | "floor" | "ceil";
-/**
- * Finite JSON number that is strictly greater than zero.
- *
- * This type is used by serde field adapters so runtime deserialization and
- * generated schemas enforce the same positive-number contract.
- */
-export type PositiveF64Wire = number;
-/**
  * Availability and contractual applicability of an individual test.
  */
 export type CovenantAssessmentState = "inactive" | "waived" | "untriggered" | "assessed" | "incomplete";
-/**
- * Piecewise-constant threshold schedule for covenants.
- *
- * Entries are stored sorted by date ascending. The effective threshold for a
- * test date is the last entry with date <= test_date. If no entry applies,
- * [`ThresholdSchedule::threshold_for`] returns `None`.
- */
-export type ThresholdSchedule = [DateWire, number][];
-/**
- * Comparable units of an elected statement observation bound to a covenant metric.
- */
-export type CovenantStatementUnit =
-  | {
-      kind: "ratio";
-    }
-  | {
-      /**
-       * Expected consistent ISO reporting currency.
-       */
-      currency: Currency;
-      kind: "money";
-    };
 /**
  * Elected statistical credit model and any matching market-equity observation.
  */
@@ -740,11 +207,11 @@ export type CreditScoringModel =
       /**
        * Date of market capitalization, matching the selected financial close.
        */
-      as_of: DateWire;
+      as_of: _common.DateWire;
       /**
        * Dated equity market capitalization in the statement currency.
        */
-      market_equity: Money;
+      market_equity: _common.Money;
       model: "altman_z";
     }
   | {
@@ -760,143 +227,6 @@ export type CreditScoringModel =
       model: "zmijewski";
     };
 /**
- * Supported day-count conventions with industry-standard definitions.
- *
- * Each variant implements a specific day count convention as defined by
- * ISDA, ICMA, or local market conventions. The conventions determine how
- * interest accrues between payment dates.
- *
- * The variant docs are deliberately short: they are published verbatim as the
- * `description` of each wire value in the `common/1/day_count` JSON Schema,
- * which every instrument contract inlines. Each one carries the convention
- * name, its defining rule and its standards citation. Formulas, market usage
- * and worked examples live in the sections below.
- *
- * # Standards References
- *
- * Implementations follow:
- * - **ISDA**: 2006 ISDA Definitions, Section 4.16.
- *   `docs/REFERENCES.md#isda-2006-definitions`
- * - **ICMA**: ICMA Rule Book, Rule 251. `docs/REFERENCES.md#icma-rule-book`
- * - **ISMA** (1999). "Recommendations for Accrued Interest Calculations."
- * - **SIA/PSA**: Standard Securities Calculation Methods (SIA Standard Formulas)
- * - **ISO**: ISO 20022 Day Count Fraction Codes
- *
- * # Formulas
- *
- * The 30/360 family shares one day-count formula and differs only in how the
- * day-of-month values are adjusted:
- *
- * ```text
- * Days = 360(Y₂ - Y₁) + 30(M₂ - M₁) + (D₂' - D₁')
- * year_fraction = Days / 360
- *
- * Thirty360 (fixed US 30U/360 EOM):
- *   D₁' = 30   if D₁ is 31 or last day of February
- *   D₂' = 30   if D₂ is 31 and D₁' = 30
- *   D₂' = 30   if D₂ is last day of Feb and D₁ is last day of Feb
- *
- * Thirty360Isda (ISDA bond basis, §4.16(f)):
- *   D₁' = min(D₁, 30)
- *   D₂' = 30   if D₂ is 31 and D₁' = 30
- *
- * ThirtyE360 (ISDA §4.16(g)):
- *   D₁' = min(D₁, 30)
- *   D₂' = min(D₂, 30)
- *
- * ThirtyE360Isda (ISDA §4.16(h)):
- *   D₁' = 30   if D₁ is the last day of its month (incl. end of February)
- *   D₂' = 30   if D₂ is 31, or if D₂ is the last day of February and the
- *              period does not end on the termination (maturity) date
- *
- * Thirty360It (QuantLib `Thirty360::Italian`):
- *   D₁' = 30   if D₁ is 31 or (month is February and D₁ > 27)
- *   D₂' = 30   if D₂ is 31 or (month is February and D₂ > 27)
- * ```
- *
- * - **`Thirty360` versus `Thirty360Isda`**: `Thirty360` is the fixed US
- *   30U/360 EOM algorithm with its paired February month-end rule (QuantLib
- *   `Thirty360::USA`); it is not `30/360 PSA`, which lacks the paired end
- *   adjustment. `Thirty360Isda` is ISDA 2006 §4.16(f) bond basis without any
- *   February rule (QuantLib `Thirty360::BondBasis`). They differ for periods
- *   that start or end on the last day of February.
- * - **`ThirtyE360Isda` termination-date exception**: ISDA §4.16(h) keeps D₂
- *   unadjusted when the period ends on the termination date and that date is
- *   the last day of February. [`DayCountContext::end_is_termination_date`]
- *   must be explicit for this convention: `Some(true)` when the
- *   chronologically later endpoint is the contractual termination date,
- *   `Some(false)` otherwise. QuantLib's `Thirty360::ISDA` is this convention.
- * - **`Thirty360It`** is distinct from US 30U/360 EOM (February EOM only when both
- *   ends are February EOM) and from 30E/360 (no February-after-27 rule).
- *
- * The actual-day conventions:
- *
- * - **`Act365L`** (ISDA, A009): requires the enclosing calculation period
- *   `coupon_period` in [`DayCountContext`]; no frequency is needed. The
- *   denominator is 366 if that period's end date is in a leap year, else
- *   365, for every coupon frequency. Partial accrual keeps the enclosing
- *   coupon's denominator.
- *   Accrual dates outside that coupon are rejected; sum separate coupon
- *   slices for calculations spanning multiple coupon periods. This is **not**
- *   ACT/ACT AFB, which uses a sub-period splitting algorithm; use
- *   [`DayCount::ActActAfb`] for AFB / Actual/Actual Euro.
- * - **`Nl365`**: counts the actual calendar days in `(start, end]` and removes
- *   every February 29 that falls in the period, so a full leap year still
- *   yields exactly 1.0.
- * - **`ActAct`** (ISDA): split the period at calendar-year boundaries, take
- *   (days in segment) / (days in that year) for each segment, and sum.
- * - **`ActActIsma`** (ICMA): single-period contained ICMA fraction
- *   `actual_days(start, end) / (coupons_per_year * actual_days(coupon_period))`.
- *   Requires both `frequency` (`1M`, `2M`, `3M`, `4M`, `6M`, `12M` or `1Y`)
- *   and the enclosing unadjusted nominal `coupon_period` in
- *   [`DayCountContext`]; spans crossing nominal coupon boundaries must be
- *   sliced by the schedule builder before calling `year_fraction`.
- * - **`ActActAfb`** (QuantLib `ActualActual::AFB`): walk whole years
- *   **backwards from `end`** until the candidate is before `start`; each
- *   accepted year-step adds `1.0`. A year-step that lands on 28 February of a
- *   leap year is bumped to 29 February. The residual fraction is
- *   `days(start, residual_end) / den`, where `den` is 366 if 29 February lies
- *   in `[start, residual_end)`, else 365. No [`DayCountContext`] is required.
- * - **`Bus252`**: requires `calendar` in [`DayCountContext`] and counts its
- *   business days in `[start, end)` through
- *   [`HolidayCalendar::count_business_days`](crate::dates::HolidayCalendar::count_business_days).
- *   Built-in calendars answer from a cached per-year prefix count; custom
- *   calendars scan each calendar day unless they override the count. A count
- *   outside `0..=elapsed days` is an error.
- * - **`OneOne`**: inflation fixed legs compound across annual periods using
- *   this convention. Empty intervals return zero and reversed intervals are
- *   rejected, as for all day counts in this API.
- *
- * # Usage
- *
- * | Convention | Standard for |
- * | --- | --- |
- * | `Act360` | USD and EUR money markets, short-term rate derivatives (SOFR, €STR), FX swaps and forwards |
- * | `Act365F` | GBP money markets (SONIA), cable (GBP/USD) FX, some Commonwealth bond markets |
- * | `Act365L` | GBP floating-rate notes, some European bond markets |
- * | `Thirty360` | US corporate bonds, US municipal bonds, US agency debt |
- * | `ThirtyE360` | Eurobonds, international bonds, some interest rate swaps |
- * | `Nl365` | Some Canadian money-market and mortgage instruments, legacy systems that ignore leap days |
- * | `ActAct` | US Treasury bonds, USD and EUR swap fixed legs, government bonds in many markets |
- * | `ActActIsma` | International bonds with regular coupons, Eurobonds, ICMA-governed securities |
- * | `Bus252` | BRL-denominated instruments (ANBIMA), some equity derivatives and variance swaps |
- */
-export type DayCount =
-  | "one_one"
-  | "act_360"
-  | "act_365f"
-  | "act_365l"
-  | "30_360"
-  | "30_360_isda"
-  | "30e_360"
-  | "30e_360_isda"
-  | "30_360_it"
-  | "nl_365"
-  | "act_act"
-  | "act_act_isma"
-  | "act_act_afb"
-  | "bus_252";
-/**
  * Explicit low and high directions for an enterprise exit multiple.
  */
 export type DcfMultipleShocks =
@@ -904,23 +234,23 @@ export type DcfMultipleShocks =
       /**
        * Difference from baseline to the higher multiple in turns.
        */
-      high: DecimalWire;
+      high: _common.DecimalWire;
       kind: "absolute";
       /**
        * Difference from baseline to the lower multiple in turns.
        */
-      low: DecimalWire;
+      low: _common.DecimalWire;
     }
   | {
       /**
        * Proportion of baseline added to it.
        */
-      high: DecimalWire;
+      high: _common.DecimalWire;
       kind: "relative";
       /**
        * Proportion of baseline subtracted from it.
        */
-      low: DecimalWire;
+      low: _common.DecimalWire;
     };
 /**
  * An explicitly requested corporate DCF sensitivity endpoint.
@@ -930,11 +260,11 @@ export type DcfSensitivityEndpoint =
       /**
        * Signed difference from baseline enterprise value in the same currency.
        */
-      change: Money;
+      change: _common.Money;
       /**
        * Repriced enterprise value in the baseline model currency.
        */
-      enterprise_value: Money;
+      enterprise_value: _common.Money;
       /**
        * Requested parameter level, in decimal rates or multiple turns.
        */
@@ -979,38 +309,6 @@ export type DimensionExclusion =
   | "regression_unusable"
   | "no_residual_dispersion";
 /**
- * Method for computing downturn LGD from base (through-the-cycle) LGD.
- */
-export type DownturnMethod =
-  | {
-      stressed_approximation: {
-        /**
-         * Asset correlation (rho). Typical: 0.10-0.24 per Basel.
-         */
-        asset_correlation: number;
-        /**
-         * LGD sensitivity to systematic factor. Typical: 0.3-0.5.
-         */
-        lgd_sensitivity: number;
-        /**
-         * Stress quantile for downturn scenario. Typical: 0.999 (99.9th percentile).
-         */
-        stress_quantile: number;
-      };
-    }
-  | {
-      regulatory_floor: {
-        /**
-         * Flat add-on over base LGD. Typical: 0.05-0.10 (5-10pp).
-         */
-        add_on: number;
-        /**
-         * Absolute LGD floor. Typical: 0.10 for secured, 0.25 for unsecured.
-         */
-        floor: number;
-      };
-    };
-/**
  * LGD methodology selection.
  *
  * Selects how the base LGD carried on an [`Exposure`] (or a scenario
@@ -1030,7 +328,7 @@ export type DownturnMethod =
  *   cycle-average LGD that pins the effective LGD regardless of `base`.
  *   Because the pin would silently discard a scenario `lgd_override`,
  *   combining `ThroughTheCycle` with any scenario override is a validation
- *   error (see [`compute_ecl_weighted_from_curves`]).
+ *   error (see [`crate::analysis::compute_ecl_weighted`]).
  * - [`LgdType::Downturn`]: `LGD_eff = EclConfig::downturn_lgd.adjust(base)`,
  *   applied via [`DownturnLgd::adjust`] on top of `base` (so a scenario
  *   `lgd_override` sets the base and the downturn stress is layered on top
@@ -1093,103 +391,6 @@ export type EclScenarioMeasurement =
       status: "unavailable";
     };
 /**
- * An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,
- * otherwise one of the strings `"inf"`, `"-inf"` or `"nan"`.
- *
- * Contract types store plain `f64` fields with
- * `#[serde(with = "finstack_quant_core::wire::non_finite_f64")]` and name this
- * type in `#[schemars(with = ...)]`, so the generated schema describes the
- * sentinel strings the serializer actually writes.
- */
-export type NonFiniteF64Wire = number | NonFiniteSentinel;
-/**
- * Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.
- */
-export type NonFiniteSentinel = "inf" | "-inf" | "nan";
-/**
- * A forecast method with its typed parameters.
- *
- * Serializes as `{ "method": ..., "params": { ... } }`. `params` may be
- * omitted when the method needs none.
- */
-export type ForecastSpec =
-  | {
-      method: "forward_fill";
-      params?: BoundsParams;
-      [k: string]: unknown;
-    }
-  | {
-      method: "growth_pct";
-      params: GrowthPctParams;
-      [k: string]: unknown;
-    }
-  | {
-      method: "curve_pct";
-      params: CurvePctParams;
-      [k: string]: unknown;
-    }
-  | {
-      method: "normal";
-      params: DistributionParams;
-      [k: string]: unknown;
-    }
-  | {
-      method: "log_normal";
-      params: DistributionParams;
-      [k: string]: unknown;
-    }
-  | {
-      method: "override";
-      params: OverrideParams;
-      [k: string]: unknown;
-    }
-  | {
-      method: "time_series";
-      params: TimeSeriesParams;
-      [k: string]: unknown;
-    }
-  | {
-      method: "seasonal";
-      params: SeasonalParams;
-      [k: string]: unknown;
-    }
-  | {
-      method: "mean_reverting";
-      params: MeanRevertingParams;
-      [k: string]: unknown;
-    }
-  | {
-      method: "bootstrap";
-      params: BootstrapParams;
-      [k: string]: unknown;
-    }
-  | {
-      method: "fade_to_target";
-      params: FadeToTargetParams;
-      [k: string]: unknown;
-    };
-/**
- * Trend model of a time-series forecast.
- */
-export type ForecastTrendMethod = "linear" | "exponential" | "moving_average";
-/**
- * Seasonal decomposition mode.
- */
-export type SeasonalMode = "additive" | "multiplicative";
-/**
- * Path of a fade to target.
- */
-export type ForecastFadeShape = "linear" | "geometric" | "exponential";
-/**
- * Node computation type.
- *
- * Determines how a node's value is computed:
- * - **Value**: Only explicit values (actuals, assumptions)
- * - **Calculated**: Only formula-derived
- * - **Mixed**: Value OR Forecast OR Formula (precedence: Value > Forecast > Formula)
- */
-export type NodeType = "value" | "calculated" | "mixed";
-/**
  * Direction of an extreme over a multi-period horizon target.
  */
 export type ExtremeKind = "min" | "max";
@@ -1206,7 +407,7 @@ export type GoalSeekDriver =
       /**
        * Existing forecast period identifier.
        */
-      period: PeriodId;
+      period: _common.PeriodId;
     }
   | {
       kind: "forecast_path";
@@ -1289,7 +490,7 @@ export type GoalSeekTarget =
       /**
        * Target period identifier.
        */
-      period: PeriodId;
+      period: _common.PeriodId;
     }
   | {
       /**
@@ -1304,7 +505,7 @@ export type GoalSeekTarget =
       /**
        * Distinct model periods defining the monitoring horizon.
        */
-      periods: PeriodId[];
+      periods: _common.PeriodId[];
     };
 /**
  * Dated credit-impaired measurement for one elected scenario.
@@ -1318,7 +519,7 @@ export type ImpairedEclOutcome =
       /**
        * Exact elected scenario probability.
        */
-      weight: DecimalWire;
+      weight: _common.DecimalWire;
       /**
        * Sourced result before scenario weighting.
        */
@@ -1327,7 +528,7 @@ export type ImpairedEclOutcome =
       /**
        * Nonnegative same-currency contribution at the exact scenario weight.
        */
-      weighted_allowance: Money;
+      weighted_allowance: _common.Money;
     }
   | {
       /**
@@ -1337,7 +538,7 @@ export type ImpairedEclOutcome =
       /**
        * Exact elected scenario probability.
        */
-      weight: DecimalWire;
+      weight: _common.DecimalWire;
       /**
        * Explanation of the unavailable scenario.
        */
@@ -1352,7 +553,7 @@ export type ImpairedEclOutcome =
       /**
        * Exact elected scenario probability.
        */
-      weight: DecimalWire;
+      weight: _common.DecimalWire;
       status: "zero_weight";
     };
 /**
@@ -1366,16 +567,16 @@ export type LboAcquisition =
       /**
        * Cash contributed to transaction reserves at close.
        */
-      closing_reserves: Money;
+      closing_reserves: _common.Money;
       kind: "seller_and_refinancing";
       /**
        * Cash required at close to refinance resolved obligations.
        */
-      refinancing: Money;
+      refinancing: _common.Money;
       /**
        * Agreed nonnegative purchase consideration paid to the seller.
        */
-      seller_consideration: Money;
+      seller_consideration: _common.Money;
     };
 /**
  * The check suite a dated LBO runs on its own statement result.
@@ -1386,7 +587,7 @@ export type LboCheckSuite =
       /**
        * Built-in and formula checks to resolve and run.
        */
-      spec: CheckSuiteSpec;
+      spec: _common.CheckSuiteSpec;
     }
   | {
       kind: "lbo";
@@ -1461,7 +662,7 @@ export type SensitivityTarget =
       /**
        * Forecast period identifier to override.
        */
-      period_id: PeriodId;
+      period_id: _common.PeriodId;
     }
   | {
       kind: "forecast_path";
@@ -1502,7 +703,7 @@ export type ValuationInput =
       /**
        * Reorganization enterprise value (before restructuring fees and cash).
        */
-      amount: Money;
+      amount: _common.Money;
       kind: "enterprise_value";
     }
   | {
@@ -1625,147 +826,7 @@ export type StagingTrigger =
       };
     }
   | "no_trigger";
-/**
- * Direction in which a metric should ideally move.
- */
-export type TrendDirection = "increasing_is_good" | "decreasing_is_good";
 
-/**
- * Currency-tagged monetary amount with safe arithmetic.
- *
- * Values retain decimal precision independently of ISO 4217 display precision.
- *
- * When you need configurable rounding during ingestion, use
- * [`Money::new_with_config`].
- */
-export interface Money {
-  /**
-   * Monetary amount, carried on the wire as an exact decimal string rather
-   * than a JSON number so no precision is lost in transit. Construction with
-   * configuration applies the selected ingest scale; raw construction does not.
-   */
-  amount: DecimalWire;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency: Currency;
-}
-/**
- * User-defined tags and key-value metadata for instrument classification.
- *
- * Tags are a sorted set of labels. Metadata is a sorted string-to-string map.
- * Both fields are public so callers can insert, remove, and iterate entries
- * directly. [`Attributes::add_tag`] and [`Attributes::set_meta`] are the
- * in-place writers; [`Attributes::with_tag`] and [`Attributes::with_meta`]
- * return the bag for construction chains.
- *
- * [`Attributes::matches_selector`] accepts three forms:
- *
- * - `"*"` matches every attribute set
- * - `"tag:<name>"` matches when that tag is present
- * - `"meta:<key>=<value>"` matches an exact metadata entry
- *
- * Any other selector text returns `false`.
- */
-export interface Attributes {
-  /**
-   * Structured metadata associated with the instrument.
-   */
-  meta?: {
-    [k: string]: string;
-  };
-  /**
-   * User-defined tags for categorization.
-   */
-  tags?: string[];
-}
-/**
- * Verifies that Assets = Liabilities + Equity at every model period close.
- *
- * Each group names known nodes, with no identifier repeated within a group
- * or shared between groups: the caller includes each account once, through
- * its subtotal or its components. All operands have compatible units and
- * one currency; the check performs no FX conversion. Signed balances and
- * typed zeros are used as they are.
- *
- * Monetary balances are summed exactly and scalar balances with compensated
- * sums. The signed difference is `assets - (liabilities + equity)`; the
- * relative reference of the tolerance is `|assets|`. A period with a
- * missing balance is incomplete and names the nodes without a value; the
- * check passes only when every period is complete and within tolerance.
- */
-export interface BalanceSheetArticulation {
-  /**
-   * Node IDs whose values represent total assets.
-   */
-  assets_nodes: Id[];
-  /**
-   * Node IDs whose values represent total equity.
-   */
-  equity_nodes: Id[];
-  /**
-   * Node IDs whose values represent total liabilities.
-   */
-  liabilities_nodes: Id[];
-  /**
-   * Absolute tolerance override in the balances' units; replaces both
-   * terms of the suite's
-   * [`CheckConfig`](crate::checks::CheckConfig) allowance.
-   */
-  tolerance?: number | null;
-  [k: string]: unknown;
-}
-/**
- * Parameters of [`ForecastSpec::Bootstrap`].
- */
-export interface BootstrapParams {
-  /**
-   * At least 2 observations in the line's base units, oldest first.
-   */
-  historical: number[];
-  /**
-   * Upper bound clamped onto generated values, in the line's base units.
-   */
-  max?: number | null;
-  /**
-   * Lower bound clamped onto generated values, in the line's base units.
-   */
-  min?: number | null;
-  /**
-   * What to resample; defaults to growth rates.
-   */
-  mode: ForecastBootstrapMode;
-  /**
-   * Random seed; the same seed reproduces the same path.
-   */
-  seed: string;
-  /**
-   * Level at the opening of the forecast suffix, in the series' own units.
-   * When omitted, the value of the slot immediately before the suffix is
-   * the base.
-   */
-  start?: number | null;
-}
-/**
- * Parameters of a method with only the cross-cutting bounds.
- */
-export interface BoundsParams {
-  /**
-   * Upper bound clamped onto generated values, in the line's base units.
-   */
-  max?: number | null;
-  /**
-   * Lower bound clamped onto generated values, in the line's base units.
-   */
-  min?: number | null;
-  /**
-   * Level at the opening of the forecast suffix, in the series' own units.
-   * When omitted, the value of the slot immediately before the suffix is
-   * the base.
-   */
-  start?: number | null;
-}
 /**
  * Bridge chart for a single target metric and period.
  */
@@ -1789,7 +850,7 @@ export interface BridgeChart {
   /**
    * Period identifier.
    */
-  period: PeriodId;
+  period: _common.PeriodId;
   /**
    * Ordered list of driver contributions.
    */
@@ -1826,242 +887,6 @@ export interface BridgeStep {
   [k: string]: unknown;
 }
 /**
- * Reconciles retained earnings in every model period:
- * `closing = opening + net income + dividend effect + direct adjustments`.
- *
- * The first opening is the explicit `opening_balance` at the first period
- * boundary; each later opening is the close of the immediately adjacent
- * prior period. All inputs share one ownership scope, compatible units and
- * one currency; the check performs no FX conversion.
- *
- * # Sign convention
- *
- * * `net_income_node` is signed: a profit increases retained earnings and
- *   a loss decreases it.
- * * `dividends_node` is, by default
- *   ([`SignConventionPolicy::MagnitudePositive`]), a non-negative magnitude
- *   that the identity subtracts; a negative magnitude is rejected. Under
- *   [`SignConventionPolicy::InflowPositive`] it is a signed amount the
- *   identity adds.
- * * `other_adjustments` are signed entries recorded directly in retained
- *   earnings, each a distinct node included once. A restatement appears
- *   once: in an already-restated opening balance or as one such entry.
- *
- * Omit a dividend or adjustment series only when it does not apply; a
- * configured series without a value makes the period coverage_finding, and a
- * known zero is a typed zero. Monetary comparisons are exact and scalar
- * ones compensated. The relative reference of the tolerance is
- * `|opening retained earnings|`, with no floor. The check passes only when
- * every period is complete and within tolerance.
- */
-export interface RetainedEarningsReconciliation {
-  /**
-   * Node for dividends recognized in retained earnings in each period.
-   */
-  dividends_node?: Id | null;
-  /**
-   * Sign convention of `dividends_node`. Defaults to
-   * [`SignConventionPolicy::MagnitudePositive`].
-   */
-  dividends_sign_convention?: SignConventionPolicy;
-  /**
-   * Node for net income of each period, signed.
-   */
-  net_income_node: Id;
-  /**
-   * Opening retained earnings at the start of the model's first period.
-   */
-  opening_balance: DatedOpening;
-  /**
-   * Signed direct retained-earnings entries, each a distinct node.
-   */
-  other_adjustments?: Id[];
-  /**
-   * Node for the closing retained-earnings balance of each period.
-   */
-  retained_earnings_node: Id;
-  /**
-   * Absolute tolerance override in the balance units; replaces both terms
-   * of the suite's [`CheckConfig`](crate::checks::CheckConfig) allowance.
-   */
-  tolerance?: number | null;
-  [k: string]: unknown;
-}
-/**
- * An explicit opening balance at the first period boundary of a
- * roll-forward identity.
- */
-export interface DatedOpening {
-  /**
-   * Date of the balance: the start of the model's first period.
-   */
-  date: DateWire;
-  /**
-   * The balance on that date, in the units and currency of the
-   * reconciled balance node. A known zero is a typed zero.
-   */
-  value: AmountOrScalar;
-}
-/**
- * Reconciles closing cash to opening cash plus classified cash flows and
- * separately identified adjustments, and independently reconciles total
- * classified cash flows to CFO + CFI + CFF.
- *
- * The roll-forward is evaluated for every model period:
- * `closing = opening + total cash flow + adjustments`. The first opening is
- * the explicit `opening_balance` at the first period boundary; each later
- * opening is the close of the immediately adjacent prior period. Cash
- * inflows are positive and outflows negative. All inputs share one cash
- * scope, compatible units and one currency; the check performs no FX
- * conversion.
- *
- * The component identity `total cash flow = CFO + CFI + CFF` runs for every
- * period when all three component nodes are configured, and not at all when
- * none is; configuring only some of them is an error.
- *
- * Monetary comparisons are exact and scalar ones compensated. The relative
- * reference of the tolerance is `|opening cash|` for the roll-forward and
- * `|total cash flow|` for the components, with no floor. A comparison with
- * a missing input is incomplete; the check passes only when every enabled
- * comparison is complete and within tolerance.
- */
-export interface CashReconciliation {
-  /**
-   * Signed FX and cash-scope adjustment nodes, each included once.
-   */
-  adjustment_nodes?: Id[];
-  /**
-   * Node for the closing cash balance of each period.
-   */
-  cash_balance_node: Id;
-  /**
-   * Node for cash from financing.
-   */
-  cff_node?: Id | null;
-  /**
-   * Node for cash from investing.
-   */
-  cfi_node?: Id | null;
-  /**
-   * Node for cash from operations; configure all three components or
-   * none.
-   */
-  cfo_node?: Id | null;
-  /**
-   * Opening cash at the start of the model's first period.
-   */
-  opening_balance: DatedOpening;
-  /**
-   * Absolute tolerance override in the cash units; replaces both terms of
-   * the suite's [`CheckConfig`](crate::checks::CheckConfig) allowance.
-   */
-  tolerance?: number | null;
-  /**
-   * Node for total classified cash flow of each period, inflows positive.
-   */
-  total_cash_flow_node: Id;
-  [k: string]: unknown;
-}
-/**
- * Checks that every required node has a value in every period of the
- * selected scope.
- *
- * The required nodes and the period scope (actuals, forecasts or both) are
- * stated explicitly. An observation that is missing, or unavailable for a
- * stated reason, makes the covered scope incomplete: it is a coverage
- * finding, and the check's outcome is `incomplete`. A typed zero is a valid
- * observation. A scope with no required node or no period in it examines
- * nothing and is `unevaluated`. `evaluated` counts the required cells
- * examined; the findings list the missing and unavailable ones.
- *
- * A required node the model does not know, or one listed twice, is a
- * configuration error.
- */
-export interface MissingValueCheck {
-  /**
-   * Nodes that must have a value in every in-scope period.
-   */
-  required_nodes: Id[];
-  /**
-   * Which periods are in scope: all, actuals only or forecasts only.
-   */
-  scope: PeriodScope;
-  [k: string]: unknown;
-}
-/**
- * Flags finite values with an unexpected sign (revenue below zero, an
- * expense above zero).
- *
- * **Advisory only**: every finding is `Severity::Warning`, so the check
- * never fails. Zero is valid in either group, and a cell without a value is
- * not examined: mandatory sign rules belong to the operation that owns
- * them (the retained-earnings dividend convention, for example).
- *
- * A node the model does not know, a node listed twice, or a node in both
- * groups is a configuration error.
- */
-export interface SignConventionCheck {
-  /**
-   * Nodes expected to be non-positive.
-   */
-  negative_nodes?: Id[];
-  /**
-   * Nodes expected to be non-negative.
-   */
-  positive_nodes?: Id[];
-  [k: string]: unknown;
-}
-/**
- * Detects values that are not valid numbers: a NaN or an infinity.
- *
- * **Gating**: findings are `Severity::Error`, so one invalid value fails
- * the check, whether or not any other check requires the cell. A typed
- * zero is valid, and a cell that is missing, masked or unavailable for a
- * stated reason is not a value and is not examined: coverage belongs to
- * [`MissingValueCheck`](super::MissingValueCheck).
- *
- * The covered nodes are selected explicitly: all modeled nodes, or a named
- * list in which an unknown or repeated identifier is a configuration
- * error. A cell in a period the model's plan does not have, and a node
- * whose result units contradict the model's, are errors.
- */
-export interface NonFiniteCheck {
-  /**
-   * The nodes to check: `"all"` or a list of node identifiers.
-   */
-  nodes: NodeSelection;
-  [k: string]: unknown;
-}
-/**
- * Verifies that cash-flow-statement capex equals the sum of PP&E additions and intangible additions.
- */
-export interface CapexReconciliation {
-  /**
-   * Capex from the cash flow statement (investing section).
-   */
-  capex_cf_node: Id;
-  /**
-   * Optional intangible-asset additions node.
-   */
-  intangible_additions_node?: Id | null;
-  /**
-   * Optional PP&E additions node.
-   */
-  ppe_additions_node?: Id | null;
-  /**
-   * Sign convention applied to `capex_cf_node`, `ppe_additions_node`,
-   * and `intangible_additions_node`. Defaults to
-   * [`SignConventionPolicy::MagnitudePositive`].
-   */
-  sign_convention?: SignConventionPolicy;
-  /**
-   * Tolerance override; falls back to
-   * [`finstack_quant_statements::checks::CheckConfig::default_tolerance`].
-   */
-  tolerance?: number | null;
-  [k: string]: unknown;
-}
-/**
  * Off-instrument debt-like, lease, or preferred claim sourced from statement
  * nodes and included alongside modeled debt instruments in
  * [`capital_structure_summary`].
@@ -2090,7 +915,7 @@ export interface CapitalStructureAdjustment {
    * Optional final contractual maturity date (`None` for perpetual preferred
    * or unscheduled obligations).
    */
-  maturity?: DateWire | null;
+  maturity?: _common.DateWire | null;
   /**
    * Optional payment-class label.
    */
@@ -2111,15 +936,15 @@ export interface CapitalStructureSummary {
   /**
    * Reporting period.
    */
-  as_of: PeriodId;
+  as_of: _common.PeriodId;
   /**
    * Cash balance at the reporting period; `None` without a `cash_node`.
    */
-  cash?: Money | null;
+  cash?: _common.Money | null;
   /**
    * Reporting currency every consolidated figure is expressed in.
    */
-  currency: Currency;
+  currency: _common.Currency;
   /**
    * `(LTM EBITDA - LTM CapEx)` over LTM cash interest of every tranche, in
    * turns; `None` without `capex_node`, when the LTM window is short, or
@@ -2131,12 +956,12 @@ export interface CapitalStructureSummary {
    * reporting period to convert foreign-currency tranches or hedges into
    * `currency`. Empty for single-currency stacks.
    */
-  fx_conversions?: FxConversionRecord[];
+  fx_conversions?: _common.FxConversionRecord[];
   /**
    * EBITDA summed over the LTM window; `None` when the window is short. It
    * is reported when zero or negative, though the ratios are then `None`.
    */
-  ltm_ebitda?: Money | null;
+  ltm_ebitda?: _common.Money | null;
   /**
    * Periods of the window that are in the model and hold an EBITDA value.
    */
@@ -2158,18 +983,18 @@ export interface CapitalStructureSummary {
    * within 12 calendar months of the reporting period close (including any
    * past-due balances).
    */
-  near_term_maturities_12m: Money;
+  near_term_maturities_12m: _common.Money;
   /**
    * Scheduled principal (amortization plus bullet maturities) falling due
    * within 24 calendar months of the reporting period close (including any
    * past-due balances).
    */
-  near_term_maturities_24m: Money;
+  near_term_maturities_24m: _common.Money;
   /**
    * `total_debt` less `cash`; `None` without a `cash_node`. Negative when
    * cash exceeds debt.
    */
-  net_debt?: Money | null;
+  net_debt?: _common.Money | null;
   /**
    * `net_debt` over LTM EBITDA, in turns; `None` without a `cash_node` or
    * when LTM EBITDA is partial or not positive. Negative when cash exceeds
@@ -2197,7 +1022,7 @@ export interface CapitalStructureSummary {
    * Sum of revolving-credit commitments at the reporting period (zero when
    * no revolver commitments are present).
    */
-  total_commitment: Money;
+  total_commitment: _common.Money;
   /**
    * LTM EBITDA over the LTM total (cash plus PIK) interest of every tranche,
    * in turns; `None` when LTM EBITDA is partial or not positive, or that
@@ -2207,7 +1032,7 @@ export interface CapitalStructureSummary {
   /**
    * Sum of reporting-currency tranche balances at the reporting period.
    */
-  total_debt: Money;
+  total_debt: _common.Money;
   /**
    * `total_debt` over LTM EBITDA, in turns; `None` when LTM EBITDA is
    * partial or not positive.
@@ -2217,12 +1042,12 @@ export interface CapitalStructureSummary {
    * `cash + total_undrawn_capacity` at the reporting period; `None` without
    * a `cash_node`.
    */
-  total_liquidity?: Money | null;
+  total_liquidity?: _common.Money | null;
   /**
    * Sum of revolving-credit undrawn availability at the reporting period
    * (zero when no revolver availability is present).
    */
-  total_undrawn_capacity: Money;
+  total_undrawn_capacity: _common.Money;
   /**
    * Tranches by rank, then model declaration order (with `other_claims`
    * appended after instruments of the same rank).
@@ -2242,39 +1067,13 @@ export interface CapitalStructureSummary {
   weighted_average_maturity_years?: number | null;
 }
 /**
- * One FX conversion applied to consolidate capital-structure totals.
- */
-export interface FxConversionRecord {
-  /**
-   * Inclusive period-close date the rate was read on.
-   */
-  date: DateWire;
-  /**
-   * Native currency converted from.
-   */
-  from: Currency;
-  /**
-   * Units of `to` per unit of `from` (1.20 converts EUR 1 to USD 1.20).
-   */
-  rate: number;
-  /**
-   * How the rate was obtained: `direct` for a quoted pair, `triangulated`
-   * when it was built through the FX matrix's pivot currency.
-   */
-  source: string;
-  /**
-   * Reporting currency converted to.
-   */
-  to: Currency;
-}
-/**
  * Outstanding or scheduled principal falling due in one calendar year.
  */
 export interface MaturityWallBucket {
   /**
    * Reporting-currency principal amount falling due in `year`.
    */
-  amount: Money;
+  amount: _common.Money;
   /**
    * `amount` over total debt as a decimal; `None` when total debt is not
    * positive.
@@ -2297,16 +1096,16 @@ export interface DebtRateMix {
   /**
    * Total reporting-currency balance of fixed-rate debt tranches.
    */
-  fixed_debt: Money;
+  fixed_debt: _common.Money;
   /**
    * Total reporting-currency balance of floating-rate debt tranches.
    */
-  floating_debt: Money;
+  floating_debt: _common.Money;
   /**
    * Active pay-fixed swap and interest-rate cap notional in the reporting
    * currency as of the reporting period close.
    */
-  hedged_notional: Money;
+  hedged_notional: _common.Money;
 }
 /**
  * One debt instrument or debt-like claim's row in a [`CapitalStructureSummary`].
@@ -2320,7 +1119,7 @@ export interface CapitalStructureTranche {
    * Debt balance at the end of the reporting period in the summary's
    * reporting currency (`summary.currency`).
    */
-  balance: Money;
+  balance: _common.Money;
   /**
    * LTM EBITDA over the LTM cash interest (excluding PIK) of this class and
    * every class senior to it, in turns; `None` when LTM EBITDA is partial or
@@ -2331,12 +1130,12 @@ export interface CapitalStructureTranche {
    * Revolving-credit total commitment at the reporting period in the
    * reporting currency (`None` for non-revolvers or when unpopulated).
    */
-  commitment?: Money | null;
+  commitment?: _common.Money | null;
   /**
    * Total reporting-currency balance of this payment class and every class
    * senior to it.
    */
-  cumulative_debt: Money;
+  cumulative_debt: _common.Money;
   /**
    * Realized annual effective cost of debt (`ltm_interest / balance`) as a
    * decimal (`0.065` means 6.5%); `None` when `ltm_interest` is unavailable
@@ -2361,7 +1160,7 @@ export interface CapitalStructureTranche {
    * Revolving-credit letters of credit outstanding at the reporting period
    * in the reporting currency (`None` for non-revolvers or when unpopulated).
    */
-  lc_outstanding?: Money | null;
+  lc_outstanding?: _common.Money | null;
   /**
    * `cumulative_debt` over LTM EBITDA, in turns (`3.5` means 3.5x); `None`
    * when LTM EBITDA is partial or not positive.
@@ -2371,28 +1170,28 @@ export interface CapitalStructureTranche {
    * This tranche's cash interest expense summed over the LTM window in the
    * reporting currency; `None` when `ltm_interest` is unavailable.
    */
-  ltm_cash_interest?: Money | null;
+  ltm_cash_interest?: _common.Money | null;
   /**
    * This tranche's cash plus PIK interest expense summed over the LTM window
    * in the reporting currency; `None` when the window is short or the
    * instrument has no cashflows in one of its periods.
    */
-  ltm_interest?: Money | null;
+  ltm_interest?: _common.Money | null;
   /**
    * This tranche's PIK interest expense summed over the LTM window in the
    * reporting currency; `None` when `ltm_interest` is unavailable.
    */
-  ltm_pik_interest?: Money | null;
+  ltm_pik_interest?: _common.Money | null;
   /**
    * Final contractual maturity of the instrument (`None` for perpetual
    * preferred equity or unscheduled claims).
    */
-  maturity?: DateWire | null;
+  maturity?: _common.DateWire | null;
   /**
    * Debt balance at the end of the reporting period in the tranche's native
    * currency. For a revolver this is the drawn balance, not the commitment.
    */
-  native_balance: Money;
+  native_balance: _common.Money;
   /**
    * `(cumulative_debt - cash)` over LTM EBITDA, in turns; `None` without a
    * `cash_node` or when LTM EBITDA is partial or not positive.
@@ -2421,7 +1220,7 @@ export interface CapitalStructureTranche {
    * Revolving-credit undrawn cash availability at the reporting period in
    * the reporting currency (`None` for non-revolvers or when unpopulated).
    */
-  undrawn_capacity?: Money | null;
+  undrawn_capacity?: _common.Money | null;
   /**
    * Revolving-credit utilization `(balance + lc_outstanding) / commitment`
    * as a decimal (`0.40` means 40%); `None` when `commitment` is absent or
@@ -2456,14 +1255,14 @@ export interface CapitalStructureSummaryConfig {
   /**
    * Reporting period: balances are read at it and the LTM window ends at it.
    */
-  period: PeriodId;
+  period: _common.PeriodId;
   /**
    * Optional reporting currency for consolidating multi-currency tranches
    * using the evaluated run's `cs_cashflows.fx_conversions`. Defaults to
    * `cs_cashflows.reporting_currency` when set, or the single shared tranche
    * currency when all tranches match.
    */
-  reporting_currency?: Currency | null;
+  reporting_currency?: _common.Currency | null;
 }
 /**
  * Configuration for CECL (US GAAP ASC 326) calculation.
@@ -2474,7 +1273,7 @@ export interface CeclConfig {
    * Must be finite and at least 0.0001 years (at most one million buckets
    * for the maximum supported 100-year maturity).
    */
-  bucket_width_years: number;
+  bucket_width_years?: number;
   /**
    * Whether expected losses are discounted at the exposure EIR. Default:
    * true for continuity with the existing PD-LGD-EAD implementation.
@@ -2485,11 +1284,11 @@ export interface CeclConfig {
    * Beyond this horizon, PD reverts to historical average.
    * Typical range: 1-3 years.
    */
-  forecast_horizon_years: number;
+  forecast_horizon_years?: number;
   /**
    * Historical long-run annual PD used after the R&S period.
    */
-  historical_annual_pd: number;
+  historical_annual_pd?: number;
   /**
    * DPD threshold at or above which an exposure is treated as
    * credit-impaired under CECL. Default: 90.
@@ -2510,11 +1309,11 @@ export interface CeclConfig {
   /**
    * CECL methodology selection.
    */
-  methodology: CeclMethodology;
+  methodology?: CeclMethodology;
   /**
    * Reversion method: how PD transitions from R&S to historical.
    */
-  reversion_method: ReversionMethod;
+  reversion_method?: ReversionMethod;
   /**
    * Average annual net charge-off rate (decimal) for the WARM method.
    * Required when `methodology == CeclMethodology::Warm`; rejected otherwise.
@@ -2544,356 +1343,6 @@ export interface CeclResult {
   [k: string]: unknown;
 }
 /**
- * The two values a check compared, their difference and the tolerance it
- * allowed.
- *
- * Recorded for every numeric comparison a check performs, whether it passed
- * or failed, so the verdict can be reconstructed from exported data: the
- * comparison fails exactly when `|difference| > tolerance`.
- *
- * Every value is typed in the units of the compared nodes: exact money in
- * their currency, or a scalar. `difference` is the one exact residual the
- * check computed (an exact sum for money), not a difference of the two
- * recorded sides; `tolerance` is an absolute amount in the same units.
- */
-export interface CheckComparison {
-  /**
-   * Observed (left-hand) value, in the compared nodes' units.
-   */
-  actual: AmountOrScalar;
-  /**
-   * Signed residual `actual - expected`, in the same units.
-   */
-  difference: AmountOrScalar;
-  /**
-   * Value the identity requires (right-hand side), in the same units.
-   */
-  expected: AmountOrScalar;
-  /**
-   * Stable snake_case name of the identity that was tested (for example
-   * `"balance_sheet_articulation"` or `"cash_flow_components"`); a check
-   * that tests several identities per period uses a distinct label for each.
-   */
-  identity: string;
-  /**
-   * Period the comparison was evaluated for, if it is period-specific.
-   */
-  period?: string | null;
-  /**
-   * Absolute tolerance applied to `|difference|`, in the same units. This
-   * is the effective tolerance: the per-check override when one is
-   * configured, otherwise
-   * `max(default_tolerance, default_relative_tolerance * |reference|)`.
-   */
-  tolerance: AmountOrScalar;
-  [k: string]: unknown;
-}
-/**
- * Configuration parameters that govern check execution.
- *
- * The identity tolerance is zero unless one is stated: an identity then
- * holds only when its two sides are equal. An explicit tolerance allows
- * `|difference| <= max(default_tolerance, default_relative_tolerance *
- * |reference|)`, where the reference is the identity owner's (total assets
- * for the balance sheet, for example); a difference equal to the allowance
- * is within tolerance. A per-check absolute override replaces both terms.
- *
- * `materiality_threshold` and `min_severity` are reporting filters for
- * advisory findings. They never change a verdict, and they never remove an
- * error-severity finding, a coverage finding or a recorded comparison.
- */
-export interface CheckConfig {
-  /**
-   * **Relative** tolerance as a fraction of the identity's reference
-   * value (1e-9 allows 10 on a reference of 1e10). Zero, the default,
-   * disables the relative term.
-   */
-  default_relative_tolerance?: number;
-  /**
-   * **Absolute** tolerance for equality comparisons, in the units of the
-   * compared values (0.01 is one cent when nodes are in whole dollars).
-   * Zero, the default, requires exact equality.
-   */
-  default_tolerance?: number;
-  /**
-   * Advisory findings whose absolute materiality is below this threshold
-   * are left out of the report. Error-severity and coverage findings are
-   * always reported.
-   */
-  materiality_threshold?: number;
-  /**
-   * Minimum severity an advisory finding must have to appear in the
-   * report. Coverage findings are always reported.
-   */
-  min_severity?: CheckSeverity;
-}
-/**
- * A single finding produced by a check for a specific period or node.
- */
-export interface CheckFinding {
-  /**
-   * Identifier of the check that produced this finding.
-   */
-  check_id: string;
-  /**
-   * The failed numeric comparison behind this finding (actual, expected and
-   * tolerance). `None` for findings that do not compare two numbers:
-   * skipped periods, missing or non-finite inputs, sign-convention
-   * warnings, and formula checks without a tolerance (a formula check
-   * with a tolerance compares its value against zero).
-   */
-  comparison?: CheckComparison | null;
-  /**
-   * True for a coverage finding: required data was missing or unavailable,
-   * so the check could not evaluate the period or cell it names. A
-   * coverage finding makes its check incomplete and is never removed by
-   * the reporting filters.
-   */
-  coverage?: boolean;
-  /**
-   * Materiality context, if applicable.
-   */
-  materiality?: Materiality | null;
-  /**
-   * Human-readable description of the issue.
-   */
-  message: string;
-  /**
-   * Node identifiers involved in the finding.
-   */
-  nodes?: Id[];
-  /**
-   * Period the finding relates to, if applicable.
-   */
-  period?: string | null;
-  /**
-   * Severity of the finding.
-   */
-  severity: CheckSeverity;
-  [k: string]: unknown;
-}
-/**
- * Materiality context attached to a finding, describing its quantitative
- * significance.
- */
-export interface Materiality {
-  /**
-   * Absolute amount of the discrepancy.
-   */
-  absolute: number;
-  /**
-   * Human-readable label for the reference (e.g. "total_assets").
-   */
-  reference_label: string;
-  /**
-   * The reference (denominator) value used when computing `relative`.
-   */
-  reference_value: number;
-  /**
-   * Discrepancy as a decimal fraction of the reference value (0.025 is 2.5%);
-   * `None` when the fraction is undefined (a zero reference) or does not apply.
-   */
-  relative?: number | null;
-  [k: string]: unknown;
-}
-/**
- * Full report aggregating all [`CheckResult`]s from a check run.
- */
-export interface CheckReport {
-  /**
-   * Verdict of the suite from the unfiltered check outcomes: `fail` when
-   * any check failed, else `incomplete` when any check is incomplete,
-   * else `pass` when at least one check passed, else `unevaluated` (an
-   * empty suite, or one with no applicable check).
-   */
-  outcome: CheckOutcome;
-  /**
-   * Individual results for each check, in declared order.
-   */
-  results: CheckResult[];
-  /**
-   * Aggregate summary.
-   */
-  summary: CheckSummary;
-  [k: string]: unknown;
-}
-/**
- * Outcome of a single check execution.
- */
-export interface CheckResult {
-  /**
-   * Category this check belongs to.
-   */
-  category: CheckCategory;
-  /**
-   * Identifier of the check.
-   */
-  check_id: string;
-  /**
-   * Human-readable name of the check.
-   */
-  check_name: string;
-  /**
-   * Every numeric comparison the check evaluated, passing and failing
-   * alike, in evaluation order. A passing check therefore still reports
-   * the actual value, expected value and tolerance it was judged on.
-   * Unlike `findings`, this list is not reduced by the suite's
-   * `min_severity` / `materiality_threshold` reporting filters. Empty for
-   * checks that do not compare two numbers, for periods a check skipped,
-   * and for reports serialized before this field existed.
-   */
-  comparisons?: CheckComparison[];
-  /**
-   * Number of periods or cells the check examined.
-   */
-  evaluated: number;
-  /**
-   * Findings produced by the check. The suite's `min_severity` and
-   * `materiality_threshold` filters remove advisory findings only: an
-   * error-severity or coverage finding is always retained.
-   */
-  findings: CheckFinding[];
-  /**
-   * Verdict of the check, decided from all of its findings before the
-   * suite's reporting filters: `fail` on an error-severity finding, else
-   * `incomplete` on a coverage finding, else `unevaluated` when
-   * `evaluated` is zero, else `pass`.
-   */
-  outcome: CheckOutcome;
-  [k: string]: unknown;
-}
-/**
- * Aggregate counts for a completed check run.
- */
-export interface CheckSummary {
-  /**
-   * Total number of error-severity findings across all checks.
-   */
-  errors: number;
-  /**
-   * Number of checks whose outcome is `fail` (an error-severity finding).
-   */
-  failed: number;
-  /**
-   * Number of checks whose outcome is `incomplete` (a coverage finding).
-   */
-  incomplete: number;
-  /**
-   * Total number of info-severity findings across all checks.
-   */
-  infos: number;
-  /**
-   * Number of checks whose outcome is `pass`.
-   */
-  passed: number;
-  /**
-   * Total number of checks executed.
-   */
-  total_checks: number;
-  /**
-   * Number of checks whose outcome is `unevaluated` (nothing examined).
-   */
-  unevaluated: number;
-  /**
-   * Total number of warning-severity findings across all checks.
-   */
-  warnings: number;
-  [k: string]: unknown;
-}
-/**
- * Serializable descriptor for a [`CheckSuite`] that can be saved/loaded as
- * JSON for team-wide check policies.
- *
- * Both built-in and formula checks are resolved by [`CheckSuiteSpec::resolve`].
- */
-export interface CheckSuiteSpec {
-  /**
-   * Built-in checks to include.
-   */
-  builtin_checks?: BuiltinCheckSpec[];
-  /**
-   * Suite configuration.
-   */
-  config?: CheckConfig;
-  /**
-   * Suite description.
-   */
-  description?: string | null;
-  /**
-   * User-defined formula checks.
-   */
-  formula_checks?: FormulaCheckSpec[];
-  /**
-   * Suite name.
-   */
-  name: string;
-}
-/**
- * Serializable, runnable user-defined formula-check specification.
- *
- * Full suite definitions (built-in + formula) can be stored as a single JSON
- * document and resolved directly with [`CheckSuiteSpec::resolve`].
- *
- * The mode and the period scope are stated explicitly. In each in-scope
- * period the check ends in one of three ways: pass, breach (a finding with
- * the configured `severity`), or incomplete. The formula is evaluated on
- * the typed cells of the verified run and consumes observations only on the
- * paths it takes: an untaken branch may read a missing cell, and an
- * explicit `coalesce` supplies a fallback. A period is incomplete (a
- * coverage finding) when a needed observation, or the eligibility
- * condition, is missing or unavailable. A division by zero, a domain error
- * or an overflow is an execution error, for an advisory check too.
- */
-export interface FormulaCheckSpec {
-  /**
-   * Category grouping.
-   */
-  category: CheckCategory;
-  /**
-   * Optional Boolean formula; a period in which it is false is out of
-   * scope, and one in which it has no value is incomplete.
-   */
-  eligibility?: string | null;
-  /**
-   * Statements DSL expression to evaluate: Boolean in predicate mode
-   * (`"revenue > 0"`), a scalar or monetary amount in residual mode
-   * (`"assets - liabilities - equity"`).
-   *
-   * Formula checks use the same evaluator as calculated statement nodes,
-   * including time-series functions and `cs.*` capital-structure references.
-   */
-  formula: string;
-  /**
-   * Unique identifier for this check instance.
-   */
-  id: string;
-  /**
-   * Template for the breach message (`{period}` is replaced at runtime).
-   */
-  message_template: string;
-  /**
-   * Whether the formula is a Boolean predicate or a residual.
-   */
-  mode: FormulaCheckMode;
-  /**
-   * Human-readable name shown in reports.
-   */
-  name: string;
-  /**
-   * Which periods the check covers: all, actuals only or forecasts only.
-   */
-  scope: PeriodScope;
-  /**
-   * Severity assigned to a breach.
-   */
-  severity: CheckSeverity;
-  /**
-   * Residual mode only: finite, non-negative absolute bound in the
-   * residual's units. Omitted means zero, an exact comparison.
-   */
-  tolerance?: number | null;
-}
-/**
  * Metrics for a single company in a peer set.
  *
  * All monetary values should be in the same currency before constructing
@@ -2909,7 +1358,7 @@ export interface CompanyMetrics {
    * Optional instrument-level attributes (sector, geography, rating).
    * Used by `PeerFilter` for inclusion/exclusion decisions.
    */
-  attributes?: Attributes;
+  attributes?: _common.Attributes;
   /**
    * Book value of equity.
    */
@@ -3109,7 +1558,7 @@ export interface CreditContextReport {
   /**
    * Same currency for all reported monetary operands.
    */
-  currency: Currency;
+  currency: _common.Currency;
   /**
    * All elected period and measure pairs, including unavailable rows.
    */
@@ -3117,7 +1566,7 @@ export interface CreditContextReport {
   /**
    * Verified statement run that produced both cash flows and period metadata.
    */
-  run: RunProvenance;
+  run: _common.RunProvenance;
 }
 /**
  * Coverage summary for one elected measure.
@@ -3155,7 +1604,7 @@ export interface CreditMeasureRow {
   /**
    * Contractual reporting date that closes the period.
    */
-  date: DateWire;
+  date: _common.DateWire;
   /**
    * Elected measure for this row.
    */
@@ -3163,7 +1612,7 @@ export interface CreditMeasureRow {
   /**
    * Elected reporting period.
    */
-  period: PeriodId;
+  period: _common.PeriodId;
   /**
    * Source valuation identifier for a collateral or enterprise denominator.
    */
@@ -3172,81 +1621,6 @@ export interface CreditMeasureRow {
    * Ratio, absence or explicit inapplicability.
    */
   value: CreditMeasureValue;
-}
-/**
- * What a result was evaluated from.
- *
- * A consumer that is handed a result checks this against the model, period
- * plan and run it expects before trusting the cells.
- */
-export interface RunProvenance {
-  /**
-   * The random stream of every stochastic forecast node in a single run,
-   * in model node order: enough to replay its draws.
-   */
-  forecast_streams?: ForecastStream[];
-  /**
-   * Canonical snapshot hash of the market held for an explicitly priced run.
-   * Absent if the supplied provider cannot furnish a coherent capture.
-   */
-  market_content_hash?: string | null;
-  /**
-   * Canonical content hash of the evaluated model
-   * ([`FinancialModelSpec::content_hash`](crate::types::FinancialModelSpec::content_hash)).
-   */
-  model_content_hash: string;
-  /**
-   * Identifier of the evaluated model.
-   */
-  model_id: string;
-  /**
-   * Observations the run was allowed to read.
-   */
-  observation_cutoff: ObservationCutoff;
-  /**
-   * Identity of this evaluation run: the canonical content hash of the
-   * fields above, including the market snapshot identity when it was supplied.
-   */
-  run_id: string;
-  /**
-   * Identity of the source snapshot the model's observations came from.
-   */
-  source_snapshot?: string | null;
-  /**
-   * Valuation date the capital structure was priced at, when the run used
-   * a market.
-   */
-  valuation_date?: DateWire | null;
-}
-/**
- * Replay provenance of one stochastic forecast node in a single run.
- *
- * The generator is the shared PCG64 started at `state` on stream `stream`
- * (`Pcg64Rng::new_with_stream(state, stream)`). Both are derived from the
- * versioned key: the key version, the configured seed, the node and the
- * single-run mode. Unsigned 64-bit values are decimal strings in JSON.
- */
-export interface ForecastStream {
-  /**
-   * The stochastic forecast node.
-   */
-  node_id: string;
-  /**
-   * The forecast method's exact configured seed.
-   */
-  seed: string;
-  /**
-   * Effective PCG64 starting state.
-   */
-  state: string;
-  /**
-   * Effective PCG64 stream selector.
-   */
-  stream: string;
-  /**
-   * Version of the mapping from the key to the stream.
-   */
-  stream_version: number;
 }
 /**
  * Corporate valuation result containing DCF outputs.
@@ -3263,17 +1637,17 @@ export interface CorporateValuationResult {
   /**
    * Enterprise value (PV of all cash flows + terminal value)
    */
-  enterprise_value: Money;
+  enterprise_value: _common.Money;
   /**
    * Gross debt, cash, preferred equity, minority interest, non-operating
    * assets and named adjustments, in model currency.
    * An authored flat net debt amount is recorded as debt with zero cash.
    */
-  equity_bridge?: EquityBridge | null;
+  equity_bridge?: _common.EquityBridge | null;
   /**
    * Equity value (EV - Net Debt, after discounts)
    */
-  equity_value: Money;
+  equity_value: _common.Money;
   /**
    * Equity value per diluted share (if shares_outstanding was provided)
    */
@@ -3281,12 +1655,12 @@ export interface CorporateValuationResult {
   /**
    * Interest-bearing debt less cash in model currency.
    */
-  net_debt: Money;
+  net_debt: _common.Money;
   /**
    * Net non-debt claims to deduct from enterprise value in model currency.
    * A negative balance increases common equity.
    */
-  other_equity_claims: Money;
+  other_equity_claims: _common.Money;
   /**
    * One row per explicit forecast period that was discounted, in date
    * order: the free cash flow, its discounting tenor and factor, and its
@@ -3308,7 +1682,7 @@ export interface CorporateValuationResult {
    * `None` only for a result deserialized from JSON written before this
    * field existed.
    */
-  pv_explicit?: Money | null;
+  pv_explicit?: _common.Money | null;
   /**
    * Discounting tenor of the terminal value in years (ACT/365.25 from the
    * valuation date to the last explicit flow date).
@@ -3327,11 +1701,11 @@ export interface CorporateValuationResult {
    * [`terminal_value_pv`](Self::terminal_value_pv). `None` only for a
    * result deserialized from JSON written before this field existed.
    */
-  terminal_value?: Money | null;
+  terminal_value?: _common.Money | null;
   /**
    * Terminal value (present value)
    */
-  terminal_value_pv: Money;
+  terminal_value_pv: _common.Money;
   /**
    * Total valuation discount (DLOM, DLOC, other) deducted after the
    * EV-to-equity bridge; zero when `DcfOptions::valuation_discounts` is unset.
@@ -3340,7 +1714,7 @@ export interface CorporateValuationResult {
    * `equity_value`, so a bridge built from these three steps reconciles to
    * the reported equity value.
    */
-  valuation_discount: Money;
+  valuation_discount: _common.Money;
   /**
    * Discount rate (WACC) applied to every explicit flow and to the
    * terminal value, as an annually compounded decimal (`0.10` = 10%).
@@ -3352,45 +1726,6 @@ export interface CorporateValuationResult {
   [k: string]: unknown;
 }
 /**
- * Structured equity bridge for converting Enterprise Value to Equity Value.
- *
- * Standard professional bridge:
- * ```text
- * Equity = EV - Total Debt + Cash - Preferred Equity - Minority Interest
- *          + Non-Operating Assets + Σ(other adjustments)
- * ```
- *
- * Every [`DiscountedCashFlow`] carries one; a flat net-debt deduction is
- * written as `EquityBridge { total_debt, cash, ..Default::default() }`.
- */
-export interface EquityBridge {
-  /**
-   * Cash and cash equivalents.
-   */
-  cash?: number;
-  /**
-   * Non-controlling (minority) interests.
-   */
-  minority_interest?: number;
-  /**
-   * Non-operating assets (excess cash, investments, real estate, etc.).
-   */
-  non_operating_assets?: number;
-  /**
-   * Named adjustments (e.g., unfunded pension, contingent liabilities).
-   * Positive values increase equity; negative values decrease it.
-   */
-  other_adjustments?: [string, number][];
-  /**
-   * Preferred stock at liquidation preference.
-   */
-  preferred_equity?: number;
-  /**
-   * Total interest-bearing debt.
-   */
-  total_debt?: number;
-}
-/**
  * One explicit forecast period of a DCF: the flow and how it was discounted.
  *
  * Amounts are unrounded `f64` values in the model currency of the owning
@@ -3400,7 +1735,7 @@ export interface DcfPeriodRow {
   /**
    * Date the flow is discounted from: the last day of the period.
    */
-  date: DateWire;
+  date: _common.DateWire;
   /**
    * Discount factor `(1 + wacc)^-discount_years` (unitless).
    */
@@ -3418,7 +1753,7 @@ export interface DcfPeriodRow {
   /**
    * Statement period the flow was read from.
    */
-  period_id: PeriodId;
+  period_id: _common.PeriodId;
   /**
    * Present value `free_cash_flow / (1 + wacc)^discount_years`, in the
    * model currency.
@@ -3433,7 +1768,7 @@ export interface CorporateAnalysisOptions {
    * Checks used by the statement evaluator. DCF, credit, and capital-structure
    * evaluation require a suite including the built-in non-finite check.
    */
-  check_suite?: CheckSuiteSpec | null;
+  check_suite?: _common.CheckSuiteSpec | null;
   /**
    * Explicit borrowing-scoped credit requests. Empty omits credit analysis.
    */
@@ -3475,7 +1810,7 @@ export interface CorporateCreditRequest {
   /**
    * Unique reporting periods in the statement run, in display order.
    */
-  periods: PeriodId[];
+  periods: _common.PeriodId[];
   /**
    * Borrowing-scoped recognized interest including PIK for interest coverage.
    */
@@ -3492,11 +1827,11 @@ export interface CreditReferenceValue {
   /**
    * Positive value of the specified collateral or enterprise in reporting currency.
    */
-  amount: Money;
+  amount: _common.Money;
   /**
    * Reported calendar close matched to an exact model period.
    */
-  date: DateWire;
+  date: _common.DateWire;
   /**
    * Basis supported by the evidence. Use LoanToValue for collateral and DebtToEnterpriseValue for enterprise value.
    */
@@ -3513,15 +1848,15 @@ export interface StatementValuationCut {
   /**
    * Effective calendar date from which projected cash receipts are discounted.
    */
-  as_of: DateWire;
+  as_of: _common.DateWire;
   /**
    * Single reporting currency shared by authored cashflows, bridges and the model.
    */
-  currency: Currency;
+  currency: _common.Currency;
   /**
    * Latest publication date eligible for the statement run, inclusive.
    */
-  observed_through: DateWire;
+  observed_through: _common.DateWire;
 }
 /**
  * A complete point-in-time corporate valuation request.
@@ -3564,7 +1899,7 @@ export interface DcfInputs {
   /**
    * Terminal-value convention applied after the explicit forecast period.
    */
-  terminal_value: TerminalValueSpec;
+  terminal_value: _common.TerminalValueSpec;
   /**
    * Node id containing monetary unlevered free cash flow for forecast
    * periods (default [`DEFAULT_UFCF_NODE`], `"ufcf"`).
@@ -3587,7 +1922,7 @@ export interface DcfOptions {
    * Structured equity bridge; when `Some` it is used as-is and the model's
    * debt/cash (and any net-debt override) are not consulted.
    */
-  equity_bridge?: EquityBridge | null;
+  equity_bridge?: _common.EquityBridge | null;
   /**
    * Statement flow node whose complete trailing calendar year supplies the
    * [`TerminalValueSpec::ExitMultiple`] metric (default: `None`).
@@ -3614,33 +1949,7 @@ export interface DcfOptions {
    * enterprise value remains pre-discount and will not reconcile to
    * discounted equity value plus net debt when discounts are present.
    */
-  valuation_discounts?: ValuationDiscounts | null;
-}
-/**
- * Valuation discounts for private company equity.
- *
- * Applied multiplicatively after the equity bridge:
- * ```text
- * FMV = Equity Value × (1 - DLOC) × (1 - DLOM) × (1 - other_discount)
- * ```
- *
- * The enterprise value reported by a DCF remains pre-discount. When discounts
- * are present, `enterprise_value - net_debt` reconciles to pre-discount
- * equity value, not to the discounted fair-market equity value.
- */
-export interface ValuationDiscounts {
-  /**
-   * Discount for Lack of Control (0.0–1.0, e.g., 0.20 for 20%).
-   */
-  dloc?: number | null;
-  /**
-   * Discount for Lack of Marketability (0.0–1.0, e.g., 0.25 for 25%).
-   */
-  dlom?: number | null;
-  /**
-   * Additional discount (0.0–1.0).
-   */
-  other_discount?: number | null;
+  valuation_discounts?: _common.ValuationDiscounts | null;
 }
 /**
  * Authored terminal horizon and optional normalized annual FCFF election.
@@ -3662,85 +1971,7 @@ export interface DcfProjection {
   /**
    * Terminal value is discounted to the same cut on its own ACT/365.25 tenor.
    */
-  terminal_date: DateWire;
-}
-/**
- * Financial covenant specification with test frequency and consequences.
- */
-export interface Covenant {
-  /**
-   * Actions taken if covenant is breached
-   */
-  consequences: CovenantConsequence[];
-  /**
-   * Type of covenant (leverage, coverage, etc.)
-   */
-  covenant_type: CovenantType;
-  /**
-   * Optional cure period in days before default
-   */
-  cure_period_days?: number | null;
-  /**
-   * Whether the covenant is currently active
-   */
-  is_active: boolean;
-  /**
-   * Required instance label disambiguating covenants of the same type.
-   *
-   * [`CovenantType::covenant_id`] is discriminant-only, so two covenants of
-   * the same type (e.g. a senior and a total leverage test, or two baskets)
-   * would collide in compliance reports and breach tracking without a
-   * distinct label. Waivers and breaches key off it.
-   */
-  label: string;
-  /**
-   * Whether the covenant is maintenance or incurrence.
-   */
-  scope: CovenantScope;
-  /**
-   * Optional activation condition for springing covenants.
-   */
-  springing_condition?: SpringingCondition | null;
-  /**
-   * How frequently the covenant is tested.
-   *
-   * Descriptive metadata only: the engine does **not** enforce this
-   * schedule. Callers control test dates by choosing when to invoke
-   * [`super::CovenantEngine::evaluate`].
-   */
-  test_frequency: Tenor;
-}
-/**
- * Optional activation condition for springing covenants.
- */
-export interface SpringingCondition {
-  /**
-   * Metric that controls activation (e.g., revolver utilization), named by
-   * its statements node ID.
-   */
-  metric_id: Id;
-  /**
-   * Threshold test applied to the metric.
-   */
-  test: ThresholdTest;
-}
-/**
- * A parsed tenor representing a time period.
- *
- * Tenors are commonly used in financial markets to specify maturities,
- * payment frequencies, and rate fixing periods.
- */
-export interface Tenor {
-  /**
-   * Number of `unit` periods in the tenor. Must be at least 1; `0` is
-   * rejected because a zero-length period makes schedule generation loop.
-   */
-  count: number;
-  /**
-   * Calendar unit the count is expressed in, such as days, weeks, months,
-   * or years.
-   */
-  unit: TenorUnit;
+  terminal_date: _common.DateWire;
 }
 /**
  * Evidence for an explicitly selected covenant on one observation date.
@@ -3761,7 +1992,7 @@ export interface CovenantAssessment {
   /**
    * Report produced by the engine for an assessed test.
    */
-  report?: CovenantReport | null;
+  report?: _common.CovenantReport | null;
   /**
    * Applicability and evidence state of the test.
    */
@@ -3769,163 +2000,7 @@ export interface CovenantAssessment {
   /**
    * Effective terms selected on the observation date when applicable.
    */
-  terms?: CovenantSpec | null;
-}
-/**
- * Covenant check result.
- */
-export interface CovenantReport {
-  /**
-   * Actual value of the metric
-   */
-  actual_value?: number | null;
-  /**
-   * Stable machine-readable covenant instance identifier.
-   */
-  covenant_id?: string | null;
-  /**
-   * Type of covenant being checked
-   */
-  covenant_type: string;
-  /**
-   * Details or explanation
-   */
-  details?: string | null;
-  /**
-   * Cushion relative to threshold (positive => passing buffer)
-   */
-  headroom?: number | null;
-  /**
-   * Signed cushion in the covenant metric's own units when numerically meaningful.
-   */
-  headroom_raw?: number | null;
-  /**
-   * Audit stamp: numeric mode, rounding context, and FX policy in force.
-   */
-  meta?: ResultsMeta;
-  /**
-   * Whether the covenant passed
-   */
-  passed: boolean;
-  /**
-   * Required threshold
-   */
-  threshold?: number | null;
-}
-/**
- * Metadata bundle that accompanies valuation outputs.
- *
- * The metadata is intentionally small so it can be attached to reports and
- * downstream data stores for reproducibility and audit trails.
- */
-export interface ResultsMeta {
-  /**
-   * Optional FX policy applied by the computing layer (human-readable key).
-   */
-  fx_policy_applied?: string | null;
-  /**
-   * Numeric engine mode used to produce the results.
-   *
-   * Always [`NUMERIC_MODE_F64`] today; a plain string so result
-   * envelopes stay wire-compatible across host languages.
-   */
-  numeric_mode: string;
-  /**
-   * Whether the producing computation ran in parallel.
-   *
-   * Serial results omit the field entirely so existing payloads and golden
-   * files stay byte-identical.
-   */
-  parallel?: boolean;
-  /**
-   * Rounding context snapshot applied to IO boundaries.
-   */
-  rounding: RoundingContext;
-  /**
-   * Timestamp when result was computed (ISO 8601 format).
-   * Useful for audit trails and reproducibility.
-   */
-  timestamp?: string | null;
-  /**
-   * Finstack Quant library version used to produce the result.
-   */
-  version?: string | null;
-  [k: string]: unknown;
-}
-/**
- * Snapshot of active rounding settings used for result stamping.
- *
- * Instances are produced from a [`FinstackConfig`] via `RoundingContext::from` and persisted
- * alongside valuation results.
- */
-export interface RoundingContext {
-  /**
-   * Validated ingest scale snapshot by currency code, with values in `0..=28`.
-   */
-  ingest_scale_by_currency: {
-    [k: string]: number;
-  };
-  /**
-   * Explicitly selected rounding mode; absent when none was selected.
-   */
-  mode?: RoundingMode | null;
-  /**
-   * Validated output scale snapshot by currency code, with values in `0..=28`.
-   */
-  output_scale_by_currency: {
-    [k: string]: number;
-  };
-  /**
-   * Tolerance settings snapshot for floating-point comparisons.
-   */
-  tolerances?: ToleranceConfig;
-  /**
-   * Schema version for forward compatibility.
-   */
-  version: number;
-  [k: string]: unknown;
-}
-/**
- * Numerical tolerance configuration for floating-point comparisons.
- *
- * Provides the configurable epsilon for generic floating-point zero-checks.
- * The default is chosen to balance numerical stability with practical
- * precision requirements.
- */
-export interface ToleranceConfig {
-  /**
-   * Epsilon for generic floating-point comparisons (default: 1e-10).
-   *
-   * Used for general numerical comparisons where higher tolerance is acceptable.
-   */
-  generic_epsilon?: PositiveF64Wire;
-}
-/**
- * Covenant evaluation specification.
- */
-export interface CovenantSpec {
-  /**
-   * The covenant to evaluate
-   */
-  covenant: Covenant;
-  /**
-   * Earnings denominator used to validate a leverage ratio. Required for net
-   * debt/EBITDA, where a negative ratio can mean net cash or negative earnings.
-   * Values must be finite and in the same reporting-period convention as the
-   * ratio. A non-positive denominator makes the test a breach with no headroom.
-   */
-  denominator_metric_id?: Id | null;
-  /**
-   * Metric ID to use for evaluation (for financial covenants), conventionally
-   * a statements node ID such as `debt_to_ebitda`, `ebitda`,
-   * `interest_coverage`, or `dscr`.
-   */
-  metric_id?: Id | null;
-  /**
-   * Time-varying threshold schedule that overrides the static threshold in
-   * [`CovenantType`] when present. Enables leverage step-down schedules.
-   */
-  threshold_schedule?: ThresholdSchedule | null;
+  terms?: _common.CovenantSpec | null;
 }
 /**
  * Statement node identifiers supplying a covenant's numerator and denominator for cushion and cure sizing.
@@ -3961,18 +2036,18 @@ export interface CovenantCushionRow {
   /**
    * Inclusive period-end observation date.
    */
-  date: DateWire;
+  date: _common.DateWire;
   /**
    * Non-negative monetary debt paydown required to satisfy a max-leverage
    * test (`0` when passing; `debt - threshold * ebitda` when breaching;
    * `None` for non-leverage covenants or when debt/EBITDA bindings are absent).
    */
-  debt_paydown_required?: Money | null;
+  debt_paydown_required?: _common.Money | null;
   /**
    * Signed monetary EBITDA cushion before breach (negative when in breach),
    * derived from the bound component nodes in their currency.
    */
-  denominator_cushion_amount?: Money | null;
+  denominator_cushion_amount?: _common.Money | null;
   /**
    * Percentage drop in EBITDA before breaching as a decimal (`0.25` means
    * EBITDA can fall 25% before breach; negative means EBITDA must rise to
@@ -3985,7 +2060,7 @@ export interface CovenantCushionRow {
    * (`0` when passing; `debt / threshold - ebitda` for max-leverage breaches
    * and `threshold * service - ebitda` for min-coverage breaches).
    */
-  equity_cure_required?: Money | null;
+  equity_cure_required?: _common.Money | null;
   /**
    * Whether the covenant passed (`None` if unassessed/waived/inactive).
    */
@@ -3993,46 +2068,11 @@ export interface CovenantCushionRow {
   /**
    * Assessment period identifier.
    */
-  period: PeriodId;
+  period: _common.PeriodId;
   /**
    * Effective covenant threshold after schedules and waivers (`None` if unassessed).
    */
   threshold?: number | null;
-}
-/**
- * Bind one contractual covenant metric, denominator, or springing trigger to a named statement node.
- */
-export interface CovenantObservationBinding {
-  /**
-   * Exact statement node identifier, with no name fallback.
-   */
-  node: string;
-  /**
-   * Expected monetary or ratio units.
-   */
-  unit: CovenantStatementUnit;
-}
-/**
- * Flags periods where a coverage ratio (e.g.
- */
-export interface CoverageFloorCheck {
-  /**
-   * Denominator node (e.g. interest expense, total debt service).
-   */
-  denominator_node: Id;
-  /**
-   * Minimum ratio before an error is issued.
-   */
-  min_error: number;
-  /**
-   * Minimum ratio before a warning is issued.
-   */
-  min_warning: number;
-  /**
-   * Numerator node (e.g. EBITDA, cash flow available for debt service).
-   */
-  numerator_node: Id;
-  [k: string]: unknown;
 }
 /**
  * Structured credit assessment: gross/net leverage, total/cash/EBITDA-less-CapEx coverage, FCF/Debt, free cash flow, and liquidity plus a per-period trend series.
@@ -4045,7 +2085,7 @@ export interface CreditAssessment {
   /**
    * Reporting currency inferred from monetary nodes (`None` for scalar models).
    */
-  currency?: Currency | null;
+  currency?: _common.Currency | null;
   /**
    * `(TTM EBITDA - TTM CapEx) / TTM interest` at `period`.
    */
@@ -4186,7 +2226,7 @@ export interface CreditContextSpec {
   /**
    * Reporting currency for all financial operands.
    */
-  currency: Currency;
+  currency: _common.Currency;
   /**
    * Same-currency earnings numerator used for interest coverage.
    */
@@ -4198,7 +2238,7 @@ export interface CreditContextSpec {
   /**
    * Explicit unique reporting periods from that statement run.
    */
-  periods: PeriodId[];
+  periods: _common.PeriodId[];
   /**
    * Verified recognized interest including PIK on the same borrowing and period basis.
    */
@@ -4223,16 +2263,16 @@ export interface CreditMapping {
   /**
    * Monthly cash burn node (for liquidity runway).
    */
-  cash_burn_node?: Id | null;
+  cash_burn_node?: _common.Id | null;
   /**
    * Cash / liquidity node.
    */
-  cash_node?: Id | null;
+  cash_node?: _common.Id | null;
   /**
    * Comparison and reporting policy of the suite. Identities are compared
    * exactly unless a tolerance is stated here.
    */
-  config?: CheckConfig;
+  config?: _common.CheckConfig;
   /**
    * Minimum coverage ratio that triggers a warning; defaults to `1.5`.
    */
@@ -4240,19 +2280,19 @@ export interface CreditMapping {
   /**
    * Total debt node.
    */
-  debt_node: Id;
+  debt_node: _common.Id;
   /**
    * EBITDA node.
    */
-  ebitda_node: Id;
+  ebitda_node: _common.Id;
   /**
    * Free cash flow node.
    */
-  fcf_node?: Id | null;
+  fcf_node?: _common.Id | null;
   /**
    * Interest expense node.
    */
-  interest_expense_node: Id;
+  interest_expense_node: _common.Id;
   /**
    * `(min, max)` leverage warning range; defaults to `(0.0, 6.0)`.
    *
@@ -4260,29 +2300,6 @@ export interface CreditMapping {
    * @maxItems 2
    */
   leverage_warn?: [number, number] | null;
-}
-/**
- * Parameters of [`ForecastSpec::CurvePct`].
- */
-export interface CurvePctParams {
-  /**
-   * Growth rate per forecast period as decimals, one per period in order.
-   */
-  curve: number[];
-  /**
-   * Upper bound clamped onto generated values, in the line's base units.
-   */
-  max?: number | null;
-  /**
-   * Lower bound clamped onto generated values, in the line's base units.
-   */
-  min?: number | null;
-  /**
-   * Level at the opening of the forecast suffix, in the series' own units.
-   * When omitted, the value of the slot immediately before the suffix is
-   * the base.
-   */
-  start?: number | null;
 }
 /**
  * Coherent repriced Monte Carlo enterprise and equity values by path and quantile.
@@ -4295,7 +2312,7 @@ export interface DcfDistributionResult {
   /**
    * Unchanged model and statement information cutoff shared by the samples.
    */
-  provenance: RunProvenance;
+  provenance: _common.RunProvenance;
   /**
    * Derived valuation quantiles in the simulation's requested probability order.
    */
@@ -4308,11 +2325,11 @@ export interface DcfPathValue {
   /**
    * Enterprise value in reporting currency.
    */
-  enterprise_value: Money;
+  enterprise_value: _common.Money;
   /**
    * Common equity value after bridge and discounts.
    */
-  equity_value: Money;
+  equity_value: _common.Money;
   /**
    * Zero-based path identity shared by all sampled cash flows.
    */
@@ -4325,11 +2342,11 @@ export interface DcfPathQuantile {
   /**
    * R-7 enterprise-value sample quantile.
    */
-  enterprise_value: Money;
+  enterprise_value: _common.Money;
   /**
    * R-7 common-equity sample quantile.
    */
-  equity_value: Money;
+  equity_value: _common.Money;
   /**
    * Requested probability as a fraction between zero and one.
    */
@@ -4342,11 +2359,11 @@ export interface DcfRateShocks {
   /**
    * Positive difference from the baseline to the requested higher rate.
    */
-  high: DecimalWire;
+  high: _common.DecimalWire;
   /**
    * Positive difference from the baseline to the requested lower rate.
    */
-  low: DecimalWire;
+  low: _common.DecimalWire;
 }
 /**
  * Rectangular enterprise-value results and unavailable endpoints.
@@ -4359,7 +2376,7 @@ export interface DcfSensitivityGridResult {
   /**
    * Reused verified baseline enterprise value before discounts.
    */
-  baseline_enterprise_value: Money;
+  baseline_enterprise_value: _common.Money;
   /**
    * Rows indexed by WACC and columns indexed by the terminal parameter.
    */
@@ -4415,7 +2432,7 @@ export interface DcfShockReport {
   /**
    * Enterprise value at the original WACC and terminal assumptions.
    */
-  baseline_enterprise_value: Money;
+  baseline_enterprise_value: _common.Money;
   /**
    * Complete pairs ranked by absolute swing, then identifier.
    * Pairs with an unavailable endpoint follow complete pairs.
@@ -4438,39 +2455,6 @@ export interface DependencyTree {
    * Node identifier
    */
   node_id: string;
-}
-/**
- * Verifies PP&E(t) = PP&E(t−1) + Capex(t) − D&A(t) − Disposals(t).
- */
-export interface DepreciationReconciliation {
-  /**
-   * Capital expenditures node (cash flow statement / investing).
-   */
-  capex_node: Id;
-  /**
-   * D&A expense node (income statement).
-   */
-  depreciation_expense_node: Id;
-  /**
-   * Optional asset disposals node.
-   */
-  disposals_node?: Id | null;
-  /**
-   * PP&E balance node (balance sheet).
-   */
-  ppe_node: Id;
-  /**
-   * Sign convention applied to `capex_node`,
-   * `depreciation_expense_node`, and `disposals_node`. Defaults to
-   * [`SignConventionPolicy::MagnitudePositive`].
-   */
-  sign_convention?: SignConventionPolicy;
-  /**
-   * Tolerance override; falls back to
-   * [`finstack_quant_statements::checks::CheckConfig::default_tolerance`].
-   */
-  tolerance?: number | null;
-  [k: string]: unknown;
 }
 /**
  * Decomposed score for a single dimension.
@@ -4506,81 +2490,6 @@ export interface DimensionScore {
    */
   z_score: number;
   [k: string]: unknown;
-}
-/**
- * Parameters of [`ForecastSpec::Normal`] and [`ForecastSpec::LogNormal`].
- */
-export interface DistributionParams {
-  /**
-   * Correlation with `correlation_with`, in [-1, 1]; Monte Carlo evaluation only.
-   */
-  correlation?: number | null;
-  /**
-   * Node whose shocks this one correlates with; Monte Carlo evaluation only.
-   */
-  correlation_with?: string | null;
-  /**
-   * Upper bound clamped onto generated values, in the line's base units.
-   */
-  max?: number | null;
-  /**
-   * Mean shock per period, as the method applies it.
-   */
-  mean: number;
-  /**
-   * Lower bound clamped onto generated values, in the line's base units.
-   */
-  min?: number | null;
-  /**
-   * Random seed; the same seed reproduces the same path.
-   */
-  seed: string;
-  /**
-   * Level at the opening of the forecast suffix, in the series' own units.
-   * When omitted, the value of the slot immediately before the suffix is
-   * the base.
-   */
-  start?: number | null;
-  /**
-   * Standard deviation of the shock per period; non-negative.
-   */
-  std_dev: number;
-}
-/**
- * Verifies that dividends on the cash flow statement equal the dividends charged against equity.
- */
-export interface DividendReconciliation {
-  /**
-   * Dividends paid node (cash flow statement, financing).
-   */
-  dividends_cf_node: Id;
-  /**
-   * Dividends node (equity / retained earnings schedule).
-   */
-  dividends_equity_node: Id;
-  /**
-   * Sign convention applied to both dividend inputs. Defaults to
-   * [`SignConventionPolicy::MagnitudePositive`].
-   */
-  sign_convention?: SignConventionPolicy;
-  /**
-   * Tolerance override; falls back to
-   * [`finstack_quant_statements::checks::CheckConfig::default_tolerance`].
-   */
-  tolerance?: number | null;
-  [k: string]: unknown;
-}
-/**
- * Downturn LGD adjuster.
- *
- * Wraps a base LGD estimate and applies a downturn adjustment method
- * to produce a stressed LGD for capital calculations.
- */
-export interface DownturnLgd {
-  /**
-   * Downturn adjustment method.
-   */
-  method: DownturnMethod;
 }
 /**
  * ECL result for a single time bucket.
@@ -4628,113 +2537,20 @@ export interface EclConfig {
    * Must be finite and at least 0.0001 years, limiting a 100-year
    * exposure to one million buckets. Default: quarterly (0.25).
    */
-  bucket_width_years: number;
+  bucket_width_years?: number;
   /**
    * Downturn LGD adjuster applied when `lgd_type == `[`LgdType::Downturn`].
    */
-  downturn_lgd?: DownturnLgd | null;
+  downturn_lgd?: _common.DownturnLgd | null;
   /**
    * LGD methodology label; see [`LgdType`] for the formulas each variant
    * applies and the companion field it requires.
    */
-  lgd_type: LgdType;
-  /**
-   * Staging configuration for IFRS 9.
-   */
-  staging: StagingConfig;
+  lgd_type?: LgdType;
   /**
    * Cycle-average LGD used when `lgd_type == `[`LgdType::ThroughTheCycle`].
    */
   ttc_lgd?: number | null;
-}
-/**
- * Configuration for IFRS 9 stage classification.
- *
- * Controls the quantitative and qualitative thresholds used in the staging
- * waterfall, plus curing rules for step-down from higher stages.
- *
- * Every field may be omitted from the serde document: an omitted field takes
- * its value from [`StagingConfig::default`] (the embedded default IFRS 9
- * policy). An explicit `null` `pd_delta_relative` disables the relative
- * trigger. Unknown keys are rejected.
- */
-export interface StagingConfig {
-  /**
-   * Curing configuration: minimum consecutive performing periods
-   * required to move from Stage 2 back to Stage 1. Default: 3.
-   *
-   * The default is a pragmatic 3-period observation window; EBA
-   * GL on default uses a 3-month probation for Stage 2 → 1 (see
-   * EBA/GL/2016/07 §32).
-   */
-  cure_periods_stage2_to_1?: number;
-  /**
-   * Curing configuration: minimum consecutive performing periods
-   * required to move from Stage 3 to Stage 2. Default: 12.
-   *
-   * The default matches the EBA GL on default probation window of
-   * 12 months for cure out of default (EBA/GL/2016/07 §71–§72). If
-   * your internal policy uses a shorter probation, override this
-   * field explicitly.
-   */
-  cure_periods_stage3_to_2?: number;
-  /**
-   * DPD threshold for Stage 2 backstop (IFRS 9 B5.5.19 rebuttable
-   * presumption). Default: 30.
-   */
-  dpd_stage2_threshold?: number;
-  /**
-   * DPD threshold for Stage 3 (absolute backstop). Default: 90.
-   */
-  dpd_stage3_threshold?: number;
-  /**
-   * Absolute PD increase threshold for SICR (e.g., 0.01 = 1 pp).
-   * If the lifetime PD has increased by more than this amount since
-   * origination, the exposure is classified as Stage 2.
-   */
-  pd_delta_absolute?: number;
-  /**
-   * Relative PD increase threshold for SICR (e.g., 2.0 = PD doubled).
-   * `Some(threshold)` applies current_pd / origination_pd > threshold;
-   * the threshold must be finite and non-negative. `None` disables this
-   * trigger. Positive current PD against zero origination PD is undefined
-   * and errors when this trigger is enabled; both PDs zero mean no increase.
-   * Default: `Some(2.0)`.
-   */
-  pd_delta_relative?: number | null;
-  /**
-   * Whether any qualitative SICR flag triggers Stage 2.
-   */
-  qualitative_triggers_enabled?: boolean;
-  /**
-   * Rating downgrade notches that trigger Stage 2 (IFRS 9 B5.5.17(f):
-   * external credit rating downgrade as a SICR indicator).
-   *
-   * [`classify_stage_from_curves`] fires [`StagingTrigger::RatingDowngrade`] when
-   * `position(current) - position(origination) >= rating_downgrade_notches`
-   * on the configured scale (see [`Self::rating_scale_labels`]). Example:
-   * 3 means a 3-notch downgrade from origination triggers SICR. A `0`
-   * threshold disables the trigger entirely.
-   */
-  rating_downgrade_notches?: number;
-  /**
-   * Ordered rating-scale labels (best -> worst) used to count downgrade
-   * notches for the `rating_downgrade_notches` trigger. When `None`, the
-   * core 10-state S&P/Fitch scale (AAA, AA, A, BBB, BB, B, CCC, CC, C, D)
-   * is used. Ratings not present on the scale never fire the trigger.
-   */
-  rating_scale_labels?: string[] | null;
-  /**
-   * Whether objective default-evidence flags (bankruptcy,
-   * distressed modification, cross-default,
-   * `other_default_evidence`) trigger Stage 3 classification,
-   * independently of the 90 DPD backstop. Defaults to `true`.
-   *
-   * Disable only when such triggers are controlled by an upstream
-   * credit-event engine that already mapped them into DPD or
-   * previous-stage state.
-   */
-  stage3_qualitative_triggers_enabled?: boolean;
 }
 /**
  * ECL result for a single exposure under a single scenario.
@@ -4759,7 +2575,7 @@ export interface EclResult {
   /**
    * Audit stamp: numeric mode, rounding context, and FX policy in force.
    */
-  meta?: ResultsMeta;
+  meta?: _common.ResultsMeta;
   /**
    * Assigned IFRS 9 stage.
    */
@@ -4787,7 +2603,7 @@ export interface EclScenario {
   /**
    * Exact decimal probability in [0, 1]; the admitted set sums to one.
    */
-  weight: DecimalWire;
+  weight: _common.DecimalWire;
 }
 /**
  * A scenario weight and its measured or unavailable allowance.
@@ -4808,28 +2624,7 @@ export interface EclScenarioOutcome {
   /**
    * Exact scenario probability as supplied, including any zero-weight rows.
    */
-  weight: DecimalWire;
-}
-/**
- * Verifies that the effective tax rate (tax expense / pretax income) falls within an expected range.
- */
-export interface EffectiveTaxRateCheck {
-  /**
-   * Expected (min, max) for the effective tax rate (decimals, e.g. 0.15..0.40).
-   *
-   * @minItems 2
-   * @maxItems 2
-   */
-  expected_range: [number, number];
-  /**
-   * Pretax income node.
-   */
-  pretax_income_node: Id;
-  /**
-   * Tax expense node.
-   */
-  tax_expense_node: Id;
-  [k: string]: unknown;
+  weight: _common.DecimalWire;
 }
 /**
  * Detailed explanation of a node's calculation.
@@ -4854,12 +2649,12 @@ export interface Explanation {
    * Final calculated value; non-finite values serialize as `"nan"`,
    * `"inf"` or `"-inf"`.
    */
-  final_value: NonFiniteF64Wire;
+  final_value: _common.NonFiniteF64Wire;
   /**
    * The node's forecast specification (method and parameters) when
    * `source` is `forecast`; `None` for every other source.
    */
-  forecast?: ForecastSpec | null;
+  forecast?: _common.ForecastSpec | null;
   /**
    * Formula text (if calculated). Present whenever the node has a
    * formula, including when `source` shows that an explicit value or a
@@ -4873,11 +2668,11 @@ export interface Explanation {
   /**
    * Type of node (Value, Calculated, etc.)
    */
-  node_type: NodeType;
+  node_type: _common.NodeType;
   /**
    * Period being explained
    */
-  period_id: PeriodId;
+  period_id: _common.PeriodId;
   /**
    * Value source selected for the cell under the
    * `Value > Forecast > Formula` precedence: `value` (the explicit value
@@ -4887,7 +2682,7 @@ export interface Explanation {
    * masked or missing cell, or one left unavailable before a source was
    * chosen) and for hand-built results.
    */
-  source?: CellSource | null;
+  source?: _common.CellSource | null;
   [k: string]: unknown;
 }
 /**
@@ -4910,192 +2705,8 @@ export interface ExplanationStep {
    * Value of the component; non-finite values serialize as `"nan"`,
    * `"inf"` or `"-inf"`.
    */
-  value: NonFiniteF64Wire;
+  value: _common.NonFiniteF64Wire;
   [k: string]: unknown;
-}
-/**
- * Parameters of [`ForecastSpec::GrowthPct`].
- */
-export interface GrowthPctParams {
-  /**
-   * Upper bound clamped onto generated values, in the line's base units.
-   */
-  max?: number | null;
-  /**
-   * Lower bound clamped onto generated values, in the line's base units.
-   */
-  min?: number | null;
-  /**
-   * Growth per period as a decimal: 0.03 = 3%.
-   */
-  rate: number;
-  /**
-   * Level at the opening of the forecast suffix, in the series' own units.
-   * When omitted, the value of the slot immediately before the suffix is
-   * the base.
-   */
-  start?: number | null;
-}
-/**
- * Parameters of [`ForecastSpec::Override`].
- */
-export interface OverrideParams {
-  /**
-   * Upper bound clamped onto generated values, in the line's base units.
-   */
-  max?: number | null;
-  /**
-   * Lower bound clamped onto generated values, in the line's base units.
-   */
-  min?: number | null;
-  /**
-   * Exact levels by period id, in the line's base units; other periods carry forward.
-   */
-  overrides: {
-    [k: string]: number;
-  };
-}
-/**
- * Parameters of [`ForecastSpec::TimeSeries`].
- */
-export interface TimeSeriesParams {
-  /**
-   * Level smoothing in (0, 1); required for the exponential method.
-   */
-  alpha?: number | null;
-  /**
-   * Trend smoothing in (0, 1); required for the exponential method.
-   */
-  beta?: number | null;
-  /**
-   * At least two observations in the line's base units, oldest first,
-   * from consecutive reporting slots of the model's frequency; the last
-   * one is the slot that ends where the forecast opens.
-   */
-  historical: number[];
-  /**
-   * Upper bound clamped onto generated values, in the line's base units.
-   */
-  max?: number | null;
-  /**
-   * Trend model; required.
-   */
-  method: ForecastTrendMethod;
-  /**
-   * Lower bound clamped onto generated values, in the line's base units.
-   */
-  min?: number | null;
-  /**
-   * Trend damping in (0, 1]; legal only with the exponential method.
-   */
-  phi?: number | null;
-  /**
-   * Averaging window in periods; required for the moving-average method.
-   */
-  window?: number | null;
-}
-/**
- * Parameters of [`ForecastSpec::Seasonal`].
- */
-export interface SeasonalParams {
-  /**
-   * Trend growth per period as a decimal: 0.03 = 3%; defaults to none.
-   */
-  growth?: number | null;
-  /**
-   * Observations in the line's base units, oldest first; at least two full cycles.
-   */
-  historical: number[];
-  /**
-   * Upper bound clamped onto generated values, in the line's base units.
-   */
-  max?: number | null;
-  /**
-   * Lower bound clamped onto generated values, in the line's base units.
-   */
-  min?: number | null;
-  /**
-   * How the seasonal pattern combines with the trend.
-   */
-  mode: SeasonalMode;
-  /**
-   * Periods per seasonal cycle.
-   */
-  season_length: number;
-}
-/**
- * Parameters of [`ForecastSpec::MeanReverting`].
- */
-export interface MeanRevertingParams {
-  /**
-   * Correlation with `correlation_with`, in [-1, 1]; Monte Carlo evaluation only.
-   */
-  correlation?: number | null;
-  /**
-   * Node whose shocks this one correlates with; Monte Carlo evaluation only.
-   */
-  correlation_with?: string | null;
-  /**
-   * Long-run level the process reverts to, in the line's base units.
-   */
-  long_run_mean: number;
-  /**
-   * Upper bound clamped onto generated values, in the line's base units.
-   */
-  max?: number | null;
-  /**
-   * Lower bound clamped onto generated values, in the line's base units.
-   */
-  min?: number | null;
-  /**
-   * Fraction of the gap closed each period, a decimal in (0, 1].
-   */
-  reversion_speed: number;
-  /**
-   * Random seed; the same seed reproduces the same path.
-   */
-  seed: string;
-  /**
-   * Level at the opening of the forecast suffix, in the series' own units.
-   * When omitted, the value of the slot immediately before the suffix is
-   * the base.
-   */
-  start?: number | null;
-  /**
-   * Standard deviation of the shock per period; non-negative.
-   */
-  std_dev: number;
-}
-/**
- * Parameters of [`ForecastSpec::FadeToTarget`].
- */
-export interface FadeToTargetParams {
-  /**
-   * Periods to close half the gap; required for, and legal only with, the exponential shape.
-   */
-  half_life?: number | null;
-  /**
-   * Upper bound clamped onto generated values, in the line's base units.
-   */
-  max?: number | null;
-  /**
-   * Lower bound clamped onto generated values, in the line's base units.
-   */
-  min?: number | null;
-  /**
-   * Path to the target; defaults to linear.
-   */
-  shape: ForecastFadeShape;
-  /**
-   * Level at the opening of the forecast suffix, in the series' own units.
-   * When omitted, the value of the slot immediately before the suffix is
-   * the base.
-   */
-  start?: number | null;
-  /**
-   * Terminal level, in the line's base units.
-   */
-  target: number;
 }
 /**
  * A single credit exposure for ECL computation.
@@ -5172,8 +2783,10 @@ export interface Exposure {
    */
   remaining_maturity_years: number;
   /**
-   * Segment keys for portfolio aggregation (product type, geography, rating
-   * bucket, etc.). Empty vec means "unclassified". Default empty.
+   * Caller tagging metadata (product type, geography, rating bucket,
+   * etc.), passed through unchanged. No staging or ECL calculation reads
+   * it, and nothing aggregates by it. Empty vec means "unclassified".
+   * Default empty.
    */
   segments?: string[];
   /**
@@ -5242,24 +2855,6 @@ export interface QualitativeFlags {
   watchlist?: boolean;
 }
 /**
- * Tracks consecutive periods of negative free cash flow and flags at configurable thresholds.
- */
-export interface FcfSignCheck {
-  /**
-   * Number of consecutive negative periods before an error.
-   */
-  consecutive_negative_error: number;
-  /**
-   * Number of consecutive negative periods before a warning.
-   */
-  consecutive_negative_warning: number;
-  /**
-   * Free cash flow node.
-   */
-  fcf_node: Id;
-  [k: string]: unknown;
-}
-/**
  * Forecast accuracy metrics.
  */
 export interface ForecastMetrics {
@@ -5269,7 +2864,7 @@ export interface ForecastMetrics {
    * Interpretation: Average magnitude of errors in the same units as the data.
    * Lower is better. Not sensitive to outliers.
    */
-  mae: NonFiniteF64Wire;
+  mae: _common.NonFiniteF64Wire;
   /**
    * Mean Absolute Percentage Error: average of |actual - forecast| / |actual| × 100
    *
@@ -5301,7 +2896,7 @@ export interface ForecastMetrics {
    * Same units as the data. Always >= MAE.
    * Lower is better.
    */
-  rmse: NonFiniteF64Wire;
+  rmse: _common.NonFiniteF64Wire;
   /**
    * Symmetric Mean Absolute Percentage Error:
    * `mean( |a - f| / ((|a| + |f|) / 2) ) × 100`.
@@ -5325,44 +2920,7 @@ export interface FreeRentWindowSpec {
   /**
    * Period (inclusive) when free rent starts.
    */
-  start: PeriodId;
-}
-/**
- * A projected covenant breach.
- */
-export interface FutureBreach {
-  /**
-   * Date of the breach
-   */
-  breach_date: DateWire;
-  /**
-   * Probability of breach (if stochastic)
-   */
-  breach_probability: number;
-  /**
-   * Human-readable covenant description.
-   */
-  covenant_description: string;
-  /**
-   * Stable covenant instance identifier.
-   */
-  covenant_id: string;
-  /**
-   * Headroom (negative means breach), if meaningful and finite.
-   */
-  headroom?: number | null;
-  /**
-   * Signed cushion in the metric's own units when numerically meaningful.
-   */
-  headroom_raw?: number | null;
-  /**
-   * Projected value, if finite.
-   */
-  projected_value?: number | null;
-  /**
-   * Threshold value
-   */
-  threshold: number;
+  start: _common.PeriodId;
 }
 /**
  * Outcome of a `goal_seek` solve.
@@ -5371,7 +2929,7 @@ export interface GoalSeekResult {
   /**
    * Target observed in a fresh run at the returned driver.
    */
-  achieved_value: AmountOrScalar;
+  achieved_value: _common.AmountOrScalar;
   /**
    * Root tolerance in driver units.
    */
@@ -5391,29 +2949,29 @@ export interface GoalSeekResult {
   /**
    * Provenance for the input statement run.
    */
-  original_run: RunProvenance;
+  original_run: _common.RunProvenance;
   /**
    * Achieved target less requested target, in target units.
    */
-  residual: AmountOrScalar;
+  residual: _common.AmountOrScalar;
   /**
    * Provenance for the fresh run at the reported typed driver.
    */
-  solved_run: RunProvenance;
+  solved_run: _common.RunProvenance;
   /**
    * Exact reported driver in its native units (node units for `Cell` and
    * `Absolute`/`Additive` paths; scalar percentage for `MultiplicativePct`;
    * scalar basis points for `CurveParallelBp`).
    */
-  solved_value: AmountOrScalar;
+  solved_value: _common.AmountOrScalar;
   /**
    * Elected absolute tolerance in target units.
    */
-  target_tolerance: AmountOrScalar;
+  target_tolerance: _common.AmountOrScalar;
   /**
    * Requested amount or scalar in target units.
    */
-  target_value: AmountOrScalar;
+  target_value: _common.AmountOrScalar;
 }
 /**
  * Driver (single cell, forecast path, or parallel rate curve shift), target (cell or horizon min/max), tolerances, and search bounds of a `goal_seek` solve.
@@ -5422,7 +2980,7 @@ export interface GoalSeekSpec {
   /**
    * Market pricing day for all trial and final statement evaluations.
    */
-  as_of: DateWire;
+  as_of: _common.DateWire;
   /**
    * Driver varied by the solver (forecast cell, full forecast path, or
    * parallel interest-rate curve shock in basis points).
@@ -5439,7 +2997,7 @@ export interface GoalSeekSpec {
   /**
    * Inclusive publication cutoff held fixed throughout the solve.
    */
-  observed_through: DateWire;
+  observed_through: _common.DateWire;
   /**
    * Selected range or bounded search in the driver dimension.
    */
@@ -5451,37 +3009,15 @@ export interface GoalSeekSpec {
   /**
    * Absolute residual tolerance in the exact type and units of the target.
    */
-  target_tolerance: AmountOrScalar;
+  target_tolerance: _common.AmountOrScalar;
   /**
    * Desired amount or scalar, in the target's native units.
    */
-  target_value: AmountOrScalar;
+  target_value: _common.AmountOrScalar;
   /**
    * Return the validated trial model with the verified driver installed.
    */
   update_model: boolean;
-}
-/**
- * Flags line items whose period-over-period growth exceeds configurable upper / lower bounds.
- */
-export interface GrowthRateConsistency {
-  /**
-   * Maximum negative growth rate as a decimal (e.g. −0.30 = −30 %).
-   */
-  max_decline_pct: number;
-  /**
-   * Maximum positive growth rate as a decimal (e.g. 0.50 = 50 %).
-   */
-  max_period_growth_pct: number;
-  /**
-   * Nodes to monitor for growth-rate plausibility.
-   */
-  nodes: Id[];
-  /**
-   * Which periods to check.
-   */
-  scope: PeriodScope;
-  [k: string]: unknown;
 }
 /**
  * Signed recovery shortfall and nonnegative credit-impaired allowance.
@@ -5490,7 +3026,7 @@ export interface ImpairedEclResult {
   /**
    * Nonnegative reported allowance on the same currency basis.
    */
-  allowance: Money;
+  allowance: _common.Money;
   /**
    * Present value discount factor at the annual effective original EIR.
    */
@@ -5502,7 +3038,7 @@ export interface ImpairedEclResult {
   /**
    * Dated recovery cash discounted once to the reporting date.
    */
-  present_value_recovery: Money;
+  present_value_recovery: _common.Money;
   /**
    * Approved estimated cash recovery and its receipt date.
    */
@@ -5510,7 +3046,7 @@ export interface ImpairedEclResult {
   /**
    * Carrying amount less discounted recovery before the nonnegative allowance floor.
    */
-  signed_shortfall: Money;
+  signed_shortfall: _common.Money;
   /**
    * Year fraction between the reporting and recovery dates on the elected clock.
    */
@@ -5523,7 +3059,7 @@ export interface ImpairedExposure {
   /**
    * Nonnegative carrying value in reporting currency.
    */
-  carrying_amount: Money;
+  carrying_amount: _common.Money;
   /**
    * Approved source observation or subledger position.
    */
@@ -5531,7 +3067,7 @@ export interface ImpairedExposure {
   /**
    * Elected annual effective original EIR as an exact decimal rate, above -100%.
    */
-  effective_interest_rate: DecimalWire;
+  effective_interest_rate: _common.DecimalWire;
   /**
    * Exposure identity from the approved reporting population.
    */
@@ -5539,11 +3075,11 @@ export interface ImpairedExposure {
   /**
    * Year-fraction convention used to discount dated recovery cash.
    */
-  recovery_day_count: DayCount;
+  recovery_day_count: _common.DayCount;
   /**
    * Effective reporting date for the carrying amount and discounting.
    */
-  reporting_date: DateWire;
+  reporting_date: _common.DateWire;
 }
 /**
  * Dated expected recovery assessed on the same exposure and currency basis.
@@ -5552,11 +3088,11 @@ export interface RecoveryEvidence {
   /**
    * Nonnegative expected cash recovery in the exposure currency.
    */
-  amount: Money;
+  amount: _common.Money;
   /**
    * Date when the recovery cash is expected to be received.
    */
-  date: DateWire;
+  date: _common.DateWire;
   /**
    * Approved recovery estimate or sourced cash-recovery record.
    */
@@ -5577,29 +3113,7 @@ export interface ImpairedEclScenario {
   /**
    * Exact probability in [0, 1].
    */
-  weight: DecimalWire;
-}
-/**
- * Reconciles interest expense against debt balances or the capital-structure interest schedule.
- */
-export interface InterestExpenseReconciliation {
-  /**
-   * Optional capital-structure interest node for direct comparison.
-   */
-  cs_interest_node?: Id | null;
-  /**
-   * Debt-balance / rate pairs: `(balance_node, optional_rate_node)`.
-   */
-  debt_balance_nodes: [Id, Id | null][];
-  /**
-   * Interest expense node (income statement).
-   */
-  interest_expense_node: Id;
-  /**
-   * Tolerance expressed as a fraction (default 0.05 = 5 %).
-   */
-  tolerance_pct?: number | null;
-  [k: string]: unknown;
+  weight: _common.DecimalWire;
 }
 /**
  * Node-id mappings from which the LBO model check suite is built.
@@ -5632,124 +3146,124 @@ export interface ThreeStatementMapping {
   /**
    * Total-assets nodes (balance sheet).
    */
-  assets_nodes: Id[];
+  assets_nodes: _common.Id[];
   /**
    * Capital expenditures node (cash flow statement).
    */
-  capex_node?: Id | null;
+  capex_node?: _common.Id | null;
   /**
    * Cash / cash-equivalents node (balance sheet).
    */
-  cash_node: Id;
+  cash_node: _common.Id;
   /**
    * Cash from financing node (cash flow statement).
    */
-  cff_node?: Id | null;
+  cff_node?: _common.Id | null;
   /**
    * Cash from investing node (cash flow statement).
    */
-  cfi_node?: Id | null;
+  cfi_node?: _common.Id | null;
   /**
    * Cash from operations node (cash flow statement).
    */
-  cfo_node?: Id | null;
+  cfo_node?: _common.Id | null;
   /**
    * Comparison and reporting policy of the suite. Identities are compared
    * exactly unless a tolerance is stated here.
    */
-  config?: CheckConfig;
+  config?: _common.CheckConfig;
   /**
    * Capital-structure interest node; when present the interest
    * reconciliation compares against it directly instead of testing an
    * implied rate.
    */
-  cs_interest_node?: Id | null;
+  cs_interest_node?: _common.Id | null;
   /**
    * Current-asset nodes summed into net working capital.
    */
-  current_assets_nodes?: Id[];
+  current_assets_nodes?: _common.Id[];
   /**
    * Current-liability nodes summed into net working capital.
    */
-  current_liabilities_nodes?: Id[];
+  current_liabilities_nodes?: _common.Id[];
   /**
    * Debt-balance / optional-rate pairs used to test the implied interest
    * rate against `interest_expense_node`.
    */
-  debt_balance_nodes?: [Id, Id | null][];
+  debt_balance_nodes?: [_common.Id, _common.Id | null][];
   /**
    * Depreciation / amortization expense node (income statement).
    */
-  depreciation_node?: Id | null;
+  depreciation_node?: _common.Id | null;
   /**
    * Dividends charged against equity (balance sheet / equity roll-forward);
    * enables the dividend reconciliation together with `dividends_node`.
    */
-  dividends_equity_node?: Id | null;
+  dividends_equity_node?: _common.Id | null;
   /**
    * Dividends paid node (cash flow statement / financing).
    */
-  dividends_node?: Id | null;
+  dividends_node?: _common.Id | null;
   /**
    * Total-equity nodes (balance sheet).
    */
-  equity_nodes: Id[];
+  equity_nodes: _common.Id[];
   /**
    * Intangible-asset additions node; enables the capex reconciliation
    * together with `capex_node`.
    */
-  intangible_additions_node?: Id | null;
+  intangible_additions_node?: _common.Id | null;
   /**
    * Interest expense node (income statement).
    */
-  interest_expense_node?: Id | null;
+  interest_expense_node?: _common.Id | null;
   /**
    * Total-liabilities nodes (balance sheet).
    */
-  liabilities_nodes: Id[];
+  liabilities_nodes: _common.Id[];
   /**
    * Net income node (income statement).
    */
-  net_income_node: Id;
+  net_income_node: _common.Id;
   /**
    * Opening cash at the start of the model's first period. The cash
    * roll-forward runs only when it and `total_cf_node` are both given.
    */
-  opening_cash?: DatedOpening | null;
+  opening_cash?: _common.DatedOpening | null;
   /**
    * Opening retained earnings at the start of the model's first period.
    * The retained-earnings reconciliation runs only when it is given.
    */
-  opening_retained_earnings?: DatedOpening | null;
+  opening_retained_earnings?: _common.DatedOpening | null;
   /**
    * PP&E additions node; enables the capex reconciliation together with
    * `capex_node`.
    */
-  ppe_additions_node?: Id | null;
+  ppe_additions_node?: _common.Id | null;
   /**
    * PP&E balance node (balance sheet).
    */
-  ppe_node?: Id | null;
+  ppe_node?: _common.Id | null;
   /**
    * Pre-tax income node (income statement).
    */
-  pretax_income_node?: Id | null;
+  pretax_income_node?: _common.Id | null;
   /**
    * Retained earnings node (balance sheet).
    */
-  retained_earnings_node: Id;
+  retained_earnings_node: _common.Id;
   /**
    * Income tax expense node (income statement).
    */
-  tax_expense_node?: Id | null;
+  tax_expense_node?: _common.Id | null;
   /**
    * Total cash flow node (cash flow statement).
    */
-  total_cf_node?: Id | null;
+  total_cf_node?: _common.Id | null;
   /**
    * Change-in-working-capital node (cash flow statement, operating).
    */
-  wc_change_cf_node?: Id | null;
+  wc_change_cf_node?: _common.Id | null;
 }
 /**
  * Actual closing proceeds and contractual opening face.
@@ -5758,7 +3272,7 @@ export interface LboDebtFunding {
   /**
    * Actual cash proceeds credited at closing, in transaction currency.
    */
-  cash_proceeds: Money;
+  cash_proceeds: _common.Money;
   /**
    * Unique identity matching the source debt instrument.
    */
@@ -5766,7 +3280,7 @@ export interface LboDebtFunding {
   /**
    * Contractual face outstanding immediately after closing.
    */
-  opening_face: Money;
+  opening_face: _common.Money;
 }
 /**
  * Matched earnings basis and purchase or exit multiple.
@@ -5779,7 +3293,7 @@ export interface LboEarnings {
   /**
    * Price divided by earnings, in positive multiple turns.
    */
-  multiple: DecimalWire;
+  multiple: _common.DecimalWire;
   /**
    * Exact node name supplying the elected earnings amount in transaction currency.
    */
@@ -5787,7 +3301,7 @@ export interface LboEarnings {
   /**
    * Existing statement period containing the closing observation.
    */
-  period: PeriodId;
+  period: _common.PeriodId;
 }
 /**
  * Signed exit equity and available sized and funded returns.
@@ -5796,11 +3310,11 @@ export interface LboExitBridge {
   /**
    * Enterprise value less debt and claims, before the equity option floor.
    */
-  common_equity_residual: Money;
+  common_equity_residual: _common.Money;
   /**
    * Enterprise value at the elected exit date.
    */
-  enterprise_value: Money;
+  enterprise_value: _common.Money;
   /**
    * Annualized ACT/365F sponsor XIRR on actual funded sponsor cash when the
    * commitment reconciles transaction uses (`funding_gap == 0`), or `None`
@@ -5815,11 +3329,11 @@ export interface LboExitBridge {
   /**
    * Debt less admitted cash at exit, which may be negative.
    */
-  net_debt: Money;
+  net_debt: _common.Money;
   /**
    * Other signed claims deducted ahead of common equity.
    */
-  other_claims: Money;
+  other_claims: _common.Money;
   /**
    * Annualized ACT/365F sponsor XIRR on implied required sponsor cash
    * (including dated interim distributions and exit proceeds), or `None` on
@@ -5834,7 +3348,7 @@ export interface LboExitBridge {
   /**
    * Common equity distribution floored at zero.
    */
-  sponsor_proceeds: Money;
+  sponsor_proceeds: _common.Money;
 }
 /**
  * Dated closing cash sources and uses.
@@ -5847,11 +3361,11 @@ export interface LboFunding {
   /**
    * Separate nonnegative credit against otherwise required closing uses.
    */
-  closing_credits: Money;
+  closing_credits: _common.Money;
   /**
    * Effective investment and refinancing date.
    */
-  date: DateWire;
+  date: _common.DateWire;
   /**
    * Admitted cash debt sources and their separately identified opening face.
    */
@@ -5859,11 +3373,11 @@ export interface LboFunding {
   /**
    * Actual sponsor cash committed at entry, or absent for a sizing case.
    */
-  sponsor_commitment?: Money | null;
+  sponsor_commitment?: _common.Money | null;
   /**
    * Nonnegative adviser, financing, and transaction expenses paid at close.
    */
-  transaction_fees: Money;
+  transaction_fees: _common.Money;
 }
 /**
  * Reconciled funding gap and identified debt proportions.
@@ -5872,27 +3386,27 @@ export interface LboFundingResult {
   /**
    * Total transaction cash uses after separately authored credits.
    */
-  cash_uses: Money;
+  cash_uses: _common.Money;
   /**
    * Total explicitly committed cash sources when a sponsor commitment is supplied.
    */
-  committed_cash_sources?: Money | null;
+  committed_cash_sources?: _common.Money | null;
   /**
    * Cash proceeds from all admitted debt sources.
    */
-  debt_cash_proceeds: Money;
+  debt_cash_proceeds: _common.Money;
   /**
    * Uses less committed cash sources. A positive amount is a shortage.
    */
-  funding_gap?: Money | null;
+  funding_gap?: _common.Money | null;
   /**
    * Contractual face outstanding at entry, separate from proceeds.
    */
-  opening_debt_face: Money;
+  opening_debt_face: _common.Money;
   /**
    * Uses less debt cash proceeds, before applying sponsor cash.
    */
-  required_sponsor_cash: Money;
+  required_sponsor_cash: _common.Money;
   [k: string]: unknown;
 }
 /**
@@ -5943,7 +3457,7 @@ export interface LboRequest {
   /**
    * Exit date in the verified projected statement.
    */
-  exit_valuation_date: DateWire;
+  exit_valuation_date: _common.DateWire;
   /**
    * Date, actual closing uses and named admissible cash sources.
    */
@@ -5968,19 +3482,19 @@ export interface LboResult {
   /**
    * Verdict and evidence from the elected statement checks.
    */
-  checks?: CheckReport | null;
+  checks?: _common.CheckReport | null;
   /**
    * Effective closing date used for the initial funding bridge.
    */
-  entry_date: DateWire;
+  entry_date: _common.DateWire;
   /**
    * Resolved reported entry earnings in the transaction currency.
    */
-  entry_earnings: Money;
+  entry_earnings: _common.Money;
   /**
    * Entry enterprise value from the elected purchase multiple.
    */
-  entry_enterprise_value: Money;
+  entry_enterprise_value: _common.Money;
   /**
    * Signed exit residual and applicable sponsor returns.
    */
@@ -5988,11 +3502,11 @@ export interface LboResult {
   /**
    * Projected earnings in the same currency.
    */
-  exit_earnings: Money;
+  exit_earnings: _common.Money;
   /**
    * Projected exit date used for the common-equity bridge.
    */
-  exit_valuation_date: DateWire;
+  exit_valuation_date: _common.DateWire;
   /**
    * Reconciled initial uses, cash proceeds, opening face and funding gap.
    */
@@ -6000,7 +3514,7 @@ export interface LboResult {
   /**
    * Accepted statement run for all financial inputs and checks.
    */
-  run: RunProvenance;
+  run: _common.RunProvenance;
 }
 /**
  * Richer lease spec for rent roll generation: - rent steps (explicit bumps) - arbitrary free-rent windows - optional renewal with downtime + probability
@@ -6013,7 +3527,7 @@ export interface LeaseSpec {
   /**
    * Last period (inclusive) of the initial term. `None` means through model end (no renewal modeling).
    */
-  end?: PeriodId | null;
+  end?: _common.PeriodId | null;
   /**
    * Number of free rent periods from `start`.
    */
@@ -6055,7 +3569,7 @@ export interface LeaseSpec {
   /**
    * First period (inclusive) when the lease is active.
    */
-  start: PeriodId;
+  start: _common.PeriodId;
 }
 /**
  * Renewal specification for a lease.
@@ -6099,35 +3613,7 @@ export interface RentStepSpec {
   /**
    * Period (inclusive) when this rent level becomes effective.
    */
-  start: PeriodId;
-}
-/**
- * Flags periods where Debt / TTM EBITDA falls outside configurable warning and error ranges.
- */
-export interface LeverageRangeCheck {
-  /**
-   * Total debt node.
-   */
-  debt_node: Id;
-  /**
-   * EBITDA node.
-   */
-  ebitda_node: Id;
-  /**
-   * `(min, max)` range that triggers an error when exceeded.
-   *
-   * @minItems 2
-   * @maxItems 2
-   */
-  error_range: [number, number];
-  /**
-   * `(min, max)` range that triggers a warning when exceeded.
-   *
-   * @minItems 2
-   * @maxItems 2
-   */
-  warn_range: [number, number];
-  [k: string]: unknown;
+  start: _common.PeriodId;
 }
 /**
  * Generated node identifiers for a leveraged cash-tax schedule.
@@ -6220,12 +3706,12 @@ export interface LeveragedTaxSpec {
    * model period, in the same currency or scalar unit as `interest_expense_node`.
    * Defaults to zero when `None`.
    */
-  opening_disallowed_interest?: AmountOrScalar | null;
+  opening_disallowed_interest?: _common.AmountOrScalar | null;
   /**
    * Optional opening NOL carryforward entering the first model period, in
    * the same currency or scalar unit as `ebit_node`. Defaults to zero when `None`.
    */
-  opening_nol?: AmountOrScalar | null;
+  opening_nol?: _common.AmountOrScalar | null;
   /**
    * Optional node-ID prefix for multi-entity schedules. When `None`,
    * standard unprefixed IDs (`cash_taxes`, `taxable_income`, `nol_end`, ...)
@@ -6237,28 +3723,6 @@ export interface LeveragedTaxSpec {
    * must lie in `[0.0, 1.0]`).
    */
   statutory_tax_rate: number;
-}
-/**
- * Estimates the liquidity runway in months and flags periods that fall below configurable warning and error thresholds.
- */
-export interface LiquidityRunwayCheck {
-  /**
-   * Cash burn rate node (positive = burning cash).
-   */
-  cash_burn_node: Id;
-  /**
-   * Cash balance node.
-   */
-  cash_node: Id;
-  /**
-   * Minimum runway (in months) before an error.
-   */
-  min_months_error: number;
-  /**
-   * Minimum runway (in months) before a warning.
-   */
-  min_months_warning: number;
-  [k: string]: unknown;
 }
 /**
  * Management fee specification.
@@ -6483,51 +3947,13 @@ export interface RentRollOutputNodes {
   vacancy_loss_node: string;
 }
 /**
- * Rating-keyed map of cumulative PD curves.
- */
-export interface RatingPdMap {
-  /**
-   * Cumulative PD curves keyed by the rating label
-   * [`PdTermStructure::cumulative_pd`] looks up. Lookup uses the map
-   * key; the curve's own rating label need not match the key.
-   */
-  curves: {
-    [k: string]: RawPdCurve;
-  };
-}
-/**
- * Raw user-supplied PD term structure with linear interpolation.
- *
- * Use this when you have a discrete set of cumulative PD observations
- * (e.g., from internal rating model output) rather than a parametric
- * hazard curve or transition matrix.
- *
- * # Interpolation
- *
- * - Knots must be sorted by time and monotonically increasing in PD.
- * - For `t` before the first knot, cumulative PD is 0.
- * - For `t` after the last knot, cumulative PD is flat-extrapolated.
- * - Between knots, linear interpolation is applied.
- *
- * # Deserialization
- *
- * Deserialization is validating: JSON inputs go through the same invariant
- * checks as [`RawPdCurve::new`] (first knot at `(0.0, 0.0)`, strictly
- * increasing times, monotone PDs in `[0, 1]`) and unknown fields are
- * rejected.
- */
-export interface RawPdCurve {
-  knots: [number, number][];
-  rating: string;
-}
-/**
  * Recovery allocation results for a single valuation case.
  */
 export interface RecoveryCaseResult {
   /**
    * Restructuring and professional fees deducted (`enterprise_value * admin_cost_pct`).
    */
-  admin_costs: Money;
+  admin_costs: _common.Money;
   /**
    * Valuation case label.
    */
@@ -6535,16 +3961,16 @@ export interface RecoveryCaseResult {
   /**
    * Net value distributed down the waterfall (`max(0, enterprise_value - admin_costs + eligible_cash)`).
    */
-  distributable_value: Money;
+  distributable_value: _common.Money;
   /**
    * Estate cash added to distributable value (including retained revolver
    * draws under `FullDrawCashRetained`).
    */
-  eligible_cash: Money;
+  eligible_cash: _common.Money;
   /**
    * Reorganization enterprise value before fees and cash.
    */
-  enterprise_value: Money;
+  enterprise_value: _common.Money;
   /**
    * Identifiers of all fulcrum tranches (`0 < recovered < claim`).
    */
@@ -6552,15 +3978,15 @@ export interface RecoveryCaseResult {
   /**
    * Residual value left for common equity (`distributable_value - total_recovered`).
    */
-  residual_equity_value: Money;
+  residual_equity_value: _common.Money;
   /**
    * Sum of default claims across all tranches.
    */
-  total_claims: Money;
+  total_claims: _common.Money;
   /**
    * Sum of recoveries across all tranches.
    */
-  total_recovered: Money;
+  total_recovered: _common.Money;
   /**
    * Aggregate debt recovery fraction (`total_recovered / total_claims`);
    * `None` when `total_claims == 0`.
@@ -6582,7 +4008,7 @@ export interface TrancheRecovery {
   /**
    * Default claim sized for this tranche.
    */
-  claim: Money;
+  claim: _common.Money;
   /**
    * Detachment multiple (`detachment_amount / ltm_ebitda`).
    */
@@ -6593,7 +4019,7 @@ export interface TrancheRecovery {
    * residual value below this class; negative values indicate the value
    * deficit to par recovery.
    */
-  equity_cushion_before_impairment: Money;
+  equity_cushion_before_impairment: _common.Money;
   /**
    * Tranche identifier.
    */
@@ -6618,7 +4044,7 @@ export interface TrancheRecovery {
   /**
    * Value recovered under strict absolute priority (APR).
    */
-  recovered: Money;
+  recovered: _common.Money;
   /**
    * `recovered / claim` as a decimal in `[0, 1]` (`None` when `claim == 0`).
    */
@@ -6626,7 +4052,7 @@ export interface TrancheRecovery {
   /**
    * Unrecovered deficiency (`claim - recovered`).
    */
-  shortfall: Money;
+  shortfall: _common.Money;
 }
 /**
  * Default claim sizing, attachment/detachment points, and optional market
@@ -6637,11 +4063,11 @@ export interface RecoveryTrancheClaim {
    * Accrued interest plus interest arrears added to the claim (zero when
    * `include_accrued_interest` is `false` or for off-instrument claims).
    */
-  accrued_claim: Money;
+  accrued_claim: _common.Money;
   /**
    * Sum of `total_claim` across all ranks strictly senior to `rank`.
    */
-  attachment_amount: Money;
+  attachment_amount: _common.Money;
   /**
    * `attachment_amount / ltm_ebitda` in turns (`None` if LTM EBITDA is
    * unavailable or not positive).
@@ -6650,11 +4076,11 @@ export interface RecoveryTrancheClaim {
   /**
    * Reporting-currency principal balance from [`capital_structure_summary`].
    */
-  balance: Money;
+  balance: _common.Money;
   /**
    * Sum of `total_claim` across `rank` and all ranks senior to it.
    */
-  detachment_amount: Money;
+  detachment_amount: _common.Money;
   /**
    * `detachment_amount / ltm_ebitda` in turns (`None` if LTM EBITDA is
    * unavailable or not positive).
@@ -6681,7 +4107,7 @@ export interface RecoveryTrancheClaim {
   /**
    * Implied market value of the claim (`total_claim * market_price_pct / 100`).
    */
-  market_value?: Money | null;
+  market_value?: _common.Money | null;
   /**
    * Optional payment-class label.
    */
@@ -6694,11 +4120,11 @@ export interface RecoveryTrancheClaim {
    * Additional default revolver draw added to the claim per
    * `revolver_default_draw`.
    */
-  revolver_draw_claim: Money;
+  revolver_draw_claim: _common.Money;
   /**
    * Total default claim (`balance + accrued_claim + revolver_draw_claim`).
    */
-  total_claim: Money;
+  total_claim: _common.Money;
 }
 /**
  * One reorganization valuation scenario in a [`RecoveryWaterfallSpec`].
@@ -6720,7 +4146,7 @@ export interface RecoveryWaterfallReport {
   /**
    * Reporting period.
    */
-  as_of: PeriodId;
+  as_of: _common.PeriodId;
   /**
    * Evaluated recovery waterfall per valuation case, in input order.
    */
@@ -6732,11 +4158,11 @@ export interface RecoveryWaterfallReport {
   /**
    * Reporting currency for every monetary value in the report.
    */
-  currency: Currency;
+  currency: _common.Currency;
   /**
    * LTM EBITDA from the underlying capital-structure summary.
    */
-  ltm_ebitda?: Money | null;
+  ltm_ebitda?: _common.Money | null;
 }
 /**
  * Enterprise-value and EBITDA-multiple recovery waterfall specification with revolver draw, admin cost, and market price assumptions.
@@ -7118,7 +4544,7 @@ export interface ScenarioDefinition {
    * that period.
    */
   forecast_overrides?: {
-    [k: string]: ForecastSpec;
+    [k: string]: _common.ForecastSpec;
   };
   /**
    * Optional parallel interest-rate curve shocks applied to the supplied
@@ -7133,7 +4559,7 @@ export interface ScenarioDefinition {
    * node's scalar or monetary type and currency.
    */
   overrides?: {
-    [k: string]: AmountOrScalar;
+    [k: string]: _common.AmountOrScalar;
   };
   /**
    * Optional parent scenario to inherit overrides from.
@@ -7154,7 +4580,7 @@ export interface ScenarioDefinition {
    */
   period_overrides?: {
     [k: string]: {
-      [k: string]: AmountOrScalar;
+      [k: string]: _common.AmountOrScalar;
     };
   };
 }
@@ -7230,7 +4656,7 @@ export interface VarianceRow {
   /**
    * Period identifier (e.g. `"2025Q1"`).
    */
-  period: PeriodId;
+  period: _common.PeriodId;
   [k: string]: unknown;
 }
 /**
@@ -7409,6 +4835,87 @@ export interface StageResult {
   [k: string]: unknown;
 }
 /**
+ * Configuration for IFRS 9 stage classification.
+ */
+export interface StagingConfig {
+  /**
+   * Curing configuration: minimum consecutive performing periods
+   * required to move from Stage 2 back to Stage 1. Default: 3.
+   *
+   * The default is a pragmatic 3-period observation window; EBA
+   * GL on default uses a 3-month probation for Stage 2 → 1 (see
+   * EBA/GL/2016/07 §32).
+   */
+  cure_periods_stage2_to_1?: number;
+  /**
+   * Curing configuration: minimum consecutive performing periods
+   * required to move from Stage 3 to Stage 2. Default: 12.
+   *
+   * The default matches the EBA GL on default probation window of
+   * 12 months for cure out of default (EBA/GL/2016/07 §71–§72). If
+   * your internal policy uses a shorter probation, override this
+   * field explicitly.
+   */
+  cure_periods_stage3_to_2?: number;
+  /**
+   * DPD threshold for Stage 2 backstop (IFRS 9 B5.5.19 rebuttable
+   * presumption). Default: 30.
+   */
+  dpd_stage2_threshold?: number;
+  /**
+   * DPD threshold for Stage 3 (absolute backstop). Default: 90.
+   */
+  dpd_stage3_threshold?: number;
+  /**
+   * Absolute PD increase threshold for SICR (e.g., 0.01 = 1 pp).
+   * If the lifetime PD has increased by more than this amount since
+   * origination, the exposure is classified as Stage 2.
+   */
+  pd_delta_absolute?: number;
+  /**
+   * Relative PD increase threshold for SICR (e.g., 2.0 = PD doubled).
+   * `Some(threshold)` applies current_pd / origination_pd > threshold;
+   * the threshold must be finite and non-negative. `None` disables this
+   * trigger. Positive current PD against zero origination PD is undefined
+   * and errors when this trigger is enabled; both PDs zero mean no increase.
+   * Default: `Some(2.0)`.
+   */
+  pd_delta_relative?: number | null;
+  /**
+   * Whether any qualitative SICR flag triggers Stage 2.
+   */
+  qualitative_triggers_enabled?: boolean;
+  /**
+   * Rating downgrade notches that trigger Stage 2 (IFRS 9 B5.5.17(f):
+   * external credit rating downgrade as a SICR indicator).
+   *
+   * Staging fires [`StagingTrigger::RatingDowngrade`] when
+   * `position(current) - position(origination) >= rating_downgrade_notches`
+   * on the configured scale (see [`Self::rating_scale_labels`]). Example:
+   * 3 means a 3-notch downgrade from origination triggers SICR. A `0`
+   * threshold disables the trigger entirely.
+   */
+  rating_downgrade_notches?: number;
+  /**
+   * Ordered rating-scale labels (best -> worst) used to count downgrade
+   * notches for the `rating_downgrade_notches` trigger. When `None`, the
+   * core 10-state S&P/Fitch scale (AAA, AA, A, BBB, BB, B, CCC, CC, C, D)
+   * is used. Ratings not present on the scale never fire the trigger.
+   */
+  rating_scale_labels?: string[] | null;
+  /**
+   * Whether objective default-evidence flags (bankruptcy,
+   * distressed modification, cross-default,
+   * `other_default_evidence`) trigger Stage 3 classification,
+   * independently of the 90 DPD backstop. Defaults to `true`.
+   *
+   * Disable only when such triggers are controlled by an upstream
+   * credit-event engine that already mapped them into DPD or
+   * previous-stage state.
+   */
+  stage3_qualitative_triggers_enabled?: boolean;
+}
+/**
  * Effective covenant terms and available evidence by dated period.
  */
 export interface StatementCovenantAssessment {
@@ -7419,11 +4926,11 @@ export interface StatementCovenantAssessment {
   /**
    * Run identity of the admitted statement.
    */
-  provenance: RunProvenance;
+  provenance: _common.RunProvenance;
   /**
    * Maintenance or incurrence selection.
    */
-  scope: CovenantScope;
+  scope: _common.CovenantScope;
 }
 /**
  * Covenant results over one verified statement reporting interval.
@@ -7436,7 +4943,7 @@ export interface StatementCovenantPeriod {
   /**
    * Last included day of the stored fiscal or calendar interval.
    */
-  date: DateWire;
+  date: _common.DateWire;
   /**
    * Whether observations in this period are historical actuals.
    */
@@ -7445,12 +4952,12 @@ export interface StatementCovenantPeriod {
    * Available typed observations by contractual metric identity.
    */
   observations: {
-    [k: string]: AmountOrScalar;
+    [k: string]: _common.AmountOrScalar;
   };
   /**
    * Stored reporting period selected by the caller.
    */
-  period: PeriodId;
+  period: _common.PeriodId;
 }
 /**
  * Qualified forecast, breach evidence and per-period coverage.
@@ -7463,11 +4970,11 @@ export interface StatementCovenantForecast {
   /**
    * Native breach probabilities or deterministic breaches from assessed dates.
    */
-  breaches: FutureBreach[];
+  breaches: _common.FutureBreach[];
   /**
    * Elected stochastic reference date.
    */
-  reference_date: DateWire;
+  reference_date: _common.DateWire;
 }
 /**
  * Named covenants, result periods, publication cutoff and units.
@@ -7477,7 +4984,7 @@ export interface StatementCovenantSpec {
    * Named metric aliases and their admitted native units.
    */
   bindings: {
-    [k: string]: CovenantObservationBinding;
+    [k: string]: _common.CovenantObservationBinding;
   };
   /**
    * Existing covenant instance IDs, unique and in presentation order.
@@ -7486,15 +4993,15 @@ export interface StatementCovenantSpec {
   /**
    * Inclusive publication cutoff agreed with the evaluated statement run.
    */
-  observed_through: DateWire;
+  observed_through: _common.DateWire;
   /**
    * Existing period IDs, unique and in model timeline order.
    */
-  periods: PeriodId[];
+  periods: _common.PeriodId[];
   /**
    * Analysis scope applied to all selected contracts.
    */
-  scope: CovenantScope;
+  scope: _common.CovenantScope;
 }
 /**
  * Monetary statement stock and LTM flow sources for a canonical credit score.
@@ -7561,33 +5068,6 @@ export interface TornadoEntry {
   [k: string]: unknown;
 }
 /**
- * Flags a metric that has been deteriorating for `lookback_periods` consecutive periods.
- */
-export interface TrendCheck {
-  /**
-   * Which direction is "good".
-   */
-  direction: TrendDirection;
-  /**
-   * Identifier of this check, unique within its suite (a suite may watch
-   * several nodes, one trend check each).
-   */
-  id: string;
-  /**
-   * Number of consecutive deteriorating periods before flagging.
-   */
-  lookback_periods: number;
-  /**
-   * Node to monitor.
-   */
-  node: Id;
-  /**
-   * Severity to assign to the finding.
-   */
-  severity: CheckSeverity;
-  [k: string]: unknown;
-}
-/**
  * Configuration for variance analysis between two `StatementResult`.
  */
 export interface VarianceConfig {
@@ -7606,7 +5086,7 @@ export interface VarianceConfig {
   /**
    * Periods to include in the variance report.
    */
-  periods: PeriodId[];
+  periods: _common.PeriodId[];
 }
 /**
  * Capital-structure inputs of a weighted-average cost of capital calculation.
@@ -7626,12 +5106,12 @@ export interface WaccInputs {
    * Debt share of total capital as a decimal fraction (`0.4` means 40%
    * debt-funded); non-negative, and sums with `equity_weight` to `1.0`.
    */
-  debt_weight: DecimalWire;
+  debt_weight: _common.DecimalWire;
   /**
    * Equity share of total capital as a decimal fraction (`0.6` means 60%
    * equity-funded); non-negative.
    */
-  equity_weight: DecimalWire;
+  equity_weight: _common.DecimalWire;
   /**
    * Marginal corporate tax rate as a decimal fraction in `[0, 1]` (`0.25`
    * means `25%`).
@@ -7653,7 +5133,7 @@ export interface WeightedEclResult {
   /**
    * Numeric and reporting provenance of the complete or partial calculation.
    */
-  meta?: ResultsMeta;
+  meta?: _common.ResultsMeta;
   /**
    * Elected scenarios in caller order, including zero-weight entries.
    */
@@ -7670,7 +5150,7 @@ export interface WeightedImpairedEclResult {
   /**
    * Sum of measured scenario contributions, or None for missing positive-weight evidence.
    */
-  allowance?: Money | null;
+  allowance?: _common.Money | null;
   /**
    * Common carrying exposure, date, currency and original effective interest policy.
    */
@@ -7679,29 +5159,6 @@ export interface WeightedImpairedEclResult {
    * Measures and coverage in exact scenario input order.
    */
   outcomes: ImpairedEclOutcome[];
-}
-/**
- * Verifies that the change in working capital on the cash flow statement equals the negative delta of net working capital on the balance sheet.
- */
-export interface WorkingCapitalConsistency {
-  /**
-   * Current-asset nodes from the balance sheet.
-   */
-  current_assets_nodes: Id[];
-  /**
-   * Current-liability nodes from the balance sheet.
-   */
-  current_liabilities_nodes: Id[];
-  /**
-   * Tolerance override; falls back to
-   * [`finstack_quant_statements::checks::CheckConfig::default_tolerance`].
-   */
-  tolerance?: number | null;
-  /**
-   * Working-capital change node from the cash flow statement.
-   */
-  wc_change_cf_node: Id;
-  [k: string]: unknown;
 }
 /**
  * Generated node identifiers for a working-capital schedule.
@@ -7779,7 +5236,7 @@ export interface WorkingCapitalSpec {
    * period, in the same currency or scalar unit as `revenue_node` and `cogs_node`.
    * When `None`, the opening balance defaults to zero.
    */
-  opening_nwc?: AmountOrScalar | null;
+  opening_nwc?: _common.AmountOrScalar | null;
   /**
    * Statement node ID holding per-period revenue (positive flow).
    */

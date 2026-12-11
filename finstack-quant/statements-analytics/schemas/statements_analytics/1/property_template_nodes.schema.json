@@ -34,6 +34,23 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Standard node ids for a full property operating statement template.",
+  "examples": [
+    {
+      "capex_total_node": "capex_total",
+      "egi_node": "egi",
+      "management_fee_node": "management_fee",
+      "ncf_node": "ncf",
+      "noi_node": "noi",
+      "opex_total_node": "opex_total",
+      "other_income_total_node": "other_income_total",
+      "rent_roll": {
+        "free_rent_node": "free_rent",
+        "rent_effective_node": "rent_effective",
+        "rent_pgi_node": "rent_pgi",
+        "vacancy_loss_node": "vacancy_loss"
+      }
+    }
+  ],
   "properties": {
     "capex_total_node": {
       "default": "capex_total",

@@ -19,8 +19,7 @@ const MAX_EX_COUPON_DAYS: u32 = 366;
 ///
 /// Settlement on or after the ex-coupon date and strictly before the coupon
 /// payment date trades ex-coupon. Product terms resolve the first ex-date.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExCouponRule {
     /// Number of days from the first ex-dividend settlement date to payment.
@@ -106,8 +105,7 @@ impl ExCouponRule {
 }
 
 /// Entitlement and reference-period inputs for cash-only linear quotation.
-#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AccrualConfig {
     /// Optional ex-coupon rule applied to coupon dates.

@@ -1,6 +1,27 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Bridge chart for a single target metric and period.",
+  "examples": [
+    {
+      "baseline_label": "base",
+      "baseline_value": 60000,
+      "comparison_label": "downside",
+      "comparison_value": 54000,
+      "period": "2025Q1",
+      "steps": [
+        {
+          "contribution": -10000,
+          "driver": "revenue"
+        },
+        {
+          "contribution": -4000,
+          "driver": "cogs"
+        }
+      ],
+      "target_metric": "ebitda",
+      "unexplained": 8000
+    }
+  ],
   "properties": {
     "baseline_label": {
       "description": "Baseline scenario label.",

@@ -18,8 +18,7 @@ use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 /// Request for [`relative_value_report`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RelativeValueReportConfig {
     /// Screen applied to the universe. Omitted, every other company is a peer.
@@ -39,8 +38,7 @@ pub struct RelativeValueReportConfig {
 }
 
 /// One company's row in the comps table.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RelativeValueCompany {
     /// Company identifier.
@@ -53,8 +51,7 @@ pub struct RelativeValueCompany {
 }
 
 /// One column of the comps table, summarised over the peers.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RelativeValueMultiple {
     /// The multiple.
@@ -72,8 +69,7 @@ pub struct RelativeValueMultiple {
 }
 
 /// One company on a dimension's regression scatter.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RelativeValuePoint {
     /// Company identifier.
@@ -90,8 +86,7 @@ pub struct RelativeValuePoint {
 }
 
 /// One configured scoring dimension, used by the composite or not.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RelativeValueDimension {
     /// Dimension label.
@@ -137,8 +132,7 @@ pub struct RelativeValueDimension {
 }
 
 /// Why a [`RelativeValueReport`] has no composite score.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CompositeExclusion {
     /// The config has no dimensions.
@@ -151,8 +145,7 @@ pub enum CompositeExclusion {
 
 /// Comps table, peer statistics, regression scatter and composite score of one
 /// subject. Returned by [`relative_value_report`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RelativeValueReport {
     /// Subject company identifier.

@@ -101,17 +101,6 @@ def test_statement_tearsheet_renders_typed_variance_report() -> None:
     assert "profit" in sheet.sections[0].body
 
 
-def test_statement_tearsheet_stamps_the_results_own_numeric_mode() -> None:
-    """PYPY-008: provenance is read from the result, never asserted."""
-    results = _results()
-    assert str(results.numeric_mode) == "float64"
-    sheet = statement_tearsheet(results, sections=[])
-    assert sheet.meta_lines == ["Numeric: float64"]
-    assert "Decimal mode" not in sheet.to_html()
-    # A bare node map carries no stamp: no provenance line is printed.
-    assert statement_tearsheet({"cells": {}}, sections=[]).meta_lines == []
-
-
 def test_statement_tearsheet_honors_section_order() -> None:
     sheet = statement_tearsheet(_results(), sections=["trend", "summary"])
     assert [section.title for section in sheet.sections] == ["Revenue & EBITDA", "Income Statement"]

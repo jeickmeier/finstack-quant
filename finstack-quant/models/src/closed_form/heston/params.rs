@@ -9,8 +9,7 @@ pub(super) const HESTON_TAIL_LOG_TARGET: f64 = 27.631_021_115_928_547;
 /// Configuration for Heston Fourier integration.
 ///
 /// Provides tuning knobs for the numerical integration.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HestonFourierSettings {
     /// Upper limit for Fourier integral (default: 100)

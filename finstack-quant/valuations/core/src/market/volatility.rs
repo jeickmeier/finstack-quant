@@ -62,8 +62,8 @@ mod tests {
     use super::*;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::market_data::surfaces::{
-        FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-        SabrParameterData, VolCube, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+        FxDeltaVolSurface, SabrParameterData, VolCube, VolInterpolationMode, VolQuoteType,
+        VolSurface, VolSurfaceAxis,
     };
     use finstack_quant_core::money::fx::CurrencyPair;
 
@@ -83,9 +83,6 @@ mod tests {
     fn test_fx_delta_surface(id: &str) -> FxDeltaVolSurface {
         let pair = CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid pair");
         FxDeltaVolSurface::builder(id, pair)
-            .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-            .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-            .butterfly_convention(FxButterflyConvention::Smile)
             .expiries(&[0.25, 1.0])
             .atm_vols(&[0.08, 0.09])
             .rr_25d(&[0.01, 0.012])

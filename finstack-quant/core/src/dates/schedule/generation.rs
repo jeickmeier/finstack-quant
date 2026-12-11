@@ -354,19 +354,6 @@ impl BuilderInternal {
         Ok(())
     }
 
-    /// The `n`-th roll date from `anchor` with the roll-day rule applied.
-    ///
-    /// Only these COMPUTED intermediate dates move to month-end or the third
-    /// Wednesday. The user-provided `start` and `end` dates are contractual
-    /// and are emitted verbatim (QuantLib-style); snapping them silently moves
-    /// the effective date and maturity.
-    pub(super) fn nth_rolled(self, anchor: Date, n: i32) -> crate::Result<Option<Date>> {
-        if n == 0 {
-            return self.roll.apply(anchor).map(Some);
-        }
-        RollStepper::new(anchor, self.frequency, self.roll)?.nth(n)
-    }
-
     /// Forward roll grid from `start`, closed by `end`; with `aligned`
     /// (`StubKind::None`), a grid that overshoots or runs out before `end` is
     /// an error. Alignment is against the actual roll grid, including EOM; a

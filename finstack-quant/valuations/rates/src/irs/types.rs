@@ -133,8 +133,8 @@ impl IrsLegConventions {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct InterestRateSwap {
     /// Unique identifier for the swap.
@@ -197,8 +197,7 @@ pub struct InterestRateSwap {
 finstack_quant_valuations_core::validate_on_deserialize!(InterestRateSwap);
 
 /// Parameters for constructing a vanilla IRS from market conventions.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConventionSwapParams {
     /// Unique instrument identifier.
@@ -210,16 +209,10 @@ pub struct ConventionSwapParams {
     /// Fixed coupon rate (as a decimal, e.g. 0.03 = 3%).
     pub fixed_rate: f64,
     /// Effective (start) date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Maturity (end) date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Rate index identifier used to resolve conventions (e.g. `"USD-SOFR"`).
     pub index_id: IndexId,

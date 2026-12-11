@@ -49,13 +49,13 @@
 //! - Random recovery and random-factor-loading extensions: `docs/REFERENCES.md#andersen-sidenius-2005-rfl`
 //!
 
-use super::{Copula, DEFAULT_QUADRATURE_ORDER, select_quadrature};
+use super::Copula;
 use finstack_quant_core::math::{
-    integration::GaussHermiteQuadrature,
     solver::BrentSolver,
     special_functions::{norm_cdf_unchecked, norm_pdf_unchecked, standard_normal_inv_cdf},
 };
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering, fence};
 
 /// Minimum loading, giving the exact independent Gaussian limit.
 const MIN_LOADING: f64 = 0.0;
@@ -75,7 +75,6 @@ const CDF_CLIP: f64 = 10.0;
 /// - Effective loading is clamped to [0, 1], with exact boundary conditionals
 /// - The normal location is calibrated to the actual clipped second moment
 /// - CDF arguments are clipped to prevent overflow
-/// - Quadrature is cached for performance
 ///
 /// # References
 ///
@@ -83,26 +82,39 @@ const CDF_CLIP: f64 = 10.0;
 pub struct RandomFactorLoadingCopula {
     /// Volatility of the factor loading, clamped to [0, 0.5]
     loading_volatility: f64,
-    /// Quadrature order for integration
-    quadrature_order: u8,
-    /// Cached quadrature for outer integration (loading shock η)
-    outer_quadrature: GaussHermiteQuadrature,
-    /// Cached quadrature for inner integration (market factor Z)
-    inner_quadrature: GaussHermiteQuadrature,
     /// Last correlation/location pair, reused across conditional evaluations.
-    /// The bounded cache avoids repeated calibration inside quadrature loops.
-    location_cache: Mutex<Option<(u64, f64)>>,
+    /// Read lock-free via seqlock to avoid mutex contention in quadrature loops.
+    cache_seq: AtomicU64,
+    cached_corr_bits: AtomicU64,
+    cached_loc_bits: AtomicU64,
+    cache_write_lock: Mutex<()>,
 }
 
 impl Clone for RandomFactorLoadingCopula {
     fn clone(&self) -> Self {
-        let quadrature = select_quadrature(self.quadrature_order);
+        let mut cached = None;
+        for _ in 0..8 {
+            let seq1 = self.cache_seq.load(Ordering::Acquire);
+            if (seq1 & 1) == 0 && seq1 != 0 {
+                let corr = self.cached_corr_bits.load(Ordering::Relaxed);
+                let loc = self.cached_loc_bits.load(Ordering::Relaxed);
+                fence(Ordering::Acquire);
+                if self.cache_seq.load(Ordering::Relaxed) == seq1 {
+                    cached = Some((corr, loc));
+                    break;
+                }
+            }
+        }
+        let (seq, corr_bits, loc_bits) = match cached {
+            Some((c, l)) => (2, c, l),
+            None => (0, 0, 0),
+        };
         Self {
             loading_volatility: self.loading_volatility,
-            quadrature_order: self.quadrature_order,
-            outer_quadrature: select_quadrature(self.quadrature_order),
-            inner_quadrature: quadrature,
-            location_cache: Mutex::new(self.location_cache.lock().ok().and_then(|cache| *cache)),
+            cache_seq: AtomicU64::new(seq),
+            cached_corr_bits: AtomicU64::new(corr_bits),
+            cached_loc_bits: AtomicU64::new(loc_bits),
+            cache_write_lock: Mutex::new(()),
         }
     }
 }
@@ -111,7 +123,6 @@ impl std::fmt::Debug for RandomFactorLoadingCopula {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RandomFactorLoadingCopula")
             .field("loading_volatility", &self.loading_volatility)
-            .field("quadrature_order", &self.quadrature_order)
             .finish()
     }
 }
@@ -125,7 +136,7 @@ impl RandomFactorLoadingCopula {
     ///
     /// # Returns
     ///
-    /// An RFL copula using the default quadrature order.
+    /// An RFL copula with the given loading volatility.
     ///
     /// # Errors
     ///
@@ -145,13 +156,12 @@ impl RandomFactorLoadingCopula {
     /// ```
     pub fn new(loading_vol: f64) -> crate::correlation::Result<Self> {
         super::spec::validate_rfl_loading_volatility(loading_vol)?;
-        let order = DEFAULT_QUADRATURE_ORDER;
         Ok(Self {
             loading_volatility: loading_vol,
-            quadrature_order: order,
-            outer_quadrature: select_quadrature(order),
-            inner_quadrature: select_quadrature(order),
-            location_cache: Mutex::new(None),
+            cache_seq: AtomicU64::new(0),
+            cached_corr_bits: AtomicU64::new(0),
+            cached_loc_bits: AtomicU64::new(0),
+            cache_write_lock: Mutex::new(()),
         })
     }
 
@@ -249,11 +259,25 @@ impl RandomFactorLoadingCopula {
         if self.loading_volatility == 0.0 {
             return correlation.sqrt();
         }
-        if let Some((cached_correlation, location)) =
-            self.location_cache.lock().ok().and_then(|cache| *cache)
-            && cached_correlation == correlation.to_bits()
-        {
-            return location;
+        let corr_bits = correlation.to_bits();
+        loop {
+            let seq1 = self.cache_seq.load(Ordering::Acquire);
+            if (seq1 & 1) != 0 {
+                std::hint::spin_loop();
+                continue;
+            }
+            if seq1 == 0 {
+                break;
+            }
+            let cached_corr = self.cached_corr_bits.load(Ordering::Relaxed);
+            let cached_loc = self.cached_loc_bits.load(Ordering::Relaxed);
+            fence(Ordering::Acquire);
+            if self.cache_seq.load(Ordering::Relaxed) == seq1 {
+                if cached_corr == corr_bits {
+                    return f64::from_bits(cached_loc);
+                }
+                break;
+            }
         }
 
         // Forty normal standard deviations bracket all representable
@@ -269,8 +293,14 @@ impl RandomFactorLoadingCopula {
         });
         match result {
             Ok(location) => {
-                if let Ok(mut cache) = self.location_cache.lock() {
-                    *cache = Some((correlation.to_bits(), location));
+                if let Ok(_guard) = self.cache_write_lock.lock() {
+                    let seq = self.cache_seq.load(Ordering::Relaxed);
+                    self.cache_seq.store(seq + 1, Ordering::Relaxed);
+                    fence(Ordering::Release);
+                    self.cached_corr_bits.store(corr_bits, Ordering::Relaxed);
+                    self.cached_loc_bits
+                        .store(location.to_bits(), Ordering::Relaxed);
+                    self.cache_seq.store(seq + 2, Ordering::Release);
                 }
                 location
             }
@@ -343,15 +373,6 @@ impl Copula for RandomFactorLoadingCopula {
         // via `sample_mixing`). The (Z, η) conditional is exactly the
         // 2-factor conditional: P(default | Z, η) = Φ((c − β(η)·Z)/√(1−β(η)²)).
         self.conditional_default_prob(default_threshold, &[systematic, mixing], correlation)
-    }
-
-    fn integrate_fn(
-        &self,
-        f: &dyn Fn(&[f64]) -> finstack_quant_core::Result<f64>,
-    ) -> finstack_quant_core::Result<f64> {
-        // Double integral: outer over loading shock η, inner over market Z
-        self.outer_quadrature
-            .integrate(|eta| self.inner_quadrature.integrate(|z| f(&[z, eta])))
     }
 
     fn latent_variable(
@@ -497,11 +518,10 @@ mod tests {
         let correlation = 0.30;
 
         // E[P(default|Z,η)] should equal P(default)
-        let integrated_prob = copula
-            .integrate_fn(&|factors| {
-                Ok(copula.conditional_default_prob(threshold, factors, correlation))
-            })
-            .unwrap();
+        let integrated_prob = super::super::oracle::normals(2, 20, &|factors| {
+            Ok(copula.conditional_default_prob(threshold, factors, correlation))
+        })
+        .unwrap();
 
         assert!(
             (integrated_prob - pd).abs() < 0.01,
@@ -706,5 +726,38 @@ mod tests {
             rfl_prob,
             gaussian_prob
         );
+    }
+
+    #[test]
+    fn concurrent_seqlock_reads_match_single_threaded_bits() {
+        let copula =
+            std::sync::Arc::new(RandomFactorLoadingCopula::new(0.25).expect("valid loading vol"));
+        let threshold = -1.2;
+        let factors = [0.4, -0.3];
+        let expected_a = copula
+            .conditional_default_prob(threshold, &factors, 0.25)
+            .to_bits();
+        let expected_b = copula
+            .conditional_default_prob(threshold, &factors, 0.65)
+            .to_bits();
+
+        std::thread::scope(|scope| {
+            for worker in 0..4 {
+                let shared = std::sync::Arc::clone(&copula);
+                scope.spawn(move || {
+                    for iter in 0..200 {
+                        let (rho, expected) = if (worker + iter) % 2 == 0 {
+                            (0.25, expected_a)
+                        } else {
+                            (0.65, expected_b)
+                        };
+                        let actual = shared
+                            .conditional_default_prob(threshold, &factors, rho)
+                            .to_bits();
+                        assert_eq!(actual, expected);
+                    }
+                });
+            }
+        });
     }
 }

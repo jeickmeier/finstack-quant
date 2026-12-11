@@ -19,32 +19,23 @@ use rust_decimal::prelude::ToPrimitive;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CmsOption {
     /// Unique instrument identifier
     pub id: InstrumentId,
     /// Strike (fixed rate for CMS option)
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub strike: Decimal,
     /// Tenor of the CMS reference swap (e.g. 10Y); must be month- or year-based.
     pub cms_tenor: Tenor,
     /// Observation/fixing dates for CMS rate
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub fixing_dates: Vec<Date>,
     /// Payment dates for each period (usually fixing date + lag or period end)
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub payment_dates: Vec<Date>,
     /// Finite nonnegative accrual fractions for each period; zero gives a zero coupon.
     pub accrual_fractions: Vec<f64>,

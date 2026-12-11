@@ -537,7 +537,6 @@ fn two_class_schedule() -> EligibleCollateralSchedule {
     EligibleCollateralSchedule {
         eligible: vec![CollateralEligibility::cash(), corporate],
         default_haircut: None,
-        rehypothecation_allowed: false,
     }
 }
 

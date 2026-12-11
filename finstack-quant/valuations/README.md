@@ -222,10 +222,9 @@ Or via the umbrella crate, which re-exports this crate as
 finstack-quant = { path = ".." }
 ```
 
-| Feature | Default | Purpose |
-|---------|---------|---------|
-| `json-schema` | on | `schemars` derives, the schema registry and the `gen_schemas` binary |
-| `jsonschema-validate` | on | `jsonschema` validation behind the `validate_*_json` entry points (implies `json-schema`) |
+The crate has no Cargo features: `schemars` derives, the schema registry, the
+`gen_schemas` binary and the `jsonschema` validation behind the
+`validate_*_json` entry points always compile.
 
 Crate API docs: `cargo doc -p finstack-quant-valuations --open`.
 

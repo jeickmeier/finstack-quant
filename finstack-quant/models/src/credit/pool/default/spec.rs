@@ -15,8 +15,7 @@ use serde::Deserialize;
 ///
 /// Allows default model selection and configuration without
 /// constructing the full model.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "model", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum StochasticDefaultSpec {
@@ -41,7 +40,7 @@ pub enum StochasticDefaultSpec {
     IntensityProcess {
         /// Finite nonnegative intensity per year, with no probability upper bound.
         #[serde(deserialize_with = "deserialize_base_hazard")]
-        #[cfg_attr(feature = "json-schema", schemars(range(min = 0.0)))]
+        #[schemars(range(min = 0.0))]
         base_hazard: f64,
         /// Loading (β) on the systematic factor, clamped to [-1, 1]
         factor_loading: f64,

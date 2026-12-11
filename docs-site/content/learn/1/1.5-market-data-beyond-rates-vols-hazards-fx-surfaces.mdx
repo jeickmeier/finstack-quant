@@ -116,9 +116,6 @@ fx_surface = FxDeltaVolSurface(
     atm_vols=[0.10, 0.11],
     rr_25d=[0.01, 0.012],
     bf_25d=[0.003, 0.004],
-    delta_convention="forward_unadjusted",
-    atm_convention="delta_neutral_straddle",
-    butterfly_convention="smile",
 )
 call_vol = 0.11 + 0.004 + 0.012 / 2
 strike = delta_to_strike(is_call=True, delta_abs=0.25, forward=1.08, vol=call_vol, expiry=1.0)

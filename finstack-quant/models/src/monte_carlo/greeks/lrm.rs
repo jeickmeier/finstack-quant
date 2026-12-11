@@ -31,8 +31,7 @@ use serde::{Deserialize, Serialize};
 /// The Greeks are sample means of `discounted payoff x score`, so each carries
 /// its own standard error and 95% confidence interval; they share the paths of
 /// `price` and are correlated with it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LrmGreeks {
     /// Discounted price estimate in the payoff currency.

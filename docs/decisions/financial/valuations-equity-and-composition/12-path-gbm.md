@@ -111,7 +111,7 @@
 
 ### Choice and rationale
 
-Autocallable and cliquet contracts explicitly declare `AtmTermGbm`. Their shared adapter preserves rates/ATM total variance between product checkpoints using piecewise-constant GBM, then simulates exact lognormal steps within each interval.
+Autocallable and cliquet contracts price under the ATM-term GBM adapter; the single-variant `path_model: atm_term_gbm` selector was removed 2026-12-10 because no pricer read it. Their shared adapter preserves rates/ATM total variance between product checkpoints using piecewise-constant GBM, then simulates exact lognormal steps within each interval.
 
 ### Scope and input domain
 

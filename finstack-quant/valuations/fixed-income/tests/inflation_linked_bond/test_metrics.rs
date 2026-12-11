@@ -327,7 +327,7 @@ fn test_metrics_index_ratio_consistency() {
     let ratio_via_framework = result.measures[MetricId::IndexRatio.as_str()];
 
     // Calculate via direct method
-    let ratio_direct = ilb.index_ratio_from_market(as_of, &ctx, as_of).unwrap();
+    let ratio_direct = ilb.index_ratio_from_market(as_of, &ctx).unwrap();
 
     // Assert - should be identical
     relative_eq(

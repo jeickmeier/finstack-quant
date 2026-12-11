@@ -151,7 +151,6 @@ fn test_indexation_method_display() {
     assert_eq!(IndexationMethod::Uk.to_string(), "uk");
     assert_eq!(IndexationMethod::Canadian.to_string(), "canadian");
     assert_eq!(IndexationMethod::French.to_string(), "french");
-    assert_eq!(IndexationMethod::Japanese.to_string(), "japanese");
 }
 
 #[test]
@@ -175,11 +174,7 @@ fn test_indexation_method_from_str() {
         IndexationMethod::from_str("french").unwrap(),
         IndexationMethod::French
     );
-    assert_eq!(
-        IndexationMethod::from_str("japanese").unwrap(),
-        IndexationMethod::Japanese
-    );
-    for retired in ["us", "UK", "jgb", "invalid"] {
+    for retired in ["us", "UK", "jgb", "japanese", "invalid"] {
         assert!(IndexationMethod::from_str(retired).is_err());
     }
 }
@@ -201,10 +196,6 @@ fn test_indexation_method_standard_lags() {
     assert_eq!(IndexationMethod::Uk.standard_lag(), InflationLag::months(8));
     assert_eq!(
         IndexationMethod::French.standard_lag(),
-        InflationLag::months(3)
-    );
-    assert_eq!(
-        IndexationMethod::Japanese.standard_lag(),
         InflationLag::months(3)
     );
 }

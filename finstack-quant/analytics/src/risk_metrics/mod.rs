@@ -1,7 +1,8 @@
 //! Return-based, tail-risk, and rolling analytics on simple return series.
 //!
-//! [`sharpe`], [`sortino`], [`volatility`], [`max_drawdown`], [`CagrDayCount`],
-//! [`DatedSeries`], and [`RollingMetric`] are re-exported at the crate root;
+//! [`sharpe`](crate::sharpe), [`sortino`](crate::sortino),
+//! [`volatility`](crate::volatility), [`max_drawdown`](crate::max_drawdown),
+//! [`CagrDayCount`], [`DatedSeries`], and [`RollingMetric`](crate::RollingMetric) are re-exported at the crate root;
 //! the remaining functions are crate-internal building blocks for
 //! [`crate::performance::Performance`].
 

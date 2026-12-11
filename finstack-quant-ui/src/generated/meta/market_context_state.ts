@@ -1398,12 +1398,6 @@ export default [
     "description": "The secondary axis is strictly positive swap or reference tenor in years."
   },
   {
-    "path": "#/$defs/d_9592a71481f6c3bc92ea",
-    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/FxAtmConvention",
-    "const": "delta_neutral_straddle",
-    "description": "At-the-money strike convention on [`FxDeltaVolSurface`]."
-  },
-  {
     "path": "#/$defs/d_9b42f4252310211295f9",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/DayCountContextState",
     "description": "Serializable snapshot of [`DayCountContext`] state for persistence and interchange.\n\nThis struct captures the optional context parameters (calendar, frequency, business-day basis)\nneeded to reconstruct a [`DayCountContext`] at runtime using the built-in calendar lookup.\n`Default` is the empty context (no calendar, frequency, basis, coupon\nperiod or termination status), the snapshot of\n[`DayCountContext::default`]."
@@ -1571,14 +1565,7 @@ export default [
   {
     "path": "#/$defs/d_a154a0f59b6758a0e791",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/FxDeltaVolSurface",
-    "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nexplicit currency pair, quote profile conventions, and optional [`VolatilityClock`].\nModels-layer functions perform delta conversion and volatility evaluation.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::{\n    FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,\n};\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::builder(\"EURUSD-DELTA-VOL\", pair)\n    .delta_convention(FxDeltaConvention::ForwardUnadjusted)\n    .atm_convention(FxAtmConvention::DeltaNeutralStraddle)\n    .butterfly_convention(FxButterflyConvention::Smile)\n    .expiries(&[0.25, 0.5, 1.0])\n    .atm_vols(&[0.08, 0.085, 0.09])\n    .rr_25d(&[0.01, 0.012, 0.015])\n    .bf_25d(&[0.005, 0.006, 0.007])\n    .build()?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```"
-  },
-  {
-    "path": "#/$defs/d_a154a0f59b6758a0e791/properties/atm_convention",
-    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/FxDeltaVolSurface/properties/atm_convention",
-    "description": "At-the-money strike convention.",
-    "ref": "#/$defs/FxAtmConvention",
-    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/FxAtmConvention"
+    "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nan explicit currency pair and optional [`VolatilityClock`]. Models-layer\nfunctions perform delta conversion and volatility evaluation.\n\nThe quote profile is fixed: wing deltas are premium-unadjusted forward\ndeltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral\nstraddle, and butterflies are arithmetic smile butterflies\n(`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another\nconvention must be converted before construction.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::builder(\"EURUSD-DELTA-VOL\", pair)\n    .expiries(&[0.25, 0.5, 1.0])\n    .atm_vols(&[0.08, 0.085, 0.09])\n    .rr_25d(&[0.01, 0.012, 0.015])\n    .bf_25d(&[0.005, 0.006, 0.007])\n    .build()?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```"
   },
   {
     "path": "#/$defs/d_a154a0f59b6758a0e791/properties/atm_vols",
@@ -1609,20 +1596,6 @@ export default [
     "path": "#/$defs/d_a154a0f59b6758a0e791/properties/bf_25d/items",
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/FxDeltaVolSurface/properties/bf_25d/items",
     "format": "double"
-  },
-  {
-    "path": "#/$defs/d_a154a0f59b6758a0e791/properties/butterfly_convention",
-    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/FxDeltaVolSurface/properties/butterfly_convention",
-    "description": "Butterfly quote convention.",
-    "ref": "#/$defs/FxButterflyConvention",
-    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/FxButterflyConvention"
-  },
-  {
-    "path": "#/$defs/d_a154a0f59b6758a0e791/properties/delta_convention",
-    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/FxDeltaVolSurface/properties/delta_convention",
-    "description": "Delta convention governing wing delta-to-strike conversion.",
-    "ref": "#/$defs/FxSurfaceDeltaConvention",
-    "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/FxSurfaceDeltaConvention"
   },
   {
     "path": "#/$defs/d_a154a0f59b6758a0e791/properties/expiries",
@@ -2373,12 +2346,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/SabrParameterData/properties/shift",
     "description": "Optional finite displacement applied to forward and strike.",
     "format": "double"
-  },
-  {
-    "path": "#/$defs/d_a772bf5d4001c1d37975",
-    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/FxSurfaceDeltaConvention",
-    "const": "forward_unadjusted",
-    "description": "Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes."
   },
   {
     "path": "#/$defs/d_a9791cac4c0854b02bbe",
@@ -3782,12 +3749,6 @@ export default [
     "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion.",
     "ref": "#/$defs/Currency",
     "resolvedRef": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/Currency"
-  },
-  {
-    "path": "#/$defs/d_db99726271411b7c92e1",
-    "source": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json#/$defs/FxButterflyConvention",
-    "const": "smile",
-    "description": "Butterfly quote convention on [`FxDeltaVolSurface`]."
   },
   {
     "path": "#/$defs/d_e00d067e9ba0b582197e",

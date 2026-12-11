@@ -17,4 +17,4 @@ pub mod range_accrual;
 mod state_check;
 pub mod vanilla;
 
-pub(crate) use state_check::require_finite_state;
+pub(crate) use state_check::{model_value_amount, require_finite_state, strict_money_amount};

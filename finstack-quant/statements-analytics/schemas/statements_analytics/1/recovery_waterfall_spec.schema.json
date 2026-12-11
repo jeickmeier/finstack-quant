@@ -1109,6 +1109,37 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Enterprise-value and EBITDA-multiple recovery waterfall specification with revolver draw, admin cost, and market price assumptions.",
+  "examples": [
+    {
+      "admin_cost_pct": 0.05,
+      "cases": [
+        {
+          "name": "distressed_1.5x",
+          "valuation": {
+            "kind": "ebitda_multiple",
+            "multiple": 1.5
+          }
+        },
+        {
+          "name": "par_3x",
+          "valuation": {
+            "kind": "ebitda_multiple",
+            "multiple": 3.0
+          }
+        }
+      ],
+      "include_accrued_interest": false,
+      "include_cash": false,
+      "market_prices_pct": {
+        "SENIOR-BOND": 85.0
+      },
+      "revolver_default_draw": "drawn_only",
+      "summary_config": {
+        "ebitda_node": "ebitda",
+        "period": "2025Q4"
+      }
+    }
+  ],
   "properties": {
     "admin_cost_pct": {
       "default": 0.0,

@@ -56,9 +56,7 @@ mod vol_cube;
 mod vol_cube_expiry_slice;
 mod vol_surface;
 
-pub use fx_delta_vol_surface::conventions::{
-    DEFAULT_FX_DELTA_REL_TOL, FxAtmConvention, FxButterflyConvention, FxDeltaConvention,
-};
+pub use fx_delta_vol_surface::conventions::DEFAULT_FX_DELTA_REL_TOL;
 pub use fx_delta_vol_surface::delta_math::{
     checked_ln_ratio, fx_option_delta_to_strike, fx_smile_pillars_checked,
     interpolate_fx_wing_vols, recover_fx_wing_vols,

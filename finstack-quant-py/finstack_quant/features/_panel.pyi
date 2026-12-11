@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.features import KeyColumn, ValueColumn
+from finstack_quant._wire.features import PanelOperation
 
 class PanelTransformSpec:
     """
@@ -27,7 +28,7 @@ class PanelTransformSpec:
     def __init__(
         self,
         values: ValueColumn,
-        operations: Sequence[dict[str, Any]],
+        operations: Sequence[PanelOperation],
         entity: KeyColumn | None = None,
         order: KeyColumn | None = None,
         time_key: KeyColumn | None = None,
@@ -40,8 +41,8 @@ class PanelTransformSpec:
         values : ValueColumn
             Input value column (sequence, NumPy array, ``pandas.Series``, or
             ``polars.Series``); ``None`` / NaN is missing.
-        operations : sequence of dict
-            Ordered operations ``{"name", "family" ("timeseries" |
+        operations : sequence of PanelOperation
+            Ordered operation dicts ``{"name", "family" ("timeseries" |
             "cross_sectional"), "op", "params"?, "input"?}``.
         entity : sequence, optional
             Row-aligned entity keys (required for time-series ops; str or

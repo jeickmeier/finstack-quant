@@ -13,7 +13,6 @@ export default [
             "calendar_id": null,
             "day_count": "act_360",
             "discount_curve_id": "USD-OIS",
-            "exercise_style": "european",
             "forward_curve_id": "USD-SOFR-3M",
             "frequency": {
               "count": 3,
@@ -26,7 +25,6 @@ export default [
               "currency": "USD"
             },
             "rate_option_type": "cap",
-            "settlement": "cash",
             "start_date": "2024-01-03",
             "strike": "0.03",
             "stub": "short_front",
@@ -198,7 +196,7 @@ export default [
   {
     "path": "#/$defs/d_0f0bc7eb50b67f9d73d0",
     "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/CapFloor",
-    "description": "Interest rate option instrument.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility."
+    "description": "Interest rate option instrument.\n\nEvery caplet and floorlet is European and cash-settled; the contract has no\nexercise-style or settlement election.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility."
   },
   {
     "path": "#/$defs/d_0f0bc7eb50b67f9d73d0/properties/attributes",
@@ -243,14 +241,6 @@ export default [
     "description": "Discount curve identifier",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_0f0bc7eb50b67f9d73d0/properties/exercise_style",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/CapFloor/properties/exercise_style",
-    "default": "european",
-    "description": "Exercise style (defaults to European; caps/floors are virtually always European)",
-    "ref": "#/$defs/ExerciseStyle",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/ExerciseStyle"
   },
   {
     "path": "#/$defs/d_0f0bc7eb50b67f9d73d0/properties/forward_curve_id",
@@ -363,14 +353,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json#"
   },
   {
-    "path": "#/$defs/d_0f0bc7eb50b67f9d73d0/properties/settlement",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/CapFloor/properties/settlement",
-    "default": "cash",
-    "description": "Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)",
-    "ref": "#/$defs/SettlementType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/SettlementType"
-  },
-  {
     "path": "#/$defs/d_0f0bc7eb50b67f9d73d0/properties/spread_bp",
     "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/CapFloor/properties/spread_bp",
     "description": "Contractual margin added to the referenced rate, in basis points (10 = 10bp).\n\nTerm-index coupons add this spread after projecting the index. For\novernight coupons, [`OvernightSpreadCompounding`] determines whether it\nis added after compounding or included in every daily factor.",
@@ -420,23 +402,6 @@ export default [
     "description": "Volatility type convention (lognormal/Black or normal/Bachelier).\n\n**Critical**: This must match the convention of your vol surface data.\nUsing lognormal vol with a normal surface (or vice versa) will produce\nincorrect prices.\n\n- `Auto` (default): follow source convention and displacement metadata.\n- `Lognormal`: Black model, with the source displacement if present;\n  shifted forward and strike must both be positive.\n- `Normal`: Bachelier model using normal quotes in decimal rate units;\n  handles negative rates. Incompatible source conventions return errors.",
     "ref": "#/$defs/CapFloorVolType",
     "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/CapFloorVolType"
-  },
-  {
-    "path": "#/$defs/d_16968f039ec47ecf42ad",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/SettlementType",
-    "description": "Settlement type for options"
-  },
-  {
-    "path": "#/$defs/d_16968f039ec47ecf42ad/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/SettlementType/oneOf/0",
-    "const": "physical",
-    "description": "Physical delivery"
-  },
-  {
-    "path": "#/$defs/d_16968f039ec47ecf42ad/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/SettlementType/oneOf/1",
-    "const": "cash",
-    "description": "Cash settlement"
   },
   {
     "path": "#/$defs/d_18f3ba1ec18ab2be13b2",
@@ -3400,29 +3365,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/OvernightSpreadCompounding/oneOf/1",
     "const": "include",
     "description": "Include the spread in every daily overnight compound factor."
-  },
-  {
-    "path": "#/$defs/d_cf642f72f55636508ebf",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/ExerciseStyle",
-    "description": "Exercise schedule convention for option models."
-  },
-  {
-    "path": "#/$defs/d_cf642f72f55636508ebf/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/ExerciseStyle/oneOf/0",
-    "const": "european",
-    "description": "Exercise only at expiry."
-  },
-  {
-    "path": "#/$defs/d_cf642f72f55636508ebf/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/ExerciseStyle/oneOf/1",
-    "const": "american",
-    "description": "Exercise at any eligible time through expiry."
-  },
-  {
-    "path": "#/$defs/d_cf642f72f55636508ebf/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json#/$defs/ExerciseStyle/oneOf/2",
-    "const": "bermudan",
-    "description": "Exercise on a finite schedule of eligible dates."
   },
   {
     "path": "#/$defs/d_d30540ea90ce7eca3dee",

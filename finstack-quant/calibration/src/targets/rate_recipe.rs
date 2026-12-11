@@ -142,7 +142,7 @@ pub(crate) fn rate_calibration_recipe(
     let (currency, method, conventions, role) = match &step {
         StepParams::Discount(params) => (
             params.currency,
-            &params.method,
+            params.method.clone(),
             &params.conventions,
             match &params.overnight_projection {
                 Some(link) => RateCalibrationCurveRole::LinkedOvernight {
@@ -161,7 +161,10 @@ pub(crate) fn rate_calibration_recipe(
         ),
         StepParams::Forward(params) => (
             params.currency,
-            &params.method,
+            // Forward curves are always a finite-difference global solve.
+            CalibrationMethod::GlobalSolve {
+                use_analytical_jacobian: false,
+            },
             &params.conventions,
             RateCalibrationCurveRole::Projection {
                 discount_curve_id: params.discount_curve_id.clone(),
@@ -204,7 +207,7 @@ pub(crate) fn rate_calibration_recipe(
             },
         ),
         currency,
-        method: method.into(),
+        method: (&method).into(),
         curve_day_count,
         ois_compounding: conventions
             .ois_compounding

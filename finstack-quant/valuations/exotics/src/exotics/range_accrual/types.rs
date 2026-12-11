@@ -9,8 +9,17 @@ use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::QuantoSpec;
 
 /// Specifies how the range bounds are interpreted.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum BoundsType {
@@ -58,9 +67,9 @@ pub enum BoundsType {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[schemars(deny_unknown_fields)]
 #[serde(remote = "Self")]
 pub struct RangeAccrual {
     /// Unique instrument identifier
@@ -110,19 +119,16 @@ finstack_quant_valuations_core::validate_on_deserialize!(RangeAccrual);
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[schemars(deny_unknown_fields)]
 #[serde(remote = "Self")]
 #[builder(validate = RangeAccrualTerms::validate)]
 pub struct RangeAccrualTerms {
     /// Underlying asset ticker symbol
     pub underlying_ticker: String,
     /// Observation dates for range checking (must be sorted ascending)
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub observation_dates: Vec<Date>,
     /// Lower bound of accrual range (interpretation depends on bounds_type)
     pub lower_bound: f64,
@@ -139,10 +145,7 @@ pub struct RangeAccrualTerms {
     /// Day count convention
     pub day_count: finstack_quant_core::dates::DayCount,
     /// Contractual accrual-period start date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Rate-index identity (e.g. `USD-SOFR`) of a rate-linked range accrual.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -168,10 +171,7 @@ pub struct RangeAccrualTerms {
     pub quanto: Option<QuantoSpec>,
     /// Optional payment date (defaults to last observation date)
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub payment_date: Option<Date>,
     /// Number of past observations that were in range (for mid-life valuations).
     /// If None, past observations are not included in the accrual calculation.
@@ -182,7 +182,7 @@ pub struct RangeAccrualTerms {
     /// Rejects unknown JSON fields (restores `deny_unknown_fields` despite the
     /// `#[serde(flatten)]` of these terms into [`RangeAccrual`]).
     #[serde(flatten)]
-    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    #[schemars(skip)]
     #[builder(default)]
     pub(crate) unknown_fields: finstack_quant_core::serde_guard::UnknownFieldGuard,
 }

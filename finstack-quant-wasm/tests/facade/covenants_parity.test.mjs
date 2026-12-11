@@ -22,8 +22,10 @@ const GOLDEN = new URL('./golden/covenants_parity.json', import.meta.url);
 const UPDATE = process.env.UPDATE_PARITY_GOLDEN === '1';
 
 const QUARTERLY = { count: 3, unit: 'months' };
-const leverage = () =>
-  covenants.covenantNew({ max_debt_to_ebitda: { threshold: 4.5 } }, QUARTERLY, 'max_leverage');
+const leverage = () => ({
+  ...covenants.covenantNew({ max_debt_to_ebitda: { threshold: 4.5 } }, 'max_leverage'),
+  test_frequency: QUARTERLY,
+});
 const leverageSpec = () => covenants.covenantSpecWithMetric(leverage(), 'debt_to_ebitda');
 const series = [
   { date: '2026-06-30', metrics: { debt_to_ebitda: 4.8, ebitda: 100 } },
@@ -85,11 +87,13 @@ const cases = {
   },
   spec_modifiers: () => {
     const netLeverage = covenants.covenantSpecWithMetric(
-      covenants.covenantNew(
-        { max_net_debt_to_ebitda: { threshold: 3.5 } },
-        QUARTERLY,
-        'max_net_leverage'
-      ),
+      {
+        ...covenants.covenantNew(
+          { max_net_debt_to_ebitda: { threshold: 3.5 } },
+          'max_net_leverage'
+        ),
+        test_frequency: QUARTERLY,
+      },
       'net_debt'
     );
     const schedule = [
@@ -97,13 +101,13 @@ const cases = {
       ['2026-07-01', 4.0],
     ];
     return {
-      new: covenants.covenantSpecNew(
-        covenants.covenantNew(
+      new: covenants.covenantSpecNew({
+        ...covenants.covenantNew(
           { max_net_debt_to_ebitda: { threshold: 3.5 } },
-          QUARTERLY,
           'max_net_leverage'
-        )
-      ),
+        ),
+        test_frequency: QUARTERLY,
+      }),
       with_metric: [leverageSpec(), netLeverage],
       with_denominator_metric: { ...netLeverage, denominator_metric_id: 'adjusted_ebitda' },
       with_threshold_schedule: { ...leverageSpec(), threshold_schedule: schedule },

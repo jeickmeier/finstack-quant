@@ -314,16 +314,34 @@ pub fn full_market() -> MarketContext {
         )
 }
 
+/// Hierarchy `{root}/USD/{id}` with one `target(id)` per leaf, loaded through serde.
+fn single_branch_hierarchy(
+    root: &str,
+    ids: &[String],
+    target: fn(CurveId) -> MarketDataTarget,
+) -> MarketDataHierarchy {
+    let leaves: Vec<serde_json::Value> = ids
+        .iter()
+        .map(|id| {
+            serde_json::json!({
+                "name": id,
+                "node": { "targets": [target(CurveId::from(id.as_str()))] },
+            })
+        })
+        .collect();
+    serde_json::from_value(serde_json::json!({
+        "roots": [{
+            "name": root,
+            "node": { "children": [{ "name": "USD", "node": { "children": leaves } }] },
+        }]
+    }))
+    .expect("valid bench hierarchy")
+}
+
 /// `n` hazard curves under `Credit/USD/*`, plus one shared discount curve.
 pub fn hierarchy_hazard_market(n_curves: usize) -> MarketContext {
     let ids: Vec<String> = (0..n_curves).map(|i| format!("USD_HAZARD_{i}")).collect();
-    let mut builder = MarketDataHierarchy::builder();
-    for id in &ids {
-        builder = builder
-            .add_node(&format!("Credit/USD/{id}"))
-            .target(MarketDataTarget::HazardCurve(CurveId::from(id.as_str())));
-    }
-    let hierarchy = builder.build().unwrap();
+    let hierarchy = single_branch_hierarchy("Credit", &ids, MarketDataTarget::HazardCurve);
 
     let usd_disc = discount_curve(USD_SOFR);
     let mut market = MarketContext::new()
@@ -348,13 +366,7 @@ pub fn hierarchy_hazard_market(n_curves: usize) -> MarketContext {
 /// `n` discount curves under `Rates/USD/*`, plus the same ids in the market.
 pub fn hierarchy_market(n_curves: usize) -> MarketContext {
     let ids: Vec<String> = (0..n_curves).map(|i| format!("USD_DISC_{i}")).collect();
-    let mut builder = MarketDataHierarchy::builder();
-    for id in &ids {
-        builder = builder
-            .add_node(&format!("Rates/USD/{id}"))
-            .target(MarketDataTarget::DiscountCurve(CurveId::from(id.as_str())));
-    }
-    let hierarchy = builder.build().unwrap();
+    let hierarchy = single_branch_hierarchy("Rates", &ids, MarketDataTarget::DiscountCurve);
 
     let mut market = MarketContext::new();
     for id in &ids {
@@ -385,7 +397,10 @@ pub fn financial_model() -> FinancialModelSpec {
             AmountOrScalar::Scalar(1_000_000.0 * (1.0 + i as f64 * 0.05)),
         );
     }
-    model.add_node(NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values));
+    model.nodes.insert(
+        "Revenue".into(),
+        NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values),
+    );
 
     let mut cogs_values = IndexMap::new();
     for (i, period) in periods.iter().enumerate() {
@@ -394,13 +409,19 @@ pub fn financial_model() -> FinancialModelSpec {
             AmountOrScalar::Scalar(600_000.0 * (1.0 + i as f64 * 0.04)),
         );
     }
-    model.add_node(NodeSpec::new("COGS", NodeType::Value).with_values(cogs_values));
+    model.nodes.insert(
+        "COGS".into(),
+        NodeSpec::new("COGS", NodeType::Value).with_values(cogs_values),
+    );
 
     let mut rate_values = IndexMap::new();
     for period in &periods {
         rate_values.insert(period.id, AmountOrScalar::Scalar(0.045));
     }
-    model.add_node(NodeSpec::new("InterestRate", NodeType::Value).with_values(rate_values));
+    model.nodes.insert(
+        "InterestRate".into(),
+        NodeSpec::new("InterestRate", NodeType::Value).with_values(rate_values),
+    );
 
     model
 }

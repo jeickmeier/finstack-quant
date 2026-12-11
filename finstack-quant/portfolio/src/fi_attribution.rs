@@ -16,7 +16,6 @@ use serde::{Deserialize, Serialize};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
-#[cfg(feature = "json-schema")]
 use finstack_quant_core::wire::DateWire;
 use finstack_quant_core::wire::DecimalWire;
 use num_rational::BigRational;
@@ -24,8 +23,7 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::collections::HashSet;
 
 /// The common return, valuation, FX and fee conventions for the two sides.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiReportingBasis {
     /// Identifier of the portfolio realized return series.
@@ -43,15 +41,14 @@ pub struct FiReportingBasis {
 }
 
 /// Effective interval and common valuation policy for both sides of a Campisi report.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiAttributionConfig {
     /// Opening valuation date whose observable holdings and rates set the attribution basis.
-    #[cfg_attr(feature = "json-schema", schemars(with = "DateWire"))]
+    #[schemars(with = "DateWire")]
     pub start: Date,
     /// Closing valuation date strictly after the opening date.
-    #[cfg_attr(feature = "json-schema", schemars(with = "DateWire"))]
+    #[schemars(with = "DateWire")]
     pub end: Date,
     /// Reporting currency of returns, opening marks and annual cash coupon income.
     pub currency: Currency,
@@ -62,8 +59,7 @@ pub struct FiAttributionConfig {
 }
 
 /// Observation used to identify an opening or closing yield or spread quote.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiQuote {
     /// Identifier of the quote experiment including the qualified curve, tenor or claim,
@@ -74,8 +70,7 @@ pub struct FiQuote {
 }
 
 /// Matched observations and opening normalized price sensitivity for one Campisi leg.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiQuoteLeg {
     /// Stable matching basis of the shock used to measure opening duration.
@@ -89,8 +84,7 @@ pub struct FiQuoteLeg {
 }
 
 /// Opening holding and realized period return for one position.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiPositionSnapshot {
     /// Position identifier unique on its side of the report.
@@ -113,8 +107,7 @@ pub struct FiPositionSnapshot {
 
 /// Absolute Campisi component contributions for one side (portfolio or
 /// benchmark), each `Σ_j w_j × component_j`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiComponents {
     /// Coupon income effect `Σ w · (coupon / opening mark) · elapsed days / 365`.
@@ -130,8 +123,7 @@ pub struct FiComponents {
 }
 
 /// Per-sector benchmark-relative effects.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiSectorEffect {
     /// Sector label (mirrors [`FiPositionSnapshot::sector`]).
@@ -161,8 +153,7 @@ pub struct FiSectorEffect {
 }
 
 /// Dated source observations retained to check a persisted single-period result.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiAttributionSource {
     /// Common dated reporting basis and sector axis.
@@ -177,8 +168,7 @@ pub struct FiAttributionSource {
 ///
 /// Replays the recorded position inputs when restored through serde, rejecting
 /// any change to dates, basis or computed output that fails native reconciliation.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct FiAttributionResult {
     /// Source observations and reporting basis used to produce the result.
@@ -581,8 +571,7 @@ fn calculate_campisi(
 }
 
 /// Carino-linked per-sector FI effects summed across periods.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct FiLinkedSectorEffect {
     /// Sector label.
     pub sector: String,
@@ -601,8 +590,7 @@ pub struct FiLinkedSectorEffect {
 }
 
 /// Multi-period Carino-linked Campisi attribution.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct FiCarinoLinkedResult {
     /// Per-period single-period results, in chronological order.

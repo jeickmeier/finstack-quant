@@ -16,8 +16,7 @@ use finstack_quant_statements::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 /// Economic form of the seller consideration at close.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LboAcquisition {
     /// The agreed cash-free, debt-free purchase uses the entry enterprise value.
@@ -34,8 +33,7 @@ pub enum LboAcquisition {
 }
 
 /// Cash proceeds and opening contractual face of one named debt source.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LboDebtFunding {
     /// Unique identity matching the source debt instrument.
@@ -47,15 +45,11 @@ pub struct LboDebtFunding {
 }
 
 /// Dated transaction funding assumptions authored on one currency basis.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LboFunding {
     /// Effective investment and refinancing date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Purchase consideration and refinancing election.
     pub acquisition: LboAcquisition,
@@ -70,8 +64,7 @@ pub struct LboFunding {
 }
 
 /// Reconciled signed funding residual and its separately reported cash and face.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LboFundingResult {
     /// Total transaction cash uses after separately authored credits.
     pub cash_uses: Money,
@@ -199,8 +192,7 @@ mod tests {
 }
 
 /// Dated and reconciled sponsor economics on the same numeraire as entry.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LboExitBridge {
     /// Enterprise value at the elected exit date.
@@ -232,24 +224,6 @@ pub struct LboExitBridge {
 }
 
 impl LboFundingResult {
-    /// Allocate proceeds to common equity using this entry funding bridge.
-    ///
-    /// # Arguments
-    /// * `enterprise_value` - Nonnegative exit EV in entry transaction currency.
-    /// * `net_debt` - Signed debt less cash on the same exit date and currency.
-    /// * `other_claims` - Signed nondebt claims ahead of common equity on that date.
-    ///
-    /// # Errors
-    /// Rejects mismatched currency, negative EV and unrepresentable results.
-    pub fn allocate_exit(
-        &self,
-        enterprise_value: Money,
-        net_debt: Money,
-        other_claims: Money,
-    ) -> Result<LboExitBridge> {
-        self.allocate_exit_with_schedule(enterprise_value, net_debt, other_claims, None, &[])
-    }
-
     fn allocate_exit_with_schedule(
         &self,
         enterprise_value: Money,
@@ -333,8 +307,7 @@ impl LboFundingResult {
 }
 
 /// Authored earnings observation and timing for one transaction multiple.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LboEarnings {
     /// Exact node name supplying the elected earnings amount in transaction currency.
@@ -348,8 +321,7 @@ pub struct LboEarnings {
 }
 
 /// How a matched earnings observation is read.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LboEarningsBasis {
     /// Use one authored observation that already reflects the multiple's basis.
@@ -411,8 +383,7 @@ impl LboEarnings {
 /// The suite runs against the same evaluated statement results used for the
 /// transaction arithmetic, so the report and the returns describe one
 /// evaluation.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LboCheckMappings {
     /// Three-statement node mapping (balance sheet, income statement, cash flow).
@@ -422,8 +393,7 @@ pub struct LboCheckMappings {
 }
 
 /// The check suite a dated LBO runs on its own statement result.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LboCheckSuite {
     /// An explicit suite of built-in and formula checks.
@@ -453,8 +423,7 @@ impl LboCheckSuite {
 }
 
 /// Optional statement check suite and its effect on the LBO qualification.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LboQualification {
     /// Checks run on the same statement result used for the transaction.
@@ -464,17 +433,13 @@ pub struct LboQualification {
 }
 
 /// Point-in-time acquisition, recognized cash sources and projected exit plan.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LboRequest {
     /// Valuation date, reporting currency and entry observation cut.
     pub cut: super::corporate::StatementValuationCut,
     /// Exit date in the verified projected statement.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub exit_valuation_date: Date,
     /// Earnings basis and matching purchase multiple on the entry date.
     pub entry: LboEarnings,
@@ -503,23 +468,16 @@ pub struct LboRequest {
 }
 
 /// Dated, qualified reconstruction of closing sources and prospective returns.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LboResult {
     /// Accepted statement run for all financial inputs and checks.
     pub run: finstack_quant_statements::evaluator::RunProvenance,
     /// Effective closing date used for the initial funding bridge.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub entry_date: Date,
     /// Projected exit date used for the common-equity bridge.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub exit_valuation_date: Date,
     /// Resolved reported entry earnings in the transaction currency.
     pub entry_earnings: Money,

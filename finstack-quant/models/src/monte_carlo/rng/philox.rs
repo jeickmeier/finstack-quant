@@ -77,18 +77,20 @@ const PHILOX_W1: u32 = 0xBB67AE85;
 
 impl PhiloxRng {
     /// Create a new Philox RNG with the given seed.
+    ///
+    /// The first Philox block is generated lazily on the first draw, so
+    /// constructing substreams that are never sampled (such as auxiliary
+    /// uniform streams for payoffs that do not consume uniforms) is free.
     #[inline]
     pub fn new(seed: u64) -> Self {
-        let mut rng = Self {
+        Self {
             key: seed,
             stream_id: 0,
             counter: 0,
-            idx: 4, // Placeholder; the eager generate_block() below resets it.
+            idx: 4,
             block: [0; 4],
             spare_normal: None,
-        };
-        rng.generate_block();
-        rng
+        }
     }
 
     /// Infallible substream construction: returns a fresh `PhiloxRng` seeded
@@ -105,16 +107,14 @@ impl PhiloxRng {
     /// Create with explicit stream ID (for splitting).
     #[inline]
     pub fn with_stream(seed: u64, stream_id: u64) -> Self {
-        let mut rng = Self {
+        Self {
             key: seed,
             stream_id,
             counter: 0,
             idx: 4,
             block: [0; 4],
             spare_normal: None,
-        };
-        rng.generate_block();
-        rng
+        }
     }
 
     /// Create a stream positioned at the requested uniform draw.
@@ -139,7 +139,7 @@ impl PhiloxRng {
         rng
     }
 
-    #[inline]
+    #[inline(always)]
     fn generate_block(&mut self) {
         let ctr0 = (self.counter & 0xFFFFFFFF) as u32;
         let ctr1 = ((self.counter >> 32) & 0xFFFFFFFF) as u32;
@@ -180,11 +180,112 @@ impl PhiloxRng {
         val
     }
 
-    #[inline]
-    fn next_u64(&mut self) -> u64 {
+    #[cold]
+    #[inline(never)]
+    fn next_u64_odd(&mut self) -> u64 {
         let lo = self.next_u32() as u64;
         let hi = self.next_u32() as u64;
         (hi << 32) | lo
+    }
+
+    #[inline(never)]
+    fn next_u64_refill(&mut self) -> u64 {
+        if self.idx >= 4 {
+            self.generate_block();
+            let lo = self.block[0] as u64;
+            let hi = self.block[1] as u64;
+            self.idx = 2;
+            (hi << 32) | lo
+        } else {
+            self.next_u64_odd()
+        }
+    }
+
+    #[inline]
+    fn next_u64(&mut self) -> u64 {
+        if self.idx <= 2 {
+            let lo = self.block[self.idx] as u64;
+            let hi = self.block[self.idx + 1] as u64;
+            self.idx += 2;
+            (hi << 32) | lo
+        } else {
+            self.next_u64_refill()
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn next_u01_pair_unaligned(&mut self) -> (f64, f64) {
+        const SCALE: f64 = 1.0 / (1u64 << 52) as f64;
+        let bits1 = self.next_u64() >> 12;
+        let bits2 = self.next_u64() >> 12;
+        ((bits1 as f64 + 0.5) * SCALE, (bits2 as f64 + 0.5) * SCALE)
+    }
+
+    #[inline]
+    fn next_u01_pair(&mut self) -> (f64, f64) {
+        const SCALE: f64 = 1.0 / (1u64 << 52) as f64;
+        let (w0, w1) = if self.idx == 0 {
+            let b = self.block;
+            self.idx = 4;
+            (
+                ((b[1] as u64) << 32) | (b[0] as u64),
+                ((b[3] as u64) << 32) | (b[2] as u64),
+            )
+        } else if self.idx == 4 || self.idx == 2 {
+            let prev_hi = ((self.block[3] as u64) << 32) | (self.block[2] as u64);
+            let was_mid = self.idx == 2;
+            self.generate_block();
+            let b = self.block;
+            let lo = ((b[1] as u64) << 32) | (b[0] as u64);
+            let hi = ((b[3] as u64) << 32) | (b[2] as u64);
+            if was_mid {
+                self.idx = 2;
+                (prev_hi, lo)
+            } else {
+                self.idx = 4;
+                (lo, hi)
+            }
+        } else {
+            return self.next_u01_pair_unaligned();
+        };
+        (
+            ((w0 >> 12) as f64 + 0.5) * SCALE,
+            ((w1 >> 12) as f64 + 0.5) * SCALE,
+        )
+    }
+
+    #[inline(never)]
+    fn next_normal_pair(&mut self) -> finstack_quant_core::Result<(f64, f64)> {
+        let (u1, u2) = self.next_u01_pair();
+        box_muller(u1, u2)
+    }
+
+    #[inline(never)]
+    fn fill_std_normals_slice(&mut self, out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        let mut i = 0;
+        if let Some(first) = out.first_mut()
+            && let Some(spare) = self.spare_normal.take()
+        {
+            *first = spare;
+            i = 1;
+        }
+
+        while i < out.len() {
+            let (u1, u2) = self.next_u01_pair();
+
+            let (z1, z2) = box_muller(u1, u2)?;
+            out[i] = z1;
+            i += 1;
+
+            if i < out.len() {
+                out[i] = z2;
+                i += 1;
+            } else {
+                self.spare_normal = Some(z2);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -193,6 +294,14 @@ impl RandomStream for PhiloxRng {
     fn split(&self, stream_id: u64) -> Option<Self> {
         // Independent streams require distinct stream_id values.
         Some(PhiloxRng::with_stream(self.key, stream_id))
+    }
+
+    /// Generate a single uniform random number in the open interval (0, 1).
+    #[inline]
+    fn next_u01(&mut self) -> f64 {
+        const SCALE: f64 = 1.0 / (1u64 << 52) as f64;
+        let bits = self.next_u64() >> 12;
+        (bits as f64 + 0.5) * SCALE
     }
 
     /// Fill buffer with uniform random numbers in the open interval (0, 1).
@@ -209,9 +318,10 @@ impl RandomStream for PhiloxRng {
     ///   value consumes two consecutive 32-bit Philox words.
     #[inline]
     fn fill_u01(&mut self, out: &mut [f64]) {
+        const SCALE: f64 = 1.0 / (1u64 << 52) as f64;
         for x in out {
             let bits = self.next_u64() >> 12;
-            *x = (bits as f64 + 0.5) * (1.0 / (1u64 << 52) as f64);
+            *x = (bits as f64 + 0.5) * SCALE;
         }
     }
 
@@ -220,30 +330,17 @@ impl RandomStream for PhiloxRng {
     /// Uses Box-Muller transform in pairs.
     #[inline]
     fn fill_std_normals(&mut self, out: &mut [f64]) -> finstack_quant_core::Result<()> {
-        let mut i = 0;
-        if let Some(first) = out.first_mut()
-            && let Some(spare) = self.spare_normal.take()
-        {
-            *first = spare;
-            i = 1;
-        }
-
-        while i < out.len() {
-            let u1 = self.next_u01();
-            let u2 = self.next_u01();
-
-            let (z1, z2) = box_muller(u1, u2)?;
-            out[i] = z1;
-            i += 1;
-
-            if i < out.len() {
-                out[i] = z2;
-                i += 1;
-            } else {
-                self.spare_normal = Some(z2);
+        if out.len() == 1 {
+            if let Some(spare) = self.spare_normal.take() {
+                out[0] = spare;
+                return Ok(());
             }
+            let (z1, z2) = self.next_normal_pair()?;
+            out[0] = z1;
+            self.spare_normal = Some(z2);
+            return Ok(());
         }
-        Ok(())
+        self.fill_std_normals_slice(out)
     }
 }
 

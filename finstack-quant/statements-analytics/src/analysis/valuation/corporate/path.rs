@@ -10,8 +10,7 @@ use finstack_quant_valuations::instruments::equity::dcf_equity::TerminalValueSpe
 use serde::{Deserialize, Serialize};
 
 /// One sampled company valuation, with the original Monte Carlo path identity.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DcfPathValue {
     /// Zero-based path identity shared by all sampled cash flows.
@@ -23,8 +22,7 @@ pub struct DcfPathValue {
 }
 
 /// Same-currency values at an elected Monte Carlo quantile.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DcfPathQuantile {
     /// Requested probability as a fraction between zero and one.
@@ -36,8 +34,7 @@ pub struct DcfPathQuantile {
 }
 
 /// Sample distribution repriced on complete coherent statement forecast paths.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DcfDistributionResult {
     /// Unchanged model and statement information cutoff shared by the samples.

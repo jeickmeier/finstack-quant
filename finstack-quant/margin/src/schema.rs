@@ -1,7 +1,6 @@
 //! Versioned serde contract and generated JSON Schema for margin payloads.
 
 use serde::{Deserialize, Serialize};
-#[cfg(feature = "json-schema")]
 use serde_json::Value;
 
 use crate::calculators::im::CcpMethodology;
@@ -9,9 +8,8 @@ use crate::calculators::im::schedule::ScheduleAssetClass;
 use crate::calculators::{ImResult, VmResult};
 use crate::regulatory::frtb::{FrtbRiskClass, FrtbSbaResult, FrtbSensitivities};
 use crate::regulatory::sa_ccr::{EadResult, SaCcrNettingSetConfig, SaCcrTrade};
-use crate::types::{ConcentrationBreach, ImCollateralResult, RepoMarginSpec};
+use crate::types::{ConcentrationBreach, ImCollateralResult};
 use crate::types::{CsaSpec, MarginCall, OtcMarginSpec};
-#[cfg(feature = "json-schema")]
 use crate::{
     SimmVersion,
     constants::MarginConstants,
@@ -33,8 +31,7 @@ pub const MARGIN_SCHEMA_TITLE: &str = "Finstack Quant Margin Specification";
 pub const MARGIN_SCHEMA_DESCRIPTION: &str = "OTC derivative margin specifications including CSA terms, thresholds, and collateral eligibility. Covers ISDA CSA, BCBS-IOSCO regulatory margin, and CCP clearing requirements.";
 
 /// Typed value of the required margin schema marker.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 pub enum MarginSchema {
     /// The sole pre-release margin contract.
     #[serde(rename = "finstack_quant.margin/1")]
@@ -47,8 +44,7 @@ impl MarginSchema {
 }
 
 /// Strict root envelope for every supported margin payload.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, untagged)]
 pub enum MarginEnvelope {
     /// An OTC margin specification.
@@ -91,11 +87,9 @@ impl MarginEnvelope {
 
 /// The canonical CSA specification every margin CSA example describes.
 ///
-/// The VM parameters, eligible-collateral schedule and call timing come from
-/// their documented defaults rather than invented numbers.
-#[cfg(feature = "json-schema")]
+/// The VM parameters and eligible-collateral schedule come from their
+/// documented defaults rather than invented numbers.
 fn example_csa_spec() -> finstack_quant_core::Result<CsaSpec> {
-    let registry = crate::registry::embedded_registry()?;
     Ok(CsaSpec {
         id: "CSA-ACME-2024".to_string(),
         base_currency: finstack_quant_core::currency::Currency::USD,
@@ -105,14 +99,12 @@ fn example_csa_spec() -> finstack_quant_core::Result<CsaSpec> {
         )?,
         im_params: None,
         eligible_collateral: Default::default(),
-        call_timing: registry.defaults.timing._standard.clone(),
         collateral_curve_id: "USD-OIS".into(),
     })
 }
 
 /// The margin envelope example: the `csa_spec` branch, the one a caller
 /// authors most often.
-#[cfg(feature = "json-schema")]
 fn margin_examples() -> finstack_quant_core::Result<Vec<Value>> {
     let envelope = MarginEnvelope::csa_spec(example_csa_spec()?);
     let value = serde_json::to_value(&envelope).map_err(|error| {
@@ -123,7 +115,6 @@ fn margin_examples() -> finstack_quant_core::Result<Vec<Value>> {
 
 /// The standalone CSA specification example, identical to the envelope's
 /// `csa_spec` payload.
-#[cfg(feature = "json-schema")]
 fn csa_spec_examples() -> finstack_quant_core::Result<Vec<Value>> {
     finstack_quant_core::schema::example(&example_csa_spec()?)
 }
@@ -140,7 +131,6 @@ fn csa_spec_examples() -> finstack_quant_core::Result<Vec<Value>> {
 ///
 /// Returns [`finstack_quant_core::Error::Validation`] if a replaced definition
 /// is not assertion-equivalent to the published artifact.
-#[cfg(feature = "json-schema")]
 fn package_margin_schema(schema: &mut Value) -> finstack_quant_core::Result<()> {
     finstack_quant_core::schema::externalize_schema_definitions(
         schema,
@@ -148,7 +138,6 @@ fn package_margin_schema(schema: &mut Value) -> finstack_quant_core::Result<()> 
     )
 }
 
-#[cfg(feature = "json-schema")]
 mod examples {
     //! One canonical payload per published margin contract.
     //!
@@ -390,19 +379,6 @@ mod examples {
         )?)
     }
 
-    pub(super) fn repo_margin_spec() -> Result<Vec<Value>> {
-        example_from_json::<crate::types::RepoMarginSpec>(json!({
-            "margin_type": "mark_to_market",
-            "margin_ratio": 1.02,
-            "margin_call_threshold": 0.01,
-            "call_frequency": "daily",
-            "settlement_lag": 1,
-            "pays_margin_interest": true,
-            "margin_interest_rate": 0.0525,
-            "substitution_allowed": false
-        }))
-    }
-
     pub(super) fn schedule_asset_class() -> Result<Vec<Value>> {
         example(&crate::calculators::im::schedule::ScheduleAssetClass::InterestRate)
     }
@@ -464,7 +440,6 @@ mod examples {
 /// This lives in the library, not the generator binary, so the generator, the
 /// contract tests and the bindings all render from one definition. Rendering
 /// goes through [`finstack_quant_core::schema::SchemaArtifact::generate`].
-#[cfg(feature = "json-schema")]
 pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     finstack_quant_core::schema::SchemaArtifact::new::<MarginEnvelope>(
         "schemas/margin/1/margin.schema.json",
@@ -657,15 +632,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         "Result of an MVA computation."
     )
     .with_examples(examples::mva_result)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
-        RepoMarginSpec,
-        "margin",
-        "repo_margin_spec",
-        Input,
-        "GMRA 2011 compliant repo margin specification."
-    )
-    .with_examples(examples::repo_margin_spec)
     .with_packager(package_margin_schema),
     finstack_quant_core::schema_artifact!(
         SaCcrNettingSetConfig,

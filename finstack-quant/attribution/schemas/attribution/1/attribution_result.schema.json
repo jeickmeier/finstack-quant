@@ -266,22 +266,6 @@
       ],
       "type": "object"
     },
-    "CorrelationsAttribution": {
-      "description": "Detailed attribution for base correlation curves.\n\nUsed for structured credit products (CDO tranches, synthetic credit).",
-      "properties": {
-        "by_curve": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "description": "P&L by correlation curve ID.",
-          "type": "object"
-        }
-      },
-      "required": [
-        "by_curve"
-      ],
-      "type": "object"
-    },
     "CreditCarryByLevel": {
       "description": "Per-factor breakdown of credit carry.",
       "properties": {
@@ -343,30 +327,6 @@
         "rates_carry_total",
         "credit_carry_total",
         "credit_by_level"
-      ],
-      "type": "object"
-    },
-    "CreditCurvesAttribution": {
-      "description": "Detailed attribution for credit hazard curves.\n\nProvides per-curve and per-tenor breakdown for credit spread risk.",
-      "properties": {
-        "by_curve": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "description": "P&L by curve ID.",
-          "type": "object"
-        },
-        "by_tenor": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "default": {},
-          "description": "P&L by (curve_id, tenor), serialized with `\"{curve_id}|{tenor}\"` keys.",
-          "type": "object"
-        }
-      },
-      "required": [
-        "by_curve"
       ],
       "type": "object"
     },
@@ -1283,20 +1243,6 @@
         }
       ]
     },
-    "FxAttribution": {
-      "description": "Detailed attribution for FX rate changes.\n\nProvides per-currency-pair breakdown.",
-      "properties": {
-        "by_pair": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "default": {},
-          "description": "P&L by (from_currency, to_currency) pair, serialized with\n`\"{FROM}/{TO}\"` keys (e.g. `\"EUR/USD\"`).",
-          "type": "object"
-        }
-      },
-      "type": "object"
-    },
     "FxConversionPolicy": {
       "description": "Provider-selection purpose of a point-date FX query (record\nCORE-CONVENTIONS-013 #1/#2).\n\nThe policy tells a provider which source purpose the rate serves; it does\nnot calculate dates or choose spot versus forward. There is no default:\nevery query names its policy. Period averages are not point queries; an\nowner that needs one computes the oriented aggregate itself.",
       "oneOf": [
@@ -1339,33 +1285,6 @@
       "required": [
         "strategy",
         "notes"
-      ],
-      "type": "object"
-    },
-    "InflationCurvesAttribution": {
-      "description": "Detailed attribution for inflation curves.\n\nProvides per-curve breakdown with optional tenor detail for\nterm-structured inflation curves.",
-      "properties": {
-        "by_curve": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "description": "P&L by curve ID.",
-          "type": "object"
-        },
-        "by_tenor": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "default": null,
-          "description": "P&L by (curve_id, tenor) for term-structured inflation curves,\nserialized with `\"{curve_id}|{tenor}\"` keys.",
-          "type": [
-            "object",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "by_curve"
       ],
       "type": "object"
     },
@@ -1417,64 +1336,6 @@
         "level_name",
         "total"
       ],
-      "type": "object"
-    },
-    "ModelParamsAttribution": {
-      "description": "Detailed attribution for model-specific parameters.\n\nExtensible structure for instrument-specific model parameters\n(prepayment speeds, default rates, recovery rates, etc.).",
-      "properties": {
-        "conversion_ratio": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Money"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Conversion ratio changes (for convertible bonds)."
-        },
-        "default_rate": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Money"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Default rate changes (for structured credit)."
-        },
-        "other": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "default": {},
-          "description": "Other model-specific parameters.",
-          "type": "object"
-        },
-        "prepayment": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Money"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Prepayment speed changes (for MBS/ABS)."
-        },
-        "recovery_rate": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Money"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Recovery rate changes (for credit instruments)."
-        }
-      },
       "type": "object"
     },
     "Money": {
@@ -1540,17 +1401,6 @@
           ],
           "description": "Detailed carry decomposition (theta + roll-down)."
         },
-        "correlations_detail": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CorrelationsAttribution"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Detailed correlations attribution (by curve)."
-        },
         "correlations_pnl": {
           "$ref": "#/$defs/Money",
           "description": "Base correlation curves P&L."
@@ -1569,17 +1419,6 @@
         "credit_curves_pnl": {
           "$ref": "#/$defs/Money",
           "description": "Credit hazard curves P&L."
-        },
-        "credit_detail": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CreditCurvesAttribution"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Detailed credit curves attribution (by curve and tenor)."
         },
         "credit_factor_detail": {
           "anyOf": [
@@ -1607,17 +1446,6 @@
           "$ref": "#/$defs/Money",
           "description": "Cross-factor interaction P&L (rates×credit, spot×vol, FX×rates, etc.).\n\nStored as the **additive contribution to the attributed sum**: for the\nparallel method this is the negated mixed second difference\n`V(a@T₀) + V(b@T₀) − V(all-T₁) − V(ab@T₀)` summed over factor pairs,\nso that extracting cross terms drives the residual toward zero; for\nthe metrics-based method it is the Taylor cross-gamma term, which is\nadditive by construction. A positive value means factor co-movement\nadded P&L beyond the sum of the isolated factor effects."
         },
-        "fx_detail": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FxAttribution"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Detailed FX attribution (by currency pair)."
-        },
         "fx_pnl": {
           "$ref": "#/$defs/Money",
           "description": "FX rate changes P&L — the **pricing-impact** component of FX moves on\ncross-currency instruments (the FX matrix feeding into the instrument's\nown pricer). For pure single-currency instruments this is zero."
@@ -1629,17 +1457,6 @@
         "inflation_curves_pnl": {
           "$ref": "#/$defs/Money",
           "description": "Inflation curves P&L."
-        },
-        "inflation_detail": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/InflationCurvesAttribution"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Detailed inflation curves attribution (by curve, optional tenor)."
         },
         "mark_to_market_pnl": {
           "anyOf": [
@@ -1659,17 +1476,6 @@
         "meta": {
           "$ref": "#/$defs/AttributionMeta",
           "description": "Attribution metadata."
-        },
-        "model_params_detail": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ModelParamsAttribution"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Detailed model parameters attribution."
         },
         "model_params_pnl": {
           "$ref": "#/$defs/Money",
@@ -1701,17 +1507,6 @@
           "$ref": "#/$defs/Money",
           "description": "Interest rate curves P&L."
         },
-        "rates_detail": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RatesCurvesAttribution"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Detailed rates curves attribution (by curve and tenor)."
-        },
         "residual": {
           "$ref": "#/$defs/Money",
           "description": "Residual P&L (total - sum of attributed factors)."
@@ -1719,17 +1514,6 @@
         "result_invalid": {
           "description": "True if residual computation encountered non-finite (NaN/Inf) inputs,\nor if any factor P&L value is non-finite. When `true`, `residual` and\n`meta.residual_pct` are not meaningful and downstream callers should\ntreat the attribution as invalid.",
           "type": "boolean"
-        },
-        "scalars_detail": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ScalarsAttribution"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Detailed market scalars attribution."
         },
         "sensitivity_steps": {
           "description": "The working behind each factor of a sensitivity-based attribution, in\nthe order computed: sensitivity, observed market move, first-order\nP&L and second-order P&L (or the repriced value for factors isolated\nby a reprice).\n\nPopulated by the Taylor and metrics-based methods. Each factor bucket\nequals the sum of `explained_pnl + gamma_pnl` over its rows, with two\nmetrics-based exceptions that have no rows: `carry` is read directly\nfrom the T₀ carry metrics (see `carry_detail`), and `cross_factor_pnl`\nis itemized by pair in `cross_factor_detail`. Empty for\nthe parallel and waterfall methods, for a composite aggregate, and for\npayloads written before this field existed.",
@@ -1741,17 +1525,6 @@
         "total_pnl": {
           "$ref": "#/$defs/Money",
           "description": "Total P&L *as reported by this attribution*.\n\nIn the standard total-return convention (the default carry path uses\nthe internal total-return carry helper), this is\n`(val_t1 − val_t0) + economic_cash_between(T0, T1)`. Cashflows received\nduring the period are added back so that\n`total_pnl == carry + factor_sum + residual` holds: the `carry` field\nincludes income and principal receipts, and reconciliation against the user's\nobserved val_t1 − val_t0 must subtract the economic cash out of\n`total_pnl` to recover the pure mark-to-market move.\n\n**For a raw mark-to-market view that excludes intra-period cashflows,\nread [`Self::mark_to_market_pnl`].** That field, when present, is the\nuntouched `val_t1 − val_t0` and never absorbs cash receipts."
-        },
-        "vol_detail": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/VolAttribution"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Detailed volatility attribution (by surface)."
         },
         "vol_pnl": {
           "$ref": "#/$defs/Money",
@@ -1789,40 +1562,6 @@
       "exclusiveMinimum": 0.0,
       "format": "double",
       "type": "number"
-    },
-    "RatesCurvesAttribution": {
-      "description": "Detailed attribution for interest rate curves.\n\nProvides aggregate and per-curve/per-tenor breakdown for discount\nand forward curves.",
-      "properties": {
-        "by_curve": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "description": "P&L by curve ID.",
-          "type": "object"
-        },
-        "by_tenor": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "default": {},
-          "description": "P&L by (curve_id, tenor), serialized with `\"{curve_id}|{tenor}\"` keys.",
-          "type": "object"
-        },
-        "discount_total": {
-          "$ref": "#/$defs/Money",
-          "description": "Total discount curves P&L."
-        },
-        "forward_total": {
-          "$ref": "#/$defs/Money",
-          "description": "Total forward curves P&L."
-        }
-      },
-      "required": [
-        "by_curve",
-        "discount_total",
-        "forward_total"
-      ],
-      "type": "object"
     },
     "ResultsMeta": {
       "description": "Metadata bundle that accompanies valuation outputs.\n\nThe metadata is intentionally small so it can be attached to reports and\ndownstream data stores for reproducibility and audit trails.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{results_meta, FinstackConfig, NUMERIC_MODE_F64};\n\nlet meta = results_meta(&FinstackConfig::default());\nassert_eq!(meta.numeric_mode, NUMERIC_MODE_F64);\nassert!(meta.timestamp.is_none()); // deterministic by default\n```",
@@ -1950,44 +1689,6 @@
           "type": "string"
         }
       ]
-    },
-    "ScalarsAttribution": {
-      "description": "Detailed attribution for market scalars.\n\nIncludes dividends, equity/commodity prices, inflation indices, etc.",
-      "properties": {
-        "commodity_prices": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "default": {},
-          "description": "Commodity price changes.",
-          "type": "object"
-        },
-        "dividends": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "default": {},
-          "description": "Dividend changes by equity ID.",
-          "type": "object"
-        },
-        "equity_prices": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "default": {},
-          "description": "Equity price changes.",
-          "type": "object"
-        },
-        "inflation": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "default": {},
-          "description": "Inflation index changes.",
-          "type": "object"
-        }
-      },
-      "type": "object"
     },
     "SensitivityBucket": {
       "description": "One tenor bucket of a key-rate [`SensitivityStep`].\n\nThe bucket's first-order P&L is `sensitivity × market_move`; the bucket\nproducts of one step sum to that step's `explained_pnl`.",
@@ -2169,22 +1870,6 @@
       },
       "type": "object"
     },
-    "VolAttribution": {
-      "description": "Detailed attribution for implied volatility changes.\n\nProvides per-surface breakdown.",
-      "properties": {
-        "by_surface": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Money"
-          },
-          "description": "P&L by volatility surface ID.",
-          "type": "object"
-        }
-      },
-      "required": [
-        "by_surface"
-      ],
-      "type": "object"
-    },
     "WaterfallStep": {
       "description": "One sequential repricing step of a waterfall attribution.\n\nRows are stored on [`crate::PnlAttribution::waterfall_steps`] in the order\nthe waterfall applied them, so the present values chain:\n`steps[0].pv_before` is the opening value, each `pv_after` is the next\nrow's `pv_before`, and the last `pv_after` is the value with every listed\nfactor moved to T₁.\n\n`step_pnl == pv_after − pv_before` for every row. The factor bucket on\n[`crate::PnlAttribution`] equals `step_pnl`, except\n[`AttributionFactor::Carry`]: the `carry` bucket is the carry row's\n`step_pnl` plus the period cash receipts (`total_pnl −\nmark_to_market_pnl`).\n\nA factor the instrument does not use is not repriced and appears with\n`pv_after == pv_before`. When a credit-factor model replaces the single\ncredit step with a hierarchy cascade, the cascade is one\n[`AttributionFactor::CreditCurves`] row spanning all of its sub-steps; the\nper-level amounts are in `credit_factor_detail`.",
       "properties": {
@@ -2234,7 +1919,6 @@
             "currency": "USD"
           },
           "carry_detail": null,
-          "correlations_detail": null,
           "correlations_pnl": {
             "amount": "0",
             "currency": "USD"
@@ -2243,13 +1927,11 @@
             "amount": "0",
             "currency": "USD"
           },
-          "credit_detail": null,
           "cross_factor_detail": null,
           "cross_factor_pnl": {
             "amount": "0",
             "currency": "USD"
           },
-          "fx_detail": null,
           "fx_pnl": {
             "amount": "0",
             "currency": "USD"
@@ -2262,7 +1944,6 @@
             "amount": "0",
             "currency": "USD"
           },
-          "inflation_detail": null,
           "market_scalars_pnl": {
             "amount": "0",
             "currency": "USD"
@@ -2286,7 +1967,6 @@
             "tolerance_abs": 1e-6,
             "tolerance_pct": 1e-6
           },
-          "model_params_detail": null,
           "model_params_pnl": {
             "amount": "0",
             "currency": "USD"
@@ -2295,18 +1975,15 @@
             "amount": "0",
             "currency": "USD"
           },
-          "rates_detail": null,
           "residual": {
             "amount": "0",
             "currency": "USD"
           },
           "result_invalid": false,
-          "scalars_detail": null,
           "total_pnl": {
             "amount": "12500",
             "currency": "USD"
           },
-          "vol_detail": null,
           "vol_pnl": {
             "amount": "0",
             "currency": "USD"

@@ -27,8 +27,7 @@ thread_local! {
 /// The coupon pays the projected index rate plus `spread_bp`, accrued with
 /// `day_count` over periods of `frequency`; settlement, calendar and
 /// business-day convention come from the regional bond convention.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FloatingBondParams {
     /// Unique identifier for the bond.
@@ -39,22 +38,13 @@ pub struct FloatingBondParams {
     pub forward_curve_id: CurveId,
     /// Exact spread over the index in basis points (200 = 2%).
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub spread_bp: Decimal,
     /// Issue date: start of the first coupon period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
     /// Maturity date: end of the last coupon period and redemption date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Coupon payment and reset frequency, e.g. `3M`.
     pub frequency: finstack_quant_core::dates::Tenor,

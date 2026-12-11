@@ -400,15 +400,6 @@ export interface D_85Bc3Ccea16Ecaa23151 {
    */
   previous_close_date?: Date1 | null;
   /**
-   * Corporate-action policy applied to all historical price series.
-   *
-   * The selected policy is declarative: input series must already conform to
-   * it. `Adjusted` is appropriate for single-stock variance where splits
-   * must not create artificial returns; `Raw` is explicit for official index
-   * levels or contracts whose calculation agent retains raw observations.
-   */
-  price_series_policy: "adjusted" | "raw";
-  /**
    * Method for calculating realized variance (defaults to CloseToClose)
    */
   realized_var_method?: "close_to_close" | "parkinson" | "garman_klass" | "rogers_satchell" | "yang_zhang";

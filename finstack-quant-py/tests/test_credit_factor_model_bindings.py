@@ -280,7 +280,7 @@ def test_calibrator_ewma_vol_model_calibrates() -> None:
     assert factor_models, "vol_state.factors must not be empty"
     for entry in factor_models.values():
         assert "ewma" in entry, f"expected ewma vol model, got {entry}"
-        assert abs(entry["ewma"]["lambda"] - 0.94) < 1e-12
+        assert set(entry["ewma"]) == {"variance"}
         assert entry["ewma"]["variance"] >= 0.0
 
 
@@ -431,15 +431,11 @@ def test_factor_covariance_forecast_one_step_returns_typed_matrix() -> None:
     assert FactorCovarianceMatrix.from_json(covariance.to_json()).factor_ids == covariance.factor_ids
 
 
-def test_factor_covariance_forecast_unconditional_matches_one_step() -> None:
-    """Under the Sample vol model, one_step and unconditional must agree."""
-    model = _calibrate()
-    fcf = FactorCovarianceForecast(model)
-    cov_one = fcf.covariance_at("one_step")
-    cov_unc = fcf.covariance_at("unconditional")
-    assert cov_one.factor_ids == cov_unc.factor_ids
-    for a, b in zip(cov_one.data, cov_unc.data, strict=True):
-        assert abs(a - b) < 1e-12
+def test_factor_covariance_forecast_rejects_unconditional_label() -> None:
+    """The long-run horizon is ``one_step``; there is no separate unconditional label."""
+    fcf = FactorCovarianceForecast(_calibrate())
+    with pytest.raises(ValueError, match="one_step"):
+        fcf.covariance_at("unconditional")
 
 
 def test_factor_covariance_forecast_n_steps_scales_variance() -> None:

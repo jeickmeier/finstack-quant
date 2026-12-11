@@ -8,8 +8,7 @@ use nalgebra::{DMatrix, DVector, linalg::SVD};
 use serde::{Deserialize, Serialize};
 
 /// Fit of a full-rank linear regression with one residual per input row.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OlsResult {
     /// Fitted slope per input feature, in column order.

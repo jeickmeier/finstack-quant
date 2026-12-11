@@ -31,7 +31,34 @@ use finstack_quant_core::math::fractional::{
     HurstExponent, fbm_increment_covariance, fbm_increment_covariance_matrix,
 };
 use finstack_quant_core::{Error, Result};
-use nalgebra::DMatrix;
+
+/// Deterministic multi-lane dot product for contiguous `f64` slices.
+///
+/// Breaks the scalar floating-point addition dependency chain using two
+/// 4-lane accumulators (auto-vectorizing cleanly to AVX2/NEON FMA without
+/// `unsafe` or `-ffast-math`) while remaining strictly deterministic.
+#[inline]
+pub(crate) fn dot_product(a: &[f64], b: &[f64]) -> f64 {
+    debug_assert_eq!(a.len(), b.len());
+    let mut acc0 = [0.0_f64; 4];
+    let mut acc1 = [0.0_f64; 4];
+    let a_chunks = a.chunks_exact(8);
+    let b_chunks = b.chunks_exact(8);
+    let a_rem = a_chunks.remainder();
+    let b_rem = b_chunks.remainder();
+    for (ac, bc) in a_chunks.zip(b_chunks) {
+        for lane in 0..4 {
+            acc0[lane] += ac[lane] * bc[lane];
+            acc1[lane] += ac[lane + 4] * bc[lane + 4];
+        }
+    }
+    let mut sum =
+        ((acc0[0] + acc1[0]) + (acc0[1] + acc1[1])) + ((acc0[2] + acc1[2]) + (acc0[3] + acc1[3]));
+    for (&x, &y) in a_rem.iter().zip(b_rem.iter()) {
+        sum += x * y;
+    }
+    sum
+}
 
 /// Generates correlated fractional Brownian motion increments from i.i.d. normals.
 ///
@@ -89,8 +116,9 @@ pub trait FractionalNoiseGenerator: Send + Sync {
 pub struct CholeskyFbm {
     /// Hurst exponent value.
     hurst_val: f64,
-    /// Lower-triangular Cholesky factor of the increment covariance matrix.
-    cholesky_factor: DMatrix<f64>,
+    /// Packed row-major lower-triangular Cholesky factor of the increment
+    /// covariance matrix: row `i` (length `i + 1`) begins at `i * (i + 1) / 2`.
+    l_lower: Vec<f64>,
     /// Number of time steps (n = len(times) − 1).
     num_steps: usize,
 }
@@ -123,10 +151,17 @@ impl CholeskyFbm {
             )
         })?;
 
+        let l = chol.l();
         let n = times.len() - 1;
+        let mut l_lower = Vec::with_capacity(n * (n + 1) / 2);
+        for i in 0..n {
+            for j in 0..=i {
+                l_lower.push(l[(i, j)]);
+            }
+        }
         Ok(Self {
             hurst_val: h.get_value(),
-            cholesky_factor: chol.l(),
+            l_lower,
             num_steps: n,
         })
     }
@@ -138,13 +173,13 @@ impl FractionalNoiseGenerator for CholeskyFbm {
         debug_assert_eq!(normals.len(), n);
         debug_assert_eq!(out.len(), n);
 
-        // out = L * normals  (lower-triangular matrix–vector multiply)
+        // out = L * normals (row-major packed lower-triangular matvec)
+        let mut row_start = 0;
         for (i, out_i) in out.iter_mut().enumerate().take(n) {
-            let mut sum = 0.0;
-            for (j, &z) in normals.iter().enumerate().take(i + 1) {
-                sum += self.cholesky_factor[(i, j)] * z;
-            }
-            *out_i = sum;
+            let row_len = i + 1;
+            let row = &self.l_lower[row_start..row_start + row_len];
+            *out_i = dot_product(row, &normals[..row_len]);
+            row_start += row_len;
         }
     }
 
@@ -202,12 +237,12 @@ pub struct WindowedConditionalFbm {
     num_steps: usize,
     /// Near-field window size (b).
     near_field_size: usize,
-    /// Lower-triangular Cholesky factor for the first b increments (b × b).
-    near_cholesky: DMatrix<f64>,
-    /// For each step i in b..n, the conditional-mean weights on the preceding
-    /// b increments and the residual standard deviation.
-    /// `cond_weights[i - b]` = (`Vec<f64>` of length b, residual_std: `f64`).
-    cond_weights: Vec<(Vec<f64>, f64)>,
+    /// Packed row-major lower-triangular Cholesky factor for the first b increments.
+    near_lower: Vec<f64>,
+    /// Flat row-major conditional-mean weights for steps `b..n` (length `(n - b) * b`, stride `b`).
+    cond_weights: Vec<f64>,
+    /// Residual innovation standard deviations for steps `b..n` (length `n - b`).
+    cond_stds: Vec<f64>,
 }
 
 impl WindowedConditionalFbm {
@@ -247,12 +282,20 @@ impl WindowedConditionalFbm {
                     .to_string(),
             )
         })?;
-        let near_cholesky = near_chol.l();
+        let near_l = near_chol.l();
+        let mut near_lower = Vec::with_capacity(b * (b + 1) / 2);
+        for i in 0..b {
+            for j in 0..=i {
+                near_lower.push(near_l[(i, j)]);
+            }
+        }
 
         // Each later increment is generated from its conditional Gaussian
         // distribution given the previous b increments; dependence beyond the
         // window is truncated.
-        let mut cond_weights = Vec::with_capacity(n.saturating_sub(b));
+        let tail_steps = n.saturating_sub(b);
+        let mut cond_weights = Vec::with_capacity(tail_steps * b);
+        let mut cond_stds = Vec::with_capacity(tail_steps);
 
         for i in b..n {
             // Covariance of increment i with the previous b increments.
@@ -288,15 +331,17 @@ impl WindowedConditionalFbm {
             }
             let cond_std = raw_cond_var.sqrt();
 
-            cond_weights.push((w.as_slice().to_vec(), cond_std));
+            cond_weights.extend_from_slice(w.as_slice());
+            cond_stds.push(cond_std);
         }
 
         Ok(Self {
             hurst_val: h.get_value(),
             num_steps: n,
             near_field_size: b,
-            near_cholesky,
+            near_lower,
             cond_weights,
+            cond_stds,
         })
     }
 }
@@ -309,33 +354,24 @@ impl FractionalNoiseGenerator for WindowedConditionalFbm {
         debug_assert_eq!(out.len(), n);
 
         // Phase 1: exact Cholesky for the first b increments.
-        for (i, out_i) in out.iter_mut().enumerate().take(b.min(n)) {
-            let mut sum = 0.0;
-            for (j, &z) in normals.iter().enumerate().take(i + 1) {
-                sum += self.near_cholesky[(i, j)] * z;
-            }
-            *out_i = sum;
+        let near_len = b.min(n);
+        let mut row_start = 0;
+        for (i, out_i) in out.iter_mut().enumerate().take(near_len) {
+            let row_len = i + 1;
+            let row = &self.near_lower[row_start..row_start + row_len];
+            *out_i = dot_product(row, &normals[..row_len]);
+            row_start += row_len;
         }
 
         // Phase 2: windowed conditional recursion for steps b..n.
         for i in b..n {
             let idx = i - b;
-            let (ref w, cond_std) = self.cond_weights[idx];
+            let w = &self.cond_weights[idx * b..(idx + 1) * b];
+            let cond_std = self.cond_stds[idx];
 
-            // Conditional mean from the previous b increments. Dependence on
-            // increments older than the window is truncated — adding an extra
-            // "far-field" term on top of the conditional mean would double
-            // count it (the window increments already carry that
-            // information) and break the increment variance.
-            let mut val = 0.0;
-            for k in 0..b {
-                val += w[k] * out[i - b + k];
-            }
-
-            // Innovation: residual std * independent normal.
-            val += cond_std * normals[i];
-
-            out[i] = val;
+            // Conditional mean from the previous b increments plus residual innovation.
+            let val = dot_product(w, &out[i - b..i]);
+            out[i] = val + cond_std * normals[i];
         }
     }
 

@@ -538,7 +538,7 @@ fn first_arg_dimension(arg_dims: &[Dimension]) -> Dimension {
 /// * `formula` - DSL expression to parse then compile
 ///
 /// # Returns
-/// Shared [`Expr`](finstack_quant_core::expr::Expr) for the period-aware statements evaluator.
+/// Shared [`Expr`] for the period-aware statements evaluator.
 ///
 /// # Example
 ///
@@ -622,7 +622,7 @@ mod tests {
 
     #[test]
     fn test_compile_node_ref() {
-        let ast = StmtExpr::node_ref("revenue");
+        let ast = StmtExpr::NodeRef("revenue".into());
         let expr = compile(&ast).expect("should compile successfully");
 
         match expr.node {
@@ -648,7 +648,7 @@ mod tests {
     fn test_compile_function_lag() {
         let ast = StmtExpr::call(
             "lag",
-            vec![StmtExpr::node_ref("revenue"), StmtExpr::literal(1.0)],
+            vec![StmtExpr::NodeRef("revenue".into()), StmtExpr::literal(1.0)],
         );
 
         let expr = compile(&ast).expect("should compile successfully");
@@ -939,7 +939,7 @@ mod tests {
 
         let node_types = IndexMap::from([(NodeId::new("x"), NodeValueType::Scalar)]);
         for signature in FUNCTION_SIGNATURES {
-            let args = vec![StmtExpr::node_ref("x"); signature.min_args];
+            let args = vec![StmtExpr::NodeRef("x".into()); signature.min_args];
             let dimension = infer_dimension(
                 &StmtExpr::call(signature.name, args),
                 &node_types,

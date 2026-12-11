@@ -104,7 +104,6 @@
 
 /// Adaptations for scenario execution across domains.
 mod adapters;
-/// Scenario execution engine and context.
 mod engine;
 /// Error types for scenario evaluation.
 mod error;
@@ -113,13 +112,10 @@ mod horizon;
 /// Utility helpers for scenario operations.
 mod interpolation;
 /// JSON Schema generation helpers for scenario contracts.
-#[cfg(feature = "json-schema")]
 pub mod schema;
-/// Scenario specification types and enums.
 mod spec;
 /// Historical stress test template types and builders.
 mod templates;
-/// Structured warning enum surfaced via `ApplicationReport.warnings`.
 mod warning;
 
 pub use engine::runner::{ScenarioEngine, apply_scenario};
@@ -130,9 +126,7 @@ pub use engine::types::{
     instrument_envelopes,
 };
 pub use error::{Error, Result};
-pub use horizon::{
-    HorizonAnalysis, HorizonReport, HorizonResult, HorizonSummary, compute_horizon_return,
-};
+pub use horizon::{HorizonReport, HorizonResult, HorizonSummary, compute_horizon_return};
 pub use spec::operations::{OperationSpec, parallel_bp_many};
 pub use spec::scenario::{ScenarioSpec, compose_scenarios};
 pub use spec::types::{CurveKind, RateBindingSpec, TenorMatchMode, TimeRollMode};

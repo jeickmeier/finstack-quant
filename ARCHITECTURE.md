@@ -80,7 +80,7 @@ Rules the manifests keep:
 - `margin` depends only on `core`.
 - Platform differences are gated on the target, not on features: Rayon is
   compiled out for `wasm32` with `cfg(not(target_arch = "wasm32"))`. The only
-  features are `json-schema` and `jsonschema-validate` (see
+  feature is `finstack-quant-py`'s `extension-module` (see
   [`.agents/rules/rust/code-standards.md`](.agents/rules/rust/code-standards.md)).
 
 One rule the manifests cannot keep, because the dependency is inverted through

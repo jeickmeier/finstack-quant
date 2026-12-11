@@ -39,20 +39,20 @@ use crate::{Error, Result};
 /// - H < 0.5 — rough (anti-persistent increments)
 /// - H = 0.5 — standard Brownian motion
 /// - H > 0.5 — more regular paths with persistent increments
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "RawHurstExponent")]
-#[cfg_attr(feature = "json-schema", schemars(try_from = "RawHurstExponent"))]
+#[schemars(try_from = "RawHurstExponent")]
 pub struct HurstExponent {
     /// The Hurst parameter value.
     h: f64,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawHurstExponent {
-    #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum" = 0.0, "exclusiveMaximum" = 1.0)))]
+    #[schemars(extend("exclusiveMinimum" = 0.0, "exclusiveMaximum" = 1.0))]
     h: f64,
 }
 
@@ -350,7 +350,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "json-schema")]
     #[test]
     fn hurst_schema_matches_constructor_bounds() {
         let schema = serde_json::to_value(schemars::schema_for!(HurstExponent)).unwrap();

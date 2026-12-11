@@ -15,8 +15,7 @@ use finstack_quant_core::dates::Date;
 use serde::{Deserialize, Serialize};
 
 /// Which notes an assumed call redeems.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CallScope {
     /// The whole deal is called: collateral is liquidated and every note is
@@ -42,16 +41,12 @@ pub enum CallScope {
 /// let call = CallAssumption::new(date, 100.0);
 /// assert_eq!(call.scope, CallScope::Deal);
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CallAssumption {
     /// Earliest redemption date; the call settles on the first payment date
     /// at or after it.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Redemption price as a percent of the notes' current balance
     /// (`100.0` = par; above par the premium is paid as interest, below par

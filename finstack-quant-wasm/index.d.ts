@@ -2550,13 +2550,12 @@ export interface CalibrationNamespace {
    * @param expiry - ISO-8601 option expiry date.
    * @param strike - Absolute strike in underlying price units.
    * @param vol - Black implied volatility as an annualized decimal (`0.28` is 28%).
-   * @param optionType - `"call"` or `"put"`; defaults to `"call"`.
    * @returns A validated `VolQuote` object tagged `option_vol`.
    *
    * # Errors
    *
    * Throws a `TypeError` (`kind: "invalid_type"`) for a wrong argument type and
-   * a `FinstackError` (`kind: "validation"`) if the expiry is not an ISO-8601 date, the option type is unknown or a numeric input is invalid.
+   * a `FinstackError` (`kind: "validation"`) if the expiry is not an ISO-8601 date or a numeric input is invalid.
    */
   readonly volQuoteOptionVol: typeof wasm.volQuoteOptionVol;
   /**
@@ -3294,7 +3293,6 @@ export interface CovenantsNamespace {
    * springing condition.
    *
    * @param covenantType - `CovenantType` wire value, for example `{ max_debt_to_ebitda: { threshold: 4.5 } }`.
-   * @param testFrequency - `Tenor` wire object (`{ count, unit }`) recording how often the covenant is tested; it is metadata, the caller chooses each test date.
    * @param label - Instance label; it is the report key and must be unique within an engine on a test date.
    * @returns `Covenant` wire object.
    * @throws If an argument does not match its wire type (kind `invalid_type` or `validation`).
@@ -4818,7 +4816,7 @@ export interface ModelsLiquidityNamespace {
    *
    * Twin of the Rust `LiquidityProfile::spread` and the Python property
    * `LiquidityProfile.spread`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
    * @returns `ask - bid`, in price units.
    *
    * @example
@@ -4831,10 +4829,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * console.log(models.liquidity.liquidityProfileSpread(profile)); // 1
    * ```
@@ -4851,7 +4847,7 @@ export interface ModelsLiquidityNamespace {
    *
    * Twin of the Rust `LiquidityProfile::relative_spread` and the Python
    * property `LiquidityProfile.relative_spread`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
    * @returns `(ask - bid) / mid`, as a decimal fraction of the mid price.
    *
    * @example
@@ -4864,10 +4860,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * console.log(models.liquidity.liquidityProfileRelativeSpread(profile)); // 0.01
    * ```
@@ -4885,7 +4879,7 @@ export interface ModelsLiquidityNamespace {
    *
    * Twin of the Rust `LiquidityProfile::half_spread` and the Python property
    * `LiquidityProfile.half_spread`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
    * @returns `0.5 * (ask - bid)`, in price units.
    *
    * @example
@@ -4898,10 +4892,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * console.log(models.liquidity.liquidityProfileHalfSpread(profile)); // 0.5
    * ```
@@ -4921,7 +4913,7 @@ export interface ModelsLiquidityNamespace {
    * `"absolute"` one divides it by `mid`. Twin of the Rust
    * `LiquidityProfile::relative_spread_volatility` and the Python property
    * `LiquidityProfile.relative_spread_volatility`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `avg_trade_size`, `spread_volatility`, `spread_volatility_kind`, `observation_days`).
+   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
    * @returns The spread standard deviation as a decimal fraction of the mid price.
    *
    * @example
@@ -4934,10 +4926,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * console.log(models.liquidity.liquidityProfileRelativeSpreadVolatility(profile)); // 0.0005
    * ```
@@ -4968,10 +4958,8 @@ export interface ModelsLiquidityNamespace {
    *   bid: 99.5,
    *   ask: 100.5,
    *   avg_daily_volume: 1_000_000,
-   *   avg_trade_size: 200,
    *   spread_volatility: 0.05,
    *   spread_volatility_kind: "absolute" as const,
-   *   observation_days: 20,
    * };
    * const params = { quantity: 10_000, horizon_days: 2, daily_volatility: 0.02, profile };
    * console.log(models.liquidity.tradeParamsEffectiveReferencePrice(params)); // 100
@@ -6446,6 +6434,51 @@ export interface MarginNamespace {
    * ```
    */
   readonly computeBilateralXva: typeof wasm.computeBilateralXva;
+  /**
+   * Compute unilateral Credit Valuation Adjustment (CVA).
+   *
+   * Twin of Python and Rust `compute_cva`. The unilateral form assumes the
+   * institution itself does not default, so it is not the `cva` leg of
+   * `computeBilateralXva` (which applies first-to-default weighting):
+   * `CVA = (1 - R) * sum EPE_mid * [S_c(t_{i-1}) - S_c(t_i)] * DF_mid`.
+   * @param exposureProfile - Strict `ExposureProfile` (object or JSON); only EPE is read.
+   * @param counterpartyHazardCurve - Hazard curve for the counterparty's credit, sampled at the profile dates.
+   * @param discountCurve - Risk-free discount curve for present-valuing.
+   * @param recoveryRate - Recovery on counterparty default, as a decimal in `[0, 1]`.
+   * @returns `XvaResult` with `cva`, its per-interval rows and the exposure metrics; `dva`, `fva` and `mva` are absent and `total_xva` equals `cva`.
+   * @throws Error if the profile is malformed, empty or inconsistent, `recoveryRate` is not a number in `[0, 1]`, or a curve evaluation fails.
+   */
+  readonly computeCva: typeof wasm.computeCva;
+  /**
+   * Compute unilateral Debit Valuation Adjustment (DVA).
+   *
+   * Twin of Python and Rust `compute_dva`. The unilateral form assumes the
+   * counterparty does not default, so the own-default gain on ENE is not
+   * weighted by counterparty survival:
+   * `DVA = (1 - R_own) * sum ENE_mid * [S_own(t_{i-1}) - S_own(t_i)] * DF_mid`.
+   * @param exposureProfile - Strict `ExposureProfile` (object or JSON); only the non-negative ENE is read.
+   * @param ownHazardCurve - Hazard curve for the institution's own credit.
+   * @param discountCurve - Risk-free discount curve for present-valuing.
+   * @param ownRecoveryRate - Recovery on own default, as a decimal in `[0, 1]`.
+   * @returns DVA in the profile currency (positive = benefit to the desk).
+   * @throws Error if the profile is malformed, empty or inconsistent, `ownRecoveryRate` is not a number in `[0, 1]`, or a curve evaluation fails.
+   */
+  readonly computeDva: typeof wasm.computeDva;
+  /**
+   * Compute Funding Valuation Adjustment (FVA) without default weighting.
+   *
+   * Twin of Python and Rust `compute_fva`:
+   * `FVA = sum [EPE_mid * s+ - ENE_mid * s-] * DF_mid * dt`, with both spreads
+   * converted from basis points to decimals. Unlike the FVA leg of
+   * `computeBilateralXva`, no survival weighting applies.
+   * @param exposureProfile - Strict `ExposureProfile` (object or JSON).
+   * @param discountCurve - Risk-free discount curve for present-valuing.
+   * @param fundingSpreadBp - Funding cost spread in basis points (`50` = 0.50%) applied to EPE; finite and non-negative.
+   * @param fundingBenefitBp - Funding benefit spread in basis points applied to ENE; finite, non-negative and at most `fundingSpreadBp`.
+   * @returns FVA in the profile currency (positive = net funding cost, negative = net benefit).
+   * @throws Error if the profile is malformed, empty or inconsistent, a spread is not a finite non-negative number, the benefit spread exceeds the cost spread, or a discount evaluation fails.
+   */
+  readonly computeFva: typeof wasm.computeFva;
   readonly FrtbSbaEngine: typeof wasm.FrtbSbaEngine;
   readonly FrtbSensitivities: typeof wasm.FrtbSensitivities;
   readonly HaircutImCalculator: typeof wasm.HaircutImCalculator;
@@ -10204,6 +10237,22 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly impairedEclResultTable: typeof wasm.impairedEclResultTable;
   /**
+   * Compute US GAAP CECL (ASC 326) lifetime expected credit loss for one exposure.
+   *
+   * Twin of Python and Rust `compute_cecl`. Each positive-weight scenario's
+   * cumulative-PD schedule drives the forecast period; past
+   * `forecast_horizon_years` conditional PDs revert to `historical_annual_pd`
+   * (immediately or linearly). Credit-impaired exposures are measured as
+   * `EAD - (1 - LGD) * EAD * DF(time_to_recovery)`; the `"warm"` methodology
+   * applies `warm_annual_loss_rate` to the EAD-years and reads no scenario.
+   * @param exposure - `Exposure` supplying EAD (drawn plus `undrawn * ccf`), LGD, EIR, remaining maturity (the lifetime horizon), days past due and flags (object or JSON).
+   * @param scenarios - Uniquely named `EclScenario`s with exact decimal weights summing to one; every positive-weight scenario needs a `[timeYears, cumulativePd]` schedule from `(0, 0)` covering `min(maturity, forecast_horizon_years)`. May be empty under `"warm"`.
+   * @param config - Optional `CeclConfig` policy; omitted fields, or an omitted config, take the Rust policy defaults (object or JSON).
+   * @returns `CeclResult`: the lifetime allowance in the exposure's currency units, the horizon in years and the methodology.
+   * @throws Error with kind `validation` if an input is malformed, the config is invalid, the weights do not sum to one, a positive-weight scenario lacks a valid covering schedule, or the exposure fails validation.
+   */
+  readonly computeCecl: typeof wasm.computeCecl;
+  /**
    * Expected credit loss of one exposure under a single cumulative-PD schedule.
    *
    * Twin of Python and Rust `compute_ecl` (one scenario of weight `1.0`). The
@@ -10213,14 +10262,14 @@ export interface StatementsAnalyticsNamespace {
    * @param exposure - `Exposure` supplying EAD, undrawn amount and CCF, LGD, EIR, remaining maturity and any EAD schedule (object or JSON).
    * @param pdSchedule - Cumulative PD knots as `[timeYears, cumulativePd]` pairs, ascending in time and non-decreasing in PD (decimals).
    * @param stage - `"stage1"` (12-month horizon), `"stage2"` (lifetime).
-   * @param bucketWidthYears - Integration bucket width in years (`0.25` = quarterly); omitted uses the Rust policy default.
+   * @param config - Optional `EclConfig`: integration `bucket_width_years` and the LGD methodology (`lgd_type` `"point_in_time"`, `"through_the_cycle"` with `ttc_lgd`, or `"downturn"` with `downturn_lgd`). Omitted fields, or an omitted config, take the Rust policy defaults (quarterly, point-in-time) (object or JSON).
    * @returns `WeightedEclResult`: the ECL in the exposure's currency units, the stage and the per-scenario bucket audit trail.
    *
    * # Errors
    *
    * Throws with kind `validation` if an input is malformed, `stage` is not a
-   * stage name, the schedule violates the cumulative-PD invariants, or the
-   * exposure fails validation.
+   * stage name, the schedule violates the cumulative-PD invariants, the
+   * config is invalid, or the exposure fails validation.
    */
   readonly computeEcl: typeof wasm.computeEcl;
   /**
@@ -10229,9 +10278,9 @@ export interface StatementsAnalyticsNamespace {
    * @param scenarios - Unique scenario identifiers, exact decimal weights summing to one,
    *   optional cumulative-PD schedules anchored at (0,0), and optional LGD fractions.
    * @param stage - Already resolved IFRS 9 impairment stage.
-   * @param bucketWidthYears - Integration width in years, defaulting to the Rust policy.
+   * @param config - Optional `EclConfig` with the integration width and LGD methodology; a `"through_the_cycle"` config pins every scenario to `ttc_lgd`, a `"downturn"` config stresses each scenario's base LGD. Omitted uses the Rust policy defaults (object or JSON).
    * @returns Scenario evidence and total allowance. The total is null if required evidence is unavailable.
-   * @throws Validation error for invalid exposure, stage, scenario weights, or supplied PD or LGD data.
+   * @throws Validation error for invalid exposure, stage, config, scenario weights, or supplied PD or LGD data, or a `"through_the_cycle"` config combined with a scenario `lgd_override`.
    */
   readonly computeEclWeighted: typeof wasm.computeEclWeighted;
   /**
@@ -11343,6 +11392,20 @@ export interface PortfolioNamespace {
    */
   readonly portfolioMetricsSeries: typeof wasm.portfolioMetricsSeries;
   /**
+   * Roll position values up the portfolio's book hierarchy.
+   *
+   * Twin of Python `aggregate_by_book` (Rust
+   * `grouping::aggregate_by_book` over the portfolio's books and base
+   * currency). Each book's total is its own positions' base-currency values
+   * plus the totals of every book in its `child_book_ids`, recursively;
+   * traversal follows `child_book_ids` only, not `parent_id`.
+   * @param valuation - `PortfolioValuation` of `portfolio` (object or JSON from `valuePortfolio`), supplying each position's `value_base`.
+   * @param portfolio - Built portfolio supplying the book tree and the base currency of the sums.
+   * @returns Plain object keyed by book id with each rolled-up total as `MoneyValue` in the base currency (integer-like ids enumerate in numeric order).
+   * @throws Error if `valuation` does not match the `PortfolioValuation` schema or lacks a position a book holds, a book references an unknown child, the child links form a cycle or nest too deeply, or a monetary addition fails.
+   */
+  readonly aggregateByBook: typeof wasm.aggregateByBook;
+  /**
    * Value a portfolio using constructed portfolio and market handles.
    * @param portfolio - Built portfolio object whose positions and weights are used by the calculation.
    * @param market - Constructed `core.MarketContext` handle supplying curves, quotes, and FX data.
@@ -12298,14 +12361,15 @@ export interface ScenariosNamespace {
    * @param curveKind - Canonical discount, forward, par_cds or inflation family label.
    * @param curveIds - Ordered array of curve identifiers; empty input returns an empty array.
    * @param bp - Additive rate basis points.
-   * @param discountCurveId - Optional ParCDS discount curve copied onto every operation.
+   * @param discountCurveId - Optional ParCDS discount curve copied onto every operation; only
+   * valid with the par_cds family.
    * @returns An array of operations preserving identifier order.
    *
    * # Errors
    *
    * Throws TypeError for malformed identifiers or non-numeric bp, and a validation error for an
-   * unknown curve family, the commodity family (commodity curves take percentage shocks) or a
-   * non-finite bp.
+   * unknown curve family, the commodity family (commodity curves take percentage shocks), a
+   * discount curve with a family other than par_cds, or a non-finite bp.
    */
   readonly parallelBpMany: typeof wasm.parallelBpMany;
   /**

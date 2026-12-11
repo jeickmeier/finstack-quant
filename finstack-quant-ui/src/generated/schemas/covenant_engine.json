@@ -2,6 +2,65 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Covenant engine for evaluation and breach tracking.",
+  "examples": [
+    {
+      "breach_history": [],
+      "specs": [
+        {
+          "covenant": {
+            "consequences": [],
+            "covenant_type": {
+              "max_debt_to_ebitda": {
+                "threshold": 4.5
+              }
+            },
+            "cure_period_days": 30,
+            "is_active": true,
+            "label": "max_total_leverage",
+            "scope": "maintenance",
+            "springing_condition": null,
+            "test_frequency": {
+              "count": 3,
+              "unit": "months"
+            }
+          },
+          "metric_id": "debt_to_ebitda",
+          "threshold_schedule": [
+            [
+              "2026-01-01",
+              4.5
+            ],
+            [
+              "2026-09-30",
+              4.25
+            ]
+          ]
+        },
+        {
+          "covenant": {
+            "consequences": [],
+            "covenant_type": {
+              "min_interest_coverage": {
+                "threshold": 2
+              }
+            },
+            "cure_period_days": 30,
+            "is_active": true,
+            "label": "min_interest_coverage",
+            "scope": "maintenance",
+            "springing_condition": null,
+            "test_frequency": {
+              "count": 3,
+              "unit": "months"
+            }
+          },
+          "metric_id": "interest_coverage"
+        }
+      ],
+      "waivers": [],
+      "windows": []
+    }
+  ],
   "properties": {
     "breach_history": {
       "default": [],
@@ -674,13 +733,19 @@
           "description": "Optional activation condition for springing covenants."
         },
         "test_frequency": {
-          "$ref": "#/$defs/d_afd0c826962e4f0c27cd",
-          "description": "How frequently the covenant is tested.\n\nDescriptive metadata only: the engine does **not** enforce this\nschedule. Callers control test dates by choosing when to invoke\n[`super::CovenantEngine::evaluate`]."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/d_afd0c826962e4f0c27cd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Nominal test frequency, when the agreement records one.\n\nDescriptive metadata only: the engine does **not** enforce this\nschedule. Callers control test dates by choosing when to invoke\n[`super::CovenantEngine::evaluate`]."
         }
       },
       "required": [
         "covenant_type",
-        "test_frequency",
         "consequences",
         "is_active",
         "scope",
@@ -799,7 +864,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Require additional collateral",
+          "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled.",
           "properties": {
             "require_collateral": {
               "additionalProperties": false,

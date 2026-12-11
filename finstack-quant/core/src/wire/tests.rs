@@ -304,7 +304,6 @@ fn finite_or_nan_json_round_trips_exactly_numbers_and_lowercase_nan() {
     assert!(serde_json::from_str::<FiniteOrNanWire>("1e999").is_err());
 }
 
-#[cfg(feature = "jsonschema-validate")]
 fn assert_finite_or_nan_schema<T>(accepted: &[serde_json::Value], rejected: &[serde_json::Value])
 where
     T: serde::Serialize + serde::de::DeserializeOwned + schemars::JsonSchema,
@@ -329,7 +328,6 @@ where
 }
 
 #[test]
-#[cfg(feature = "jsonschema-validate")]
 fn finite_or_nan_schema_preserves_bounded_numeric_domains() {
     let invalid_sentinels = [
         json!("inf"),
@@ -372,7 +370,6 @@ fn finite_or_nan_schema_preserves_bounded_numeric_domains() {
 }
 
 #[test]
-#[cfg(feature = "jsonschema-validate")]
 fn finite_or_nan_sequence_schema_applies_the_item_contract() {
     assert_finite_or_nan_schema::<Vec<FiniteOrNanWire>>(
         &[json!([]), json!([0.0, "nan", -3.0])],

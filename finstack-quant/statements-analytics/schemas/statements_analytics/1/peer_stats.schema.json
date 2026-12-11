@@ -2,6 +2,19 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/peer_stats.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Descriptive statistics for a peer set metric.",
+  "examples": [
+    {
+      "count": 4,
+      "iqr": 1.0,
+      "max": 5.5,
+      "mean": 4.0,
+      "median": 3.75,
+      "min": 3.0,
+      "q1": 3.375,
+      "q3": 4.375,
+      "std_dev": 1.08012344973
+    }
+  ],
   "properties": {
     "count": {
       "description": "Number of observations.",

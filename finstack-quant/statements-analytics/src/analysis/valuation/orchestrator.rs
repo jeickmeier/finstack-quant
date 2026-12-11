@@ -17,8 +17,7 @@ use finstack_quant_statements::{Error, Result};
 use indexmap::IndexMap;
 
 /// Evaluated statements and the requested valuation and credit context.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct CorporateAnalysis {
     /// Statement evaluation used by every reported result.
     pub statement: StatementResult,
@@ -51,8 +50,7 @@ impl CorporateAnalysis {
 }
 
 /// One borrowing's elected periods, credit measures and source evidence.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CorporateCreditRequest {
     /// Identifier of the borrowing in the model's capital structure.
@@ -75,8 +73,7 @@ pub struct CorporateCreditRequest {
 }
 
 /// Authored requests for a single corporate statement analysis.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct CorporateAnalysisOptions {
     /// Optional dated equity valuation request. Its cut applies to the entire run.

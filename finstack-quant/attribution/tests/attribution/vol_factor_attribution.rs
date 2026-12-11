@@ -531,15 +531,12 @@ fn swaption_carry_and_vol_restore_hold_opening_cube_coordinates() {
 #[test]
 fn fx_delta_vol_surface_option_is_attributed_by_every_repricing_method() {
     use finstack_quant_core::dates::{DayCountContextState, VolatilityClock};
-    use finstack_quant_core::market_data::surfaces::{
-        FxAtmConvention, FxButterflyConvention, FxDeltaConvention as SurfaceDeltaConvention,
-        FxDeltaVolSurface,
-    };
+    use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
     use finstack_quant_core::money::fx::{CurrencyPair, FxMatrix, SimpleFxProvider};
     use finstack_quant_core::types::{CurveId, InstrumentId};
     use finstack_quant_valuations::instruments::fx::FxSpotBasis;
     use finstack_quant_valuations::instruments::fx::fx_option::{
-        FxDeltaConvention, FxDeltaConventionKind, FxOption, FxOptionDelivery,
+        FxDeltaConvention, FxOption, FxOptionDelivery,
     };
 
     let start = date!(2025 - 01 - 02);
@@ -557,9 +554,6 @@ fn fx_delta_vol_surface_option_is_attributed_by_every_repricing_method() {
     };
     let surface = |base: Date, atm: f64| {
         FxDeltaVolSurface::builder("EURUSD-DELTA", eurusd)
-            .delta_convention(SurfaceDeltaConvention::ForwardUnadjusted)
-            .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-            .butterfly_convention(FxButterflyConvention::Smile)
             .expiries(&[0.10, 0.25, 0.50, 1.0])
             .atm_vols(&[atm; 4])
             .rr_25d(&[0.025; 4])
@@ -595,9 +589,7 @@ fn fx_delta_vol_surface_option_is_attributed_by_every_repricing_method() {
         .quote_currency(Currency::USD)
         .strike(1.22)
         .option_type(OptionType::Call)
-        .delta_convention(
-            FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test").unwrap(),
-        )
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
         .expiry(date!(2025 - 07 - 02))
         .day_count(DayCount::Act365F)
         .notional(Money::new(1_000_000.0, Currency::EUR).unwrap())

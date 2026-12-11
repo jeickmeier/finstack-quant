@@ -202,12 +202,14 @@ impl RangeAccrualPayoff {
     }
 
     /// Check if spot is within range.
+    #[inline]
     fn is_in_range(&self, spot: f64) -> bool {
         spot >= self.lower_bound && spot <= self.upper_bound
     }
 }
 
 impl Payoff for RangeAccrualPayoff {
+    #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if self.observation_multipliers.len() != self.observation_dates.len() {
             return Err(finstack_quant_core::Error::Validation(
@@ -251,6 +253,20 @@ impl Payoff for RangeAccrualPayoff {
         let accrual_fraction = total_in_range as f64 / total_obs as f64;
         let payoff = self.coupon_rate * accrual_fraction * self.notional;
         Money::from_model_value(payoff, currency)
+    }
+
+    #[inline]
+    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+        let total_in_range = self.past_in_range + self.days_in_range;
+        let total_obs = self.total_past_observations + self.total_observations;
+
+        if total_obs == 0 {
+            return Ok(0.0);
+        }
+
+        let accrual_fraction = total_in_range as f64 / total_obs as f64;
+        let payoff = self.coupon_rate * accrual_fraction * self.notional;
+        super::model_value_amount(payoff, currency)
     }
 
     fn reset(&mut self) {

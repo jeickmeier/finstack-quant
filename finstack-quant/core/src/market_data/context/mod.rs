@@ -17,7 +17,7 @@
 //!   `price`, `series`, etc.), scenario helpers (`bump`, scratch bump tokens),
 //!   stats (`stats`) and serde states (`CurveState`, `MarketContextState`).
 //! - **Advanced plumbing**:
-//!   [`CurveStorage`][crate::market_data::context::CurveStorage] is
+//!   [`CurveStorage`] is
 //!   intentionally public because scenario adapters and snapshot serde use it
 //!   across crate boundaries, but most callers should prefer the typed
 //!   insert/getter methods.

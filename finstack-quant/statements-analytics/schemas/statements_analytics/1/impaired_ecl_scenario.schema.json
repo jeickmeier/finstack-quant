@@ -868,6 +868,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Exact scenario probability and its scoped dated expected recovery.",
+  "examples": [
+    {
+      "id": "workout",
+      "recovery": {
+        "amount": {
+          "amount": "88",
+          "currency": "USD"
+        },
+        "date": "2026-01-01",
+        "source_id": "approved-workout"
+      },
+      "weight": "0.7"
+    }
+  ],
   "properties": {
     "id": {
       "description": "Unique named economic scenario.",

@@ -694,15 +694,6 @@
         "kind": {
           "const": "forward",
           "type": "string"
-        },
-        "method": {
-          "$ref": "#/$defs/CalibrationMethod",
-          "default": {
-            "global_solve": {
-              "use_analytical_jacobian": false
-            }
-          },
-          "description": "Calibration method to use.\n\nForward curves require [`CalibrationMethod::GlobalSolve`], which is the\ndefault (finite-difference Jacobian). Sequential bootstrap is rejected\nbecause contractual off-grid reset intervals couple adjacent rates\nthrough projection discount factors."
         }
       },
       "required": [
@@ -1567,11 +1558,6 @@
         "kind": {
           "const": "xccy_basis",
           "type": "string"
-        },
-        "method": {
-          "$ref": "#/$defs/CalibrationMethod",
-          "default": "bootstrap",
-          "description": "Sequential bootstrap method. `GlobalSolve` is unsupported and rejected."
         },
         "rate_anchor_collateral": {
           "additionalProperties": {

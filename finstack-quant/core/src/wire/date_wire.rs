@@ -8,11 +8,7 @@ use serde::{Deserialize, Serialize};
 use time::Date;
 
 /// ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(transparent)]
-#[cfg_attr(feature = "json-schema", schemars(transparent))]
-pub struct DateWire(
-    #[cfg_attr(feature = "json-schema", schemars(with = "String", extend("format" = "date")))]
-    pub  Date,
-);
+#[schemars(transparent)]
+pub struct DateWire(#[schemars(with = "String", extend("format" = "date"))] pub Date);

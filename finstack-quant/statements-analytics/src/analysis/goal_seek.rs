@@ -14,8 +14,9 @@ use super::scenarios::sensitivity::{apply_forecast_path_shock, rate_shock_to_bum
 use super::scenarios::types::{PathShockMode, RateShockCurveKind};
 
 /// Direction of an extreme over a multi-period horizon target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ExtremeKind {
     /// Minimum value across the target horizon (e.g., minimum liquidity or minimum DSCR).
@@ -25,8 +26,7 @@ pub enum ExtremeKind {
 }
 
 /// Editable driver solved by [`goal_seek`].
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GoalSeekDriver {
     /// Single explicit editable assumption cell in a forecast period.
@@ -56,8 +56,7 @@ pub enum GoalSeekDriver {
 }
 
 /// Target metric matched by [`goal_seek`].
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GoalSeekTarget {
     /// Single cell at `(node, period)`.
@@ -80,8 +79,7 @@ pub enum GoalSeekTarget {
 }
 
 /// Caller-elected policy for finding the root bracket in driver units.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GoalSeekSearch {
     /// One preselected bracket with finite ordered endpoints.
@@ -107,8 +105,7 @@ pub enum GoalSeekSearch {
 }
 
 /// Dated, typed goal-seek inputs from a single statement snapshot.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GoalSeekSpec {
     /// Driver varied by the solver (forecast cell, full forecast path, or
@@ -127,16 +124,10 @@ pub struct GoalSeekSpec {
     /// Selected range or bounded search in the driver dimension.
     pub search: GoalSeekSearch,
     /// Market pricing day for all trial and final statement evaluations.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Inclusive publication cutoff held fixed throughout the solve.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub observed_through: Date,
     /// Return the validated trial model with the verified driver installed.
     pub update_model: bool,
@@ -213,8 +204,7 @@ impl GoalSeekSpec {
 }
 
 /// Verified typed result and statement provenance from a goal-seek run.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GoalSeekResult {
     /// Exact reported driver in its native units (node units for `Cell` and
@@ -233,7 +223,7 @@ pub struct GoalSeekResult {
     pub driver_tolerance: f64,
     /// Total statement evaluations, including original admission and fresh verification.
     #[serde(with = "finstack_quant_core::wire::count")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub evaluations: usize,
     /// Provenance for the input statement run.
     pub original_run: RunProvenance,

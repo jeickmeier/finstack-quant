@@ -2,8 +2,7 @@
 
 use finstack_quant_core::dates::DayCount;
 
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum RepoDayCountWire {
     #[serde(rename = "act_360")]
@@ -79,8 +78,7 @@ mod repo_day_count_wire {
 /// let specs = BondFutureSpecs::default();
 /// assert_eq!(specs.standard_coupon, 0.06);
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct BondFutureSpecs {
     /// Standard coupon rate for conversion factor calculation (e.g., 0.06 for 6%).
@@ -89,7 +87,7 @@ pub struct BondFutureSpecs {
     pub standard_maturity_years: f64,
     /// Day-count convention for implied repo rate annualization (`act_360` or `act_365f`).
     #[serde(default = "default_repo_day_count", with = "repo_day_count_wire")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "RepoDayCountWire"))]
+    #[schemars(with = "RepoDayCountWire")]
     pub repo_day_count: DayCount,
 }
 

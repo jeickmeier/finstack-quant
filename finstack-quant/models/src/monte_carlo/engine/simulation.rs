@@ -69,9 +69,8 @@ pub(crate) struct PathLoop<'a, P, D> {
     pub(crate) currency: Currency,
 }
 
-/// Fill `z` with the shocks chosen by `hook` for time step `step`.
-#[inline]
-pub(crate) fn fill_shocks<R: RandomStream>(
+#[inline(never)]
+fn fill_shocks_hook<R: RandomStream>(
     rng: &mut R,
     z: &mut [f64],
     z_raw: &mut [f64],
@@ -123,7 +122,22 @@ pub(crate) fn fill_shocks<R: RandomStream>(
     Ok(())
 }
 
-/// Shared per-path simulation loop used by [`McEngine::simulate_path`] and the
+/// Fill `z` with the shocks chosen by `hook` for time step `step`.
+#[inline]
+pub(crate) fn fill_shocks<R: RandomStream>(
+    rng: &mut R,
+    z: &mut [f64],
+    z_raw: &mut [f64],
+    step: usize,
+    hook: &NoiseHook<'_>,
+) -> Result<()> {
+    if matches!(hook, NoiseHook::Correlation(None)) {
+        return rng.fill_std_normals(z);
+    }
+    fill_shocks_hook(rng, z, z_raw, step, hook)
+}
+
+/// Shared per-path simulation loop used by [`McEngine::simulate_discounted`] and the
 /// fractional-noise wrapper [`super::simulate_path_fractional`].
 ///
 /// Drives a single path through `time_grid`, generating shocks via `hook`,
@@ -135,21 +149,6 @@ pub(crate) fn fill_shocks<R: RandomStream>(
 /// work without fragile float comparisons such as `t < ε` to detect path
 /// boundaries — the cost is one memset of `work_size()` doubles per path,
 /// which is negligible relative to the path simulation itself.
-/// Draw the per-step uniform into `state` only when the payoff actually
-/// consumes it (e.g. barrier bridge correction). Skipping the draw for payoffs
-/// that never read it avoids one RNG draw per step per path. Because the gate is
-/// deterministic in the payoff type, serial and parallel runs stay bit-identical.
-#[inline]
-fn draw_uniform_if_needed<R: RandomStream, F: Payoff>(
-    rng: &mut R,
-    payoff: &F,
-    state: &mut PathState,
-) {
-    if payoff.needs_uniform_random() {
-        state.set_uniform_random(rng.next_u01());
-    }
-}
-
 pub(crate) fn run_path_loop<R, P, D, F>(
     rng: &mut R,
     path: &PathLoop<'_, P, D>,
@@ -182,16 +181,25 @@ where
     // accumulate path-history state (rough Heston Volterra integrand,
     // step counters, etc.) start every path from a known clean state without
     // resorting to fragile float-based path-boundary detection.
-    work.fill(0.0);
+    if !work.is_empty() {
+        work.fill(0.0);
+    }
+
+    let needs_uniform = payoff.needs_uniform_random();
+    let dts = time_grid.dts();
+    let num_steps = dts.len();
+    let times = &time_grid.times()[..=num_steps];
 
     let mut path_state = PathState::new(0, 0.0);
     process.populate_path_state(state, &mut path_state);
-    draw_uniform_if_needed(rng, payoff, &mut path_state);
+    if needs_uniform {
+        path_state.set_uniform_random(rng.next_u01());
+    }
     payoff.on_event(&mut path_state)?;
 
-    for step in 0..time_grid.num_steps() {
-        let t = time_grid.time(step);
-        let dt = time_grid.dt(step);
+    for (step, &dt) in dts.iter().enumerate() {
+        let t = times[step];
+        let next_t = times[step + 1];
 
         fill_shocks(rng, z, z_raw, step, hook)?;
         disc.step_at(
@@ -202,13 +210,15 @@ where
             work,
         )?;
 
-        path_state.set_step_time(step + 1, time_grid.time(step + 1));
+        path_state.set_step_time(step + 1, next_t);
         process.populate_path_state(state, &mut path_state);
-        draw_uniform_if_needed(rng, payoff, &mut path_state);
+        if needs_uniform {
+            path_state.set_uniform_random(rng.next_u01());
+        }
         payoff.on_event(&mut path_state)?;
     }
 
-    Ok(payoff.value(*currency)?.amount())
+    payoff.value_amount(*currency)
 }
 
 impl McEngine {
@@ -250,60 +260,60 @@ impl McEngine {
         // Captured paths reuse the same scratch buffers as streaming paths.
         // Clear history and step counters before each path, including when
         // captured and uncaptured paths alternate within one chunk.
-        work.fill(0.0);
+        if !work.is_empty() {
+            work.fill(0.0);
+        }
+
+        let needs_uniform = payoff.needs_uniform_random();
+        let dts = self.config.time_grid.dts();
+        let n_steps = dts.len();
+        let times = &self.config.time_grid.times()[..=n_steps];
 
         let mut path_state = PathState::new(0, 0.0);
         process.populate_path_state(state, &mut path_state);
-        draw_uniform_if_needed(rng, payoff, &mut path_state);
+        if needs_uniform {
+            path_state.set_uniform_random(rng.next_u01());
+        }
         payoff.on_event(&mut path_state)?;
 
-        // Initialize simulated path after the initial event so step-0 payoff and
-        // cashflow state are captured consistently.
-        let num_steps = self.config.time_grid.num_steps() + 1; // +1 for initial point
+        // Initialize simulated path after the initial event so the step-0 payoff
+        // snapshot is captured consistently.
+        let num_steps = n_steps + 1; // +1 for initial point
         let mut simulated_path = SimulatedPath::with_capacity(path_id, num_steps);
         let initial_state_vec = SmallVec::from_slice(state);
         let mut initial_point = PathPoint::with_state(0, 0.0, initial_state_vec);
-        path_state.drain_cashflows(|time, amount, cf_type| {
-            initial_point.add_typed_cashflow(time, amount, cf_type);
-        });
         if self.config.path_capture.capture_payoffs {
-            let payoff_money = payoff.value(currency)?;
-            initial_point.set_payoff(payoff_money.amount());
+            initial_point.set_payoff(payoff.value_amount(currency)?);
         }
         simulated_path.add_point(initial_point);
 
         let hook = NoiseHook::Correlation(correlation);
-        for step in 0..self.config.time_grid.num_steps() {
-            let t = self.config.time_grid.time(step);
-            let dt = self.config.time_grid.dt(step);
+        for (step, &dt) in dts.iter().enumerate() {
+            let t = times[step];
+            let next_t = times[step + 1];
 
             fill_shocks(rng, z, z_raw, step, &hook)?;
             disc.step_at(StepInterval { index: step, t, dt }, process, state, z, work)?;
 
-            path_state.set_step_time(step + 1, self.config.time_grid.time(step + 1));
+            path_state.set_step_time(step + 1, next_t);
             process.populate_path_state(state, &mut path_state);
-            draw_uniform_if_needed(rng, payoff, &mut path_state);
+            if needs_uniform {
+                path_state.set_uniform_random(rng.next_u01());
+            }
 
             payoff.on_event(&mut path_state)?;
 
             let state_vec = SmallVec::from_slice(state);
-            let mut point =
-                PathPoint::with_state(step + 1, self.config.time_grid.time(step + 1), state_vec);
-
-            path_state.drain_cashflows(|time, amount, cf_type| {
-                point.add_typed_cashflow(time, amount, cf_type);
-            });
+            let mut point = PathPoint::with_state(step + 1, next_t, state_vec);
 
             if self.config.path_capture.capture_payoffs {
                 // Undiscounted intermediate payoff.
-                let payoff_money = payoff.value(currency)?;
-                point.set_payoff(payoff_money.amount());
+                point.set_payoff(payoff.value_amount(currency)?);
             }
             simulated_path.add_point(point);
         }
 
-        let payoff_money = payoff.value(currency)?;
-        let payoff_value = payoff_money.amount();
+        let payoff_value = payoff.value_amount(currency)?;
 
         simulated_path.set_final_value(payoff_value * discount_factor);
 
@@ -362,19 +372,25 @@ impl McEngine {
             )
         })?;
         payoff_a.reset();
-        work.fill(0.0);
-        work_anti.fill(0.0);
+        if !work.is_empty() {
+            work.fill(0.0);
+        }
+        if !work_anti.is_empty() {
+            work_anti.fill(0.0);
+        }
+
+        let needs_uniform = payoff_p.needs_uniform_random();
+        let dts = self.config.time_grid.dts();
+        let num_steps = dts.len();
+        let times = &self.config.time_grid.times()[..=num_steps];
+
         // Primary path
         state_p.copy_from_slice(initial_state);
         let mut path_state_p = PathState::new(0, 0.0);
         process.populate_path_state(state_p, &mut path_state_p);
         // Draw the shared per-path uniform only when the payoff consumes it
         // (the antithetic partner mirrors it as `1 - u`).
-        let u_init = if payoff_p.needs_uniform_random() {
-            Some(rng.next_u01())
-        } else {
-            None
-        };
+        let u_init = needs_uniform.then(|| rng.next_u01());
         if let Some(u) = u_init {
             path_state_p.set_uniform_random(u);
         }
@@ -390,33 +406,29 @@ impl McEngine {
         payoff_a.on_event(&mut path_state_a)?;
 
         let hook = NoiseHook::Correlation(correlation);
-        for step in 0..self.config.time_grid.num_steps() {
-            let t = self.config.time_grid.time(step);
-            let dt = self.config.time_grid.dt(step);
+        for (step, &dt) in dts.iter().enumerate() {
+            let t = times[step];
+            let next_t = times[step + 1];
 
             fill_shocks(rng, z, z_raw, step, &hook)?;
-            for i in 0..z.len() {
-                z_anti[i] = -z[i];
+            for (za, &zp) in z_anti.iter_mut().zip(z.iter()) {
+                *za = -zp;
             }
 
             let interval = StepInterval { index: step, t, dt };
             disc.step_at(interval, process, state_p, z, work)?;
             disc.step_at(interval, process, state_a, z_anti, work_anti)?;
 
-            let u_step = if payoff_p.needs_uniform_random() {
-                Some(rng.next_u01())
-            } else {
-                None
-            };
+            let u_step = needs_uniform.then(|| rng.next_u01());
 
-            path_state_p.set_step_time(step + 1, self.config.time_grid.time(step + 1));
+            path_state_p.set_step_time(step + 1, next_t);
             process.populate_path_state(state_p, &mut path_state_p);
             if let Some(u) = u_step {
                 path_state_p.set_uniform_random(u);
             }
             payoff_p.on_event(&mut path_state_p)?;
 
-            path_state_a.set_step_time(step + 1, self.config.time_grid.time(step + 1));
+            path_state_a.set_step_time(step + 1, next_t);
             process.populate_path_state(state_a, &mut path_state_a);
             if let Some(u) = u_step {
                 path_state_a.set_uniform_random(1.0 - u);
@@ -424,8 +436,8 @@ impl McEngine {
             payoff_a.on_event(&mut path_state_a)?;
         }
 
-        let v_p = payoff_p.value(currency)?.amount();
-        let v_a = payoff_a.value(currency)?.amount();
+        let v_p = payoff_p.value_amount(currency)?;
+        let v_a = payoff_a.value_amount(currency)?;
         Ok(0.5 * (v_p + v_a))
     }
 }

@@ -57,7 +57,7 @@ pub(super) fn terminal_payoff(
 ///
 /// Conditional on survival the stock grows at `r - q + lambda`; at default
 /// it becomes zero and the bond pays recovery times outstanding principal.
-/// See Milanov and Kounchev (2012), https://arxiv.org/abs/1206.1400.
+/// See Milanov and Kounchev (2012), <https://arxiv.org/abs/1206.1400>.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct CreditTreeMarketInputs {
     /// Underlying share price in the bond's quote currency.

@@ -46,7 +46,7 @@
 //!
 //! - **Built-in calendars** include 25 named market calendars and a weekends-only
 //!   convention, generated at build time from `data/calendars/*.json`
-//!   (see [`available_calendars`](crate::dates::available_calendars) for the exact identifier list)
+//!   (see [`available_calendars`] for the exact identifier list)
 //! - **Rule-based definitions**: JSON-defined rules for transparency and auditability
 //! - **Cached rule evaluation**: cached years are materialized lazily into a
 //!   process-wide holiday bitset and business-day prefix sums; out-of-range
@@ -93,7 +93,7 @@
 //! - **Market-specific conventions** include SIFMA's U.S. bond-market
 //!   recommendations (`sifma`) and SOFR repo value dates (`sofr`).
 //! - **Country calendars**: banking holidays such as `gblo` (London), `jpto`
-//!   (Tokyo) and `defr` (Frankfurt); see [`available_calendars`](crate::dates::available_calendars) for the full list
+//!   (Tokyo) and `defr` (Frankfurt); see [`available_calendars`] for the full list
 
 pub use time::Date;
 
@@ -120,7 +120,7 @@ pub use calendar::calendars_generated::WEEKENDS_ONLY;
 mod schedule;
 
 pub use schedule::builder::ScheduleBuilder;
-pub use schedule::spec::{NominalReference, ScheduleSpec};
+pub use schedule::spec::ScheduleSpec;
 pub use schedule::types::{GridMode, Schedule, StubKind};
 
 mod imm;

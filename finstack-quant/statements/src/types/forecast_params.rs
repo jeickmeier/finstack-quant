@@ -19,17 +19,13 @@ use finstack_quant_core::dates::PeriodId;
 ///
 /// Serializes as `{ "method": ..., "params": { ... } }`. `params` may be
 /// omitted when the method needs none.
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(
-    feature = "json-schema",
-    schemars(
+#[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+#[schemars(
         tag = "method",
         content = "params",
         rename_all = "snake_case",
         transform = params_optional_without_required_parameters
-    )
-)]
+    )]
 pub enum ForecastSpec {
     /// Carry the last value forward.
     ForwardFill(BoundsParams),
@@ -57,7 +53,6 @@ pub enum ForecastSpec {
 
 /// `params` may be omitted for a method whose parameters are all optional,
 /// which the derived schema would otherwise require.
-#[cfg(feature = "json-schema")]
 fn params_optional_without_required_parameters(schema: &mut schemars::Schema) {
     let Some(variants) = schema
         .as_object_mut()
@@ -733,8 +728,7 @@ pub(crate) mod seed {
 }
 
 /// Parameters of a method with only the cross-cutting bounds.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BoundsParams {
     /// Level at the opening of the forecast suffix, in the series' own units.
@@ -751,8 +745,7 @@ pub struct BoundsParams {
 }
 
 /// Parameters of [`ForecastSpec::GrowthPct`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GrowthPctParams {
     /// Growth per period as a decimal: 0.03 = 3%.
@@ -771,8 +764,7 @@ pub struct GrowthPctParams {
 }
 
 /// Parameters of [`ForecastSpec::CurvePct`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CurvePctParams {
     /// Growth rate per forecast period as decimals, one per period in order.
@@ -791,8 +783,7 @@ pub struct CurvePctParams {
 }
 
 /// Parameters of [`ForecastSpec::Override`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OverrideParams {
     /// Exact levels by period id, in the line's base units; other periods carry forward.
@@ -806,8 +797,7 @@ pub struct OverrideParams {
 }
 
 /// Parameters of [`ForecastSpec::Normal`] and [`ForecastSpec::LogNormal`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DistributionParams {
     /// Mean shock per period, as the method applies it.
@@ -816,7 +806,7 @@ pub struct DistributionParams {
     pub std_dev: f64,
     /// Random seed; the same seed reproduces the same path.
     #[serde(with = "seed")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub seed: u64,
     /// Node whose shocks this one correlates with; Monte Carlo evaluation only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -838,8 +828,7 @@ pub struct DistributionParams {
 }
 
 /// Parameters of [`ForecastSpec::MeanReverting`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MeanRevertingParams {
     /// Long-run level the process reverts to, in the line's base units.
@@ -850,7 +839,7 @@ pub struct MeanRevertingParams {
     pub std_dev: f64,
     /// Random seed; the same seed reproduces the same path.
     #[serde(with = "seed")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub seed: u64,
     /// Node whose shocks this one correlates with; Monte Carlo evaluation only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -872,8 +861,7 @@ pub struct MeanRevertingParams {
 }
 
 /// What a bootstrap resamples from its historical series.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ForecastBootstrapMode {
     /// Period-over-period growth rates, compounded; needs a positive series.
@@ -883,8 +871,7 @@ pub enum ForecastBootstrapMode {
 }
 
 /// Parameters of [`ForecastSpec::Bootstrap`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BootstrapParams {
     /// At least 2 observations in the line's base units, oldest first.
@@ -893,7 +880,7 @@ pub struct BootstrapParams {
     pub mode: ForecastBootstrapMode,
     /// Random seed; the same seed reproduces the same path.
     #[serde(with = "seed")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub seed: u64,
     /// Level at the opening of the forecast suffix, in the series' own units.
     /// When omitted, the value of the slot immediately before the suffix is
@@ -909,8 +896,7 @@ pub struct BootstrapParams {
 }
 
 /// Trend model of a time-series forecast.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ForecastTrendMethod {
     /// Least-squares linear trend.
@@ -922,8 +908,7 @@ pub enum ForecastTrendMethod {
 }
 
 /// Parameters of [`ForecastSpec::TimeSeries`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimeSeriesParams {
     /// At least two observations in the line's base units, oldest first,
@@ -953,8 +938,7 @@ pub struct TimeSeriesParams {
 }
 
 /// Parameters of [`ForecastSpec::Seasonal`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SeasonalParams {
     /// Observations in the line's base units, oldest first; at least two full cycles.
@@ -975,8 +959,7 @@ pub struct SeasonalParams {
 }
 
 /// Path of a fade to target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ForecastFadeShape {
     /// Equal steps, reaching the target at the final period.
@@ -988,8 +971,7 @@ pub enum ForecastFadeShape {
 }
 
 /// Parameters of [`ForecastSpec::FadeToTarget`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FadeToTargetParams {
     /// Terminal level, in the line's base units.

@@ -33,11 +33,12 @@ pub(super) fn apply(
 ) {
     // Cross-factor terms.
     //
-    // Same seven pairs as the parallel attribution (see
+    // The parallel attribution's pairs (see
     // [`crate::parallel::attribute_pnl_parallel`]
-    // for the economic justification of the selection): Rates×Credit,
-    // Rates×Vol, Spot×Vol, Spot×Credit, FX×Vol, FX×Rates and Credit×Vol
-    // (the convertible pair). Each multiplies a
+    // for the economic justification of the selection) that have a
+    // cross-gamma metric: Rates×Credit, Spot×Vol, Spot×Credit, FX×Vol,
+    // FX×Rates and Credit×Vol (the convertible pair). No instrument computes
+    // a rates×vol cross-gamma, so that pair stays in the residual here. Each multiplies a
     // mixed second-partial (`CrossGamma_X_Y` metric) by the two observed
     // moves; the result enters `cross_factor_pnl` instead of either
     // factor's univariate P&L. Pairs not listed flow into the residual
@@ -79,12 +80,6 @@ pub(super) fn apply(
             "Rates×Credit",
             inputs.shifts.avg_rate_shift_bp,
             inputs.shifts.avg_credit_shift_bp,
-        ),
-        (
-            MetricId::CrossGammaRatesVol,
-            "Rates×Vol",
-            inputs.shifts.avg_rate_shift_bp,
-            inputs.shifts.avg_vol_shift_abs,
         ),
         (
             MetricId::CrossGammaSpotVol,

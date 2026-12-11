@@ -21,8 +21,8 @@ use finstack_quant_core::types::{BarrierType, PayoutTiming};
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct BarrierOption {
     /// Unique instrument identifier
@@ -53,10 +53,7 @@ pub struct BarrierOption {
     /// Barrier type (up/down, in/out)
     pub barrier_type: BarrierType,
     /// Option expiry date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Terminal underlying fixing observed at expiry, in the same quote units
     /// as `strike`.

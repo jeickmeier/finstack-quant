@@ -4,6 +4,40 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/relative_value_report_config.schema.json#",
     "description": "Peer filter, period basis, scoring dimensions and multiple columns for a relative value report.",
+    "examples": [
+      {
+        "dimensions": [
+          {
+            "direction": "higher_is_cheap",
+            "label": "spread vs leverage",
+            "weight": 1,
+            "x_extractor": {
+              "named": "leverage"
+            },
+            "y_extractor": {
+              "named": "oas_bp"
+            }
+          }
+        ],
+        "filter": {
+          "countries": [],
+          "excluded_tags": [],
+          "gics_industries": [],
+          "gics_sectors": [
+            "Energy"
+          ],
+          "market_cap_max": null,
+          "market_cap_min": null,
+          "ratings": [],
+          "required_tags": [],
+          "selectors": []
+        },
+        "multiples": [
+          "ev_ebitda"
+        ],
+        "period_basis": "ltm"
+      }
+    ],
     "title": "RelativeValueReportConfig"
   },
   {

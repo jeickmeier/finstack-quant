@@ -2,7 +2,7 @@
   "description": "Native portfolio.brinsonLinked of host-supplied SectorPeriod rows over three periods (the portfolio host-parity golden): every period's Brinson-Fachler sector effects and totals, the Carino-linked effects by sector and by effect and the compounded portfolio and benchmark returns, with the native errors of no periods, weights not summing to one and a reordered period.",
   "source": {
     "path": "finstack-quant/portfolio/tests/fixtures/host_parity.json",
-    "sha256": "36ce6262fc2c5d93c75cb2c939e99b5c45cb6549dbe59e1eef66d0eb7fa9ab11"
+    "sha256": "56f6baa66b34326ce5241739f0cb384d40b0163525d8ba0553fc41d560174889"
   },
   "inputs": {
     "periods": [

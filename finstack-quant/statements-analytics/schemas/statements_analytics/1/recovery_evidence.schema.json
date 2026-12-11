@@ -844,6 +844,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Sourced expected recovery and dated receipt.",
+  "examples": [
+    {
+      "amount": {
+        "amount": "88",
+        "currency": "USD"
+      },
+      "date": "2026-01-01",
+      "source_id": "approved-workout"
+    }
+  ],
   "properties": {
     "amount": {
       "$ref": "#/$defs/Money",

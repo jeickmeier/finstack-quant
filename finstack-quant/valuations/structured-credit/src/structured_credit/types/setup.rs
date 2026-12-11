@@ -13,8 +13,7 @@ use finstack_quant_core::money::Money;
 use serde::{Deserialize, Serialize};
 
 /// Fee structure for structured credit deals
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DealFees {
     /// Fixed trustee fee per annum; the waterfall divides it by the payment
@@ -53,8 +52,7 @@ pub struct DealFees {
 /// closing against every distribution to date, including the residual on the
 /// current payment date) reaches `hurdle_irr`, the manager takes `share`
 /// of the residual interest proceeds ahead of equity.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IncentiveFeeSpec {
     /// Equity IRR hurdle as an annual decimal (`0.12` = 12%).

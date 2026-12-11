@@ -151,12 +151,6 @@ pub(crate) enum TreeModelChoice {
     },
 }
 
-impl Default for TreeModelChoice {
-    fn default() -> Self {
-        Self::HoLee { sigma: 0.01 }
-    }
-}
-
 /// Configuration for tree-based bond pricing (callable/putable bonds, OAS).
 ///
 /// Controls the tree structure, convergence settings, and solver parameters
@@ -248,25 +242,6 @@ pub(crate) struct TreePricerConfig {
     /// Recommended: 100 for trading, 200+ for risk reports.
     pub tree_steps: usize,
 
-    /// Convergence tolerance for iterative solvers (OAS root finding).
-    ///
-    /// Default: `1e-6` (0.01 bp precision on OAS).
-    /// Tighter tolerances increase iterations but improve precision.
-    pub tolerance: f64,
-
-    /// Maximum iterations for root finding algorithms.
-    ///
-    /// The OAS solver uses Brent's method which typically converges
-    /// in 10-20 iterations. The cap prevents infinite loops on
-    /// pathological inputs.
-    pub max_iterations: usize,
-
-    /// Initial bracket size (in basis points) for the OAS root solver.
-    ///
-    /// Wider brackets handle distressed/high-spread bonds but may
-    /// slow convergence for tight spreads. Default: 1000 bp.
-    pub initial_bracket_size_bp: Option<f64>,
-
     /// Short-rate model for the pricing tree.
     ///
     /// - `HoLee` (private default): Uses the existing `ShortRateTree` path.
@@ -279,28 +254,6 @@ pub(crate) struct TreePricerConfig {
     pub oas_quote_compounding: Compounding,
     /// Per-node compounding convention for the short-rate tree.
     pub tree_compounding: Compounding,
-}
-
-impl Default for TreePricerConfig {
-    /// Private default configuration: Ho-Lee with 100 bp normal volatility and
-    /// 200 steps. Public bond pricing resolves its own model (Hull-White by
-    /// default, 100 steps) and does not use this default.
-    ///
-    /// This is appropriate for normal rate environments (2-5% rates).
-    /// For low/negative rate environments, consider lower volatility.
-    /// For BDT model, set `tree_model` to [`TreeModelChoice::BlackDermanToy`] instead.
-    fn default() -> Self {
-        Self {
-            tree_steps: 200,
-            tolerance: 1e-6,
-            max_iterations: 50,
-            initial_bracket_size_bp: Some(1000.0),
-            tree_model: TreeModelChoice::default(),
-            tree_discount_curve_id: None,
-            oas_quote_compounding: Compounding::Continuous,
-            tree_compounding: Compounding::Continuous,
-        }
-    }
 }
 
 /// Tree settings shared by both bond lattices, with no short-rate model.
@@ -514,9 +467,6 @@ fn tree_config_with_model(bond: &Bond, tree_model: TreeModelChoice) -> TreePrice
     };
     TreePricerConfig {
         tree_steps: model.tree_steps.unwrap_or(100),
-        tolerance: 1e-6,
-        max_iterations: 50,
-        initial_bracket_size_bp: Some(1000.0),
         tree_model,
         tree_discount_curve_id: model.tree_discount_curve_id.clone(),
         oas_quote_compounding: model.oas_quote_compounding,

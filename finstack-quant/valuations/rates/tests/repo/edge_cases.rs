@@ -7,7 +7,7 @@ use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_rates::repo::{CollateralSpec, Repo, RepoType};
+use finstack_quant_valuations_rates::repo::{CollateralSpec, Repo};
 use rust_decimal::Decimal;
 
 #[test]
@@ -61,8 +61,6 @@ fn test_extremely_high_haircut() {
         .start_date(date(2025, 1, 15))
         .maturity(date(2025, 4, 15))
         .haircut(0.50) // 50% haircut
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act360)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))
@@ -293,8 +291,6 @@ fn test_repo_with_multiple_currencies() {
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
         )
         .haircut(0.02)
-        .repo_type(finstack_quant_valuations_rates::repo::RepoType::Term)
-        .triparty(false)
         .discount_curve_id("USD-OIS".into())
         .build()
         .expect("explicit repo terms");
@@ -345,8 +341,6 @@ fn test_business_day_conventions() {
         .start_date(date(2025, 1, 15))
         .maturity(date(2025, 4, 15))
         .haircut(0.02)
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act360)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))
@@ -369,8 +363,6 @@ fn test_business_day_conventions() {
         .start_date(date(2025, 1, 15))
         .maturity(date(2025, 4, 15))
         .haircut(0.02)
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act360)
         .business_day_convention(BusinessDayConvention::ModifiedFollowing)
         .calendar_id_opt(Some("target2".into()))

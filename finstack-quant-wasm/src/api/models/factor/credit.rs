@@ -8,9 +8,8 @@
 //!
 //! Horizon strings accepted by the covariance forecast methods:
 //!
-//! - `"one_step"` — calibrated annualized variance unchanged.
-//! - `"unconditional"` — long-run (identical to `"one_step"` for `Sample` and
-//!   `Ewma` vol models).
+//! - `"one_step"` — calibrated annualized variance unchanged (also the long-run
+//!   variance of the `Sample` and `Ewma` vol models).
 //! - JSON string `'{"n_steps": N}'` — variance scaled by `N`.
 //! - JSON string `'{"years": Y}'` — variance scaled by the fractional year `Y`.
 //! - JSON string `'{"n_steps": N, "periods_per_year": P}'` — the same as
@@ -470,7 +469,7 @@ impl JsFactorCovarianceForecast {
     /// Returns a structured `FactorCovarianceMatrix` JavaScript object.
     ///
     /// `horizon` accepts a `VolHorizon` handle, `"one_step"`,
-    /// `"unconditional"`, `'{"n_steps": N}'`, `'{"years": Y}'`, or
+    /// `'{"n_steps": N}'`, `'{"years": Y}'`, or
     /// `'{"n_steps": N, "periods_per_year": P}'` (years = N / P).
     ///
     /// # Errors
@@ -560,7 +559,7 @@ pub struct JsVolHorizon {
 }
 
 wasm_getters!(JsVolHorizon, VolHorizon |s| {
-    /// Variant label: `"one_step"`, `"unconditional"`, `"n_steps"` or `"years"`.
+    /// Variant label: `"one_step"`, `"n_steps"` or `"years"`.
     kind -> String = s.inner.kind().to_owned();
     /// Step count when `kind` is `"n_steps"`, otherwise `undefined`.
     n -> Option<usize> = match s.inner {
@@ -582,14 +581,6 @@ impl JsVolHorizon {
     pub fn one_step() -> JsVolHorizon {
         Self {
             inner: VolHorizon::OneStep,
-        }
-    }
-
-    /// Long-run horizon: the unconditional variance of the vol model.
-    /// @returns The unconditional horizon.
-    pub fn unconditional() -> JsVolHorizon {
-        Self {
-            inner: VolHorizon::Unconditional,
         }
     }
 
@@ -625,7 +616,7 @@ impl JsVolHorizon {
     }
 
     /// Parse a horizon descriptor.
-    /// @param s - `"one_step"`, `"unconditional"`, or a JSON object string such as `'{"n_steps": 5}'` or `'{"years": 0.25}'`.
+    /// @param s - `"one_step"` or a JSON object string such as `'{"n_steps": 5}'` or `'{"years": 0.25}'`.
     /// @returns The parsed horizon.
     ///
     /// # Errors
@@ -640,7 +631,7 @@ impl JsVolHorizon {
     }
 
     /// Canonical descriptor accepted by `parse` and by the forecast methods.
-    /// @returns `"one_step"`, `"unconditional"`, `{"n_steps": N}` or `{"years": Y}`.
+    /// @returns `"one_step"`, `{"n_steps": N}` or `{"years": Y}`.
     #[wasm_bindgen(js_name = toString)]
     #[allow(clippy::inherent_to_string)]
     pub fn to_string(&self) -> String {

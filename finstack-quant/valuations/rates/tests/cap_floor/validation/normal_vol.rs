@@ -22,7 +22,6 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
-use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_rates::cap_floor::{CapFloor, CapFloorVolType, RateOptionType};
@@ -86,8 +85,6 @@ fn make_caplet(
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: finstack_quant_valuations_core::instruments::SettlementType::Cash,
         discount_curve_id: "DISC".into(),
         index_id: None,
         forward_curve_id: "FWD".into(),

@@ -2075,7 +2075,7 @@ export default [
   {
     "path": "#/$defs/d_6e267419468ca4145a4a/oneOf/21/properties/discount_curve_id",
     "source": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json#/$defs/OperationSpec/oneOf/21/properties/discount_curve_id",
-    "description": "Optional discount curve for hazard-curve recalibration.\n\nPropagated to each expanded [`OperationSpec::CurveParallelBp`].\nIf `None`, the adapter applies heuristic resolution."
+    "description": "Discount curve for par-CDS hazard-curve recalibration.\n\nAccepted only when `curve_kind` is `ParCDS`; propagated to each\nexpanded [`OperationSpec::CurveParallelBp`]. If `None`, the adapter\nresolves the discount curve from the market."
   },
   {
     "path": "#/$defs/d_6e267419468ca4145a4a/oneOf/21/properties/discount_curve_id/anyOf/0",
@@ -2248,7 +2248,7 @@ export default [
   {
     "path": "#/$defs/d_6e267419468ca4145a4a/oneOf/3/properties/discount_curve_id",
     "source": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json#/$defs/OperationSpec/oneOf/3/properties/discount_curve_id",
-    "description": "Optional explicit discount curve identifier when an operation must pair\n`curve_id` with a discounting curve (some forward/hazard bumps need one).\nIf `None`, adapters apply engine default resolution; set this when multiple\ncurves could match or you need deterministic selection."
+    "description": "Discount curve a par-CDS bump re-bootstraps the hazard curve against.\nAccepted only when `curve_kind` is `ParCDS`; validation rejects it for\nevery other kind. If `None`, the adapter resolves the discount curve\nfrom the market; set it when several curves could match."
   },
   {
     "path": "#/$defs/d_6e267419468ca4145a4a/oneOf/3/properties/discount_curve_id/anyOf/0",
@@ -2287,7 +2287,7 @@ export default [
   {
     "path": "#/$defs/d_6e267419468ca4145a4a/oneOf/4/properties/discount_curve_id",
     "source": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json#/$defs/OperationSpec/oneOf/4/properties/discount_curve_id",
-    "description": "Optional explicit discount curve identifier when an operation must pair\n`curve_id` with a discounting curve (some forward/hazard bumps need one).\nIf `None`, adapters apply engine default resolution; set this when multiple\ncurves could match or you need deterministic selection."
+    "description": "Discount curve a par-CDS bump re-bootstraps the hazard curve against.\nAccepted only when `curve_kind` is `ParCDS`; validation rejects it for\nevery other kind. If `None`, the adapter resolves the discount curve\nfrom the market; set it when several curves could match."
   },
   {
     "path": "#/$defs/d_6e267419468ca4145a4a/oneOf/4/properties/discount_curve_id/anyOf/0",

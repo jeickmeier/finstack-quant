@@ -4,6 +4,32 @@ use crate::monte_carlo::estimate::Estimate;
 use crate::monte_carlo::paths::SimulatedPath;
 use finstack_quant_core::math::stats::quantile_sorted;
 
+pub(crate) fn apply_captured_path_statistics_from_values(
+    estimate: Estimate,
+    values: &mut [f64],
+) -> finstack_quant_core::Result<Estimate> {
+    if values.is_empty() {
+        return Ok(estimate);
+    }
+
+    debug_assert!(
+        values.iter().all(|v| v.is_finite()),
+        "captured-path final_value should be finite by engine invariant; got non-finite"
+    );
+    values.sort_by(|a, b| a.total_cmp(b));
+
+    let median = quantile_sorted(values, 0.5)?.unwrap_or(f64::NAN);
+    let percentile_25 = quantile_sorted(values, 0.25)?.unwrap_or(f64::NAN);
+    let percentile_75 = quantile_sorted(values, 0.75)?.unwrap_or(f64::NAN);
+    let min = values[0];
+    let max = values[values.len() - 1];
+
+    Ok(estimate
+        .with_median(median)
+        .with_percentiles(percentile_25, percentile_75)
+        .with_range(min, max))
+}
+
 pub(crate) fn apply_captured_path_statistics(
     estimate: Estimate,
     paths: &[SimulatedPath],
@@ -13,22 +39,7 @@ pub(crate) fn apply_captured_path_statistics(
     }
 
     let mut values: Vec<f64> = paths.iter().map(|path| path.final_value).collect();
-    debug_assert!(
-        values.iter().all(|v| v.is_finite()),
-        "captured-path final_value should be finite by engine invariant; got non-finite"
-    );
-    values.sort_by(|a, b| a.total_cmp(b));
-
-    let median = quantile_sorted(&values, 0.5)?.unwrap_or(f64::NAN);
-    let percentile_25 = quantile_sorted(&values, 0.25)?.unwrap_or(f64::NAN);
-    let percentile_75 = quantile_sorted(&values, 0.75)?.unwrap_or(f64::NAN);
-    let min = values[0];
-    let max = values[values.len() - 1];
-
-    Ok(estimate
-        .with_median(median)
-        .with_percentiles(percentile_25, percentile_75)
-        .with_range(min, max))
+    apply_captured_path_statistics_from_values(estimate, &mut values)
 }
 
 #[cfg(test)]

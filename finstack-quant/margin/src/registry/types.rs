@@ -7,8 +7,8 @@ use serde::Deserialize;
 use crate::SimmVersion;
 use crate::calculators::im::schedule::{MaturityBucket, ScheduleAssetClass};
 use crate::types::{
-    CollateralAssetClass, EligibleCollateralSchedule, ImMethodology, ImParameters,
-    MarginCallTiming, MarginTenor, SimmCreditSector, SimmRiskClass, VmParameters,
+    CollateralAssetClass, EligibleCollateralSchedule, ImMethodology, ImParameters, MarginTenor,
+    SimmCreditSector, SimmRiskClass, VmParameters,
 };
 
 /// Fully resolved, ready-to-use margin registry.
@@ -17,7 +17,7 @@ use crate::types::{
 /// optional JSON overlay has been applied.
 #[derive(Debug, Clone)]
 pub(crate) struct MarginRegistry {
-    /// Workspace-wide default VM, IM, timing, and settlement settings.
+    /// Workspace-wide default VM, IM, and settlement settings.
     pub(crate) defaults: MarginDefaults,
     /// Regulatory schedule IM grids keyed by registry id such as `"bcbs_iosco"`.
     pub(crate) schedule_im: FxHashMap<String, ScheduleImSchedule>,
@@ -25,12 +25,6 @@ pub(crate) struct MarginRegistry {
     pub(crate) collateral_asset_class_defaults: FxHashMap<CollateralAssetClass, AssetClassDefault>,
     /// Eligible collateral schedules keyed by registry id.
     pub(crate) collateral_schedules: FxHashMap<String, EligibleCollateralSchedule>,
-    /// CCP conservative fallback parameters keyed by CCP identifier.
-    #[cfg(test)]
-    pub(crate) ccp: FxHashMap<String, CcpParams>,
-    /// Resolved default CCP conservative fallback parameters.
-    #[cfg(test)]
-    pub(crate) ccp_default_params: CcpParams,
     /// SIMM parameter sets keyed by registry id such as `"v2_6"`.
     pub(crate) simm: FxHashMap<String, SimmParams>,
 }
@@ -42,8 +36,6 @@ pub(crate) struct MarginDefaults {
     pub(crate) vm: VmDefaults,
     /// Initial-margin defaults split by methodology.
     pub(crate) im: ImDefaults,
-    /// Margin call timing defaults for different agreement types.
-    pub(crate) timing: TimingDefaults,
     /// Settlement defaults for cleared margin flows.
     pub(crate) cleared_settlement: ClearedSettlementDefaults,
 }
@@ -91,19 +83,6 @@ pub(crate) struct ImMethodDefaults {
     pub(crate) mta: f64,
     /// Whether the methodology assumes segregated collateral.
     pub(crate) segregated: bool,
-}
-
-/// Default timing conventions for margin calls and responses.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct TimingDefaults {
-    /// Standard bilateral timing defaults used by schema examples.
-    #[serde(rename = "standard")]
-    pub(crate) _standard: MarginCallTiming,
-    /// Regulatory VM timing defaults.
-    pub(crate) regulatory_vm: MarginCallTiming,
-    /// Cleared or CCP timing defaults.
-    pub(crate) ccp: MarginCallTiming,
 }
 
 /// Default settlement handling for cleared collateral flows.
@@ -161,12 +140,6 @@ pub(crate) struct CcpParams {
     pub(crate) mpor_days: u32,
     /// Conservative fallback margin rate as a decimal fraction.
     pub(crate) conservative_rate: f64,
-}
-
-pub(super) struct ParsedCcpRegistry {
-    pub(super) ccp: FxHashMap<String, CcpParams>,
-    #[cfg(test)]
-    pub(super) ccp_default_params: CcpParams,
 }
 
 /// Registry-backed SIMM parameter set.

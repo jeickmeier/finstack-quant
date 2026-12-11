@@ -67,7 +67,7 @@
 //! }
 //! ```
 
-use super::paths::{CashflowType, ProcessParams};
+use super::paths::ProcessParams;
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
@@ -139,25 +139,6 @@ pub trait RandomStream: Clone + Send + Sync {
     fn supports_splitting(&self) -> bool {
         true // Default: most PRNGs support splitting
     }
-
-    /// Returns whether this stream is a quasi-random (low-discrepancy) sequence.
-    ///
-    /// Returns `true` for deterministic low-discrepancy generators such as
-    /// Sobol, whose successive points are dependent by construction, and
-    /// `false` (the default) for pseudo-random generators producing i.i.d.
-    /// draws.
-    ///
-    /// The generic [`crate::monte_carlo::engine::McEngine`] rejects quasi-random streams:
-    /// it consumes draws step-by-step (destroying the per-path point
-    /// structure a low-discrepancy sequence requires) and reports an i.i.d.
-    /// Welford standard error, which is statistically invalid over dependent
-    /// QMC points (Owen 1997; Glasserman 2003, §5.4). Quasi-random pricing
-    /// belongs in [`crate::monte_carlo::pricer::path_dependent::PathDependentPricer`],
-    /// which draws one Sobol point per path and estimates the error across
-    /// independently scrambled replicates.
-    fn is_quasi_random(&self) -> bool {
-        false
-    }
 }
 
 /// Standard named keys for values stored in [`PathState`].
@@ -208,13 +189,12 @@ fn parse_indexed_spot_key(key: &str) -> Option<usize> {
 struct PathStateExtras {
     indexed_spots: SmallVec<[Option<f64>; 4]>,
     dynamic: FxHashMap<&'static str, f64>,
-    cashflows: Vec<(f64, f64, CashflowType)>,
 }
 
 /// State information for a point along a Monte Carlo path.
 ///
 /// Uses a fixed-size array for known state keys (O(1) access) and stores rarer
-/// dynamic/indexed state plus cashflows in an optional sidecar allocation.
+/// dynamic/indexed state in an optional sidecar allocation.
 #[derive(Debug, Clone)]
 pub struct PathState {
     /// Time step index (0 = initial, N = final)
@@ -241,6 +221,7 @@ impl PathState {
     }
 
     /// Create a new path state.
+    #[inline]
     pub fn new(step: usize, time: f64) -> Self {
         Self {
             step,
@@ -249,6 +230,20 @@ impl PathState {
             fixed_set: 0,
             extras: None,
             uniform_random: 0.0,
+        }
+    }
+
+    /// Reset this path state for reuse on a new path while retaining any
+    /// allocated sidecar capacity (`indexed_spots`, `dynamic`).
+    #[inline]
+    pub(crate) fn reset(&mut self, step: usize, time: f64) {
+        self.step = step;
+        self.time = time;
+        self.fixed_set = 0;
+        self.uniform_random = 0.0;
+        if let Some(extras) = self.extras.as_deref_mut() {
+            extras.indexed_spots.clear();
+            extras.dynamic.clear();
         }
     }
 
@@ -272,11 +267,13 @@ impl PathState {
     }
 
     /// Set the uniform random value for this timestep.
+    #[inline]
     pub fn set_uniform_random(&mut self, u: f64) {
         self.uniform_random = u;
     }
 
     /// Get the uniform random value for this timestep.
+    #[inline]
     pub fn uniform_random(&self) -> f64 {
         self.uniform_random
     }
@@ -316,6 +313,7 @@ impl PathState {
     }
 
     /// Set a multi-asset indexed spot without hashing a string key.
+    #[inline]
     pub fn set_indexed_spot(&mut self, index: usize, value: f64) {
         let indexed_spots = &mut self.extras_mut().indexed_spots;
         if indexed_spots.len() <= index {
@@ -324,12 +322,29 @@ impl PathState {
         indexed_spots[index] = Some(value);
     }
 
+    /// Overwrite contiguous indexed spots `0..values.len()` in one pass,
+    /// avoiding repeated length checks and sidecar borrows.
+    #[inline]
+    pub(crate) fn set_indexed_spots(&mut self, values: &[f64]) {
+        if values.is_empty() {
+            return;
+        }
+        let indexed_spots = &mut self.extras_mut().indexed_spots;
+        if indexed_spots.len() < values.len() {
+            indexed_spots.resize_with(values.len(), || None);
+        }
+        for (slot, &v) in indexed_spots.iter_mut().zip(values.iter()) {
+            *slot = Some(v);
+        }
+    }
+
     /// Update the path step index and elapsed model time together.
     ///
     /// # Arguments
     ///
     /// * `step` - Zero-based simulation event index.
     /// * `time` - Elapsed model time in years from valuation.
+    #[inline]
     pub fn set_step_time(&mut self, step: usize, time: f64) {
         self.step = step;
         self.time = time;
@@ -345,54 +360,6 @@ impl PathState {
     #[inline]
     pub fn variance(&self) -> Option<f64> {
         self.get_key(StateKey::Variance)
-    }
-
-    /// Add a cashflow to this state.
-    ///
-    /// # Arguments
-    ///
-    /// * `time` - Evaluation time in years from the model origin.
-    /// * `amount` - Finite monetary quantity in major currency units before rounding
-    pub fn add_cashflow(&mut self, time: f64, amount: f64) {
-        self.extras_mut()
-            .cashflows
-            .push((time, amount, CashflowType::Other));
-    }
-
-    /// Add a typed cashflow to this state.
-    ///
-    /// # Arguments
-    ///
-    /// * `time` - Evaluation time in years from the model origin.
-    /// * `amount` - Finite monetary quantity in major currency units before rounding
-    /// * `cf_type` - Cf type used by the algorithm, subject to the enclosing type invariants and documented units.
-    pub fn add_typed_cashflow(&mut self, time: f64, amount: f64, cf_type: CashflowType) {
-        self.extras_mut().cashflows.push((time, amount, cf_type));
-    }
-
-    /// Drain all cashflows into a callback while retaining the underlying capacity.
-    pub(crate) fn drain_cashflows<F>(&mut self, mut sink: F)
-    where
-        F: FnMut(f64, f64, CashflowType),
-    {
-        if let Some(extras) = self.extras.as_deref_mut() {
-            for (time, amount, cf_type) in extras.cashflows.drain(..) {
-                sink(time, amount, cf_type);
-            }
-        }
-    }
-
-    /// Take all cashflows from this state, leaving it empty.
-    pub fn take_cashflows(&mut self) -> Vec<(f64, f64, CashflowType)> {
-        self.extras
-            .as_deref_mut()
-            .map_or_else(Vec::new, |extras| std::mem::take(&mut extras.cashflows))
-    }
-
-    /// Get a reference to cashflows (for inspection, not taking ownership).
-    pub fn cashflows(&self) -> &[(f64, f64, CashflowType)] {
-        self.extras()
-            .map_or_else(|| &[][..], |extras| extras.cashflows.as_slice())
     }
 }
 
@@ -532,6 +499,7 @@ pub trait StochasticProcess: Send + Sync {
     /// Default mapping (suitable for GBM and Heston-like models):
     /// - `x[0]` => `SPOT`
     /// - `x[1]` => `VARIANCE` (if dim >= 2)
+    #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         // Use the indexed `set_key` fast path (array write + bitmask) rather than
         // the string-keyed `set`, which resolves the key through a per-call
@@ -591,7 +559,17 @@ pub trait ProcessMetadata: Send + Sync {
 ///
 /// This trait is intentionally safe to **call** but dangerous to **implement**.
 /// New impls must be reviewed against the proportional-diffusion contract.
-pub trait ProportionalDiffusion: StochasticProcess {}
+pub trait ProportionalDiffusion: StochasticProcess {
+    /// Optional monotonic instance identifier used by prepared discretizations
+    /// to validate process identity in `O(1)` before reusing cached step tables.
+    ///
+    /// Returns `None` by default so custom external implementations never risk
+    /// stale cross-process cache reuse.
+    #[inline]
+    fn cache_instance_id(&self) -> Option<u64> {
+        None
+    }
+}
 
 /// Indexed simulation interval passed to [`Discretization::step_at`].
 ///
@@ -759,13 +737,6 @@ pub trait Discretization<P: StochasticProcess + ?Sized>: Send + Sync {
 /// The generic [`crate::monte_carlo::engine::McEngine`] applies the caller-supplied
 /// discount factor outside the payoff.
 ///
-/// # Cashflow Capture
-///
-/// A payoff can attach diagnostic cashflows by calling
-/// [`PathState::add_cashflow`] or [`PathState::add_typed_cashflow`] during
-/// [`Payoff::on_event`]. When path capture is enabled, the engine drains those
-/// cashflows into the captured [`crate::monte_carlo::paths::PathPoint`] for that event.
-///
 /// # Examples
 ///
 /// ```rust
@@ -829,9 +800,7 @@ pub trait Payoff: Send + Sync + Clone {
 
     /// Process one path event such as a fixing, barrier check, or cashflow date.
     ///
-    /// The engine passes a mutable [`PathState`] so payoffs can record
-    /// diagnostic cashflows with [`PathState::add_cashflow`] or
-    /// [`PathState::add_typed_cashflow`]. Payoffs should read named state
+    /// The engine passes a mutable [`PathState`]. Payoffs should read named state
     /// variables from the state rather than assuming a raw process vector
     /// layout. Missing or invalid required state must be returned as an error.
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()>;
@@ -842,6 +811,28 @@ pub trait Payoff: Send + Sync + Clone {
     /// multiplies it by the run-level `discount_factor` after this method
     /// returns.
     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money>;
+
+    /// Compute the scalar `f64` amount of the undiscounted final payoff in the
+    /// specified currency, bit-identical to `self.value(currency)?.amount()`.
+    ///
+    /// The engine calls this from per-path accumulation loops so built-in
+    /// payoffs can validate finiteness and domain bounds without paying a
+    /// `f64 -> Decimal -> f64` round-trip on every path. Custom payoffs inherit
+    /// the default delegation to [`Self::value`].
+    ///
+    /// # Arguments
+    ///
+    /// * `currency` - ISO-4217 currency in which the undiscounted payoff is
+    ///   denominated and validated before extracting its scalar `f64` amount.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the same validation or conversion errors that [`Self::value`]
+    /// would return (for example non-finite or out-of-range payoff amounts).
+    #[inline]
+    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+        Ok(self.value(currency)?.amount())
+    }
 
     /// Reset all path-local state before simulating the next path.
     ///
@@ -918,37 +909,53 @@ mod tests {
     }
 
     #[test]
-    fn test_path_state_cashflows() {
-        let mut state = PathState::new(1, 0.25);
+    fn path_state_reset_clears_fixed_indexed_and_dynamic_while_retaining_capacity() {
+        let mut state = PathState::new(5, 0.5);
+        state.set_key(StateKey::Spot, 105.0);
+        state.set_key(StateKey::Variance, 0.04);
+        state.set_uniform_random(0.73);
+        state.set_indexed_spots(&[10.0, 20.0, 30.0, 40.0, 50.0]);
+        state.set("custom_key", 99.0);
 
-        assert!(state.cashflows().is_empty());
+        let extras_ptr_before = state
+            .extras
+            .as_deref()
+            .expect("extras allocated")
+            .indexed_spots
+            .as_ptr();
+        let indexed_cap_before = state
+            .extras
+            .as_deref()
+            .expect("extras allocated")
+            .indexed_spots
+            .capacity();
 
-        state.add_cashflow(0.25, 1000.0);
-        state.add_cashflow(0.25, 500.0);
+        state.reset(0, 0.0);
+        assert_eq!(state.step, 0);
+        assert_eq!(state.time, 0.0);
+        assert_eq!(state.spot(), None);
+        assert_eq!(state.variance(), None);
+        assert_eq!(state.uniform_random(), 0.0);
+        assert_eq!(state.get("spot_0"), None);
+        assert_eq!(state.get("spot_4"), None);
+        assert_eq!(state.get("custom_key"), None);
 
-        assert_eq!(state.cashflows().len(), 2);
-        assert_eq!(state.cashflows()[0], (0.25, 1000.0, CashflowType::Other));
-        assert_eq!(state.cashflows()[1], (0.25, 500.0, CashflowType::Other));
+        // Sidecar Box and heap buffer capacity are retained for zero-alloc reuse.
+        let extras = state.extras.as_deref().expect("extras retained");
+        assert_eq!(extras.indexed_spots.as_ptr(), extras_ptr_before);
+        assert_eq!(extras.indexed_spots.capacity(), indexed_cap_before);
 
-        let cashflows = state.take_cashflows();
-        assert_eq!(cashflows.len(), 2);
-        assert_eq!(cashflows[0], (0.25, 1000.0, CashflowType::Other));
-        assert_eq!(cashflows[1], (0.25, 500.0, CashflowType::Other));
+        // Overwrite with fewer spots after reset: higher slots must remain None.
+        state.set_indexed_spots(&[1.0, 2.0]);
+        assert_eq!(state.get("spot_0"), Some(1.0));
+        assert_eq!(state.get("spot_1"), Some(2.0));
+        assert_eq!(state.get("spot_2"), None);
+    }
 
-        assert!(state.cashflows().is_empty());
-
-        state.add_typed_cashflow(0.5, 2000.0, CashflowType::Interest);
-        state.add_typed_cashflow(0.5, 100.0, CashflowType::Principal);
-        assert_eq!(state.cashflows().len(), 2);
-        assert_eq!(state.cashflows()[0], (0.5, 2000.0, CashflowType::Interest));
-        assert_eq!(state.cashflows()[1], (0.5, 100.0, CashflowType::Principal));
-
-        let mut drained = Vec::new();
-        state.drain_cashflows(|time, amount, cf_type| drained.push((time, amount, cf_type)));
-        assert_eq!(drained.len(), 2);
-        assert!(state.cashflows().is_empty());
-
-        state.add_cashflow(0.75, 50.0);
-        assert_eq!(state.cashflows(), &[(0.75, 50.0, CashflowType::Other)]);
+    #[test]
+    fn path_state_set_indexed_spots_empty_slice_does_not_allocate_extras() {
+        let mut fresh = PathState::new(0, 0.0);
+        fresh.set_indexed_spots(&[]);
+        assert!(fresh.extras.is_none());
     }
 }

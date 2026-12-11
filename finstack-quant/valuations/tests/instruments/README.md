@@ -62,9 +62,9 @@ The generator deletes fixtures whose tag no longer exists, so a stale file is a
 build-output problem, not a merge conflict to resolve by hand.
 
 `coverage_manifest.toml` maps each registry tag to its persistence policy; the
-tag's fixture is `json_examples/<tag>.json`. A tag whose Rust type lacks
-`PartialEq` names the blocking field in `partial_eq_blocker`; every other tag's
-round trip is also compared with `InstrumentJson::semantic_eq`. `registry_coverage.rs` asserts the manifest, the registry,
+tag's fixture is `json_examples/<tag>.json`. A tag with
+`no_market_dependencies = true` carries a `rationale`; round trips are compared
+on canonical bytes. `registry_coverage.rs` asserts the manifest, the registry,
 and the directory agree exactly in both directions — a new instrument that is
 registered but not manifested, or manifested but not on disk, fails there.
 `scripts/check_generated_instrument_fixtures.py` (run by `mise run gen-check`)

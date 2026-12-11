@@ -2,6 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Reporting period and statement nodes for a capital structure summary.",
+  "examples": [
+    {
+      "ebitda_node": "ebitda",
+      "period": "2025Q4"
+    }
+  ],
   "properties": {
     "capex_node": {
       "description": "Optional statement node holding single-period capital expenditures\n(positive cash outflow) for `(LTM EBITDA - LTM CapEx) / LTM Cash Interest`.",

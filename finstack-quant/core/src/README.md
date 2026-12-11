@@ -20,7 +20,7 @@ inventory. Public module declarations and re-exports are in [lib.rs](lib.rs).
 | [expr/](expr/mod.rs) | Array expression AST, DAG compilation, and evaluation; period-aware statement evaluation belongs in statements. |
 | [types/](types/mod.rs) | Identifiers, rates, ratings, attributes, and shared taxonomies. |
 | [contract/](contract/mod.rs), [canonical.rs](canonical.rs), [wire.rs](wire.rs) | Load limits/diagnostics, canonical bytes, and explicit wire representations. |
-| [schema/](schema/mod.rs) | Schema assembly, registry, externalization, and projection, gated by `json-schema`. |
+| [schema/](schema/mod.rs) | Schema assembly, registry, externalization, and projection. |
 | [config.rs](config.rs), [error/](error/mod.rs), [explain.rs](explain.rs) | Caller-supplied policies, shared errors, and opt-in calculation traces. |
 | [embedded_registry.rs](embedded_registry.rs), [rating_scales.rs](rating_scales.rs) | Shared public registry loader and neutral credit-rating scales. |
 | [table.rs](table.rs) | Serializable columnar interchange; Arrow conversion belongs in arrow-interchange. |

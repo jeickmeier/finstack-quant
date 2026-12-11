@@ -1,353 +1,36 @@
 // Generated from the finstack-quant-cashflows JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type * as valuations from '../valuations/index.js';
+import type * as _common from '../_common.js';
 
-/**
- * Cashflow amortization specification.
- */
-export type AmortizationSpec =
-  | "none"
-  | {
-      linear_to: {
-        /**
-         * Target remaining principal at the end of the amortization schedule.
-         */
-        final_notional: valuations.Money;
-      };
-    }
-  | {
-      step_remaining: {
-        /**
-         * Ordered list of `(date, remaining_principal_after_date)`.
-         */
-        schedule: [valuations.DateWire, valuations.Money][];
-      };
-    }
-  | {
-      percent_of_original_per_period: {
-        /**
-         * Fraction of original notional paid per period (e.g., 0.05 = 5%).
-         */
-        pct: number;
-      };
-    }
-  | {
-      percent_of_remaining_per_period: {
-        /**
-         * Fraction of the outstanding principal paid per period (e.g.,
-         * 0.025 = 2.5%), in `[0, 1]`.
-         */
-        pct: number;
-      };
-    }
-  | {
-      linear_between: {
-        /**
-         * Economic end of amortization (full repayment), which must be an
-         * actual coupon accrual boundary on or before the effective terminal
-         * accrual date. Cash settlement may follow this date due to payment lag.
-         */
-        end: valuations.DateWire;
-        /**
-         * Economic amortization start, on or after issue; installments fall
-         * on coupon accrual boundaries strictly after it.
-         */
-        start: valuations.DateWire;
-      };
-    }
-  | {
-      custom_principal: {
-        /**
-         * List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
-         */
-        items: [valuations.DateWire, valuations.Money][];
-      };
-    }
-  | {
-      level_payment: {
-        /**
-         * Optional total amortization period count (must be at least the number
-         * of active coupon boundaries; values greater than the active count
-         * leave a natural balloon redeemed as `CFKind::Notional` at maturity).
-         * Mutually exclusive with `final_notional`.
-         */
-        amortization_periods?: number | null;
-        /**
-         * Optional economic end of level-payment amortization (defaults to the
-         * terminal coupon accrual boundary).
-         */
-        end?: valuations.DateWire | null;
-        /**
-         * Optional target remaining balloon principal at `end`. Mutually
-         * exclusive with `amortization_periods`. Defaults to zero when neither
-         * is set.
-         */
-        final_notional?: valuations.Money | null;
-        /**
-         * Policy for floating-rate resets and step-up coupon changes. Defaults
-         * to [`LevelPaymentResetPolicy::ReamortizeOnReset`].
-         */
-        reset_policy?: LevelPaymentResetPolicy;
-        /**
-         * Optional economic amortization start (interest-only grace period ends
-         * on `start`; installments fall on coupon boundaries strictly after it).
-         * Defaults to the issue date.
-         */
-        start?: valuations.DateWire | null;
-      };
-    }
-  | {
-      weighted_schedule: {
-        /**
-         * Optional economic end of weighted amortization (defaults to the
-         * terminal coupon accrual boundary).
-         */
-        end?: valuations.DateWire | null;
-        /**
-         * Optional target remaining principal after the weighted schedule
-         * completes. Defaults to zero.
-         */
-        final_notional?: valuations.Money | null;
-        /**
-         * Optional economic amortization start (grace/IO period ends on `start`;
-         * weights apply to coupon boundaries strictly after it). Defaults to
-         * the issue date.
-         */
-        start?: valuations.DateWire | null;
-        /**
-         * Non-negative period weights aligned 1-to-1 with active coupon
-         * boundaries in `(start, end]`. Must be non-empty with strictly
-         * positive sum.
-         */
-        weights: number[];
-      };
-    };
-/**
- * Policy controlling how [`AmortizationSpec::LevelPayment`] responds to
- * coupon rate changes (floating-rate resets or step-up coupon steps).
- */
-export type LevelPaymentResetPolicy = "reamortize_on_reset" | "fixed_payment_cap_zero" | "fixed_payment_negative_amort";
-/**
- * Enumeration of cash-flow kinds for classification and ordering.
- *
- * Used to distinguish between different types of cashflows for
- * proper sequencing, risk calculation, and accounting treatment.
- *
- * # Sign Convention
- *
- * The enum itself is **view agnostic**: individual instruments are
- * responsible for mapping these kinds into a holder or issuer view.
- * By convention in this crate:
- *
- * | Kind | Holder View (Long) | Issuer View (Short) |
- * |------|-------------------|---------------------|
- * | Interest (Fixed/Float) | Positive (receive) | Negative (pay) |
- * | Notional (initial) | Negative (pay) | Positive (receive) |
- * | Notional (final) | Positive (receive) | Negative (pay) |
- * | Amortization | Positive (receive) | Negative (pay) |
- * | PIK | Increases notional | Increases liability |
- * | Fee | Negative (pay) | Positive (receive) |
- *
- * When constructing cashflow schedules, instruments should apply the appropriate
- * sign based on the economic perspective being represented.
- *
- * # Cashflow Categories
- *
- * Variants are grouped by category:
- * - **Interest**: `Fixed`, `Floating`, `Stub`
- * - **Inflation**: `InflationCoupon`
- * - **Fees**: `Fee`, `CommitmentFee`, `UsageFee`, `FacilityFee`, `LcFee`, `FrontingFee`
- * - **Principal**: `Notional`, `PIK`, `Amortization`, `PrePayment`
- * - **Revolving**: `RevolvingDraw`, `RevolvingRepayment`
- * - **Credit Events**: `DefaultedNotional`, `Recovery`
- * - **Margin/Collateral**: `InitialMarginPost`, `VariationMarginPay`, etc.
- *
- * # Labels
- *
- * `Display`, `FromStr`, and serde share one snake_case label per kind
- * (`"fixed"`, `"floating"`, `"pre_payment"`). `FromStr` is ASCII
- * case-insensitive and ignores surrounding whitespace; serde accepts only
- * the canonical label.
- */
-export type CFKind =
-  | "fixed"
-  | "floating"
-  | "inflation_coupon"
-  | "fee"
-  | "commitment_fee"
-  | "usage_fee"
-  | "facility_fee"
-  | "lc_fee"
-  | "fronting_fee"
-  | "notional"
-  | "pik"
-  | "amortization"
-  | "pre_payment"
-  | "revolving_draw"
-  | "revolving_repayment"
-  | "defaulted_notional"
-  | "recovery"
-  | "accrued_on_default"
-  | "protection_payment"
-  | "stub"
-  | "initial_margin_post"
-  | "initial_margin_return"
-  | "variation_margin_receive"
-  | "variation_margin_pay"
-  | "margin_interest"
-  | "collateral_substitution_in"
-  | "collateral_substitution_out"
-  | "derivative_settlement";
-/**
- * Coupon cashflow type for fixed/floating coupons.
- *
- * - `Cash`: 100% paid in cash.
- * - `PIK`: 100% capitalized into principal.
- * - `Split { cash_fraction, pik_fraction }`: decimal shares (summing to 1) of
- *   the coupon amount paid in cash and capitalized.
- */
-export type CouponType =
-  | "cash"
-  | "pik"
-  | {
-      split: {
-        /**
-         * Fraction of the coupon paid in cash, expressed as a decimal share in
-         * `[0, 1]`.
-         */
-        cash_fraction: valuations.DecimalWire;
-        /**
-         * Fraction of the coupon capitalized as PIK, expressed as a decimal
-         * share in `[0, 1]`.
-         */
-        pik_fraction: valuations.DecimalWire;
-      };
-    };
-/**
- * How the fixings of one accrual period combine into the period rate.
- *
- * One canonical enum for every floating leg and coupon: swaps, basis and
- * cross-currency legs, TRS financing, IR futures, FRN / loan / structured
- * credit coupons.
- *
- * | Variant | Period rate | Typical use |
- * |---------|-------------|-------------|
- * | `simple` | One term fixing / forward over the period | EURIBOR, Term SOFR, legacy IBOR |
- * | `simple_average` | `(Σ rᵢ·dᵢ) / D` of daily overnight fixings | Averaged overnight loans, Fed-Funds futures |
- * | `compounded_in_arrears` | `[∏(1 + rᵢ·dᵢ/B) − 1]·B/D` | SOFR / SONIA / €STR / TONA OIS (lookback 0) |
- * | `compounded_with_observation_shift` | as above, observations and weights shifted | ISDA 2021 observation shift |
- * | `compounded_with_rate_cutoff` | as above, last fixings frozen | ARRC lockout / SWPM "Rate Cut-Off Days" |
- *
- * Day counts are business days and must be non-negative.
- *
- * # References
- *
- * - ISDA 2021 Definitions, compounded RFR conventions `docs/REFERENCES.md#isda-2021-definitions`
- * - ARRC (2020). "SOFR: A User's Guide." `docs/REFERENCES.md#arrc-sofr-users-guide`
- * - BoE SONIA conventions `docs/REFERENCES.md#boe-sonia-key-features`
- */
-export type FloatingLegCompounding =
-  | "simple"
-  | "simple_average"
-  | {
-      compounded_in_arrears: {
-        /**
-         * Business days by which observation dates move backward while the
-         * day-count weights stay on the original accrual dates ("lookback
-         * without observation shift", ISDA 2021 / ARRC). `0` is plain
-         * in-arrears, the cleared-OIS convention.
-         */
-        lookback_days: number;
-      };
-    }
-  | {
-      compounded_with_observation_shift: {
-        /**
-         * Business days to shift both observation dates and weights.
-         */
-        shift_days: number;
-      };
-    }
-  | {
-      compounded_with_rate_cutoff: {
-        /**
-         * Business days before period end over which the rate is frozen.
-         */
-        cutoff_days: number;
-      };
-    };
-/**
- * Where overnight index floors/caps are applied for daily-compounded rates.
- */
-export type OvernightIndexConstraintApplication = "daily" | "period";
-/**
- * Roll-date rule applied when generating schedule anchors.
- *
- * Selects the core `ScheduleBuilder` date-generation mode.
- *
- * # Variants
- *
- * - **`None`**: plain tenor stepping from the schedule boundaries (default).
- * - **`Imm`**: the IMM roll convention (FpML `IMM`). Regular periods roll on
- *   the third Wednesday of Mar/Jun/Sep/Dec at the schedule `frequency`, which
- *   must be a whole number of quarters; the `stub` rule picks forward or
- *   backward generation and short or long stubs, as in
- *   `ScheduleBuilder::imm`. The contractual start and maturity are always
- *   kept, so an off-cycle date becomes a stub period, and a schedule with no
- *   IMM date strictly inside it is a single period.
- *
- * There is no generic CDS grid: a CDS product selects its own named date
- * regime (record CALIBRATION-FRAMEWORK-007, O7).
- *
- * An IMM roll grid cannot be combined with `end_of_month`. Third-Wednesday
- * IMM with ACT/ACT ICMA is rejected because the available ICMA reference
- * calculation requires nominal month-grid coupons.
- *
- * # References
- *
- * - `docs/REFERENCES.md#isda-cds-standard-model`
- * - CME IMM date rules (third Wednesday of the contract month)
- */
-export type RollRule = "none" | "imm";
-/**
- * Stub period handling when start/end dates don't align with payment frequency.
- *
- * Controls how schedules are generated when the start and end dates don't
- * divide evenly by the payment frequency, resulting in an irregular period
- * (stub) at the beginning or end of the schedule.
- *
- * # Variants
- *
- * - **`None`**: No stub allowed (default). Generates regular periods from
- *   start to end and returns an error
- *   ([`InputError::NonIntegerScheduleTenor`]) when the dates don't divide
- *   evenly by the frequency. Use a stub variant for misaligned schedules.
- *
- * [`InputError::NonIntegerScheduleTenor`]: crate::InputError::NonIntegerScheduleTenor
- * - **`ShortFront`**: Short stub period at the start. Schedule is built
- *   backward from the end date, creating a short first period.
- * - **`ShortBack`**: Short stub period at the end. Schedule is built forward
- *   from the start date, creating a short final period.
- * - **`LongFront`**: Long stub period at the start. Combines the first two
- *   periods into a single longer period.
- * - **`LongBack`**: Long stub period at the end. Combines the last two periods
- *   into a single longer period.
- *
- * # Financial Context
- *
- * Stub conventions are important for:
- * - Interest accrual calculations (short/long first coupons)
- * - Cash flow present value computations
- * - Matching market conventions for specific instruments
- *
- * # See Also
- *
- * - [`ScheduleBuilder::stub_rule`] to configure stub behavior
- */
-export type StubKind = "none" | "short_front" | "short_back" | "long_front" | "long_back";
-/**
- * Meaning of the emitted schedule relative to pricing and waterfall policy.
- */
-export type CashflowRepresentation = "contractual" | "projected" | "placeholder" | "no_residual";
+export type {
+  AmortizationSpec,
+  CFKind,
+  CashFlow,
+  CashFlowAccrual,
+  CashFlowMeta,
+  CashFlowSchedule,
+  CashflowRepresentation,
+  CouponType,
+  DayCountContextState,
+  DefaultModelSpec,
+  FixedCouponSpec,
+  FloatingCouponSpec,
+  FloatingLegCompounding,
+  FloatingRateSpec,
+  LevelPaymentResetPolicy,
+  Notional,
+  OvernightCoupon,
+  OvernightIndexConstraintApplication,
+  PrepaymentApplicationOrder,
+  PrepaymentModelSpec,
+  ProjectedFixing,
+  RateSpec,
+  RecoveryModelSpec,
+  RollRule,
+  ScheduleParams,
+  StepUpCouponSpec,
+  StubKind,
+} from '../_common.js';
+
 /**
  * One canonical coupon-program instruction.
  */
@@ -357,73 +40,73 @@ export type CouponLegSpec =
       /**
        * Canonical fixed coupon specification.
        */
-      spec: FixedCouponSpec;
+      spec: _common.FixedCouponSpec;
     }
   | {
       kind: "floating";
       /**
        * Canonical floating coupon specification.
        */
-      spec: FloatingCouponSpec;
+      spec: _common.FloatingCouponSpec;
     }
   | {
       kind: "step_up";
       /**
        * Canonical step-up coupon specification.
        */
-      spec: StepUpCouponSpec;
+      spec: _common.StepUpCouponSpec;
     }
   | {
       /**
        * Exclusive window end.
        */
-      end: valuations.DateWire;
+      end: _common.DateWire;
       kind: "fixed_window";
       /**
        * Fixed coupon specification for the window.
        */
-      spec: FixedCouponSpec;
+      spec: _common.FixedCouponSpec;
       /**
        * Inclusive window start.
        */
-      start: valuations.DateWire;
+      start: _common.DateWire;
     }
   | {
       /**
        * Exclusive window end.
        */
-      end: valuations.DateWire;
+      end: _common.DateWire;
       kind: "floating_window";
       /**
        * Floating coupon specification for the window.
        */
-      spec: FloatingCouponSpec;
+      spec: _common.FloatingCouponSpec;
       /**
        * Inclusive window start.
        */
-      start: valuations.DateWire;
+      start: _common.DateWire;
     }
   | {
       /**
        * Fixed coupon rate, settlement type, and schedule before the switch.
        */
-      fixed: FixedCouponSpec;
+      fixed: _common.FixedCouponSpec;
       /**
        * Floating coupon specification after the switch.
        */
-      floating: FloatingCouponSpec;
+      floating: _common.FloatingCouponSpec;
       kind: "fixed_to_float";
       /**
        * Date on which the floating leg begins.
        */
-      switch: valuations.DateWire;
+      switch: _common.DateWire;
     }
   | {
       /**
        * Base floating specification; its `spread_bp` applies from issue
        * until the first step.
        */
-      base: FloatingCouponSpec;
+      base: _common.FloatingCouponSpec;
       kind: "floating_margin_program";
       /**
        * Margin steps in strictly increasing date order; each spread applies
@@ -444,11 +127,11 @@ export type FeeSpec =
         /**
          * Fee amount in currency units.
          */
-        amount: valuations.Money;
+        amount: _common.Money;
         /**
          * Payment date of the fixed fee.
          */
-        date: valuations.DateWire;
+        date: _common.DateWire;
       };
     }
   | {
@@ -465,12 +148,12 @@ export type FeeSpec =
          * Fee quote in basis points per annum, stored as `Decimal` to preserve
          * the quoted value exactly.
          */
-        bp: valuations.DecimalWire;
+        bp: _common.DecimalWire;
         /**
          * Business-day convention applied to generated fee dates. Required:
          * there is no default convention.
          */
-        business_day_convention: valuations.BusinessDayConvention;
+        business_day_convention: _common.BusinessDayConvention;
         /**
          * Holiday calendar identifier used with `business_day_convention`.
          *
@@ -480,16 +163,16 @@ export type FeeSpec =
         /**
          * Day-count convention used to annualize the fee accrual.
          */
-        day_count: valuations.DayCount;
+        day_count: _common.DayCount;
         /**
          * Accrual and payment frequency for the fee schedule.
          */
-        frequency: valuations.Tenor;
+        frequency: _common.Tenor;
         /**
          * Stub-handling rule for irregular first or last fee periods
          * (`ShortFront` when omitted from the wire form).
          */
-        stub?: StubKind;
+        stub?: _common.StubKind;
       };
     };
 /**
@@ -506,7 +189,7 @@ export type FeeBase =
         /**
          * Total facility commitment used to compute the undrawn amount.
          */
-        commitment: valuations.Money;
+        commitment: _common.Money;
       };
     };
 /**
@@ -517,16 +200,16 @@ export type PaymentProgramSpec =
       /**
        * Exclusive window end.
        */
-      end: valuations.DateWire;
+      end: _common.DateWire;
       kind: "window";
       /**
        * Settlement behavior active in the window.
        */
-      split: CouponType;
+      split: _common.CouponType;
       /**
        * Inclusive window start.
        */
-      start: valuations.DateWire;
+      start: _common.DateWire;
     }
   | {
       kind: "program";
@@ -535,12 +218,6 @@ export type PaymentProgramSpec =
        */
       steps: PaymentStepSpec[];
     };
-/**
- * Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
- * cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
- * scheduled amortization installments.
- */
-export type PrepaymentApplicationOrder = "inverse_order" | "pro_rata" | "forward_order";
 /**
  * Whether the builder emits issue-funding and maturity-redemption notionals.
  *
@@ -561,119 +238,6 @@ export type PrincipalExchange = "none" | "initial_and_final";
  * How caller-supplied CFADS observations align to coupon / debt-service periods.
  */
 export type CfadsAlignment = "exact" | "aggregate_by_period";
-/**
- * Cashflow default-model specification.
- */
-export type DefaultModelSpec =
-  | {
-      /**
-       * Annual decimal CDR in `[0, 1]`.
-       */
-      cdr: number;
-      curve: "constant";
-    }
-  | {
-      curve: "sda";
-      /**
-       * Speed multiplier (1.0 = 100% SDA)
-       */
-      speed_multiplier: number;
-    }
-  | {
-      curve: "vector";
-      /**
-       * Annual CDR per month of seasoning as decimals, month 1 first.
-       */
-      monthly_cdr: number[];
-    }
-  | {
-      /**
-       * Cumulative net loss in percent of the original balance per month
-       * of seasoning (`1.5` = 1.5%), non-decreasing, month 1 first; the
-       * last value is held.
-       */
-      cumulative_net_loss_pct: number[];
-      curve: "cumulative_loss";
-      /**
-       * Loss severity as a decimal fraction of defaulted par in `(0, 1]`.
-       */
-      severity: number;
-    }
-  | {
-      /**
-       * Nonnegative relative weights by seasoning year. At least one weight must
-       * be positive. For instance, `[1, 3]` allocates 25% and 75%.
-       */
-      annual_weights: number[];
-      /**
-       * Lifetime defaults as a decimal fraction of the original balance.
-       */
-      cumulative_default_rate: number;
-      curve: "timing";
-    };
-/**
- * Cashflow prepayment-model specification.
- */
-export type PrepaymentModelSpec =
-  | {
-      /**
-       * Annual decimal CPR in `[0, 1]`.
-       */
-      cpr: number;
-      curve: "constant";
-    }
-  | {
-      curve: "psa";
-      /**
-       * Speed multiplier (1.0 = 100% PSA)
-       */
-      speed_multiplier: number;
-    }
-  | {
-      curve: "cmbs_lockout";
-      /**
-       * Number of months with zero prepayment (e.g., 60 for 5-year lockout)
-       */
-      lockout_months: number;
-      /**
-       * Annual decimal CPR after lockout, in `[0, 1]`.
-       */
-      post_lockout_cpr: number;
-    }
-  | {
-      curve: "abs";
-      /**
-       * Monthly prepayment as a decimal fraction of the original balance
-       * (`0.015` = 1.5% ABS).
-       */
-      speed: number;
-    }
-  | {
-      curve: "vector";
-      /**
-       * Annual CPR per month of seasoning as decimals, month 1 first.
-       */
-      monthly_cpr: number[];
-    };
-/**
- * Contractual coupon of a loan facility or note: a fixed all-in rate or a
- * floating index plus spread.
- *
- * Shared by the valuations term loan, revolving credit facility, asset-backed
- * facility and structured-credit tranche coupons.
- */
-export type RateSpec =
-  | {
-      fixed: {
-        /**
-         * Annual rate as a decimal (`0.06` = 6%).
-         */
-        rate: number;
-      };
-    }
-  | {
-      floating: FloatingRateSpec;
-    };
 /**
  * Which sizing constraint determined [`SculptedDebtResult::sized_principal`].
  */
@@ -697,7 +261,7 @@ export type TargetDscrSpec =
       /**
        * Ordered `(effective_date, target_dscr)` step pairs.
        */
-      schedule: [valuations.DateWire, number][];
+      schedule: [_common.DateWire, number][];
       type: "stepped";
     };
 
@@ -716,7 +280,7 @@ export interface AccrualConfig {
    * [`InputError::MissingFrequencyForActActIsma`](finstack_quant_core::InputError::MissingFrequencyForActActIsma);
    * Other day counts use their own contractual context.
    */
-  frequency?: valuations.Tenor | null;
+  frequency?: _common.Tenor | null;
 }
 /**
  * Ex-coupon rule applied to coupon flows.
@@ -731,7 +295,7 @@ export interface ExCouponRule {
    * - `Some(id)`: Subtract N business days from payment date.
    * - `None`: Subtract N calendar days from payment date.
    */
-  calendar_id?: valuations.Id | null;
+  calendar_id?: _common.Id | null;
   /**
    * Number of days from the first ex-dividend settlement date to payment.
    *
@@ -740,556 +304,13 @@ export interface ExCouponRule {
   days_before_coupon: number;
 }
 /**
- * A single dated cash-flow (payment or reset).
- *
- * Represents a monetary flow at a specific date with metadata
- * for proper classification and risk calculation.
- *
- * Deserialization validates the row (record CORE-CONVENTIONS-015 #10), so no
- * wire format can create an invalid cashflow.
- */
-export interface CashFlow {
-  /**
-   * Optional contractual accrual metadata owned by this flow.
-   */
-  accrual?: CashFlowAccrual | null;
-  /**
-   * Accrual factor used for coupon amount and sensitivity.
-   */
-  accrual_factor: number;
-  /**
-   * Monetary amount including its currency.
-   */
-  amount: valuations.Money;
-  /**
-   * Payment date (or payment date for principal/fee, or reset date for `CFKind::Floating`).
-   */
-  date: valuations.DateWire;
-  /**
-   * Category/kind of cash-flow.
-   */
-  kind: CFKind;
-  /**
-   * Economic date of the principal movement, independent of cash payment.
-   * Required with `principal_delta` on every principal-like row and absent
-   * otherwise; there is no payment-date fallback. PIK and write-down rows
-   * are dated at it (record CORE-CONVENTIONS-015 #6).
-   */
-  principal_date?: valuations.DateWire | null;
-  /**
-   * Explicit change in outstanding principal, in the cashflow currency.
-   * Positive increases outstanding. Required on every principal-like row
-   * (zero included) and absent on every other kind; nothing is inferred
-   * from the amount or kind (record CORE-CONVENTIONS-015 #4, #5).
-   */
-  principal_delta?: valuations.Money | null;
-  /**
-   * Effective rate used to calculate this cashflow (None if not rate-based or unknown).
-   *
-   * For interest/fees: the annual rate used in the calculation
-   * For notional/amortization/PIK: typically None
-   *
-   * This is stored at cashflow creation time when available.
-   * For instruments with intra-period events (e.g., revolving credit with draws/repays),
-   * this may represent a time-weighted average rate across sub-periods.
-   * Serialization rejects non-finite rates instead of encoding them as absent.
-   */
-  rate?: number | null;
-  /**
-   * Optional index reset date (for floating coupons).
-   */
-  reset_date?: valuations.DateWire | null;
-}
-/**
- * Contractual accrual metadata attached to one cashflow.
- *
- * Deserialization validates the slice (record CORE-CONVENTIONS-015 #10).
- */
-export interface CashFlowAccrual {
-  /**
-   * The complete day-count context the accrual factor was calculated with
-   * (record CORE-CONVENTIONS-015 #7): the calendar for calendar-dependent
-   * conventions (BUS/252 requires it; joint calendars use `+`), the coupon
-   * frequency and the regular ICMA reference period or full ACT/365L coupon
-   * bounds (`coupon_period`, retained for every subinterval of that
-   * coupon), and whether `end` is the instrument termination date for the
-   * 30E/360 ISDA February exception (`None` is unspecified, which that
-   * convention rejects).
-   */
-  context: DayCountContextState;
-  /**
-   * Original payment-period accrual when this row represents only a component.
-   */
-  coupon_period?: CashFlowAccrual | null;
-  /**
-   * Day-count convention used for the accrual factor.
-   */
-  day_count: valuations.DayCount;
-  /**
-   * Contractual accrual-period end date.
-   */
-  end: valuations.DateWire;
-  /**
-   * Consecutive nominal boundaries for a coupon spanning multiple ICMA reference periods.
-   */
-  nominal_dates?: valuations.DateWire[];
-  /**
-   * Projected index rate before spread, gearing, caps, or floors.
-   * Serialization rejects non-finite rates instead of encoding them as absent.
-   */
-  projected_index_rate?: number | null;
-  /**
-   * Contractual accrual-period start date.
-   */
-  start: valuations.DateWire;
-}
-/**
- * Serializable snapshot of [`DayCountContext`] state for persistence and interchange.
- *
- * This struct captures the optional context parameters (calendar, frequency, business-day basis)
- * needed to reconstruct a [`DayCountContext`] at runtime using the built-in calendar lookup.
- * `Default` is the empty context (no calendar, frequency, basis, coupon
- * period or termination status), the snapshot of
- * [`DayCountContext::default`].
- */
-export interface DayCountContextState {
-  /**
-   * Optional custom business-day divisor (defaults to 252 when `None`).
-   */
-  bus_basis?: number | null;
-  /**
-   * Optional calendar code (e.g. "target2").
-   */
-  calendar_id?: string | null;
-  /**
-   * Optional unadjusted regular ICMA reference period or ACT/365L enclosing
-   * coupon `(start, end)`, serialized as two ISO dates.
-   *
-   * Required for exact ICMA accrual on round-trip. `None` selects the
-   * frequency-only ICMA calculation path; ACT/365L requires these dates.
-   *
-   * @minItems 2
-   * @maxItems 2
-   */
-  coupon_period?: [valuations.DateWire, valuations.DateWire] | null;
-  /**
-   * Whether the later accrual endpoint is the contractual termination
-   * date; `None` (omitted or `null` on the wire) means unspecified, which
-   * 30E/360 ISDA rejects.
-   */
-  end_is_termination_date?: boolean | null;
-  /**
-   * Optional coupon frequency, required for ACT/ACT ISMA.
-   */
-  frequency?: valuations.Tenor | null;
-}
-/**
- * Metadata shared by an entire cashflow schedule.
- *
- * Carries the representation tag, the issue and maturity dates, projected
- * fixings for time rolls, and two informational fields (`calendar_ids`,
- * `commitment`) that no Rust engine reads.
- */
-export interface CashFlowMeta {
-  /**
-   * Holiday calendar IDs used for schedule adjustments.
-   *
-   * Informational: carried through merge and host views, but no Rust
-   * engine reads it; accrual uses each flow's `accrual.calendar_id`.
-   */
-  calendar_ids: string[];
-  /**
-   * Total facility commitment for revolving and delayed-draw facilities;
-   * `None` for instruments without one.
-   *
-   * Informational: carried through merge and host views, but no Rust
-   * engine reads it.
-   */
-  commitment?: valuations.Money | null;
-  /**
-   * Issue date of the instrument.
-   *
-   * Used to validate that interest-bearing payments fall on or after issue.
-   * Merging schedules retains the date only when every input agrees. Each
-   * cash coupon carries its own accrual dates for quotation.
-   */
-  issue_date?: valuations.DateWire | null;
-  /**
-   * Contractual maturity date, distinct from an adjusted final payment date.
-   */
-  maturity?: valuations.DateWire | null;
-  /**
-   * Original overnight parents used to replay earned interest at an exercise cutoff.
-   */
-  overnight_coupons?: OvernightCoupon[];
-  /**
-   * Raw index observations used by projected floating coupons, before spread,
-   * gearing, caps and floors; retained for deterministic time-roll fixings.
-   */
-  projected_fixings?: ProjectedFixing[];
-  /**
-   * Meaning of the schedule relative to waterfall policy.
-   */
-  representation?: CashflowRepresentation;
-  /**
-   * Whether this collection contains native cash/events without a tracked principal
-   * account. Its representative notional supplies display currency only.
-   */
-  untracked_principal?: boolean;
-}
-/**
- * An original overnight coupon retained for cutoff-specific exercise claims.
- */
-export interface OvernightCoupon {
-  /**
-   * Original accrual period with its complete contractual day-count context.
-   */
-  accrual: CashFlowAccrual;
-  /**
-   * Currency of the funded balance to which the overnight rate applies.
-   */
-  currency: valuations.Currency;
-  /**
-   * Cash settlement date for this parent; PIK capitalizes on its accrual end.
-   */
-  payment_date: valuations.DateWire;
-  /**
-   * Effective contractual rate, observation conventions and cash/PIK split.
-   */
-  spec: FloatingCouponSpec;
-}
-/**
- * Floating coupon specification (composes FloatingRateSpec).
- *
- * Used by the cashflow builder for instruments with floating rate coupons.
- * Embeds the canonical `FloatingRateSpec` for rate projection and adds
- * coupon-specific settings like payment frequency and PIK behavior.
- */
-export interface FloatingCouponSpec {
-  /**
-   * Whether accrual-period boundaries are business-day adjusted with
-   * `business_day_convention`.
-   *
-   * - `false` (default, bond convention): accrual periods run between the
-   *   unadjusted schedule anchors; only payment dates roll.
-   * - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
-   *   both accrual-period boundaries are rolled with `business_day_convention` before year
-   *   fractions and overnight observation windows are computed. The swap
-   *   presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-   *   [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-   *   `true`.
-   *
-   * Serialized only when `true`, so existing wire payloads are unchanged.
-   */
-  adjust_accrual_dates?: boolean;
-  /**
-   * Business-day convention applied when rolling **payment dates** onto
-   * valid business days.
-   *
-   * Accrual boundaries are left unadjusted (bond/ICMA convention) unless
-   * [`Self::adjust_accrual_dates`] is `true`, in which case the same
-   * convention also rolls both accrual-period boundaries (swap/ISDA 2006
-   * §4.10 convention). Required: there is no default convention.
-   */
-  business_day_convention: valuations.BusinessDayConvention;
-  /**
-   * Holiday calendar identifier used together with `business_day_convention`.
-   *
-   * Use `"weekends_only"` when only Saturday/Sunday adjustment is needed.
-   */
-  calendar_id: valuations.Id;
-  /**
-   * Coupon type (Cash/PIK/Split).
-   */
-  coupon_type?: CouponType;
-  /**
-   * Day-count convention used to convert each generated accrual period into a
-   * year fraction.
-   */
-  day_count: valuations.DayCount;
-  /**
-   * Whether end-of-month rolling should be preserved when generating the
-   * schedule.
-   *
-   * Incompatible with explicit IMM roll rules. With ACT/ACT ICMA, the
-   * regular grid anchor must be month-end: maturity for front stubs, or
-   * start for back stubs and schedules without stubs. An irregular opposite
-   * endpoint remains supported.
-   */
-  end_of_month?: boolean;
-  /**
-   * Accrual and payment frequency used to generate the schedule boundaries.
-   */
-  frequency: valuations.Tenor;
-  /**
-   * Payment lag in business days after the adjusted accrual end date.
-   */
-  payment_lag_days?: number;
-  /**
-   * Floating rate specification (contains index, spread, floor, cap, etc).
-   */
-  rate_spec: FloatingRateSpec;
-  /**
-   * Roll-date rule for schedule anchors (plain or standard IMM grid).
-   *
-   * [`RollRule::None`] (default) keeps plain tenor stepping.
-   * [`RollRule::Imm`] rolls on IMM dates at `frequency` with `stub`;
-   * See [`RollRule`].
-   *
-   * Serialized only when not `None`, so existing wire payloads are
-   * unchanged.
-   */
-  roll_rule?: RollRule;
-  /**
-   * Stub-handling rule used when the start/end dates do not fit an exact
-   * whole number of periods.
-   */
-  stub?: StubKind;
-}
-/**
- * Canonical floating rate specification for all instruments.
- *
- * Used by bonds, swaps, credit facilities, and structured products.
- * All instruments should compose this type rather than defining their own
- * floating rate specifications.
- *
- * # Rate Calculation
- *
- * The all-in rate is computed as:
- * 1. Look up forward rate from `forward_curve_id` curve for the accrual period
- * 2. Apply `index_floor_bp` / `index_cap_bp` to the index rate (if specified),
- *    BEFORE adding spread
- * 3. Combine with `spread_bp` and `gearing`: `(index + spread) * gearing` by
- *    default, `index * gearing + spread` when `gearing_includes_spread` is false
- * 4. Apply `all_in_floor_bp` / `all_in_cap_bp` to the result (if specified),
- *    AFTER spread and gearing
- *
- * Default formula: `all_in_bounds(gearing * (index_bounds(index) + spread))`
- *
- * # Negative Rate Handling
- *
- * Negative index rates are supported and will flow through calculations
- * unless constrained by floors. For markets with negative rates (EUR, JPY, CHF):
- *
- * - Set `index_floor_bp: Some(0.0)` to floor the index at zero
- * - Set `all_in_floor_bp: Some(0.0)` to floor the total coupon at zero
- * - Omit floors to allow negative coupons (rare but valid in some structures)
- *
- * The implementation does not reject negative rates; the policy is controlled
- * by the floor configuration.
- *
- * # Seasoned Instruments (Historical Fixings)
- *
- * Historical fixings **are supported** via the `MarketContext`: store a
- * `ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see
- * `finstack_quant_core::market_data::fixings`) containing realized index
- * observations. Observation dates strictly before the valuation cutoff then
- * resolve from that series instead of the curve. The cutoff is the forward
- * curve base date under `build` and the valuation date under `build_as_of`:
- *
- * - **Overnight observations** (compounded/averaged paths) use exact-date
- *   lookup on the index's fixing business days. Weekend and holiday carry
- *   comes from each observation's accrual-day weight, so a missing required
- *   business-day fixing is an error rather than reuse of an older fixing.
- *   A partially seasoned compounding window mixes realized fixings and
- *   curve-projected forwards with identical `(rate, days)` weighting.
- * - **Term-rate resets** use exact-date lookup on the (business-day
- *   adjusted) reset date — a term rate fixes on a specific published date.
- *   The fixing is the index rate only; gearing/spread/floors/caps apply on
- *   top exactly as for projected rates.
- *
- * An observation exactly on the cutoff prefers a published same-day fixing
- * when the series has one, otherwise projects on the curve clock.
- *
- * Published observations must be supplied exactly. Only pending observations
- * use a projection curve; missing dependencies are reported as errors.
- */
-export interface FloatingRateSpec {
-  /**
-   * Cap on all-in rate in basis points (applied after spread and gearing).
-   *
-   * Example: all_in_cap_bp = Some(1000.0) ensures all-in rate <= 10%.
-   */
-  all_in_cap_bp?: valuations.DecimalWire | null;
-  /**
-   * Floor on all-in rate in basis points (Min Coupon).
-   *
-   * Applied to the final calculated rate after gearing and spread.
-   */
-  all_in_floor_bp?: valuations.DecimalWire | null;
-  /**
-   * How each accrual period's fixings combine into the period rate.
-   *
-   * An overnight variant (anything but `simple`) computes the period rate
-   * from daily overnight fixings. `simple` projects one term forward over
-   * the period. `None` leaves the choice to the instrument: pricers that
-   * know the index resolve it from the rate-index convention registry, and
-   * the bare cashflow builder treats it as `simple`.
-   */
-  compounding?: FloatingLegCompounding | null;
-  /**
-   * Optional calendar for rate fixing (reset lag).
-   *
-   * If not provided, defaults to the coupon schedule calendar.
-   */
-  fixing_calendar_id?: valuations.Id | null;
-  /**
-   * Forward curve identifier (e.g., "USD-SOFR-3M", "EUR-EURIBOR-6M").
-   */
-  forward_curve_id: valuations.Id;
-  /**
-   * Gearing/leverage multiplier (default: 1.0), applied before the all-in
-   * floor and cap; [`Self::gearing_includes_spread`] sets whether it also
-   * scales the spread.
-   *
-   * Example: gearing = 2.0 with the default `gearing_includes_spread`
-   * doubles `index + spread`.
-   *
-   * **Restriction:** gearing must be strictly positive (`gearing > 0`);
-   * projection rejects zero or negative gearing, so inverse floaters
-   * (negative gearing) are not currently expressible with this field.
-   */
-  gearing?: valuations.DecimalWire;
-  /**
-   * Whether gearing includes the spread (default: true).
-   *
-   * - `true`: `rate = (index + spread) * gearing`
-   * - `false`: `rate = (index * gearing) + spread` (Affine model)
-   */
-  gearing_includes_spread?: boolean;
-  /**
-   * Cap on index rate in basis points (applied to index component).
-   */
-  index_cap_bp?: valuations.DecimalWire | null;
-  /**
-   * Annualization convention for a custom term benchmark. Registered indices
-   * require the registered day count if this is supplied. When the custom
-   * index value period differs from the coupon period this field is required.
-   */
-  index_day_count?: valuations.DayCount | null;
-  /**
-   * Floor on index rate in basis points (applied to index component).
-   *
-   * Example: index_floor_bp = Some(0.0) ensures index rate >= 0%.
-   */
-  index_floor_bp?: valuations.DecimalWire | null;
-  /**
-   * Contractual rate index used for historical observations in FIXING series.
-   */
-  index_id: valuations.Id;
-  /**
-   * Contractual term-index tenor. Registered indices derive this from the
-   * benchmark conventions. An explicit tenor must match both the registry
-   * and any tenor on the resolved curve. A custom index without a specified
-   * tenor uses the contractual accrual interval. Ignored for overnight rates.
-   */
-  index_tenor?: valuations.Tenor | null;
-  /**
-   * Day-count basis for the overnight compounding denominator.
-   *
-   * This controls the annualization factor used when compounding daily
-   * overnight fixings (e.g., 360 for SOFR/€STR/TONA, 365 for SONIA).
-   * It is independent of the leg's accrual day count when set explicitly.
-   *
-   * When `None` and `compounding` is an overnight variant, the coupon
-   * `schedule.day_count` is used if it is `Act360` or `Act365F`. Other
-   * coupon day counts (for example `Thirty360`) error unless an explicit
-   * `Act360` or `Act365F` basis is supplied. Ignored when
-   * `compounding` is not an overnight variant.
-   */
-  overnight_basis?: valuations.DayCount | null;
-  /**
-   * Index floor/cap application policy for overnight-compounded coupons.
-   *
-   * With changing principal, the builder retains daily compounded-rate
-   * increments. Any bound applied to the final period index or all-in
-   * rate contributes a uniform annual-rate adjustment over the coupon's
-   * contractual accrual time; interim cumulative prefixes are not bounded.
-   */
-  overnight_index_constraints?: OvernightIndexConstraintApplication;
-  /**
-   * Contractual reset frequency. A simple coupon uses one observation per
-   * reset component. A payment containing multiple resets requires its
-   * instrument owner to supply the component dates. Overnight coupons
-   * observe every fixing business day.
-   */
-  reset_frequency: valuations.Tenor;
-  /**
-   * Reset lag in business days (e.g., 2 for T-2 SOFR convention).
-   */
-  reset_lag_days?: number;
-  /**
-   * Spread/margin over index in basis points. Uses Decimal for exact representation.
-   */
-  spread_bp: valuations.DecimalWire;
-}
-/**
- * One raw index observation needed by a projected floating coupon.
- */
-export interface ProjectedFixing {
-  /**
-   * Contractual index observation date, after fixing-calendar adjustments.
-   */
-  date: valuations.DateWire;
-  /**
-   * Canonical market-series identifier, including the `FIXING:` prefix.
-   */
-  series_id: string;
-  /**
-   * Raw observed quantity in the index convention: annualized decimal rate
-   * before spread/gearing/caps/floors for rates, or quote currency per base
-   * currency for an FX fixing series. The series identifier fixes orientation.
-   * A missing projection requires an existing fixing when a scenario roll
-   * crosses publication. Serialization
-   * rejects non-finite values so they cannot be mistaken for an unavailable fixing.
-   */
-  value?: number | null;
-}
-/**
- * Canonical cashflow schedule.
- */
-export interface CashFlowSchedule {
-  /**
-   * Day count convention for interest calculations
-   */
-  day_count: valuations.DayCount;
-  /**
-   * Ordered cashflows (coupons, principal payments, fees)
-   */
-  flows: CashFlow[];
-  /**
-   * Additional metadata (calendars, facility limits)
-   */
-  meta: CashFlowMeta;
-  /**
-   * Notional schedule (constant or amortizing)
-   */
-  notional: Notional;
-}
-/**
- * Notional amount with an optional amortisation rule.
- *
- * Combines initial principal with amortization behavior for complete
- * notional lifecycle management.
- */
-export interface Notional {
-  /**
-   * Amortisation rule applied after each period.
-   */
-  amort: AmortizationSpec;
-  /**
-   * Initial principal amount outstanding at leg inception.
-   */
-  initial: valuations.Money;
-}
-/**
  * Cashflow schedule build specification.
  */
 export interface CashflowScheduleBuildSpec {
   /**
    * Optional valuation cutoff date separating realized fixings from forward projections.
    */
-  as_of?: valuations.DateWire | null;
+  as_of?: _common.DateWire | null;
   /**
    * Coupon instructions, applied in order through the canonical builder.
    */
@@ -1301,15 +322,15 @@ export interface CashflowScheduleBuildSpec {
   /**
    * Contract issue date.
    */
-  issue_date: valuations.DateWire;
+  issue_date: _common.DateWire;
   /**
    * Contract maturity date.
    */
-  maturity: valuations.DateWire;
+  maturity: _common.DateWire;
   /**
    * Principal amount and amortization behavior.
    */
-  notional: Notional;
+  notional: _common.Notional;
   /**
    * Payment-split instructions, applied after coupon instructions.
    */
@@ -1318,7 +339,7 @@ export interface CashflowScheduleBuildSpec {
    * Policy controlling how unscheduled prepayments reduce future scheduled
    * amortization installments. Defaults to [`PrepaymentApplicationOrder::InverseOrder`].
    */
-  prepayment_application_order?: PrepaymentApplicationOrder;
+  prepayment_application_order?: _common.PrepaymentApplicationOrder;
   /**
    * Explicit principal events to add after the base principal setup.
    */
@@ -1332,197 +353,6 @@ export interface CashflowScheduleBuildSpec {
   principal_exchange?: PrincipalExchange;
 }
 /**
- * Fixed-rate coupon specification.
- *
- * This type combines the coupon quote, payment behavior, and schedule
- * conventions required to emit a fixed-rate leg.
- */
-export interface FixedCouponSpec {
-  /**
-   * Whether accrual-period boundaries are business-day adjusted with
-   * `business_day_convention`.
-   *
-   * - `false` (default, bond convention): accrual periods run between the
-   *   unadjusted schedule anchors; only payment dates roll.
-   * - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
-   *   both accrual-period boundaries are rolled with `business_day_convention` before year
-   *   fractions and overnight observation windows are computed. The swap
-   *   presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-   *   [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-   *   `true`.
-   *
-   * Serialized only when `true`, so existing wire payloads are unchanged.
-   */
-  adjust_accrual_dates?: boolean;
-  /**
-   * Business-day convention applied when rolling **payment dates** onto
-   * valid business days.
-   *
-   * Accrual boundaries are left unadjusted (bond/ICMA convention) unless
-   * [`Self::adjust_accrual_dates`] is `true`, in which case the same
-   * convention also rolls both accrual-period boundaries (swap/ISDA 2006
-   * §4.10 convention). Required: there is no default convention.
-   */
-  business_day_convention: valuations.BusinessDayConvention;
-  /**
-   * Holiday calendar identifier used together with `business_day_convention`.
-   *
-   * Use `"weekends_only"` when only Saturday/Sunday adjustment is needed.
-   */
-  calendar_id: valuations.Id;
-  /**
-   * Coupon settlement behavior: cash, PIK, or an explicit split of the
-   * coupon amount.
-   */
-  coupon_type?: CouponType;
-  /**
-   * Day-count convention used to convert each generated accrual period into a
-   * year fraction.
-   */
-  day_count: valuations.DayCount;
-  /**
-   * Whether end-of-month rolling should be preserved when generating the
-   * schedule.
-   *
-   * Incompatible with explicit IMM roll rules. With ACT/ACT ICMA, the
-   * regular grid anchor must be month-end: maturity for front stubs, or
-   * start for back stubs and schedules without stubs. An irregular opposite
-   * endpoint remains supported.
-   */
-  end_of_month?: boolean;
-  /**
-   * Accrual and payment frequency used to generate the schedule boundaries.
-   */
-  frequency: valuations.Tenor;
-  /**
-   * Payment lag in business days after the adjusted accrual end date.
-   */
-  payment_lag_days?: number;
-  /**
-   * Coupon rate as a decimal (e.g., 0.05 for 5%). Uses Decimal for exact representation.
-   */
-  rate: valuations.DecimalWire;
-  /**
-   * Roll-date rule for schedule anchors (plain or standard IMM grid).
-   *
-   * [`RollRule::None`] (default) keeps plain tenor stepping.
-   * [`RollRule::Imm`] rolls on IMM dates at `frequency` with `stub`;
-   * See [`RollRule`].
-   *
-   * Serialized only when not `None`, so existing wire payloads are
-   * unchanged.
-   */
-  roll_rule?: RollRule;
-  /**
-   * Stub-handling rule used when the start/end dates do not fit an exact
-   * whole number of periods.
-   */
-  stub?: StubKind;
-}
-/**
- * Step-up/step-down coupon specification.
- *
- * Defines a coupon that changes rate at specified dates, commonly used
- * in bank capital instruments (AT1/Tier 2) and some agency bonds.
- *
- * The rate for each coupon period is determined by the last step date
- * that falls on or before the period start date. If no step has occurred,
- * the initial rate is used.
- */
-export interface StepUpCouponSpec {
-  /**
-   * Whether accrual-period boundaries are business-day adjusted with
-   * `business_day_convention`.
-   *
-   * - `false` (default, bond convention): accrual periods run between the
-   *   unadjusted schedule anchors; only payment dates roll.
-   * - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
-   *   both accrual-period boundaries are rolled with `business_day_convention` before year
-   *   fractions and overnight observation windows are computed. The swap
-   *   presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-   *   [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-   *   `true`.
-   *
-   * Serialized only when `true`, so existing wire payloads are unchanged.
-   */
-  adjust_accrual_dates?: boolean;
-  /**
-   * Business-day convention applied when rolling **payment dates** onto
-   * valid business days.
-   *
-   * Accrual boundaries are left unadjusted (bond/ICMA convention) unless
-   * [`Self::adjust_accrual_dates`] is `true`, in which case the same
-   * convention also rolls both accrual-period boundaries (swap/ISDA 2006
-   * §4.10 convention). Required: there is no default convention.
-   */
-  business_day_convention: valuations.BusinessDayConvention;
-  /**
-   * Holiday calendar identifier used together with `business_day_convention`.
-   *
-   * Use `"weekends_only"` when only Saturday/Sunday adjustment is needed.
-   */
-  calendar_id: valuations.Id;
-  /**
-   * Coupon type (Cash/PIK/Split).
-   */
-  coupon_type?: CouponType;
-  /**
-   * Day-count convention used to convert each generated accrual period into a
-   * year fraction.
-   */
-  day_count: valuations.DayCount;
-  /**
-   * Whether end-of-month rolling should be preserved when generating the
-   * schedule.
-   *
-   * Incompatible with explicit IMM roll rules. With ACT/ACT ICMA, the
-   * regular grid anchor must be month-end: maturity for front stubs, or
-   * start for back stubs and schedules without stubs. An irregular opposite
-   * endpoint remains supported.
-   */
-  end_of_month?: boolean;
-  /**
-   * Accrual and payment frequency used to generate the schedule boundaries.
-   */
-  frequency: valuations.Tenor;
-  /**
-   * Initial coupon rate (annual, decimal). Used until the first step date.
-   */
-  initial_rate: valuations.DecimalWire;
-  /**
-   * Payment lag in business days after the adjusted accrual end date.
-   */
-  payment_lag_days?: number;
-  /**
-   * Roll-date rule for schedule anchors (plain or standard IMM grid).
-   *
-   * [`RollRule::None`] (default) keeps plain tenor stepping.
-   * [`RollRule::Imm`] rolls on IMM dates at `frequency` with `stub`;
-   * See [`RollRule`].
-   *
-   * Serialized only when not `None`, so existing wire payloads are
-   * unchanged.
-   */
-  roll_rule?: RollRule;
-  /**
-   * Step schedule: (effective_date, new_rate). Must be sorted by date.
-   * Each entry sets the rate from that date forward until the next step.
-   *
-   * **Date convention:** `effective_date` is compared against each
-   * accrual period's *unadjusted* `accrual_start`. Specify dates as
-   * unadjusted accrual-period boundaries (typically the issue date plus
-   * integer multiples of `frequency`); business-day adjustment is not
-   * applied here. The rate is set at accrual start (per market
-   * convention for step-up bonds).
-   */
-  step_schedule: [valuations.DateWire, valuations.DecimalWire][];
-  /**
-   * Stub-handling rule used when the start/end dates do not fit an exact
-   * whole number of periods.
-   */
-  stub?: StubKind;
-}
-/**
  * A dated floating-margin step, effective from its date.
  */
 export interface MarginStepSpec {
@@ -1530,12 +360,12 @@ export interface MarginStepSpec {
    * Effective-from date: the new spread applies to coupon periods from
    * this date until the next step.
    */
-  date: valuations.DateWire;
+  date: _common.DateWire;
   /**
    * Floating margin over the index from `date`, in basis points
    * (`250` = 2.50%); replaces the base `spread_bp`.
    */
-  spread_bp: valuations.DecimalWire;
+  spread_bp: _common.DecimalWire;
 }
 /**
  * A dated payment-split step.
@@ -1544,11 +374,11 @@ export interface PaymentStepSpec {
   /**
    * Boundary date for the payment split.
    */
-  date: valuations.DateWire;
+  date: _common.DateWire;
   /**
    * Settlement behavior active for the step.
    */
-  split: CouponType;
+  split: _common.CouponType;
 }
 /**
  * JSON representation of an explicit principal event.
@@ -1559,7 +389,7 @@ export interface PrincipalEventSpec {
    * adjusts subsequent scheduled amortization (`InverseOrder`, `ProRata`, or
    * `ForwardOrder`). `None` inherits the builder's `prepayment_application_order`.
    */
-  application_order?: PrepaymentApplicationOrder | null;
+  application_order?: _common.PrepaymentApplicationOrder | null;
   /**
    * When `true` and `delta < 0`, cap the repayment and its cash leg at the
    * live outstanding balance instead of failing if prior amortization or
@@ -1572,50 +402,31 @@ export interface PrincipalEventSpec {
    * draws use `delta`. Amortization and prepayment emit this amount as a
    * receipt; other kinds negate it.
    */
-  cash?: valuations.Money | null;
+  cash?: _common.Money | null;
   /**
    * Event date.
    */
-  date: valuations.DateWire;
+  date: _common.DateWire;
   /**
    * Outstanding balance delta. Positive increases outstanding, negative repays.
    */
-  delta: valuations.Money;
+  delta: _common.Money;
   /**
    * Cashflow classification to emit.
    */
-  kind: CFKind;
+  kind: _common.CFKind;
   /**
    * Cash settlement date, independently adjusted from the economic event date.
    */
-  payment_date: valuations.DateWire;
+  payment_date: _common.DateWire;
 }
 /**
  * Currency-preserving cashflow totals by reporting period.
  */
 export interface PeriodAggregation {
   [k: string]: {
-    [k: string]: valuations.Money;
+    [k: string]: _common.Money;
   };
-}
-/**
- * Cashflow recovery-model specification.
- */
-export interface RecoveryModelSpec {
-  /**
-   * Recovery rate as fraction (0.0 to 1.0, e.g., 0.40 for 40%)
-   */
-  rate: number;
-  /**
-   * Recovery lag in months
-   */
-  recovery_lag: number;
-  /**
-   * Loss severity (`1 − recovery`) by month of default as decimals in
-   * `[0, 1]`, month 1 first; the last value is held. When present it
-   * replaces `rate` for defaults in that month.
-   */
-  severity_vector?: number[] | null;
 }
 /**
  * Schedule-level inputs for building a schedule from existing flows.
@@ -1624,89 +435,13 @@ export interface ScheduleBuildOpts {
   /**
    * Schedule-level metadata.
    */
-  meta?: CashFlowMeta;
+  meta?: _common.CashFlowMeta;
   /**
    * Optional notional amount to stamp on the resulting schedule. When
    * `None`, the constructor creates an untracked native cash collection with
    * zero representative notional in the first flow's currency (USD if empty).
    */
-  notional_hint?: valuations.Money | null;
-}
-/**
- * Cashflow schedule construction parameters.
- */
-export interface ScheduleParams {
-  /**
-   * Whether accrual-period boundaries are business-day adjusted with
-   * `business_day_convention`.
-   *
-   * - `false` (default, bond convention): accrual periods run between the
-   *   unadjusted schedule anchors; only payment dates roll.
-   * - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
-   *   both accrual-period boundaries are rolled with `business_day_convention` before year
-   *   fractions and overnight observation windows are computed. The swap
-   *   presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-   *   [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-   *   `true`.
-   *
-   * Serialized only when `true`, so existing wire payloads are unchanged.
-   */
-  adjust_accrual_dates?: boolean;
-  /**
-   * Business-day convention applied when rolling **payment dates** onto
-   * valid business days.
-   *
-   * Accrual boundaries are left unadjusted (bond/ICMA convention) unless
-   * [`Self::adjust_accrual_dates`] is `true`, in which case the same
-   * convention also rolls both accrual-period boundaries (swap/ISDA 2006
-   * §4.10 convention). Required: there is no default convention.
-   */
-  business_day_convention: valuations.BusinessDayConvention;
-  /**
-   * Holiday calendar identifier used together with `business_day_convention`.
-   *
-   * Use `"weekends_only"` when only Saturday/Sunday adjustment is needed.
-   */
-  calendar_id: valuations.Id;
-  /**
-   * Day-count convention used to convert each generated accrual period into a
-   * year fraction.
-   */
-  day_count: valuations.DayCount;
-  /**
-   * Whether end-of-month rolling should be preserved when generating the
-   * schedule.
-   *
-   * Incompatible with explicit IMM roll rules. With ACT/ACT ICMA, the
-   * regular grid anchor must be month-end: maturity for front stubs, or
-   * start for back stubs and schedules without stubs. An irregular opposite
-   * endpoint remains supported.
-   */
-  end_of_month?: boolean;
-  /**
-   * Accrual and payment frequency used to generate the schedule boundaries.
-   */
-  frequency: valuations.Tenor;
-  /**
-   * Payment lag in business days after the adjusted accrual end date.
-   */
-  payment_lag_days?: number;
-  /**
-   * Roll-date rule for schedule anchors (plain or standard IMM grid).
-   *
-   * [`RollRule::None`] (default) keeps plain tenor stepping.
-   * [`RollRule::Imm`] rolls on IMM dates at `frequency` with `stub`;
-   * See [`RollRule`].
-   *
-   * Serialized only when not `None`, so existing wire payloads are
-   * unchanged.
-   */
-  roll_rule?: RollRule;
-  /**
-   * Stub-handling rule used when the start/end dates do not fit an exact
-   * whole number of periods.
-   */
-  stub?: StubKind;
+  notional_hint?: _common.Money | null;
 }
 /**
  * DSCR-sculpted debt sizing result, amortization schedule, and coverage diagnostics.
@@ -1715,7 +450,7 @@ export interface SculptedDebtResult {
   /**
    * Ready-to-use [`AmortizationSpec::CustomPrincipal`] pluggable into `TermLoan`, `Bond`, or `CashFlowBuilder`.
    */
-  amortization: AmortizationSpec;
+  amortization: _common.AmortizationSpec;
   /**
    * Total CFADS divided by total scheduled debt service over the loan life.
    */
@@ -1743,15 +478,15 @@ export interface SculptedDebtResult {
   /**
    * Materialized and validated [`CashFlowSchedule`] matching `sized_principal` and `amortization`.
    */
-  schedule: CashFlowSchedule;
+  schedule: _common.CashFlowSchedule;
   /**
    * Final sized initial principal respecting all active constraints.
    */
-  sized_principal: valuations.Money;
+  sized_principal: _common.Money;
   /**
    * Pure DSCR-sculpted capacity before `max_debt` and `min_llcr` caps.
    */
-  unconstrained_principal: valuations.Money;
+  unconstrained_principal: _common.Money;
 }
 /**
  * Per-period cashflow and coverage breakdown of a sculpted debt schedule.
@@ -1760,11 +495,11 @@ export interface SculptedPeriod {
   /**
    * Period accrual end date (economic balance date).
    */
-  accrual_end: valuations.DateWire;
+  accrual_end: _common.DateWire;
   /**
    * Period accrual start date.
    */
-  accrual_start: valuations.DateWire;
+  accrual_start: _common.DateWire;
   /**
    * Realized DSCR (`cfads / total_debt_service`), or `None` if `total_debt_service == 0`.
    */
@@ -1772,11 +507,11 @@ export interface SculptedPeriod {
   /**
    * Period CFADS aligned to this debt-service period.
    */
-  cfads: valuations.Money;
+  cfads: _common.Money;
   /**
    * Closing principal balance after scheduled principal (before terminal balloon redemption).
    */
-  closing_balance: valuations.Money;
+  closing_balance: _common.Money;
   /**
    * Effective annual coupon rate (decimal).
    */
@@ -1784,23 +519,23 @@ export interface SculptedPeriod {
   /**
    * Recurring balance-based fees for the period.
    */
-  fees: valuations.Money;
+  fees: _common.Money;
   /**
    * Cash coupon interest for the period.
    */
-  interest: valuations.Money;
+  interest: _common.Money;
   /**
    * Opening principal balance at period start.
    */
-  opening_balance: valuations.Money;
+  opening_balance: _common.Money;
   /**
    * Adjusted cash payment date.
    */
-  payment_date: valuations.DateWire;
+  payment_date: _common.DateWire;
   /**
    * Sculpted scheduled principal repayment (`CFKind::Amortization`).
    */
-  scheduled_principal: valuations.Money;
+  scheduled_principal: _common.Money;
   /**
    * Contractual target DSCR for this period.
    */
@@ -1808,7 +543,7 @@ export interface SculptedPeriod {
   /**
    * Total scheduled debt service (`interest + fees + scheduled_principal`).
    */
-  total_debt_service: valuations.Money;
+  total_debt_service: _common.Money;
   /**
    * Accrual year fraction for the period.
    */
@@ -1822,18 +557,18 @@ export interface SculptingConstraints {
    * Optional interest-only grace end date; periods with `accrual_end <= grace_end`
    * have zero scheduled principal repayment.
    */
-  grace_end?: valuations.DateWire | null;
+  grace_end?: _common.DateWire | null;
   /**
    * Optional discount curve identifier for discounting CFADS in LLCR sizing.
    * When omitted, CFADS is discounted at the debt's own period interest+fee factors.
    */
-  llcr_discount_curve_id?: valuations.Id | null;
+  llcr_discount_curve_id?: _common.Id | null;
   /**
    * Optional maximum debt size (e.g., leverage or LTV cap). When binding,
    * target DSCR is scaled up uniformly so the smaller loan still amortizes
    * cleanly to `target_balloon`.
    */
-  max_debt?: valuations.Money | null;
+  max_debt?: _common.Money | null;
   /**
    * Optional minimum Loan Life Coverage Ratio (`PV(CFADS) / sized_principal >= min_llcr`).
    */
@@ -1847,7 +582,7 @@ export interface SculptingConstraints {
   /**
    * Optional target residual balloon principal at maturity (defaults to zero).
    */
-  target_balloon?: valuations.Money | null;
+  target_balloon?: _common.Money | null;
 }
 /**
  * DSCR / target-coverage debt sculpting request.
@@ -1856,11 +591,11 @@ export interface SculptingRequest {
   /**
    * Optional valuation cutoff date separating historical fixings from projected forwards.
    */
-  as_of?: valuations.DateWire | null;
+  as_of?: _common.DateWire | null;
   /**
    * Forecast Cash Flow Available for Debt Service (`(date, amount)` pairs) in `currency`.
    */
-  cfads: [valuations.DateWire, valuations.Money][];
+  cfads: [_common.DateWire, _common.Money][];
   /**
    * How `cfads` dates map onto debt-service coupon boundaries. Defaults to [`CfadsAlignment::Exact`].
    */
@@ -1872,27 +607,27 @@ export interface SculptingRequest {
   /**
    * Currency of CFADS, debt principal, and emitted cashflows.
    */
-  currency: valuations.Currency;
+  currency: _common.Currency;
   /**
    * Loan origination / issue date.
    */
-  issue_date: valuations.DateWire;
+  issue_date: _common.DateWire;
   /**
    * Loan maturity date.
    */
-  maturity: valuations.DateWire;
+  maturity: _common.DateWire;
   /**
    * Optional recurring drawn-balance fee in annual basis points (`100` = 1% p.a.).
    */
-  periodic_fee_bp?: valuations.DecimalWire;
+  periodic_fee_bp?: _common.DecimalWire;
   /**
    * Debt coupon specification (fixed decimal rate or floating index + spread).
    */
-  rate: RateSpec;
+  rate: _common.RateSpec;
   /**
    * Payment frequency, day count, calendar, BDC, stub, and payment lag conventions.
    */
-  schedule: ScheduleParams;
+  schedule: _common.ScheduleParams;
   /**
    * Target DSCR profile (constant or stepped by effective date).
    */

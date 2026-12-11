@@ -2,8 +2,17 @@
 
 /// Volatility convention (Black lognormal or Bachelier normal) used to price
 /// a swaption. Wire values: `black`, `normal`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum VolatilityModel {
     /// Black (lognormal).

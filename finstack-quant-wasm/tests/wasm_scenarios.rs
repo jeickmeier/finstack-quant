@@ -34,7 +34,7 @@ fn empty_model_json() -> String {
         finstack_quant_statements::types::NodeType::Value,
     );
     placeholder.value_type = Some(finstack_quant_statements::types::NodeValueType::Scalar);
-    model.add_node(placeholder);
+    model.nodes.insert(placeholder.node_id.clone(), placeholder);
     serde_json::to_string(&model).unwrap()
 }
 

@@ -13,10 +13,8 @@ use std::ops::Range;
 /// and never a value.
 #[derive(Debug, Clone)]
 pub struct BandTable<T> {
-    /// First entry of each row in `values`.
-    starts: Vec<usize>,
-    /// Lowest node index held for each row.
-    lows: Vec<usize>,
+    /// Per-row `(start, low)` metadata plus trailing sentinel `(values.len(), 0)`.
+    rows: Vec<(usize, usize)>,
     /// Row entries, concatenated.
     values: Vec<T>,
 }
@@ -24,8 +22,7 @@ pub struct BandTable<T> {
 impl<T> Default for BandTable<T> {
     fn default() -> Self {
         Self {
-            starts: Vec::new(),
-            lows: Vec::new(),
+            rows: Vec::new(),
             values: Vec::new(),
         }
     }
@@ -50,11 +47,15 @@ impl<T: Copy> BandTable<T> {
     ) -> Result<Self, E> {
         let mut table = Self::default();
         for (step, band) in bands.into_iter().enumerate() {
-            table.starts.push(table.values.len());
-            table.lows.push(band.start);
+            let start = table.values.len();
+            let low = band.start;
             for node in band {
                 table.values.push(value_at(step, node)?);
             }
+            table.rows.push((start, low));
+        }
+        if !table.rows.is_empty() {
+            table.rows.push((table.values.len(), 0));
         }
         Ok(table)
     }
@@ -72,16 +73,14 @@ impl<T: Copy> BandTable<T> {
     /// outside its band.
     #[inline]
     pub fn get(&self, step: usize, node: usize) -> Option<T> {
-        let offset = node.checked_sub(*self.lows.get(step)?)?;
-        let start = *self.starts.get(step)?;
-        let end = self
-            .starts
-            .get(step + 1)
-            .copied()
-            .unwrap_or(self.values.len());
-        let index = start + offset;
-        (index < end)
-            .then(|| self.values.get(index).copied())
-            .flatten()
+        let next = step.checked_add(1)?;
+        if next >= self.rows.len() {
+            return None;
+        }
+        let (start, low) = self.rows[step];
+        let next_start = self.rows[next].0;
+        let offset = node.wrapping_sub(low);
+        let len = next_start - start;
+        (offset < len).then(|| self.values[start + offset])
     }
 }

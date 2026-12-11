@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 /// carried for defaulted collateral, the excess-CCC bucket and discount
 /// obligations (CLO indenture conventions). Percentages are percent values
 /// (`7.5` = 7.5%); haircuts are decimal fractions.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CoverageRules {
     /// Haircut applied to the par of performing collateral by rating bucket,
@@ -44,8 +43,7 @@ pub struct CoverageRules {
 
 /// How defaulted collateral enters the OC numerator until its recovery cash
 /// arrives.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DefaultedValuation {
     /// At the modeled recovery value of the pending claims (the default).
@@ -59,8 +57,7 @@ pub enum DefaultedValuation {
 }
 
 /// Excess-CCC bucket rule.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CccBucketRule {
     /// Share of the performing pool, in percent, that CCC+ and lower rated
@@ -72,8 +69,7 @@ pub struct CccBucketRule {
 }
 
 /// Discount-obligation rule.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DiscountObligationRule {
     /// Purchase price, in percent of par, below which an asset is a discount
@@ -167,8 +163,9 @@ impl CoverageRules {
 }
 
 /// What a failing coverage test does with the interest it diverts.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum CoverageTestAction {
@@ -189,8 +186,7 @@ pub enum CoverageTestAction {
 /// class senior to it; interest coverage: interest collections net of senior
 /// fees over the interest due to the same classes); the *position* of the
 /// tier that carries the test decides which cash a failure can divert.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CoverageTestSpec {
     /// Unique test identifier, reported in `WaterfallDistribution::coverage_tests`
@@ -219,8 +215,7 @@ pub struct CoverageTestSpec {
 }
 
 /// Where the template places a coverage test tier.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CoveragePlacement {
     /// After the interest tier of this tranche (a test on class B placed
@@ -324,8 +319,7 @@ impl CoverageTestSpec {
 }
 
 /// Type of coverage test (simplified to OC/IC only)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum CoverageTestType {

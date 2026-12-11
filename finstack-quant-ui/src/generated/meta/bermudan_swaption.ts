@@ -9,7 +9,6 @@ export default [
         "instrument": {
           "spec": {
             "attributes": {},
-            "bermudan_type": "co_terminal",
             "exercise_schedule": {
               "exercise_dates": [
                 "2029-01-17",
@@ -2157,7 +2156,7 @@ export default [
   {
     "path": "#/$defs/d_b532a9f21fa25370d47c",
     "source": "https://finstack_quant.dev/schemas/instrument/1/rates/bermudan_swaption.schema.json#/$defs/BermudanSwaption",
-    "description": "Bermudan swaption with multiple exercise dates.\n\nA Bermudan swaption gives the holder the right to enter into an interest rate\nswap at any of a set of predetermined exercise dates. This is the most common\ntype of exotic swaption in the market, used extensively for:\n\n- Callable bond hedging\n- Mortgage prepayment risk management\n- Structured product hedging\n\n# Pricing Methods\n\nBermudan swaptions require numerical methods for pricing:\n- **Hull-White Tree** (default): Industry standard, calibrated to swaption\n  volatility. Official PV and risk use this path unless a caller selects\n  [`finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F`].\n- **LSMC**: Longstaff-Schwartz Monte Carlo, opt-in for path-dependent\n  validation and model comparison.\n\n# Example\n\n```\nuse finstack_quant_valuations_rates::swaption::{\n    BermudanSwaption, BermudanSchedule, BermudanType,\n};\nuse finstack_quant_valuations_core::instruments::SettlementType;\n\n// Create a 10NC2 (10-year swap, callable after 2 years)\nlet swaption = BermudanSwaption::example().expect(\"example\");\n```"
+    "description": "Bermudan swaption with multiple exercise dates.\n\nA Bermudan swaption gives the holder the right to enter into an interest rate\nswap at any of a set of predetermined exercise dates. This is the most common\ntype of exotic swaption in the market, used extensively for:\n\n- Callable bond hedging\n- Mortgage prepayment risk management\n- Structured product hedging\n\n# Pricing Methods\n\nBermudan swaptions require numerical methods for pricing:\n- **Hull-White Tree** (default): Industry standard, calibrated to swaption\n  volatility. Official PV and risk use this path unless a caller selects\n  [`finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F`].\n- **LSMC**: Longstaff-Schwartz Monte Carlo, opt-in for path-dependent\n  validation and model comparison.\n\n# Example\n\n```\nuse finstack_quant_valuations_rates::swaption::{\n    BermudanSwaption, BermudanSchedule,\n};\nuse finstack_quant_valuations_core::instruments::SettlementType;\n\n// Create a 10NC2 (10-year swap, callable after 2 years)\nlet swaption = BermudanSwaption::example().expect(\"example\");\n```"
   },
   {
     "path": "#/$defs/d_b532a9f21fa25370d47c/properties/attributes",
@@ -2165,13 +2164,6 @@ export default [
     "description": "Attributes for scenario selection and tagging",
     "ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_b532a9f21fa25370d47c/properties/bermudan_type",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/bermudan_swaption.schema.json#/$defs/BermudanSwaption/properties/bermudan_type",
-    "description": "Co-terminal or non-co-terminal exercise",
-    "ref": "#/$defs/BermudanType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/rates/bermudan_swaption.schema.json#/$defs/BermudanType"
   },
   {
     "path": "#/$defs/d_b532a9f21fa25370d47c/properties/exercise_schedule",
@@ -3469,23 +3461,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/PiecewiseConstantCurve/properties/values/items",
     "format": "double",
     "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_d2670e71c53558c576ea",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/bermudan_swaption.schema.json#/$defs/BermudanType",
-    "description": "Co-terminal vs non-co-terminal Bermudan exercise.\n\nThis distinction affects pricing methodology and calibration:\n- Co-terminal: All exercise dates lead to the same swap end date\n- Non-co-terminal: Each exercise date may have a different remaining swap tenor"
-  },
-  {
-    "path": "#/$defs/d_d2670e71c53558c576ea/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/bermudan_swaption.schema.json#/$defs/BermudanType/oneOf/0",
-    "const": "co_terminal",
-    "description": "All exercise dates lead to same swap end date (most common)"
-  },
-  {
-    "path": "#/$defs/d_d2670e71c53558c576ea/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/rates/bermudan_swaption.schema.json#/$defs/BermudanType/oneOf/1",
-    "const": "non_co_terminal",
-    "description": "Exercise dates may have different swap end dates"
   },
   {
     "path": "#/$defs/d_d30540ea90ce7eca3dee",

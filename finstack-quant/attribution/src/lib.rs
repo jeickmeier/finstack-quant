@@ -139,7 +139,6 @@ pub(crate) mod parallel;
 pub(crate) mod pnl_support;
 mod result;
 pub(crate) mod return_contribution;
-#[cfg(feature = "json-schema")]
 pub mod schema;
 pub(crate) mod spec;
 mod tables;
@@ -149,11 +148,9 @@ pub(crate) mod waterfall;
 
 pub use credit_cascade::CreditFactorDetailOptions;
 pub use detail::{
-    CarryDetail, CorrelationsAttribution, CreditCarryByLevel, CreditCarryDecomposition,
-    CreditCurvesAttribution, CreditFactorAttribution, CrossFactorDetail, FxAttribution,
-    InflationCurvesAttribution, LevelCarry, LevelPnl, ModelParamsAttribution, MoveUnit,
-    RatesCurvesAttribution, ScalarsAttribution, SensitivityBucket, SensitivityStep, SourceLine,
-    VolAttribution, WaterfallStep,
+    CarryDetail, CreditCarryByLevel, CreditCarryDecomposition, CreditFactorAttribution,
+    CrossFactorDetail, LevelCarry, LevelPnl, MoveUnit, SensitivityBucket, SensitivityStep,
+    SourceLine, WaterfallStep,
 };
 pub use result::pnl::PnlAttribution;
 pub use result::types::{

@@ -3,6 +3,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Explicit statement node bindings for credit assessment ratios and liquidity.",
+  "examples": [
+    {
+      "debt_node": "debt",
+      "ebitda_node": "ebitda",
+      "interest_expense_node": "service"
+    }
+  ],
   "properties": {
     "capex_node": {
       "description": "Optional statement node holding single-period capital expenditures (positive).",

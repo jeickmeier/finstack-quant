@@ -1387,3 +1387,64 @@ fn xva_result_serde_roundtrip_with_optional_fields() {
     assert!(deserialized.fva.is_none());
     assert_eq!(deserialized.total_xva, result.total_xva);
 }
+
+/// Host fixture pinned identically by the Python and WASM binding tests:
+/// flat 2% Act/365F hazard, unit discounting, EPE 1e6 and ENE 5e5 on annual
+/// dates over two years.
+#[test]
+fn unilateral_legs_match_closed_forms_on_the_host_fixture() {
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let profile = ExposureProfile {
+        as_of,
+        currency: Currency::USD,
+        basis: crate::xva::types::ExposureBasis::External {
+            source_id: "host-grid".into(),
+            policy_id: "unsecured".into(),
+        },
+        dates: vec![
+            as_of,
+            time::macros::date!(2026 - 01 - 01),
+            time::macros::date!(2027 - 01 - 01),
+        ],
+        times: vec![0.0, 1.0, 2.0],
+        mtm_values: vec![1e6; 3],
+        epe: vec![1e6; 3],
+        ene: vec![5e5; 3],
+        diagnostics: crate::xva::types::ExposureDiagnostics {
+            total_time_points: 3,
+            ..Default::default()
+        },
+    };
+    let hazard = HazardCurve::builder("CPTY")
+        .base_date(as_of)
+        .knots([(30.0, 0.02)])
+        .recovery_rate(0.40)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .build()
+        .expect("hazard curve");
+    let discount = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .knots([(0.0, 1.0), (5.0, 1.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("discount curve");
+    let default_prob = 1.0 - (-0.04_f64).exp();
+
+    let cva = compute_cva(&profile, &hazard, &discount, 0.40).expect("cva");
+    assert!(
+        (cva.cva - 0.6 * 1e6 * default_prob).abs() < 1e-6,
+        "{}",
+        cva.cva
+    );
+    assert!((cva.cva - 23_526.336_508_606).abs() < 1e-6);
+
+    let dva = compute_dva(&profile, &hazard, &discount, 0.40).expect("dva");
+    assert!((dva - 0.6 * 5e5 * default_prob).abs() < 1e-6, "{dva}");
+
+    let fva = compute_fva(&profile, &discount, 50.0, 25.0).expect("fva");
+    assert!((fva - 7_500.0).abs() < 1e-6, "{fva}");
+    assert!(compute_fva(&profile, &discount, 25.0, 50.0).is_err());
+    assert!(compute_cva(&profile, &hazard, &discount, 1.5).is_err());
+}

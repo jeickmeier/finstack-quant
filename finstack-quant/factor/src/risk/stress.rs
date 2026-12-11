@@ -12,8 +12,8 @@ use super::{MinTail, PreparedHistoricalScenarios};
 ///
 /// For each scenario that breaches the VaR threshold, reports which
 /// positions contributed the most to the portfolio loss.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema), schemars(!try_from))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(!try_from)]
 #[serde(try_from = "StressAttributionWire", deny_unknown_fields)]
 pub struct StressAttribution {
     /// Portfolio VaR threshold (scenarios with P&L at or below this are
@@ -180,8 +180,7 @@ impl StressAttribution {
 }
 
 /// Single position's contribution to tail stress.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StressPositionEntry {
     /// Position identifier.
@@ -231,8 +230,8 @@ fn stress_position_table(rows: &[StressPositionEntry]) -> Result<TableEnvelope> 
 }
 
 /// Breakdown of a single tail scenario.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema), schemars(!try_from))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(!try_from)]
 #[serde(try_from = "TailScenarioBreakdownWire", deny_unknown_fields)]
 pub struct TailScenarioBreakdown {
     /// Scenario index in the original history.
@@ -249,7 +248,7 @@ pub struct TailScenarioBreakdown {
     /// Optional position order aligned with the per-position P&L. Standalone
     /// breakdowns preserve it when it was supplied or attached by the parent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "Option<Vec<String>>"))]
+    #[schemars(with = "Option<Vec<String>>")]
     position_ids: Option<Arc<[String]>>,
 }
 

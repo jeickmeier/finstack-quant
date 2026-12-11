@@ -520,7 +520,7 @@ fn single_factor_correlated_and_internally_correlated_arms_match_the_engine() {
     .unwrap();
     assert_eq!(
         simulate_paths(&s).unwrap().values,
-        engine_states(&process, &ExactMultiGbm, &[100.0, 50.0], 8)
+        engine_states(&process, &ExactMultiGbm::new(), &[100.0, 50.0], 8)
     );
 
     let mut s = spec(heston(), &[100.0], 6);

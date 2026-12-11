@@ -9,9 +9,17 @@ use std::sync::Arc;
 
 /// Market identities of a calibrated cap/floor volatility strip.
 #[derive(
-    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CapFloorHullWhiteKey {
     /// Discount curve used for premium and coupon present values.
@@ -37,8 +45,7 @@ impl std::fmt::Display for CapFloorHullWhiteKey {
 }
 
 /// Absolute short-rate volatility per square root ACT/365F model year.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum CapFloorHullWhiteVolatility {
     /// Positive constant short-rate volatility.
@@ -48,14 +55,13 @@ pub enum CapFloorHullWhiteVolatility {
 }
 
 /// Complete fitted model for one cap/floor strip.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CapFloorHullWhiteModel {
     /// Market roles identifying the fitted strip.
     pub key: CapFloorHullWhiteKey,
     /// Valuation date at which the volatility clock starts.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub base_date: Date,
     /// Mean reversion in inverse model years, finite and positive.
     pub kappa: f64,

@@ -1,4 +1,4 @@
-//! Core JSON-Schema artifact table and [`schema_artifact!`] macro.
+//! Core JSON-Schema artifact table and [`schema_artifact!`](crate::schema_artifact) macro.
 
 use super::{SchemaArtifact, example};
 use crate::config::FinstackConfig;

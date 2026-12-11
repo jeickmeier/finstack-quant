@@ -134,7 +134,7 @@ that test is a caller-supplied argument, **not** the file's
 actually pinned by anything.
 
 **Not pinned.** Every `standard_haircut` value, the seven other `fx_addon`
-entries, all `concentration_limit` values, and `rehypothecation_allowed`.
+entries and all `concentration_limit` values.
 
 **Regeneration.** For the BCBS-sourced values, re-read Appendix B of the
 current consolidated text. The convention-sourced values need a desk decision,
@@ -154,7 +154,7 @@ Where the numbers come from:
   maxima** in the BCBS-IOSCO framework (the EUR 50m IM threshold and EUR 500k
   minimum transfer amount, expressed here in the reporting currency). These
   are ceilings a real CSA may sit below, not prescribed values.
-- `vm.rounding = 10_000`, `settlement_lag = 1`, and every `timing.*` value are
+- `vm.rounding = 10_000` and `settlement_lag = 1` are
   ISDA CSA drafting practice, not published requirements.
 - `im.simm.mpor_days = 10` and `im.schedule.mpor_days = 10` match the
   BCBS-IOSCO 10-day margin period of risk for uncleared derivatives.
@@ -165,13 +165,10 @@ Where the numbers come from:
 market practice changes.
 
 **Pinned by.** `src/types/csa.rs::usd_regulatory_csa` pins only
-`vm.threshold = 0`. `src/types/csa.rs::margin_call_timing_defaults` pins
-`timing.standard.notification_deadline_hours = 13` and
-`dispute_resolution_days = 2`.
+`vm.threshold = 0`.
 
 **Not pinned.** `vm.mta`, `vm.rounding`, `settlement_lag`, every `im.*`
-threshold and MPOR, the `regulatory_vm` and `ccp` timing blocks, and
-`cleared_settlement`.
+threshold and MPOR, and `cleared_settlement`.
 
 **Regeneration.** Desk decision. If you change a value here you change the
 default terms of every CSA built without explicit parameters.

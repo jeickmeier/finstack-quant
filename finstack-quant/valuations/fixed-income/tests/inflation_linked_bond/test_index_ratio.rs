@@ -25,7 +25,7 @@ fn index_ratio(
     index: &InflationIndex,
 ) -> finstack_quant_core::Result<f64> {
     let market = MarketContext::new().insert_inflation_index(index.clone());
-    bond.index_ratio_from_market(date, &market, index.knowledge_date())
+    bond.index_ratio_from_market(date, &market)
 }
 
 #[test]
@@ -265,11 +265,11 @@ fn test_index_ratio_from_curve() {
     ilb.base_cpi = 300.0;
     ilb.base_date = d(2024, 12, 1);
 
-    let (market, curve) = market_context_with_curve();
+    let (market, _) = market_context_with_curve();
 
     // Act - calculate ratio using inflation curve (forward projection)
     let ratio = ilb
-        .index_ratio_from_market(d(2026, 12, 1), &market, curve.base_date())
+        .index_ratio_from_market(d(2026, 12, 1), &market)
         .unwrap();
 
     // Assert - ratio should reflect 2-year inflation at ~2% p.a.
@@ -292,7 +292,7 @@ fn test_index_ratio_from_curve_official_weighting() {
     let expected_ref_cpi = cpi_feb + 14.0 / 31.0 * (cpi_mar - cpi_feb);
 
     let ratio = ilb
-        .index_ratio_from_market(d(2025, 5, 15), &market, curve.base_date())
+        .index_ratio_from_market(d(2025, 5, 15), &market)
         .unwrap();
 
     relative_eq(
@@ -310,9 +310,7 @@ fn test_index_ratio_from_market_routes_to_index() {
     let (ctx, index) = market_context_with_index();
 
     // Act
-    let ratio_from_market = ilb
-        .index_ratio_from_market(d(2025, 4, 1), &ctx, d(2025, 4, 1))
-        .unwrap();
+    let ratio_from_market = ilb.index_ratio_from_market(d(2025, 4, 1), &ctx).unwrap();
     let ratio_from_index = index_ratio(&ilb, d(2025, 4, 1), &index).unwrap();
 
     // Assert - should be identical
@@ -330,9 +328,7 @@ fn test_index_ratio_from_market_routes_to_curve() {
     let ilb = sample_tips();
     let (ctx, curve) = market_context_with_curve();
 
-    let ratio_from_market = ilb
-        .index_ratio_from_market(d(2025, 7, 1), &ctx, curve.base_date())
-        .unwrap();
+    let ratio_from_market = ilb.index_ratio_from_market(d(2025, 7, 1), &ctx).unwrap();
     let ratio_from_curve = curve.cpi_on_date(d(2025, 4, 1)).unwrap() / ilb.base_cpi;
 
     relative_eq(
@@ -348,13 +344,13 @@ fn test_index_ratio_consistency_between_sources() {
     // Arrange: use a date whose 3-month lagged reference falls within both sources
     let ilb = sample_tips();
     let (ctx_index, _) = market_context_with_index();
-    let (ctx_curve, curve) = market_context_with_curve();
+    let (ctx_curve, _) = market_context_with_curve();
 
     let ratio_index = ilb
-        .index_ratio_from_market(d(2025, 7, 1), &ctx_index, curve.base_date())
+        .index_ratio_from_market(d(2025, 7, 1), &ctx_index)
         .unwrap();
     let ratio_curve = ilb
-        .index_ratio_from_market(d(2025, 7, 1), &ctx_curve, curve.base_date())
+        .index_ratio_from_market(d(2025, 7, 1), &ctx_curve)
         .unwrap();
 
     // Assert - should be consistent (within tolerance due to different representations)

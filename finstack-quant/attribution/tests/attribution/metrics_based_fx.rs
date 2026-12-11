@@ -21,7 +21,7 @@ use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fx::FxSpotBasis;
 use finstack_quant_valuations::instruments::fx::fx_option::{
-    FxDeltaConvention, FxDeltaConventionKind, FxOption, FxOptionDelivery,
+    FxDeltaConvention, FxOption, FxOptionDelivery,
 };
 use finstack_quant_valuations::instruments::rates::xccy_swap::XccySwap;
 use std::sync::Arc;
@@ -114,9 +114,7 @@ fn metrics_based_fx_option_attributes_fx_spot_move() {
         .quote_currency(Currency::USD)
         .strike(1.20)
         .option_type(OptionType::Call)
-        .delta_convention(
-            FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test").unwrap(),
-        )
+        .delta_convention(FxDeltaConvention::new(Currency::USD))
         .expiry(date!(2025 - 07 - 02))
         .day_count(DayCount::Act365F)
         .notional(Money::from((1_000_000_i64, Currency::EUR)))

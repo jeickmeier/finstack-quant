@@ -29,8 +29,7 @@ use super::super::traits::{PathState, StateKey, StochasticProcess};
 use crate::monte_carlo::traits::ProcessMetadata;
 
 /// CIR process parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CirParams {
     /// Mean reversion speed (κ)
@@ -165,6 +164,7 @@ impl StochasticProcess for CirProcess {
         Ok(())
     }
 
+    #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         if !x.is_empty() {
             state.set_key(StateKey::ShortRate, x[0]);

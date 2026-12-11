@@ -2,6 +2,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A projected covenant breach.",
+  "examples": [
+    {
+      "breach_date": "2026-09-30",
+      "breach_probability": 1,
+      "covenant_description": "Debt/EBITDA <= 4.50x",
+      "covenant_id": "max_total_leverage",
+      "headroom": -0.0352941176471,
+      "headroom_raw": -0.15,
+      "projected_value": 4.4,
+      "threshold": 4.25
+    }
+  ],
   "properties": {
     "breach_date": {
       "$ref": "#/$defs/d_8a3ceeeefae182cdf299",

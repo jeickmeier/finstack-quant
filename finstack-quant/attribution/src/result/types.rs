@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 /// that inner Rayon costs more than it saves. `Parallel` opts into Rayon for
 /// independent factor repricings when the caller is not already parallelizing
 /// an outer portfolio or batch loop.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ExecutionPolicy {
     /// Use Rayon for independent attribution repricings.
@@ -32,8 +33,7 @@ pub enum ExecutionPolicy {
 /// - **Waterfall**: Sequential application (guarantees sum = total, order matters)
 /// - **MetricsBased**: Linear approximation using existing metrics (fast but approximate)
 /// - **Taylor**: Sensitivity-based Taylor expansion (first/second order via bump-and-reprice)
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AttributionMethod {
     /// Independent factor isolation (may not sum due to cross-effects).
@@ -77,8 +77,7 @@ pub enum AttributionMethod {
 /// - **Fx**: FxMatrix
 /// - **Volatility**: surfaces and declared scalar volatility quotes
 /// - **MarketScalars**: other prices, non-fixing series and dividends
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AttributionFactor {
     /// Time decay and accruals (Theta).
@@ -129,8 +128,7 @@ impl AttributionFactor {
 
 /// A money bucket of an attribution result, named by the result field holding
 /// it; the instrument and portfolio results use the same fields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PnlBucket {
     /// Time decay and accrual (`carry`).
@@ -185,8 +183,7 @@ impl PnlBucket {
 /// Returned by [`PnlAttribution::pct_of_total_by_bucket`] and by the portfolio
 /// crate's `PortfolioAttribution::pct_of_total_by_bucket`, one record per bucket
 /// in the result struct's field order.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PnlBucketShare {
     /// Result field holding this bucket (`carry`, `rates_curves_pnl`, ...,
@@ -202,25 +199,18 @@ pub struct PnlBucketShare {
 /// Attribution metadata.
 ///
 /// Records methodology, dates, repricing count, and residual statistics.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttributionMeta {
     /// Attribution method used.
     pub method: AttributionMethod,
 
     /// Start date (T₀).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub t0: Date,
 
     /// End date (T₁).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub t1: Date,
 
     /// Instrument identifier.
@@ -311,7 +301,6 @@ impl AttributionMethod {
                 MetricId::IrConvexity,
                 MetricId::Volga,
                 MetricId::CrossGammaRatesCredit,
-                MetricId::CrossGammaRatesVol,
                 MetricId::CrossGammaSpotVol,
                 MetricId::CrossGammaSpotCredit,
                 MetricId::CrossGammaFxVol,

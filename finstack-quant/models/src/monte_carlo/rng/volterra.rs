@@ -111,10 +111,10 @@ pub struct RiemannLiouvilleVolterra {
     l00: f64,
     l10: f64,
     l11: f64,
-    /// Far-field power-law weights indexed by lag: `far_weight[m]` holds
-    /// `g(b_{m}·Δt) = ((m + b_m)·Δt)^γ` for lag `m = 2, …, n`. Index 0 and 1
-    /// are unused padding so that `far_weight[m]` is a direct lookup.
-    far_weight: Vec<f64>,
+    /// Far-field power-law weights stored in reverse lag order so the
+    /// convolution at step `k` is a contiguous forward dot product.
+    /// Lag `m ∈ 2..=n` lives at index `n - m` (length `n.saturating_sub(1)`).
+    far_weight_rev: Vec<f64>,
 }
 
 impl RiemannLiouvilleVolterra {
@@ -180,16 +180,14 @@ impl RiemannLiouvilleVolterra {
         // Evaluating `raw * dt.powf(gamma)` directly avoids the `raw.powf(1.0 / gamma)`
         // round-trip that overflows as H → 0.5 (γ → 0).
         let dt_pow_gamma = dt.powf(gamma);
-        let mut far_weight = vec![0.0; num_steps + 1];
-        for (m, w) in far_weight
-            .iter_mut()
-            .enumerate()
-            .take(num_steps + 1)
-            .skip(2)
-        {
-            let mf = m as f64;
-            let raw = (mf.powf(gamma + 1.0) - (mf - 1.0).powf(gamma + 1.0)) / (gamma + 1.0);
-            *w = raw * dt_pow_gamma;
+        let mut far_weight_rev = vec![0.0; num_steps.saturating_sub(1)];
+        let alpha = gamma + 1.0;
+        let mut prev_pow = 1.0_f64; // (2 - 1)^alpha = 1.0
+        for m in 2..=num_steps {
+            let curr_pow = (m as f64).powf(alpha);
+            let raw = (curr_pow - prev_pow) / alpha;
+            far_weight_rev[num_steps - m] = raw * dt_pow_gamma;
+            prev_pow = curr_pow;
         }
 
         Ok(Self {
@@ -200,7 +198,7 @@ impl RiemannLiouvilleVolterra {
             l00,
             l10,
             l11,
-            far_weight,
+            far_weight_rev,
         })
     }
 
@@ -235,37 +233,33 @@ impl FractionalNoiseGenerator for RiemannLiouvilleVolterra {
         debug_assert_eq!(normals.len(), 2 * n);
         debug_assert_eq!(out.len(), n);
 
-        // Decompose the interleaved input into the driving Brownian increments
-        // ΔW_k and the exact near-field integrals I_{k+1}, using the 2×2
-        // near-field Cholesky factor:
-        //   ΔW_k     = l00 · z_a_k
-        //   I_{k+1}  = l10 · z_a_k + l11 · z_b_k
-        // dw[k] and near[k] both correspond to the interval [t_k, t_{k+1}].
-        let mut dw = vec![0.0; n];
-        let mut near = vec![0.0; n];
-        for k in 0..n {
-            let z_a = normals[2 * k];
-            let z_b = normals[2 * k + 1];
-            dw[k] = self.l00 * z_a;
-            near[k] = self.l10 * z_a + self.l11 * z_b;
+        // Step k = 1 has no far-field terms; peel it to avoid empty-slice work
+        // and handle n == 1 without underflow.
+        let z_a0 = normals[0];
+        let z_b0 = normals[1];
+        let mut prev_level = self.sqrt_two_h * (self.l10 * z_a0 + self.l11 * z_b0);
+        out[0] = prev_level;
+        if n == 1 {
+            return;
         }
 
-        // Build the levels Ỹ_{t_k} for k = 1..=n, then emit increments.
-        //   Ỹ_{t_k} = √(2H) · [ near[k−1] + Σ_{j=0}^{k−2} far_weight[k−j] · dw[j] ]
-        // The far-field sum is accumulated incrementally: it is the discrete
-        // convolution of the far-field kernel with the dw series.
-        let mut prev_level = 0.0; // Ỹ_{t_0} = 0
-        for k in 1..=n {
-            // Far-field: Σ_{j=0}^{k−2} g(b_{k−j}·Δt) · ΔW_j.
-            // lag m = k − j ranges over 2..=k as j ranges over 0..=k−2.
-            let far_sum: f64 = dw[..k.saturating_sub(1)]
-                .iter()
-                .enumerate()
-                .map(|(j, &dw_j)| self.far_weight[k - j] * dw_j)
-                .sum();
-            let level = self.sqrt_two_h * (near[k - 1] + far_sum);
+        // Only `dw[0..n - 1]` is ever read by far-field convolutions; stack-allocate
+        // up to 512 steps and spill cleanly for larger grids.
+        let mut dw: smallvec::SmallVec<[f64; 512]> = smallvec::SmallVec::with_capacity(n - 1);
+        dw.push(self.l00 * z_a0);
+
+        for k in 2..=n {
+            let z_a = normals[2 * (k - 1)];
+            let z_b = normals[2 * (k - 1) + 1];
+            let near_k = self.l10 * z_a + self.l11 * z_b;
+            // Lag m = k - j for j = 0..k-1 lives at far_weight_rev[n - k .. n - 1].
+            let far_sum = super::fbm::dot_product(&dw, &self.far_weight_rev[n - k..n - 1]);
+            let level = self.sqrt_two_h * (near_k + far_sum);
             out[k - 1] = level - prev_level;
             prev_level = level;
+            if k < n {
+                dw.push(self.l00 * z_a);
+            }
         }
     }
 
@@ -334,9 +328,9 @@ mod tests {
             let b_star = raw.powf(1.0 / gamma) - mf;
             let expected = ((mf + b_star) * dt).powf(gamma);
             assert!(
-                (r#gen.far_weight[m] - expected).abs() < 1e-13,
+                (r#gen.far_weight_rev[n - m] - expected).abs() < 1e-13,
                 "lag {m}: weight {} != expected {expected}",
-                r#gen.far_weight[m]
+                r#gen.far_weight_rev[n - m]
             );
             // The optimal point must lie strictly inside the interval (m−1, m).
             assert!(
@@ -515,5 +509,30 @@ mod tests {
         assert!(out.iter().all(|x| x.is_finite()));
         // Ỹ_{t_0} = 0 by construction (sum of zero increments).
         assert_eq!(level_at(&out, 0), 0.0);
+    }
+
+    #[test]
+    fn single_step_and_heap_spill_grids_are_finite_and_deterministic() {
+        // n = 1 single-step edge case
+        let g1 = RiemannLiouvilleVolterra::new(1.0, 1, 0.15).unwrap();
+        let mut out1 = [0.0; 1];
+        g1.generate(&[0.7, -0.4], &mut out1);
+        let expected1 = g1.sqrt_two_h * (g1.l10 * 0.7 + g1.l11 * (-0.4));
+        assert_eq!(out1[0].to_bits(), expected1.to_bits());
+
+        // n = 600 exercises SmallVec<[f64; 512]> heap spill cleanly
+        let n = 600;
+        let g600 = RiemannLiouvilleVolterra::new(1.0, n, 0.12).unwrap();
+        let normals: Vec<f64> = (0..2 * n)
+            .map(|i| ((i as f64 * 0.37).sin()) * 0.8)
+            .collect();
+        let mut out_a = vec![0.0; n];
+        let mut out_b = vec![0.0; n];
+        g600.generate(&normals, &mut out_a);
+        g600.generate(&normals, &mut out_b);
+        assert!(out_a.iter().all(|v| v.is_finite()));
+        for (a, b) in out_a.iter().zip(&out_b) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
     }
 }

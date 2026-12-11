@@ -99,7 +99,6 @@ pub(crate) mod forecast;
 /// Metric registry and namespace management.
 pub mod registry;
 /// Checked-in JSON Schemas for persisted statement contracts.
-#[cfg(feature = "json-schema")]
 pub mod schema;
 /// Core statement model types.
 pub mod types;

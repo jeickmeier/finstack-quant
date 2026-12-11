@@ -50,7 +50,6 @@
             "2024-12-31"
           ],
           "past_fixings": [],
-          "path_model": "atm_term_gbm",
           "payment_dates": [
             "2024-03-29",
             "2024-06-28",
@@ -293,10 +292,6 @@
           },
           "type": "array"
         },
-        "path_model": {
-          "$ref": "#/$defs/d_d0f5a4349d07a8bf07eb",
-          "description": "Explicit path model selection.\n\n`AtmTermGbm` is an ATM-term-structure approximation and does not model\nequity strike skew; callers must opt into that limitation."
-        },
         "payment_dates": {
           "description": "Contractual payment dates for coupons and early redemption.\n\nEach entry corresponds to `observation_dates` at the same index.",
           "items": {
@@ -338,7 +333,6 @@
         "discount_curve_id",
         "spot_id",
         "vol_surface_id",
-        "path_model",
         "attributes"
       ],
       "type": "object"
@@ -2847,11 +2841,6 @@
     "d_cfb39de5c0da4e8c16f6": {
       "const": "finstack_quant.instrument/1",
       "description": "Canonical schema marker for persisted instrument envelopes.",
-      "type": "string"
-    },
-    "d_d0f5a4349d07a8bf07eb": {
-      "const": "atm_term_gbm",
-      "description": "Explicit stochastic model policy for path-dependent equity structures.",
       "type": "string"
     },
     "d_d30540ea90ce7eca3dee": {

@@ -17,8 +17,7 @@ use crate::types::NodeId;
 ///
 /// A node the model does not know, a node listed twice, or a node in both
 /// groups is a configuration error.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SignConventionCheck {
     /// Nodes expected to be non-negative.
     #[serde(default)]

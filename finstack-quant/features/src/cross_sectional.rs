@@ -13,8 +13,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 /// Supported cross-sectional transform operation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Deserialize, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CrossSectionalOp {
     /// Population z-score within each partition; `0.0` for constant values.

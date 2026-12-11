@@ -22,8 +22,9 @@ use std::sync::Arc;
 /// market data input.  The key space is intentionally broader than curves
 /// alone so the index can route spot, vol, FX, and series changes without
 /// a second abstraction layer.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum MarketFactorKey {
     /// A curve-like factor identified by ID and kind.
@@ -340,7 +341,7 @@ fn unchanged(key: &MarketFactorKey, opening: &MarketContext, target: &MarketCont
 /// to the position indices whose instruments depend on that key.
 ///
 /// Positions whose `market_dependencies()` returned an error are tracked
-/// separately in [`unresolved`](Self::unresolved) and are conservatively
+/// separately as unresolved positions and are conservatively
 /// included in every `affected_positions` query. An empty dependency set is
 /// no longer treated as unresolved: `market_dependencies` is a required trait
 /// method, so empty means the instrument genuinely reads no market data.
@@ -548,7 +549,7 @@ impl DependencyIndex {
     /// # Returns
     ///
     /// Slice of matching position indices, or an empty slice when the key is absent.
-    pub fn positions_for_key(&self, key: &MarketFactorKey) -> &[usize] {
+    pub(crate) fn positions_for_key(&self, key: &MarketFactorKey) -> &[usize] {
         self.inner.get(key).map_or(&[], |v| v.as_slice())
     }
 
@@ -661,33 +662,6 @@ impl DependencyIndex {
         }
 
         Ok(union_positions(&matches, self.indexed_positions))
-    }
-
-    /// Position indices whose instruments failed to report dependencies.
-    ///
-    /// # Returns
-    ///
-    /// Slice of unresolved position indices.
-    pub fn unresolved(&self) -> &[usize] {
-        &self.unresolved
-    }
-
-    /// Total number of distinct market factor keys tracked.
-    ///
-    /// # Returns
-    ///
-    /// Number of normalized factor keys stored in the index.
-    pub fn factor_count(&self) -> usize {
-        self.inner.len()
-    }
-
-    /// Check whether the index is empty (no resolved keys and no unresolved positions).
-    ///
-    /// # Returns
-    ///
-    /// `true` when the index contains no keys and no unresolved positions.
-    pub fn is_empty(&self) -> bool {
-        self.inner.is_empty() && self.unresolved.is_empty()
     }
 }
 
@@ -956,8 +930,11 @@ pub(crate) mod tests {
                 ));
             }
         }
-        let mut missing = opening;
-        missing.remove_credit_index_mut("INDEX").expect("removed");
+        let mut missing_state =
+            finstack_quant_core::market_data::context::MarketContextState::try_from(&opening)
+                .expect("state");
+        missing_state.credit_indices.clear();
+        let missing = MarketContext::try_from(missing_state).expect("market without index");
         let actual = revalue_affected(&book, &missing, &cfg, &opts, &prior, &[child])
             .expect_err("missing index");
         assert_eq!(
@@ -1092,9 +1069,8 @@ pub(crate) mod tests {
     #[test]
     fn dependency_index_empty_portfolio() {
         let index = DependencyIndex::build(&[]);
-        assert!(index.is_empty());
-        assert_eq!(index.factor_count(), 0);
-        assert!(index.unresolved().is_empty());
+        assert!(index.inner.is_empty());
+        assert!(index.unresolved.is_empty());
     }
 
     #[test]

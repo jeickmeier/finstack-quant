@@ -18,8 +18,17 @@ use finstack_quant_core::{Error, Result};
 /// `(1 + q)^(days / B)` over `days` calendar days. ACT/365F and ACT/360 are
 /// the supported bases because each is exactly days over a constant, which
 /// makes the conversion from the canonical ACT/365F rate exact.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum YieldBasis {
     /// Actual days over a 365-day year (the canonical XIRR clock).

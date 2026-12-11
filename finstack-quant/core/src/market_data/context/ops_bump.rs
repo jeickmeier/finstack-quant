@@ -1,4 +1,4 @@
-//! Scenario bump operations for [`MarketContext`](super::MarketContext).
+//! Scenario bump operations for [`MarketContext`].
 //!
 //! This submodule implements the canonical heterogeneous bump entry points used
 //! for risk and scenario analysis across curves, surfaces, market scalars, and FX.
@@ -1232,9 +1232,6 @@ mod tests {
         )
         .expect("valid pair");
         let fx_delta = FxDeltaVolSurface::builder("SHARED-ID", pair)
-            .delta_convention(crate::market_data::surfaces::FxDeltaConvention::ForwardUnadjusted)
-            .atm_convention(crate::market_data::surfaces::FxAtmConvention::DeltaNeutralStraddle)
-            .butterfly_convention(crate::market_data::surfaces::FxButterflyConvention::Smile)
             .expiries(&[1.0])
             .atm_vols(&[0.09])
             .rr_25d(&[0.01])
@@ -1325,10 +1322,7 @@ mod tests {
 
     #[test]
     fn vol_cube_and_fx_delta_surface_bumps_fail_closed_naming_registry_kind() {
-        use crate::market_data::surfaces::{
-            FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-            SabrParameterData, VolCube,
-        };
+        use crate::market_data::surfaces::{FxDeltaVolSurface, SabrParameterData, VolCube};
         use crate::money::fx::CurrencyPair;
 
         let sabr = SabrParameterData::new(0.2, 0.5, 0.3, -0.2, None).expect("sabr");
@@ -1339,9 +1333,6 @@ mod tests {
         )
         .expect("valid pair");
         let fx_delta = FxDeltaVolSurface::builder("FXD-VOL", pair)
-            .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-            .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-            .butterfly_convention(FxButterflyConvention::Smile)
             .expiries(&[1.0])
             .atm_vols(&[0.09])
             .rr_25d(&[0.01])

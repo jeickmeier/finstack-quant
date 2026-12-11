@@ -7,21 +7,13 @@ use super::spec::{
 };
 use crate::credit::calibration::{BucketWeighting, PanelFrequency, PanelSpace};
 use crate::{FactorId, FactorModelConfig};
-use finstack_quant_core::contract::{
-    ContractDescriptor, ContractError, LoadLimits, ValidationReport,
-};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::types::IssuerId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Persistence contract for [`CreditFactorModel`].
-const CREDIT_FACTOR_MODEL_CONTRACT: ContractDescriptor =
-    ContractDescriptor::new("finstack_quant.credit_factor_model");
-
 /// Sole supported credit-factor-model contract marker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum CreditFactorModelSchema {
     /// Canonical v1 credit factor model.
     #[serde(rename = "finstack_quant.credit_factor_model/1")]
@@ -44,27 +36,19 @@ impl CreditFactorModelSchema {
 /// A closed calendar-date interval `[start, end]`.
 ///
 /// Used to record the history window consumed by calibration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DateRange {
     /// First date of the window (inclusive).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
     /// Last date of the window (inclusive).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end: Date,
 }
 
 /// Factor level values for a single hierarchy level at the calibration anchor date.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LevelAnchor {
     /// Zero-based index of this level in [`CreditHierarchySpec::levels`].
@@ -80,8 +64,7 @@ pub struct LevelAnchor {
 /// Snapshot of all factor levels at the calibration anchor date.
 ///
 /// Used as the carry term in attribution: `L(t) = L_anchor + ΔL(t)`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LevelsAtAnchor {
     /// Value of the generic PC factor at `as_of`.
@@ -94,8 +77,7 @@ pub struct LevelsAtAnchor {
 ///
 /// The `Sample` variant stores a single variance estimate; `Ewma` additionally
 /// persists the smoothing parameter used at calibration time.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum VolModel {
@@ -106,22 +88,15 @@ pub enum VolModel {
     },
     /// RiskMetrics exponentially weighted moving-average estimate.
     ///
-    /// Persists both the smoothing parameter and the calibrated annualized
-    /// variance. `lambda` is retained as calibration provenance: no consumer
-    /// reads it back today (the martingale forecast in
-    /// `FactorCovarianceForecast` matches on the `Ewma { variance, .. }`
-    /// shape and ignores λ, since horizon scaling doesn't depend on it), but
-    /// keeping it on the wire preserves the option for a future
-    /// term-structure-aware forecaster to recompute or extend the estimate
-    /// without re-reading the calibration config.
+    /// Persists the calibrated annualized variance; the smoothing parameter λ
+    /// is recorded once, in the calibration config
+    /// (`VolModelChoice::Ewma { lambda }`).
     ///
     /// # References
     ///
     /// - Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical
     ///   Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`
     Ewma {
-        /// Smoothing parameter λ ∈ (0, 1) used at calibration time.
-        lambda: f64,
         /// Annualized one-step-ahead variance forecast.
         variance: f64,
     },
@@ -132,8 +107,7 @@ pub enum VolModel {
 /// Records unregularized per-factor variance estimates and drives per-issuer
 /// idiosyncratic volatility forecasts. Systematic covariance forecasts scale
 /// the calibrated covariance, preserving the selected covariance estimator.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VolState {
     /// EWMA or sample vol model for each systematic factor.
@@ -158,15 +132,11 @@ pub struct VolState {
 ///
 /// `BTreeMap<FactorId, Vec<f64>>` for deterministic serialization. All value
 /// vectors must have the same length as `dates`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorHistories {
     /// Ordered sequence of observation dates (aligned with value vectors).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub dates: Vec<Date>,
     /// Factor return series keyed by factor ID.
     ///
@@ -191,8 +161,7 @@ pub struct FactorHistories {
 /// bucket overstates diversification for that component. Lower the level's
 /// [`BucketSizeThresholds`][crate::credit::calibration::BucketSizeThresholds]
 /// entry if that correlation materially matters for a thin bucket.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FoldUpRecord {
     /// Issuer that was folded up.
@@ -217,8 +186,7 @@ pub struct FoldUpRecord {
 ///
 /// This struct omits `#[serde(deny_unknown_fields)]` to allow additive
 /// diagnostic fields in future calibration versions.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreditCalibrationDiagnostics {
     /// Count of resolved [`IssuerBetaMode`] values.
     ///
@@ -250,8 +218,7 @@ pub struct CreditCalibrationDiagnostics {
 ///
 /// Values are not stored here; they live in
 /// [`FactorHistories`] under the key `"credit::generic"`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GenericFactorSpec {
     /// Human-readable name for the generic factor (e.g. `"CDX IG 5Y"`).
@@ -278,17 +245,13 @@ pub struct GenericFactorSpec {
 /// - [`issuer_betas`][Self::issuer_betas] sorted by `issuer_id`.
 /// - All maps using `BTreeMap`.
 /// - [`crate::FactorModelConfig`] respecting its own factor ordering.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditFactorModel {
     /// Exact namespaced v1 schema marker.
     pub schema: CreditFactorModelSchema,
     /// Calibration anchor date (`as_of`).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// History window consumed by calibration.
     pub calibration_window: DateRange,
@@ -368,41 +331,10 @@ impl CreditFactorModel {
             .collect()
     }
 
-    /// Load and validate a persisted credit-factor-model artifact.
-    ///
-    /// This entry point fuses bounded JSON deserialization, explicit schema
-    /// enforcement, and [`Self::validate`] so callers cannot accidentally use
-    /// an unchecked artifact.
-    ///
-    /// # Arguments
-    ///
-    /// * `bytes` - Complete UTF-8 JSON encoding of a credit factor model.
-    /// * `limits` - Resource policy bounding input size, JSON depth, and
-    ///   retained diagnostics.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ContractError`] for malformed JSON, resource-limit failures,
-    /// missing, malformed, or unsupported schema markers, invalid artifact
-    /// shape, or failed internal-consistency validation.
-    pub fn from_slice_strict(
-        bytes: &[u8],
-        limits: &LoadLimits,
-    ) -> Result<(Self, ValidationReport), ContractError> {
-        let model: Self = CREDIT_FACTOR_MODEL_CONTRACT.decode(bytes, limits)?;
-        model
-            .validate()
-            .map_err(|error| CREDIT_FACTOR_MODEL_CONTRACT.semantic_error(error, limits))?;
-        Ok((model, ValidationReport::default()))
-    }
-
     /// Deserialize and validate a credit-factor-model artifact from JSON.
     ///
     /// Runs the serde shape checks (including the exact `schema` marker and
-    /// `deny_unknown_fields`) and then [`Self::validate`]. Use
-    /// [`Self::from_slice_strict`] instead when loading an untrusted
-    /// persisted artifact that needs resource limits and a structured
-    /// diagnostics report.
+    /// `deny_unknown_fields`) and then [`Self::validate`].
     ///
     /// # Arguments
     ///

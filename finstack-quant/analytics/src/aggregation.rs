@@ -14,16 +14,12 @@ fn invalid(message: impl Into<String>) -> finstack_quant_core::Error {
 }
 
 /// One occupied calendar bucket, labeled by its last actual return endpoint.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "PeriodicReturnWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct PeriodicReturn {
     /// Last actual observed return endpoint in this bucket.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Finite compounded decimal simple return, at least `-1`.
     pub value: f64,
@@ -50,24 +46,17 @@ impl TryFrom<PeriodicReturnWire> for PeriodicReturn {
 }
 
 /// Compact actual holding coverage for one selected lookback sample.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "LookbackSampleWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct LookbackSample {
     /// Number of original return intervals selected, rather than calendar buckets.
     pub n_obs: usize,
     /// Actual valuation immediately before the first selected return; absent when empty.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub holding_start: Option<Date>,
     /// Actual final selected return endpoint; absent when empty.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub holding_end: Option<Date>,
 }
 
@@ -114,10 +103,9 @@ impl LookbackSample {
 }
 
 /// Equal-weight statistics of occupied aggregation buckets, including partial buckets.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "PeriodStatsAdmission")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct PeriodStats {
     /// Number of occupied aggregation buckets, including neutral returns.
     pub n_obs: usize,
@@ -127,17 +115,11 @@ pub struct PeriodStats {
     pub losses: usize,
     /// Largest bucket return, or undefined for no buckets.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub best: f64,
     /// Smallest bucket return, or undefined for no buckets.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub worst: f64,
     /// Longest strictly positive run among successive occupied buckets; missing buckets do not interrupt it.
     pub consecutive_wins: usize,
@@ -145,59 +127,35 @@ pub struct PeriodStats {
     pub consecutive_losses: usize,
     /// Positive bucket count divided by all occupied buckets; undefined when empty.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub win_rate: f64,
     /// Arithmetic mean over all occupied bucket returns; undefined when empty.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub avg_return: f64,
     /// Conditional positive-return mean; undefined when no positive bucket exists.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub avg_win: f64,
     /// Conditional negative-return mean, retaining its negative sign; undefined when absent.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub avg_loss: f64,
     /// Conditional mean gain divided by mean loss magnitude; undefined unless both groups exist.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub payoff_ratio: f64,
     /// Sum of gains divided by loss magnitudes; positive infinity for gains without losses.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub profit_factor: f64,
     /// Cardinal Profitability Construct adaptation `profit_factor * win_rate * payoff_ratio`; requires both groups.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub cpc_index: f64,
     /// Signed loss-normalized binary risk fraction `p - q/payoff`, with decisive-bucket probabilities; requires both groups.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub kelly_risk_fraction: f64,
 }
 

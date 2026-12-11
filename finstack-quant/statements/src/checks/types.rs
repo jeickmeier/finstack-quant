@@ -27,8 +27,9 @@ use crate::types::{AmountOrScalar, NodeId};
 ///   means "inflow" / "addition" and negative means "outflow" /
 ///   "reduction". Used by `total_cash_flow` in `CashReconciliation` and
 ///   `net_income` in `RetainedEarningsReconciliation`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SignConventionPolicy {
     /// The value must be a non-negative magnitude (the reconciliation's
@@ -97,13 +98,23 @@ impl SignConventionPolicy {
 
 /// Severity level for a check finding, ordered from least to most severe.
 #[derive(
-    Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 // Distinct from `finstack_quant_core::contract::Severity`, which has no `info`
 // level and is published as `common/1/diagnostic.schema.json`.
-#[cfg_attr(feature = "json-schema", schemars(rename = "CheckSeverity"))]
+#[schemars(rename = "CheckSeverity")]
 pub enum Severity {
     /// Informational finding — no action required.
     #[default]
@@ -115,8 +126,7 @@ pub enum Severity {
 }
 
 /// Category that groups related checks together.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckCategory {
     /// Balance sheet balances, retained earnings flow-through, cash ties
@@ -132,8 +142,7 @@ pub enum CheckCategory {
 }
 
 /// Scope that determines which periods a check applies to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PeriodScope {
     /// Run the check on every period.
@@ -146,8 +155,7 @@ pub enum PeriodScope {
 
 /// Materiality context attached to a finding, describing its quantitative
 /// significance.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Materiality {
     /// Absolute amount of the discrepancy.
     pub absolute: f64,
@@ -171,8 +179,7 @@ pub struct Materiality {
 /// their currency, or a scalar. `difference` is the one exact residual the
 /// check computed (an exact sum for money), not a difference of the two
 /// recorded sides; `tolerance` is an absolute amount in the same units.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CheckComparison {
     /// Stable snake_case name of the identity that was tested (for example
     /// `"balance_sheet_articulation"` or `"cash_flow_components"`); a check
@@ -180,7 +187,7 @@ pub struct CheckComparison {
     pub identity: String,
     /// Period the comparison was evaluated for, if it is period-specific.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "Option<String>"))]
+    #[schemars(with = "Option<String>")]
     pub period: Option<PeriodId>,
     /// Observed (left-hand) value, in the compared nodes' units.
     pub actual: AmountOrScalar,
@@ -248,8 +255,7 @@ impl CheckComparison {
 }
 
 /// A single finding produced by a check for a specific period or node.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CheckFinding {
     /// Identifier of the check that produced this finding.
     pub check_id: String,
@@ -259,7 +265,7 @@ pub struct CheckFinding {
     pub message: String,
     /// Period the finding relates to, if applicable.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "Option<String>"))]
+    #[schemars(with = "Option<String>")]
     pub period: Option<PeriodId>,
     /// Materiality context, if applicable.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -284,8 +290,7 @@ pub struct CheckFinding {
 
 /// Verdict of a check, or of a whole report, decided from every outcome
 /// before any reporting filter is applied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckOutcome {
     /// Work was evaluated, required coverage was complete and nothing failed.
@@ -314,8 +319,7 @@ impl CheckOutcome {
 }
 
 /// Outcome of a single check execution.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CheckResult {
     /// Identifier of the check.
     pub check_id: String,
@@ -402,8 +406,7 @@ impl CheckResult {
 /// `materiality_threshold` and `min_severity` are reporting filters for
 /// advisory findings. They never change a verdict, and they never remove an
 /// error-severity finding, a coverage finding or a recorded comparison.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckConfig {
     /// **Absolute** tolerance for equality comparisons, in the units of the
@@ -491,8 +494,7 @@ pub(crate) fn effective_tolerance(
 }
 
 /// Aggregate counts for a completed check run.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CheckSummary {
     /// Total number of checks executed.
     pub total_checks: usize,
@@ -513,8 +515,7 @@ pub struct CheckSummary {
 }
 
 /// Full report aggregating all [`CheckResult`]s from a check run.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CheckReport {
     /// Verdict of the suite from the unfiltered check outcomes: `fail` when
     /// any check failed, else `incomplete` when any check is incomplete,

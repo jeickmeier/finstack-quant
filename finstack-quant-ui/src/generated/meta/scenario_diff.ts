@@ -4,6 +4,50 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_diff.schema.json#",
     "description": "Variance-style diff between two evaluated scenarios.",
+    "examples": [
+      {
+        "baseline": "base",
+        "comparison": "downside",
+        "variance": {
+          "baseline_label": "base",
+          "comparison_label": "downside",
+          "rows": [
+            {
+              "abs_var": -10000,
+              "baseline": 100000,
+              "comparison": 90000,
+              "metric": "revenue",
+              "pct_var": -0.1,
+              "period": "2025Q1"
+            },
+            {
+              "abs_var": 0,
+              "baseline": 110000,
+              "comparison": 110000,
+              "metric": "revenue",
+              "pct_var": 0,
+              "period": "2025Q2"
+            },
+            {
+              "abs_var": -6000,
+              "baseline": 60000,
+              "comparison": 54000,
+              "metric": "ebitda",
+              "pct_var": -0.1,
+              "period": "2025Q1"
+            },
+            {
+              "abs_var": 0,
+              "baseline": 66000,
+              "comparison": 66000,
+              "metric": "ebitda",
+              "pct_var": 0,
+              "period": "2025Q2"
+            }
+          ]
+        }
+      }
+    ],
     "title": "ScenarioDiff"
   },
   {

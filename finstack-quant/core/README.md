@@ -318,12 +318,9 @@ produced by the `gen_core_schemas` binary. Regenerate with
 
 ## Cargo features
 
-| Feature | Default | Effect |
-|---------|---------|--------|
-| `json-schema` | on | Optional `schemars` derives and the `schema` generation module. WASM builds this crate with `default-features = false` so the schema stack stays off that graph. |
-| `jsonschema-validate` | on | Implies `json-schema`; adds the `jsonschema` validator behind `schema::diagnostics`. |
-
-Serde and tracing hooks compile unconditionally; there is no `std`/`no_std`
+The crate has no Cargo features. `schemars` derives, the `schema` generation
+module and the `jsonschema` validator behind `schema::diagnostics` always
+compile. Serde and tracing hooks compile unconditionally; there is no `std`/`no_std`
 split (the crate uses the standard library). Golden-test helpers live in
 `finstack-quant-test-utils`, not behind a feature here.
 

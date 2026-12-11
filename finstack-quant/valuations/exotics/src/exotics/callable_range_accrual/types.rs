@@ -33,8 +33,8 @@ use finstack_quant_valuations_core::impl_instrument_base;
     Debug,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CallableRangeAccrual {
     /// Unique instrument identifier.
@@ -216,7 +216,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for CallableRangeAc
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
     {
-        self.range_accrual.market_dependencies()
+        // Hull-White pricing reads the curves and the observed rate scalar;
+        // the range-accrual volatility surface is not a Hull-White input.
+        let terms = &self.range_accrual;
+        let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
+        deps.add_discount_curve(terms.discount_curve_id.clone());
+        if let Some(projection_curve) = &terms.forward_curve_id {
+            deps.add_forward_curve(projection_curve.clone());
+        }
+        deps.add_market_scalar_id(terms.spot_id.as_str());
+        Ok(deps)
     }
 
     fn base_value(

@@ -248,9 +248,6 @@ py_getters!(PyStatementResult("StatementResult", module = "finstack_quant.statem
     num_periods -> usize = s.inner.meta.num_periods;
     eval_time_ms -> Option<u64> = s.inner.meta.eval_time_ms;
     warning_count -> usize = s.inner.warning_count();
-    numeric_mode -> super::types::PyNumericMode = super::types::PyNumericMode {
-        inner: s.inner.meta.numeric_mode,
-    };
     parallel -> bool = s.inner.meta.parallel;
 });
 

@@ -8,8 +8,17 @@ use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind
 /// The trade confirmation or ISDA settlement matrix determines the method.
 /// Modern EUR cash-settled swaptions use collateralized cash price; legacy
 /// trades may retain par-yield or ISDA par-par terms.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum CashSettlementMethod {
@@ -83,23 +92,16 @@ impl std::str::FromStr for CashSettlementMethod {
 /// elects to exercise, as in QuantLib's `BermudanExercise`; any contractual
 /// notice period is already reflected in where the dates sit, so the schedule
 /// carries no separate notice lag.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BermudanSchedule {
     /// Exercise notification (decision) dates, sorted; typically one notice
     /// period before the swap coupon dates they enter on.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub exercise_dates: Vec<Date>,
     /// Lockout period end (no exercise before this date)
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub lockout_end: Option<Date>,
 }
 
@@ -182,46 +184,5 @@ impl BermudanSchedule {
             .filter(|&&d| d > as_of)
             .map(|&d| day_count.year_fraction(as_of, d, ctx))
             .collect()
-    }
-}
-
-/// Co-terminal vs non-co-terminal Bermudan exercise.
-///
-/// This distinction affects pricing methodology and calibration:
-/// - Co-terminal: All exercise dates lead to the same swap end date
-/// - Non-co-terminal: Each exercise date may have a different remaining swap tenor
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[non_exhaustive]
-#[serde(rename_all = "snake_case")]
-pub enum BermudanType {
-    /// All exercise dates lead to same swap end date (most common)
-    #[default]
-    CoTerminal,
-    /// Exercise dates may have different swap end dates
-    NonCoTerminal,
-}
-
-impl std::fmt::Display for BermudanType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            BermudanType::CoTerminal => write!(f, "co_terminal"),
-            BermudanType::NonCoTerminal => write!(f, "non_co_terminal"),
-        }
-    }
-}
-
-impl std::str::FromStr for BermudanType {
-    type Err = String;
-
-    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
-        match s {
-            "co_terminal" => Ok(Self::CoTerminal),
-            "non_co_terminal" => Ok(Self::NonCoTerminal),
-            _ => Err(format!(
-                "Unknown Bermudan type: '{}'. Valid: co_terminal, non_co_terminal",
-                s
-            )),
-        }
     }
 }

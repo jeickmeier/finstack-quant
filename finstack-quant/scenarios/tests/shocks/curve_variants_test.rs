@@ -639,7 +639,7 @@ fn test_all_curve_types_in_one_scenario() {
             OperationSpec::CurveParallelBp {
                 curve_kind: CurveKind::Inflation,
                 curve_id: "US_CPI".into(),
-                discount_curve_id: Some("USD-OIS".into()),
+                discount_curve_id: None,
                 bp: 100.0,
             },
         ],

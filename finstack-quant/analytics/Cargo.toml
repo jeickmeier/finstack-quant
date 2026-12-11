@@ -11,19 +11,15 @@ autobenches = false
 autotests = false
 
 [dependencies]
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", default-features = false }
+finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
 num-rational = { version = "0.4", features = ["num-bigint"] }
 num-traits = "0.2"
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
-schemars = { workspace = true, optional = true }
+schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true }
 tracing = { version = "0.1", default-features = false, features = ["attributes"] }
-
-[features]
-default = ["json-schema", "finstack-quant-core/default"]
-json-schema = ["dep:schemars", "finstack-quant-core/json-schema"]
 
 [dev-dependencies]
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
@@ -33,7 +29,6 @@ jsonschema = { version = "0.28", default-features = false }
 [[bin]]
 name = "gen_analytics_schemas"
 path = "src/bin/gen_schemas.rs"
-required-features = ["json-schema"]
 test = false
 
 [[bench]]

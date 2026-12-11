@@ -1833,23 +1833,24 @@ export interface D_7Fbd5A62C7C39Ad98666 {
  *
  * Stores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,
  * 25-delta arithmetic smile butterfly, optional 10-delta wings) together with
- * explicit currency pair, quote profile conventions, and optional [`VolatilityClock`].
- * Models-layer functions perform delta conversion and volatility evaluation.
+ * an explicit currency pair and optional [`VolatilityClock`]. Models-layer
+ * functions perform delta conversion and volatility evaluation.
+ *
+ * The quote profile is fixed: wing deltas are premium-unadjusted forward
+ * deltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral
+ * straddle, and butterflies are arithmetic smile butterflies
+ * (`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another
+ * convention must be converted before construction.
  *
  * # Examples
  *
  * ```rust
  * use finstack_quant_core::currency::Currency;
- * use finstack_quant_core::market_data::surfaces::{
- *     FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
- * };
+ * use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
  * use finstack_quant_core::money::fx::CurrencyPair;
  *
  * let pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;
  * let surface = FxDeltaVolSurface::builder("EURUSD-DELTA-VOL", pair)
- *     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
- *     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
- *     .butterfly_convention(FxButterflyConvention::Smile)
  *     .expiries(&[0.25, 0.5, 1.0])
  *     .atm_vols(&[0.08, 0.085, 0.09])
  *     .rr_25d(&[0.01, 0.012, 0.015])
@@ -1863,10 +1864,6 @@ export interface D_7Fbd5A62C7C39Ad98666 {
  */
 export interface DA154A0F59B6758A0E791 {
   /**
-   * At-the-money strike convention.
-   */
-  atm_convention: "delta_neutral_straddle";
-  /**
    * ATM delta-neutral straddle vols per expiry.
    */
   atm_vols: number[];
@@ -1878,14 +1875,6 @@ export interface DA154A0F59B6758A0E791 {
    * 25-delta arithmetic smile butterfly per expiry.
    */
   bf_25d: number[];
-  /**
-   * Butterfly quote convention.
-   */
-  butterfly_convention: "smile";
-  /**
-   * Delta convention governing wing delta-to-strike conversion.
-   */
-  delta_convention: "forward_unadjusted";
   /**
    * Expiry times in years.
    */

@@ -55,6 +55,11 @@ use std::f64::consts::PI;
 
 use finstack_quant_core::math::special_functions::ln_gamma;
 
+#[inline]
+fn complex_max_abs(z: Complex64) -> f64 {
+    z.re.abs().max(z.im.abs())
+}
+
 /// Solves the fractional Riccati ODE with implicit fractional Adams-Moulton steps.
 ///
 /// Product integration on a uniform time grid gives a quadratic equation for
@@ -80,8 +85,9 @@ struct FractionalRiccatiSolver {
     num_steps: usize,
     /// Uniform step size h = T / num_steps.
     step_size: f64,
-    /// Product-integration weights for prior values, indexed by lag.
-    history_weights: Vec<f64>,
+    /// Product-integration weights for prior values, stored in reverse lag order
+    /// for forward contiguous convolution.
+    history_weights_rev: Vec<f64>,
     /// Special product-integration weight on the initial value at each step.
     initial_weights: Vec<f64>,
     /// Coefficient of the implicit endpoint contribution.
@@ -191,16 +197,123 @@ impl FractionalRiccatiSolver {
             history_weights.push(history);
             initial_weights.push(initial);
         }
+        history_weights.reverse();
         Ok(Self {
             terminal_weights,
             terminal_endpoint,
             terminal_initial: initial_weight(integral_order, num_steps - 1) * terminal_endpoint,
             num_steps,
             step_size,
-            history_weights,
+            history_weights_rev: history_weights,
             initial_weights,
             endpoint_weight,
         })
+    }
+
+    /// Solve D(u, t_j) into caller-owned scratch buffers for all time grid points
+    /// j = 0, ..., num_steps.
+    fn solve_d_into(
+        &self,
+        u: Complex64,
+        kappa: f64,
+        sigma: f64,
+        rho: f64,
+        d: &mut Vec<Complex64>,
+        f_vals: &mut Vec<Complex64>,
+    ) -> finstack_quant_core::Result<()> {
+        let n = self.num_steps;
+
+        // Riccati coefficients: F(D) = a + b*D + c*D^2
+        let iu = Complex64::i() * u;
+        let a = if u.im.to_bits() == (-0.5_f64).to_bits() {
+            Complex64::new(-0.5 * (u.re * u.re + 0.25), 0.0)
+        } else {
+            -0.5 * (u * u + iu)
+        };
+        let b = iu * rho * sigma - kappa;
+        let c = Complex64::new(0.5 * sigma * sigma, 0.0);
+
+        let f = |val: Complex64| -> Complex64 { a + b * val + c * val * val };
+
+        d.resize(n + 1, Complex64::new(0.0, 0.0));
+        d.fill(Complex64::new(0.0, 0.0));
+        f_vals.resize(n + 1, Complex64::new(0.0, 0.0));
+        f_vals[0] = f(d[0]); // f(D(0)) = f(0) = a
+
+        let a_w = a * self.endpoint_weight;
+        let b_w = b * self.endpoint_weight;
+        let minus_linear = Complex64::new(1.0, 0.0) - b_w;
+        let quadratic = c * self.endpoint_weight;
+        if sigma > 0.0 && (quadratic.re == 0.0 || !quadratic.is_finite()) {
+            return Err(finstack_quant_core::Error::Internal(
+                "unrepresentable positive Riccati quadratic coefficient".into(),
+            ));
+        }
+        if !minus_linear.is_finite() || minus_linear.re <= 0.0 {
+            return Err(finstack_quant_core::Error::Internal(format!(
+                "rough Heston Riccati root or trajectory unresolved at frequency {u}, step 0"
+            )));
+        }
+        let inv_ml = Complex64::new(1.0, 0.0) / minus_linear;
+        let chi_scale = (4.0 * quadratic) * (inv_ml * inv_ml);
+        let two_inv_ml = 2.0 * inv_ml;
+        let rev_len = self.history_weights_rev.len();
+
+        for step in 0..n {
+            let mut correction = Complex64::default();
+            let mut history = f_vals[0] * self.initial_weights[step];
+            let weights_slice = &self.history_weights_rev[rev_len - step..rev_len];
+            for (&f_j, &w_j) in f_vals[1..=step].iter().zip(weights_slice) {
+                let addend = f_j * w_j - correction;
+                let next = history + addend;
+                correction = (next - history) - addend;
+                history = next;
+            }
+            let constant = history + a_w;
+            let chi = chi_scale * constant;
+            if !chi.is_finite() || (chi.im == 0.0 && chi.re >= 1.0) {
+                return Err(finstack_quant_core::Error::Internal(format!(
+                    "rough Heston Riccati root or trajectory unresolved at frequency {u}, step {step}"
+                )));
+            }
+            let endpoint = (two_inv_ml * constant) / (1.0 + (1.0 - chi).sqrt());
+            d[step + 1] = endpoint;
+            let linear = b_w * endpoint;
+            let quadratic_term = (quadratic * endpoint) * endpoint;
+            let diff = endpoint - (constant + linear + quadratic_term);
+            let res_max = complex_max_abs(diff);
+            let scale_max = complex_max_abs(endpoint)
+                + complex_max_abs(constant)
+                + complex_max_abs(linear)
+                + complex_max_abs(quadratic_term);
+            if !res_max.is_finite() || !scale_max.is_finite() {
+                return Err(finstack_quant_core::Error::Internal(format!(
+                    "rough Heston implicit residual unresolved at frequency {u}, step {step}"
+                )));
+            }
+            if res_max > 32.0 * f64::EPSILON * scale_max {
+                let residual = diff.norm();
+                let scale =
+                    endpoint.norm() + constant.norm() + linear.norm() + quadratic_term.norm();
+                if !residual.is_finite()
+                    || !scale.is_finite()
+                    || residual > 64.0 * f64::EPSILON * scale
+                {
+                    return Err(finstack_quant_core::Error::Internal(format!(
+                        "rough Heston implicit residual unresolved at frequency {u}, step {step}"
+                    )));
+                }
+            }
+            let f_next = f(endpoint);
+            f_vals[step + 1] = f_next;
+            if !endpoint.is_finite() || !f_next.is_finite() {
+                return Err(finstack_quant_core::Error::Internal(format!(
+                    "rough Heston Riccati root or trajectory unresolved at frequency {u}, step {step}"
+                )));
+            }
+        }
+
+        Ok(())
     }
 
     /// Solve D(u, t_j) for all time grid points j = 0, ..., num_steps.
@@ -218,6 +331,7 @@ impl FractionalRiccatiSolver {
     /// * `kappa` - Mean-reversion speed of the stochastic volatility or short-rate factor
     /// * `sigma` - Diffusion volatility of the process in decimal annual units
     /// * `rho` - Instantaneous correlation between Brownian drivers, in `[-1, 1]`
+    #[cfg(test)]
     pub fn solve_d(
         &self,
         u: Complex64,
@@ -225,75 +339,9 @@ impl FractionalRiccatiSolver {
         sigma: f64,
         rho: f64,
     ) -> finstack_quant_core::Result<Vec<Complex64>> {
-        let n = self.num_steps;
-
-        // Riccati coefficients: F(D) = a + b*D + c*D^2
-        // El Euch & Rosenbaum (2019): F(u, x) = −½u(u + i) + (iuρσ − κ)x + ½σ²x²
-        //   = −½(u² + iu) + (iuρσ − κ)x + ½σ²x²
-        // The constant term satisfies a(−i) = 0, which makes D(−i, ·) ≡ 0 and
-        // enforces the martingale condition ψ(−i) = 1 .
-        let iu = Complex64::i() * u;
-        let a = if u.im.to_bits() == (-0.5_f64).to_bits() {
-            Complex64::new(-0.5 * (u.re * u.re + 0.25), 0.0)
-        } else {
-            -0.5 * (u * u + iu)
-        };
-        let b = iu * rho * sigma - kappa;
-        let c = Complex64::new(0.5 * sigma * sigma, 0.0);
-
-        let f = |d: Complex64| -> Complex64 { a + b * d + c * d * d };
-
-        let mut d = vec![Complex64::new(0.0, 0.0); n + 1];
-        let mut f_vals = vec![Complex64::new(0.0, 0.0); n + 1];
-        f_vals[0] = f(d[0]); // f(D(0)) = f(0) = a
-
-        // The endpoint solves x = history + weight * (a + b*x + c*x²).
-        // Re(-b) is positive on the pricing contour. The principal square
-        // root selects the solution continuous from weight=0. Rationalizing
-        // the quadratic formula avoids cancellation as vol-of-vol tends to 0.
-        let minus_linear = Complex64::new(1.0, 0.0) - b * self.endpoint_weight;
-        let quadratic = c * self.endpoint_weight;
-        if sigma > 0.0 && (quadratic.re == 0.0 || !quadratic.is_finite()) {
-            return Err(finstack_quant_core::Error::Internal(
-                "unrepresentable positive Riccati quadratic coefficient".into(),
-            ));
-        }
-        for step in 0..n {
-            let mut correction = Complex64::default();
-            let mut history = f_vals[0] * self.initial_weights[step];
-            for (j, f_j) in f_vals[1..=step].iter().enumerate() {
-                let addend = f_j * self.history_weights[step - j - 1] - correction;
-                let next = history + addend;
-                correction = (next - history) - addend;
-                history = next;
-            }
-            let constant = history + a * self.endpoint_weight;
-            let chi = 4.0 * quadratic * constant / (minus_linear * minus_linear);
-            if !chi.is_finite() || minus_linear.re <= 0.0 || (chi.im == 0.0 && chi.re >= 1.0) {
-                return Err(finstack_quant_core::Error::Internal(format!(
-                    "rough Heston Riccati root or trajectory unresolved at frequency {u}, step {step}"
-                )));
-            }
-            d[step + 1] = (2.0 * constant / minus_linear) / (1.0 + (1.0 - chi).sqrt());
-            let endpoint = d[step + 1];
-            let linear = (b * self.endpoint_weight) * endpoint;
-            let quadratic_term = (quadratic * endpoint) * endpoint;
-            let residual = (endpoint - (constant + linear + quadratic_term)).norm();
-            let scale = endpoint.norm() + constant.norm() + linear.norm() + quadratic_term.norm();
-            if !residual.is_finite() || !scale.is_finite() || residual > 64.0 * f64::EPSILON * scale
-            {
-                return Err(finstack_quant_core::Error::Internal(format!(
-                    "rough Heston implicit residual unresolved at frequency {u}, step {step}"
-                )));
-            }
-            f_vals[step + 1] = f(endpoint);
-            if !d[step + 1].is_finite() || !f_vals[step + 1].is_finite() {
-                return Err(finstack_quant_core::Error::Internal(format!(
-                    "rough Heston Riccati root or trajectory unresolved at frequency {u}, step {step}"
-                )));
-            }
-        }
-
+        let mut d = Vec::new();
+        let mut f_vals = Vec::new();
+        self.solve_d_into(u, kappa, sigma, rho, &mut d, &mut f_vals)?;
         Ok(d)
     }
 
@@ -374,8 +422,9 @@ impl FractionalRiccatiSolver {
 /// let call = params.price_european(&contract, &controls).unwrap();
 /// assert!(call > 0.0 && call < 100.0);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "RawRoughHestonFourierParams")]
 pub struct RoughHestonFourierParams {
     /// Positive initial variance.
@@ -396,8 +445,7 @@ pub struct RoughHestonFourierParams {
 ///
 /// Mirrors the serialized (flat) field layout exactly; conversion runs
 /// [`RoughHestonFourierParams::new`] validation, including the strictly positive rough-model variance domain.
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawRoughHestonFourierParams {
     /// Initial variance.
@@ -430,16 +478,17 @@ impl TryFrom<RawRoughHestonFourierParams> for RoughHestonFourierParams {
 }
 
 /// Explicit error controls for a discounted rough Heston premium.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "RawControls")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct RoughHestonControls {
     /// Positive absolute tolerance in discounted premium per unit.
-    #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum"=0.0)))]
+    #[schemars(extend("exclusiveMinimum"=0.0))]
     price_abs_tol: f64,
     /// Relative tolerance strictly between zero and one, applied to time value.
-    #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum"=0.0, "exclusiveMaximum"=1.0)))]
+    #[schemars(extend("exclusiveMinimum"=0.0, "exclusiveMaximum"=1.0))]
     price_rel_tol: f64,
 }
 #[derive(serde::Deserialize)]
@@ -602,14 +651,28 @@ impl RoughHestonFourierParams {
     }
 
     /// Evaluate the demeaned characteristic function without concealing solver failure.
+    #[cfg(test)]
     fn demeaned_char_func(
         &self,
         solver: &FractionalRiccatiSolver,
         u: Complex64,
     ) -> finstack_quant_core::Result<Complex64> {
-        let trajectory = solver.solve_d(u, self.kappa, self.vol_of_vol, self.rho)?;
-        let exponent = solver.solve_c(&trajectory, self.kappa, self.theta)
-            + solver.fractional_integral_d(&trajectory) * self.v0;
+        let mut d = Vec::new();
+        let mut f_vals = Vec::new();
+        self.demeaned_char_func_with_scratch(solver, u, &mut d, &mut f_vals)
+    }
+
+    /// Evaluate the demeaned characteristic function using caller-owned scratch buffers.
+    fn demeaned_char_func_with_scratch(
+        &self,
+        solver: &FractionalRiccatiSolver,
+        u: Complex64,
+        d: &mut Vec<Complex64>,
+        f_vals: &mut Vec<Complex64>,
+    ) -> finstack_quant_core::Result<Complex64> {
+        solver.solve_d_into(u, self.kappa, self.vol_of_vol, self.rho, d, f_vals)?;
+        let exponent =
+            solver.solve_c(d, self.kappa, self.theta) + solver.fractional_integral_d(d) * self.v0;
         if !exponent.is_finite() || (u.im.to_bits() == (-0.5_f64).to_bits() && exponent.re > 0.0) {
             return Err(finstack_quant_core::Error::Internal(format!(
                 "rough Heston half-contour exponent unresolved at frequency {u}"
@@ -687,6 +750,7 @@ impl RoughHestonFourierParams {
                 reason: format!("rough Heston {gate}"),
             })
         };
+        let mut solvers: BTreeMap<usize, FractionalRiccatiSolver> = BTreeMap::new();
         for _ in 0..64 {
             let tail = self.tail_bound(t, cutoff, cross)?;
             if tail > tau / 8.0 {
@@ -724,8 +788,16 @@ impl RoughHestonFourierParams {
                             }
                             nodes += count;
                             work += operations;
+                            let solver = match solvers.entry(time_level) {
+                                std::collections::btree_map::Entry::Occupied(entry) => {
+                                    entry.into_mut()
+                                }
+                                std::collections::btree_map::Entry::Vacant(entry) => entry.insert(
+                                    FractionalRiccatiSolver::new(self.hurst, t, time_level)?,
+                                ),
+                            };
                             let (sum, abs_sum) =
-                                self.lewis_grid(t, m, time_level, mesh_level, cutoff)?;
+                                self.lewis_grid_with_solver(solver, m, mesh_level, cutoff)?;
                             let result = (small - cross * sum / PI, small + cross * abs_sum / PI);
                             cache.insert(pair, result);
                             result
@@ -803,6 +875,7 @@ impl RoughHestonFourierParams {
         )
     }
 
+    #[cfg(test)]
     fn lewis_grid(
         &self,
         t: f64,
@@ -811,25 +884,72 @@ impl RoughHestonFourierParams {
         panels: usize,
         cutoff: f64,
     ) -> finstack_quant_core::Result<(f64, f64)> {
+        let solver = FractionalRiccatiSolver::new(self.hurst, t, steps)?;
+        self.lewis_grid_with_solver(&solver, m, panels, cutoff)
+    }
+
+    fn lewis_grid_with_solver(
+        &self,
+        solver: &FractionalRiccatiSolver,
+        m: f64,
+        panels: usize,
+        cutoff: f64,
+    ) -> finstack_quant_core::Result<(f64, f64)> {
         use finstack_quant_core::math::{
             integration::gauss_legendre_grid, summation::NeumaierAccumulator,
         };
-        let solver = FractionalRiccatiSolver::new(self.hurst, t, steps)?;
+        let mut nodes = Vec::with_capacity(3 * GL_ORDER * panels);
+        for (lo, hi) in [(0.0, 1.0), (1.0, 5.0), (5.0, cutoff)] {
+            nodes.extend(gauss_legendre_grid(lo, hi, GL_ORDER, panels)?);
+        }
+
+        let eval_node = |d: &mut Vec<Complex64>,
+                         f_vals: &mut Vec<Complex64>,
+                         u: f64,
+                         w: f64|
+         -> finstack_quant_core::Result<f64> {
+            let cf =
+                self.demeaned_char_func_with_scratch(solver, Complex64::new(u, -0.5), d, f_vals)?;
+            let phase = u * m;
+            if !phase.is_finite() || phase.abs() > 1.0 / f64::EPSILON {
+                return Err(finstack_quant_core::Error::Internal(
+                    "rough Heston oscillatory phase unresolved".into(),
+                ));
+            }
+            let (sin_p, cos_p) = phase.sin_cos();
+            let re = cos_p * cf.re - sin_p * cf.im;
+            Ok(w * re / (u * u + 0.25))
+        };
+
         let mut sum = NeumaierAccumulator::new();
         let mut mass = NeumaierAccumulator::new();
-        for (lo, hi) in [(0.0, 1.0), (1.0, 5.0), (5.0, cutoff)] {
-            for (u, w) in gauss_legendre_grid(lo, hi, GL_ORDER, panels)? {
-                let cf = self.demeaned_char_func(&solver, Complex64::new(u, -0.5))?;
-                if !(u * m).is_finite() || (u * m).abs() > 1.0 / f64::EPSILON {
-                    return Err(finstack_quant_core::Error::Internal(
-                        "rough Heston oscillatory phase unresolved".into(),
-                    ));
-                }
-                let term = w * (Complex64::from_polar(1.0, u * m) * cf).re / (u * u + 0.25);
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            let terms = nodes
+                .into_par_iter()
+                .map_init(
+                    || (Vec::new(), Vec::new()),
+                    |(d, f_vals), (u, w)| eval_node(d, f_vals, u, w),
+                )
+                .collect::<finstack_quant_core::Result<Vec<f64>>>()?;
+            for term in terms {
                 sum.add(term)?;
                 mass.add(term.abs())?;
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut d = Vec::new();
+            let mut f_vals = Vec::new();
+            for (u, w) in nodes {
+                let term = eval_node(&mut d, &mut f_vals, u, w)?;
+                sum.add(term)?;
+                mass.add(term.abs())?;
+            }
+        }
+
         Ok((sum.get_total()?, mass.get_total()?))
     }
 }

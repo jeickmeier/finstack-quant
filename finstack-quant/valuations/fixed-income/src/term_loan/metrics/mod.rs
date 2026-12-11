@@ -62,7 +62,7 @@
 //!
 //! - [`YtmCalculator`] for yield-to-maturity implementation
 //! - [`DiscountMarginCalculator`] for floating-rate spread calculation
-//! - [`AllInRateCalculator`] for borrower cost calculation
+//! - [`AllInRateCalculator`](register::AllInRateCalculator) for borrower cost calculation
 
 mod cs01;
 mod default_risk;

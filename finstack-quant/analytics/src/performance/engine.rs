@@ -105,14 +105,10 @@ pub(crate) fn returns_panel(
 /// assert_eq!(perf.cagr(finstack_quant_analytics::CagrDayCount::default(), finstack_quant_core::dates::DayCountContext::default())?.len(), 2);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "super::serialization::PerformanceState")]
 pub struct Performance {
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub(super) price_dates: Vec<Date>,
     pub(super) returns: Vec<Vec<f64>>,
     pub(super) return_spans: Vec<TickerSpan>,
@@ -127,8 +123,7 @@ pub struct Performance {
     pub(super) end_idx: usize,
 }
 
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct TickerSpan {
     pub(super) start: usize,
@@ -1030,47 +1025,31 @@ impl Performance {
 }
 
 /// Lookback returns for each period horizon.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "super::serialization::LookbackReturnsState")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct LookbackReturns {
     /// Date on which every lookback window ended: the requested date, else the
     /// last active date of the panel.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub ref_date: Date,
     /// Ticker names aligned with every per-ticker vector below.
     pub ticker_names: Vec<String>,
     /// Month-to-date compounded return per ticker.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64_seq")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::NonFiniteF64Wire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::NonFiniteF64Wire>")]
     pub mtd: Vec<f64>,
     /// Quarter-to-date compounded return per ticker.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64_seq")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::NonFiniteF64Wire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::NonFiniteF64Wire>")]
     pub qtd: Vec<f64>,
     /// Year-to-date compounded return per ticker.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64_seq")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::NonFiniteF64Wire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::NonFiniteF64Wire>")]
     pub ytd: Vec<f64>,
     /// Fiscal-year-to-date compounded return per ticker.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64_seq")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::NonFiniteF64Wire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::NonFiniteF64Wire>")]
     pub fytd: Vec<f64>,
     /// Explicit fiscal partition used for fiscal-year-to-date selection.
     pub fiscal_config: finstack_quant_core::dates::FiscalConfig,

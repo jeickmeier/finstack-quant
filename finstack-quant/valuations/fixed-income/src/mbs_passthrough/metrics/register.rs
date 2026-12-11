@@ -10,8 +10,8 @@ use super::{McOasConfig, calculate_mc_oas};
 /// shape of the empirical refinancing S-curve (Hayre 2001; Fabozzi 2016):
 /// `β = ln(2) / 0.01 ≈ 69.3`.
 ///
-/// Both the effective duration/convexity engine ([`duration`]) and the
-/// Monte-Carlo OAS engine ([`mc_oas`]) use this constant so the two engines
+/// Both the effective duration/convexity engine ([`duration`](super::duration)) and the
+/// Monte-Carlo OAS engine ([`mc_oas`](super::mc_oas)) use this constant so the two engines
 /// price the prepayment option consistently.
 pub(crate) const PREPAY_RATE_SENSITIVITY: f64 = std::f64::consts::LN_2 / 0.01;
 

@@ -2,8 +2,8 @@
 //!
 //! This module is the canonical definition of the "long" tabular view of an
 //! attribution result: one row per populated detail entry, identified by a
-//! dotted `kind` taxonomy (e.g. `"rates.by_curve"`, `"carry.coupon_income"`,
-//! `"credit_factor.level.by_bucket"`). Host bindings (Python DataFrame
+//! dotted `kind` taxonomy (e.g. `"cross_factor.by_pair"`,
+//! `"carry.coupon_income"`, `"credit_factor.level.by_bucket"`). Host bindings (Python DataFrame
 //! exports, future WASM tables) delegate here so the row schema and taxonomy
 //! cannot drift per host.
 //!
@@ -12,22 +12,20 @@
 //! | Column | Meaning |
 //! |---|---|
 //! | `kind` | Dotted path identifying the row's origin (closed taxonomy below) |
-//! | `factor` | Parent factor family (`"rates"`, `"credit"`, `"fx"`, ...) |
-//! | `sub` | `kind` with the `factor.` prefix removed (`"by_curve"`, `"coupon_income.rates"`, ...) |
-//! | `key_a` | Primary identifier (curve id, pair label, level name, ...) |
-//! | `key_b` | Secondary key when present (tenor, `to` currency, bucket path) |
+//! | `factor` | Parent factor family (`"cross_factor"`, `"carry"`, `"credit_factor"`, ...) |
+//! | `sub` | `kind` with the `factor.` prefix removed (`"by_pair"`, `"coupon_income.rates"`, ...) |
+//! | `key_a` | Primary identifier (pair label, level name, component, ...) |
+//! | `key_b` | Secondary key when present (bucket path, issuer) |
 //! | `level` | `"leaf"` or `"breakdown"` (see below) |
 //! | `amount` | Signed P&L amount as `f64` |
 //! | `currency` | ISO-4217 code of the row's own `Money` value |
 //!
 //! # Additivity
 //!
-//! A family's rows are not all additive: `rates.by_curve` and
-//! `rates.by_tenor` decompose the same total twice, and `carry.total` is the
-//! sum of its own components. Each family has exactly one additive partition,
-//! marked `level = "leaf"`; for every factor the `leaf` rows sum to the
-//! matching aggregate field (`rates` → `rates_curves_pnl`, `carry` → `carry`,
-//! ...). Every other row is `"breakdown"`: a drill-down of a leaf, never to be
+//! A family's rows are not all additive: `carry.total` is the sum of its own
+//! components. Each family has exactly one additive partition, marked
+//! `level = "leaf"`; for every factor the `leaf` rows sum to the matching
+//! aggregate field (`cross_factor` → `cross_factor_pnl`, `carry` → `carry`). Every other row is `"breakdown"`: a drill-down of a leaf, never to be
 //! summed with it. `credit_factor.*` rows decompose `credit_curves_pnl` a
 //! second time (by hierarchy level) and `credit_carry.*` rows split `carry`
 //! into rates and credit (and credit by hierarchy level); both are all
@@ -39,17 +37,7 @@
 //!
 //! # Kind taxonomy
 //!
-//! - `rates.by_curve`, `rates.by_tenor`, `rates.discount_total`,
-//!   `rates.forward_total`
-//! - `credit.by_curve`, `credit.by_tenor`
-//! - `inflation.by_curve`, `inflation.by_tenor`
-//! - `correlations.by_curve`
-//! - `fx.by_pair`
-//! - `vol.by_surface`
 //! - `cross_factor.by_pair`
-//! - `scalars.dividends`, `scalars.inflation`, `scalars.equity_prices`,
-//!   `scalars.commodity_prices`
-//! - `model_params.named`, `model_params.other`
 //! - `carry.total`, `carry.coupon_income`, `carry.coupon_income.rates`,
 //!   `carry.coupon_income.credit`, `carry.pull_to_par`, `carry.roll_down`,
 //!   `carry.roll_down.rates`, `carry.roll_down.credit`, `carry.funding_cost`
@@ -94,8 +82,6 @@
 
 use finstack_quant_core::Result;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::CurveId;
-use indexmap::IndexMap;
 use serde::Serialize;
 
 use crate::PnlAttribution;
@@ -109,16 +95,16 @@ use crate::PnlAttribution;
 /// `String` is cheap.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LongDetailRow {
-    /// Dotted-path row origin (e.g. `"rates.by_curve"`); closed taxonomy.
+    /// Dotted-path row origin (e.g. `"cross_factor.by_pair"`); closed taxonomy.
     pub kind: &'static str,
-    /// Parent factor family (e.g. `"rates"`, `"carry"`, `"credit_factor"`).
+    /// Parent factor family (e.g. `"cross_factor"`, `"carry"`, `"credit_factor"`).
     pub factor: &'static str,
-    /// Sub-component of `kind` after the `factor` prefix (e.g. `"by_curve"`,
+    /// Sub-component of `kind` after the `factor` prefix (e.g. `"by_pair"`,
     /// `"coupon_income.rates"`, `"level.by_bucket"`).
     pub sub: &'static str,
-    /// Primary identifier: curve id, pair label, level name, or component.
+    /// Primary identifier: pair label, level name, or component.
     pub key_a: String,
-    /// Secondary key when present: tenor, `to` currency, or bucket path.
+    /// Secondary key when present: bucket path or issuer.
     pub key_b: Option<String>,
     /// `"leaf"` when the row belongs to its factor's additive partition (the
     /// leaf rows of a factor sum to its aggregate field), `"breakdown"` for a
@@ -156,44 +142,8 @@ impl LongDetailRow {
 /// The additive partition of each factor family (see the module docs).
 fn row_level(kind: &str) -> &'static str {
     match kind {
-        "rates.by_curve"
-        | "credit.by_curve"
-        | "inflation.by_curve"
-        | "correlations.by_curve"
-        | "fx.by_pair"
-        | "vol.by_surface"
-        | "cross_factor.by_pair"
-        | "scalars.dividends"
-        | "scalars.inflation"
-        | "scalars.equity_prices"
-        | "scalars.commodity_prices"
-        | "model_params.named"
-        | "model_params.other"
-        | "carry.total" => "leaf",
+        "cross_factor.by_pair" | "carry.total" => "leaf",
         _ => "breakdown",
-    }
-}
-
-/// One row per entry of an id-keyed map.
-fn push_by_id(rows: &mut Vec<LongDetailRow>, kind: &'static str, map: &IndexMap<CurveId, Money>) {
-    for (id, money) in map {
-        rows.push(LongDetailRow::new(kind, id.as_str(), None, money));
-    }
-}
-
-/// One row per entry of a `(curve, tenor)`-keyed map.
-fn push_by_tenor(
-    rows: &mut Vec<LongDetailRow>,
-    kind: &'static str,
-    map: &IndexMap<(CurveId, String), Money>,
-) {
-    for ((curve_id, tenor), money) in map {
-        rows.push(LongDetailRow::new(
-            kind,
-            curve_id.as_str(),
-            Some(tenor.clone()),
-            money,
-        ));
     }
 }
 
@@ -298,9 +248,8 @@ pub fn pnl_attribution_wide_row(attribution: &PnlAttribution) -> Result<PnlAttri
 
 /// Project every populated detail breakdown of `attribution` into long rows.
 ///
-/// The output concatenates, in order: rates, credit, inflation, correlations,
-/// FX, vol, cross-factor, scalars, and model-params detail rows, followed by
-/// the carry rows ([`pnl_attribution_carry_rows`]), the credit-factor
+/// The output concatenates, in order: the cross-factor detail rows, the
+/// carry rows ([`pnl_attribution_carry_rows`]), the credit-factor
 /// hierarchy rows ([`pnl_attribution_credit_factor_rows`]) and the carry's
 /// rates/credit split (`credit_carry.*` rows). Detail maps keep their stored
 /// (deterministic) iteration order.
@@ -316,91 +265,11 @@ pub fn pnl_attribution_wide_row(attribution: &PnlAttribution) -> Result<PnlAttri
 pub fn pnl_attribution_long_rows(attribution: &PnlAttribution) -> Vec<LongDetailRow> {
     let mut rows = Vec::new();
 
-    if let Some(detail) = &attribution.rates_detail {
-        push_by_id(&mut rows, "rates.by_curve", &detail.by_curve);
-        push_by_tenor(&mut rows, "rates.by_tenor", &detail.by_tenor);
-        rows.push(LongDetailRow::new(
-            "rates.discount_total",
-            "",
-            None,
-            &detail.discount_total,
-        ));
-        rows.push(LongDetailRow::new(
-            "rates.forward_total",
-            "",
-            None,
-            &detail.forward_total,
-        ));
-    }
-
-    if let Some(detail) = &attribution.credit_detail {
-        push_by_id(&mut rows, "credit.by_curve", &detail.by_curve);
-        push_by_tenor(&mut rows, "credit.by_tenor", &detail.by_tenor);
-    }
-
-    if let Some(detail) = &attribution.inflation_detail {
-        push_by_id(&mut rows, "inflation.by_curve", &detail.by_curve);
-        if let Some(by_tenor) = &detail.by_tenor {
-            push_by_tenor(&mut rows, "inflation.by_tenor", by_tenor);
-        }
-    }
-
-    if let Some(detail) = &attribution.correlations_detail {
-        push_by_id(&mut rows, "correlations.by_curve", &detail.by_curve);
-    }
-
-    if let Some(detail) = &attribution.fx_detail {
-        for ((from, to), money) in &detail.by_pair {
-            rows.push(LongDetailRow::new(
-                "fx.by_pair",
-                from.to_string(),
-                Some(to.to_string()),
-                money,
-            ));
-        }
-    }
-
-    if let Some(detail) = &attribution.vol_detail {
-        push_by_id(&mut rows, "vol.by_surface", &detail.by_surface);
-    }
-
     if let Some(detail) = &attribution.cross_factor_detail {
         for (pair_label, money) in &detail.by_pair {
             rows.push(LongDetailRow::new(
                 "cross_factor.by_pair",
                 pair_label.as_str(),
-                None,
-                money,
-            ));
-        }
-    }
-
-    if let Some(detail) = &attribution.scalars_detail {
-        push_by_id(&mut rows, "scalars.dividends", &detail.dividends);
-        push_by_id(&mut rows, "scalars.inflation", &detail.inflation);
-        push_by_id(&mut rows, "scalars.equity_prices", &detail.equity_prices);
-        push_by_id(
-            &mut rows,
-            "scalars.commodity_prices",
-            &detail.commodity_prices,
-        );
-    }
-
-    if let Some(detail) = &attribution.model_params_detail {
-        for (key, money) in [
-            ("prepayment", &detail.prepayment),
-            ("default_rate", &detail.default_rate),
-            ("recovery_rate", &detail.recovery_rate),
-            ("conversion_ratio", &detail.conversion_ratio),
-        ] {
-            if let Some(money) = money {
-                rows.push(LongDetailRow::new("model_params.named", key, None, money));
-            }
-        }
-        for (key, money) in &detail.other {
-            rows.push(LongDetailRow::new(
-                "model_params.other",
-                key.as_str(),
                 None,
                 money,
             ));
@@ -727,11 +596,10 @@ pub fn pnl_attribution_sensitivity_step_rows(
 mod tests {
     use super::*;
     use crate::AttributionMethod;
-    use crate::{
-        CarryDetail, CreditFactorAttribution, LevelPnl, RatesCurvesAttribution, SourceLine,
-    };
+    use crate::{CarryDetail, CreditFactorAttribution, CrossFactorDetail, LevelPnl, SourceLine};
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::create_date;
+    use indexmap::IndexMap;
     use time::Month;
 
     fn usd(amount: f64) -> Money {
@@ -896,15 +764,11 @@ mod tests {
     fn representative_details_project_expected_rows() {
         let mut attribution = base_attribution();
 
-        let mut by_curve = IndexMap::new();
-        by_curve.insert(CurveId::new("USD-OIS"), usd(120.0));
-        let mut by_tenor = IndexMap::new();
-        by_tenor.insert((CurveId::new("USD-OIS"), "5Y".to_string()), usd(80.0));
-        attribution.rates_detail = Some(RatesCurvesAttribution {
-            by_curve,
-            by_tenor,
-            discount_total: usd(100.0),
-            forward_total: usd(20.0),
+        let mut by_pair = IndexMap::new();
+        by_pair.insert("Rates×Credit".to_string(), usd(7.0));
+        attribution.cross_factor_detail = Some(CrossFactorDetail {
+            total: usd(7.0),
+            by_pair,
         });
 
         attribution.carry_detail = Some(CarryDetail {
@@ -932,43 +796,13 @@ mod tests {
         let rows = pnl_attribution_long_rows(&attribution);
         let expected = vec![
             LongDetailRow {
-                kind: "rates.by_curve",
-                level: row_level("rates.by_curve"),
-                factor: "rates",
-                sub: "by_curve",
-                key_a: "USD-OIS".to_string(),
+                kind: "cross_factor.by_pair",
+                level: row_level("cross_factor.by_pair"),
+                factor: "cross_factor",
+                sub: "by_pair",
+                key_a: "Rates×Credit".to_string(),
                 key_b: None,
-                amount: 120.0,
-                currency: "USD".to_string(),
-            },
-            LongDetailRow {
-                kind: "rates.by_tenor",
-                level: row_level("rates.by_tenor"),
-                factor: "rates",
-                sub: "by_tenor",
-                key_a: "USD-OIS".to_string(),
-                key_b: Some("5Y".to_string()),
-                amount: 80.0,
-                currency: "USD".to_string(),
-            },
-            LongDetailRow {
-                kind: "rates.discount_total",
-                level: row_level("rates.discount_total"),
-                factor: "rates",
-                sub: "discount_total",
-                key_a: String::new(),
-                key_b: None,
-                amount: 100.0,
-                currency: "USD".to_string(),
-            },
-            LongDetailRow {
-                kind: "rates.forward_total",
-                level: row_level("rates.forward_total"),
-                factor: "rates",
-                sub: "forward_total",
-                key_a: String::new(),
-                key_b: None,
-                amount: 20.0,
+                amount: 7.0,
                 currency: "USD".to_string(),
             },
             LongDetailRow {
@@ -1087,15 +921,15 @@ mod tests {
 
     #[test]
     fn rows_serialize_with_stable_field_names() {
-        let row = LongDetailRow::new("rates.by_curve", "USD-OIS", None, &usd(1.5));
+        let row = LongDetailRow::new("cross_factor.by_pair", "Rates×Credit", None, &usd(1.5));
         let value = serde_json::to_value(&row).expect("row must serialize");
         assert_eq!(
             value,
             serde_json::json!({
-                "kind": "rates.by_curve",
-                "factor": "rates",
-                "sub": "by_curve",
-                "key_a": "USD-OIS",
+                "kind": "cross_factor.by_pair",
+                "factor": "cross_factor",
+                "sub": "by_pair",
+                "key_a": "Rates×Credit",
                 "level": "leaf",
                 "key_b": null,
                 "amount": 1.5,

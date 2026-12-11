@@ -107,6 +107,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Richer lease spec for rent roll generation: - rent steps (explicit bumps) - arbitrary free-rent windows - optional renewal with downtime + probability",
+  "examples": [
+    {
+      "base_rent": 100.0,
+      "end": "2025Q4",
+      "free_rent_periods": 1,
+      "growth_convention": "annual_escalator",
+      "growth_rate": 0.03,
+      "node_id": "lease_a",
+      "occupancy": 1.0,
+      "start": "2025Q1"
+    }
+  ],
   "properties": {
     "base_rent": {
       "description": "Base rent per period at `start`.",

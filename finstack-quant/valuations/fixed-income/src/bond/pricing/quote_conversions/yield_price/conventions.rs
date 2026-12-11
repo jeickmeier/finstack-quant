@@ -428,7 +428,7 @@ pub(crate) fn japanese_simple_yield(
 /// ```
 ///
 /// This is not a discount-factor convention and must not be used as
-/// [`super::df_from_yield`] compounding.
+/// [`df_from_yield`](super::discounting::df_from_yield) compounding.
 ///
 /// # Arguments
 ///

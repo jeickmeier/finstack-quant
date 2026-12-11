@@ -14,7 +14,7 @@ use finstack_quant_valuations_core::instruments::PayReceive;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
-use super::definitions::{BermudanSchedule, BermudanType};
+use super::definitions::BermudanSchedule;
 use super::swaption::{VanillaSwaptionUnderlier, vanilla_underlier};
 use finstack_quant_valuations_core::instruments::SettlementType;
 
@@ -43,7 +43,7 @@ use finstack_quant_valuations_core::instruments::SettlementType;
 ///
 /// ```
 /// use finstack_quant_valuations_rates::swaption::{
-///     BermudanSwaption, BermudanSchedule, BermudanType,
+///     BermudanSwaption, BermudanSchedule,
 /// };
 /// use finstack_quant_valuations_core::instruments::SettlementType;
 ///
@@ -56,8 +56,8 @@ use finstack_quant_valuations_core::instruments::SettlementType;
     Clone,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct BermudanSwaption {
     /// Unique instrument identifier
@@ -72,8 +72,6 @@ pub struct BermudanSwaption {
     pub vol_surface_id: CurveId,
     /// Bermudan exercise schedule
     pub exercise_schedule: BermudanSchedule,
-    /// Co-terminal or non-co-terminal exercise
-    pub bermudan_type: BermudanType,
     /// Complete fixed leg of the underlying swap.
     pub underlying_fixed_leg: FixedLegSpec,
     /// Complete floating leg of the underlying swap.
@@ -113,8 +111,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(BermudanSwaption);
 /// The underlying swap uses the USD-standard legs: semi-annual 30/360 fixed
 /// versus quarterly ACT/360 floating, with no holiday calendar; settlement is
 /// physical.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BermudanSwaptionParams {
     /// Unique instrument identifier.
@@ -127,16 +124,10 @@ pub struct BermudanSwaptionParams {
     /// Fixed rate of the underlying swap as a decimal (0.03 = 3%).
     pub strike: f64,
     /// Effective date of the underlying swap.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub underlying_start_date: Date,
     /// Maturity of the underlying swap (co-terminal for every exercise).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub underlying_maturity: Date,
     /// Exercise dates.
     pub exercise_schedule: BermudanSchedule,
@@ -308,7 +299,6 @@ impl BermudanSwaption {
                 swap_end,
                 Tenor::semi_annual(),
             )?,
-            bermudan_type: BermudanType::CoTerminal,
             underlying_fixed_leg,
             underlying_float_leg,
             instrument_pricing_overrides: Default::default(),
@@ -360,7 +350,6 @@ impl BermudanSwaption {
             settlement: SettlementType::Physical,
             vol_surface_id,
             exercise_schedule,
-            bermudan_type: BermudanType::CoTerminal,
             underlying_fixed_leg,
             underlying_float_leg,
             instrument_pricing_overrides: Default::default(),

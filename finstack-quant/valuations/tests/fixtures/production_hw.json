@@ -56,7 +56,6 @@
           "end_of_month": false
         },
         "attributes": {},
-        "bermudan_type": "co_terminal",
         "exercise_schedule": {
           "exercise_dates": [
             "2026-04-01"

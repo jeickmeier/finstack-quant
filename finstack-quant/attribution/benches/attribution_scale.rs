@@ -299,7 +299,7 @@ fn bench_attribution_scale(c: &mut Criterion) {
 
 // PR-12: 200-position portfolio with a credit factor model
 
-use finstack_quant_attribution::{AttributionEnvelope, AttributionSpec, CreditFactorDetailOptions};
+use finstack_quant_attribution::{AttributionEnvelope, AttributionSpec};
 use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 
 /// Build a minimal `CreditFactorModel` that covers `n` synthetic issuers.

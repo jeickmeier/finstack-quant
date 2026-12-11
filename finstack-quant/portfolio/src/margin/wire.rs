@@ -28,16 +28,12 @@ fn amounts_close(lhs: f64, rhs: f64) -> bool {
     (lhs - rhs).abs() <= MARGIN_WIRE_AMOUNT_TOLERANCE
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "NettingSetMargin"))]
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "NettingSetMargin")]
 pub(super) struct NettingSetMarginWire {
     netting_set_id: NettingSetId,
     csa_id: Option<String>,
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     as_of: Date,
     initial_margin: Money,
     variation_margin: Money,
@@ -121,22 +117,17 @@ impl<'de> serde::Deserialize<'de> for NettingSetMargin {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "DegradedPosition"))]
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "DegradedPosition")]
 pub(super) struct DegradedPositionWire {
     position_id: String,
     message: String,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "PortfolioMarginResult"))]
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "PortfolioMarginResult")]
 pub(super) struct PortfolioMarginResultWire {
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     as_of: Date,
     base_currency: Currency,
     total_initial_margin: Money,

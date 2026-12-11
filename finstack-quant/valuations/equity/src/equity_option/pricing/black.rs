@@ -11,9 +11,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::{bs_greeks, bs_price_unchecked};
-use finstack_quant_models::trees::binomial_tree::{
-    BinomialTree, DividendPhase, LatticeExercise, TreeType,
-};
+use finstack_quant_models::trees::binomial_tree::{BinomialTree, LatticeExercise};
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use finstack_quant_valuations_core::instruments::pricing::equity_lattice::aligned_lr_nodes;
@@ -321,7 +319,7 @@ thread_local! {
 #[derive(Debug, Clone)]
 struct PreparedEquityTree {
     tree: BinomialTree,
-    rights: Option<Vec<(usize, DividendPhase)>>,
+    rights: Option<Vec<usize>>,
     dividends: Vec<(usize, f64)>,
 }
 
@@ -367,14 +365,10 @@ impl PreparedEquityTree {
             .collect();
         // Date-only exercise settles on the ex-dividend side. American rights include
         // the trading opportunity immediately before an interior transfer.
-        let rights = (inst.exercise_style == ExerciseStyle::Bermudan).then(|| {
-            nodes[live.len()..]
-                .iter()
-                .map(|&node| (node, DividendPhase::Ex))
-                .collect()
-        });
+        let rights =
+            (inst.exercise_style == ExerciseStyle::Bermudan).then(|| nodes[live.len()..].to_vec());
         Ok(Self {
-            tree: BinomialTree::new(steps, TreeType::LeisenReimer),
+            tree: BinomialTree::new(steps),
             rights,
             dividends,
         })

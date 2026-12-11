@@ -45,8 +45,8 @@ contract. The pre-release policy is documented in
 | Market context state | numeric `schema_version: 1` | `MarketContext::from_state_slice` | derived wherever the state is embedded |
 | Financial model | numeric `schema_version: 1` | `FinancialModelSpec::from_slice_strict` | [financial model](../finstack-quant/statements/schemas/statements/1/financial_model_spec.schema.json) |
 | Scenario | bare `ScenarioSpec`, no marker | `ScenarioSpec::from_json` | [scenario](../finstack-quant/scenarios/schemas/scenarios/1/scenario.schema.json) |
-| Factor-model configuration | `finstack_quant.factor_model_config/1` | `FactorModelConfigEnvelope::from_slice_strict` | [factor-model configuration](../finstack-quant/models/schemas/factor_model/1/factor_model_config.schema.json) |
-| Credit factor model | `finstack_quant.credit_factor_model/1` | `CreditFactorModel::from_slice_strict` | [credit factor model](../finstack-quant/models/schemas/factor_model/1/credit_factor_model.schema.json) |
+| Factor-model configuration | `finstack_quant.factor_model_config/1` | `FactorModelConfigEnvelope` serde, then `FactorModelConfig::validate` | [factor-model configuration](../finstack-quant/models/schemas/factor_model/1/factor_model_config.schema.json) |
+| Credit factor model | `finstack_quant.credit_factor_model/1` | `CreditFactorModel::from_json` | [credit factor model](../finstack-quant/models/schemas/factor_model/1/credit_factor_model.schema.json) |
 | Attribution request | `finstack_quant.attribution/1` | `AttributionEnvelope` serde | [attribution request](../finstack-quant/attribution/schemas/attribution/1/attribution.schema.json) |
 | Attribution result | `finstack_quant.attribution/1` | `AttributionResultEnvelope` serde | [attribution result](../finstack-quant/attribution/schemas/attribution/1/attribution_result.schema.json) |
 | Margin | `finstack_quant.margin/1` | `MarginEnvelope::from_slice` | [margin](../finstack-quant/margin/schemas/margin/1/margin.schema.json) |

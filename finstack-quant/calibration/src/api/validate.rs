@@ -41,8 +41,7 @@ use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 
 /// Result of [`validate`]. Always contains the dependency graph; `errors` is
 /// empty when the envelope is structurally valid.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CalibrationValidationReport {
     /// All errors found in a single pass; empty if the envelope is valid.
     pub errors: Vec<EnvelopeError>,
@@ -89,8 +88,7 @@ impl CalibrationValidationReport {
 }
 
 /// Static dependency graph derived from a [`CalibrationEnvelope`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DependencyGraph {
     /// Market-object IDs available at the start of execution, contributed
     /// by `market_data` and `prior_market`.
@@ -100,8 +98,7 @@ pub struct DependencyGraph {
 }
 
 /// A single step's view of the dependency graph.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DependencyNode {
     /// Zero-based index in `plan.steps`.
     pub step_index: usize,

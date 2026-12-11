@@ -123,6 +123,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Independent WACC and terminal value assumption shocks.",
+  "examples": [
+    {
+      "terminal": {
+        "parameter": "stable_growth",
+        "shocks": {
+          "high": "0.01",
+          "low": "0.01"
+        }
+      },
+      "wacc": {
+        "high": "0.01",
+        "low": "0.01"
+      }
+    }
+  ],
   "properties": {
     "terminal": {
       "$ref": "#/$defs/DcfTerminalShocks",

@@ -36,10 +36,9 @@
 /// Differencing ATM implied total variance is an optional proxy, not an exact
 /// variance-swap bootstrap. This type interpolates the supplied curve; it does
 /// not perform market calibration.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawForwardVarianceCurve", deny_unknown_fields)]
-#[cfg_attr(feature = "json-schema", schemars(!try_from))]
+#[schemars(!try_from)]
 pub struct ForwardVarianceCurve {
     /// Interpolation contract used by the constructor.
     interpolation: Interpolation,
@@ -49,8 +48,7 @@ pub struct ForwardVarianceCurve {
     values: Vec<f64>,
 }
 
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum Interpolation {
     Linear,

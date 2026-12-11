@@ -124,7 +124,7 @@ FX_OPTION_DOCUMENTED: FxOptionParams = {
     "option_type": "call",
     "spot_basis": {"type": "cash"},
     "delivery": {"type": "cash_at_expiry"},
-    "delta_convention": {"kind": "spot", "premium_currency": "USD", "venue": "desk"},
+    "delta_convention": {"premium_currency": "USD"},
 }
 
 # The documented example of `CdsIndex.from_preset` (its `params` argument).

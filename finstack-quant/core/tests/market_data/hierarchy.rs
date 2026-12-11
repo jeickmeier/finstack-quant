@@ -1,10 +1,12 @@
-//! Tests for `MarketDataHierarchy`, builder, strict validation, and preorder resolution.
+//! Tests for `MarketDataHierarchy` serde loading, strict validation, and preorder resolution.
 
 use finstack_quant_core::market_data::bumps::MarketDataTarget;
 use finstack_quant_core::market_data::hierarchy::{
     HierarchyTarget, MarketDataHierarchy, ResolvedTargetMatch, TagFilter, TagPredicate,
 };
 use finstack_quant_core::types::CurveId;
+
+use super::hierarchy_json::HierarchyJson;
 
 fn resolved_matches(h: &MarketDataHierarchy, target: &HierarchyTarget) -> Vec<ResolvedTargetMatch> {
     h.resolve_matches(target)
@@ -31,7 +33,7 @@ fn all_targets(h: &MarketDataHierarchy) -> Vec<MarketDataTarget> {
     root_names(h)
         .into_iter()
         .flat_map(|root| {
-            let target = HierarchyTarget::unfiltered(vec![root]).unwrap();
+            let target = HierarchyTarget::new(vec![root], None).unwrap();
             resolved_matches(h, &target).into_iter().map(|m| m.target)
         })
         .collect()
@@ -46,7 +48,7 @@ fn empty_hierarchy_has_no_roots() {
 
 #[test]
 fn hierarchy_node_built_from_a_path_starts_empty() {
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Rates/USD")
         .build()
         .expect("valid hierarchy");
@@ -59,10 +61,10 @@ fn hierarchy_node_built_from_a_path_starts_empty() {
 }
 
 #[test]
-fn builder_creates_hierarchy_with_slash_paths_and_typed_targets() {
-    let h = MarketDataHierarchy::builder()
+fn creates_hierarchy_with_slash_paths_and_typed_targets() {
+    let h = HierarchyJson::default()
         .add_node("Rates/USD/OIS")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))])
         .add_node("Rates/USD/Forward/SOFR")
         .targets([
             MarketDataTarget::ForwardCurve(CurveId::from("USD-SOFR-3M")),
@@ -100,12 +102,12 @@ fn builder_creates_hierarchy_with_slash_paths_and_typed_targets() {
 }
 
 #[test]
-fn builder_rejects_duplicate_exact_targets() {
-    let result = MarketDataHierarchy::builder()
+fn rejects_duplicate_exact_targets() {
+    let result = HierarchyJson::default()
         .add_node("Rates/USD")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))])
         .add_node("Credit/US")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))])
         .build();
 
     assert!(result.is_err());
@@ -118,7 +120,7 @@ fn builder_rejects_duplicate_exact_targets() {
 
 #[test]
 fn same_raw_id_allowed_across_distinct_target_namespaces() {
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Equity/SPX")
         .targets([
             MarketDataTarget::PriceScalar(CurveId::from("SPX")),
@@ -129,7 +131,7 @@ fn same_raw_id_allowed_across_distinct_target_namespaces() {
 
     let matches = resolved_matches(
         &h,
-        &HierarchyTarget::unfiltered(vec!["Equity".into()]).unwrap(),
+        &HierarchyTarget::new(vec!["Equity".into()], None).unwrap(),
     );
     assert_eq!(matches.len(), 2);
     assert_eq!(
@@ -143,41 +145,19 @@ fn same_raw_id_allowed_across_distinct_target_namespaces() {
 }
 
 #[test]
-fn builder_rejects_invalid_paths_and_is_sticky() {
+fn json_rejects_invalid_segments_and_blank_tag_keys() {
     for path in ["", "Rates/", "Rates//USD", "   ", "Rates/   "] {
-        let build_result = MarketDataHierarchy::builder()
+        let build_result = HierarchyJson::default()
             .add_node(path)
-            .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
+            .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))])
             .build();
         assert!(
             build_result.is_err(),
-            "builder should reject invalid path {path:?}"
+            "hierarchy JSON should reject invalid path {path:?}"
         );
     }
-
-    // Subsequent valid add_node calls must not clear earlier sticky errors.
-    let sticky = MarketDataHierarchy::builder()
-        .add_node("Rates//USD")
-        .add_node("Rates/USD")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
-        .build();
-    assert!(sticky.is_err());
-
-    // Setting tags or targets without an active node must error rather than no-op.
     assert!(
-        MarketDataHierarchy::builder()
-            .tag("desk", "rates")
-            .build()
-            .is_err()
-    );
-    assert!(
-        MarketDataHierarchy::builder()
-            .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
-            .build()
-            .is_err()
-    );
-    assert!(
-        MarketDataHierarchy::builder()
+        HierarchyJson::default()
             .add_node("Rates/USD")
             .tag("   ", "rates")
             .build()
@@ -186,10 +166,10 @@ fn builder_rejects_invalid_paths_and_is_sticky() {
 }
 
 #[test]
-fn builder_preserves_non_blank_whitespace_in_segments() {
-    let h = MarketDataHierarchy::builder()
+fn preserves_non_blank_whitespace_in_segments() {
+    let h = HierarchyJson::default()
         .add_node("Credit/ US ")
-        .target(MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y"))])
         .build()
         .expect("segment with surrounding spaces must be preserved verbatim");
 
@@ -205,13 +185,13 @@ fn builder_preserves_non_blank_whitespace_in_segments() {
 
 #[test]
 fn root_resolution_collects_entire_tree() {
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Rates/USD/OIS")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))])
         .add_node("Rates/EUR/ESTR")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("EUR-ESTR")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("EUR-ESTR"))])
         .add_node("Credit/US/IG")
-        .target(MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y"))])
         .build()
         .unwrap();
 
@@ -220,18 +200,18 @@ fn root_resolution_collects_entire_tree() {
 
 #[test]
 fn numeric_root_and_child_names_preserve_authored_order() {
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("2/10")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("C-2-10")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("C-2-10"))])
         .add_node("2/1")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("C-2-1")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("C-2-1"))])
         .add_node("1")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("C-1")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("C-1"))])
         .build()
         .unwrap();
 
-    let json = h.to_json().unwrap();
-    let restored = MarketDataHierarchy::from_json(&json).unwrap();
+    let json = serde_json::to_string_pretty(&h).unwrap();
+    let restored: MarketDataHierarchy = serde_json::from_str(&json).unwrap();
     assert_eq!(root_names(&restored), vec!["2", "1"]);
 
     let children_of_2: Vec<&str> = restored
@@ -246,9 +226,9 @@ fn numeric_root_and_child_names_preserve_authored_order() {
 
 #[test]
 fn serde_round_trip() {
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Rates/USD/OIS")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))])
         .add_node("Credit/US/IG/Financials")
         .tag("sector", "Financials")
         .targets([
@@ -258,8 +238,8 @@ fn serde_round_trip() {
         .build()
         .unwrap();
 
-    let json = h.to_json().unwrap();
-    let deserialized = MarketDataHierarchy::from_json(&json).unwrap();
+    let json = serde_json::to_string_pretty(&h).unwrap();
+    let deserialized: MarketDataHierarchy = serde_json::from_str(&json).unwrap();
 
     assert_eq!(root_names(&deserialized), root_names(&h));
     assert_eq!(all_targets(&deserialized), all_targets(&h));
@@ -283,7 +263,7 @@ fn json_loader_rejects_duplicate_siblings_and_duplicate_keys() {
             {"name": "Rates", "node": {}}
         ]
     }"#;
-    assert!(MarketDataHierarchy::from_json(dup_roots).is_err());
+    assert!(serde_json::from_str::<MarketDataHierarchy>(dup_roots).is_err());
 
     let dup_children = r#"{
         "roots": [{
@@ -296,7 +276,7 @@ fn json_loader_rejects_duplicate_siblings_and_duplicate_keys() {
             }
         }]
     }"#;
-    assert!(MarketDataHierarchy::from_json(dup_children).is_err());
+    assert!(serde_json::from_str::<MarketDataHierarchy>(dup_children).is_err());
 
     let dup_tags = r#"{
         "roots": [{
@@ -306,7 +286,6 @@ fn json_loader_rejects_duplicate_siblings_and_duplicate_keys() {
             }
         }]
     }"#;
-    assert!(MarketDataHierarchy::from_json(dup_tags).is_err());
     assert!(serde_json::from_str::<MarketDataHierarchy>(dup_tags).is_err());
 }
 
@@ -317,16 +296,16 @@ fn resolve_emits_unique_targets_in_preorder_with_deepest_matching_ancestor() {
     // Both `Credit` and `Credit/US` match `Exists(scope)`. JPM-5Y must be emitted
     // once (not twice), with deepest matching ancestor `Credit/US` (depth 2).
     // Meanwhile `Credit/B` matches at `Credit` (depth 1) and must keep preorder after `Credit/US`.
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Credit")
         .tag("scope", "all")
-        .target(MarketDataTarget::HazardCurve(CurveId::from("ROOT-CDS")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::from("ROOT-CDS"))])
         .add_node("Credit/US")
         .tag("scope", "us")
         .add_node("Credit/US/IG")
-        .target(MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y"))])
         .add_node("Credit/B")
-        .target(MarketDataTarget::HazardCurve(CurveId::from("B-CDS")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::from("B-CDS"))])
         .build()
         .unwrap();
 
@@ -365,9 +344,9 @@ fn resolve_emits_unique_targets_in_preorder_with_deepest_matching_ancestor() {
 
 #[test]
 fn resolve_treats_empty_tag_filter_identically_to_none() {
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Credit/US/IG")
-        .target(MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y"))])
         .build()
         .unwrap();
 
@@ -399,13 +378,13 @@ fn resolve_treats_empty_tag_filter_identically_to_none() {
 
 #[test]
 fn resolve_errors_on_nonexistent_path_and_zero_matches() {
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Rates/USD")
-        .target(MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))])
         .build()
         .unwrap();
 
-    let missing = HierarchyTarget::unfiltered(vec!["Nonexistent".into()]).unwrap();
+    let missing = HierarchyTarget::new(vec!["Nonexistent".into()], None).unwrap();
     assert!(h.resolve_matches(&missing).is_err());
 
     let no_tag_match = HierarchyTarget::new(
@@ -422,12 +401,12 @@ fn resolve_errors_on_nonexistent_path_and_zero_matches() {
 
 #[test]
 fn resolve_with_tag_filter_includes_descendants_of_matching_parent_even_if_child_differs() {
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Credit/US")
         .tag("region", "us")
         .add_node("Credit/US/Sub")
         .tag("region", "eu")
-        .target(MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y"))])
         .build()
         .unwrap();
 
@@ -452,12 +431,12 @@ fn resolve_with_tag_filter_includes_descendants_of_matching_parent_even_if_child
 #[test]
 fn multi_predicate_filter_evaluates_locally_per_node() {
     // Parent has region=us, child has only rating=A; neither node satisfies BOTH locally.
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Credit/US")
         .tag("region", "us")
         .add_node("Credit/US/IG")
         .tag("rating", "A")
-        .target(MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y"))])
         .build()
         .unwrap();
 
@@ -483,18 +462,18 @@ fn multi_predicate_filter_evaluates_locally_per_node() {
 
 #[test]
 fn tag_predicates_and_in_empty_semantics() {
-    let h = MarketDataHierarchy::builder()
+    let h = HierarchyJson::default()
         .add_node("Credit/US/IG")
         .tag("rating", "A")
         .tag("sector", "Financials")
-        .target(MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::from("JPM-5Y"))])
         .add_node("Credit/EU/IG")
         .tag("rating", "AA")
         .tag("sector", "Industrials")
-        .target(MarketDataTarget::HazardCurve(CurveId::from("SIEMENS-5Y")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::from("SIEMENS-5Y"))])
         .add_node("Credit/EU/HY")
         .tag("rating", "BB")
-        .target(MarketDataTarget::HazardCurve(CurveId::from("PEUGEOT-3Y")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::from("PEUGEOT-3Y"))])
         .build()
         .unwrap();
 
@@ -554,9 +533,9 @@ fn tag_predicates_and_in_empty_semantics() {
 
 #[test]
 fn hierarchy_target_validation_rejects_invalid_shapes() {
-    assert!(HierarchyTarget::unfiltered(vec![]).is_err());
-    assert!(HierarchyTarget::unfiltered(vec!["  ".into()]).is_err());
-    assert!(HierarchyTarget::unfiltered(vec!["Credit/US".into()]).is_err());
+    assert!(HierarchyTarget::new(vec![], None).is_err());
+    assert!(HierarchyTarget::new(vec!["  ".into()], None).is_err());
+    assert!(HierarchyTarget::new(vec!["Credit/US".into()], None).is_err());
     assert!(
         HierarchyTarget::from_json(
             r#"{"path":["Credit"],"tag_filter":{"predicates":[{"equals":{"key":" ","value":"a"}}]}}"#

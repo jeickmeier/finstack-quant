@@ -9,8 +9,7 @@ use finstack_quant_core::validation;
 ///
 /// Determines whether the facility uses a known (deterministic) schedule
 /// or stochastic utilization for Monte Carlo pricing.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DrawRepaySpec {
     /// Deterministic schedule of draws and repayments.
@@ -21,15 +20,11 @@ pub enum DrawRepaySpec {
 }
 
 /// A single draw or repayment event.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DrawRepayEvent {
     /// Date of the draw or repayment.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
 
     /// Amount being drawn or repaid (absolute value).
@@ -47,8 +42,7 @@ pub struct DrawRepayEvent {
 /// antithetic flag and seed label are pricing settings, read from
 /// `instrument_pricing_overrides.model_config` (`mc_paths`, `mc_antithetic`,
 /// `mc_seed_scenario`); see [`RevolvingCreditMcRun::resolve`].
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StochasticUtilizationSpec {
     /// Utilization process specification.
@@ -121,8 +115,7 @@ impl RevolvingCreditMcRun {
 ///
 /// Enables multi-factor modeling with credit risk, interest rate dynamics,
 /// correlation between factors, and default modeling.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct McConfig {
     /// Correlation matrix (3x3) between [utilization, rate, credit].
@@ -287,8 +280,7 @@ impl<'de> serde::Deserialize<'de> for McConfig {
 }
 
 /// Credit spread process specification.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CreditSpreadProcessSpec {
     /// CIR process for stochastic credit spread/hazard rate.
@@ -338,8 +330,7 @@ impl CreditSpreadProcessSpec {
 }
 
 /// Interest rate process specification (for floating rates).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum InterestRateProcessSpec {
     /// Hull-White 1-factor model for short rate.
@@ -380,8 +371,7 @@ pub enum InterestRateProcessSpec {
 /// For the 80/20 implementation, we support a single mean-reverting process.
 /// This can be extended in the future to support other processes (jump-diffusion,
 /// regime-switching, etc.).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum UtilizationProcess {
     /// Mean-reverting utilization rate process.

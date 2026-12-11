@@ -109,7 +109,6 @@ pub mod primitive;
 pub mod replay;
 pub mod scenarios;
 /// JSON Schema registry for the portfolio wire contracts.
-#[cfg(feature = "json-schema")]
 pub mod schema;
 pub mod sensitivity;
 pub mod types;

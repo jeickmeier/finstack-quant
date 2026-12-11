@@ -9,7 +9,6 @@ use finstack_quant_calibration::quotes::VolQuote;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_models::types::OptionType;
 #[allow(dead_code, unused_imports, clippy::expect_used, clippy::unwrap_used)]
 #[path = "../tests/support/calibration.rs"]
 mod calibration_support;
@@ -30,7 +29,6 @@ fn bench_sabr_slice(c: &mut Criterion) {
             expiry,
             strike: 90.0,
             vol: 0.20,
-            option_type: OptionType::Call,
         },
         VolQuote::OptionVol {
             id: QuoteId::new("SPY-VOL-30D-100"),
@@ -38,7 +36,6 @@ fn bench_sabr_slice(c: &mut Criterion) {
             expiry,
             strike: 100.0,
             vol: 0.20,
-            option_type: OptionType::Call,
         },
         VolQuote::OptionVol {
             id: QuoteId::new("SPY-VOL-30D-105"),
@@ -46,7 +43,6 @@ fn bench_sabr_slice(c: &mut Criterion) {
             expiry,
             strike: 110.0,
             vol: 0.20,
-            option_type: OptionType::Call,
         },
     ];
     let settings = CalibrationConfig::default();

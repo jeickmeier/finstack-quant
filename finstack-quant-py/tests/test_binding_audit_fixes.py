@@ -417,7 +417,9 @@ def test_numpy_bool_rejected_and_numpy_scalars_accepted_on_curve_time_points() -
         with pytest.raises(ValueError, match="not numeric"):
             ModelBuilder("M").periods("2025Q1..2025Q1").from_dataframe(pd.DataFrame({"2025Q1": [flag]}, index=["rev"]))
         engine = CovenantEngine()
-        engine.add_spec(CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.0), "3M", "max_lev")))
+        engine.add_spec(
+            CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.0), "max_lev").with_test_frequency("3M"))
+        )
         with pytest.raises(ValueError, match="bool"):
             engine.evaluate({"debt_to_ebitda": flag}, "2025-03-31")
 

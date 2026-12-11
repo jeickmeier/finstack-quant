@@ -22,8 +22,7 @@
 ///
 /// Deserialization is strict (`deny_unknown_fields`): unknown fields on
 /// inbound payloads are rejected rather than silently ignored.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Expr {
     /// The actual expression node.
@@ -34,8 +33,7 @@ pub struct Expr {
 ///
 /// Deserialization is strict (`deny_unknown_fields`): unknown fields inside
 /// struct variants (`CsRef`, `BinOp`, `UnaryOp`, `IfThenElse`) are rejected.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ExprNode {
     /// Reference a column by name.
@@ -81,8 +79,17 @@ pub enum ExprNode {
 }
 
 /// Binary operators for expressions.
-#[derive(Clone, Debug, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Debug,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum BinOp {
     // Arithmetic
@@ -119,8 +126,17 @@ pub enum BinOp {
 }
 
 /// Unary operators for expressions.
-#[derive(Clone, Debug, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Debug,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum UnaryOp {
     /// Negation (-)
@@ -260,7 +276,7 @@ macro_rules! for_all_functions {
     )*) => {
         /// Built-in function identifiers.
         #[derive(Clone, Debug, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-        #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+        #[derive(schemars::JsonSchema)]
         #[serde(rename_all = "snake_case")]
         pub enum Function {
             $(
@@ -308,8 +324,6 @@ macro_rules! for_all_functions {
 for_all_functions! {
     /// Previous N values (shift down).
     Lag => ("lag", false),
-    /// Next N values (shift up).
-    Lead => ("lead", false),
     /// First/lagged difference with step N (default 1).
     Diff => ("diff", false),
     /// Percentage change over step N (default 1).

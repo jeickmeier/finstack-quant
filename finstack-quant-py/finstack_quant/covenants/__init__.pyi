@@ -29,7 +29,7 @@ use the corresponding class's ``from_json`` constructor (such as
 Examples
 --------
 >>> from finstack_quant.covenants import Covenant, CovenantEngine, CovenantSpec, CovenantType
->>> covenant = Covenant(CovenantType.max_debt_to_ebitda(4.5), "3M", "max_total_leverage")
+>>> covenant = Covenant(CovenantType.max_debt_to_ebitda(4.5), "max_total_leverage").with_test_frequency("3M")
 >>> engine = CovenantEngine().add_spec(CovenantSpec(covenant, "debt_to_ebitda"))
 >>> report = engine.evaluate({"debt_to_ebitda": 3.2}, "2025-03-31")["max_total_leverage"]
 >>> report.passed, report.threshold

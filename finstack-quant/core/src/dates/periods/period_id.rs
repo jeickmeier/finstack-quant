@@ -23,8 +23,17 @@ use core::str::FromStr;
 ///
 /// Ordering is daily, weekly, monthly, quarterly, semi-annual, annual. It is a
 /// deterministic key order, not a chronology.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum PeriodKind {
     /// Daily periods (252 trading days per year by convention)
@@ -138,10 +147,19 @@ impl PeriodKind {
 
 /// Identifier for a Gregorian period like `2025Q1` or a fiscal period like
 /// `FY2025W53`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(into = "String", try_from = "String")]
-#[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+#[schemars(with = "String")]
 pub struct PeriodId {
     /// Gregorian or fiscal year label.
     pub(super) year: i32,

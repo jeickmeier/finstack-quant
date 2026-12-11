@@ -102,8 +102,7 @@ fn one_entry(factor_id: FactorId) -> Vec<FactorMatchEntry> {
 }
 
 /// A single matching rule from dependency and attribute filters to a factor.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MappingRule {
     /// Dependency-side filter.
@@ -209,8 +208,7 @@ impl FactorMatcher for MappingTableMatcher {
 }
 
 /// A node in a hierarchical factor classification tree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorNode {
     /// Factor assigned at this node when it is a valid classification level.

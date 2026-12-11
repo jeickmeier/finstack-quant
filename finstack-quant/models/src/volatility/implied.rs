@@ -33,9 +33,8 @@
 
 use finstack_quant_core::InputError;
 
-use crate::closed_form::{
-    bachelier_call, bachelier_put, bachelier_vega, black_call, black_put, black_vega,
-};
+use crate::closed_form::{bachelier_call, bachelier_put, black_call, black_put};
+use crate::gaussian::{norm_cdf_or_nan, norm_pdf_or_nan};
 
 /// Maximum Householder/Newton iterations after the bisection phase.
 /// The bisection delivers a starting point within ~0.01% of the root,
@@ -177,6 +176,55 @@ pub fn implied_vol_black(
         return Ok(0.0);
     }
 
+    let sqrt_t = t.sqrt();
+    let ln_fk = (forward / strike).ln();
+    let scale = forward.max(strike);
+    let tol = (otm_price * 1e-8).max(scale * 1e-14);
+    let analytical = analytical_guess_black(otm_price, forward, strike, t);
+
+    // Fast path: safeguarded direct Halley from the analytical initial guess
+    // with fused OTM price+vega evaluation, avoiding bisection on regular quotes.
+    let mut lo = VOL_FLOOR;
+    let mut hi = VOL_CEIL_BLACK;
+    let mut sigma = analytical.clamp(VOL_FLOOR, VOL_CEIL_BLACK);
+    for _ in 0..8 {
+        let st = sigma * sqrt_t;
+        if !st.is_finite() || st <= 0.0 {
+            break;
+        }
+        let (model, vega, d1, d2) =
+            black_otm_price_and_vega(forward, strike, sigma, sqrt_t, ln_fk, otm_is_call);
+        let diff = model - otm_price;
+        if !diff.is_finite() {
+            break;
+        }
+        if diff < 0.0 {
+            lo = lo.max(sigma);
+        } else if diff > 0.0 {
+            hi = hi.min(sigma);
+        } else {
+            return check_residual(sigma, model, otm_price, scale);
+        }
+        if vega < f64::MIN_POSITIVE {
+            break;
+        }
+        let newton_step = diff / vega;
+        if newton_step.abs() <= STEP_TOL * sigma.max(1.0) && diff.abs() <= tol {
+            return check_residual(sigma, model, otm_price, scale);
+        }
+        let volga = vega * d1 * d2 / sigma;
+        let denom = 2.0 * vega * vega - diff * volga;
+        let next = if denom.abs() > f64::EPSILON * vega * vega {
+            sigma - 2.0 * diff * vega / denom
+        } else {
+            sigma - newton_step
+        };
+        if !next.is_finite() || next <= lo || next >= hi {
+            break;
+        }
+        sigma = next;
+    }
+
     let price_fn = |sigma: f64| -> f64 {
         if otm_is_call {
             black_call(forward, strike, sigma, t)
@@ -184,8 +232,7 @@ pub fn implied_vol_black(
             black_put(forward, strike, sigma, t)
         }
     };
-    let analytical = analytical_guess_black(otm_price, forward, strike, t);
-    let mut sigma = bracket_and_bisect(otm_price, &price_fn, analytical, VOL_CEIL_BLACK);
+    sigma = bracket_and_bisect(otm_price, &price_fn, analytical, VOL_CEIL_BLACK);
 
     // Third-order Householder (Halley) convergence using:
     // f(σ) = black_price(σ) − target
@@ -193,13 +240,11 @@ pub fn implied_vol_black(
     // f″(σ) = volga = vega · d₁ · d₂ / σ
     //
     // Halley update: σ ← σ − 2f·f′ / (2f′² − f·f″)
-    let sqrt_t = t.sqrt();
-    let ln_fk = (forward / strike).ln();
-
     for _ in 0..MAX_ITER {
-        let diff = price_fn(sigma) - otm_price;
+        let (model, vega, d1, d2) =
+            black_otm_price_and_vega(forward, strike, sigma, sqrt_t, ln_fk, otm_is_call);
+        let diff = model - otm_price;
 
-        let vega = black_vega(forward, strike, sigma, t);
         if vega < f64::MIN_POSITIVE {
             break;
         }
@@ -209,10 +254,6 @@ pub fn implied_vol_black(
             break;
         }
 
-        let st = sigma * sqrt_t;
-        // d1/d2 intentionally inline: ln_fk pre-hoisted for Newton loop performance
-        let d1 = (ln_fk + 0.5 * st * st) / st;
-        let d2 = d1 - st;
         let volga = vega * d1 * d2 / sigma;
 
         // Halley step with Newton fallback for ill-conditioned denominator
@@ -326,6 +367,63 @@ pub fn implied_vol_bachelier(
         return Ok(0.0);
     }
 
+    let two_pi = 2.0 * std::f64::consts::PI;
+    let analytical = (otm_price * (two_pi / t).sqrt()).max(VOL_FLOOR);
+    // Normal vol scales with the price level: bound it relative to the
+    // forward/strike magnitude so price-quoted underlyings invert.
+    let vol_ceil = forward.abs().max(strike.abs()).max(1.0) * VOL_CEIL_BACH;
+    let sqrt_t = t.sqrt();
+    let scale = forward.abs().max(strike.abs()).max(1e-10);
+    let tol = (otm_price * 1e-8).max(scale * 1e-14);
+
+    // Fast path: safeguarded direct Halley from the analytical initial guess
+    // with fused Bachelier OTM price+vega evaluation.
+    let mut lo = VOL_FLOOR;
+    let mut hi = vol_ceil;
+    let fast_init = (0.5 * (forward - strike).abs() / sqrt_t).max(analytical);
+    let mut sigma = fast_init.clamp(VOL_FLOOR, vol_ceil);
+    for _ in 0..8 {
+        let st = sigma * sqrt_t;
+        if !st.is_finite() || st <= VOL_FLOOR {
+            break;
+        }
+        let (model, vega, d) =
+            bachelier_otm_price_and_vega(forward, strike, sigma, sqrt_t, otm_is_call);
+        let diff = model - otm_price;
+        if !diff.is_finite() {
+            break;
+        }
+        if diff < 0.0 {
+            lo = lo.max(sigma);
+        } else if diff > 0.0 {
+            hi = hi.min(sigma);
+        } else {
+            return check_residual(sigma, model, otm_price, scale);
+        }
+        if vega < f64::MIN_POSITIVE {
+            break;
+        }
+        let newton_step = diff / vega;
+        if newton_step.abs() <= STEP_TOL * sigma.max(1.0) && diff.abs() <= tol {
+            return check_residual(sigma, model, otm_price, scale);
+        }
+        let volga = if sigma > VOL_FLOOR {
+            vega * d * d / sigma
+        } else {
+            0.0
+        };
+        let denom = 2.0 * vega * vega - diff * volga;
+        let next = if denom.abs() > f64::EPSILON * vega * vega {
+            sigma - 2.0 * diff * vega / denom
+        } else {
+            sigma - newton_step
+        };
+        if !next.is_finite() || next <= lo || next >= hi {
+            break;
+        }
+        sigma = next;
+    }
+
     let price_fn = |sigma: f64| -> f64 {
         if otm_is_call {
             bachelier_call(forward, strike, sigma, t)
@@ -333,23 +431,17 @@ pub fn implied_vol_bachelier(
             bachelier_put(forward, strike, sigma, t)
         }
     };
-    let two_pi = 2.0 * std::f64::consts::PI;
-    let analytical = (otm_price * (two_pi / t).sqrt()).max(VOL_FLOOR);
-    // Normal vol scales with the price level: bound it relative to the
-    // forward/strike magnitude so price-quoted underlyings invert.
-    let vol_ceil = forward.abs().max(strike.abs()).max(1.0) * VOL_CEIL_BACH;
-    let mut sigma = bracket_and_bisect(otm_price, &price_fn, analytical, vol_ceil);
+    sigma = bracket_and_bisect(otm_price, &price_fn, analytical, vol_ceil);
 
     // Bachelier derivatives:
     // f′(σ) = vega = √T × φ(d)
     // f″(σ) = volga = vega × d² / σ
     // where d = (F − K) / (σ √T)
-    let sqrt_t = t.sqrt();
-
     for _ in 0..MAX_ITER {
-        let diff = price_fn(sigma) - otm_price;
+        let (model, vega, d) =
+            bachelier_otm_price_and_vega(forward, strike, sigma, sqrt_t, otm_is_call);
+        let diff = model - otm_price;
 
-        let vega = bachelier_vega(forward, strike, sigma, t);
         if vega < f64::MIN_POSITIVE {
             break;
         }
@@ -359,12 +451,6 @@ pub fn implied_vol_bachelier(
             break;
         }
 
-        let st = sigma * sqrt_t;
-        let d = if st > VOL_FLOOR {
-            (forward - strike) / st
-        } else {
-            0.0
-        };
         let volga = if sigma > VOL_FLOOR {
             vega * d * d / sigma
         } else {
@@ -381,6 +467,47 @@ pub fn implied_vol_bachelier(
     }
 
     verify_convergence_bachelier(sigma, otm_price, forward, strike, t, otm_is_call)
+}
+
+#[inline]
+fn black_otm_price_and_vega(
+    forward: f64,
+    strike: f64,
+    sigma: f64,
+    sqrt_t: f64,
+    ln_fk: f64,
+    otm_is_call: bool,
+) -> (f64, f64, f64, f64) {
+    let st = sigma * sqrt_t;
+    let d1 = (ln_fk + 0.5 * st * st) / st;
+    let d2 = d1 - st;
+    let model = if otm_is_call {
+        forward * norm_cdf_or_nan(d1) - strike * norm_cdf_or_nan(d2)
+    } else {
+        strike * norm_cdf_or_nan(-d2) - forward * norm_cdf_or_nan(-d1)
+    };
+    let vega = forward * sqrt_t * norm_pdf_or_nan(d1);
+    (model, vega, d1, d2)
+}
+
+#[inline]
+fn bachelier_otm_price_and_vega(
+    forward: f64,
+    strike: f64,
+    sigma: f64,
+    sqrt_t: f64,
+    otm_is_call: bool,
+) -> (f64, f64, f64) {
+    let st = sigma * sqrt_t;
+    let d = (forward - strike) / st;
+    let pdf = norm_pdf_or_nan(d);
+    let model = if otm_is_call {
+        (forward - strike) * norm_cdf_or_nan(d) + st * pdf
+    } else {
+        (strike - forward) * norm_cdf_or_nan(-d) + st * pdf
+    };
+    let vega = sqrt_t * pdf;
+    (model, vega, d)
 }
 
 /// Validate that a value is positive and finite.
@@ -566,6 +693,7 @@ fn check_residual(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::closed_form::black_vega;
 
     /// Base round-trip tolerance on implied volatility (σ_implied vs σ_true).
     const VOL_TOL: f64 = 1e-12;

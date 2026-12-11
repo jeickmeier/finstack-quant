@@ -908,17 +908,14 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
     });
     b.covenants(CapitalStructureCovenantsSpec {
         specs: vec![CovenantSpec::with_metric(
-            Covenant::new(
-                CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-                Tenor::quarterly(),
-                "max_lev",
-            )
-            .with_cure_period(Some(0))
-            .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 200.0 })
-            .with_consequence(CovenantConsequence::BlockDistributions)
-            .with_consequence(CovenantConsequence::CashSweep {
-                sweep_percentage: 0.80,
-            }),
+            Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.5 }, "max_lev")
+                .with_test_frequency(Tenor::quarterly())
+                .with_cure_period(Some(0))
+                .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 200.0 })
+                .with_consequence(CovenantConsequence::BlockDistributions)
+                .with_consequence(CovenantConsequence::CashSweep {
+                    sweep_percentage: 0.80,
+                }),
             "debt_to_ebitda",
         )],
         bindings: BTreeMap::from([(
@@ -1035,16 +1032,13 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
     });
     b2.covenants(CapitalStructureCovenantsSpec {
         specs: vec![CovenantSpec::new(
-            Covenant::new(
-                CovenantType::MaxLtv { threshold: 0.65 },
-                Tenor::quarterly(),
-                "ltv_cap",
-            )
-            .with_cure_period(Some(0))
-            .with_consequence(CovenantConsequence::DrawStop)
-            .with_consequence(CovenantConsequence::AccelerateMaturity {
-                new_maturity: date!(2025 - 10 - 01),
-            }),
+            Covenant::new(CovenantType::MaxLtv { threshold: 0.65 }, "ltv_cap")
+                .with_test_frequency(Tenor::quarterly())
+                .with_cure_period(Some(0))
+                .with_consequence(CovenantConsequence::DrawStop)
+                .with_consequence(CovenantConsequence::AccelerateMaturity {
+                    new_maturity: date!(2025 - 10 - 01),
+                }),
         )],
         bindings: BTreeMap::from([(
             "ltv".to_string(),

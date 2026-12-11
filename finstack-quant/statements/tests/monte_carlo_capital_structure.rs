@@ -358,13 +358,10 @@ fn monte_carlo_covenant_consequences_are_independent_per_path() {
         .expect("interest");
 
     let covenant_spec = CovenantSpec::new(
-        Covenant::new(
-            CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            Tenor::quarterly(),
-            "max-lev",
-        )
-        .with_cure_period(Some(0))
-        .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 300.0 }),
+        Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.0 }, "max-lev")
+            .with_test_frequency(Tenor::quarterly())
+            .with_cure_period(Some(0))
+            .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 300.0 }),
     );
     builder.covenants(CapitalStructureCovenantsSpec {
         specs: vec![covenant_spec],

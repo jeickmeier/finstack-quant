@@ -22,7 +22,7 @@ impl DependencyGraph {
     /// Build a dependency graph from a model specification.
     ///
     /// # Arguments
-    /// * `model` - Fully configured [`FinancialModelSpec`](crate::types::FinancialModelSpec)
+    /// * `model` - Fully configured [`FinancialModelSpec`]
     ///
     /// # Example
     ///
@@ -270,7 +270,7 @@ fn add_dependency_edges(
 /// present.
 ///
 /// # Arguments
-/// * `graph` - Dependency graph built from a [`FinancialModelSpec`](crate::types::FinancialModelSpec)
+/// * `graph` - Dependency graph built from a [`FinancialModelSpec`]
 ///
 /// The order is deterministic for a fixed graph and is suitable for one
 /// period's evaluation. It does not imply an ordering between historical
@@ -460,12 +460,16 @@ mod tests {
             .expect("valid period plan"),
         );
         for i in (1..n).rev() {
-            model.add_node(
-                NodeSpec::new(format!("a{i}"), NodeType::Mixed)
-                    .with_formula(format!("a{} + 1", i - 1)),
-            );
+            {
+                let node = NodeSpec::new(format!("a{i}"), NodeType::Mixed)
+                    .with_formula(format!("a{} + 1", i - 1));
+                model.nodes.insert(node.node_id.clone(), node)
+            };
         }
-        model.add_node(NodeSpec::new("a0", NodeType::Mixed).with_formula("1"));
+        model.nodes.insert(
+            "a0".into(),
+            NodeSpec::new("a0", NodeType::Mixed).with_formula("1"),
+        );
         model
     }
 
@@ -489,7 +493,10 @@ mod tests {
         use crate::types::{NodeSpec, NodeType};
         let mut model = deep_chain_model(2_000);
         // Close the loop: a0 now depends on the far end of the chain.
-        model.add_node(NodeSpec::new("a0", NodeType::Mixed).with_formula("a1999 + 1"));
+        model.nodes.insert(
+            "a0".into(),
+            NodeSpec::new("a0", NodeType::Mixed).with_formula("a1999 + 1"),
+        );
 
         let graph = DependencyGraph::from_model(&model).expect("graph builds");
         let err = graph

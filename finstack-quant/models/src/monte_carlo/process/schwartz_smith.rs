@@ -31,8 +31,7 @@ use super::super::traits::{StateKey, StochasticProcess};
 use crate::monte_carlo::traits::ProcessMetadata;
 
 /// Schwartz-Smith process parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SchwartzSmithParams {
     /// Mean reversion speed for short-term deviation (κ_X)
@@ -294,6 +293,7 @@ impl StochasticProcess for SchwartzSmithProcess {
         Some(vec![1.0, rho_xy, rho_xy, 1.0])
     }
 
+    #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut super::super::traits::PathState) {
         // For Schwartz-Smith: state is [X, Y] but spot = exp(X + Y)
         if x.len() >= 2 {

@@ -19,6 +19,14 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/cecl_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "CECL result for a single exposure.",
+  "examples": [
+    {
+      "ecl": 27058.1836397,
+      "exposure_id": "loan-001",
+      "horizon": 2.0,
+      "methodology": "pd_lgd_ead"
+    }
+  ],
   "properties": {
     "ecl": {
       "description": "Total lifetime ECL.",

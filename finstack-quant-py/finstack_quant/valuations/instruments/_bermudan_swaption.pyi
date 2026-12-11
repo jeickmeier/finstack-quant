@@ -371,21 +371,6 @@ class BermudanSwaption(_FactoryOnly):
         ...
 
     @property
-    def bermudan_type(self) -> dict[str, object] | str:
-        """Read the contract's bermudan type.
-
-        Returns
-        -------
-        dict[str, object] | str
-            Co-terminal or non-co-terminal exercise
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def underlying_fixed_leg(self) -> FixedLegSpec:
         """Read the contract's underlying fixed leg.
 
@@ -551,26 +536,6 @@ class BermudanSwaptionBuilder(_FactoryOnly):
         ----------
         value : BermudanSchedule
             Bermudan exercise schedule
-
-        Returns
-        -------
-        BermudanSwaptionBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def bermudan_type(self, value: dict[str, object] | str) -> BermudanSwaptionBuilder:
-        """Set the contract's bermudan type.
-
-        Parameters
-        ----------
-        value : dict[str, object] | str
-            Co-terminal or non-co-terminal exercise
 
         Returns
         -------

@@ -36,8 +36,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// assert!(attrs.matches_selector("meta:region=NA"));
 /// assert!(!attrs.matches_selector("sector:energy"));
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Attributes {
     /// User-defined tags for categorization.

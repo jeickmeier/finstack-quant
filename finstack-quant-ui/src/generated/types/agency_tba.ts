@@ -603,7 +603,8 @@ export interface D_038Bf279Beea6Aa9Cf48 {
   original_face: Money1;
   pool_id: Id2;
   /**
-   * Pool type (generic or specified).
+   * Pool type label (generic or specified). Informational only: no
+   * pricing, prepayment or metric calculation reads it.
    */
   pool_type?: "generic" | "specified";
   prepayment_spec: PrepaymentModelSpec;

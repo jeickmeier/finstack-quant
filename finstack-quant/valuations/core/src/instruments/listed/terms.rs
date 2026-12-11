@@ -5,8 +5,9 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 
 /// Final settlement mode for a listed future.
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ListedFutureSettlement {
     /// Cash settlement of final variation margin.
@@ -22,8 +23,7 @@ pub enum ListedFutureSettlement {
 }
 
 /// Standardized position, multiplier, and lifecycle terms for a listed future.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListedFutureTerms {
     /// Number of exchange contracts. Fractional values are permitted for
@@ -42,16 +42,10 @@ pub struct ListedFutureTerms {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settlement_price: Option<f64>,
     /// Final date on which the contract trades.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub last_trading_date: Date,
     /// Date on which final cash settlement is completed.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub settlement_date: Date,
     /// Long or short position direction.
     pub position: Position,

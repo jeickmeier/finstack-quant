@@ -46,8 +46,7 @@ use crate::volatility::local_vol::LocalVolSurface;
 use std::sync::Arc;
 
 /// Local-volatility process parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LocalVolParams {
     /// Risk-free rate, continuously compounded (annualized decimal).
@@ -164,11 +163,13 @@ impl StochasticProcess for LocalVolProcess {
         1
     }
 
+    #[inline]
     fn drift(&self, _t: f64, x: &[f64], out: &mut [f64]) {
         // μ(S) = (r - q) S
         out[0] = self.drift_rate() * x[0];
     }
 
+    #[inline]
     fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
         if t == 0.0
             && self

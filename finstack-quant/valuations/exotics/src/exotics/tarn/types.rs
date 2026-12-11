@@ -41,18 +41,15 @@ use rust_decimal::Decimal;
     Debug,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct Tarn {
     /// Unique instrument identifier.
     pub id: InstrumentId,
     /// Fixed coupon rate (the "strike" rate) as a decimal annual rate (0.05 = 5%).
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub fixed_rate: Decimal,
     /// Floor on each period's coupon (typically 0.0).
     pub coupon_floor: f64,
@@ -65,18 +62,12 @@ pub struct Tarn {
     pub notional: Money,
     /// Accrual start of the first coupon period; also the first in-advance
     /// fixing date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Coupon payment dates, one per period, strictly ascending and after
     /// `start_date`. Period `i` accrues from the previous payment date (or
     /// `start_date`) to `payment_dates[i]` and fixes in advance at its start.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub payment_dates: Vec<Date>,
     /// Contractual tenor of the observed floating index (e.g. 3M, 6M); must match the forward curve tenor.
     pub index_tenor: Tenor,
@@ -84,9 +75,6 @@ pub struct Tarn {
     pub forward_curve_id: CurveId,
     /// Discount curve ID for PV calculations.
     pub discount_curve_id: CurveId,
-    /// Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vol_surface_id: Option<CurveId>,
     /// Day count convention for coupon accrual.
     pub day_count: DayCount,
     /// Instrument-owned pricing inputs.
@@ -199,7 +187,6 @@ impl Tarn {
             index_tenor: Tenor::semi_annual(),
             forward_curve_id: CurveId::new("USD-SOFR-6M"),
             discount_curve_id: CurveId::new("USD-OIS"),
-            vol_surface_id: Some(CurveId::new("USD-SOFR-HW-VOL")),
             day_count: DayCount::Act360,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
@@ -233,15 +220,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for Tarn {
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(self.discount_curve_id.clone());
         deps.add_forward_curve(self.forward_curve_id.clone());
-        if let Some(vol_surface_id) = &self.vol_surface_id {
-            deps.add_volatility_dependency(
-                finstack_quant_valuations_core::instruments::VolatilityDependency::new(
-                    vol_surface_id.clone(),
-                    None,
-                    None,
-                ),
-            );
-        }
         Ok(deps)
     }
 
@@ -292,7 +270,6 @@ mod tests {
             index_tenor: Tenor::semi_annual(),
             forward_curve_id: CurveId::new("USD-SOFR-6M"),
             discount_curve_id: CurveId::new("USD-OIS"),
-            vol_surface_id: Some(CurveId::new("USD-SOFR-HW-VOL")),
             day_count: DayCount::Act360,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),

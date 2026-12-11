@@ -392,8 +392,8 @@ pub(crate) fn compute_greeks(
 pub(crate) struct FxOptionGreeks {
     /// Garman–Kohlhagen **spot delta** `e^{-r_f·T}·N(d1)` (premium-unadjusted).
     ///
-    /// This is one of four explicit FX delta metrics. Consumers should select
-    /// the metric named by `FxOption::delta_convention`.
+    /// This is one of four explicit FX delta metrics; consumers select the
+    /// metric that matches their quoting convention.
     pub(crate) delta: f64,
     /// Forward delta `N(d1)` — the interbank G10 quoting convention.
     pub(crate) delta_forward: f64,
@@ -413,7 +413,7 @@ pub(crate) struct FxOptionGreeks {
 #[cfg(test)]
 mod delegation_tests {
     use super::*;
-    use crate::fx_option::{FxDeltaConvention, FxDeltaConventionKind};
+    use crate::fx_option::FxDeltaConvention;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{Date, DayCount};
     use finstack_quant_core::market_data::surfaces::{
@@ -480,10 +480,7 @@ mod delegation_tests {
             .quote_currency(Currency::USD)
             .strike(1.20)
             .option_type(OptionType::Call)
-            .delta_convention(
-                FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test")
-                    .expect("valid delta convention"),
-            )
+            .delta_convention(FxDeltaConvention::new(Currency::USD))
             .expiry(expiry)
             .day_count(DayCount::Act365F)
             .notional(Money::from((1_000_000_i64, Currency::EUR)))
@@ -533,22 +530,12 @@ mod delegation_tests {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
         let mut base_premium = build_option(expiry);
-        base_premium.delta_convention = FxDeltaConvention::new(
-            FxDeltaConventionKind::PremiumAdjustedForward,
-            Currency::EUR,
-            "test",
-        )
-        .expect("base premium convention");
+        base_premium.delta_convention = FxDeltaConvention::new(Currency::EUR);
         let market = build_market(as_of);
         let adjusted = compute_greeks(&base_premium, &market, as_of).expect("adjusted greeks");
 
         let mut quote_premium = base_premium;
-        quote_premium.delta_convention = FxDeltaConvention::new(
-            FxDeltaConventionKind::PremiumAdjustedForward,
-            Currency::USD,
-            "test",
-        )
-        .expect("quote premium convention");
+        quote_premium.delta_convention = FxDeltaConvention::new(Currency::USD);
         let unadjusted = compute_greeks(&quote_premium, &market, as_of).expect("quote greeks");
 
         assert_eq!(unadjusted.delta_premium_adjusted_spot, unadjusted.delta);
@@ -708,9 +695,7 @@ mod delegation_tests {
     #[test]
     fn fx_delta_vol_surface_propagates_cirp_forward_instead_of_expiry() {
         use finstack_quant_core::dates::{DayCountContext, DayCountContextState, VolatilityClock};
-        use finstack_quant_core::market_data::surfaces::{
-            FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-        };
+        use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
         use finstack_quant_core::money::fx::CurrencyPair;
         use finstack_quant_models::volatility::{VolSource, get_fx_delta_vol};
 
@@ -724,9 +709,6 @@ mod delegation_tests {
         let clock = VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
             .expect("clock");
         let fx_delta = FxDeltaVolSurface::builder("EURUSD-DELTA", eurusd)
-            .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-            .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-            .butterfly_convention(FxButterflyConvention::Smile)
             .expiries(&[0.10, 0.25, 0.50, 1.0])
             .atm_vols(&[0.09, 0.10, 0.11, 0.12])
             .rr_25d(&[0.025, 0.025, 0.025, 0.025])
@@ -779,9 +761,7 @@ mod delegation_tests {
     #[test]
     fn fx_delta_vol_surface_checks_pair_clock_and_variance_bridge() {
         use finstack_quant_core::dates::{DayCountContextState, VolatilityClock};
-        use finstack_quant_core::market_data::surfaces::{
-            FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-        };
+        use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
         use finstack_quant_core::money::fx::CurrencyPair;
         use finstack_quant_valuations_core::instruments::pricing_overrides::{
             InstrumentPricingOverrides, MarketQuoteOverrides,
@@ -807,9 +787,6 @@ mod delegation_tests {
 
         // 1. Pair mismatch errors.
         let reversed = FxDeltaVolSurface::builder("EURUSD-DELTA", usdeur)
-            .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-            .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-            .butterfly_convention(FxButterflyConvention::Smile)
             .expiries(&[0.05, 0.50, 1.0])
             .atm_vols(&[0.20, 0.20, 0.20])
             .rr_25d(&[0.0, 0.0, 0.0])
@@ -822,9 +799,6 @@ mod delegation_tests {
 
         // 2. Missing expiry_clock errors.
         let clockless = FxDeltaVolSurface::builder("EURUSD-DELTA", eurusd)
-            .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-            .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-            .butterfly_convention(FxButterflyConvention::Smile)
             .expiries(&[0.05, 0.50, 1.0])
             .atm_vols(&[0.20, 0.20, 0.20])
             .rr_25d(&[0.0, 0.0, 0.0])
@@ -836,9 +810,6 @@ mod delegation_tests {
 
         // 3. Stale reference_date != as_of errors.
         let stale = FxDeltaVolSurface::builder("EURUSD-DELTA", eurusd)
-            .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-            .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-            .butterfly_convention(FxButterflyConvention::Smile)
             .expiries(&[0.05, 0.50, 1.0])
             .atm_vols(&[0.20, 0.20, 0.20])
             .rr_25d(&[0.0, 0.0, 0.0])
@@ -851,9 +822,6 @@ mod delegation_tests {
 
         // 4. Active Act/365F clock bridges variance to Act/360 option clock.
         let bridged = FxDeltaVolSurface::builder("EURUSD-DELTA", eurusd)
-            .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-            .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-            .butterfly_convention(FxButterflyConvention::Smile)
             .expiries(&[0.05, 0.50, 1.0])
             .atm_vols(&[0.20, 0.20, 0.20])
             .rr_25d(&[0.0, 0.0, 0.0])
@@ -891,10 +859,7 @@ mod delegation_tests {
             .quote_currency(Currency::USD)
             .strike(10.0)
             .option_type(OptionType::Call)
-            .delta_convention(
-                FxDeltaConvention::new(FxDeltaConventionKind::Forward, Currency::USD, "test")
-                    .expect("delta convention"),
-            )
+            .delta_convention(FxDeltaConvention::new(Currency::USD))
             .expiry(expiry)
             .notional(Money::from((1_i64, Currency::EUR)))
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))

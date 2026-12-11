@@ -581,7 +581,6 @@
               "calibration_config": {
                 "compute_diagnostics": false,
                 "discount_curve": {
-                  "allow_non_monotonic_final": null,
                   "bootstrap_seed_global_solve": true,
                   "df_hard_max": 1000000,
                   "df_hard_min": 1e-12,
@@ -889,7 +888,6 @@
               "calibration_config": {
                 "compute_diagnostics": false,
                 "discount_curve": {
-                  "allow_non_monotonic_final": null,
                   "bootstrap_seed_global_solve": true,
                   "df_hard_max": 1000000,
                   "df_hard_min": 1e-12,
@@ -1197,7 +1195,6 @@
               "calibration_config": {
                 "compute_diagnostics": false,
                 "discount_curve": {
-                  "allow_non_monotonic_final": null,
                   "bootstrap_seed_global_solve": true,
                   "df_hard_max": 1000000,
                   "df_hard_min": 1e-12,
@@ -1505,7 +1502,6 @@
               "calibration_config": {
                 "compute_diagnostics": false,
                 "discount_curve": {
-                  "allow_non_monotonic_final": null,
                   "bootstrap_seed_global_solve": true,
                   "df_hard_max": 1000000,
                   "df_hard_min": 1e-12,
@@ -5444,7 +5440,7 @@
     {
       "name": "floating",
       "source": "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/structured_credit/clo_mezzanine_base_case.json",
-      "sha256": "4c75425721b118a07698140926bf763ecb3fb47cd544e99f1de733a1f076a16c",
+      "sha256": "907a64b56c67d9f00012cf5c144dbb801f67929759bcc7cac0a95fbff85e4a9d",
       "asOf": "2026-04-30",
       "trancheId": "SENIOR",
       "marketPricePct": 25,
@@ -5942,17 +5938,11 @@
                     "unit": "months"
                   },
                   "interpolation": "log_linear",
-                  "kind": "forward",
-                  "method": {
-                    "global_solve": {
-                      "use_analytical_jacobian": false
-                    }
-                  }
+                  "kind": "forward"
                 },
                 "calibration_config": {
                   "compute_diagnostics": false,
                   "discount_curve": {
-                    "allow_non_monotonic_final": null,
                     "bootstrap_seed_global_solve": true,
                     "df_hard_max": 1000000,
                     "df_hard_min": 1e-12,
@@ -6251,7 +6241,6 @@
                 "calibration_config": {
                   "compute_diagnostics": false,
                   "discount_curve": {
-                    "allow_non_monotonic_final": null,
                     "bootstrap_seed_global_solve": true,
                     "df_hard_max": 1000000,
                     "df_hard_min": 1e-12,

@@ -10,6 +10,27 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Named cumulative-PD and LGD assumptions with an exact scenario probability.",
+  "examples": [
+    {
+      "id": "downside",
+      "lgd_override": 0.55,
+      "pd_schedule": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          0.04
+        ],
+        [
+          2.0,
+          0.08
+        ]
+      ],
+      "weight": "0.4"
+    }
+  ],
   "properties": {
     "id": {
       "description": "Nonempty scenario identifier, distinct within one scenario set.",

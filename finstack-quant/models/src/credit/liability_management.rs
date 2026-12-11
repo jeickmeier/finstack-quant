@@ -73,8 +73,17 @@ pub const TENDER_RECOMMENDATION_HURDLE: f64 = 1.02;
 /// The variant records how the new instrument ranks against the existing claim
 /// and is reported back on [`ExchangeOfferAnalysis`] for audit purposes; it
 /// does not change the arithmetic.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ExchangeType {
     /// New instrument issued at the same face amount as the old claim.
@@ -88,8 +97,7 @@ pub enum ExchangeType {
 }
 
 /// Hold-versus-tender economics of a distressed exchange offer.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ExchangeOfferAnalysis {
     /// Structure of the offer, echoed back in canonical form.
     pub exchange_type: ExchangeType,
@@ -116,8 +124,9 @@ pub struct ExchangeOfferAnalysis {
 /// Terms of a distressed exchange offer, from the creditor's side.
 ///
 /// Every amount is in one caller-defined monetary unit.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct ExchangeOffer {
     /// Present value of the existing claim if it is not tendered;
@@ -223,8 +232,17 @@ pub fn analyze_exchange_offer(offer: &ExchangeOffer) -> Result<ExchangeOfferAnal
 /// Each variant reinterprets the `repurchase_price_pct` field of
 /// [`LmeTerms`]; see that function's documentation for the per-variant
 /// meaning and admissible range.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum LmeType {
     /// Open-market repurchase of debt below par.
@@ -242,8 +260,9 @@ pub enum LmeType {
 ///
 /// Amounts are in one caller-defined monetary unit; percentages are
 /// fractions, never points.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct LmeTerms {
     /// Structure of the exercise, which selects how `repurchase_price_pct` is
@@ -266,8 +285,7 @@ pub struct LmeTerms {
 /// Leverage is gross debt over EBITDA, so a value of `8.0` reads as 8.0x.
 /// Only debt retired at par reduces leverage; consent fees and collateral
 /// transfers leave gross debt unchanged.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct LeverageImpact {
     /// Gross debt of the target instrument before the exercise.
     pub pre_total_debt: f64,
@@ -282,8 +300,7 @@ pub struct LeverageImpact {
 }
 
 /// Issuer-side economics of a liability management exercise.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct LmeAnalysis {
     /// Structure of the exercise, echoed back in canonical form.
     pub lme_type: LmeType,

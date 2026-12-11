@@ -367,7 +367,7 @@ test('FxOption.european and impliedVol recover the surface vol', () => {
     option_type: 'call',
     spot_basis: { type: 'cash' },
     delivery: { type: 'cash_at_expiry' },
-    delta_convention: { kind: 'spot', premium_currency: 'USD', venue: 'desk' },
+    delta_convention: { premium_currency: 'USD' },
   };
   const option = FxOption.european(optionParams);
   const price = Number(option.price(FX_MARKET, '2025-01-15').value.amount);
@@ -385,7 +385,7 @@ test('FxOption.european and impliedVol recover the surface vol', () => {
         ...optionParams,
         spot_basis: { type: 'cash' },
         delivery: { type: 'cash_at_expiry' },
-        delta_convention: { kind: 'sideways', premium_currency: 'USD', venue: 'desk' },
+        delta_convention: { premium_currency: 'USD', kind: 'forward' },
       }),
     (e) => e.kind === 'validation'
   );
@@ -471,10 +471,7 @@ test('FxSwap, Ndf, CmsSwap and Repo convention constructors match Rust', () => {
   const overnight = spec(
     Repo.overnight('REPO-ON', cash, collateral, 0.0525, '2024-01-06', 'usny', 'USD-OIS')
   );
-  assert.deepEqual(
-    [overnight.start_date, overnight.maturity, overnight.repo_type],
-    ['2024-01-08', '2024-01-09', 'overnight']
-  );
+  assert.deepEqual([overnight.start_date, overnight.maturity], ['2024-01-08', '2024-01-09']);
   const term = Repo.term(
     'REPO-GC-7D',
     cash,
@@ -488,7 +485,7 @@ test('FxSwap, Ndf, CmsSwap and Repo convention constructors match Rust', () => {
   const open = spec(
     Repo.open('REPO-OPEN', cash, collateral, 0.0525, '2024-01-02', '2024-01-03', 'USD-OIS')
   );
-  assert.deepEqual([open.maturity, open.repo_type], ['2024-01-03', 'open']);
+  assert.equal(open.maturity, '2024-01-03');
   assert.throws(
     () =>
       Repo.term(
@@ -894,7 +891,7 @@ test('calibration content hashes match the Python/Rust hashes', () => {
   const envelopeHash = calibration.calibrationEnvelopeContentHash(envelope);
   assert.equal(
     envelopeHash,
-    'sha256:2deac7c580535b610d633462a310b49f2806148ad97af128f1e9b7be190ef904'
+    'sha256:2eb559861e2a42b3f82ecff8d40b494a4315728a310c814d98002fdbe3edc181'
   );
   const bumped = JSON.parse(envelope);
   bumped.market_data[0].rate += 0.0001;

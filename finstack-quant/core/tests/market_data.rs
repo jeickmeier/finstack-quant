@@ -63,3 +63,5 @@ mod market_data_serde;
 // Hierarchy tests
 #[path = "market_data/hierarchy.rs"]
 mod hierarchy;
+#[path = "market_data/hierarchy_json.rs"]
+pub(crate) mod hierarchy_json;

@@ -133,8 +133,8 @@ remain pending; source-observed behavior is retained below.
 13. **Remove the incompatible generic stream adapter and reconcile real users.**
     Core Sobol stays a vector-point API outside `RandomNumberGenerator`. Remove
     the obsolete core-Sobol `RandomStream` implementation, its private model
-    module and stale references. The generic engine already rejects quasi-random
-    streams; do not add scalar buffering or compatibility. Preserve the dedicated
+    module and stale references. No quasi-random `RandomStream` exists for the
+    generic engine; do not add scalar buffering or compatibility. Preserve the dedicated
     path-dependent whole-point driver, propagating `Result` with up-front
     per-replicate dimension/period/resource checks. Retain its distinct private
     precomputed `SobolPathStream`, but check normal-budget/cursor bounds and

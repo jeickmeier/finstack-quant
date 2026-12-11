@@ -42,12 +42,11 @@ fn hazard_tail_underflow_error() -> crate::Error {
 /// Source coordinate anchor and original piecewise-constant hazard schedule
 /// retained across [`HazardCurve::condition`] transformations so dated survival
 /// integrates directly on the retained source timeline.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(in super::super) struct HazardConditionSource {
     /// Original untransformed curve base date.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub(in super::super) base_date: Date,
     /// Original `(time_years, hazard_rate)` pillars from `base_date`.
     pub(in super::super) knot_points: Vec<(f64, f64)>,
@@ -61,8 +60,7 @@ pub(in super::super) struct HazardConditionSource {
 /// Stores non-negative intensities `λᵢ ≥ 0` on strictly positive ending knots
 /// `0 < t₁ < ... < tₙ` with left-continuous intervals `(tᵢ₋₁, tᵢ]` (`λ(0) = λ₁`)
 /// and constant tail `λₙ` beyond `tₙ`.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawHazardCurve", into = "RawHazardCurve")]
 pub struct HazardCurve {
     pub(super) id: CurveId,
@@ -105,8 +103,17 @@ pub struct HazardCurve {
 /// Order is **not** total — `SeniorSecured` is strictly senior to `Senior`,
 /// `Subordinated`, and `Junior`, but the relative ordering of `Subordinated`
 /// vs. `Junior` is jurisdiction-dependent. Do not rely on `Ord` semantics.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Seniority {
     /// Senior secured debt.

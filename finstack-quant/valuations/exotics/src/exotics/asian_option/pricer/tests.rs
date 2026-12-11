@@ -21,7 +21,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
-use finstack_quant_models::closed_form::{AsianFixingSchedule, geometric_asian_price};
+use finstack_quant_models::closed_form::geometric_asian_price;
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -31,6 +31,39 @@ use time::Month;
 fn date(year: i32, month: u8, day: u8) -> Date {
     Date::from_calendar_date(year, Month::try_from(month).expect("valid month"), day)
         .expect("valid date")
+}
+
+/// Independent closed-form geometric-average Asian price on actual fixing
+/// times: `ln G` is normal with mean `ln S + (r - q - σ²/2)·mean(tᵢ)` and
+/// variance `σ²·ΣᵢΣⱼ min(tᵢ, tⱼ)/N²`, priced as Black-76 on `E[G]`.
+#[allow(clippy::too_many_arguments)]
+fn geometric_asian_on_times(
+    spot: f64,
+    strike: f64,
+    div_yield: f64,
+    vol: f64,
+    t_expiry: f64,
+    rate: f64,
+    times: &[f64],
+    option_type: OptionType,
+) -> f64 {
+    let n = times.len() as f64;
+    let drift = rate - div_yield - 0.5 * vol * vol;
+    let mu = spot.ln() + times.iter().map(|t| drift * t).sum::<f64>() / n;
+    let min_sum: f64 = times
+        .iter()
+        .flat_map(|a| times.iter().map(move |b| a.min(*b)))
+        .sum();
+    let var = vol * vol * min_sum / (n * n);
+    finstack_quant_models::closed_form::black76_price(
+        (mu + 0.5 * var).exp(),
+        strike,
+        (-rate * t_expiry).exp(),
+        var.sqrt(),
+        1.0,
+        option_type,
+    )
+    .expect("valid geometric Asian inputs")
 }
 
 fn market(as_of: Date, spot: f64, vol: f64, rate: f64, div_yield: f64) -> MarketContext {
@@ -164,19 +197,16 @@ fn geometric_pricer_matches_kemna_vorst_call_benchmark() {
                 .expect("year fraction")
         })
         .collect();
-    let expected = finstack_quant_models::closed_form::geometric_asian_price_times(
+    let expected = geometric_asian_on_times(
         spot,
         strike,
         div_yield,
         vol,
-        &AsianFixingSchedule {
-            t_expiry: t,
-            df: (-rate * t).exp(),
-            fixing_times: &times,
-        },
+        t,
+        rate,
+        &times,
         OptionType::Call,
-    )
-    .expect("valid schedule");
+    );
     // And it must stay close to the uniform-grid Kemna-Vorst benchmark.
     let kv = geometric_asian_price(
         &OptionMarketParams {
@@ -251,19 +281,8 @@ fn asian_honours_mc_antithetic() {
                 .expect("year fraction")
         })
         .collect();
-    let reference = finstack_quant_models::closed_form::geometric_asian_price_times(
-        spot,
-        strike,
-        0.0,
-        vol,
-        &AsianFixingSchedule {
-            t_expiry: t,
-            df: (-rate * t).exp(),
-            fixing_times: &times,
-        },
-        OptionType::Call,
-    )
-    .expect("valid schedule");
+    let reference =
+        geometric_asian_on_times(spot, strike, 0.0, vol, t, rate, &times, OptionType::Call);
 
     assert_ne!(
         plain.to_bits(),
@@ -314,19 +333,16 @@ fn geometric_pricer_matches_kemna_vorst_put_benchmark() {
                 .expect("year fraction")
         })
         .collect();
-    let expected = finstack_quant_models::closed_form::geometric_asian_price_times(
+    let expected = geometric_asian_on_times(
         spot,
         strike,
         div_yield,
         vol,
-        &AsianFixingSchedule {
-            t_expiry: t,
-            df: (-rate * t).exp(),
-            fixing_times: &times,
-        },
+        t,
+        rate,
+        &times,
         OptionType::Put,
-    )
-    .expect("valid schedule");
+    );
     let kv = geometric_asian_price(
         &OptionMarketParams {
             spot,

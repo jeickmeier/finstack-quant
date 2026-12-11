@@ -28,8 +28,7 @@ const CI_95_Z: f64 = 1.96;
 ///
 /// The serde form is the host-facing `spec` of `finite_diff_delta` and
 /// `finite_diff_gamma`; the `Option` fields may be omitted.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GbmEuropeanFdSpec {
     /// Spot level at time `0`.

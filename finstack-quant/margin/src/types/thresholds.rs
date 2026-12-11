@@ -41,8 +41,7 @@ use finstack_quant_core::config::FinstackConfig;
 ///     settlement_lag: 1,
 /// };
 /// ```
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VmParameters {
     /// Threshold amount below which no margin is exchanged.
@@ -316,8 +315,7 @@ pub(crate) struct MarginCallSteps {
 ///     segregated: true,
 /// };
 /// ```
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImParameters {
     /// IM calculation methodology.
@@ -332,7 +330,7 @@ pub struct ImParameters {
         deserialize_with = "serde_validation::mpor_days::deserialize",
         serialize_with = "serde_validation::mpor_days::serialize"
     )]
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 1)))]
+    #[schemars(range(min = 1))]
     pub mpor_days: u32,
 
     /// Group-level IM threshold allocated to this CSA by the caller.
@@ -357,8 +355,7 @@ pub struct ImParameters {
 ///
 /// IM remains separate from VM. Segregation determines the custody requirement;
 /// it does not discount gross model risk or allow the account to offset VM.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImCollateralResult {
     /// Gross model IM after MPOR adjustment, before contractual thresholds.
@@ -466,17 +463,13 @@ impl ImParameters {
     }
 
     /// Shared construction path for the methodology-keyed constructors.
-    ///
-    /// [`ImMethodology::InternalModel`] reuses the SIMM defaults because the
-    /// internal-model calculator is a stub — when a dedicated defaults block
-    /// is added to the registry, update this match arm.
     pub(crate) fn from_registry_defaults(
         methodology: ImMethodology,
         currency: Currency,
         registry: &crate::registry::MarginRegistry,
     ) -> Result<Self> {
         let defaults = match methodology {
-            ImMethodology::Simm | ImMethodology::InternalModel => &registry.defaults.im.simm,
+            ImMethodology::Simm => &registry.defaults.im.simm,
             ImMethodology::Schedule => &registry.defaults.im.schedule,
             ImMethodology::ClearingHouse => &registry.defaults.im.cleared,
             ImMethodology::Haircut => &registry.defaults.im.repo_haircut,

@@ -70,8 +70,7 @@ pub struct ExercisePolicy {
 }
 
 /// Continuation-regression diagnostics for one interior exercise date.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExerciseBoundaryPoint {
     /// Index on the uniform simulation grid, excluding inception and expiry.
@@ -91,8 +90,7 @@ pub struct ExerciseBoundaryPoint {
 }
 
 /// Option price estimate and interior exercise-boundary diagnostics.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LsmcResult {
     /// Price in the specified currency, with sampling error and confidence interval.

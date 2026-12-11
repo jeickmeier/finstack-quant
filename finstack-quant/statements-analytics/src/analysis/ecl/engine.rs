@@ -3,7 +3,8 @@
 //! Provides the core ECL computation functions:
 //!
 //! - [`compute_ecl_from_curve`] -- single exposure, single scenario
-//! - [`compute_ecl_weighted_from_curves`] -- single exposure, probability-weighted across scenarios
+//! - `measure_weighted` -- single exposure, probability-weighted across
+//!   scenarios, behind [`crate::analysis::compute_ecl_weighted`]
 //!
 //! # ECL Formula
 //!
@@ -42,7 +43,6 @@ use finstack_quant_core::{Error, Result};
 use finstack_quant_models::credit::lgd::DownturnLgd;
 use serde::{Deserialize, Serialize};
 
-use super::staging::StagingConfig;
 use super::types::{Exposure, PdTermStructure, Stage};
 
 // Macro scenario
@@ -50,8 +50,7 @@ use super::types::{Exposure, PdTermStructure, Stage};
 /// A forward-looking macro scenario with a probability weight.
 ///
 /// Used for probability-weighted ECL calculation per IFRS 9 B5.5.42.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MacroScenario {
     /// Scenario identifier (e.g., "base", "upside", "downside").
@@ -85,7 +84,7 @@ pub struct MacroScenario {
 ///   cycle-average LGD that pins the effective LGD regardless of `base`.
 ///   Because the pin would silently discard a scenario `lgd_override`,
 ///   combining `ThroughTheCycle` with any scenario override is a validation
-///   error (see [`compute_ecl_weighted_from_curves`]).
+///   error (see [`crate::analysis::compute_ecl_weighted`]).
 /// - [`LgdType::Downturn`]: `LGD_eff = EclConfig::downturn_lgd.adjust(base)`,
 ///   applied via [`DownturnLgd::adjust`] on top of `base` (so a scenario
 ///   `lgd_override` sets the base and the downturn stress is layered on top
@@ -105,8 +104,7 @@ pub struct MacroScenario {
 /// - Frye, J. & Jacobs, M. (2012). "Credit Loss and Systematic Loss Given
 ///   Default." *Journal of Credit Risk*, 8(1), 109-140 (related literature
 ///   only; see [`DownturnLgd`] for the exact formula implemented).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LgdType {
     /// Point-in-time LGD from the exposure (or scenario override). No
@@ -123,20 +121,22 @@ pub enum LgdType {
 
 /// Configuration for ECL calculation.
 ///
-/// Controls time bucket granularity, staging parameters, and LGD methodology.
-/// Probability-weighted scenarios are supplied once, alongside their PD sources
-/// to [`compute_ecl_weighted_from_curves`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+/// Controls time bucket granularity and LGD methodology. Stage classification
+/// takes its own [`StagingConfig`](crate::analysis::StagingConfig) through
+/// [`classify_stage`](crate::analysis::classify_stage). Probability-weighted
+/// scenarios are supplied once, alongside their PD schedules, to
+/// [`compute_ecl_weighted`](crate::analysis::compute_ecl_weighted).
+///
+/// A field omitted from the wire form takes its value from
+/// [`EclConfig::default`] (the embedded IFRS 9 policy: quarterly buckets,
+/// point-in-time LGD). Unknown keys are rejected.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct EclConfig {
     /// Time bucket width in years for the PD-LGD-EAD integration.
     /// Must be finite and at least 0.0001 years, limiting a 100-year
     /// exposure to one million buckets. Default: quarterly (0.25).
     pub bucket_width_years: f64,
-
-    /// Staging configuration for IFRS 9.
-    pub staging: StagingConfig,
 
     /// LGD methodology label; see [`LgdType`] for the formulas each variant
     /// applies and the companion field it requires.
@@ -152,7 +152,7 @@ pub struct EclConfig {
 }
 
 impl EclConfig {
-    /// Validate staging thresholds, finite bucket width, LGD methodology
+    /// Validate finite bucket width and LGD methodology
     /// parameters. Scenario weights are validated
     /// where PD sources are supplied.
     ///
@@ -166,7 +166,6 @@ impl EclConfig {
     ///
     /// Returns [`Error::Validation`] when any invariant is violated.
     pub fn validate(&self) -> Result<()> {
-        self.staging.validate()?;
         if !self.bucket_width_years.is_finite() || self.bucket_width_years < 1e-4 {
             return Err(Error::Validation(
                 "bucket_width_years must be finite and at least 0.0001 years".to_string(),
@@ -225,8 +224,7 @@ impl EclConfig {
 }
 
 /// ECL result for a single time bucket.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EclBucket {
     /// Start of the time bucket (years).
     pub t_start: f64,
@@ -248,8 +246,7 @@ pub struct EclBucket {
 }
 
 /// ECL result for a single exposure under a single scenario.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EclResult {
     /// Exposure identifier.
     pub exposure_id: String,
@@ -267,8 +264,7 @@ pub struct EclResult {
 }
 
 /// One admissible macro-scenario row and its measured or missing allowance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EclScenarioOutcome {
     /// Explicit scenario identity in the portfolio policy's declared order.
@@ -299,8 +295,7 @@ impl EclScenarioOutcome {
 }
 
 /// Availability of one scenario allowance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EclScenarioMeasurement {
     /// Weight was exactly zero. No forecast or repricing was run.
@@ -320,8 +315,7 @@ pub enum EclScenarioMeasurement {
 }
 
 /// Probability-weighted allowance and completeness evidence across named scenarios.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WeightedEclResult {
     /// Exposure identifier.
@@ -616,10 +610,10 @@ pub fn compute_ecl_from_curve(
 /// * `stage` - Assigned IFRS 9 stage used by every scenario calculation.
 /// * `pd_sources` - Non-empty pairs defining each scenario exactly once:
 ///   its ID, probability weight, optional decimal LGD override in `[0, 1]`,
-///   and reporting-date PD curve. Weights must be finite, non-negative, and
-///   sum to 1 within `1e-6`.
-/// * `config` - Integration bucket width in years, LGD methodology, staging
-///   policy.
+///   and reporting-date PD curve (`None` when the scenario's evidence is
+///   missing, which leaves the weighted total absent). Weights must be
+///   finite, non-negative, and sum to 1 within `1e-6`.
+/// * `config` - Integration bucket width in years and LGD methodology.
 ///
 /// # LGD methodology interaction
 ///
@@ -643,58 +637,9 @@ pub fn compute_ecl_from_curve(
 /// if scenario weights or LGD overrides are invalid, or if `config.lgd_type ==
 /// `[`LgdType::ThroughTheCycle`] and any scenario sets `lgd_override`.
 ///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_statements_analytics::analysis::{
-///     compute_ecl_weighted_from_curves, EclConfig, Exposure, MacroScenario, PdTermStructure,
-///     QualitativeFlags, RawPdCurve, Stage,
-/// };
-///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let exposure = Exposure {
-///     id: "loan-1".to_string(),
-///     segments: vec![],
-///     ead: 100_000.0,
-///     eir: 0.05,
-///     remaining_maturity_years: 1.0,
-///     lgd: 0.40,
-///     days_past_due: 0,
-///     current_rating: Some("BBB".to_string()),
-///     origination_rating: Some("BBB".to_string()),
-///     qualitative_flags: QualitativeFlags::default(),
-///     consecutive_performing_periods: 0,
-///     previous_stage: None,
-///     ead_schedule: None,
-///     undrawn: 0.0,
-///     ccf: 0.75,
-/// };
-/// let pd_curve = PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)])?);
-/// let scenario = MacroScenario { id: "base".to_string(), weight: finstack_quant_core::wire::DecimalWire("1.0".parse()?), lgd_override: None };
-/// let pd_sources = vec![(&scenario, &pd_curve)];
-///
-/// let result = compute_ecl_weighted_from_curves(&exposure, Stage::Stage1, &pd_sources, &EclConfig::default())?;
-/// assert_eq!(result.scenario_breakdown.len(), 1);
-/// # Ok(())
-/// # }
-/// ```
-///
 /// # References
 ///
 /// - IFRS 9 B5.5.42 -- Probability-weighted scenarios. `docs/REFERENCES.md#ifrs-9-impairment`
-pub fn compute_ecl_weighted_from_curves(
-    exposure: &Exposure,
-    stage: Stage,
-    pd_sources: &[(&MacroScenario, &PdTermStructure)],
-    config: &EclConfig,
-) -> Result<WeightedEclResult> {
-    let available = pd_sources
-        .iter()
-        .map(|&(scenario, source)| (scenario, Some(source)))
-        .collect::<Vec<_>>();
-    measure_weighted(exposure, stage, &available, config)
-}
-
 pub(super) fn measure_weighted(
     exposure: &Exposure,
     stage: Stage,
@@ -844,8 +789,22 @@ pub(super) fn validate_finite_ecl(ecl: f64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::ecl::staging::{StageResult, classify_stage_from_curves};
+    use crate::analysis::ecl::staging::StageResult;
     use crate::analysis::ecl::types::{QualitativeFlags, RawPdCurve};
+
+    /// Probability-weighted ECL with every scenario's PD source present.
+    fn compute_ecl_weighted_from_curves(
+        exposure: &Exposure,
+        stage: Stage,
+        pd_sources: &[(&MacroScenario, &PdTermStructure)],
+        config: &EclConfig,
+    ) -> Result<WeightedEclResult> {
+        let available = pd_sources
+            .iter()
+            .map(|&(scenario, source)| (scenario, Some(source)))
+            .collect::<Vec<_>>();
+        measure_weighted(exposure, stage, &available, config)
+    }
 
     struct Staged {
         stage_result: StageResult,
@@ -866,12 +825,16 @@ mod tests {
             weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
             lgd_override: None,
         };
-        let stage_result = classify_stage_from_curves(
+        let keyed = |source: &PdTermStructure| {
+            let PdTermStructure::Curve(curve) = source;
+            super::super::staging::Curves::from([(curve.rating.clone(), curve.clone())])
+        };
+        let stage_result = super::super::staging::classify_from_curves(
             exposure,
-            current,
-            origination,
+            &keyed(current),
+            &keyed(origination),
             elapsed_years,
-            &config.staging,
+            &crate::analysis::StagingConfig::default(),
         )
         .unwrap();
         let pd_sources = vec![(&scenario, current)];

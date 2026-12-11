@@ -34,7 +34,34 @@
 //!   Ch. 7, Springer. `docs/REFERENCES.md#glasserman-2004-monte-carlo`
 
 use super::super::process::lmm::LmmProcess;
-use super::super::traits::{Discretization, StochasticProcess};
+use super::super::traits::Discretization;
+
+#[inline]
+fn factor_shock_and_norm_sq(lam: &[f64; 3], z: &[f64], nf: usize) -> (f64, f64) {
+    match nf {
+        2 => {
+            let (l0, l1) = (lam[0], lam[1]);
+            (l0 * z[0] + l1 * z[1], l0 * l0 + l1 * l1)
+        }
+        3 => {
+            let (l0, l1, l2) = (lam[0], lam[1], lam[2]);
+            (
+                l0 * z[0] + l1 * z[1] + l2 * z[2],
+                l0 * l0 + l1 * l1 + l2 * l2,
+            )
+        }
+        _ => {
+            let mut diff_sum = 0.0;
+            let mut lam_sq = 0.0;
+            for k in 0..nf {
+                let l = lam[k];
+                diff_sum += l * z[k];
+                lam_sq += l * l;
+            }
+            (diff_sum, lam_sq)
+        }
+    }
+}
 
 /// Predictor-corrector discretization for the [`LmmProcess`].
 ///
@@ -67,88 +94,93 @@ impl Discretization<LmmProcess> for LmmPredictorCorrector {
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        if !process.step_is_aligned(t, dt) {
+        let Some((first, period)) = process.aligned_step_regime(t, dt) else {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "LMM step at {t} with length {dt} is invalid or crosses a fixing or volatility knot"
             )));
-        }
+        };
         let params = process.params();
         let n = params.num_forwards;
+        if first >= n {
+            return Ok(());
+        }
+
         let nf = params.num_factors;
         let sqrt_dt = dt.sqrt();
-        let first = process.first_alive(t);
+        let loadings = &params.vol_values[period];
+        let displacements = &params.displacements;
 
-        // Work buffer layout:
-        // [0..n] = drift at current state
-        // [n..2n] = predicted forwards
-        // [2n..3n] = drift at predicted state
+        // Single-alive-forward fast path: the terminal forward is driftless.
+        if first + 1 == n {
+            let d_i = displacements[first];
+            let x_disp = x[first] + d_i;
+            if x_disp > 0.0 {
+                let (diff_sum, lam_sq) = factor_shock_and_norm_sq(&loadings[first], z, nf);
+                x[first] = x_disp * ((-0.5 * lam_sq) * dt + diff_sum * sqrt_dt).exp() - d_i;
+            }
+            return Ok(());
+        }
 
-        // --- Compute drift at current state ---
-        let (drift_curr, rest) = work.split_at_mut(n);
-        process.drift(t, x, drift_curr);
-
-        // --- Predictor: log-Euler on the displaced forwards ---
+        // Work buffer layout (3n):
+        // [0..n]   = proportional drift m_curr, then reused for half-predictor + stochastic exponent
+        // [n..2n]  = predicted forwards
+        // [2n..3n] = proportional drift m_pred
+        let (m_curr, rest) = work.split_at_mut(n);
         let (predicted, rest2) = rest.split_at_mut(n);
+        let m_pred = &mut rest2[..n];
 
-        // Copy dead forwards unchanged (and seed alive slots; overwritten below)
-        predicted.copy_from_slice(x);
+        process.compute_drift_rates_for_regime(first, period, x, m_curr);
+        predicted[..first].copy_from_slice(&x[..first]);
 
+        let half_dt = 0.5 * dt;
         for i in first..n {
-            let x_disp = x[i] + params.displacements[i];
+            let d_i = displacements[i];
+            let x_disp = x[i] + d_i;
             if x_disp <= 0.0 {
                 // Absorbed exactly at the displacement boundary (only
                 // reachable via an absorbed input state).
+                predicted[i] = x[i];
                 continue;
             }
-            let lam = params.factor_loadings(i, t);
-            let mut diff_sum = 0.0;
-            let mut lam_sq = 0.0;
-            for k in 0..nf {
-                diff_sum += lam[k] * z[k];
-                lam_sq += lam[k] * lam[k];
-            }
-            let m_curr = drift_curr[i] / x_disp;
-            predicted[i] = x_disp * ((m_curr - 0.5 * lam_sq) * dt + diff_sum * sqrt_dt).exp()
-                - params.displacements[i];
+            let (diff_sum, lam_sq) = factor_shock_and_norm_sq(&loadings[i], z, nf);
+            let half_lam_sq = 0.5 * lam_sq;
+            let stoch = diff_sum * sqrt_dt;
+            let m_c = m_curr[i];
+            predicted[i] = x_disp * ((m_c - half_lam_sq) * dt + stoch).exp() - d_i;
+            // Reuse m_curr[i] to store the half-predictor + stochastic exponent
+            // for the corrector pass, eliminating duplicate loading/shock work.
+            m_curr[i] = (0.5 * m_c - half_lam_sq) * dt + stoch;
         }
 
         // Average over current/predicted states using the SAME interval's
         // coefficients. A loading activated at t+dt has zero exposure in this
         // step, and a forward fixing at t+dt evolves over the full interval.
-        let drift_pred = &mut rest2[..n];
-        process.drift(t, predicted, drift_pred);
+        process.compute_drift_rates_for_regime(first, period, predicted, m_pred);
 
-        // --- Final log-Euler step with the averaged proportional drift ---
-        for i in first..n {
-            let x_disp = x[i] + params.displacements[i];
+        // Final log-Euler step for non-terminal alive forwards.
+        let last = n - 1;
+        for i in first..last {
+            let d_i = displacements[i];
+            let x_disp = x[i] + d_i;
             if x_disp <= 0.0 {
                 continue;
             }
-            let lam = params.factor_loadings(i, t);
-            let mut diff_sum = 0.0;
-            let mut lam_sq = 0.0;
-            for k in 0..nf {
-                diff_sum += lam[k] * z[k];
-                lam_sq += lam[k] * lam[k];
-            }
-            let m_curr = drift_curr[i] / x_disp;
-            let pred_disp = predicted[i] + params.displacements[i];
-            let m_pred = if pred_disp > 0.0 {
-                drift_pred[i] / pred_disp
+            let m_p = if predicted[i] + d_i > 0.0 {
+                m_pred[i]
             } else {
                 0.0
             };
-            let avg_m = 0.5 * (m_curr + m_pred);
-
-            x[i] = x_disp * ((avg_m - 0.5 * lam_sq) * dt + diff_sum * sqrt_dt).exp()
-                - params.displacements[i];
+            x[i] = x_disp * (m_curr[i] + m_p * half_dt).exp() - d_i;
         }
+        // Terminal forward is driftless (`m_curr[last] == m_pred[last] == 0.0`),
+        // so its final value equals `predicted[last]` bit-for-bit.
+        x[last] = predicted[last];
         Ok(())
     }
 
     fn work_size(&self, process: &LmmProcess) -> usize {
         let n = process.params().num_forwards;
-        // drift_curr(n) + predicted(n) + drift_pred(n) = 3n
+        // m_curr(n) + predicted(n) + m_pred(n) = 3n
         3 * n
     }
 

@@ -7,7 +7,6 @@
       "instrument": {
         "spec": {
           "attributes": {},
-          "call_provision": null,
           "coupon_cap": null,
           "coupon_floor": 0,
           "day_count": "act_360",
@@ -33,8 +32,7 @@
             "2028-12-31"
           ],
           "start_date": "2026-06-30",
-          "variant": "snowball",
-          "vol_surface_id": "USD-SOFR-HW-VOL"
+          "variant": "snowball"
         },
         "type": "snowball"
       },
@@ -262,17 +260,6 @@
           "$ref": "#/$defs/d_2c88e4d1e2e4f7c22e02",
           "description": "Attributes."
         },
-        "call_provision": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/d_97331c606d553b2e79d9"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional Bermudan call provision."
-        },
         "coupon_cap": {
           "description": "Optional cap on each period coupon.",
           "format": "double",
@@ -350,17 +337,6 @@
         "variant": {
           "$ref": "#/$defs/d_971469fce183f1aebfac",
           "description": "Snowball or inverse floater variant."
-        },
-        "vol_surface_id": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/d_9c3fc047c6fea21344ad"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
         }
       },
       "required": [
@@ -829,40 +805,6 @@
           "type": "string"
         }
       ]
-    },
-    "d_97331c606d553b2e79d9": {
-      "additionalProperties": false,
-      "description": "Bermudan call provision for callable exotics.\n\nAllows the issuer to terminate the note on specified call dates\nat a specified call price (typically par).",
-      "properties": {
-        "call_dates": {
-          "description": "Dates on which the issuer can call (must be sorted ascending).",
-          "items": {
-            "$ref": "#/$defs/d_1b2ccb88c9229e7463e8"
-          },
-          "type": "array"
-        },
-        "lockout_end": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/d_1b2ccb88c9229e7463e8"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "End of the no-call (lockout) period. Call dates on or before this\ndate are dropped (exclusive bound); `None` means no lockout."
-        },
-        "price_pct_of_par": {
-          "description": "Redemption price in percent of par (`100.0` = par). The pricer pays\n`notional * price_pct_of_par / 100` at exercise.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "call_dates",
-        "price_pct_of_par"
-      ],
-      "type": "object"
     },
     "d_98ec6b0c5b5145da8182": {
       "additionalProperties": false,

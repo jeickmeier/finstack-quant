@@ -5134,7 +5134,6 @@
   "meta": {
     "num_nodes": 26,
     "num_periods": 8,
-    "numeric_mode": "float64",
     "parallel": false,
     "warnings": [
       {

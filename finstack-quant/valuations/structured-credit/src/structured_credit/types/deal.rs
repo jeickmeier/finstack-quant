@@ -13,8 +13,7 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use serde::{Deserialize, Serialize};
 
 /// Market conditions that affect prepayment behavior.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarketConditions {
     /// Finite annual decimal refinancing rate for Richard-Roll incentives; may be negative.
@@ -22,8 +21,7 @@ pub struct MarketConditions {
 }
 
 /// Deal metadata (counterparties and identifiers).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Metadata {
     /// Manager identifier (for CLO).
@@ -49,8 +47,7 @@ pub struct Metadata {
 /// own (a binding's `credit_model` setter) the refusal comes from
 /// `deny_unknown_fields` here; read as part of an instrument it comes from the
 /// instrument, which is closed too.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditModelConfig {
     /// Prepayment model specification.
@@ -104,9 +101,12 @@ pub struct CreditModelConfig {
 /// This single type handles CLO, ABS, CMBS, and RMBS instruments using
 /// composition for deal-specific differences.
 #[derive(
-    Clone, finstack_quant_valuations_macros::FinancialBuilder, serde::Serialize, serde::Deserialize,
+    Clone,
+    finstack_quant_valuations_macros::FinancialBuilder,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct StructuredCredit {
     /// Unique instrument identifier.
@@ -123,22 +123,13 @@ pub struct StructuredCredit {
 
     /// Key dates.
     /// Deal closing date (issuance).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub closing_date: Date,
     /// First payment date to tranches.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub first_payment_date: Date,
     /// Legal final maturity date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
 
     /// Buyer settlement date for clean/dirty price and spread metrics.
@@ -146,10 +137,7 @@ pub struct StructuredCredit {
     /// belong to the seller; model PV remains measured on the valuation date.
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub quote_settlement_date: Option<Date>,
 
     /// Payment frequency for the structure.

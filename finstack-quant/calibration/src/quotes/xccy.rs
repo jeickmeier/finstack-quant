@@ -11,8 +11,7 @@ use serde::{Deserialize, Serialize};
 /// The quote is a spread on the base-currency floating leg. Optional `spot_fx` is
 /// quote-currency per 1 unit of base currency and is used to size the FX-equivalent
 /// notionals when the build context supplies only one standard notional.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct XccyQuote {
     /// Unique identifier for the quote.

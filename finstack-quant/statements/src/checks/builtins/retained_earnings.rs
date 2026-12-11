@@ -36,8 +36,7 @@ use crate::types::{AmountOrScalar, NodeId};
 /// ones compensated. The relative reference of the tolerance is
 /// `|opening retained earnings|`, with no floor. The check passes only when
 /// every period is complete and within tolerance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RetainedEarningsReconciliation {
     /// Node for the closing retained-earnings balance of each period.
     pub retained_earnings_node: NodeId,

@@ -22,7 +22,6 @@
       "meta": {
         "num_nodes": 1,
         "num_periods": 2,
-        "numeric_mode": "float64",
         "parallel": false
       },
       "node_value_types": {
@@ -229,11 +228,6 @@
         "carried"
       ],
       "type": "object"
-    },
-    "d_07ccd5501efef381b26a": {
-      "const": "float64",
-      "description": "Numeric mode used for evaluation.",
-      "type": "string"
     },
     "d_0a5999cddcebb0071355": {
       "description": "Severity level for a check finding, ordered from least to most severe.",
@@ -567,6 +561,20 @@
           "type": "object"
         }
       ]
+    },
+    "d_40b661bd2fee249d9b29": {
+      "anyOf": [
+        {
+          "description": "A finite value, written as a JSON number.",
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/d_6c41a2aef9dc591aa89d",
+          "description": "A non-finite value, written as its sentinel string."
+        }
+      ],
+      "description": "An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,\notherwise one of the strings `\"inf\"`, `\"-inf\"` or `\"nan\"`.\n\nContract types store plain `f64` fields with\n`#[serde(with = \"finstack_quant_core::wire::non_finite_f64\")]` and name this\ntype in `#[schemars(with = ...)]`, so the generated schema describes the\nsentinel strings the serializer actually writes."
     },
     "d_4f32370227b1985d85e9": {
       "description": "Outcome of a single check execution.",
@@ -1030,6 +1038,26 @@
         }
       ]
     },
+    "d_6c41a2aef9dc591aa89d": {
+      "description": "Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.",
+      "oneOf": [
+        {
+          "const": "inf",
+          "description": "`+∞`, written as `\"inf\"`.",
+          "type": "string"
+        },
+        {
+          "const": "-inf",
+          "description": "`-∞`, written as `\"-inf\"`.",
+          "type": "string"
+        },
+        {
+          "const": "nan",
+          "description": "`NaN`, written as `\"nan\"`.",
+          "type": "string"
+        }
+      ]
+    },
     "d_6d88c3cd9765d62eaff0": {
       "additionalProperties": false,
       "description": "An ordered bridge from a reported metric to a separately named adjusted\nmetric (for example reported EBITDA to adjusted EBITDA).",
@@ -1148,7 +1176,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Require additional collateral",
+          "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled.",
           "properties": {
             "require_collateral": {
               "additionalProperties": false,
@@ -1273,7 +1301,7 @@
                   "type": "string"
                 },
                 "value": {
-                  "$ref": "#/$defs/d_d2458ef8e558d1360642",
+                  "$ref": "#/$defs/d_40b661bd2fee249d9b29",
                   "description": "The actual non-finite value, encoded as `\"nan\"`, `\"inf\"`, or `\"-inf\"`."
                 }
               },
@@ -2830,20 +2858,6 @@
         }
       ]
     },
-    "d_d2458ef8e558d1360642": {
-      "oneOf": [
-        {
-          "type": "number"
-        },
-        {
-          "enum": [
-            "nan",
-            "inf",
-            "-inf"
-          ]
-        }
-      ]
-    },
     "d_d812cec4e88e45c1b673": {
       "additionalProperties": false,
       "description": "Execution statistics for a statement-model evaluation.\n\nDistinct from [`finstack_quant_core::config::ResultsMeta`], which is the\nworkspace-wide *audit* stamp (numeric mode, rounding context, FX policy).\nThis type records how the evaluation *ran* — timing, graph size, warnings.",
@@ -2868,11 +2882,6 @@
           "format": "uint",
           "minimum": 0,
           "type": "integer"
-        },
-        "numeric_mode": {
-          "$ref": "#/$defs/d_07ccd5501efef381b26a",
-          "default": "float64",
-          "description": "Numeric mode used for evaluation"
         },
         "parallel": {
           "default": false,

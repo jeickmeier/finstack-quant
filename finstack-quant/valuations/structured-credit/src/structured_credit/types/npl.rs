@@ -34,8 +34,7 @@ use serde::{Deserialize, Serialize};
 /// assert!(spec.validate().is_ok());
 /// assert!((spec.net_proceeds_fraction() - 0.5).abs() < 1e-12);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LiquidationSpec {
     /// Months from the loan's origination (`acquisition_date`, else the deal

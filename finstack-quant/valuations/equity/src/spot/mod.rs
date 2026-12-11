@@ -42,7 +42,7 @@
 //!
 //! # See Also
 //!
-//! - [`Equity`](crate::spot::Equity) for instrument struct
+//! - [`Equity`] for instrument struct
 //! - [`String`] for symbol type
 //! - [`crate::equity_option`] for options on equities
 

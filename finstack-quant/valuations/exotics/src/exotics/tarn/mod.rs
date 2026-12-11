@@ -14,7 +14,7 @@
 //!
 //! # See Also
 //!
-//! - [`Tarn`](crate::exotics::tarn::Tarn) for instrument definition
+//! - [`Tarn`] for instrument definition
 //! - The TARN pricer owns coupon-target state during MC simulation.
 
 pub(crate) mod metrics;

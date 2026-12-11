@@ -81,8 +81,9 @@ fn validate_diagnostic_grid(surface: &VolSurface, forwards: &[f64]) -> Result<()
 }
 
 /// Origin and time interpretation of a local volatility grid.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum LocalVolGridKind {
     /// Caller-specified instantaneous local volatility nodes, bilinear in time and cash strike.
@@ -139,8 +140,7 @@ pub enum LocalVolGridKind {
 /// assert!(local_vol.value(1.0, 90.0) > local_vol.value(1.0, 110.0));
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawLocalVolSurface")]
 pub struct LocalVolSurface {
     /// Grid construction and interpolation convention.
@@ -158,8 +158,7 @@ pub struct LocalVolSurface {
 }
 
 /// Unvalidated wire form of [`LocalVolSurface`].
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawLocalVolSurface {
     /// Source and time interpolation policy.

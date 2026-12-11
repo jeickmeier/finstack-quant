@@ -75,8 +75,9 @@ provides substreams, and the
 [primary engine](../../../finstack-quant/models/src/monte_carlo/engine/pricing.rs)
 contains partition and merge logic. Its
 [tests](../../../finstack-quant/models/src/monte_carlo/engine/tests.rs)
-include same-target serial/parallel and thread-count cases and rejection of
-quasi-random streams, including serial use in the generic engine. These
+include same-target serial/parallel and thread-count cases. No quasi-random
+`RandomStream` implementation exists, so the generic engine never receives
+one. These
 locations do not establish a cross-target bit-identity guarantee.
 
 The catalogue's current Sobol implementation is non-splittable and does not

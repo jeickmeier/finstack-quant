@@ -143,8 +143,7 @@ impl CreditSpreadParams {
 }
 
 /// Interest rate process specification.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum InterestRateSpec {
     /// Fixed rate (constant, no dynamics)
@@ -304,6 +303,9 @@ impl CreditLineProcessParams {
     }
 }
 
+static NEXT_CREDIT_LINE_PROCESS_ID: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+
 /// Multi-factor stochastic process for revolving credit facilities.
 ///
 /// State dimension: 3 [utilization, short_rate, credit_spread]
@@ -327,13 +329,23 @@ impl CreditLineProcessParams {
 /// `correlation_matrix` in `McConfig` to override.
 #[derive(Debug, Clone)]
 pub struct CreditLineProcess {
+    id: u64,
     params: CreditLineProcessParams,
 }
 
 impl CreditLineProcess {
     /// Create a new revolving credit process.
     pub fn new(params: CreditLineProcessParams) -> Self {
-        Self { params }
+        Self {
+            id: NEXT_CREDIT_LINE_PROCESS_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            params,
+        }
+    }
+
+    /// Monotonic identity for O(1) discretization cache matching.
+    #[inline]
+    pub(crate) fn instance_id(&self) -> u64 {
+        self.id
     }
 
     /// Get process parameters.
@@ -406,16 +418,17 @@ impl StochasticProcess for CreditLineProcess {
         })
     }
 
+    #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut crate::monte_carlo::traits::PathState) {
-        use crate::monte_carlo::traits::state_keys;
+        use crate::monte_carlo::traits::StateKey;
         if !x.is_empty() {
-            state.set(state_keys::SPOT, x[0]);
+            state.set_key(StateKey::Spot, x[0]);
         }
         if x.len() >= 2 {
-            state.set(state_keys::SHORT_RATE, x[1]);
+            state.set_key(StateKey::ShortRate, x[1]);
         }
         if x.len() >= 3 {
-            state.set("credit_spread", x[2]);
+            state.set_key(StateKey::CreditSpread, x[2]);
         }
     }
 }

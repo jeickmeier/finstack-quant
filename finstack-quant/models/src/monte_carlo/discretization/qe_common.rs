@@ -16,14 +16,6 @@ use finstack_quant_core::math::special_functions::log_norm_cdf;
 #[cfg(test)]
 use finstack_quant_core::math::special_functions::norm_cdf;
 
-/// Threshold on `|κ·Δt|` used for the Heston spot leg's integrated-variance
-/// approximation. The conditional CIR moments use `expm1` without truncating
-/// their immigration contribution. Chosen so that
-/// the quadratic remainder `(κ·Δt)²/2` is below one part in 1e16 (≈ f64
-/// epsilon) while still being loose enough to trigger for daily steps at
-/// small κ.
-pub(crate) const KAPPA_DT_EXPANSION_EPS: f64 = 1e-8;
-
 /// Validate a user-supplied ψ_c switch threshold.
 ///
 /// Andersen (2008, §3.2.4) requires ψ_c ∈ \[1, 2\]: Case A's
@@ -38,8 +30,46 @@ pub(crate) fn validate_psi_c(psi_c: f64) -> finstack_quant_core::Result<()> {
     Ok(())
 }
 
-/// Test-only convenience wrapper that computes `exp(-κΔt)` itself; production
-/// callers use [`qe_conditional_moments_with_exp`] with a precomputed value.
+/// Precomputed step-invariant constants for one CIR/Heston QE interval.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct QeStepConstants {
+    /// `exp(-kappa * dt)`.
+    pub(crate) exp_kappa_dt: f64,
+    /// `theta * (1 - exp(-kappa * dt))` via `-(-kappa * dt).exp_m1()`.
+    pub(crate) immigration: f64,
+    /// `0.5 * immigration`.
+    pub(crate) half_immigration: f64,
+    /// `sigma^2 * integrated_decay`, where `integrated_decay = (1 - exp(-kappa * dt)) / kappa`
+    /// (or `dt` when `kappa * dt == 0.0`).
+    pub(crate) sigma_sq_integrated_decay: f64,
+    /// `integrated_decay.sqrt()`.
+    pub(crate) sqrt_integrated_decay: f64,
+}
+
+impl QeStepConstants {
+    /// Precompute all step-invariant QE constants for `(kappa, theta, sigma, dt)`.
+    #[inline]
+    pub(crate) fn new(kappa: f64, theta: f64, sigma: f64, dt: f64) -> Self {
+        let kappa_dt = kappa * dt;
+        let exp_kappa_dt = (-kappa_dt).exp();
+        let one_minus_exp = -(-kappa_dt).exp_m1();
+        let integrated_decay = if kappa_dt == 0.0 {
+            dt
+        } else {
+            one_minus_exp / kappa
+        };
+        let immigration = theta * one_minus_exp;
+        Self {
+            exp_kappa_dt,
+            immigration,
+            half_immigration: 0.5 * immigration,
+            sigma_sq_integrated_decay: sigma * sigma * integrated_decay,
+            sqrt_integrated_decay: integrated_decay.sqrt(),
+        }
+    }
+}
+
+/// Test-only convenience wrapper computing conditional moments `(m, s²)`.
 #[cfg(test)]
 #[inline]
 pub(crate) fn qe_conditional_moments(
@@ -49,40 +79,10 @@ pub(crate) fn qe_conditional_moments(
     sigma: f64,
     dt: f64,
 ) -> (f64, f64) {
-    qe_conditional_moments_with_exp(v_t, kappa, theta, sigma, dt, (-kappa * dt).exp())
-}
-
-/// Conditional moments of the CIR-type variance update with a caller-supplied
-/// `exp(-κΔt)`: returns `(m, s²)`.
-///
-/// `exp_kappa_dt` is `e^{−κΔt}`; it depends only on `(κ, Δt)` and so is constant
-/// across a uniform grid, so schemes that precompute it (via
-/// `Discretization::prepare`) pass it in to avoid recomputing the transcendental
-/// for the decay on every step. Passing `(-κΔt).exp()` reproduces the direct
-/// computation bit-for-bit. The complementary exponential uses `expm1` so
-/// small positive mean reversion retains both its mean and variance
-/// contributions from immigration toward θ. At κ=0 the exact square-root
-/// diffusion limit is `(v_t, v_t·σ²·Δt)`.
-#[inline]
-pub(crate) fn qe_conditional_moments_with_exp(
-    v_t: f64,
-    kappa: f64,
-    theta: f64,
-    sigma: f64,
-    dt: f64,
-    exp_kappa_dt: f64,
-) -> (f64, f64) {
-    let kappa_dt = kappa * dt;
-    let one_minus_exp = -(-kappa_dt).exp_m1();
-    let integrated_decay = if kappa_dt == 0.0 {
-        dt
-    } else {
-        one_minus_exp / kappa
-    };
-    let surviving_state = v_t * exp_kappa_dt;
-    let immigration = theta * one_minus_exp;
-    let m = surviving_state + immigration;
-    let s2 = sigma * sigma * integrated_decay * (surviving_state + 0.5 * immigration);
+    let c = QeStepConstants::new(kappa, theta, sigma, dt);
+    let surviving_state = v_t * c.exp_kappa_dt;
+    let m = surviving_state + c.immigration;
+    let s2 = c.sigma_sq_integrated_decay * (surviving_state + c.half_immigration);
     (m, s2)
 }
 
@@ -101,9 +101,9 @@ pub(crate) enum QeRegime {
     },
     /// Case A (ψ ≤ ψ_c): `v_{t+Δt} = (√mean_square + √a·Z)²`.
     Quadratic {
-        /// Scale `a = m / (1 + b²)`.
-        a: f64,
-        /// Squared deterministic component `a·b² = m-a`.
+        /// Positive square root of scale `a = m / (1 + b²)`: `σ · sqrt_a_per_sigma`.
+        sqrt_a: f64,
+        /// Squared deterministic component `a·b² = (m - a).max(0.0)`.
         mean_square: f64,
         /// Square root of the scale divided by vol-of-vol before rounding.
         sqrt_a_per_sigma: f64,
@@ -128,8 +128,13 @@ impl QeRegime {
         }
         let value = match *self {
             QeRegime::Deterministic { value } => value,
-            QeRegime::Quadratic { a, mean_square, .. } => {
-                (mean_square.sqrt() + a.sqrt() * z).powi(2)
+            QeRegime::Quadratic {
+                sqrt_a,
+                mean_square,
+                ..
+            } => {
+                let base = mean_square.sqrt() + sqrt_a * z;
+                base * base
             }
             QeRegime::Exponential {
                 positive_mass,
@@ -147,49 +152,82 @@ impl QeRegime {
         Ok(value)
     }
 
-    /// Normalized leverage A·v_next − log E[exp(A·v_next)], using
-    /// A·sigma to retain the centered stochastic term as sigma tends to zero.
-    pub(crate) fn normalized_leverage(
+    /// Fused variance draw and normalized leverage `A·v_next − log E[exp(A·v_next)]`.
+    ///
+    /// Computes `mean_square.sqrt()` once in the Quadratic regime, uses
+    /// `A·sigma` to retain the centered stochastic term as `sigma -> 0`, and
+    /// preserves the exact error precedence (`!value.is_finite()` before pole
+    /// checks `g >= 1.0`).
+    #[inline]
+    pub(crate) fn sample_and_leverage(
         self,
         z: f64,
-        sampled: f64,
         a_times_sigma: f64,
         sigma: f64,
-    ) -> finstack_quant_core::Result<f64> {
+    ) -> finstack_quant_core::Result<(f64, f64)> {
+        if !z.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "QE variance shock must be finite".into(),
+            ));
+        }
         let pole = || {
             finstack_quant_core::Error::Validation(
                 "Heston QE-M conditional stock moment does not exist on this interval".into(),
             )
         };
-        let leverage = match self {
-            Self::Deterministic { .. } => 0.0,
+        let (value, leverage) = match self {
+            Self::Deterministic { value } => {
+                if !value.is_finite() {
+                    return Err(finstack_quant_core::Error::Internal(
+                        "QE variance step overflowed".into(),
+                    ));
+                }
+                (value, 0.0)
+            }
             Self::Quadratic {
-                a,
+                sqrt_a,
                 mean_square,
                 sqrt_a_per_sigma,
             } => {
+                let sqrt_mean_square = mean_square.sqrt();
+                let base = sqrt_mean_square + sqrt_a * z;
+                let value = base * base;
+                if !value.is_finite() {
+                    return Err(finstack_quant_core::Error::Internal(
+                        "QE variance step overflowed".into(),
+                    ));
+                }
                 let scaled = a_times_sigma * sqrt_a_per_sigma;
-                let g = 2.0 * scaled * a.sqrt();
+                let scaled_sqrt_a = scaled * sqrt_a;
+                let g = 2.0 * scaled_sqrt_a;
                 if g >= 1.0 {
                     return Err(pole());
                 }
-                let loading = scaled * mean_square.sqrt();
-                let innovation = scaled * a.sqrt() * (z * z - 1.0) + 2.0 * loading * z;
+                let loading = scaled * sqrt_mean_square;
+                let innovation = scaled_sqrt_a * (z * z - 1.0) + 2.0 * loading * z;
                 let centered_moment =
                     2.0 * loading * loading / (1.0 - g) - 0.5 * ((-g).ln_1p() + g);
-                innovation - centered_moment
+                (value, innovation - centered_moment)
             }
             Self::Exponential {
                 positive_mass,
                 beta,
             } => {
+                let log_tail_ratio = positive_mass.ln() - log_norm_cdf(-z)?;
+                let value = log_tail_ratio.max(0.0) / beta;
+                if !value.is_finite() {
+                    return Err(finstack_quant_core::Error::Internal(
+                        "QE variance step overflowed".into(),
+                    ));
+                }
                 let g = (a_times_sigma / beta) / sigma;
                 if g >= 1.0 {
                     return Err(pole());
                 }
                 // The atom contributes p to the MGF; the positive component
                 // contributes (1-p)/(1-g). log1p retains both near zero.
-                g * (beta * sampled) - (positive_mass * (g / (1.0 - g))).ln_1p()
+                let leverage = g * (beta * value) - (positive_mass * (g / (1.0 - g))).ln_1p();
+                (value, leverage)
             }
         };
         if !leverage.is_finite() {
@@ -197,7 +235,7 @@ impl QeRegime {
                 "Heston QE-M normalized leverage is not representable".into(),
             ));
         }
-        Ok(leverage)
+        Ok((value, leverage))
     }
 
     /// Uncentered reference used by ordinary-parameter independent step tests.
@@ -209,7 +247,12 @@ impl QeRegime {
                 let m = (a_coeff * value).exp();
                 m.is_finite().then_some(m)
             }
-            QeRegime::Quadratic { a, mean_square, .. } => {
+            QeRegime::Quadratic {
+                sqrt_a,
+                mean_square,
+                ..
+            } => {
+                let a = sqrt_a * sqrt_a;
                 let denom = 1.0 - 2.0 * a_coeff * a;
                 if denom <= 0.0 {
                     return None;
@@ -236,7 +279,56 @@ impl QeRegime {
 }
 
 /// Compute the QE regime (Case A / Case B with safeguards) for one variance
-/// step, without sampling.
+/// step from precomputed [`QeStepConstants`].
+#[inline]
+pub(crate) fn qe_regime_from_constants(
+    v_t: f64,
+    sigma: f64,
+    dt: f64,
+    psi_c: f64,
+    c: QeStepConstants,
+) -> QeRegime {
+    let v_t = v_t.max(0.0);
+    let surviving_state = v_t * c.exp_kappa_dt;
+    let m = surviving_state + c.immigration;
+
+    if m == 0.0 || sigma == 0.0 || dt == 0.0 {
+        return QeRegime::Deterministic { value: m };
+    }
+    let half_weighted = surviving_state + c.half_immigration;
+    let s2 = c.sigma_sq_integrated_decay * half_weighted;
+    // Case B supports arbitrarily large ψ. Altering ψ changes both the
+    // conditional variance and the atom at zero, especially when Feller's
+    // condition fails. Divide sequentially to avoid underflow in m².
+    let s2_over_m = s2 / m;
+    let psi = s2_over_m / m;
+
+    if psi <= psi_c {
+        // Rationalized a/m = ψ/[2(1+√(1-ψ/2))] avoids forming b²,
+        // which diverges in the deterministic limit. Store a·b² directly
+        // so sampling and exponential moments never multiply zero by infinity.
+        let sqrt_a_per_sigma = c.sqrt_integrated_decay
+            * (half_weighted / m / (2.0 * (1.0 + (1.0 - 0.5 * psi).sqrt()))).sqrt();
+        let sqrt_a = sigma * sqrt_a_per_sigma;
+        let a = sqrt_a * sqrt_a;
+        QeRegime::Quadratic {
+            sqrt_a,
+            mean_square: (m - a).max(0.0),
+            sqrt_a_per_sigma,
+        }
+    } else {
+        // Algebraically β = 2 / (m·(ψ+1)); compute it before p to avoid
+        // cancellation in (1-p) for highly concentrated atoms at zero.
+        let beta = 2.0 / (s2_over_m + m);
+        QeRegime::Exponential {
+            positive_mass: m * beta,
+            beta,
+        }
+    }
+}
+
+/// Test-only helper computing the QE regime directly from raw parameters.
+#[cfg(test)]
 #[inline]
 pub(crate) fn qe_regime(
     v_t: f64,
@@ -246,63 +338,13 @@ pub(crate) fn qe_regime(
     dt: f64,
     psi_c: f64,
 ) -> QeRegime {
-    qe_regime_with_exp(v_t, kappa, theta, sigma, dt, psi_c, (-kappa * dt).exp())
-}
-
-/// As [`qe_regime`], but with a caller-supplied `exp(-κΔt)` (see
-/// [`qe_conditional_moments_with_exp`]). Passing `(-κΔt).exp()` reproduces
-/// [`qe_regime`] bit-for-bit.
-#[inline]
-pub(crate) fn qe_regime_with_exp(
-    v_t: f64,
-    kappa: f64,
-    theta: f64,
-    sigma: f64,
-    dt: f64,
-    psi_c: f64,
-    exp_kappa_dt: f64,
-) -> QeRegime {
-    let v_t = v_t.max(0.0);
-    let (m, s2) = qe_conditional_moments_with_exp(v_t, kappa, theta, sigma, dt, exp_kappa_dt);
-
-    if m == 0.0 || sigma == 0.0 || dt == 0.0 {
-        return QeRegime::Deterministic { value: m };
-    }
-    // Case B supports arbitrarily large ψ. Altering ψ changes both the
-    // conditional variance and the atom at zero, especially when Feller's
-    // condition fails. Divide sequentially to avoid underflow in m².
-    let psi = (s2 / m) / m;
-
-    if psi <= psi_c {
-        // Rationalized a/m = ψ/[2(1+√(1-ψ/2))] avoids forming b²,
-        // which diverges in the deterministic limit. Store a·b² directly
-        // so sampling and exponential moments never multiply zero by infinity.
-        let immigration = theta * -(-kappa * dt).exp_m1();
-        let integrated_decay = if kappa * dt == 0.0 {
-            dt
-        } else {
-            -(-kappa * dt).exp_m1() / kappa
-        };
-        let sqrt_a_per_sigma = integrated_decay.sqrt()
-            * ((v_t * exp_kappa_dt + 0.5 * immigration)
-                / m
-                / (2.0 * (1.0 + (1.0 - 0.5 * psi).sqrt())))
-            .sqrt();
-        let a = (sigma * sqrt_a_per_sigma).powi(2);
-        QeRegime::Quadratic {
-            a,
-            mean_square: m - a,
-            sqrt_a_per_sigma,
-        }
-    } else {
-        // Algebraically β = 2 / (m·(ψ+1)); compute it before p to avoid
-        // cancellation in (1-p) for highly concentrated atoms at zero.
-        let beta = 2.0 / (s2 / m + m);
-        QeRegime::Exponential {
-            positive_mass: m * beta,
-            beta,
-        }
-    }
+    qe_regime_from_constants(
+        v_t,
+        sigma,
+        dt,
+        psi_c,
+        QeStepConstants::new(kappa, theta, sigma, dt),
+    )
 }
 
 /// One QE step of a CIR-type variance process.
@@ -321,7 +363,14 @@ pub(crate) fn qe_step_variance(
     z: f64,
     psi_c: f64,
 ) -> finstack_quant_core::Result<f64> {
-    qe_regime(v_t, kappa, theta, sigma, dt, psi_c).sample(z)
+    qe_regime_from_constants(
+        v_t,
+        sigma,
+        dt,
+        psi_c,
+        QeStepConstants::new(kappa, theta, sigma, dt),
+    )
+    .sample(z)
 }
 
 #[cfg(test)]
@@ -483,10 +532,15 @@ mod tests {
     #[test]
     fn quadratic_regime_preserves_conditional_moments() {
         let (mean, variance) = qe_conditional_moments(0.05, 2.0, 0.04, 0.3, 0.25);
-        let QeRegime::Quadratic { a, mean_square, .. } = qe_regime(0.05, 2.0, 0.04, 0.3, 0.25, 1.5)
+        let QeRegime::Quadratic {
+            sqrt_a,
+            mean_square,
+            ..
+        } = qe_regime(0.05, 2.0, 0.04, 0.3, 0.25, 1.5)
         else {
             panic!("fixture must use the quadratic regime");
         };
+        let a = sqrt_a * sqrt_a;
         assert!((a + mean_square - mean).abs() < 1e-16);
         assert!((2.0 * a * a + 4.0 * a * mean_square - variance).abs() < 1e-16);
     }

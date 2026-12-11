@@ -19,8 +19,9 @@ use serde::{Deserialize, Serialize};
 ///
 /// The default is [`SpreadVolatilityKind::Relative`] to match the original
 /// Bangia convention.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SpreadVolatilityKind {
     /// Standard deviation of the relative (fractional) bid-ask spread
@@ -41,16 +42,14 @@ pub enum SpreadVolatilityKind {
 ///
 /// - Prices (`mid`, `bid`, `ask`) are in the instrument's native currency.
 /// - `avg_daily_volume` is in shares/contracts per day.
-/// - `avg_trade_size` is in shares/contracts per trade.
 /// - `spread_volatility` is the standard deviation of the relative spread
-///   (spread / mid) over the observation window.
+///   (spread / mid) by default; see [`SpreadVolatilityKind`].
 ///
 /// # References
 ///
 /// - Bid-ask spread conventions: `docs/REFERENCES.md#hasbrouck-2007`
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[derive(Clone, Debug, PartialEq, Serialize, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct LiquidityProfile {
     /// Instrument identifier (must match `Position::instrument_id`).
     pub instrument_id: String,
@@ -67,9 +66,6 @@ pub struct LiquidityProfile {
     /// Average daily trading volume in shares/contracts.
     pub avg_daily_volume: f64,
 
-    /// Average trade size in shares/contracts.
-    pub avg_trade_size: f64,
-
     /// Standard deviation of the bid-ask spread.
     ///
     /// Used in the Bangia et al. (1999) LVaR formula. Set to 0.0 if
@@ -84,14 +80,6 @@ pub struct LiquidityProfile {
     /// (`relative` when omitted from the wire form).
     #[serde(default)]
     pub spread_volatility_kind: SpreadVolatilityKind,
-
-    /// Observation window in trading days for volume/spread statistics.
-    ///
-    /// Defaults to 20 (one calendar month) when omitted from the wire form.
-    /// Used to qualify the statistical reliability of ADV and spread
-    /// estimates.
-    #[serde(default = "default_observation_days")]
-    pub observation_days: u32,
 }
 
 #[derive(Deserialize)]
@@ -102,17 +90,9 @@ struct LiquidityProfileWire {
     bid: f64,
     ask: f64,
     avg_daily_volume: f64,
-    avg_trade_size: f64,
     spread_volatility: f64,
     #[serde(default)]
     spread_volatility_kind: SpreadVolatilityKind,
-    #[serde(default = "default_observation_days")]
-    observation_days: u32,
-}
-
-/// Serde default of [`LiquidityProfile::observation_days`].
-fn default_observation_days() -> u32 {
-    LiquidityProfile::DEFAULT_OBSERVATION_DAYS
 }
 
 impl<'de> Deserialize<'de> for LiquidityProfile {
@@ -127,21 +107,15 @@ impl<'de> Deserialize<'de> for LiquidityProfile {
             wire.bid,
             wire.ask,
             wire.avg_daily_volume,
-            wire.avg_trade_size,
             wire.spread_volatility,
         )
         .map_err(serde::de::Error::custom)?
-        .with_spread_volatility_kind(wire.spread_volatility_kind)
-        .with_observation_days(wire.observation_days)
-        .map_err(serde::de::Error::custom)?;
+        .with_spread_volatility_kind(wire.spread_volatility_kind);
         Ok(profile)
     }
 }
 
 impl LiquidityProfile {
-    /// Observation window, in trading days, of a profile built without one.
-    pub const DEFAULT_OBSERVATION_DAYS: u32 = 20;
-
     /// Create a new liquidity profile with validation.
     ///
     /// # Errors
@@ -150,7 +124,6 @@ impl LiquidityProfile {
     /// - `mid`, `bid`, `ask` are not finite or non-positive
     /// - `bid > ask` (crossed market)
     /// - `avg_daily_volume` is not finite or negative
-    /// - `avg_trade_size` is not finite or negative
     /// - `spread_volatility` is not finite or negative
     pub fn new(
         instrument_id: impl Into<String>,
@@ -158,7 +131,6 @@ impl LiquidityProfile {
         bid: f64,
         ask: f64,
         avg_daily_volume: f64,
-        avg_trade_size: f64,
         spread_volatility: f64,
     ) -> Result<Self> {
         if !mid.is_finite() || mid <= 0.0 {
@@ -185,11 +157,6 @@ impl LiquidityProfile {
                 "avg_daily_volume must be finite and non-negative",
             ));
         }
-        if !avg_trade_size.is_finite() || avg_trade_size < 0.0 {
-            return Err(invalid_input(
-                "avg_trade_size must be finite and non-negative",
-            ));
-        }
         if !spread_volatility.is_finite() || spread_volatility < 0.0 {
             return Err(invalid_input(
                 "spread_volatility must be finite and non-negative",
@@ -202,30 +169,9 @@ impl LiquidityProfile {
             bid,
             ask,
             avg_daily_volume,
-            avg_trade_size,
             spread_volatility,
             spread_volatility_kind: SpreadVolatilityKind::default(),
-            observation_days: Self::DEFAULT_OBSERVATION_DAYS,
         })
-    }
-
-    /// Override the observation window behind the volume and spread statistics.
-    ///
-    /// # Arguments
-    ///
-    /// * `observation_days` - Number of trading days the ADV and spread
-    ///   estimates were measured over; must be at least 1. Defaults to
-    ///   [`Self::DEFAULT_OBSERVATION_DAYS`] when not set.
-    ///
-    /// # Errors
-    ///
-    /// Returns `finstack_quant_core::Error::Validation` if `observation_days` is 0.
-    pub fn with_observation_days(mut self, observation_days: u32) -> Result<Self> {
-        if observation_days == 0 {
-            return Err(invalid_input("observation_days must be positive"));
-        }
-        self.observation_days = observation_days;
-        Ok(self)
     }
 
     /// Override the [`SpreadVolatilityKind`] for this profile.
@@ -287,8 +233,19 @@ impl LiquidityProfile {
 /// # References
 ///
 /// - AIFMD liquidity bucketing: `docs/REFERENCES.md#aifmd-liquidity-management`
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum LiquidityTier {
     /// Tier 1: < 1 day to liquidate (highly liquid).
@@ -419,39 +376,38 @@ mod tests {
 
     #[test]
     fn valid_profile_construction() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let p = LiquidityProfile::new("AAPL", 150.0, 149.90, 150.10, 50_000_000.0, 200.0, 0.001)?;
+        let p = LiquidityProfile::new("AAPL", 150.0, 149.90, 150.10, 50_000_000.0, 0.001)?;
         assert_eq!(p.instrument_id, "AAPL");
-        assert_eq!(p.observation_days, 20);
         Ok(())
     }
 
     #[test]
     fn profile_rejects_negative_mid() {
-        let result = LiquidityProfile::new("X", -1.0, 1.0, 2.0, 100.0, 10.0, 0.0);
+        let result = LiquidityProfile::new("X", -1.0, 1.0, 2.0, 100.0, 0.0);
         assert!(result.is_err());
     }
 
     #[test]
     fn profile_rejects_crossed_market() {
-        let result = LiquidityProfile::new("X", 100.0, 101.0, 99.0, 100.0, 10.0, 0.0);
+        let result = LiquidityProfile::new("X", 100.0, 101.0, 99.0, 100.0, 0.0);
         assert!(result.is_err());
     }
 
     #[test]
     fn profile_rejects_negative_volume() {
-        let result = LiquidityProfile::new("X", 100.0, 99.0, 101.0, -1.0, 10.0, 0.0);
+        let result = LiquidityProfile::new("X", 100.0, 99.0, 101.0, -1.0, 0.0);
         assert!(result.is_err());
     }
 
     #[test]
     fn profile_rejects_nan_spread_vol() {
-        let result = LiquidityProfile::new("X", 100.0, 99.0, 101.0, 100.0, 10.0, f64::NAN);
+        let result = LiquidityProfile::new("X", 100.0, 99.0, 101.0, 100.0, f64::NAN);
         assert!(result.is_err());
     }
 
     #[test]
     fn spread_calculations() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let p = LiquidityProfile::new("TEST", 100.0, 99.0, 101.0, 1000.0, 50.0, 0.01)?;
+        let p = LiquidityProfile::new("TEST", 100.0, 99.0, 101.0, 1000.0, 0.01)?;
         assert!((p.spread() - 2.0).abs() < 1e-10);
         assert!((p.relative_spread() - 0.02).abs() < 1e-10);
         assert!((p.half_spread() - 1.0).abs() < 1e-10);
@@ -529,7 +485,7 @@ mod tests {
 
     #[test]
     fn serde_round_trip_profile() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let p = LiquidityProfile::new("AAPL", 150.0, 149.90, 150.10, 50_000_000.0, 200.0, 0.001)?;
+        let p = LiquidityProfile::new("AAPL", 150.0, 149.90, 150.10, 50_000_000.0, 0.001)?;
         let json = serde_json::to_string(&p)?;
         let p2: LiquidityProfile = serde_json::from_str(&json)?;
         assert_eq!(p, p2);
@@ -544,10 +500,8 @@ mod tests {
             "bid": 149.90,
             "ask": 150.10,
             "avg_daily_volume": 50000000.0,
-            "avg_trade_size": 200.0,
             "spread_volatility": 0.001,
-            "spread_volatility_kind": "relative",
-            "observation_days": 20
+            "spread_volatility_kind": "relative"
         }"#;
         let err = serde_json::from_str::<LiquidityProfile>(invalid_mid)
             .expect_err("minor 12: zero mid must fail serde validation");
@@ -559,10 +513,8 @@ mod tests {
             "bid": 149.90,
             "ask": 150.10,
             "avg_daily_volume": 50000000.0,
-            "avg_trade_size": 200.0,
             "spread_volatility": 0.001,
             "spread_volatility_kind": "relative",
-            "observation_days": 20,
             "extra": true
         }"#;
         let err = serde_json::from_str::<LiquidityProfile>(unknown_field)

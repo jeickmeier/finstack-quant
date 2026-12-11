@@ -130,10 +130,15 @@ use super::super::traits::{PathState, ProportionalDiffusion, StateKey, Stochasti
 use crate::monte_carlo::traits::ProcessMetadata;
 use finstack_quant_core::math::linalg::validate_correlation_matrix;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Monotonic instance identifier shared by [`GbmProcess`] and [`MultiGbmProcess`]
+/// so prepared discretizations can validate process identity in `O(1)` without
+/// cross-type ID collisions.
+static NEXT_GBM_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Geometric Brownian Motion parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GbmParams {
     /// Risk-free rate (annual)
@@ -282,6 +287,7 @@ impl DriftSchedule {
 /// Factor: 1 Brownian motion
 #[derive(Debug, Clone)]
 pub struct GbmProcess {
+    id: u64,
     params: GbmParams,
     /// Optional deterministic time-varying drift schedule. When present,
     /// `ExactGbm` uses it instead of the constant `(r − q)` drift.
@@ -292,6 +298,7 @@ impl GbmProcess {
     /// Create a new GBM process.
     pub fn new(params: GbmParams) -> Self {
         Self {
+            id: NEXT_GBM_PROCESS_ID.fetch_add(1, Ordering::Relaxed),
             params,
             drift_schedule: None,
         }
@@ -306,8 +313,14 @@ impl GbmProcess {
     /// Euler / Milstein schemes) keeps the constant `(r − q)` rate, so a
     /// schedule should be paired with `ExactGbm`.
     pub fn with_drift_schedule(mut self, schedule: Arc<DriftSchedule>) -> Self {
+        self.id = NEXT_GBM_PROCESS_ID.fetch_add(1, Ordering::Relaxed);
         self.drift_schedule = Some(schedule);
         self
+    }
+
+    #[inline]
+    pub(crate) fn instance_id(&self) -> u64 {
+        self.id
     }
 
     /// Get parameters.
@@ -364,7 +377,12 @@ impl ProcessMetadata for GbmProcess {
 
 // Contract: `GbmProcess::diffusion` returns `sigma * x[0]`, satisfying the
 // proportional-diffusion contract `σ(X) = σ_const · X` exactly.
-impl ProportionalDiffusion for GbmProcess {}
+impl ProportionalDiffusion for GbmProcess {
+    #[inline]
+    fn cache_instance_id(&self) -> Option<u64> {
+        Some(self.id)
+    }
+}
 
 /// Multi-factor GBM (for correlated assets).
 ///
@@ -379,6 +397,7 @@ impl ProportionalDiffusion for GbmProcess {}
 /// where W_i are correlated via a correlation matrix ρ.
 #[derive(Debug, Clone)]
 pub struct MultiGbmProcess {
+    id: u64,
     /// Parameters for each asset
     params: Vec<GbmParams>,
     /// Correlation matrix (n x n, row-major)
@@ -406,6 +425,7 @@ impl MultiGbmProcess {
             validate_correlation_matrix(corr, n)?;
         }
         Ok(Self {
+            id: NEXT_GBM_PROCESS_ID.fetch_add(1, Ordering::Relaxed),
             params,
             correlation,
         })
@@ -448,13 +468,12 @@ impl StochasticProcess for MultiGbmProcess {
         self.correlation.clone()
     }
 
+    #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         if let Some(&spot) = x.first() {
             state.set_key(StateKey::Spot, spot);
         }
-        for (i, &spot) in x.iter().enumerate() {
-            state.set_indexed_spot(i, spot);
-        }
+        state.set_indexed_spots(x);
     }
 }
 
@@ -486,7 +505,12 @@ impl ProcessMetadata for MultiGbmProcess {
 
 // Contract: each component diffusion is `σ_i * x[i]`, so the proportional
 // contract holds independently in every dimension.
-impl ProportionalDiffusion for MultiGbmProcess {}
+impl ProportionalDiffusion for MultiGbmProcess {
+    #[inline]
+    fn cache_instance_id(&self) -> Option<u64> {
+        Some(self.id)
+    }
+}
 
 #[cfg(test)]
 mod tests {

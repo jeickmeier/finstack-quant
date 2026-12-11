@@ -193,45 +193,4 @@ impl Law {
             Self::VarianceGamma { shape, b, .. } => -shape * (b * u * u).ln_1p(),
         }
     }
-
-    pub(super) fn centered_transform(&self, u: f64) -> (f64, f64) {
-        match *self {
-            Self::Gaussian { variance } => (-0.5 * variance * u * u, 0.0),
-            Self::Merton {
-                variance,
-                intensity,
-                mean,
-                jump_var,
-            } => {
-                let d = mean * u;
-                let a = -0.5 * jump_var * u * u;
-                let sine_remainder = if d.abs() < 1e-3 {
-                    let d2 = d * d;
-                    d * d2 * (-1.0 / 6.0 + d2 * (1.0 / 120.0 - d2 / 5040.0))
-                } else {
-                    d.sin() - d
-                };
-                (
-                    -0.5 * variance * u * u
-                        + intensity * (a.exp_m1() - 2.0 * a.exp() * (0.5 * d).sin().powi(2)),
-                    intensity * (a.exp() * sine_remainder + d * a.exp_m1()),
-                )
-            }
-            Self::VarianceGamma { shape, a, b, .. } => {
-                let x = b * u * u;
-                let d = a * u;
-                let y = d / (1.0 + x);
-                let atan_remainder = if y.abs() < 1e-3 {
-                    let y2 = y * y;
-                    y * y2 * (-1.0 / 3.0 + y2 * (1.0 / 5.0 - y2 / 7.0))
-                } else {
-                    y.atan() - y
-                };
-                (
-                    -shape * (x.ln_1p() + 0.5 * (y * y).ln_1p()),
-                    shape * (atan_remainder - y * x),
-                )
-            }
-        }
-    }
 }

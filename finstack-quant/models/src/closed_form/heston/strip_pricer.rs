@@ -73,7 +73,6 @@ impl HestonStripPricer {
         }
         let grid =
             gauss_legendre_grid(0.0, settings.u_max, settings.gl_order, settings.panels).ok()?;
-        let i = Complex::new(0.0, 1.0);
         let log_spot = spot.ln();
         let mut psi1_over_iphi = Vec::with_capacity(grid.len());
         let mut psi2_over_iphi = Vec::with_capacity(grid.len());
@@ -87,12 +86,12 @@ impl HestonStripPricer {
         let mut interior_nodes = 0_usize;
         let mut corrupted_nodes = 0_usize;
         let mut ok_nodes = 0_usize;
-        let mut tail_cf_magnitude = 0.0_f64;
+        let mut tail_cf_mag_sq = 0.0_f64;
+        let mut tail_cf_mag_overflow = 0.0_f64;
         let tail_window_start = settings.u_max * (1.0 - HESTON_TAIL_WINDOW_FRACTION);
 
         for (phi, _) in &grid {
             interior_nodes += 1;
-            let denom = i * *phi;
             let (psi1, status1) = heston_pj_characteristic_function(
                 1,
                 *phi,
@@ -120,11 +119,18 @@ impl HestonStripPricer {
             }
 
             if *phi >= tail_window_start {
-                tail_cf_magnitude = tail_cf_magnitude.max(psi1.norm()).max(psi2.norm());
+                if psi1.re.abs().max(psi1.im.abs()) < 1e150
+                    && psi2.re.abs().max(psi2.im.abs()) < 1e150
+                {
+                    tail_cf_mag_sq = tail_cf_mag_sq.max(psi1.norm_sqr()).max(psi2.norm_sqr());
+                } else {
+                    tail_cf_mag_overflow = tail_cf_mag_overflow.max(psi1.norm()).max(psi2.norm());
+                }
             }
-            psi1_over_iphi.push(psi1 / denom);
-            psi2_over_iphi.push(psi2 / denom);
+            psi1_over_iphi.push(Complex::new(psi1.im / *phi, -psi1.re / *phi));
+            psi2_over_iphi.push(Complex::new(psi2.im / *phi, -psi2.re / *phi));
         }
+        let tail_cf_magnitude = tail_cf_mag_sq.sqrt().max(tail_cf_mag_overflow);
 
         // Corrupted when too many nodes overflowed, or when *no* node carried
         // information at all (every interior node zeroed): the Gil-Pelaez
@@ -167,6 +173,9 @@ impl HestonStripPricer {
         let tail_window_start = self.tail_window_start;
 
         for ((phi, weight), cached) in self.grid.iter().zip(cached_values.iter()) {
+            if cached.re == 0.0 && cached.im == 0.0 && (*phi * log_strike).is_finite() {
+                continue;
+            }
             let exp_term = (-i * *phi * log_strike).exp();
             let value = (exp_term * *cached).re;
             if !value.is_finite() {
@@ -232,8 +241,7 @@ impl HestonStripPricer {
             });
         }
 
-        let call_price = self.spot * (-self.params.q * self.time).exp() * p1
-            - strike * (-self.params.r * self.time).exp() * p2;
+        let call_price = discounted_spot * p1 - discounted_strike * p2;
 
         let lower_bound = (discounted_spot - discounted_strike).max(0.0);
         if !call_price.is_finite()

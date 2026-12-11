@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 use std::sync::Arc;
 
+use crate::market_data::hierarchy_json::HierarchyJson;
 use finstack_quant_core::canonical::{content_hash, to_canonical_bytes};
 use finstack_quant_core::cashflow::{npv, xirr};
 use finstack_quant_core::config::RoundingMode;
@@ -20,9 +21,7 @@ use finstack_quant_core::dates::{
 use finstack_quant_core::expr::{BinOp, CompiledExpr, Expr, Function, SimpleContext};
 use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump, MarketDataTarget};
 use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
-use finstack_quant_core::market_data::hierarchy::{
-    HierarchyTarget, MarketDataHierarchy, TagFilter, TagPredicate,
-};
+use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, TagFilter, TagPredicate};
 use finstack_quant_core::market_data::scalars::{
     MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
 };
@@ -504,7 +503,7 @@ fn t4_cross_asset_credit_vol_horizon_conditioning_and_snapshot_audit() {
     let prov = Arc::new(SimpleFxProvider::new());
     prov.set_quotes(&[(Currency::EUR, Currency::USD, 1.08)])
         .expect("fx");
-    let hier = MarketDataHierarchy::builder()
+    let hier = HierarchyJson::default()
         .add_node("Credit/IG")
         .tag("shock_group", "ig_credit")
         .targets([
@@ -1097,14 +1096,14 @@ fn t4_market_context_state_contract_limits_and_canonical_sha256_pipeline() {
         .expect("ins");
         c.insert_mut(HazardCurve::flat("HZD-IG", base, 0.015, 0.4, DayCount::Act365F).expect("h"))
             .expect("ins");
-        let hb = MarketDataHierarchy::builder().add_node("Desk/Rates");
+        let hb = HierarchyJson::default().add_node("Desk/Rates");
         let hb = if flip_tags {
             hb.tag("region", "us").tag("desk", "rates")
         } else {
             hb.tag("desk", "rates").tag("region", "us")
         };
         c.set_hierarchy(
-            hb.target(MarketDataTarget::DiscountCurve(CurveId::new("DISC-00")))
+            hb.targets([MarketDataTarget::DiscountCurve(CurveId::new("DISC-00"))])
                 .build()
                 .expect("h"),
         );

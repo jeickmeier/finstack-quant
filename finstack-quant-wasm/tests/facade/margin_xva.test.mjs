@@ -383,3 +383,34 @@ test('HazardCurve JSON round trip and members pass through Rust', () => {
     (error) => error.kind === 'validation' && /unknown field `extra`/.test(error.message)
   );
 });
+
+// Host fixture shared with the Rust test
+// `xva::cva::tests::unilateral_legs_match_closed_forms_on_the_host_fixture` and
+// finstack-quant-py/tests/test_margin_unilateral_xva.py.
+test('unilateral computeCva / computeDva / computeFva match the Rust closed forms', () => {
+  const profile = { ...exposure, ene: [5e5, 5e5, 5e5] };
+  const hazard = new core.HazardCurve(hazardOptions([30.0, 0.02], 0.4, 'CPTY'));
+  const discount = flatDiscount();
+  const defaultProb = 1 - Math.exp(-0.04);
+  try {
+    const cva = margin.computeCva(profile, hazard, discount, 0.4);
+    assert.ok(Math.abs(cva.cva - 0.6 * 1e6 * defaultProb) < 1e-6, String(cva.cva));
+    assert.ok(Math.abs(cva.cva - 23_526.336_508_606) < 1e-6);
+    assert.equal(cva.total_xva, cva.cva);
+    assert.equal(cva.dva ?? null, null);
+    assert.equal(margin.computeCva(JSON.stringify(profile), hazard, discount, 0.4).cva, cva.cva);
+
+    const dva = margin.computeDva(profile, hazard, discount, 0.4);
+    assert.ok(Math.abs(dva - 0.6 * 5e5 * defaultProb) < 1e-6, String(dva));
+    const fva = margin.computeFva(profile, discount, 50, 25);
+    assert.ok(Math.abs(fva - 7_500) < 1e-6, String(fva));
+
+    assert.throws(() => margin.computeCva(profile, hazard, discount, 1.5), /recovery_rate/);
+    assert.throws(() => margin.computeDva(profile, hazard, discount, -0.1), /own_recovery_rate/);
+    assert.throws(() => margin.computeFva(profile, discount, 25, 50), /funding_benefit_bp/);
+    assert.throws(() => margin.computeFva(profile, discount, '50', 25), /fundingSpreadBp/);
+  } finally {
+    hazard.free();
+    discount.free();
+  }
+});

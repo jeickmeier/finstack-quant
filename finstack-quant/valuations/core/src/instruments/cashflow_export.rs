@@ -1,6 +1,6 @@
 //! Per-flow cashflow export with discount-factor / survival-probability / PV enrichment.
 //!
-//! Provides [`instrument_cashflows`](crate::instruments::cashflow_export::instrument_cashflows), the Rust cashflow envelope behind the
+//! Provides [`instrument_cashflows`], the Rust cashflow envelope behind the
 //! Python and WASM `instrument_cashflows` bindings. Produces a structured envelope for any instrument
 //! that is priceable under either the `Discounting` or `HazardRate` model. For
 //! supported models, the sum of promised cash PV and model recovery PV reconciles to the canonical price.
@@ -29,8 +29,7 @@
 //!
 //! Hazard-only columns are populated when `model = "hazard_rate"`.
 //! Inflation / MBS columns are populated from the instrument's
-//! [`CashflowExportTerms`](crate::instruments::cashflow_export::CashflowExportTerms):
-//! index-linked bonds supply index ratios and
+//! [`CashflowExportTerms`]: index-linked bonds supply index ratios and
 //! prepaying pools supply their paydown states.
 //!
 //! `beginning_balance` and `ending_balance` are populated for bonds, term loans
@@ -67,8 +66,7 @@ use std::collections::HashMap;
 // Envelope schema
 
 /// Top-level cashflow envelope returned by [`instrument_cashflows`].
-#[derive(Debug, Clone, Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InstrumentCashflowEnvelope {
     /// Instrument identifier.
@@ -78,10 +76,7 @@ pub struct InstrumentCashflowEnvelope {
     /// Model key used (`"discounting"` or `"hazard_rate"`).
     pub model: String,
     /// Valuation date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Primary discount curve assigned to a native leg in the reporting currency.
     /// Absent when both legs settle in other currencies. Each row names its actual curve.
@@ -112,15 +107,11 @@ pub struct InstrumentCashflowEnvelope {
 }
 
 /// A model recovery PV attributed to defaults in the interval ending on `date`.
-#[derive(Debug, Clone, Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryContribution {
     /// Last day of the default interval, independent of contractual settlements.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Model PV at valuation in the recoverable claim's own currency, before scenario shocks.
     pub native_pv: Money,
@@ -141,8 +132,7 @@ pub struct CreditAttribution {
 }
 
 /// One row currency's calendar-year ladder from an [`InstrumentCashflowEnvelope`].
-#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CurrencyLadder {
     /// Row currency every figure of `rows` is stated in.
@@ -294,15 +284,11 @@ impl InstrumentCashflowEnvelope {
 }
 
 /// Single-row enriched cashflow view.
-#[derive(Debug, Clone, Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CashflowRow {
     /// Payment date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Signed cashflow amount in row currency.
     pub amount: f64,
@@ -315,17 +301,11 @@ pub struct CashflowRow {
     /// Contractual accrual-period start behind `accrual_factor`. Absent for
     /// flows that carry no accrual metadata (principal, fees, exchanges).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub accrual_start: Option<Date>,
     /// Contractual accrual-period end behind `accrual_factor`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub accrual_end: Option<Date>,
     /// Day-count convention that turns the accrual period into `accrual_factor`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -349,10 +329,7 @@ pub struct CashflowRow {
     /// may differ from the payment `date`. Absent for a row that moves no
     /// principal (record CORE-CONVENTIONS-015 #6, #11).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub principal_date: Option<Date>,
     /// Year fraction from `as_of` to `date` under the discount curve's day count.
     pub year_fraction: f64,
@@ -362,10 +339,7 @@ pub struct CashflowRow {
     /// Reset date when the flow is a floating-rate fixing.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub reset_date: Option<Date>,
     /// `df(as_of, date)`.
     pub discount_factor: f64,

@@ -31,8 +31,7 @@ pub(super) struct DealConfig {
 /// constructor the Python and WASM bindings call.
 ///
 /// The optional payment calendar is applied before deal validation.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StandardDealParams {
     /// Stable deal identifier used for pricing results and risk labels.
@@ -43,16 +42,10 @@ pub struct StandardDealParams {
     pub tranches: TrancheStructure,
     /// Contractual deal inception; the first accrual boundary is one registry
     /// payment period later (capped at maturity).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub closing_date: Date,
     /// Legal final date, strictly after closing.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Market-context discount curve used for tranche PV.
     pub discount_curve_id: CurveId,
@@ -80,8 +73,7 @@ const STANDARD_FAMILIES: [(DealType, &str); 4] = [
 
 /// One deal family [`StructuredCredit::new_standard`] accepts; an entry of
 /// [`standard_deal_families`].
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StandardDealFamily {
     /// The `deal_type` argument of [`StructuredCredit::new_standard`].
@@ -89,9 +81,7 @@ pub struct StandardDealFamily {
     /// Registry profile that family's deal takes its assumptions from.
     pub profile_id: String,
     /// Complete [`StandardDealParams`] that `new_standard` accepts for this family,
-    /// with its `id`, tranche ids and `pool.deal_type` naming the family. Its schema
-    /// is `standard_deal_params`, not repeated here.
-    #[cfg_attr(feature = "json-schema", schemars(with = "serde_json::Value"))]
+    /// with its `id`, tranche ids and `pool.deal_type` naming the family.
     pub example: StandardDealParams,
 }
 

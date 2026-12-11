@@ -41,7 +41,7 @@
 //!   equality-constrained least-squares solver exposed through the bindings.
 //!   It fits the factor returns that `finstack-quant-portfolio`'s
 //!   factor-Brinson attribution takes as caller-supplied input.
-//! - `schema` (default `json-schema` feature) registers the serde contracts
+//! - `schema` registers the serde contracts
 //!   the bindings exchange as JSON Schema artifacts.
 //!
 //! Key conventions:
@@ -89,7 +89,6 @@ pub(crate) mod performance;
 pub mod regression;
 pub(crate) mod returns;
 pub(crate) mod risk_metrics;
-#[cfg(feature = "json-schema")]
 pub mod schema;
 mod table;
 

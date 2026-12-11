@@ -203,10 +203,32 @@ def test_all_stops_on_stage_failure(tmp_path: Path) -> None:
 
 
 def test_full_tier_runs_the_full_checks_workflow() -> None:
-    """Every `full-checks.yml` step except coverage instrumentation runs under `all --full`."""
-    local = set(MISE_RUN.findall(TASKS["all"]["run"]))
+    """Every `full-checks.yml` step except coverage instrumentation runs under `all --full`.
+
+    The fast stages count: `--full` runs them first, and in the nightly run
+    Python coverage runs `python-examples` in place of the skipped Test Python.
+    """
+    local = set(MISE_RUN.findall(TASKS["all"]["run"])) | set(slice_gate.STAGES.values())
     ci = {run for run in _workflow_runs("full-checks.yml") if "--coverage" not in run}
     assert ci <= local, f"full-checks.yml runs {sorted(ci - local)}, which `all --full` does not"
+
+
+def test_fast_tests_in_full_tier_is_set_on_both_tiers() -> None:
+    """A caller that skips Test Rust and Test Python must have the full tier stand in for them."""
+    flag = "fast-tests-in-full-tier: true"
+    for workflow in sorted(WORKFLOWS.glob("*.yml")):
+        if workflow.name in {"checks.yml", "full-checks.yml"}:
+            continue
+        text = workflow.read_text(encoding="utf-8")
+        calls = {
+            name: flag in text.split(f"uses: ./.github/workflows/{name}", 1)[1].split("\n\n", 1)[0]
+            for name in ("checks.yml", "full-checks.yml")
+            if f"uses: ./.github/workflows/{name}" in text
+        }
+        if any(calls.values()):
+            assert calls == {"checks.yml": True, "full-checks.yml": True}, (
+                f"{workflow.name} sets `{flag}` on one tier only: {calls}"
+            )
 
 
 def test_all_does_not_regenerate() -> None:

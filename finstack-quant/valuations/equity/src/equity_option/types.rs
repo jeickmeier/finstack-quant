@@ -82,23 +82,18 @@ use finstack_quant_valuations_core::impl_instrument_base;
 /// than re-running the live option model. Cash settlement fixes the intrinsic
 /// payoff from `spot`; physical settlement retains the marked delivery
 /// obligation until `settlement_date`.
-#[derive(PartialEq, Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    PartialEq, Clone, Copy, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct EquityOptionExercise {
     /// Exercise date, or the expiry observation date for an unexercised option.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Observed underlying level used to determine the fixed cash payoff.
     pub spot: f64,
     /// Contractual cash-payment or physical-delivery date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub settlement_date: Date,
     /// Whether the option was exercised or automatically assigned.
     pub exercised: bool,
@@ -132,8 +127,8 @@ impl EquityOptionExercise {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct EquityOption {
     /// Unique instrument identifier
@@ -149,10 +144,7 @@ pub struct EquityOption {
     #[builder(default)]
     pub exercise_style: ExerciseStyle,
     /// Option expiry date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Number of underlying units the option is written on; PV and Greeks scale linearly with it.
     pub quantity: f64,
@@ -221,10 +213,7 @@ pub struct EquityOption {
     ///   discrete dividend problem"
     #[builder(default)]
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
     pub discrete_dividends: Vec<(Date, f64)>,
     /// Exercise schedule for Bermudan options.
     ///
@@ -232,10 +221,7 @@ pub struct EquityOption {
     /// at which early exercise is permitted. Dates before as_of or after expiry
     /// are filtered out automatically.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<Vec<finstack_quant_core::wire::DateWire>>")
-    )]
+    #[schemars(with = "Option<Vec<finstack_quant_core::wire::DateWire>>")]
     /// A date-only Bermudan opportunity is exercised on the ex-dividend stock when dates coincide.
     pub exercise_dates: Option<Vec<Date>>,
     /// Instrument-owned pricing inputs.

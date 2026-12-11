@@ -8,8 +8,7 @@ use crate::{Error, InputError, Result};
 use std::sync::Arc;
 
 /// Single-tranche Student-t fit on a dated index and a fixed asset correlation.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StudentTFit {
     /// Authored identifier selected by trades using this fitted law.
@@ -23,7 +22,7 @@ pub struct StudentTFit {
     /// Published version within the index series.
     pub index_version: u16,
     /// Literal contractual maturity of the quoted tranche.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub maturity: Date,
     /// Original pool principal fraction at which losses begin to affect the tranche.
     pub attachment: f64,
@@ -32,7 +31,7 @@ pub struct StudentTFit {
     /// Discount role used to value premium, protection and settlement.
     pub discount_curve_id: CurveId,
     /// Valuation close at calibration.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub base_date: Date,
     /// Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.
     pub degrees_of_freedom: f64,

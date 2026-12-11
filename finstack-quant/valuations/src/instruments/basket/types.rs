@@ -20,8 +20,7 @@ use crate::impl_instrument_base;
 use serde::{Deserialize, Serialize};
 
 /// Type of asset in the basket
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BasketAssetType {
     /// Equity security
@@ -40,8 +39,7 @@ pub enum BasketAssetType {
 }
 
 /// Reference to a constituent asset in the basket
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(
     tag = "kind",
     content = "value",
@@ -61,8 +59,7 @@ pub enum ConstituentReference {
 }
 
 /// Individual constituent in a basket
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BasketConstituent {
     /// Unique identifier for the constituent
@@ -78,8 +75,7 @@ pub struct BasketConstituent {
 }
 
 /// Configuration for basket pricing behaviour.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BasketPricingConfig {
     /// FX policy hint for conversions when constituent currency != basket currency.
@@ -95,8 +91,7 @@ impl Default for BasketPricingConfig {
 }
 
 /// Operating expense accrued at the basket's valuation cut.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BasketExpense {
     /// Explicitly elect no accrued expense at this cut.
@@ -119,8 +114,8 @@ pub enum BasketExpense {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Basket {
     /// Unique instrument identifier

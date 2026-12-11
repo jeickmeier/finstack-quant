@@ -2,64 +2,108 @@
 
 use super::engine::*;
 use super::types::*;
-use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::pricer::basis::BasisKind;
 use crate::monte_carlo::process::gbm::GbmProcess;
 use crate::monte_carlo::rng::philox::PhiloxRng;
-use crate::monte_carlo::traits::{Discretization, RandomStream};
+use crate::monte_carlo::traits::RandomStream;
 use crate::types::OptionMarketParams;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::time_grid::TimeGrid;
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LsmcGbmStep {
+    pub(super) drift: f64,
+    pub(super) vol_sqrt_dt: f64,
+    pub(super) exp_drift: f64,
+}
+
+pub(super) fn prepare_gbm_steps(process: &GbmProcess, time_grid: &TimeGrid) -> Vec<LsmcGbmStep> {
+    let params = process.params();
+    let half_sigma_sq = 0.5 * params.sigma * params.sigma;
+    let drift_schedule = process.drift_schedule();
+    let const_rate = params.r - params.q;
+    let times = time_grid.times();
+    let dts = time_grid.dts();
+    dts.iter()
+        .zip(times.windows(2))
+        .map(|(&dt, window)| {
+            let t = window[0];
+            let drift_increment = match drift_schedule {
+                Some(schedule) => schedule.log_drift_increment(t, t + dt),
+                None => const_rate * dt,
+            };
+            let drift = drift_increment - half_sigma_sq * dt;
+            LsmcGbmStep {
+                drift,
+                vol_sqrt_dt: params.sigma * dt.sqrt(),
+                exp_drift: drift.exp(),
+            }
+        })
+        .collect()
+}
+
 pub(super) fn fill_gbm_row(
-    disc: &ExactGbm,
-    process: &GbmProcess,
+    steps: &[LsmcGbmStep],
     initial_spot: f64,
-    time_grid: &TimeGrid,
-    num_steps: usize,
     path_rng: &mut PhiloxRng,
     row: &mut [f64],
 ) -> finstack_quant_core::Result<()> {
-    let mut state = [initial_spot];
-    let mut z = [0.0];
-    let mut work: [f64; 0] = [];
-    row[0] = initial_spot;
-    for step in 0..num_steps {
-        let t = time_grid.time(step);
-        let dt = time_grid.dt(step);
-        path_rng.fill_std_normals(&mut z)?;
-        disc.step(process, t, dt, &mut state, &z, &mut work)?;
-        row[step + 1] = state[0];
+    let mut spot = initial_spot;
+    row[0] = spot;
+    let mut z_buf = [0.0_f64; 64];
+    let mut offset = 0;
+    while offset < steps.len() {
+        let chunk_len = (steps.len() - offset).min(z_buf.len());
+        let z_slice = &mut z_buf[..chunk_len];
+        path_rng.fill_std_normals(z_slice)?;
+        for (idx, (&step, &z)) in steps[offset..offset + chunk_len]
+            .iter()
+            .zip(z_slice.iter())
+            .enumerate()
+        {
+            spot *= (step.drift + step.vol_sqrt_dt * z).exp();
+            row[offset + idx + 1] = spot;
+        }
+        offset += chunk_len;
     }
     Ok(())
 }
 
 pub(super) fn fill_gbm_antithetic_pair(
-    disc: &ExactGbm,
-    process: &GbmProcess,
+    steps: &[LsmcGbmStep],
     initial_spot: f64,
-    time_grid: &TimeGrid,
-    num_steps: usize,
     path_rng: &mut PhiloxRng,
     (primary, anti): (&mut [f64], &mut [f64]),
 ) -> finstack_quant_core::Result<()> {
-    let mut state_p = [initial_spot];
-    let mut state_a = [initial_spot];
-    let mut z = [0.0];
-    let mut z_anti = [0.0];
-    let mut work: [f64; 0] = [];
-    primary[0] = initial_spot;
-    anti[0] = initial_spot;
-    for step in 0..num_steps {
-        let t = time_grid.time(step);
-        let dt = time_grid.dt(step);
-        path_rng.fill_std_normals(&mut z)?;
-        z_anti[0] = -z[0];
-        disc.step(process, t, dt, &mut state_p, &z, &mut work)?;
-        disc.step(process, t, dt, &mut state_a, &z_anti, &mut work)?;
-        primary[step + 1] = state_p[0];
-        anti[step + 1] = state_a[0];
+    let mut spot_p = initial_spot;
+    let mut spot_a = initial_spot;
+    primary[0] = spot_p;
+    anti[0] = spot_a;
+    let mut z_buf = [0.0_f64; 64];
+    let mut offset = 0;
+    while offset < steps.len() {
+        let chunk_len = (steps.len() - offset).min(z_buf.len());
+        let z_slice = &mut z_buf[..chunk_len];
+        path_rng.fill_std_normals(z_slice)?;
+        for (idx, (&step, &z)) in steps[offset..offset + chunk_len]
+            .iter()
+            .zip(z_slice.iter())
+            .enumerate()
+        {
+            let shock = step.vol_sqrt_dt * z;
+            if step.drift.abs() < 350.0 && shock.abs() < 350.0 {
+                let exp_shock = shock.exp();
+                spot_p *= step.exp_drift * exp_shock;
+                spot_a *= step.exp_drift / exp_shock;
+            } else {
+                spot_p *= (step.drift + shock).exp();
+                spot_a *= (step.drift - shock).exp();
+            }
+            primary[offset + idx + 1] = spot_p;
+            anti[offset + idx + 1] = spot_a;
+        }
+        offset += chunk_len;
     }
     Ok(())
 }

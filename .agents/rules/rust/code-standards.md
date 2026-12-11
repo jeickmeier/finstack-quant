@@ -206,19 +206,14 @@ The complete set of features across all crates (read from each `Cargo.toml`) is:
 
 | Crate | Features |
 | --- | --- |
-| `core`, `cashflows`, `valuations` | `json-schema` (default), `jsonschema-validate` (default; implies `json-schema`) |
-| `models`, `factor`, `calibration`, `portfolio`, `valuations/core` (package `finstack-quant-valuations-core`), `valuations/{rates,fixed-income,structured-credit,credit,equity,fx,exotics}` (packages `finstack-quant-valuations-<family>`) | `json-schema` (default) |
-| `analytics`, `covenants`, `features`, `margin`, `attribution`, `statements`, `statements-analytics`, `scenarios` | `json-schema` (default) |
-| `finstack-quant` (umbrella) | `json-schema` (default), `jsonschema-validate` (default) |
 | `finstack-quant-py` | `extension-module` (PyO3 requirement) |
-| `arrow-interchange`, `finstack-quant-wasm`, `test-utils`, `valuations/macros`, `valuations/test-support` | none |
+| every other crate | none |
 
-`json-schema` gates every `schemars::JsonSchema` derive, `core::schema` and the
-`gen_*_schemas` binaries; each downstream crate's `json-schema` forwards to its
-dependencies'. `jsonschema-validate` adds the `jsonschema` validator behind the
-`validate_*_json` entry points in `cashflows` and `valuations`. The WASM
-package's TypeScript types are generated from the checked-in JSON Schemas by
-`finstack-quant-wasm/scripts/generate-contract-types.mjs`, not by a feature.
+JSON Schema support is unconditional: every wire type derives
+`schemars::JsonSchema`, and `core::schema`, the `gen_*_schemas` binaries and the
+`jsonschema` validator behind the `validate_*_json` entry points always
+compile. The WASM package's TypeScript types are generated from the checked-in
+JSON Schemas by `finstack-quant-wasm/scripts/generate-contract-types.mjs`.
 
 There is **no** `std`, `parallel`, `decimal128`, `mc` or `monte_carlo` feature anywhere. A
 `#[cfg(feature = "...")]` naming a feature that does not exist **compiles

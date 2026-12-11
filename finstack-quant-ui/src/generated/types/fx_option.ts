@@ -872,18 +872,10 @@ export interface Attributes {
   tags?: string[];
 }
 /**
- * Pair/venue delta convention and premium currency.
+ * Premium-currency convention for the premium-adjusted delta metrics.
  */
 export interface DEe1801801F5Abe1Ae6A6 {
-  /**
-   * Delta convention quoted by the venue.
-   */
-  kind: "spot" | "forward" | "premium_adjusted_spot" | "premium_adjusted_forward";
   premium_currency: Currency1;
-  /**
-   * Non-empty market venue or quoting-source identifier.
-   */
-  venue: string;
 }
 /**
  * Instrument-owned pricing inputs.

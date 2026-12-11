@@ -76,8 +76,8 @@ pub(crate) struct RateFutureProjection {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 #[builder(validate = InterestRateFuture::validate)]
 pub struct InterestRateFuture {
@@ -89,28 +89,19 @@ pub struct InterestRateFuture {
     ///
     /// Defaults to `terms.last_trading_date` when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub fixing_date: Option<Date>,
     /// Rate period start date.
     ///
     /// Defaults to 2 calendar days after fixing date when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub period_start: Option<Date>,
     /// Rate period end date.
     ///
     /// Defaults to `period_start + contract_specs.delivery_months` months when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub period_end: Option<Date>,
     /// Day count convention
     pub day_count: DayCount,
@@ -177,8 +168,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(InterestRateFuture);
 ///
 /// Encapsulates exchange-defined contract parameters and optional convexity
 /// adjustment for pricing.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FutureContractSpecs {
     /// Face value of one contract in currency units (e.g., $1,000,000 for
@@ -749,8 +739,10 @@ impl InterestRateFuture {
 
     /// Return the live quote, model price, or official final settlement price.
     ///
-    /// Live contracts use `terms.quoted_price` when supplied and otherwise
-    /// [`Self::fair_price`]; after `terms.last_trading_date` the official
+    /// Live contracts use `terms.quoted_price` when supplied and otherwise the
+    /// model price `100 × (1 − R − CA)`, where `R` is the exchange-defined
+    /// settlement rate over the reference period and `CA` the convexity
+    /// adjustment; after `terms.last_trading_date` the official
     /// `terms.settlement_price` is required.
     ///
     /// # Arguments
@@ -767,24 +759,8 @@ impl InterestRateFuture {
             .resolve_mark(self.id.as_str(), as_of, || self.model_price(market, as_of))
     }
 
-    /// Model futures price `100 × (1 − R − CA)` in price points, where `R` is
-    /// the exchange-defined settlement rate over the reference period and
-    /// `CA` the convexity adjustment.
-    ///
-    /// # Arguments
-    ///
-    /// * `market` - Market context containing the projection, discount, fixing, and volatility inputs.
-    /// * `as_of` - Valuation date separating published fixings from projected observations.
-    pub fn fair_price(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> finstack_quant_core::Result<f64> {
-        self.validate()?;
-        self.model_price(market, as_of)
-    }
-
-    /// [`Self::fair_price`] for an already-validated contract.
+    /// Model futures price `100 × (1 − R − CA)` in price points for an
+    /// already-validated contract.
     fn model_price(&self, market: &MarketContext, as_of: Date) -> finstack_quant_core::Result<f64> {
         // The discount curve is a declared market dependency even though the
         // daily-margined price does not discount.
@@ -1187,7 +1163,7 @@ mod tests {
                 } else {
                     (expected_product * (total_shift + 0.5 * covariance_sum).exp() - 1.0) / tau
                 };
-                let quote = future.fair_price(&market, as_of).expect("HW quote");
+                let quote = future.model_price(&market, as_of).expect("HW quote");
                 assert!(
                     (quote - 100.0 * (1.0 - expected_rate)).abs() < 1e-9,
                     "{method:?} {as_of}: {quote} vs {}",

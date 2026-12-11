@@ -10,19 +10,18 @@ use std::f64::consts::PI;
 const MAX_TERMS: usize = 65_536;
 
 /// Starting search resolution and required absolute error per underlying unit.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "CosControls")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct CosConfig {
     /// Initial number of cosine terms, from 2 through 65,536.
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 2, max = 65536)))]
+    #[schemars(range(min = 2, max = 65536))]
     initial_terms: usize,
     /// Positive initial multiplier on the cumulant width.
-    #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum"=0.0)))]
+    #[schemars(extend("exclusiveMinimum"=0.0))]
     initial_l: f64,
     /// Positive absolute tolerance in discounted premium units per underlying.
-    #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum"=0.0)))]
+    #[schemars(extend("exclusiveMinimum"=0.0))]
     price_abs_tol: f64,
 }
 
@@ -281,44 +280,91 @@ fn price(contract: &OptionContractParams, config: &CosConfig, law: &Law) -> Resu
     } else {
         ell + (-ell).exp_m1()
     };
-    for i in 0..n {
-        let u = i as f64 * PI / width;
-        let coefficient = if i == 0 {
-            (ell * (-gap.exp_m1()) + gap.exp() * remainder) / width
-        } else {
-            let z = u * ell;
-            let (sinc, one_minus_cos) = if ell >= width {
-                (0.0, if i % 2 == 0 { 0.0 } else { 2.0 })
-            } else if z.abs() < 1e-4 {
-                (
-                    1.0 - z * z * (1.0 / 6.0 - z * z / 120.0),
-                    2.0 * (0.5 * z).sin().powi(2),
-                )
-            } else {
-                (z.sin() / z, 2.0 * (0.5 * z).sin().powi(2))
-            };
-            let integral = if z.abs() < 1e-4 {
-                remainder - ell * z * z * (1.0 / 6.0 - z * z / 120.0) + one_minus_cos
-            } else {
-                ell * sinc + (-ell).exp_m1() + one_minus_cos
-            };
-            (2.0 / width) * gap.exp() * integral / (1.0 + u * u)
-        };
-        let (log_modulus, phase) = law.centered_transform(u);
-        if !phase.is_finite() || log_modulus.is_nan() || log_modulus > 0.0 {
-            return Err(numerical("invalid centered COS characteristic function"));
+    let du = PI / width;
+    let neg_ell_expm1 = (-ell).exp_m1();
+    let gap_exp = gap.exp();
+    let two_over_width_gap = (2.0 / width) * gap_exp;
+    let full_ell = ell >= width;
+    let coeff_0 = (ell * (-gap.exp_m1()) + gap_exp * remainder) / width;
+
+    // `u == 0` gives `(log_modulus, phase) = (0, 0)` for every law.
+    sum.add(coeff_0)?;
+    mass.add(coeff_0.abs())?;
+
+    let ctx = CosSeriesCtx {
+        n,
+        du,
+        ell,
+        remainder,
+        neg_ell_expm1,
+        two_over_width_gap,
+        full_ell,
+    };
+
+    match *law {
+        Law::Gaussian { variance } => {
+            eval_gaussian_cos_series(&ctx, variance, &mut sum, &mut mass)?;
         }
-        let phase_component = match i % 4 {
-            0 => phase.cos(),
-            1 => -phase.sin(),
-            2 => -phase.cos(),
-            _ => phase.sin(),
-        };
-        let term = coefficient * log_modulus.exp() * phase_component;
-        sum.add(term)?;
-        // Include the phase contribution even close to a zero of the cosine.
-        let radial = coefficient.abs() * log_modulus.exp();
-        mass.add(term.abs() + radial * phase.abs())?;
+        Law::Merton {
+            variance,
+            intensity,
+            mean,
+            jump_var,
+        } => {
+            let half_dm = 0.5 * mean * du;
+            let (s_m_step, c_m_step) = half_dm.sin_cos();
+            let mut s_m = 0.0_f64;
+            let mut c_m = 1.0_f64;
+            let mut have_sc_m = false;
+            eval_general_cos_series(&ctx, &mut sum, &mut mass, |i, u| {
+                let d = mean * u;
+                let a = -0.5 * jump_var * u * u;
+                let exp_m1_a = a.exp_m1();
+                let exp_a = 1.0 + exp_m1_a;
+                let (sin_sq_half, sine_remainder) = if d.abs() < 1e-3 {
+                    let d2 = d * d;
+                    let s = (0.5 * d).sin();
+                    (
+                        s * s,
+                        d * d2 * (-1.0 / 6.0 + d2 * (1.0 / 120.0 - d2 / 5040.0)),
+                    )
+                } else {
+                    if !have_sc_m || (i & 31) == 0 {
+                        (s_m, c_m) = (0.5 * d).sin_cos();
+                        have_sc_m = true;
+                    } else {
+                        let ns = s_m * c_m_step + c_m * s_m_step;
+                        let nc = c_m * c_m_step - s_m * s_m_step;
+                        s_m = ns;
+                        c_m = nc;
+                    }
+                    (s_m * s_m, 2.0 * s_m * c_m - d)
+                };
+                (
+                    -0.5 * variance * u * u + intensity * (exp_m1_a - 2.0 * exp_a * sin_sq_half),
+                    intensity * (exp_a * sine_remainder + d * exp_m1_a),
+                )
+            })?;
+        }
+        Law::VarianceGamma { shape, a, b, .. } => {
+            eval_general_cos_series(&ctx, &mut sum, &mut mass, |_, u| {
+                let x = b * u * u;
+                let d = a * u;
+                let y = d / (1.0 + x);
+                let atan_remainder = if y.abs() < 1e-3 {
+                    let y2 = y * y;
+                    y * y2 * (-1.0 / 3.0 + y2 * (1.0 / 5.0 - y2 / 7.0))
+                } else {
+                    y.atan() - y
+                };
+                let log_term = if x.is_finite() && d.is_finite() && x < 1e100 && d.abs() < 1e100 {
+                    0.5 * (x * (2.0 + x) + d * d).ln_1p()
+                } else {
+                    x.ln_1p() + 0.5 * (y * y).ln_1p()
+                };
+                (-shape * log_term, shape * (atan_remainder - y * x))
+            })?;
+        }
     }
     let value = sum.get_total()?;
     let error = window_error + series_error + slack * mass.get_total()?;
@@ -331,6 +377,138 @@ fn price(contract: &OptionContractParams, config: &CosConfig, law: &Law) -> Resu
         ));
     }
     native_price(value, scale)
+}
+
+struct CosSeriesCtx {
+    n: usize,
+    du: f64,
+    ell: f64,
+    remainder: f64,
+    neg_ell_expm1: f64,
+    two_over_width_gap: f64,
+    full_ell: bool,
+}
+
+#[inline]
+fn eval_gaussian_cos_series(
+    ctx: &CosSeriesCtx,
+    variance: f64,
+    sum: &mut NeumaierAccumulator,
+    mass: &mut NeumaierAccumulator,
+) -> Result<()> {
+    let dz = ctx.du * ctx.ell;
+    let (s_step, c_step) = if ctx.full_ell {
+        (0.0, 1.0)
+    } else {
+        dz.sin_cos()
+    };
+    let mut s = 0.0_f64;
+    let mut c = 1.0_f64;
+    let mut have_sc = false;
+
+    for i in (2..ctx.n).step_by(2) {
+        let u = i as f64 * ctx.du;
+        let coefficient = if ctx.full_ell {
+            ctx.two_over_width_gap * ctx.neg_ell_expm1 / (1.0 + u * u)
+        } else {
+            let z = u * ctx.ell;
+            let integral = if z.abs() < 1e-4 {
+                let s_tiny = (0.5 * z).sin();
+                ctx.remainder - ctx.ell * z * z * (1.0 / 6.0 - z * z / 120.0)
+                    + 2.0 * s_tiny * s_tiny
+            } else {
+                let step_idx = i >> 1;
+                if !have_sc || (step_idx & 31) == 0 {
+                    (s, c) = (0.5 * z).sin_cos();
+                    have_sc = true;
+                } else {
+                    let ns = s * c_step + c * s_step;
+                    let nc = c * c_step - s * s_step;
+                    s = ns;
+                    c = nc;
+                }
+                let sinc = (2.0 * s * c) / z;
+                ctx.ell * sinc + ctx.neg_ell_expm1 + 2.0 * s * s
+            };
+            ctx.two_over_width_gap * integral / (1.0 + u * u)
+        };
+        let log_modulus = -0.5 * variance * u * u;
+        if log_modulus.is_nan() || log_modulus > 0.0 {
+            return Err(numerical("invalid centered COS characteristic function"));
+        }
+        let phase_component = if i.is_multiple_of(4) { 1.0 } else { -1.0 };
+        let exp_lm = log_modulus.exp();
+        let term = coefficient * exp_lm * phase_component;
+        sum.add(term)?;
+        mass.add(term.abs())?;
+    }
+    Ok(())
+}
+
+#[inline]
+fn eval_general_cos_series<F>(
+    ctx: &CosSeriesCtx,
+    sum: &mut NeumaierAccumulator,
+    mass: &mut NeumaierAccumulator,
+    mut cf: F,
+) -> Result<()>
+where
+    F: FnMut(usize, f64) -> (f64, f64),
+{
+    let half_dz = 0.5 * ctx.du * ctx.ell;
+    let (s_step, c_step) = if ctx.full_ell {
+        (0.0, 1.0)
+    } else {
+        half_dz.sin_cos()
+    };
+    let mut s = 0.0_f64;
+    let mut c = 1.0_f64;
+    let mut have_sc = false;
+
+    for i in 1..ctx.n {
+        let u = i as f64 * ctx.du;
+        let coefficient = if ctx.full_ell {
+            let one_minus_cos = if i.is_multiple_of(2) { 0.0 } else { 2.0 };
+            ctx.two_over_width_gap * (ctx.neg_ell_expm1 + one_minus_cos) / (1.0 + u * u)
+        } else {
+            let z = u * ctx.ell;
+            let integral = if z.abs() < 1e-4 {
+                let s_tiny = (0.5 * z).sin();
+                ctx.remainder - ctx.ell * z * z * (1.0 / 6.0 - z * z / 120.0)
+                    + 2.0 * s_tiny * s_tiny
+            } else {
+                if !have_sc || (i & 31) == 0 {
+                    (s, c) = (0.5 * z).sin_cos();
+                    have_sc = true;
+                } else {
+                    let ns = s * c_step + c * s_step;
+                    let nc = c * c_step - s * s_step;
+                    s = ns;
+                    c = nc;
+                }
+                let sinc = (2.0 * s * c) / z;
+                ctx.ell * sinc + ctx.neg_ell_expm1 + 2.0 * s * s
+            };
+            ctx.two_over_width_gap * integral / (1.0 + u * u)
+        };
+        let (log_modulus, phase) = cf(i, u);
+        if !phase.is_finite() || log_modulus.is_nan() || log_modulus > 0.0 {
+            return Err(numerical("invalid centered COS characteristic function"));
+        }
+        let phase_component = match i & 3 {
+            0 => phase.cos(),
+            1 => -phase.sin(),
+            2 => -phase.cos(),
+            _ => phase.sin(),
+        };
+        let exp_lm = log_modulus.exp();
+        let term = coefficient * exp_lm * phase_component;
+        sum.add(term)?;
+        // Include the phase contribution even close to a zero of the cosine.
+        let radial = coefficient.abs() * exp_lm;
+        mass.add(term.abs() + radial * phase.abs())?;
+    }
+    Ok(())
 }
 
 fn native_price(value: f64, scale: f64) -> Result<f64> {

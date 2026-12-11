@@ -24,7 +24,6 @@ export default [
               "currency": "USD"
             },
             "past_fixings": [],
-            "path_model": "atm_term_gbm",
             "payoff_type": "additive",
             "reset_dates": [
               "2024-03-29",
@@ -238,12 +237,6 @@ export default [
   {
     "path": "#/$defs/d_2c88e4d1e2e4f7c22e02/properties/tags/items",
     "source": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json#/properties/tags/items"
-  },
-  {
-    "path": "#/$defs/d_31bab9c57c9e6a2f1aed",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/equity/cliquet_option.schema.json#/$defs/EquityPathModel",
-    "const": "atm_term_gbm",
-    "description": "Explicit stochastic model policy for path-dependent equity structures."
   },
   {
     "path": "#/$defs/d_4ac4dad3ab3a5d25d3f9",
@@ -3060,13 +3053,6 @@ export default [
     "path": "#/$defs/d_e106c3fc700775eb2266/properties/past_fixings/items/prefixItems/1",
     "source": "https://finstack_quant.dev/schemas/instrument/1/equity/cliquet_option.schema.json#/$defs/CliquetOption/properties/past_fixings/items/prefixItems/1",
     "format": "double"
-  },
-  {
-    "path": "#/$defs/d_e106c3fc700775eb2266/properties/path_model",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/equity/cliquet_option.schema.json#/$defs/CliquetOption/properties/path_model",
-    "description": "Explicit path model selection.\n\n`AtmTermGbm` is an ATM-term-structure approximation and does not model\nequity strike skew; callers must opt into that limitation.",
-    "ref": "#/$defs/EquityPathModel",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/equity/cliquet_option.schema.json#/$defs/EquityPathModel"
   },
   {
     "path": "#/$defs/d_e106c3fc700775eb2266/properties/payoff_type",

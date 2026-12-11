@@ -32,8 +32,7 @@ use std::sync::Arc;
 /// Native money is translated at valuation FX. Named factor quantities
 /// retain their original units. Incompatible risk experiments and horizons
 /// are reported separately in [`PortfolioMetrics::subtotals`].
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AggregatedMetric {
     /// Metric identifier
     pub metric_id: String,
@@ -63,8 +62,7 @@ pub struct AggregatedMetric {
 /// accessors. Inspect [`Self::subtotals`] for separate shock bases, theta
 /// horizons and incomplete groups. A position with no applicable measure
 /// does not contribute a zero or prevent a complete total.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PortfolioMetrics {
     /// Aggregated metrics (summable only)
     pub aggregated: IndexMap<MetricId, AggregatedMetric>,
@@ -120,8 +118,7 @@ pub struct PortfolioMetrics {
 }
 
 /// Position-level metrics with explicit native currency context.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PositionMetrics {
     /// Native currency for this position's valuation and non-summable metrics.
     pub currency: Currency,
@@ -264,8 +261,7 @@ impl PortfolioMetrics {
 /// One decoded entry of [`PortfolioMetrics::metric_series`].
 ///
 /// Preserves the unit, horizon and coverage of its aggregate.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct MetricSeriesEntry<'a> {
     /// Decoded key components after the base metric, e.g. `["USD-OIS", "10y"]`
     /// for `bucketed_dv01::USD-OIS::10y`.
@@ -288,8 +284,7 @@ pub struct MetricSeriesEntry<'a> {
 
 /// A metric value that was excluded from portfolio aggregation because it was
 /// non-finite (NaN or ±Inf).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SkippedMetric {
     /// Position that produced the non-finite value.
     pub position_id: PositionId,

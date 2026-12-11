@@ -164,7 +164,7 @@ impl JsFxOption {
     ///
     /// Mirrors Rust `FxOption::european`: discount curves are `<QUOTE>-OIS`
     /// (domestic) and `<BASE>-OIS` (foreign) and the model day count is ACT/365F.
-    /// @param params - `FxOptionParams` (plain object or JSON text), every key required: `id`; `base_currency` - base (foreign) ISO code, the notional currency; `quote_currency` - quote (domestic) ISO code; `strike` - quote currency per unit of base currency; `expiry` - ISO-8601 date; `notional` - Money wire object `{ amount: "1000000", currency: "EUR" }` (decimal string amount) in `base_currency`; `vol_surface_id`; `option_type` - `"call"` or `"put"` on the base currency; `spot_basis` - cash spot or a booked outright value date; `delivery` - cash at expiry or a physical exchange on a fixed date with an explicit long or short position; `delta_convention` - `{ kind, premium_currency, venue }` with `kind` one of `"spot"`, `"forward"`, `"premium_adjusted_spot"`, `"premium_adjusted_forward"`, `premium_currency` the base or quote ISO code and `venue` a non-empty quoting-source identifier.
+    /// @param params - `FxOptionParams` (plain object or JSON text), every key required: `id`; `base_currency` - base (foreign) ISO code, the notional currency; `quote_currency` - quote (domestic) ISO code; `strike` - quote currency per unit of base currency; `expiry` - ISO-8601 date; `notional` - Money wire object `{ amount: "1000000", currency: "EUR" }` (decimal string amount) in `base_currency`; `vol_surface_id`; `option_type` - `"call"` or `"put"` on the base currency; `spot_basis` - cash spot or a booked outright value date; `delivery` - cash at expiry or a physical exchange on a fixed date with an explicit long or short position; `delta_convention` - `{ premium_currency }` with `premium_currency` the base or quote ISO code the premium is paid in.
     /// @returns The validated option.
     /// @throws Error - Throws with kind `validation` if `params` is malformed, the currencies coincide, the premium currency is neither leg, the venue is blank, or the notional is not positive; kind `invalid_type` if `params` is not an object or JSON text.
     pub fn european(
@@ -406,7 +406,7 @@ getters!(JsFxOption, "FxOption", |i| {
         /// @returns `"call"` or `"put"`.
         option_type as optionType: "generated.valuations.FxOption['option_type']" => json(i.option_type),
         /// Delta convention.
-        /// @returns `{"kind", "premium_currency", "venue"}`.
+        /// @returns `{"premium_currency"}`.
         delta_convention as deltaConvention: "generated.valuations.FxOption['delta_convention']" => json(i.delta_convention),
         /// Last date on which the option may be exercised.
         /// @returns Unadjusted calendar expiry date. Time to expiry used in pricing is measured from the valuation date to this date under the pricing day-count convention.
@@ -526,14 +526,14 @@ handle_setters!(JsFxOptionBuilder, "FxOptionBuilder", {
 
 #[wasm_bindgen(js_class = FxOptionBuilder)]
 impl JsFxOptionBuilder {
-    /// Set the delta convention used to read the volatility surface.
+    /// Set the premium-currency convention for the premium-adjusted delta metrics.
     ///
-    /// Mirrors Rust `FxOptionBuilder::delta_convention`; the convention decides
-    /// which delta (spot or forward, premium-adjusted or not) a surface pillar
-    /// means. The value runs `FxDeltaConvention::validate`.
-    /// @param value - `FxDeltaConvention` plain object or JSON text `{ kind, premium_currency, venue }`: `kind` one of `"spot"`, `"forward"`, `"premium_adjusted_spot"`, `"premium_adjusted_forward"`; `premium_currency` the ISO-4217 code the premium is paid in (the base or quote currency, checked by `build()`); `venue` the market or broker whose quoting convention this is (for example `"generic_interbank"`), not blank. The `deltaConvention` getter returns this shape.
+    /// Mirrors Rust `FxOptionBuilder::delta_convention`. The premium currency
+    /// decides the premium-adjusted deltas; every delta quoting convention is
+    /// reported as its own metric.
+    /// @param value - `FxDeltaConvention` plain object or JSON text `{ premium_currency }`: the ISO-4217 code the premium is paid in (the base or quote currency, checked by `build()`). The `deltaConvention` getter returns this shape.
     /// @returns The builder, for chaining.
-    /// @throws Error - Throws with kind `validation` if `value` does not match the `FxDeltaConvention` schema, `venue` is blank, or the builder was already consumed by `build()`.
+    /// @throws Error - Throws with kind `validation` if `value` does not match the `FxDeltaConvention` schema or the builder was already consumed by `build()`.
     #[wasm_bindgen(js_name = deltaConvention)]
     pub fn delta_convention(
         &self,
@@ -544,7 +544,6 @@ impl JsFxOptionBuilder {
     ) -> Result<JsFxOptionBuilder, JsValue> {
         let convention: finstack_quant_valuations::instruments::fx::fx_option::FxDeltaConvention =
             crate::utils::input::from_js_json(&value, "value")?;
-        convention.validate().map_err(to_js_err)?;
         let inner = self.inner.apply(|b| b.delta_convention(convention))?;
         Ok(Self { inner })
     }

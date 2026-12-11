@@ -22,8 +22,7 @@ use finstack_quant_core::{Error, FxHashMap, InputError, Result};
 /// assert_eq!(scale.index_of("BBB"), Some(3));
 /// assert_eq!(scale.default_state(), Some(9)); // D
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RatingScaleWire")]
 pub struct RatingScale {
     labels: Vec<String>,
@@ -31,8 +30,7 @@ pub struct RatingScale {
     default_state: Option<usize>,
 }
 
-#[derive(Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RatingScaleWire {
     labels: Vec<String>,

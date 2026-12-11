@@ -57,7 +57,7 @@ fn package_application_envelope(schema: &mut serde_json::Value) -> finstack_quan
         schema,
         &[ExternalSchemaDefinition::new::<FinancialModelSpec>(
             "FinancialModelSpec",
-            "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
+            finstack_quant_statements::statements_schema_id!("financial_model_spec.schema.json"),
         )],
     )
 }

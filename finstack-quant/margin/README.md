@@ -10,7 +10,7 @@ pulling in the instrument stack.
 ## Position in the stack
 
 Depends only on `finstack-quant-core` (plus `serde`, `serde_json`, `time`,
-`tracing`, and optional `schemars` behind the default `json-schema` feature).
+`tracing`, and `schemars`).
 It does **not** depend on `finstack-quant-valuations` or
 `finstack-quant-models`; the [`Marginable`](src/traits.rs) trait is the seam,
 and valuations implements it as a bridge layer.
@@ -20,9 +20,8 @@ Consumed by `finstack-quant-valuations`, re-exported from the umbrella crate as
 
 ## Workflows
 
-- **OTC and repo agreements** — CSA terms, VM parameters, IM methodology,
-  eligible collateral schedules, repo margining rules
-  (`OtcMarginSpec`, `CsaSpec`, `RepoMarginSpec`).
+- **OTC agreements** — CSA terms, VM parameters, IM methodology and
+  eligible collateral schedules (`OtcMarginSpec`, `CsaSpec`).
 - **Margin calculators** — variation margin, ISDA SIMM, BCBS-IOSCO schedule IM,
   collateral-haircut IM, and CCP proxy IM.
 - **Regulatory capital** — FRTB sensitivity-based approach and SA-CCR EAD
@@ -34,7 +33,7 @@ Consumed by `finstack-quant-valuations`, re-exported from the umbrella crate as
 
 | Module | Role |
 |--------|------|
-| `types` | CSA, collateral, repo, SIMM, netting, margin-call, and threshold types |
+| `types` | CSA, collateral, SIMM, netting, margin-call, and threshold types |
 | `calculators` | `VmCalculator` plus the four IM engines and the `ImCalculator` trait |
 | `traits` | `Marginable` — the integration point for consumer crates |
 | `metrics` | `MarginUtilization`, `ExcessCollateral`, `MarginFundingCost`, `Haircut01` — the two-`Money` constructors return `Result` and reject cross-currency inputs |
@@ -118,7 +117,8 @@ assert!(result.requires_call());
 `VmCalculator::calculate` rejects an exposure or collateral amount whose currency
 differs from `csa.base_currency` — it never converts implicitly. `VmResult`
 carries `gross_exposure`, `net_exposure`, `post_amount`, `collect_amount`, and
-the `settlement_date` derived from the CSA's call timing.
+the `settlement_date` derived from the VM parameters' `settlement_lag` on the
+CSA calendar.
 
 ### `Marginable` integration
 
@@ -170,8 +170,7 @@ impl Marginable for ExampleTrade {
 ```
 
 Only `id`, `margin_spec`, `netting_set_id`, `simm_sensitivities`, and
-`mtm_for_vm` are required. `repo_margin_spec`, `im_exposure_base`, and
-`has_margin` have defaults.
+`mtm_for_vm` are required. `im_exposure_base` has a default.
 
 ## Conventions
 
@@ -230,14 +229,6 @@ currency-safety, and serde rules.
 | `ClearingHouseImCalculator` | `calculate_conservative` | Scales an explicit exposure base by registry-backed conservative proxy rates (`lch_swapclear`, `ice_clear_credit`, `cme`, `generic_proxy`). |
 | `HaircutImCalculator` | `calculate_for_collateral` | Uses `with_collateral_terms` to match maturity/rating eligibility and the matching entry’s haircut and FX add-on; rejects ineligible or negative collateral. |
 
-Repo margining rules are separate from the haircut IM engine: `RepoMarginSpec`
-carries a `margin_type: RepoMarginType` (`None`, `MarkToMarket`, `NetExposure`,
-`Triparty`) alongside the margin ratio, call threshold, frequency, and
-settlement lag, and answers `required_collateral`, `call_trigger_value`,
-`requires_margin_call`, `margin_deficit`, and `excess_collateral` directly.
-Separately, `types::{generate_margin_cashflows,
-generate_margin_interest_cashflows, margin_calls_to_cashflows}` turn calls into
-`CashFlow`s. Repo cashflow generation requires the contractual business-day calendar.
 The signed VM balance is positive collateral held and negative collateral posted,
 including pending agreed calls. `post_amount` is desk cash paid; `collect_amount`
 is desk cash received, including returns in either direction.
@@ -275,7 +266,7 @@ Registry JSON is embedded at build time from `data/margin/`:
 
 | File | Purpose |
 |------|---------|
-| [`data/margin/defaults.v1.json`](data/margin/defaults.v1.json) | Default VM/IM parameters, call timing, cleared settlement |
+| [`data/margin/defaults.v1.json`](data/margin/defaults.v1.json) | Default VM/IM parameters, cleared settlement |
 | [`data/margin/schedule_im.v1.json`](data/margin/schedule_im.v1.json) | Schedule IM grids (e.g. `bcbs_iosco`) |
 | [`data/margin/collateral_schedules.v1.json`](data/margin/collateral_schedules.v1.json) | Eligible collateral and haircuts |
 | [`data/margin/ccp_methodologies.v1.json`](data/margin/ccp_methodologies.v1.json) | CCP proxy rates and MPOR |

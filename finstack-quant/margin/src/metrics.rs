@@ -35,8 +35,7 @@ pub(crate) fn ensure_same_currency(what: &str, expected: Currency, actual: Curre
 /// Margin utilization result.
 ///
 /// Ratio of posted margin to required margin.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "MarginUtilizationWire", into = "MarginUtilizationWire")]
 pub struct MarginUtilization {
     /// Posted margin amount
@@ -49,8 +48,7 @@ pub struct MarginUtilization {
 
 // Only primitive amounts are serialized. The ratio is derived on decode, so
 // positive collateral against zero requirement never writes invalid JSON infinity.
-#[derive(serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MarginUtilizationWire {
     posted: Money,
@@ -152,8 +150,7 @@ impl MarginUtilization {
 /// Excess collateral result.
 ///
 /// Amount of collateral above the required level.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ExcessCollateral {
     /// Collateral value
     pub collateral_value: Money,
@@ -241,8 +238,7 @@ impl ExcessCollateral {
 /// Margin funding cost result.
 ///
 /// Cost of funding posted margin collateral.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct MarginFundingCost {
     /// Posted margin amount
     pub margin_posted: Money,
@@ -319,8 +315,7 @@ impl MarginFundingCost {
 /// Haircut sensitivity (Haircut01) result.
 ///
 /// Change in PV for a 1bp change in haircut.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Haircut01 {
     /// Collateral value
     pub collateral_value: Money,

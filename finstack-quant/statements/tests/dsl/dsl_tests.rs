@@ -387,13 +387,19 @@ fn unary_history_functions_reject_surplus_arguments() {
 /// nested comparisons need parentheses.
 #[test]
 fn negation_and_comparison_grouping_follow_the_accepted_grammar() {
-    let a_gt_b = || StmtExpr::bin_op(BinOp::Gt, StmtExpr::node_ref("a"), StmtExpr::node_ref("b"));
+    let a_gt_b = || {
+        StmtExpr::bin_op(
+            BinOp::Gt,
+            StmtExpr::NodeRef("a".into()),
+            StmtExpr::NodeRef("b".into()),
+        )
+    };
     assert_eq!(
         parse_formula("!a > b").expect("parses"),
         StmtExpr::bin_op(
             BinOp::Gt,
-            StmtExpr::unary_op(UnaryOp::Not, StmtExpr::node_ref("a")),
-            StmtExpr::node_ref("b"),
+            StmtExpr::unary_op(UnaryOp::Not, StmtExpr::NodeRef("a".into())),
+            StmtExpr::NodeRef("b".into()),
         )
     );
     assert_eq!(
@@ -432,8 +438,8 @@ fn canonical_rendering_preserves_grouping() {
         );
     }
 
-    let a = || StmtExpr::node_ref("a");
-    let b = || StmtExpr::node_ref("b");
+    let a = || StmtExpr::NodeRef("a".into());
+    let b = || StmtExpr::NodeRef("b".into());
     let built = [
         StmtExpr::bin_op(
             BinOp::Lt,
@@ -469,7 +475,7 @@ fn identifiers_need_nonempty_dot_separated_segments() {
     for valid in ["fin.gross_margin", "a.b.c", "_private", "rev.2024"] {
         assert_eq!(
             parse_formula(valid).expect("valid identifier"),
-            StmtExpr::node_ref(valid)
+            StmtExpr::NodeRef(valid.into())
         );
     }
     for invalid in [
@@ -539,7 +545,7 @@ fn caller_built_trees_are_preflighted() {
     for literal in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let ast = StmtExpr::bin_op(
             BinOp::Add,
-            StmtExpr::node_ref("revenue"),
+            StmtExpr::NodeRef("revenue".into()),
             StmtExpr::if_then_else(
                 StmtExpr::literal(1.0),
                 StmtExpr::literal(2.0),
@@ -551,7 +557,7 @@ fn caller_built_trees_are_preflighted() {
     }
 
     for identifier in ["", "a..b", "a.", "1a", "a b", "cs.debt_balance.total"] {
-        compile(&StmtExpr::node_ref(identifier)).expect_err(identifier);
+        compile(&StmtExpr::NodeRef(identifier.into())).expect_err(identifier);
     }
     // A capital reference is typed, so a malformed one cannot be built: its
     // component and scope are rejected when their text is parsed.
@@ -565,8 +571,11 @@ fn caller_built_trees_are_preflighted() {
     }
     compile(&StmtExpr::call("if", vec![StmtExpr::literal(1.0); 3]))
         .expect_err("`if` is a conditional, not a callable function");
-    compile(&StmtExpr::call("median", vec![StmtExpr::node_ref("a"); 2]))
-        .expect_err("surplus arguments are rejected for a built call");
+    compile(&StmtExpr::call(
+        "median",
+        vec![StmtExpr::NodeRef("a".into()); 2],
+    ))
+    .expect_err("surplus arguments are rejected for a built call");
 
     let sum_of = |terms: usize| {
         (1..terms).fold(StmtExpr::literal(1.0), |acc, _| {
@@ -583,7 +592,7 @@ fn caller_built_trees_are_preflighted() {
     // One term under 100,000 negations: only the depth limit can reject it,
     // and a recursive validator would overflow the stack first.
     let negated = |levels: usize| {
-        (0..levels).fold(StmtExpr::node_ref("a"), |acc, _| {
+        (0..levels).fold(StmtExpr::NodeRef("a".into()), |acc, _| {
             StmtExpr::unary_op(UnaryOp::Neg, acc)
         })
     };

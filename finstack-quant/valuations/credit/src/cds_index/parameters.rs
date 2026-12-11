@@ -19,8 +19,7 @@ use finstack_quant_valuations_core::market::conventions::CdsConvention;
 /// and regional ISDA convention. Pair with the trade-specific arguments
 /// (`CdsTradeParams`: id, notional, side, dates, recovery, curves) on
 /// `CdsIndex::from_preset` to obtain a `CdsIndex` instrument.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CdsIndexParams {
     /// Index name (e.g., "CDX.NA.IG", "iTraxx Europe").

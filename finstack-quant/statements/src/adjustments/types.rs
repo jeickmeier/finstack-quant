@@ -8,8 +8,7 @@ use serde::{Deserialize, Serialize};
 
 /// An ordered bridge from a reported metric to a separately named adjusted
 /// metric (for example reported EBITDA to adjusted EBITDA).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NormalizationConfig {
     /// The reported node the bridge starts from (e.g., "ebitda"). It is never
@@ -35,8 +34,7 @@ pub struct NormalizationConfig {
 }
 
 /// Selects which adjustments share an aggregate cap basket.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BasketSelector {
     /// Explicit adjustment IDs sharing this basket (non-empty, unique).
@@ -53,8 +51,7 @@ pub enum BasketSelector {
 }
 
 /// Shared aggregate cap across a group of adjustments.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdjustmentBasketCap {
     /// Unique identifier for the shared basket.
@@ -69,8 +66,7 @@ pub struct AdjustmentBasketCap {
 
 /// Applied aggregate headroom and haircut summary for one shared cap basket in
 /// a single reporting period.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AppliedBasketCap {
     /// Identifier of the shared basket.
@@ -93,8 +89,7 @@ pub struct AppliedBasketCap {
 }
 
 /// Specification for a single adjustment (add-back or deduction).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Adjustment {
     /// Unique identifier for this adjustment
@@ -116,8 +111,7 @@ pub struct Adjustment {
 }
 
 /// Defines how an adjustment value is derived.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AdjustmentValue {
     /// Signed fixed amount per period, in the target's units: a scalar for a
@@ -126,10 +120,7 @@ pub enum AdjustmentValue {
     /// outside the plan is rejected.
     Fixed {
         /// Map of period_id -> signed amount
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "IndexMap<String, AmountOrScalar>")
-        )]
+        #[schemars(with = "IndexMap<String, AmountOrScalar>")]
         amounts: IndexMap<PeriodId, AmountOrScalar>,
     },
     /// Signed decimal percentage of a reference node's reported value in the
@@ -144,8 +135,9 @@ pub enum AdjustmentValue {
 
 /// How a self-referential cap base (where `base_node == target_node`) is
 /// resolved each period.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum CapBaseMode {
     /// Cap against the **reported** (pre-adjustment) value of the base node.
@@ -163,8 +155,7 @@ pub enum CapBaseMode {
 
 /// A cap on the magnitude of one adjustment. The adjustment keeps its sign.
 /// Each cap applies to its own adjustment only; it is not a shared basket.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AdjustmentCap {
     /// A fixed limit in the target's units.
@@ -186,7 +177,7 @@ pub enum AdjustmentCap {
         /// earlier applied adjustment. Any other base node is always read at
         /// its reported value.
         #[serde(default, skip_serializing_if = "is_default_cap_base_mode")]
-        #[cfg_attr(feature = "json-schema", schemars(extend("default" = "reported")))]
+        #[schemars(extend("default" = "reported"))]
         base_mode: CapBaseMode,
     },
 }
@@ -196,8 +187,7 @@ fn is_default_cap_base_mode(mode: &CapBaseMode) -> bool {
 }
 
 /// One period of a normalization bridge.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NormalizationResult {
     /// Unit and currency shared by the base, adjustments, and final value.
@@ -254,8 +244,7 @@ pub struct NormalizationResult {
 }
 
 /// One row of a normalization bridge.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AppliedAdjustment {
     /// ID of the adjustment

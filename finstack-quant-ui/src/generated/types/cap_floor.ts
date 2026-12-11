@@ -323,6 +323,9 @@ export interface D_304D86D447273A98C489 {
 /**
  * Interest rate option instrument.
  *
+ * Every caplet and floorlet is European and cash-settled; the contract has no
+ * exercise-style or settlement election.
+ *
  * # Pre-1.0 API evolution
  *
  * Compounded-RFR contractual terms and contractual spread are typed public
@@ -340,10 +343,6 @@ export interface D_0F0Bc7Eb50B67F9D73D0 {
   calendar_id?: Id | null;
   day_count: DayCount;
   discount_curve_id: Id1;
-  /**
-   * Exercise style (defaults to European; caps/floors are virtually always European)
-   */
-  exercise_style?: "european" | "american" | "bermudan";
   forward_curve_id: Id2;
   frequency: Tenor;
   id: Id3;
@@ -380,10 +379,6 @@ export interface D_0F0Bc7Eb50B67F9D73D0 {
    */
   rate_option_type: "cap" | "floor" | "caplet" | "floorlet";
   scenario_pricing_overrides?: ScenarioPricingOverrides;
-  /**
-   * Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)
-   */
-  settlement?: "physical" | "cash";
   spread_bp?: Decimal;
   start_date: Date2;
   strike: Decimal1;

@@ -15,8 +15,7 @@ use serde::{Deserialize, Serialize};
 /// constant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are
 /// reported as [`MetricUnit::Currency`]: the value is a currency amount and
 /// the bump is part of the metric's definition, not of its unit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MetricUnit {
     /// Amount in the result currency (PV components, currency-per-bump

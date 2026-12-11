@@ -116,7 +116,10 @@ fn test_namespace_listing() {
         .load_from_json_str(json)
         .expect("should load valid JSON");
 
-    let test_metrics: Vec<_> = registry.namespace("test").collect();
+    let test_metrics: Vec<_> = registry
+        .metric_ids()
+        .filter(|id| id.starts_with("test."))
+        .collect();
     assert_eq!(test_metrics.len(), 2);
 }
 

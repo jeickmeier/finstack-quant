@@ -21,8 +21,7 @@ const SENSITIVITY_PARAM_TERMINAL_GROWTH: &str = "terminal_growth";
 const SENSITIVITY_PARAM_EXIT_MULTIPLE: &str = "exit_multiple";
 
 /// Decimal-rate distances in the low and high directions from an admitted rate.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DcfRateShocks {
     /// Positive difference from the baseline to the requested lower rate.
@@ -61,8 +60,7 @@ impl DcfRateShocks {
 }
 
 /// An explicitly requested corporate DCF sensitivity endpoint.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DcfSensitivityEndpoint {
     /// Requested endpoint that can be priced on the baseline statement run.
@@ -84,8 +82,7 @@ pub enum DcfSensitivityEndpoint {
 }
 
 /// The two independent directions for a named corporate DCF parameter.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DcfSensitivityPair {
     /// Canonical name of the parameter changed by this pair.
@@ -170,8 +167,7 @@ fn sensitivity_endpoint(
 }
 
 /// Explicit axes for an enterprise-value sensitivity grid.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DcfSensitivityGridSpec {
     /// Annual effective WACC decimal rates, in row order.
@@ -181,8 +177,7 @@ pub struct DcfSensitivityGridSpec {
 }
 
 /// An enterprise-value sensitivity grid calculated on a single statement run.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DcfSensitivityGridResult {
     /// Reused verified baseline enterprise value before discounts.
@@ -307,8 +302,7 @@ fn dcf_grid_from_instrument(
 }
 
 /// Explicit low and high directions for an enterprise exit multiple.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DcfMultipleShocks {
     /// Apply positive differences measured in multiple turns.
@@ -345,8 +339,7 @@ impl DcfMultipleShocks {
 }
 
 /// Terminal dimension selected for fixed-statement DCF sensitivity.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(
     tag = "parameter",
     content = "shocks",
@@ -361,8 +354,7 @@ pub enum DcfTerminalShocks {
 }
 
 /// Independent elected shocks for discount rate and terminal assumptions.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DcfSensitivityShocks {
     /// Positive low and high WACC distances in decimal rate units.
@@ -372,8 +364,7 @@ pub struct DcfSensitivityShocks {
 }
 
 /// Repriced points on the same baseline statement snapshot and forecast.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DcfShockReport {
     /// Enterprise value at the original WACC and terminal assumptions.

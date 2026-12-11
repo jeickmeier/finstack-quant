@@ -398,7 +398,8 @@ fn a_node_declaring_formula_without_a_formula_is_an_error_naming_it() {
 #[test]
 fn a_node_declaring_formula_that_reads_capital_structure_is_rejected() {
     let mut model = declared_model();
-    model.add_node(
+    model.nodes.insert(
+        "cs_ratio".into(),
         NodeSpec::new("cs_ratio", NodeType::Calculated)
             .with_formula("cs.interest_expense.total / revenue")
             .with_rollup(RollupMethod::Formula),

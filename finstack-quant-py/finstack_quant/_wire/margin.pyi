@@ -6,46 +6,63 @@ Names listed in ``__all__`` are Rust type names.
 
 from __future__ import annotations
 
-from finstack_quant.core.config import RoundingMode as _host_RoundingMode
-from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
-from finstack_quant.margin import ClearingStatus as _host_ClearingStatus
-from finstack_quant.margin import CollateralAssetClass as _host_CollateralAssetClass
-from finstack_quant.margin import CsaSpec as _host_CsaSpec
-from finstack_quant.margin import DrcPosition as _host_DrcPosition
 from finstack_quant.margin import EadResult as _host_EadResult
-from finstack_quant.margin import EligibleCollateralSchedule as _host_EligibleCollateralSchedule
 from finstack_quant.margin import ExcessCollateral as _host_ExcessCollateral
 from finstack_quant.margin import ExposureDiagnostics as _host_ExposureDiagnostics
 from finstack_quant.margin import ExposureProfile as _host_ExposureProfile
 from finstack_quant.margin import FrtbSbaResult as _host_FrtbSbaResult
-from finstack_quant.margin import FrtbSensitivities as _host_FrtbSensitivities
 from finstack_quant.margin import FundingConfig as _host_FundingConfig
 from finstack_quant.margin import Haircut01 as _host_Haircut01
-from finstack_quant.margin import ImCollateralResult as _host_ImCollateralResult
 from finstack_quant.margin import ImDecayProfile as _host_ImDecayProfile
-from finstack_quant.margin import ImMethodology as _host_ImMethodology
 from finstack_quant.margin import ImProfile as _host_ImProfile
 from finstack_quant.margin import ImProjectionSpec as _host_ImProjectionSpec
 from finstack_quant.margin import ImResult as _host_ImResult
 from finstack_quant.margin import MarginCallType as _host_MarginCallType
 from finstack_quant.margin import MarginFundingCost as _host_MarginFundingCost
 from finstack_quant.margin import MarginFundingSpread as _host_MarginFundingSpread
-from finstack_quant.margin import MarginTenor as _host_MarginTenor
 from finstack_quant.margin import MarginUtilization as _host_MarginUtilization
 from finstack_quant.margin import MvaResult as _host_MvaResult
-from finstack_quant.margin import NettingSetId as _host_NettingSetId
-from finstack_quant.margin import OtcMarginSpec as _host_OtcMarginSpec
 from finstack_quant.margin import SaCcrNettingSetConfig as _host_SaCcrNettingSetConfig
 from finstack_quant.margin import SaCcrTrade as _host_SaCcrTrade
-from finstack_quant.margin import SimmCreditClassification as _host_SimmCreditClassification
-from finstack_quant.margin import SimmCurvatureSensitivity as _host_SimmCurvatureSensitivity
 from finstack_quant.margin import VmResult as _host_VmResult
 from finstack_quant.margin import XvaResult as _host_XvaResult
 from typing import TypeAlias
 
-from typing import Literal, NotRequired, TypedDict
+from finstack_quant._wire._common import (
+    ClearingStatus as ClearingStatus,
+    CollateralAssetClass as CollateralAssetClass,
+    CollateralEligibility as CollateralEligibility,
+    CsaSpec as CsaSpec,
+    Currency as Currency,
+    DateWire as DateWire,
+    DrcPosition as DrcPosition,
+    DrcSector as DrcSector,
+    DrcSeniority as DrcSeniority,
+    EligibleCollateralSchedule as EligibleCollateralSchedule,
+    FrtbSensitivities as FrtbSensitivities,
+    ImCollateralResult as ImCollateralResult,
+    ImMethodology as ImMethodology,
+    ImParameters as ImParameters,
+    MarginTenor as MarginTenor,
+    MaturityConstraints as MaturityConstraints,
+    Money as Money,
+    NettingSetId as NettingSetId,
+    OtcMarginSpec as OtcMarginSpec,
+    PositiveF64Wire as PositiveF64Wire,
+    ResultsMeta as ResultsMeta,
+    RoundingContext as RoundingContext,
+    RoundingMode as RoundingMode,
+    RraoPosition as RraoPosition,
+    SimmCreditClassification as SimmCreditClassification,
+    SimmCreditSector as SimmCreditSector,
+    SimmCurvatureSensitivity as SimmCurvatureSensitivity,
+    SimmRiskClass as SimmRiskClass,
+    SimmSensitivitiesJson as SimmSensitivitiesJson,
+    ToleranceConfig as ToleranceConfig,
+    VmParameters as VmParameters,
+)
 
-from finstack_quant._wire.valuations import Currency, DateWire, Id, Money
+from typing import Literal, NotRequired, TypedDict
 
 BuiltInScheduleAssetClass: TypeAlias = Literal["interest_rate", "credit", "equity", "commodity", "fx", "other"]
 """
@@ -64,55 +81,6 @@ CcpMethodology: TypeAlias = Literal[
 ]
 """
 CCP methodology type.
-"""
-
-class Cleared(TypedDict):
-    ccp: str
-    """
-    CCP identifier (e.g., "LCH", "CME", "ICE", "JSCC")
-    """
-
-class ClearingStatusCleared(TypedDict):
-    """
-    Trade cleared through a central counterparty (CCP)
-
-    Margin requirements set by the CCP. IM is typically VaR-based.
-    VM is exchanged daily with no threshold.
-    """
-
-    cleared: Cleared
-
-ClearingStatus: TypeAlias = _host_ClearingStatus | Literal["bilateral"] | ClearingStatusCleared
-"""
-Clearing status for OTC derivatives.
-
-Determines whether a trade is cleared through a CCP or remains bilateral
-under a CSA agreement.
-"""
-
-CollateralAssetClass: TypeAlias = (
-    _host_CollateralAssetClass
-    | Literal[
-        "cash",
-        "government_bonds",
-        "agency_bonds",
-        "covered_bonds",
-        "corporate_bonds",
-        "equity",
-        "gold",
-        "mutual_funds",
-    ]
-)
-"""
-Collateral asset classes per BCBS-IOSCO standards.
-
-Asset classes determine baseline haircuts and eligibility criteria.
-The BCBS-IOSCO framework specifies minimum haircuts by asset class.
-
-# Reference
-
-BCBS-IOSCO "Margin requirements for non-centrally cleared derivatives" (2020)
-Annex A: Standardized haircut schedule `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`
 """
 
 class ConcentrationBreach(TypedDict):
@@ -210,15 +178,50 @@ class CreditXvaRow(TypedDict):
     Bucket end in years from the valuation date.
     """
 
-DrcSector: TypeAlias = Literal["sovereign", "corporate", "local_government"]
-"""
-DRC sector classification.
-"""
+class EadResultDict(TypedDict):
+    """
+    SA-CCR Exposure at Default result.
+    """
 
-DrcSeniority: TypeAlias = Literal["covered_bond", "senior_unsecured", "subordinated", "equity"]
-"""
-DRC seniority for LGD assignment.
-"""
+    add_on_aggregate: float
+    """
+    Aggregate add-on before multiplier.
+    """
+    add_on_by_asset_class: dict[str, float]
+    """
+    Add-on by asset class.
+    """
+    alpha: float
+    """
+    Alpha multiplier (1.4 per regulation).
+    """
+    ead: float
+    """
+    Exposure at Default: `alpha * (RC + PFE)`, capped for margined sets
+    at the same netting set calculated without a margin agreement.
+    """
+    maturity_factor: float
+    """
+    Maturity factor applied.
+    """
+    meta: NotRequired[ResultsMeta]
+    """
+    Policy metadata stamped by the computing layer: numeric mode, active
+    rounding context, any applied FX policy, and the parallel-execution
+    flag.
+    """
+    multiplier: float
+    """
+    PFE multiplier (accounts for over-collateralization).
+    """
+    pfe: float
+    """
+    Potential future exposure component.
+    """
+    rc: float
+    """
+    Replacement cost component.
+    """
 
 class ExcessCollateralDict(TypedDict):
     """
@@ -380,38 +383,6 @@ class FrtbScenarioCharges(TypedDict):
     Vega risk charge by risk class under this scenario.
     """
 
-CommodityCurvatureItem: TypeAlias = int
-
-CommodityDeltaItem: TypeAlias = int
-
-CommodityVegaItem: TypeAlias = int
-
-CsrNonsecCurvatureItem: TypeAlias = int
-
-CsrNonsecDeltaItem: TypeAlias = int
-
-CsrNonsecVegaItem: TypeAlias = int
-
-CsrSecCtpCurvatureItem: TypeAlias = int
-
-CsrSecCtpDeltaItem: TypeAlias = int
-
-CsrSecCtpVegaItem: TypeAlias = int
-
-CsrSecNonctpCurvatureItem: TypeAlias = int
-
-CsrSecNonctpDeltaItem: TypeAlias = int
-
-CsrSecNonctpVegaItem: TypeAlias = int
-
-EquityCurvatureItem: TypeAlias = int
-
-EquityDeltaItem: TypeAlias = int
-
-EquityRepoDeltaItem: TypeAlias = int
-
-EquityVegaItem: TypeAlias = int
-
 class FundingXvaRow(TypedDict):
     """
     One time bucket of an FVA sum.
@@ -491,33 +462,6 @@ class Haircut01Dict(TypedDict):
     PV change for +1bp haircut
     """
 
-class ImCollateralResultDict(TypedDict):
-    """
-    One-way IM collateral account after applying the CSA's allocated threshold.
-    """
-
-    current_collateral: Money
-    """
-    Existing nonnegative collateral balance in this one-way IM account.
-    """
-    gross_initial_margin: Money
-    """
-    Gross model IM after MPOR adjustment, before contractual thresholds.
-    """
-    required_collateral: Money
-    """
-    Target collateral balance, max(gross IM minus allocated CSA threshold, 0).
-    """
-    segregated: bool
-    """
-    True requires separate custody with no reuse to satisfy VM obligations.
-    """
-    transfer: Money
-    """
-    Signed transfer: positive posts additional IM, negative returns excess.
-    Absolute transfers strictly below MTA are zero; equality triggers transfer.
-    """
-
 class LinearToMaturity(TypedDict):
     maturity_years: float
     """
@@ -563,105 +507,80 @@ remaining risk runs off.
 | `SqrtTime` | `sqrt(max(1 − t/T, 0))` | DV01-style risk ∝ √(remaining time) |
 """
 
-ImMethodology: TypeAlias = (
-    _host_ImMethodology | Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
-)
+class ImProjectionBasisExternal(TypedDict):
+    """
+    Qualified expected posted IM from a supplied risk calculation.
+    """
+
+    kind: Literal["external"]
+    netting_set: NettingSetId
+    """
+    Legal portfolio scope measured by the supplied calculation.
+    """
+    source_id: str
+    """
+    Permanent identifier of the supplied evidence and methodology.
+    """
+
+class ImProjectionBasisSimmDecay(TypedDict):
+    """
+    Deterministic runoff from a single dated, historical SIMM calculation.
+    """
+
+    decay: ImDecayProfile
+    """
+    Elected deterministic approximation applied to the opening margin.
+    """
+    kind: Literal["simm_decay"]
+    netting_set: NettingSetId
+    """
+    Legal portfolio scope supplying the opening margin.
+    """
+    source_id: str
+    """
+    Fingerprint of the admitted inputs, calculation and projection.
+    """
+    version: Literal["v2_6"]
+    """
+    Selected historical margin parameter version.
+    """
+
+ImProjectionBasis: TypeAlias = ImProjectionBasisExternal | ImProjectionBasisSimmDecay
 """
-Initial margin calculation methodology.
-
-Different methodologies are used depending on regulatory requirements,
-product type, and whether trades are cleared or bilateral.
-
-# BCBS-IOSCO Standards
-
-For bilateral (uncleared) OTC derivatives, either SIMM or the regulatory
-schedule approach may be used. SIMM is the industry standard for large
-dealers due to its risk-sensitivity.
+Source of the expected posted initial margin on a dated grid.
 """
 
-class ImParameters(TypedDict):
+class ImProjectionSpecDict(TypedDict):
     """
-    Initial margin parameters.
-
-    Initial margin is collateral posted to cover potential future exposure (PFE)
-    during the close-out period following a default. IM is required for
-    non-centrally cleared derivatives under BCBS-IOSCO rules.
-
-    # Margin Period of Risk (MPOR)
-
-    The MPOR determines the horizon over which PFE is calculated:
-    - Standard: 10 business days for bilateral derivatives
-    - Reduced: 5 days for certain liquid products
+    Dated admitted SIMM netting scope and deterministic projection election.
     """
 
-    methodology: ImMethodology
+    as_of: DateWire
     """
-    IM calculation methodology.
-
-    Options include SIMM, regulatory schedule, or CCP methodology.
+    Day on which opening SIMM and the projected profile are measured.
     """
-    mpor_days: int
+    currency: Currency
     """
-    Margin Period of Risk in business days.
-
-    Standard is 10 days under BCBS-IOSCO. CCPs may use shorter periods.
+    Currency for aggregation and all values in the projection.
     """
-    mta: Money
+    dates: list[DateWire]
     """
-    Minimum Transfer Amount for IM.
-
-    Combined IM+VM MTA must not exceed €500,000 under BCBS-IOSCO.
+    Dated projection grid, including valuation and horizon and any within-horizon runoff date.
     """
-    segregated: bool
+    decay: ImDecayProfile
     """
-    Whether IM must be held in a segregated account.
-
-    Under BCBS-IOSCO, IM must be segregated with a third-party custodian
-    to protect it in case of the collecting party's insolvency.
+    Explicitly elected deterministic margin runoff approximation.
     """
-    threshold: Money
+    netting_set: NettingSetId
     """
-    Group-level IM threshold allocated to this CSA by the caller.
-
-    BCBS-IOSCO permits €50M aggregate threshold at group level.
-    Many large dealers operate with zero threshold by agreement.
+    Distinct, qualified bilateral netting scope with legal agreement identity.
+    """
+    scope_source: str
+    """
+    Identity of the admitted margin run or snapshot.
     """
 
-class MarginCallTiming(TypedDict):
-    """
-    Margin call timing parameters.
-
-    Specifies the operational timing for margin calls including
-    notification and dispute resolution windows.
-    """
-
-    delivery_grace_days: int
-    """
-    Grace period for collateral delivery (business days)
-    """
-    dispute_resolution_days: int
-    """
-    Dispute resolution window (business days)
-    """
-    notification_deadline_hours: int
-    """
-    Notification deadline (hours after valuation, e.g., 13:00 local time)
-    """
-    response_deadline_hours: int
-    """
-    Response deadline (hours after notification)
-    """
-
-MarginCallType: TypeAlias = (
-    _host_MarginCallType
-    | Literal[
-        "initial_margin",
-        "variation_margin_post",
-        "variation_margin_collect",
-        "top_up",
-        "substitution",
-    ]
-)
+MarginCallType: TypeAlias = _host_MarginCallType | Literal["variation_margin_post", "variation_margin_collect"]
 """
 Type of margin call.
 
@@ -724,14 +643,6 @@ MarginSchema: TypeAlias = Literal["finstack_quant.margin/1"]
 Typed value of the required margin schema marker.
 """
 
-MarginTenor: TypeAlias = _host_MarginTenor | Literal["daily", "weekly", "monthly", "on_demand"]
-"""
-Margin call frequency.
-
-Determines how often margin calls are made and collateral is exchanged.
-Industry standard for OTC derivatives is daily under BCBS-IOSCO rules.
-"""
-
 class MarginUtilizationDict(TypedDict):
     """
     Margin utilization result.
@@ -739,23 +650,6 @@ class MarginUtilizationDict(TypedDict):
 
     posted: Money
     required: Money
-
-class MaturityConstraints(TypedDict):
-    """
-    Maturity constraints for eligible collateral.
-
-    Some CSAs restrict collateral based on remaining maturity to limit
-    duration risk in the collateral portfolio.
-    """
-
-    max_remaining_years: NotRequired[float | None]
-    """
-    Maximum remaining years to maturity (if any)
-    """
-    min_remaining_years: NotRequired[float | None]
-    """
-    Minimum remaining years to maturity (if any)
-    """
 
 class MvaPoint(TypedDict):
     """
@@ -785,92 +679,6 @@ class MvaPoint(TypedDict):
     spread_bp: float
     """
     Elected funding spread in basis points.
-    """
-
-class NettingSetIdBilateral(TypedDict):
-    """
-    A bilateral netting set scoped by counterparty + CSA.
-    """
-
-    counterparty_id: str
-    """
-    Counterparty identifier
-    """
-    csa_id: str
-    """
-    CSA identifier
-    """
-    kind: Literal["bilateral"]
-
-class NettingSetIdCleared(TypedDict):
-    """
-    A cleared netting set scoped by CCP membership.
-    """
-
-    ccp_id: str
-    """
-    CCP identifier (also used as the counterparty id)
-    """
-    kind: Literal["cleared"]
-
-NettingSetId: TypeAlias = _host_NettingSetId | NettingSetIdBilateral | NettingSetIdCleared
-"""
-Identifies a margin netting set.
-
-Instruments in the same netting set can offset each other for margin
-calculation purposes. The netting set is typically defined by the
-CSA agreement (bilateral) or by CCP membership (cleared) — these two
-shapes are mutually exclusive, so the type encodes them as enum
-variants rather than as a struct with two `Option<String>` fields
-that could in principle both be set or both be unset.
-"""
-
-PositiveF64Wire: TypeAlias = float
-"""
-Finite JSON number that is strictly greater than zero.
-
-This type is used by serde field adapters so runtime deserialization and
-generated schemas enforce the same positive-number contract.
-"""
-
-RepoMarginType: TypeAlias = Literal["none", "mark_to_market", "net_exposure", "triparty"]
-"""
-Repo margin type.
-
-Different margin mechanisms offer varying levels of protection
-and operational complexity.
-"""
-
-RoundingMode: TypeAlias = (
-    _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
-)
-"""
-Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
-
-There is no default mode: every financial rounding names one explicitly.
-"""
-
-class RraoPosition(TypedDict):
-    """
-    A position subject to the Residual Risk Add-On.
-
-    RRAO applies to exotic instruments whose risks are not adequately
-    captured by the delta/vega/curvature framework -- instruments with
-    gap risk, correlation risk, or behavioral risk.
-    """
-
-    instrument_id: str
-    """
-    Instrument identifier.
-    """
-    is_exotic: bool
-    """
-    Whether the instrument bears exotic underlying risk (1.0% weight)
-    or other residual risk (0.1% weight).
-    """
-    notional: float
-    """
-    Gross notional amount.
     """
 
 SaCcrAssetClass: TypeAlias = Literal["interest_rate", "foreign_exchange", "credit", "equity", "commodity"]
@@ -1019,47 +827,6 @@ ScheduleAssetClass: TypeAlias = BuiltInScheduleAssetClass | str
 Asset class for schedule-based IM calculation.
 """
 
-class SimmCreditClassificationNonQualifying(TypedDict):
-    """
-    Credit non-qualifying exposure, typically a securitization.
-    """
-
-    risk_class: Literal["non_qualifying"]
-
-SimmCreditSector: TypeAlias = Literal[
-    "sovereign",
-    "financial",
-    "basic_materials",
-    "consumer_goods",
-    "technology_media",
-    "health_care",
-    "high_yield_sovereign",
-    "high_yield_financial",
-    "high_yield_basic_materials",
-    "high_yield_consumer_goods",
-    "high_yield_technology_media",
-    "high_yield_health_care",
-    "residual",
-]
-"""
-SIMM credit sector for bucket assignment.
-
-Maps reference entities to ISDA SIMM credit qualifying buckets.
-See ISDA SIMM v2.6 Table 2.
-"""
-
-SimmRiskClass: TypeAlias = Literal[
-    "interest_rate",
-    "credit_qualifying",
-    "credit_non_qualifying",
-    "equity",
-    "commodity",
-    "fx",
-]
-"""
-Risk classes for SIMM categorization.
-"""
-
 SimmVersion: TypeAlias = Literal["v2_6"]
 """
 SIMM version identifier.
@@ -1114,112 +881,9 @@ class TenorBucketYears(TypedDict):
     SIMM tenor bucket boundaries in years (the [`tenor_buckets`] constants).
     """
 
-    BUCKET_10Y: float
-    """
-    10 year bucket threshold.
-    """
-    BUCKET_15Y: float
-    """
-    15 year bucket threshold.
-    """
-    BUCKET_1Y: float
-    """
-    1 year bucket threshold.
-    """
-    BUCKET_20Y: float
-    """
-    20 year bucket threshold.
-    """
-    BUCKET_2Y: float
-    """
-    2 year bucket threshold.
-    """
     BUCKET_3M: float
     """
     3 month bucket threshold.
-    """
-    BUCKET_3Y: float
-    """
-    3 year bucket threshold.
-    """
-    BUCKET_5Y: float
-    """
-    5 year bucket threshold.
-    """
-    BUCKET_6M: float
-    """
-    6 month bucket threshold.
-    """
-
-class ToleranceConfigDict(TypedDict):
-    """
-    Numerical tolerance configuration for floating-point comparisons.
-
-    Provides the configurable epsilon for generic floating-point zero-checks.
-    The default is chosen to balance numerical stability with practical
-    precision requirements.
-    """
-
-    generic_epsilon: NotRequired[PositiveF64Wire]
-    """
-    Epsilon for generic floating-point comparisons (default: 1e-10).
-
-    Used for general numerical comparisons where higher tolerance is acceptable.
-    """
-
-class VmParameters(TypedDict):
-    """
-    Variation margin parameters.
-
-    These parameters govern the daily (or periodic) exchange of variation margin
-    under a CSA agreement. VM is exchanged to eliminate mark-to-market exposure.
-
-    # ISDA CSA Standard Terms
-
-    The 2016 VM CSA introduced standardized terms for variation margin:
-    - Zero threshold for in-scope entities
-    - Daily exchange with T+1 settlement
-    - Cash or highly liquid securities as collateral
-    """
-
-    frequency: MarginTenor
-    """
-    Margin call frequency.
-
-    Under BCBS-IOSCO, daily margin exchange is required.
-    """
-    independent_amount: Money
-    """
-    Independent Amount (IA) / Additional Margin.
-
-    Fixed collateral amount required regardless of exposure.
-    Often used for credit enhancement or as a buffer.
-    """
-    mta: Money
-    """
-    Minimum Transfer Amount (MTA).
-
-    Margin calls below MTA are not made. BCBS-IOSCO permits combined
-    IM+VM MTA up to €500,000 equivalent.
-    """
-    rounding: Money
-    """
-    Rounding increment for margin amounts.
-
-    Margin calls are typically rounded to the nearest multiple of this amount.
-    """
-    settlement_lag: int
-    """
-    Settlement lag in business days (T+n).
-
-    Standard is T+1 for VM under 2016 VM CSA.
-    """
-    threshold: Money
-    """
-    Threshold amount below which no margin is exchanged.
-
-    Under BCBS-IOSCO rules for covered entities, VM threshold must be zero.
-    Legacy bilateral CSAs may have non-zero thresholds.
     """
 
 class VmResultDict(TypedDict):
@@ -1289,237 +953,85 @@ class VmResultDict(TypedDict):
     from the counterparty, negative means the desk pays (post or return).
     """
 
-class CollateralEligibility(TypedDict):
+class FrtbSbaResultDict(TypedDict):
     """
-    Single collateral eligibility entry.
-
-    Defines eligibility criteria and haircut for a specific type of collateral.
+    Complete FRTB SBA capital charge result.
     """
 
-    asset_class: CollateralAssetClass
+    binding_scenario: CorrelationScenario
     """
-    Asset class
+    Which correlation scenario produced the binding charge for each component.
     """
-    concentration_limit: NotRequired[float | None]
+    curvature_by_risk_class: dict[str, float]
     """
-    Concentration limit as fraction of total collateral (optional)
+    Curvature risk charge by risk class.
+    """
+    delta_by_risk_class: dict[str, float]
+    """
+    Delta risk charge by risk class.
+    """
+    drc: float
+    """
+    Default Risk Charge (credit + equity).
+    """
+    meta: NotRequired[ResultsMeta]
+    """
+    Policy metadata stamped by the computing layer: numeric mode, active
+    rounding context, any applied FX policy, and the parallel-execution
+    flag.
+    """
+    rrao: float
+    """
+    Residual Risk Add-On.
+    """
+    scenario_breakdown: NotRequired[dict[str, FrtbScenarioCharges]]
+    """
+    Per-risk-class delta, vega and curvature charges under every evaluated
+    correlation scenario, in the reporting currency.
 
-    E.g., 0.30 means max 30% of collateral can be this type.
+    Has one entry per key of `scenario_charges`; the three maps of an
+    entry sum to that scenario's `scenario_charges` value, and the entry
+    for `binding_scenario` equals `delta_by_risk_class`,
+    `vega_by_risk_class` and `curvature_by_risk_class`. Empty only when
+    deserialized from JSON written before this field existed.
     """
-    fx_haircut_addon: NotRequired[float]
+    scenario_charges: dict[str, float]
     """
-    Additional FX haircut for currency mismatch (decimal)
-
-    Applied when collateral currency differs from settlement currency.
+    Delta+Vega+Curvature charge under each scenario (for transparency).
     """
-    haircut: float
+    total: float
     """
-    Haircut as decimal (e.g., 0.02 = 2%)
+    Total capital charge (sum of all components).
     """
-    maturity_constraints: NotRequired[MaturityConstraints | None]
+    vega_by_risk_class: dict[str, float]
     """
-    Remaining maturity constraints
-    """
-    min_rating: NotRequired[str | None]
-    """
-    Minimum credit rating requirement (e.g., "A-", "BBB")
-
-    If None, no rating constraint applies.
-    """
-
-class DrcPositionDict(TypedDict):
-    """
-    A position subject to the Default Risk Charge.
-
-    Per MAR22.9, gross JTD for a position is:
-
-    ```text
-    long:  gross = max(LGD * notional + P&L, 0)
-    short: gross = min(LGD * notional + P&L, 0)
-    ```
-
-    where the `P&L` term captures any mark-to-market adjustment already
-    reflected in the trading-book valuation (e.g. an underwater long bond
-    has a small negative `P&L` that reduces the exposed JTD). `jtd_amount`
-    represents the signed *notional* (positive = long, negative = short);
-    `FrtbSbaEngine` multiplies by [`DrcSeniority`]
-    LGD and then applies the `pnl_adjustment` and the sign-preserving floor.
-    """
-
-    issuer: str
-    """
-    Issuer identifier.
-    """
-    jtd_amount: float
-    """
-    Signed JTD *notional* (positive = long, negative = short). Does
-    **not** include the LGD multiplier — `FrtbSbaEngine` applies LGD.
-    """
-    maturity_years: float
-    """
-    Residual contractual maturity in years; scaled into [0.25, 1.0] for JTD.
-    Cash equities use the elected three-month or greater-than-one-year horizon.
-    """
-    pnl_adjustment: NotRequired[float]
-    """
-    Mark-to-market / P&L adjustment from MAR22.9. Default 0. Add a
-    negative value for a long position with unrealised loss so the
-    gross JTD is correctly floored at zero when the mark-down already
-    exceeds `LGD * notional`.
-    """
-    rating_bucket: int
-    """
-    Credit rating bucket (1-based per FRTB specification).
-    """
-    sector: DrcSector
-    """
-    Sector for DRC bucket assignment.
-    """
-    seniority: DrcSeniority
-    """
-    Seniority for LGD determination.
+    Vega risk charge by risk class.
     """
 
-class EligibleCollateralScheduleDict(TypedDict):
+class ImProfileDict(TypedDict):
     """
-    Eligible collateral schedule with haircuts.
-
-    Defines the complete set of collateral types accepted under a CSA
-    or margin agreement, along with associated haircuts and constraints.
-    """
-
-    default_haircut: NotRequired[float | None]
-    """
-    Default haircut for unlisted collateral (if accepted)
-
-    If None, only explicitly listed collateral types are accepted.
-    """
-    eligible: list[CollateralEligibility]
-    """
-    List of eligible collateral types with haircuts
-    """
-    rehypothecation_allowed: NotRequired[bool]
-    """
-    Whether rehypothecation of posted collateral is permitted
-
-    For IM under BCBS-IOSCO rules, rehypothecation is prohibited.
-    For VM, rehypothecation may be permitted by bilateral agreement.
-    """
-
-class FrtbSensitivitiesDict(TypedDict):
-    """
-    FRTB sensitivity inputs organized by risk class.
-    """
-
-    base_currency: Currency
-    commodity_curvature: list[
-        tuple[str, CommodityCurvatureItem, float, float] | list[str | CommodityCurvatureItem | float]
-    ]
-    commodity_delta: list[tuple[str, CommodityDeltaItem, str, str, float] | list[str | CommodityDeltaItem | float]]
-    commodity_vega: list[tuple[str, CommodityVegaItem, str, float] | list[str | CommodityVegaItem | float]]
-    csr_nonsec_curvature: list[
-        tuple[str, CsrNonsecCurvatureItem, float, float] | list[str | CsrNonsecCurvatureItem | float]
-    ]
-    csr_nonsec_delta: list[tuple[str, CsrNonsecDeltaItem, str, str, float] | list[str | CsrNonsecDeltaItem | float]]
-    csr_nonsec_vega: list[tuple[str, CsrNonsecVegaItem, str, float] | list[str | CsrNonsecVegaItem | float]]
-    csr_sec_ctp_curvature: list[
-        tuple[str, CsrSecCtpCurvatureItem, float, float] | list[str | CsrSecCtpCurvatureItem | float]
-    ]
-    csr_sec_ctp_delta: list[tuple[str, CsrSecCtpDeltaItem, str, str, float] | list[str | CsrSecCtpDeltaItem | float]]
-    csr_sec_ctp_vega: list[tuple[str, CsrSecCtpVegaItem, str, float] | list[str | CsrSecCtpVegaItem | float]]
-    csr_sec_nonctp_curvature: list[
-        tuple[str, CsrSecNonctpCurvatureItem, float, float] | list[str | CsrSecNonctpCurvatureItem | float]
-    ]
-    csr_sec_nonctp_delta: list[
-        tuple[str, CsrSecNonctpDeltaItem, str, str, float] | list[str | CsrSecNonctpDeltaItem | float]
-    ]
-    csr_sec_nonctp_vega: list[tuple[str, CsrSecNonctpVegaItem, str, float] | list[str | CsrSecNonctpVegaItem | float]]
-    drc_positions: list[DrcPosition]
-    equity_curvature: list[tuple[str, EquityCurvatureItem, float, float] | list[str | EquityCurvatureItem | float]]
-    equity_delta: list[tuple[str, EquityDeltaItem, float] | list[str | EquityDeltaItem | float]]
-    equity_repo_delta: list[tuple[str, EquityRepoDeltaItem, float] | list[str | EquityRepoDeltaItem | float]]
-    equity_vega: list[tuple[str, EquityVegaItem, str, float] | list[str | EquityVegaItem | float]]
-    fx_curvature: list[tuple[Currency, Currency, float, float] | list[Currency | float]]
-    fx_delta: list[tuple[Currency, Currency, float] | list[Currency | float]]
-    fx_vega: list[tuple[Currency, Currency, str, float] | list[Currency | str | float]]
-    girr_curvature: list[tuple[Currency, float, float] | list[Currency | float]]
-    girr_delta: list[tuple[Currency, Id, str, float] | list[Currency | Id | str | float]]
-    girr_inflation_delta: list[tuple[Currency, float] | list[Currency | float]]
-    girr_vega: list[tuple[Currency, str, str, float] | list[Currency | str | float]]
-    girr_xccy_basis_delta: list[tuple[Currency, float] | list[Currency | float]]
-    rrao_exotic_notionals: list[RraoPosition]
-
-class ImProjectionBasisExternal(TypedDict):
-    """
-    Qualified expected posted IM from a supplied risk calculation.
-    """
-
-    kind: Literal["external"]
-    netting_set: NettingSetId
-    """
-    Legal portfolio scope measured by the supplied calculation.
-    """
-    source_id: str
-    """
-    Permanent identifier of the supplied evidence and methodology.
-    """
-
-class ImProjectionBasisSimmDecay(TypedDict):
-    """
-    Deterministic runoff from a single dated, historical SIMM calculation.
-    """
-
-    decay: ImDecayProfile
-    """
-    Elected deterministic approximation applied to the opening margin.
-    """
-    kind: Literal["simm_decay"]
-    netting_set: NettingSetId
-    """
-    Legal portfolio scope supplying the opening margin.
-    """
-    source_id: str
-    """
-    Fingerprint of the admitted inputs, calculation and projection.
-    """
-    version: Literal["v2_6"]
-    """
-    Selected historical margin parameter version.
-    """
-
-ImProjectionBasis: TypeAlias = ImProjectionBasisExternal | ImProjectionBasisSimmDecay
-"""
-Source of the expected posted initial margin on a dated grid.
-"""
-
-class ImProjectionSpecDict(TypedDict):
-    """
-    Dated admitted SIMM netting scope and deterministic projection election.
+    Complete dated expected posted initial margin in one currency and netting set.
     """
 
     as_of: DateWire
     """
-    Day on which opening SIMM and the projected profile are measured.
+    Reporting date and first observation.
+    """
+    basis: ImProjectionBasis
+    """
+    Legal scope, source and election for the expected IM.
     """
     currency: Currency
     """
-    Currency for aggregation and all values in the projection.
+    Currency of the opening and every projected amount.
     """
     dates: list[DateWire]
     """
-    Dated projection grid, including valuation and horizon and any within-horizon runoff date.
+    Calendar observations starting with the valuation date and ending at the horizon.
     """
-    decay: ImDecayProfile
+    im_values: list[float]
     """
-    Explicitly elected deterministic margin runoff approximation.
-    """
-    netting_set: NettingSetId
-    """
-    Distinct, qualified bilateral netting scope with legal agreement identity.
-    """
-    scope_source: str
-    """
-    Identity of the admitted margin run or snapshot.
+    Expected posted IM in major units of the calculation currency, nonnegative.
     """
 
 class MarginCall(TypedDict):
@@ -1576,10 +1088,6 @@ class MarginConstants(TypedDict):
     """
     [`CALENDAR_DAYS_PER_YEAR`]: days per year for ACT/365 Fixed year fractions.
     """
-    DURATION_APPROXIMATION_FACTOR: float
-    """
-    [`DURATION_APPROXIMATION_FACTOR`]: modified duration per year to maturity.
-    """
     HAIRCUT_MPOR_DAYS: int
     """
     Margin period of risk, in business days, stamped on haircut-based IM results.
@@ -1596,13 +1104,37 @@ class MarginConstants(TypedDict):
     """
     SIMM tenor bucket labels accepted by the sensitivity containers, shortest first.
     """
-    STANDARD_CDS_MATURITY_YEARS: float
-    """
-    [`STANDARD_CDS_MATURITY_YEARS`]: CDS tenor used for SIMM bucketing, in years.
-    """
     tenor_buckets: TenorBucketYears
     """
     SIMM tenor bucket boundaries in years, keyed by the [`tenor_buckets`] constant names.
+    """
+
+class MarginEnvelope1(TypedDict):
+    """
+    An OTC margin specification.
+    """
+
+    otc_margin_spec: OtcMarginSpec
+    """
+    OTC margin specification payload.
+    """
+    schema: MarginSchema
+    """
+    Required contract marker.
+    """
+
+class MarginEnvelope2(TypedDict):
+    """
+    A standalone CSA specification.
+    """
+
+    csa_spec: CsaSpec
+    """
+    CSA specification payload.
+    """
+    schema: MarginSchema
+    """
+    Required contract marker.
     """
 
 class MarginEnvelope3(TypedDict):
@@ -1618,6 +1150,11 @@ class MarginEnvelope3(TypedDict):
     """
     Required contract marker.
     """
+
+MarginEnvelope: TypeAlias = MarginEnvelope1 | MarginEnvelope2 | MarginEnvelope3
+"""
+OTC derivative margin specifications including CSA terms, thresholds, and collateral eligibility. Covers ISDA CSA, BCBS-IOSCO regulatory margin, and CCP clearing requirements.
+"""
 
 class MvaInterval(TypedDict):
     """
@@ -1641,91 +1178,26 @@ class MvaInterval(TypedDict):
     Year fraction of this interval on ACT/365 Fixed.
     """
 
-class RepoMarginSpec(TypedDict):
+class MvaResultDict(TypedDict):
     """
-    GMRA 2011 compliant repo margin specification.
-    """
-
-    call_frequency: MarginTenor
-    """
-    Tenor of margin valuation and calls.
-    """
-    eligible_substitutes: NotRequired[EligibleCollateralSchedule | None]
-    """
-    Eligible collateral for substitution (if allowed).
-    """
-    margin_call_threshold: float
-    """
-    Percentage deviation that triggers a margin call.
-
-    E.g., 0.01 = 1% deviation from margin ratio triggers a call.
-    If the current ratio falls below `margin_ratio * (1 - threshold)`,
-    a margin call is generated.
-    """
-    margin_interest_rate: NotRequired[float | None]
-    """
-    Margin interest rate (if applicable).
-
-    Typically tied to overnight rates (Fed Funds, SONIA, ESTR).
-    """
-    margin_ratio: float
-    """
-    Margin ratio (e.g., 1.02 = 102% collateralization required).
-
-    GMRA typically expresses this as the ratio of Market Value
-    of Securities to Purchase Price.
-    """
-    margin_type: RepoMarginType
-    """
-    Type of margin mechanism.
-    """
-    pays_margin_interest: bool
-    """
-    Whether margin interest is paid on cash margin transfers.
-
-    Under GMRA, the parties may agree to pay interest on
-    cash margin transfers.
-    """
-    settlement_lag: int
-    """
-    Settlement lag for margin transfers (business days).
-
-    GMRA standard is typically same-day (0) or next-day (1).
-    """
-    substitution_allowed: bool
-    """
-    Whether collateral substitution is permitted.
-
-    GMRA Paragraph 8 governs substitution rights.
+    Result of an MVA computation.
     """
 
-class RoundingContext(TypedDict):
+    average_im: float
     """
-    Snapshot of active rounding settings used for result stamping.
-
-    Instances are produced from a [`FinstackConfig`] via `RoundingContext::from` and persisted
-    alongside valuation results.
+    Mean IM weighted only by elapsed time, in reporting currency.
     """
-
-    ingest_scale_by_currency: dict[str, int]
+    im_profile: ImProfile
     """
-    Validated ingest scale snapshot by currency code, with values in `0..=28`.
+    Dated and identified expected posted IM used for the cost.
     """
-    mode: NotRequired[RoundingMode | None]
+    intervals: list[MvaInterval]
     """
-    Explicitly selected rounding mode; absent when none was selected.
+    Exact merged grid with start and end factors and costs contributed.
     """
-    output_scale_by_currency: dict[str, int]
+    mva: float
     """
-    Validated output scale snapshot by currency code, with values in `0..=28`.
-    """
-    tolerances: NotRequired[ToleranceConfig]
-    """
-    Tolerance settings snapshot for floating-point comparisons.
-    """
-    version: int
-    """
-    Schema version for forward compatibility.
+    Expected funding cost in reporting currency per calculation horizon.
     """
 
 class SimmBucketDetail(TypedDict):
@@ -1789,69 +1261,6 @@ class SimmComponentDetail(TypedDict):
     Risk class whose margin this component adds to.
     """
 
-class SimmCreditClassificationQualifying(TypedDict):
-    """
-    Credit-qualifying exposure assigned to an ISDA SIMM sector bucket.
-    """
-
-    risk_class: Literal["qualifying"]
-    sector: SimmCreditSector
-    """
-    Sector bucket used for credit-qualifying delta aggregation.
-    """
-
-SimmCreditClassification: TypeAlias = (
-    _host_SimmCreditClassification | SimmCreditClassificationQualifying | SimmCreditClassificationNonQualifying
-)
-"""
-Explicit ISDA SIMM credit risk-class and bucket assignment.
-
-Corporate, sovereign, and index credit exposures belong to credit
-qualifying, including high-yield sectors represented by SIMM buckets 7-12.
-Credit non-qualifying is reserved for securitizations and other exposures
-governed by the non-qualifying risk class.
-"""
-
-class SimmCurvatureSensitivityDict(TypedDict):
-    """
-    One volatility-weighted vega input before SIMM curvature scaling.
-
-    The amount is `sigma * dPV/dsigma` in the sensitivity container's base
-    currency, before HVR, vega risk weights or concentration. For equity, FX
-    and commodity, `sigma` is the paragraph 10(b) prescribed volatility proxy;
-    for rates and credit it is the matching quoted ATM volatility. Preserve
-    separate expiries until `SF(t) = 0.5 * min(1, 14/t_days)` has been applied.
-    """
-
-    bucket: str
-    """
-    Currency code for IR, credit sector for qualifying credit, numeric
-    commodity bucket, `fx` for FX, or `residual` for equity/non-qualifying credit.
-    """
-    expiry_tenor: str
-    """
-    Option-expiry tenor from [`SIMM_TENORS`]. Two weeks means 14 calendar
-    days; months use 365/12 days and years use 365 days.
-    """
-    factor: str
-    """
-    IR subcurve name, credit issuer, equity underlier, commodity name,
-    or an FX currency pair such as `EUR/USD`; must be nonempty.
-    """
-    risk_class: SimmRiskClass
-    """
-    SIMM risk class selecting the prescribed bucket and correlation rules.
-    """
-    risk_tenor: NotRequired[str | None]
-    """
-    IR or credit risk-factor tenor. Required for IR and credit; absent for
-    equity, commodity and FX. This is distinct from the option expiry.
-    """
-    volatility_weighted_vega: float
-    """
-    Signed base-currency `sigma * dPV/dsigma` before SF, HVR, VRW or concentration.
-    """
-
 class SimmDetail(TypedDict):
     """
     Aggregation detail of one SIMM calculation.
@@ -1884,315 +1293,6 @@ class SimmDetail(TypedDict):
     Margin per risk class before inter-risk-class correlation and before
     the MPOR scale: the sum of that class's delta, vega and curvature
     component margins. Risk classes with no positive component are absent.
-    """
-
-class SimmSensitivitiesJson(TypedDict):
-    """
-    JSON-friendly representation of `SimmSensitivities`.
-    """
-
-    base_currency: Currency
-    """
-    Base currency for the sensitivities.
-    """
-    commodity_delta: NotRequired[list[tuple[str, float] | list[str | float]]]
-    """
-    Commodity delta buckets as `(bucket, amount)`.
-    """
-    commodity_vega: NotRequired[list[tuple[str, float] | list[str | float]]]
-    """
-    Commodity vega buckets as `(bucket, amount)`.
-    """
-    credit_non_qualifying_delta: NotRequired[list[tuple[str, str, float] | list[str | float]]]
-    """
-    Credit non-qualifying delta buckets as `(name, tenor, amount)`.
-    """
-    credit_non_qualifying_vega: NotRequired[list[tuple[str, str, float] | list[str | float]]]
-    """
-    Credit non-qualifying vega buckets as `(name, tenor, amount)`.
-    """
-    credit_qualifying_delta: NotRequired[
-        list[tuple[SimmCreditSector, str, str, float] | list[SimmCreditSector | str | float]]
-    ]
-    """
-    Credit qualifying deltas as `(sector, name, tenor, amount)`.
-    """
-    credit_qualifying_vega: NotRequired[
-        list[tuple[SimmCreditSector, str, str, float] | list[SimmCreditSector | str | float]]
-    ]
-    """
-    Credit qualifying vegas as `(sector, name, tenor, amount)`.
-    """
-    curvature: NotRequired[list[SimmCurvatureSensitivity]]
-    """
-    Expiry-resolved volatility-weighted vega inputs before curvature scaling.
-    """
-    equity_delta: NotRequired[list[tuple[str, float] | list[str | float]]]
-    """
-    Equity delta buckets as `(underlier, amount)`.
-    """
-    equity_vega: NotRequired[list[tuple[str, float] | list[str | float]]]
-    """
-    Equity vega buckets as `(underlier, amount)`.
-    """
-    fx_delta: NotRequired[list[tuple[Currency, float] | list[Currency | float]]]
-    """
-    FX delta buckets as `(currency, amount)`.
-    """
-    fx_vega: NotRequired[list[tuple[Currency, Currency, float] | list[Currency | float]]]
-    """
-    FX vega buckets as `(ccy1, ccy2, amount)`.
-    """
-    ir_delta: NotRequired[list[tuple[Currency, str, float] | list[Currency | str | float]]]
-    """
-    Interest-rate delta buckets as `(currency, tenor, amount)`.
-    """
-    ir_vega: NotRequired[list[tuple[Currency, str, float] | list[Currency | str | float]]]
-    """
-    Interest-rate vega buckets as `(currency, tenor, amount)`.
-    """
-
-class CsaSpecDict(TypedDict):
-    """
-    Credit Support Annex specification (ISDA standard).
-    """
-
-    base_currency: Currency
-    """
-    Base currency for margin calculations.
-
-    All exposures and collateral values are converted to this currency
-    for netting and comparison with thresholds.
-    """
-    calendar_id: str
-    """
-    Contractual business-day calendar for calls and settlements.
-    """
-    call_timing: MarginCallTiming
-    """
-    Margin call timing parameters.
-    """
-    collateral_curve_id: Id
-    """
-    Discount curve ID for collateral valuation.
-
-    Cash collateral is typically discounted at OIS/RFR rates.
-    This curve should match the CSA's collateral interest rate.
-    """
-    eligible_collateral: EligibleCollateralSchedule
-    """
-    Eligible collateral schedule.
-
-    Defines what collateral types are acceptable and associated haircuts.
-    """
-    id: str
-    """
-    CSA identifier (e.g., "USD-CSA-STANDARD", "COUNTERPARTY-XYZ-CSA")
-    """
-    im_params: NotRequired[ImParameters | None]
-    """
-    Initial margin parameters (optional).
-
-    If None, no IM is exchanged (either not in scope for regulations
-    or trade is cleared).
-    """
-    vm_params: VmParameters
-    """
-    Variation margin parameters.
-
-    Governs daily mark-to-market collateral exchange.
-    """
-
-class ImProfileDict(TypedDict):
-    """
-    Complete dated expected posted initial margin in one currency and netting set.
-    """
-
-    as_of: DateWire
-    """
-    Reporting date and first observation.
-    """
-    basis: ImProjectionBasis
-    """
-    Legal scope, source and election for the expected IM.
-    """
-    currency: Currency
-    """
-    Currency of the opening and every projected amount.
-    """
-    dates: list[DateWire]
-    """
-    Calendar observations starting with the valuation date and ending at the horizon.
-    """
-    im_values: list[float]
-    """
-    Expected posted IM in major units of the calculation currency, nonnegative.
-    """
-
-class ImResultDict(TypedDict):
-    """
-    Initial margin calculation result.
-    """
-
-    amount: Money
-    """
-    Calculated initial margin amount
-    """
-    approximation: bool
-    """
-    Whether the amount is an approximation rather than
-    an exact computation under the named methodology.
-
-    Approximations need not be conservative. Historical SIMM sets this flag
-    because its input dimensions and some aggregation stages are simplified.
-    Also set by the clearing-house calculator when it computes a conservative
-    `|exposure_base| x conservative_rate` proxy. Portfolio-level consumers
-    should surface this flag: an approximated IM is suitable for indicative
-    funding/capacity analysis, not for reconciling actual CCP margin calls.
-    """
-    as_of: str
-    """
-    Calculation date
-    """
-    breakdown: dict[str, Money]
-    """
-    Breakdown by risk class (if available)
-
-    Keys are methodology-specific component labels. SIMM publishes
-    `IR_Delta`, `IR_Vega`, `Credit_Qualifying_Delta`,
-    `Credit_Qualifying_Vega`, `Credit_NonQualifying_Delta`,
-    `Credit_NonQualifying_Vega`, `Equity_Delta`, `Equity_Vega`, `FX_Delta`,
-    `FX_Vega`, `Commodity_Delta`, `Commodity_Vega` and `Curvature`; the
-    schedule calculator publishes the normalised asset class (for example
-    `interest_rate`). Values are IM amounts for that component.
-    """
-    methodology: ImMethodology
-    """
-    Methodology used for calculation
-    """
-    mpor_days: int
-    """
-    Margin Period of Risk in business days used in calculation
-    """
-    simm_detail: NotRequired[SimmDetail | None]
-    """
-    SIMM aggregation detail behind `breakdown` and `amount`: weighted
-    sensitivities, concentration factors and bucket-level `K` for every
-    component, plus the per-risk-class totals and the MPOR scale.
-
-    `Some` only for results produced by the SIMM calculator; `None` for
-    every other methodology and for JSON written before this field
-    existed.
-    """
-
-class MarginEnvelope2(TypedDict):
-    """
-    A standalone CSA specification.
-    """
-
-    csa_spec: CsaSpec
-    """
-    CSA specification payload.
-    """
-    schema: MarginSchema
-    """
-    Required contract marker.
-    """
-
-class MvaResultDict(TypedDict):
-    """
-    Result of an MVA computation.
-    """
-
-    average_im: float
-    """
-    Mean IM weighted only by elapsed time, in reporting currency.
-    """
-    im_profile: ImProfile
-    """
-    Dated and identified expected posted IM used for the cost.
-    """
-    intervals: list[MvaInterval]
-    """
-    Exact merged grid with start and end factors and costs contributed.
-    """
-    mva: float
-    """
-    Expected funding cost in reporting currency per calculation horizon.
-    """
-
-class OtcMarginSpecDict(TypedDict):
-    """
-    OTC derivative margin specification (ISDA CSA compliant).
-
-    This is the standard margin specification for bilateral and cleared
-    OTC derivatives. It combines CSA terms with clearing-specific parameters.
-
-    # Usage
-
-    Attach this to any OTC derivative instrument that requires margining:
-    - Interest Rate Swaps (IRS)
-    - Credit Default Swaps (CDS)
-    - CDS Indices
-    - Total Return Swaps (TRS)
-    """
-
-    clearing_status: ClearingStatus
-    """
-    Clearing status: bilateral or cleared through CCP
-    """
-    csa: CsaSpec
-    """
-    Full CSA specification (for bilateral trades)
-
-    For cleared trades, this represents the terms with the CCP.
-    """
-    simm_credit_classification: NotRequired[SimmCreditClassification | None]
-    """
-    Explicit SIMM credit classification for credit-sensitive instruments.
-
-    Required when a credit product uses `ImMethodology::Simm`; leave `None`
-    for non-credit instruments and non-SIMM margin methodologies.
-    """
-
-class ResultsMeta(TypedDict):
-    """
-    Metadata bundle that accompanies valuation outputs.
-
-    The metadata is intentionally small so it can be attached to reports and
-    downstream data stores for reproducibility and audit trails.
-    """
-
-    fx_policy_applied: NotRequired[str | None]
-    """
-    Optional FX policy applied by the computing layer (human-readable key).
-    """
-    numeric_mode: str
-    """
-    Numeric engine mode used to produce the results.
-
-    Always [`NUMERIC_MODE_F64`] today; a plain string so result
-    envelopes stay wire-compatible across host languages.
-    """
-    parallel: NotRequired[bool]
-    """
-    Whether the producing computation ran in parallel.
-
-    Serial results omit the field entirely so existing payloads and golden
-    files stay byte-identical.
-    """
-    rounding: RoundingContext
-    """
-    Rounding context snapshot applied to IO boundaries.
-    """
-    timestamp: NotRequired[str | None]
-    """
-    Timestamp when result was computed (ISO 8601 format).
-    Useful for audit trails and reproducibility.
-    """
-    version: NotRequired[str | None]
-    """
-    Finstack Quant library version used to produce the result.
     """
 
 class XvaResultDict(TypedDict):
@@ -2329,106 +1429,6 @@ class XvaResultDict(TypedDict):
     - Green, A. (2015). *XVA*. Wiley. Chapters 9-10. `docs/REFERENCES.md#green-xva`
     """
 
-class EadResultDict(TypedDict):
-    """
-    SA-CCR Exposure at Default result.
-    """
-
-    add_on_aggregate: float
-    """
-    Aggregate add-on before multiplier.
-    """
-    add_on_by_asset_class: dict[str, float]
-    """
-    Add-on by asset class.
-    """
-    alpha: float
-    """
-    Alpha multiplier (1.4 per regulation).
-    """
-    ead: float
-    """
-    Exposure at Default: `alpha * (RC + PFE)`, capped for margined sets
-    at the same netting set calculated without a margin agreement.
-    """
-    maturity_factor: float
-    """
-    Maturity factor applied.
-    """
-    meta: NotRequired[ResultsMeta]
-    """
-    Policy metadata stamped by the computing layer: numeric mode, active
-    rounding context, any applied FX policy, and the parallel-execution
-    flag.
-    """
-    multiplier: float
-    """
-    PFE multiplier (accounts for over-collateralization).
-    """
-    pfe: float
-    """
-    Potential future exposure component.
-    """
-    rc: float
-    """
-    Replacement cost component.
-    """
-
-class FrtbSbaResultDict(TypedDict):
-    """
-    Complete FRTB SBA capital charge result.
-    """
-
-    binding_scenario: CorrelationScenario
-    """
-    Which correlation scenario produced the binding charge for each component.
-    """
-    curvature_by_risk_class: dict[str, float]
-    """
-    Curvature risk charge by risk class.
-    """
-    delta_by_risk_class: dict[str, float]
-    """
-    Delta risk charge by risk class.
-    """
-    drc: float
-    """
-    Default Risk Charge (credit + equity).
-    """
-    meta: NotRequired[ResultsMeta]
-    """
-    Policy metadata stamped by the computing layer: numeric mode, active
-    rounding context, any applied FX policy, and the parallel-execution
-    flag.
-    """
-    rrao: float
-    """
-    Residual Risk Add-On.
-    """
-    scenario_breakdown: NotRequired[dict[str, FrtbScenarioCharges]]
-    """
-    Per-risk-class delta, vega and curvature charges under every evaluated
-    correlation scenario, in the reporting currency.
-
-    Has one entry per key of `scenario_charges`; the three maps of an
-    entry sum to that scenario's `scenario_charges` value, and the entry
-    for `binding_scenario` equals `delta_by_risk_class`,
-    `vega_by_risk_class` and `curvature_by_risk_class`. Empty only when
-    deserialized from JSON written before this field existed.
-    """
-    scenario_charges: dict[str, float]
-    """
-    Delta+Vega+Curvature charge under each scenario (for transparency).
-    """
-    total: float
-    """
-    Total capital charge (sum of all components).
-    """
-    vega_by_risk_class: dict[str, float]
-    """
-    Vega risk charge by risk class.
-    """
-
 class FundingConfigDict(TypedDict):
     """
     Funding cost/benefit configuration for FVA and MVA calculation.
@@ -2469,32 +1469,63 @@ class FundingConfigDict(TypedDict):
     Supply it together with the IM profile to enable MVA.
     """
 
-class MarginEnvelope1(TypedDict):
+class ImResultDict(TypedDict):
     """
-    An OTC margin specification.
-    """
-
-    otc_margin_spec: OtcMarginSpec
-    """
-    OTC margin specification payload.
-    """
-    schema: MarginSchema
-    """
-    Required contract marker.
+    Initial margin calculation result.
     """
 
-MarginEnvelope: TypeAlias = MarginEnvelope1 | MarginEnvelope2 | MarginEnvelope3
-"""
-OTC derivative margin specifications including CSA terms, thresholds, and collateral eligibility. Covers ISDA CSA, BCBS-IOSCO regulatory margin, and CCP clearing requirements.
-"""
+    amount: Money
+    """
+    Calculated initial margin amount
+    """
+    approximation: bool
+    """
+    Whether the amount is an approximation rather than
+    an exact computation under the named methodology.
 
-CsaSpec: TypeAlias = _host_CsaSpec | CsaSpecDict
+    Approximations need not be conservative. Historical SIMM sets this flag
+    because its input dimensions and some aggregation stages are simplified.
+    Also set by the clearing-house calculator when it computes a conservative
+    `|exposure_base| x conservative_rate` proxy. Portfolio-level consumers
+    should surface this flag: an approximated IM is suitable for indicative
+    funding/capacity analysis, not for reconciling actual CCP margin calls.
+    """
+    as_of: str
+    """
+    Calculation date
+    """
+    breakdown: dict[str, Money]
+    """
+    Breakdown by risk class (if available)
 
-DrcPosition: TypeAlias = _host_DrcPosition | DrcPositionDict
+    Keys are methodology-specific component labels. SIMM publishes
+    `IR_Delta`, `IR_Vega`, `Credit_Qualifying_Delta`,
+    `Credit_Qualifying_Vega`, `Credit_NonQualifying_Delta`,
+    `Credit_NonQualifying_Vega`, `Equity_Delta`, `Equity_Vega`, `FX_Delta`,
+    `FX_Vega`, `Commodity_Delta`, `Commodity_Vega` and `Curvature`; the
+    schedule calculator publishes the normalised asset class (for example
+    `interest_rate`). Values are IM amounts for that component.
+    """
+    methodology: ImMethodology
+    """
+    Methodology used for calculation
+    """
+    mpor_days: int
+    """
+    Margin Period of Risk in business days used in calculation
+    """
+    simm_detail: NotRequired[SimmDetail | None]
+    """
+    SIMM aggregation detail behind `breakdown` and `amount`: weighted
+    sensitivities, concentration factors and bucket-level `K` for every
+    component, plus the per-risk-class totals and the MPOR scale.
+
+    `Some` only for results produced by the SIMM calculator; `None` for
+    every other methodology and for JSON written before this field
+    existed.
+    """
 
 EadResult: TypeAlias = _host_EadResult | EadResultDict
-
-EligibleCollateralSchedule: TypeAlias = _host_EligibleCollateralSchedule | EligibleCollateralScheduleDict
 
 ExcessCollateral: TypeAlias = _host_ExcessCollateral | ExcessCollateralDict
 
@@ -2504,13 +1535,9 @@ ExposureProfile: TypeAlias = _host_ExposureProfile | ExposureProfileDict
 
 FrtbSbaResult: TypeAlias = _host_FrtbSbaResult | FrtbSbaResultDict
 
-FrtbSensitivities: TypeAlias = _host_FrtbSensitivities | FrtbSensitivitiesDict
-
 FundingConfig: TypeAlias = _host_FundingConfig | FundingConfigDict
 
 Haircut01: TypeAlias = _host_Haircut01 | Haircut01Dict
-
-ImCollateralResult: TypeAlias = _host_ImCollateralResult | ImCollateralResultDict
 
 ImProfile: TypeAlias = _host_ImProfile | ImProfileDict
 
@@ -2524,15 +1551,9 @@ MarginUtilization: TypeAlias = _host_MarginUtilization | MarginUtilizationDict
 
 MvaResult: TypeAlias = _host_MvaResult | MvaResultDict
 
-OtcMarginSpec: TypeAlias = _host_OtcMarginSpec | OtcMarginSpecDict
-
 SaCcrNettingSetConfig: TypeAlias = _host_SaCcrNettingSetConfig | SaCcrNettingSetConfigDict
 
 SaCcrTrade: TypeAlias = _host_SaCcrTrade | SaCcrTradeDict
-
-SimmCurvatureSensitivity: TypeAlias = _host_SimmCurvatureSensitivity | SimmCurvatureSensitivityDict
-
-ToleranceConfig: TypeAlias = _host_ToleranceConfig | ToleranceConfigDict
 
 VmResult: TypeAlias = _host_VmResult | VmResultDict
 
@@ -2573,7 +1594,6 @@ __all__ = [
     "ImProjectionSpec",
     "ImResult",
     "MarginCall",
-    "MarginCallTiming",
     "MarginCallType",
     "MarginConstants",
     "MarginEnvelope",
@@ -2589,8 +1609,6 @@ __all__ = [
     "NettingSetId",
     "OtcMarginSpec",
     "PositiveF64Wire",
-    "RepoMarginSpec",
-    "RepoMarginType",
     "ResultsMeta",
     "RoundingContext",
     "RoundingMode",

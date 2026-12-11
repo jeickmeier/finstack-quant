@@ -80,7 +80,6 @@ fn envelope(artifact_count: usize, position_count: usize) -> PortfolioMaterializ
         positions: (0..position_count)
             .map(|index| position(index, index % artifact_count))
             .collect(),
-        materializer: None,
     }
 }
 

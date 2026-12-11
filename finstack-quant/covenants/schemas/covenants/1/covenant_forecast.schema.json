@@ -25,6 +25,58 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Forecast output with headroom analytics.",
+  "examples": [
+    {
+      "breach_probability": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "breach_probability_stderr": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "comparator": "at_most",
+      "covenant_description": "Debt/EBITDA <= 4.50x",
+      "covenant_id": "max_total_leverage",
+      "first_breach_date": "2026-09-30",
+      "headroom": [
+        0.133333333333,
+        0.0888888888889,
+        -0.0352941176471,
+        0.0588235294118
+      ],
+      "headroom_raw": [
+        0.6,
+        0.4,
+        -0.15,
+        0.25
+      ],
+      "min_headroom_date": "2026-09-30",
+      "min_headroom_value": -0.0352941176471,
+      "projected_values": [
+        3.9,
+        4.1,
+        4.4,
+        4.0
+      ],
+      "test_dates": [
+        "2026-03-31",
+        "2026-06-30",
+        "2026-09-30",
+        "2026-12-31"
+      ],
+      "thresholds": [
+        4.5,
+        4.5,
+        4.25,
+        4.25
+      ]
+    }
+  ],
   "properties": {
     "breach_probability": {
       "description": "Marginal breach probability at each test date; not a first-passage probability.",

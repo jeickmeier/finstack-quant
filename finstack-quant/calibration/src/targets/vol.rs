@@ -353,7 +353,6 @@ mod tests {
     use finstack_quant_core::dates::{Date, DateExt};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_models::types::OptionType;
     use finstack_quant_models::volatility::sabr::SabrParameters;
     use time::Month;
 
@@ -598,7 +597,6 @@ mod tests {
                 expiry: expiry_1y,
                 strike: 90.0,
                 vol: 0.20,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-1Y-100"),
@@ -606,7 +604,6 @@ mod tests {
                 expiry: expiry_1y,
                 strike: 100.0,
                 vol: 0.19,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-1Y-110"),
@@ -615,7 +612,6 @@ mod tests {
                 strike: 110.0,
 
                 vol: 0.18,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-2Y-0"),
@@ -623,7 +619,6 @@ mod tests {
                 expiry: expiry_2y,
                 strike: 0.0,
                 vol: 0.20,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-2Y-100"),
@@ -631,7 +626,6 @@ mod tests {
                 expiry: expiry_2y,
                 strike: 100.0,
                 vol: 0.19,
-                option_type: OptionType::Call,
             }),
             MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new("SPX-VOL-2Y-110"),
@@ -639,7 +633,6 @@ mod tests {
                 expiry: expiry_2y,
                 strike: 110.0,
                 vol: 0.18,
-                option_type: OptionType::Call,
             }),
         ];
 

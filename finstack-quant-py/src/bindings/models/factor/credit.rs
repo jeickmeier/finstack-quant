@@ -593,12 +593,11 @@ fn decompose_period(
 typed_or_label!(
     fn extract_vol_horizon -> VolHorizon,
     PyVolHorizon,
-    "VolHorizon or the label \"one_step\" or \"unconditional\"",
+    "VolHorizon or the label \"one_step\"",
     |label| match label.trim() {
         "one_step" => Ok(VolHorizon::OneStep),
-        "unconditional" => Ok(VolHorizon::Unconditional),
         other => Err(crate::errors::value_error(format!(
-            "invalid horizon {other:?}: a string is the label \"one_step\" or \"unconditional\"; \
+            "invalid horizon {other:?}: a string is the label \"one_step\"; \
              build any other horizon with VolHorizon.n_steps or VolHorizon.years, or load a \
              descriptor with VolHorizon.parse"
         ))),
@@ -645,13 +644,6 @@ impl PyVolHorizon {
         Self::from_inner(VolHorizon::OneStep)
     }
 
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.unconditional")]
-    #[classmethod]
-    #[pyo3(text_signature = "($cls)")]
-    fn unconditional(_cls: &Bound<'_, PyType>) -> Self {
-        Self::from_inner(VolHorizon::Unconditional)
-    }
-
     #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.n_steps")]
     #[classmethod]
     #[pyo3(text_signature = "($cls, n)")]
@@ -686,7 +678,6 @@ impl PyVolHorizon {
     fn __repr__(&self) -> String {
         match self.inner {
             VolHorizon::OneStep => "VolHorizon.one_step()".to_owned(),
-            VolHorizon::Unconditional => "VolHorizon.unconditional()".to_owned(),
             VolHorizon::NSteps(n) => format!("VolHorizon.n_steps({n})"),
             VolHorizon::Years(years) => format!("VolHorizon.years({years})"),
         }

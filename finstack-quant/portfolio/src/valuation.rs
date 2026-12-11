@@ -18,8 +18,7 @@ use std::sync::Arc;
 ///
 /// Holds both native-currency and base-currency valuations along with
 /// the underlying [`ValuationResult`].
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PositionValue {
     /// Position identifier
     pub position_id: PositionId,
@@ -104,14 +103,10 @@ pub struct PositionValue {
 /// Complete portfolio valuation results.
 ///
 /// Provides per-position valuations, totals by entity, and the grand total.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PortfolioValuation {
     /// Valuation date carried through from the portfolio.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: finstack_quant_core::dates::Date,
 
     /// Values for each position
@@ -214,8 +209,7 @@ impl PortfolioValuation {
 /// registry, exactly as [`Self::try_from_metric_names`] does, so a misspelled
 /// metric in serialized options fails to parse instead of becoming a custom
 /// metric that no instrument computes.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(
     tag = "mode",
     content = "metrics",
@@ -239,8 +233,7 @@ pub enum RequestedMetrics {
 
 /// Which risk metrics a portfolio valuation requests of its positions; every
 /// listed name must be a standard metric identifier.
-#[derive(Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(tag = "mode", content = "metrics", rename_all = "snake_case")]
 enum RequestedMetricsWire {
     /// Standard portfolio metric set only: PV plus `dv01`.
@@ -323,8 +316,7 @@ impl RequestedMetrics {
 /// and [`metrics`](Self::metrics) is [`RequestedMetrics::Standard`]. A
 /// failed requested risk metric aborts the valuation. Set `strict_risk` to
 /// `false` to retain admitted base results after isolated metric failures.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct PortfolioValuationOptions {
     /// When `true` (default), any failure to compute the risk metrics

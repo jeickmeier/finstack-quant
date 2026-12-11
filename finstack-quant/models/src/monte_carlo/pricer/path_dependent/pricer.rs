@@ -1,15 +1,16 @@
 //! Path-dependent Monte Carlo pricing engine and LRM Greeks.
 
 use super::super::super::engine::{
-    McEngine, McPricingInputs, PathCaptureConfig, PathInputs, PathScratch,
+    McEngine, McPricingInputs, PathCaptureConfig, PathInputs, PathScratch, parallel_path_chunks,
 };
 use super::super::super::results::{MoneyEstimate, MonteCarloResult};
-use super::super::super::traits::Payoff;
+use super::super::super::traits::{Discretization, PathState, Payoff, RandomStream, StepInterval};
 use super::config::*;
 use super::sobol_bridge::*;
+use crate::monte_carlo::captured_path_stats::apply_captured_path_statistics_from_values;
 use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::estimate::Estimate;
-use crate::monte_carlo::greeks::lrm::{LrmGreeks, lrm_delta, lrm_vega_from_scores};
+use crate::monte_carlo::greeks::lrm::LrmGreeks;
 use crate::monte_carlo::payoff::asian::{Asian, AsianPair, AveragingMethod, default_fixing_steps};
 use crate::monte_carlo::process::gbm::GbmProcess;
 use crate::monte_carlo::rng::philox::PhiloxRng;
@@ -138,8 +139,9 @@ impl PathDependentPricer {
         let sobol_dimension =
             self.validate_sobol_configuration(&time_grid, process.num_factors())?;
         let disc = ExactGbm::new();
-        let initial_state = vec![initial_spot];
+        let initial_state = [initial_spot];
         let capture_enabled = self.config.path_capture.enabled;
+        let process_params = capture_enabled.then(|| process.metadata());
 
         // Reuse the generic McEngine stepping/capture helpers; we drive a Sobol
         // RNG adapter per path, but the per-step simulate/capture logic lives
@@ -147,7 +149,7 @@ impl PathDependentPricer {
         // and path bookkeeping.
         // The Sobol loop below is serial and unpaired whatever the
         // configuration says (validation rejects both combinations).
-        let mut engine_config = self.config.engine_config(time_grid.clone());
+        let mut engine_config = self.config.engine_config(time_grid);
         engine_config.use_parallel = false;
         engine_config.antithetic = false;
         let engine = McEngine::new(engine_config);
@@ -155,7 +157,7 @@ impl PathDependentPricer {
             process,
             &initial_state,
             discount_factor,
-            Some(&process.metadata()),
+            process_params.as_ref(),
         )?;
         McEngine::validate_scheme_pairing(process, &disc)?;
         engine.validate_payoff_schedule(payoff)?;
@@ -186,7 +188,7 @@ impl PathDependentPricer {
         let mut overall = OnlineStats::new();
         let mut replicate_stats = OnlineStats::new();
         self.for_each_sobol_path(
-            &time_grid,
+            &engine.config().time_grid,
             sobol_dimension,
             |path_id, last_in_replicate, adapter| {
                 let discounted_value = engine.simulate_discounted(
@@ -227,12 +229,8 @@ impl PathDependentPricer {
         )
         .with_std_dev(std_dev);
 
-        let mut result = engine.finalize_captured_result(
-            estimate,
-            captured_paths,
-            currency,
-            process.metadata(),
-        )?;
+        let mut result =
+            engine.finalize_captured_result(estimate, captured_paths, currency, process_params)?;
         if let Some(run) = result.run.as_mut() {
             run.seed = Some(self.config.seed);
         }
@@ -256,7 +254,7 @@ impl PathDependentPricer {
             .use_brownian_bridge
             .then(|| SobolBridge::new(time_grid));
         let mut z_path = vec![0.0; sobol_dimension];
-        let mut z_increments = vec![0.0; sobol_dimension];
+        let mut z_increments = vec![0.0; if bridge.is_some() { sobol_dimension } else { 0 }];
         let replicates = SOBOL_QMC_REPLICATES.min(self.config.num_paths);
         let base_paths = self.config.num_paths / replicates;
         let remainder = self.config.num_paths % replicates;
@@ -351,7 +349,7 @@ impl PathDependentPricer {
         let pair = AsianPair::new(payoff)?;
         let disc = ExactGbm::new();
         let initial_state = [initial_spot];
-        let engine = McEngine::new(self.config.engine_config(time_grid.clone()));
+        let engine = McEngine::new(self.config.engine_config(time_grid));
         if !self.config.use_sobol {
             let rng = PhiloxRng::new(self.config.seed);
             return engine.paired_moments(
@@ -369,13 +367,8 @@ impl PathDependentPricer {
         }
 
         let sobol_dimension =
-            self.validate_sobol_configuration(&time_grid, process.num_factors())?;
-        engine.validate_runtime(
-            process,
-            &initial_state,
-            discount_factor,
-            Some(&process.metadata()),
-        )?;
+            self.validate_sobol_configuration(&engine.config().time_grid, process.num_factors())?;
+        engine.validate_runtime(process, &initial_state, discount_factor, None)?;
         McEngine::validate_scheme_pairing(process, &disc)?;
         engine.validate_payoff_schedule(&pair)?;
         let (disc, correlation) = engine.prepare_run(process, &disc)?;
@@ -389,17 +382,21 @@ impl PathDependentPricer {
         };
         let mut scratch = PathScratch::new(inputs, &pair, false);
         let mut moments = OnlineCovariance::new();
-        self.for_each_sobol_path(&time_grid, sobol_dimension, |path_id, _, adapter| {
-            let (arithmetic, geometric) = engine.simulate_discounted_pair(
-                adapter,
-                inputs,
-                &mut scratch,
-                path_id,
-                &AsianPair::control_value,
-            )?;
-            moments.update(arithmetic, geometric)?;
-            Ok(())
-        })?;
+        self.for_each_sobol_path(
+            &engine.config().time_grid,
+            sobol_dimension,
+            |path_id, _, adapter| {
+                let (arithmetic, geometric) = engine.simulate_discounted_pair(
+                    adapter,
+                    inputs,
+                    &mut scratch,
+                    path_id,
+                    &AsianPair::control_value,
+                )?;
+                moments.update(arithmetic, geometric)?;
+                Ok(())
+            },
+        )?;
         Ok(moments)
     }
 
@@ -670,11 +667,11 @@ impl PathDependentPricer {
         let engine = McEngine::new(self.config.engine_config(time_grid));
 
         let disc = ExactGbm::new();
-        let initial_state = vec![initial_spot];
-        let process_params = process.metadata();
+        let initial_state = [initial_spot];
+        let process_params = self.config.path_capture.enabled.then(|| process.metadata());
 
         let rng = PhiloxRng::new(self.config.seed);
-        let mut result = engine.price_with_capture(
+        let mut result = engine.price_with_optional_capture(
             McPricingInputs {
                 rng: &rng,
                 process,
@@ -779,8 +776,7 @@ impl PathDependentPricer {
                 "price_with_lrm_greeks does not support Sobol sampling".to_string(),
             ));
         }
-        let params = process.params();
-        let (rate, div_yield, vol) = (params.r, params.q, params.sigma);
+        let vol = process.params().sigma;
         if process.drift_schedule().is_some() {
             return Err(Error::Validation(
                 "LRM score parameters must come from a GBM process with constant drift".to_string(),
@@ -822,108 +818,138 @@ impl PathDependentPricer {
             }
         }
         self.require_lrm_capture_fits(num_steps)?;
-        // Force path capture to get every spot and the final discounted payoff value
+        // Stream per-path prices and joint-density scores directly without
+        // materializing a full PathDataset; keep the same validation checks
+        // and chunk-reduction tree so price mean/stderr/quantiles stay exact.
         let mut engine_config = self.config.engine_config(time_grid);
-        engine_config.path_capture = PathCaptureConfig::all().with_payoffs();
+        engine_config.path_capture = PathCaptureConfig::new();
         engine_config.antithetic = false;
         let engine = McEngine::new(engine_config);
 
-        let rng = crate::monte_carlo::rng::philox::PhiloxRng::new(self.config.seed);
+        let rng = PhiloxRng::new(self.config.seed);
         let disc = ExactGbm::new();
-        let initial_state = vec![initial_spot];
+        let initial_state = [initial_spot];
+        engine.validate_runtime(process, &initial_state, discount_factor, None)?;
+        McEngine::validate_scheme_pairing(process, &disc)?;
+        engine.validate_payoff_schedule(payoff)?;
+        let (disc, _) = engine.prepare_run(process, &disc)?;
 
-        let process_params = process.metadata();
-
-        let full = engine.price_with_capture(
-            McPricingInputs {
-                rng: &rng,
-                process,
-                disc: &disc,
-                initial_state: &initial_state,
-                payoff,
-                currency,
-                discount_factor,
-            },
-            process_params,
-        )?;
-
-        let dataset = match &full.paths {
-            Some(dataset) if !dataset.paths.is_empty() => dataset,
-            _ => {
-                return Err(Error::Validation(
-                    "price_with_lrm_greeks: the simulation captured no paths".to_string(),
-                ));
-            }
-        };
-
-        let spot_index = dataset
-            .process_params
-            .factor_names
-            .iter()
-            .position(|name| name == "spot")
-            .ok_or_else(|| Error::Validation("captured GBM metadata is missing spot".to_owned()))?;
-        let paths = &dataset.paths;
-
-        // Build undiscounted payoffs and per-path joint-density scores by
-        // reconstructing each step's standardized shock from consecutive
-        // captured spots (exact under the ExactGbm step used above).
+        let times = engine.config().time_grid.times();
         let dts = engine.config().time_grid.dts();
-        let drift = rate - div_yield - 0.5 * vol * vol;
+        let sqrt_dts: Vec<f64> = dts.iter().map(|&dt| dt.sqrt()).collect();
+        let inv_vol = 1.0 / vol;
+        let delta_score_mult = 1.0 / (initial_spot * vol * sqrt_dts[0]);
+        let needs_uniform = payoff.needs_uniform_random();
+        let chunks = parallel_path_chunks(self.config.num_paths, self.config.chunk_size);
 
-        let mut payoffs: Vec<f64> = Vec::with_capacity(paths.len());
-        let mut first_shocks: Vec<f64> = Vec::with_capacity(paths.len());
-        let mut vega_scores: Vec<f64> = Vec::with_capacity(paths.len());
-        for p in paths {
-            let spots: Vec<f64> = p
-                .points
-                .iter()
-                .filter_map(|point| point.state.get(spot_index).copied())
-                .collect();
-            // Grid points = steps + 1 (initial spot at step 0); an incomplete
-            // capture would misalign the scores.
-            if spots.len() != num_steps + 1 {
-                return Err(Error::Validation(format!(
-                    "price_with_lrm_greeks: captured path {} holds {} spots, expected {}",
-                    p.path_id,
-                    spots.len(),
-                    num_steps + 1
-                )));
-            }
-
-            let mut first_shock = 0.0;
-            let mut score_sum = 0.0;
-            for (k, w) in spots.windows(2).enumerate() {
-                let dt = dts[k];
-                let sqrt_dt = dt.sqrt();
-                let z = ((w[1] / w[0]).ln() - drift * dt) / (vol * sqrt_dt);
-                if k == 0 {
-                    first_shock = z;
-                }
-                score_sum += (z * z - 1.0) / vol - sqrt_dt * z;
-            }
-
-            // Final discounted payoff value is stored; un-discount it.
-            payoffs.push(p.final_value / discount_factor);
-            first_shocks.push(first_shock);
-            vega_scores.push(score_sum);
+        struct LrmChunkResult {
+            price: OnlineStats,
+            delta: OnlineStats,
+            vega: OnlineStats,
+            final_values: Vec<f64>,
         }
 
-        // Delta: only the first transition density depends on S₀, so the
-        // terminal-score helper is reused with the FIRST step's shock and Δt.
-        let delta = lrm_delta(
-            &payoffs,
-            &first_shocks,
-            initial_spot,
-            vol,
-            dts[0],
-            discount_factor,
-        )?;
-        let vega = lrm_vega_from_scores(&payoffs, &vega_scores, discount_factor)?;
-        Ok(LrmGreeks {
-            price: full.estimate,
-            delta,
-            vega,
-        })
+        let run_lrm_chunk = |range: std::ops::Range<usize>| -> Result<LrmChunkResult> {
+            let mut payoff_local = payoff.clone();
+            let mut path_state = PathState::new(0, 0.0);
+            let mut price_stats = OnlineStats::new();
+            let mut delta_stats = OnlineStats::new();
+            let mut vega_stats = OnlineStats::new();
+            let mut final_values = Vec::with_capacity(range.len());
+
+            for path_id in range {
+                let mut path_rng = rng.substream(path_id as u64);
+                let mut state = [initial_spot];
+                let mut z = [0.0];
+                payoff_local.reset();
+                path_state.reset(0, 0.0);
+                process.populate_path_state(&state, &mut path_state);
+                if needs_uniform {
+                    path_state.set_uniform_random(path_rng.next_u01());
+                }
+                payoff_local.on_event(&mut path_state)?;
+
+                let mut first_shock = 0.0;
+                let mut vega_score = 0.0;
+                for (step, ((&dt, &sqrt_dt), window)) in
+                    dts.iter().zip(&sqrt_dts).zip(times.windows(2)).enumerate()
+                {
+                    path_rng.fill_std_normals(&mut z)?;
+                    let shock = z[0];
+                    if step == 0 {
+                        first_shock = shock;
+                    }
+                    vega_score += (shock * shock - 1.0) * inv_vol - sqrt_dt * shock;
+                    disc.step_at(
+                        StepInterval {
+                            index: step,
+                            t: window[0],
+                            dt,
+                        },
+                        process,
+                        &mut state,
+                        &z,
+                        &mut [],
+                    )?;
+                    path_state.set_step_time(step + 1, window[1]);
+                    process.populate_path_state(&state, &mut path_state);
+                    if needs_uniform {
+                        path_state.set_uniform_random(path_rng.next_u01());
+                    }
+                    payoff_local.on_event(&mut path_state)?;
+                }
+
+                let undiscounted = payoff_local.value_amount(currency)?;
+                let discounted = undiscounted * discount_factor;
+                if !discounted.is_finite() {
+                    return Err(Error::Validation(format!(
+                        "non-finite discounted payoff on path {path_id}: payoff={undiscounted}, discount_factor={discount_factor}"
+                    )));
+                }
+                price_stats.update(discounted)?;
+                delta_stats.update(discounted * (first_shock * delta_score_mult))?;
+                vega_stats.update(discounted * vega_score * 0.01)?;
+                final_values.push(discounted);
+            }
+            Ok(LrmChunkResult {
+                price: price_stats,
+                delta: delta_stats,
+                vega: vega_stats,
+                final_values,
+            })
+        };
+
+        #[cfg(not(target_arch = "wasm32"))]
+        let chunk_results: Vec<Result<LrmChunkResult>> = if self.config.use_parallel {
+            use rayon::prelude::*;
+            chunks.into_par_iter().map(run_lrm_chunk).collect()
+        } else {
+            chunks.into_iter().map(run_lrm_chunk).collect()
+        };
+        #[cfg(target_arch = "wasm32")]
+        let chunk_results: Vec<Result<LrmChunkResult>> =
+            chunks.into_iter().map(run_lrm_chunk).collect();
+
+        let mut combined_price = OnlineStats::new();
+        let mut combined_delta = OnlineStats::new();
+        let mut combined_vega = OnlineStats::new();
+        let mut all_final_values = Vec::with_capacity(self.config.num_paths);
+        for chunk_result in chunk_results {
+            let chunk = chunk_result?;
+            combined_price.merge(&chunk.price)?;
+            combined_delta.merge(&chunk.delta)?;
+            combined_vega.merge(&chunk.vega)?;
+            all_final_values.extend(chunk.final_values);
+        }
+
+        let price_est = Estimate::from_stats(&combined_price)?
+            .with_num_simulated_paths(combined_price.get_count());
+        let price_est =
+            apply_captured_path_statistics_from_values(price_est, &mut all_final_values)?;
+        let price = MoneyEstimate::from_estimate(price_est, currency)?;
+        let delta = Estimate::from_stats(&combined_delta)?;
+        let vega = Estimate::from_stats(&combined_vega)?;
+        Ok(LrmGreeks { price, delta, vega })
     }
 
     /// Reject a likelihood-ratio run whose captured paths would exceed

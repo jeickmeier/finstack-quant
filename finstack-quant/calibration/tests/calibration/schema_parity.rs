@@ -50,7 +50,6 @@ fn calibration_step_kinds_match_checked_in_schema() {
 }
 
 #[test]
-#[cfg(feature = "json-schema")]
 fn published_quote_examples_pass_domain_validation() {
     use finstack_quant_calibration::{quotes::MarketQuote, schema};
     for (file, class) in [

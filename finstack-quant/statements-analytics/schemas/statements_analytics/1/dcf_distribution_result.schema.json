@@ -1015,6 +1015,80 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Coherent repriced Monte Carlo enterprise and equity values by path and quantile.",
+  "examples": [
+    {
+      "paths": [
+        {
+          "enterprise_value": {
+            "amount": "1249.779108681931",
+            "currency": "USD"
+          },
+          "equity_value": {
+            "amount": "1199.779108681931",
+            "currency": "USD"
+          },
+          "path_id": 0
+        },
+        {
+          "enterprise_value": {
+            "amount": "1249.779108681931",
+            "currency": "USD"
+          },
+          "equity_value": {
+            "amount": "1199.779108681931",
+            "currency": "USD"
+          },
+          "path_id": 1
+        },
+        {
+          "enterprise_value": {
+            "amount": "1249.779108681931",
+            "currency": "USD"
+          },
+          "equity_value": {
+            "amount": "1199.779108681931",
+            "currency": "USD"
+          },
+          "path_id": 2
+        }
+      ],
+      "provenance": {
+        "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
+        "model_content_hash": "sha256:4f07815653aab4a43f98ebbd950209062cd15b60ac79a1fb118d98de1460830d",
+        "model_id": "dcf-example",
+        "observation_cutoff": {
+          "through": "2024-12-31"
+        },
+        "run_id": "sha256:3b6f55de4d57fb2c7c85d5763fc9678f5365c06a90afaa7a0a23ef8ebea8cdf0",
+        "source_snapshot": "authored-forecast-2024-12-31",
+        "valuation_date": "2024-12-31"
+      },
+      "quantiles": [
+        {
+          "enterprise_value": {
+            "amount": "1249.779108681931",
+            "currency": "USD"
+          },
+          "equity_value": {
+            "amount": "1199.779108681931",
+            "currency": "USD"
+          },
+          "probability": 0.1
+        },
+        {
+          "enterprise_value": {
+            "amount": "1249.779108681931",
+            "currency": "USD"
+          },
+          "equity_value": {
+            "amount": "1199.779108681931",
+            "currency": "USD"
+          },
+          "probability": 0.9
+        }
+      ]
+    }
+  ],
   "properties": {
     "paths": {
       "description": "One enterprise and equity result per retained path.",

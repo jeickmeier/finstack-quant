@@ -21,8 +21,8 @@ use finstack_quant_valuations_core::instruments::VolatilityDependency;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct EquityFuture {
     /// Unique instrument identifier.
@@ -44,10 +44,7 @@ pub struct EquityFuture {
     /// Optional discrete dividends `(ex_date, amount)` in index points.
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
     pub discrete_dividends: Vec<(Date, f64)>,
     /// Equity volatility surface (decimal vol per square-root year). Required
     /// with `quanto`, where it drives the quanto drift.

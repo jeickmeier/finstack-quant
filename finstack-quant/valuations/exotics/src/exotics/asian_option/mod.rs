@@ -25,7 +25,7 @@
 //!
 //! # See Also
 //!
-//! - [`AsianOption`](crate::exotics::asian_option::AsianOption) for instrument struct
+//! - [`AsianOption`] for instrument struct
 //! - `AveragingMethod` for geometric vs arithmetic
 //! - [`models::closed_form::geometric_asian_price`](finstack_quant_models::closed_form::geometric_asian_price) for pricing formulas
 

@@ -43,7 +43,7 @@
 //!
 //! # See Also
 //!
-//! - [`Autocallable`](crate::autocallable::Autocallable) for instrument struct
+//! - [`Autocallable`] for instrument struct
 //! - [`FinalPayoffType`](finstack_quant_models::monte_carlo::payoff::autocallable::FinalPayoffType) for maturity payoff specification
 //! - Monte Carlo pricer for path-dependent pricing
 

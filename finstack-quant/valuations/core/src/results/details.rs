@@ -9,8 +9,7 @@ use super::structured_credit::StochasticPricingResult;
 ///
 /// These details are for rich structured outputs that do not fit the scalar
 /// `measures` map while still belonging in the standard valuation envelope.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(
     tag = "type",
     content = "data",
@@ -36,8 +35,7 @@ pub enum ValuationDetails {
 }
 
 /// Metadata for CDS-family valuation paths.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditDerivativeValuationDetails {
     /// Registered model key used by the pricer.
@@ -54,8 +52,7 @@ pub struct CreditDerivativeValuationDetails {
 /// Mirrors the "FX policy visibility" invariant in `ARCHITECTURE.md`: the
 /// applied conversion strategy is recorded per layer (valuations, statements,
 /// portfolio).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FxValuationDetails {
     /// `true` when the FX spot was obtained via triangulation through the
@@ -68,8 +65,7 @@ pub struct FxValuationDetails {
 }
 
 /// Reproducibility and convergence diagnostics for a Monte Carlo valuation.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MonteCarloValuationDetails {
     /// Registered model used for the simulation.
@@ -84,30 +80,30 @@ pub struct MonteCarloValuationDetails {
     /// Zero for Monte Carlo engines that do not have a separate training
     /// stage.
     #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub training_paths: usize,
     /// Total factor paths simulated in the policy-training stage, including
     /// antithetic partners. Zero when no policy is trained.
     #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub training_simulated_paths: usize,
     /// Independent paths used to fit state-conditional make-whole reference
     /// values. Zero when no stochastic make-whole stage is required.
     #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub make_whole_training_paths: usize,
     /// Total factor paths simulated for state-conditional make-whole training,
     /// including antithetic partners. Zero when that stage is absent.
     #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub make_whole_training_simulated_paths: usize,
     /// Number of independent path estimators contributing to the mean.
     #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub estimator_paths: usize,
     /// Total number of simulated paths, including antithetic partners.
     #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub simulated_paths: usize,
     /// Deterministic random seed used for the run.
     pub seed: u64,

@@ -1322,7 +1322,6 @@ class _XccyBasisParamsFields(TypedDict):
     fx_spot: float
     domestic_discount_id: str
     rate_anchor_collateral: NotRequired[dict[str, str]]
-    method: NotRequired[str | dict[str, object]]
     interpolation: NotRequired[str]
     extrapolation: NotRequired[str]
     conventions: NotRequired[dict[str, object]]
@@ -1357,7 +1356,6 @@ class XccyBasisParams:
             `fx_spot` specifies t+0 cash FX rate (domestic per foreign), used when a quote omits `spot_fx`. Covered-interest parity from today needs the cash FX, not the screen "spot". Market spot is T+2 for most G10 pairs and T+1 for USD/CAD; convert to T+0 using ON/TN points before passing the rate here. Mixing T+2 screen spot with T+0 discounting biases long-tenor basis by roughly 1–2 bp.
             `domestic_discount_id` specifies identifier for the pre-calibrated domestic discount curve.
             `rate_anchor_collateral` maps each supplementary deposit or swap quote ID to the domestic collateral currency.
-            `method` specifies sequential bootstrap method. `GlobalSolve` is unsupported and rejected.
             `interpolation` specifies interpolation style for the constructed foreign discount curve. Defaults to log-linear discount factors. `Linear` remains available only when explicitly requested.
             `extrapolation` specifies extrapolation policy for the foreign curve.
             `conventions` specifies step-level conventions for pricing and curve time axis.

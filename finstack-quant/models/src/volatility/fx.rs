@@ -370,9 +370,6 @@ pub fn materialize_fx_delta_surface(
 mod tests {
     use super::*;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::market_data::surfaces::{
-        FxAtmConvention, FxButterflyConvention, FxDeltaConvention,
-    };
     use finstack_quant_core::money::fx::CurrencyPair;
 
     fn sample_surface() -> FxDeltaVolSurface {
@@ -380,9 +377,6 @@ mod tests {
             "EURUSD-VOL",
             CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
         )
-        .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-        .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-        .butterfly_convention(FxButterflyConvention::Smile)
         .expiries(&[0.5, 1.0])
         .atm_vols(&[0.10, 0.11])
         .rr_25d(&[0.01, 0.015])
@@ -406,9 +400,6 @@ mod tests {
             "EURUSD-VOL",
             CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
         )
-        .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-        .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-        .butterfly_convention(FxButterflyConvention::Smile)
         .expiry_clock(clock.clone())
         .expiries(&[0.5, 1.0])
         .atm_vols(&[0.10, 0.11])

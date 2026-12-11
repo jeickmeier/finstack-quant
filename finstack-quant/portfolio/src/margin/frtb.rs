@@ -13,8 +13,7 @@ use finstack_quant_valuations::pricer::InstrumentType;
 use serde::{Deserialize, Serialize};
 
 /// Exact source coordinates for the portfolio's two qualified ordinary delta grids.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioFrtbConfig {
     /// One admitted rate quote coordinate per required ordinary GIRR vertex and curve role.
@@ -24,8 +23,7 @@ pub struct PortfolioFrtbConfig {
 }
 
 /// Availability reason for a position that contributes no supported ordinary quote rows.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OrdinaryDeltaStatus {
     /// The selected instrument family needs a different qualified regulatory bridge.
@@ -40,8 +38,7 @@ pub enum OrdinaryDeltaStatus {
 }
 
 /// Position reported outside the admitted ordinary delta grids.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct FrtbUnmappedPosition {
     /// Original position identifier in the portfolio.
     pub position_id: PositionId,
@@ -50,8 +47,7 @@ pub struct FrtbUnmappedPosition {
 }
 
 /// Evidence and amounts for the admitted ordinary delta slice of FRTB.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PortfolioFrtbSensitivitiesResult {
     /// Ordinary GIRR and non-securitisation CSR deltas in reporting currency per percentage point.
     pub sensitivities: FrtbSensitivities,
@@ -61,7 +57,7 @@ pub struct PortfolioFrtbSensitivitiesResult {
     pub csr: CsrQuoteDelta,
     /// Active positions considered for at least one supported ordinary delta family.
     #[serde(with = "finstack_quant_core::wire::count")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub positions_mapped: usize,
     /// Positions with a delta family missing from this result, in portfolio
     /// order: positions outside the workflow entirely, and admitted bonds whose

@@ -4,8 +4,7 @@ use finstack_quant_core::dates::{Date, PeriodKind};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Whether a panel's series are prices or simple returns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PanelSeriesKind {
     /// Positive price or wealth levels with an allowed final zero at wipeout;
@@ -39,16 +38,12 @@ pub enum PanelSeriesKind {
 /// assert_eq!(perf.get_ticker_names(), &["SPY"]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, try_from = "PanelWire")]
 pub struct PerformancePanel {
     /// Strictly increasing actual valuation dates; at least two. Prices have
     /// one value per date, while returns cover each adjacent interval.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub dates: Vec<Date>,
     /// Ticker-major observations. For Prices, `series[i][t]` is the level at
     /// `dates[t]`; for Returns it is the decimal return on
@@ -58,7 +53,7 @@ pub struct PerformancePanel {
         serialize_with = "serialize_series",
         deserialize_with = "deserialize_series"
     )]
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<Vec<Option<f64>>>"))]
+    #[schemars(with = "Vec<Vec<Option<f64>>>")]
     pub series: Vec<Vec<f64>>,
     /// Whether `series` holds prices or simple returns.
     pub kind: PanelSeriesKind,
@@ -74,16 +69,12 @@ pub struct PerformancePanel {
 }
 
 // Input and output share exactly the same admitted source-panel contract.
-#[derive(Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PanelWire {
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     dates: Vec<Date>,
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<Vec<Option<f64>>>"))]
+    #[schemars(with = "Vec<Vec<Option<f64>>>")]
     #[serde(
         serialize_with = "serialize_series",
         deserialize_with = "deserialize_series"

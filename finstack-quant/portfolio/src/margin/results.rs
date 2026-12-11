@@ -11,12 +11,8 @@ use finstack_quant_margin::types::{
 use crate::types::PositionId;
 
 /// Margin results for a single netting set.
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(
-    feature = "json-schema",
-    schemars(with = "super::wire::NettingSetMarginWire")
-)]
+#[derive(Debug, Clone, schemars::JsonSchema)]
+#[schemars(with = "super::wire::NettingSetMarginWire")]
 pub struct NettingSetMargin {
     /// Netting set identifier
     pub netting_set_id: NettingSetId,
@@ -139,12 +135,8 @@ impl NettingSetMargin {
 }
 
 /// Portfolio-wide margin calculation results.
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(
-    feature = "json-schema",
-    schemars(with = "super::wire::PortfolioMarginResultWire")
-)]
+#[derive(Debug, Clone, schemars::JsonSchema)]
+#[schemars(with = "super::wire::PortfolioMarginResultWire")]
 pub struct PortfolioMarginResult {
     /// Calculation date
     pub as_of: Date,

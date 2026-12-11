@@ -1,4 +1,3 @@
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::{Error, Result};
 
@@ -10,12 +9,6 @@ impl ShortRateTree {
     /// state-price recursion on a binomial lattice with constant lognormal
     /// volatility.
     ///
-    /// Mean-reverting Black-Karasinski (κ ≠ 0) is handled by
-    /// [`calibrate_bk_trinomial`](Self::calibrate_bk_trinomial), which builds
-    /// a genuine trinomial lattice in x = ln r — a binomial lattice cannot
-    /// represent the rate-dependent drift `−κ·ln r` while staying
-    /// recombining .
-    ///
     /// # Errors
     ///
     /// Returns [`Error::Validation`] if a discount factor is non-positive, if
@@ -25,58 +18,45 @@ impl ShortRateTree {
     pub(super) fn calibrate_bdt(
         &mut self,
         rates: &mut [Vec<f64>],
-        discount_curve: &dyn Discounting,
+        target_dfs: &[f64],
         dt: f64,
     ) -> Result<()> {
         let sigma = self.config.volatility;
+        let comp = self.config.compounding;
+        let steps = self.config.steps;
         let solver = BrentSolver::new(1e-12, 100)?;
 
-        // Standard BDT (κ = 0): constant lognormal volatility, per-step
-        // log-spread σ√dt. κ ≠ 0 never reaches this path — calibrate()
-        // routes it to the trinomial Black-Karasinski lattice.
         let step_vol = sigma * dt.sqrt();
         let u = step_vol.exp();
         let p = 0.5;
 
-        // Bounds for alpha solver.
-        // Upper bound is generous to avoid distorting the tail of the lognormal
-        // distribution; individual node rates can legitimately exceed 100% in
-        // wide trees (high vol, many steps, long maturity).
         let alpha_lb = 1e-8;
         let alpha_ub = 5.0;
 
-        // Relative tolerance for deciding that the `[alpha_lb, alpha_ub]` clamp
-        // has *materially* altered a node rate. A node rate that merely sits
-        // near a bound is fine; one that the clamp has moved by more than this
-        // fraction means the Brent objective no longer responds to `alpha` at
-        // that node, so the tree can no longer reprice the curve. When that
-        // happens the calibration is unsound and is failed below rather than
-        // silently returning a mispriced lattice (`max_error_bp` alone only
-        // *reports* the damage — it does not prevent the tree from escaping).
         let clamp_rel_tol = 1.0e-6;
         let materially_clamped = |raw: f64| -> bool {
             let clamped = raw.clamp(alpha_lb, alpha_ub);
-            // Relative deviation, guarding the (here impossible) zero `raw`.
             let denom = raw.abs().max(f64::MIN_POSITIVE);
             (raw - clamped).abs() / denom > clamp_rel_tol
         };
         let mut clamp_engaged = false;
         let mut clamp_engaged_step = 0_usize;
 
-        // Initial continuous zero rate from the discount curve. `calibrate`
-        // guarantees steps >= 1 and a positive horizon, so T1 > 0.
         let t1 = self.time_steps[1];
-        let r0 = -discount_curve.df(t1)?.ln() / t1;
+        let r0 = -target_dfs[1].ln() / t1;
 
         rates[0] = vec![r0.clamp(alpha_lb, alpha_ub)];
-        let mut state_prices = vec![vec![1.0]]; // Q[0] = [1.0]
+        let mut curr_q = vec![0.0_f64; steps + 2];
+        let mut next_q = vec![0.0_f64; steps + 2];
+        curr_q[0] = 1.0;
 
+        let mut u_powers = Vec::with_capacity(steps + 2);
         let mut max_error_bp = 0.0_f64;
         let mut max_error_step = 0_usize;
 
-        for step in 0..self.config.steps {
+        for step in 0..steps {
             let current_time = self.time_steps[step + 1];
-            let target_df = discount_curve.df(current_time)?;
+            let target_df = target_dfs[step + 1];
 
             if target_df <= 0.0 {
                 return Err(Error::Validation(format!(
@@ -86,27 +66,46 @@ impl ShortRateTree {
             }
 
             let num_nodes = step + 1;
-            let current_state_prices = &state_prices[step];
-            let current_rates = &rates[step];
+            let current_state_prices = &curr_q[..num_nodes];
 
-            // Solve for drift parameter alpha such that model ZCB price matches market
-            let comp = self.config.compounding;
+            // Precompute `u^(num_nodes - 1 - 2*j)` once per step so Brent
+            // evaluations do zero `powf` calls while remaining bit-identical.
+            u_powers.clear();
+            let exp_base = num_nodes as f64 - 1.0;
+            for j in 0..num_nodes {
+                u_powers.push(u.powf(exp_base - 2.0 * j as f64));
+            }
+            let powers_slice = u_powers.as_slice();
+
+            let tail_budget = 1e-22 * target_df;
+            let mut q_lo = 0_usize;
+            let mut left_tail = 0.0_f64;
+            while q_lo < num_nodes && left_tail + current_state_prices[q_lo] <= tail_budget {
+                left_tail += current_state_prices[q_lo];
+                q_lo += 1;
+            }
+            let mut q_hi = num_nodes;
+            let mut right_tail = 0.0_f64;
+            while q_hi > q_lo && right_tail + current_state_prices[q_hi - 1] <= tail_budget {
+                right_tail += current_state_prices[q_hi - 1];
+                q_hi -= 1;
+            }
+
+            let active_q = &current_state_prices[q_lo..q_hi];
+            let active_powers = &powers_slice[q_lo..q_hi];
             let objective = |alpha: f64| -> f64 {
                 let mut model_price = 0.0;
-
-                for (j, &state_price) in current_state_prices.iter().enumerate().take(num_nodes) {
-                    let rate = alpha * u.powf(num_nodes as f64 - 1.0 - 2.0 * j as f64);
-                    let rate_clamped = rate.clamp(alpha_lb, alpha_ub);
+                for (&state_price, &u_pow) in active_q.iter().zip(active_powers) {
+                    let rate_clamped = (alpha * u_pow).clamp(alpha_lb, alpha_ub);
                     model_price += state_price * tree_df(comp, rate_clamped, dt);
                 }
-
                 model_price - target_df
             };
 
             let initial_alpha = if step == 0 {
                 r0.clamp(alpha_lb, alpha_ub)
             } else {
-                // Geometric mean of previous step rates as the initial guess.
+                let current_rates = &rates[step];
                 let mean_rate =
                     current_rates.iter().map(|&r| r.ln()).sum::<f64>() / current_rates.len() as f64;
                 mean_rate.exp().clamp(alpha_lb, alpha_ub)
@@ -129,32 +128,35 @@ impl ShortRateTree {
                 })?
                 .clamp(alpha_lb, alpha_ub);
 
-            let current_step_rates: Vec<f64> = (0..num_nodes)
-                .map(|j| {
-                    let rate = alpha * u.powf(num_nodes as f64 - 1.0 - 2.0 * j as f64);
-                    if materially_clamped(rate) && !clamp_engaged {
-                        clamp_engaged = true;
-                        clamp_engaged_step = step;
-                    }
-                    rate.clamp(alpha_lb, alpha_ub)
-                })
-                .collect();
-            rates[step] = current_step_rates.clone();
+            let mut current_step_rates = Vec::with_capacity(num_nodes);
+            let next_nodes = num_nodes + 1;
+            next_q[..next_nodes].fill(0.0);
 
-            let model_df = {
-                let mut model_price = 0.0;
-                for (j, &state_price) in current_state_prices.iter().enumerate().take(num_nodes) {
-                    model_price += state_price * tree_df(comp, current_step_rates[j], dt);
+            let mut model_df = 0.0;
+            for (j, (&state_price, &u_pow)) in
+                current_state_prices.iter().zip(powers_slice).enumerate()
+            {
+                let rate = alpha * u_pow;
+                if materially_clamped(rate) && !clamp_engaged {
+                    clamp_engaged = true;
+                    clamp_engaged_step = step;
                 }
-                model_price
-            };
-            let error_bp = ((model_df - target_df) / target_df).abs() * 10000.0;
+                let clamped = rate.clamp(alpha_lb, alpha_ub);
+                current_step_rates.push(clamped);
 
+                let discount_factor = tree_df(comp, clamped, dt);
+                let contribution = state_price * discount_factor;
+                model_df += contribution;
+                next_q[j + 1] += contribution * p;
+                next_q[j] += contribution * (1.0 - p);
+            }
+            rates[step] = current_step_rates;
+
+            let error_bp = ((model_df - target_df) / target_df).abs() * 10000.0;
             if error_bp > max_error_bp {
                 max_error_bp = error_bp;
                 max_error_step = step;
             }
-
             if error_bp > 1.0 {
                 tracing::warn!(
                     "BDT calibration step {}: error={:.2}bp, target_df={:.6}, model_df={:.6}",
@@ -165,43 +167,20 @@ impl ShortRateTree {
                 );
             }
 
-            // Terminal row note (same convention as Ho-Lee and BK): the final
-            // iteration populates rates[N] for lattice geometry and accessor
-            // consistency, but that row's alpha is the one solved for the last
-            // pre-maturity interval — there is no interval beyond maturity to
-            // drift-calibrate, and backward induction never uses rates[N] for
-            // discounting because pricing stops at maturity.
-            let next_nodes = num_nodes + 1;
-            let mut next_rates = vec![0.0; next_nodes];
-            let mut next_state_prices = vec![0.0; next_nodes];
-
-            for (j, &state_price) in current_state_prices.iter().enumerate().take(num_nodes) {
-                let discount_factor = tree_df(comp, current_step_rates[j], dt);
-                let state_price_contribution = state_price * discount_factor;
-
-                if j + 1 < next_nodes {
-                    let up_rate = alpha * u.powf(next_nodes as f64 - 1.0 - 2.0 * (j + 1) as f64);
-                    if materially_clamped(up_rate) && !clamp_engaged {
-                        clamp_engaged = true;
-                        clamp_engaged_step = step + 1;
-                    }
-                    next_rates[j + 1] = up_rate.clamp(alpha_lb, alpha_ub);
-                    next_state_prices[j + 1] += state_price_contribution * p;
+            // Populate next row rates (used as initial guess on next step, and
+            // preserved as terminal row at `step == steps - 1`).
+            let next_exp_base = next_nodes as f64 - 1.0;
+            let mut next_rates = Vec::with_capacity(next_nodes);
+            for j in 0..next_nodes {
+                let raw = alpha * u.powf(next_exp_base - 2.0 * j as f64);
+                if materially_clamped(raw) && !clamp_engaged {
+                    clamp_engaged = true;
+                    clamp_engaged_step = step + 1;
                 }
-
-                if j < next_nodes {
-                    let down_rate = alpha * u.powf(next_nodes as f64 - 1.0 - 2.0 * j as f64);
-                    if materially_clamped(down_rate) && !clamp_engaged {
-                        clamp_engaged = true;
-                        clamp_engaged_step = step + 1;
-                    }
-                    next_rates[j] = down_rate.clamp(alpha_lb, alpha_ub);
-                    next_state_prices[j] += state_price_contribution * (1.0 - p);
-                }
+                next_rates.push(raw.clamp(alpha_lb, alpha_ub));
             }
-
             rates[step + 1] = next_rates;
-            state_prices.push(next_state_prices);
+            std::mem::swap(&mut curr_q, &mut next_q);
         }
 
         if max_error_bp > 1.0 {
@@ -225,21 +204,6 @@ impl ShortRateTree {
             )));
         }
 
-        // Enforce that the calibrated tree actually reprices the curve.
-        //
-        // The node-rate clamp `[1e-8, 5.0]` is applied inside the Brent
-        // objective. When it engages on a node with material Arrow-Debreu
-        // weight the objective stops responding to `alpha`, the solver settles
-        // on the wrong drift, and the lattice silently stops repricing the
-        // curve — exactly the failure this gate catches. (Clamp engagement on
-        // a deep, vanishing-weight tail node is harmless: it leaves
-        // `max_error_bp` at ~0 and is intentionally *not* failed here.)
-        //
-        // `max_error_bp` is re-derived above by an independent forward pass
-        // over the final `rates`, so it faithfully reflects any clamp-induced
-        // mispricing. When the tolerance is breached, the diagnostic message
-        // reports whether the clamp engaged (the usual root cause for a wide
-        // tree) so the caller knows which knob to turn.
         if !max_error_bp.is_finite() || max_error_bp > fit_tolerance_bp {
             let clamp_note = if clamp_engaged {
                 format!(

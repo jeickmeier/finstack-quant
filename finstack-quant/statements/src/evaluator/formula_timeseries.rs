@@ -1,4 +1,4 @@
-//! Time-series formula functions: `lag`, `lead`, `diff`, `pct_change`,
+//! Time-series formula functions: `lag`, `diff`, `pct_change`,
 //! `growth_rate`, `shift`, and the period-to-date and trailing windows.
 //!
 //! Offsets are exact non-negative integers stepped in the model plan's
@@ -150,14 +150,6 @@ pub(crate) fn eval_lag(
     require_args("lag", args, 2, node_id)?;
     let offset = evaluate_non_negative_integer_arg("lag", &args[1], context, node_id)?;
     value_back(&args[0], offset, context, node_id)
-}
-
-pub(crate) fn eval_lead(node_id: Option<&str>) -> Result<Value> {
-    // Lead is intentionally unsupported to prevent forward-looking bias.
-    Err(eval_error(
-        node_id,
-        "lead() function is not available (forward-looking operations are not supported in financial modeling)",
-    ))
 }
 
 pub(crate) fn eval_shift(

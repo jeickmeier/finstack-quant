@@ -59,5 +59,5 @@ pub use fractional::{FractionalPath, simulate_path_fractional};
 pub use path_capture::{PathCaptureConfig, PathCaptureMode};
 pub use pricing::{McEngine, McPricingInputs};
 
-pub(crate) use pricing::{PathInputs, PathScratch, build_correlation_factor};
+pub(crate) use pricing::{PathInputs, PathScratch, build_correlation_factor, parallel_path_chunks};
 pub(crate) use simulation::{NoiseHook, fill_shocks, run_path_loop};

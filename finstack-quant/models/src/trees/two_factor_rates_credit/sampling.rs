@@ -150,20 +150,26 @@ impl RatesCreditTree {
             Error::Validation("rates-credit path checkpoint step exceeds Philox range".to_string())
         })?;
         let mut rng = PhiloxRng::with_stream_u01_offset(seed, path_index, draw_offset);
-        let mut uniform = [0.0_f64; 1];
         let mut rate_node = checkpoint.rate_node;
         let mut hazard_node = checkpoint.hazard_node;
+        let rho = self.config.correlation;
+        let rate_zero_vol = self.config.rate_vol == 0.0;
+        let hazard_zero_vol = self.config.hazard_vol == 0.0;
 
         output.clear();
         output.reserve(end_step - checkpoint.step + 1);
-        for (step, &time) in times
-            .iter()
-            .enumerate()
-            .take(end_step + 1)
-            .skip(checkpoint.step)
-        {
-            let rate = self.cached_rate_terms(step, rate_node, dt);
-            let hazard = self.cached_hazard_terms(step, hazard_node, dt);
+
+        for (step, &time) in (checkpoint.step..end_step).zip(&times[checkpoint.step..end_step]) {
+            let r_lookup = if rate_zero_vol { 0 } else { rate_node };
+            let h_lookup = if hazard_zero_vol { 0 } else { hazard_node };
+            let rate = match self.rate_terms.get(step, r_lookup) {
+                Some(t) => t,
+                None => self.fallback_rate_terms(step, rate_node, dt),
+            };
+            let hazard = match self.hazard_terms.get(step, h_lookup) {
+                Some(t) => t,
+                None => self.fallback_hazard_terms(step, hazard_node, dt),
+            };
             output.push(RatesCreditPathState {
                 step,
                 time,
@@ -176,35 +182,47 @@ impl RatesCreditTree {
                 default_to_next: hazard.complement_to_next,
             });
 
-            if step == end_step {
-                break;
-            }
-            // The next row's entry depends on this step's draw, so its load
-            // would wait for the draw to resolve. Both candidates (this node
-            // and the one above) sit side by side in the next row, so reading
-            // one now brings them into cache while the draw is computed.
-            std::hint::black_box(self.rate_terms.get(step + 1, rate_node));
-            std::hint::black_box(self.hazard_terms.get(step + 1, hazard_node));
-            let (up_up, up_down, down_up, down_down) =
-                self.joint_probabilities(rate.up_prob, hazard.up_prob);
-            rng.fill_u01(&mut uniform);
-            let draw = if antithetic {
-                1.0 - uniform[0]
+            std::hint::black_box(self.rate_terms.get(step + 1, r_lookup));
+            std::hint::black_box(self.hazard_terms.get(step + 1, h_lookup));
+            let p_r = rate.up_prob;
+            let p_h = hazard.up_prob;
+            let a_target = if rho == 0.0 {
+                p_r * p_h
             } else {
-                uniform[0]
+                p_r * p_h + rho * ((p_r * (1.0 - p_r)) * (p_h * (1.0 - p_h))).sqrt()
             };
+            let a_hi = p_r.min(p_h);
+            let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
+            let up_up = a_target.max(a_lo).min(a_hi);
+            let u01 = rng.next_u01();
+            let draw = if antithetic { 1.0 - u01 } else { u01 };
             let (rate_up, hazard_up) = Self::sampled_moves(
                 RatesCreditTransition {
                     up_up,
-                    up_down,
-                    down_up,
-                    down_down,
+                    up_down: p_r - up_up,
+                    down_up: p_h - up_up,
+                    down_down: 1.0 - p_r - p_h + up_up,
                 },
                 draw,
             );
             rate_node += usize::from(rate_up);
             hazard_node += usize::from(hazard_up);
         }
+
+        // Terminal step `end_step` (no RNG draw or transition needed).
+        let rate = self.cached_rate_terms(end_step, rate_node, dt);
+        let hazard = self.cached_hazard_terms(end_step, hazard_node, dt);
+        output.push(RatesCreditPathState {
+            step: end_step,
+            time: times[end_step],
+            rate_node,
+            hazard_node,
+            short_rate: rate.level,
+            hazard_rate: hazard.level,
+            discount_to_next: rate.decay_to_next,
+            survival_to_next: hazard.decay_to_next,
+            default_to_next: hazard.complement_to_next,
+        });
         Ok(())
     }
 
@@ -263,15 +281,10 @@ impl RatesCreditTree {
 
     /// One-step rate terms of a node at short rate `rate` on row `step`.
     pub(super) fn rate_node_terms(&self, step: usize, rate: f64, dt: f64) -> NodeTerms {
+        let up_prob = Self::up_prob_from_scale(rate, self.rate_ref, self.rate_prob_scale);
         NodeTerms {
             level: rate,
-            up_prob: Self::mean_reverting_up_prob(
-                rate,
-                self.rate_ref,
-                self.config.rate_mean_reversion,
-                self.config.rate_vol,
-                dt,
-            ),
+            up_prob,
             decay_to_next: if step < self.config.steps {
                 (-rate * dt).exp()
             } else {
@@ -293,18 +306,33 @@ impl RatesCreditTree {
         } else {
             (1.0, 0.0)
         };
+        let up_prob = Self::up_prob_from_scale(hazard, self.hazard_ref, self.hazard_prob_scale);
         NodeTerms {
             level: effective,
-            up_prob: Self::mean_reverting_up_prob(
-                hazard,
-                self.hazard_ref,
-                self.config.hazard_mean_reversion,
-                self.config.hazard_vol,
-                dt,
-            ),
+            up_prob,
             decay_to_next,
             complement_to_next,
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn fallback_rate_terms(&self, step: usize, rate_node: usize, dt: f64) -> NodeTerms {
+        self.rate_node_terms(
+            step,
+            self.calibrated_rates[step].value_unchecked(rate_node),
+            dt,
+        )
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn fallback_hazard_terms(&self, step: usize, hazard_node: usize, dt: f64) -> NodeTerms {
+        self.hazard_node_terms(
+            step,
+            self.calibrated_hazards[step].value_unchecked(hazard_node),
+            dt,
+        )
     }
 
     #[inline]
@@ -372,6 +400,7 @@ impl RatesCreditTree {
     /// 1 the two bounds are the same number in exact arithmetic, but
     /// `1 + p − 1` can round one ulp above `p`. The upper bound wins, since it
     /// keeps `p_ud` and `p_du` non-negative.
+    #[cfg(test)]
     #[inline]
     pub(super) fn joint_probabilities(&self, p_r: f64, p_h: f64) -> (f64, f64, f64, f64) {
         let a_target = if self.config.correlation == 0.0 {
@@ -445,22 +474,19 @@ impl RatesCreditTree {
         // discount with the raw calibrated node rate, transition with the
         // same mean-reversion-aware probability pricing uses.
         let mut values = vec![1.0; payment_step + 1];
+        let mut next = vec![0.0; payment_step + 1];
+        let rate_scale = self.rate_prob_scale;
         for k in (reset_step..payment_step).rev() {
-            let mut next = vec![0.0; k + 1];
-            for (i, slot) in next.iter_mut().enumerate() {
-                let r = self.calibrated_rates[k].value_unchecked(i);
-                let p_up = Self::mean_reverting_up_prob(
-                    r,
-                    self.rate_ref,
-                    self.config.rate_mean_reversion,
-                    self.config.rate_vol,
-                    dt,
-                );
+            let row = self.calibrated_rates[k];
+            for (i, slot) in next[..=k].iter_mut().enumerate() {
+                let r = row.value_unchecked(i);
+                let p_up = Self::up_prob_from_scale(r, self.rate_ref, rate_scale);
                 let df = (-r * dt).exp();
                 *slot = df * (p_up * values[i + 1] + (1.0 - p_up) * values[i]);
             }
-            values = next;
+            std::mem::swap(&mut values, &mut next);
         }
+        values.truncate(reset_step + 1);
         Ok(values)
     }
 }

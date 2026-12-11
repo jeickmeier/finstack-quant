@@ -891,6 +891,41 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_assessment.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Structured credit assessment: gross/net leverage, total/cash/EBITDA-less-CapEx coverage, FCF/Debt, free cash flow, and liquidity plus a per-period trend series.",
+  "examples": [
+    {
+      "currency": "USD",
+      "free_cash_flow": null,
+      "interest_coverage": 2.6875,
+      "leverage_ratio": 0.93023255814,
+      "period": "2025Q4",
+      "series": [
+        {
+          "free_cash_flow": null,
+          "interest_coverage": null,
+          "leverage_ratio": null,
+          "period": "2025Q1"
+        },
+        {
+          "free_cash_flow": null,
+          "interest_coverage": null,
+          "leverage_ratio": null,
+          "period": "2025Q2"
+        },
+        {
+          "free_cash_flow": null,
+          "interest_coverage": null,
+          "leverage_ratio": null,
+          "period": "2025Q3"
+        },
+        {
+          "free_cash_flow": null,
+          "interest_coverage": 2.6875,
+          "leverage_ratio": 0.93023255814,
+          "period": "2025Q4"
+        }
+      ]
+    }
+  ],
   "properties": {
     "cash_interest_coverage": {
       "description": "Cash interest coverage at `period`.",

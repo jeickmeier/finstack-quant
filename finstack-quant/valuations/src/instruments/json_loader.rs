@@ -88,8 +88,7 @@ use serde::{Deserialize, Serialize};
 use finstack_quant_valuations_core::instruments::envelope::InstrumentSchema;
 
 /// Versioned envelope for JSON instrument definitions.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InstrumentEnvelope {
     /// Required v1 instrument contract marker.
@@ -289,40 +288,6 @@ macro_rules! instrument_payload {
     (as_dyn_mut boxed $value:expr_2021) => { $value.as_mut() as &mut dyn Instrument };
 }
 
-/// Equality probe for [`InstrumentJson::semantic_eq`], resolved per payload type
-/// by autoref specialization.
-///
-/// `(&EqProbe(a, b)).probe_eq()` finds [`EqViaPartialEq::probe_eq`] by value
-/// when the payload type implements `PartialEq`, and otherwise falls back to
-/// [`EqUnavailable::probe_eq`], which needs one more autoref. The choice is made
-/// at each concrete call site in the generated `match`, so the payload types
-/// keep their own `PartialEq` decisions and no type has to opt in.
-struct EqProbe<'a, T>(&'a T, &'a T);
-
-/// The `PartialEq` arm of [`EqProbe`]: compares the two payloads.
-trait EqViaPartialEq {
-    /// `Some(a == b)`.
-    fn probe_eq(&self) -> Option<bool>;
-}
-
-impl<T: PartialEq> EqViaPartialEq for EqProbe<'_, T> {
-    fn probe_eq(&self) -> Option<bool> {
-        Some(self.0 == self.1)
-    }
-}
-
-/// The fallback arm of [`EqProbe`] for payload types without `PartialEq`.
-trait EqUnavailable {
-    /// `None`: the payload type has no typed equality.
-    fn probe_eq(&self) -> Option<bool>;
-}
-
-impl<T> EqUnavailable for &EqProbe<'_, T> {
-    fn probe_eq(&self) -> Option<bool> {
-        None
-    }
-}
-
 macro_rules! define_instrument_json {
     (
         []
@@ -335,14 +300,14 @@ macro_rules! define_instrument_json {
                     use super::super::*;
 
                     #[derive(Debug, Clone, Serialize, Deserialize)]
-                    #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+                    #[derive(schemars::JsonSchema)]
                     #[serde(
                         rename_all = "snake_case",
                         tag = "type",
                         content = "spec",
                         deny_unknown_fields
                     )]
-                    #[cfg_attr(feature = "json-schema", schemars(rename = $tag))]
+                    #[schemars(rename = $tag)]
                     pub(crate) enum Wire<'a> {
                         #[serde(rename = $tag)]
                         Instrument(std::borrow::Cow<'a, $ty>),
@@ -353,7 +318,7 @@ macro_rules! define_instrument_json {
 
         /// Canonical tagged union of all supported instrument serde types.
         #[derive(Debug, Clone, Serialize, Deserialize)]
-        #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+        #[derive(schemars::JsonSchema)]
         #[serde(tag = "type", content = "spec", rename_all = "snake_case", deny_unknown_fields)]
         #[non_exhaustive]
         pub enum InstrumentJson {
@@ -384,29 +349,6 @@ macro_rules! define_instrument_json {
             pub(crate) fn as_dyn_instrument_mut(&mut self) -> &mut dyn Instrument {
                 match self {
                     $(Self::$variant(instrument) => instrument_payload!(as_dyn_mut $kind instrument),)*
-                }
-            }
-
-            /// Typed equality of two payloads, for the instrument types whose Rust
-            /// type implements `PartialEq`.
-            ///
-            /// Persistence tests use it to check a decode → encode → decode round trip
-            /// left the value unchanged, beyond the canonical bytes.
-            ///
-            /// # Arguments
-            ///
-            /// * `other` - The payload to compare with `self`.
-            ///
-            /// # Returns
-            ///
-            /// `Some(true)` or `Some(false)` when both payloads are of the same
-            /// instrument type and that type implements `PartialEq`; `None` when it
-            /// does not; `Some(false)` when the instrument types differ.
-            #[must_use]
-            pub fn semantic_eq(&self, other: &Self) -> Option<bool> {
-                match (self, other) {
-                    $((Self::$variant(first), Self::$variant(second)) => (&EqProbe(first, second)).probe_eq(),)*
-                    _ => Some(false),
                 }
             }
 
@@ -451,7 +393,6 @@ macro_rules! define_instrument_json {
                 InstrumentRegistryEntry {
                     tag: $tag,
                     category: $category,
-                    #[cfg(feature = "json-schema")]
                     artifact: finstack_quant_core::schema::SchemaArtifact::new::<
                         SingleInstrumentEnvelope<instrument_variant::$variant::Wire<'static>>,
                     >(
@@ -537,8 +478,7 @@ macro_rules! define_instrument_json {
 
 with_instrument_json_registry!(define_instrument_json);
 
-#[derive(Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SingleInstrumentEnvelope<T> {
     schema: InstrumentSchema,
@@ -552,7 +492,6 @@ pub struct InstrumentRegistryEntry {
     /// Stable asset-class directory below `schemas/instruments/1`.
     pub category: &'static str,
     /// Schema artifact generated from the concrete serde type.
-    #[cfg(feature = "json-schema")]
     pub artifact: finstack_quant_core::schema::SchemaArtifact,
     /// Canonical generated fixture path relative to this crate.
     pub fixture_path: &'static str,
@@ -1668,7 +1607,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "json-schema")]
     #[test]
     fn every_registered_instrument_has_a_distinct_index_summary() {
         let mut seen: std::collections::BTreeMap<&str, &str> = std::collections::BTreeMap::new();

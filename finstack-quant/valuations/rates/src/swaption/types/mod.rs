@@ -11,5 +11,4 @@ pub(crate) mod bermudan;
 pub(crate) mod definitions;
 pub(crate) mod swaption;
 
-pub(crate) use definitions::BermudanType;
 pub(crate) use swaption::Swaption;

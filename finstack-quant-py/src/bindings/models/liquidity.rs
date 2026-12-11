@@ -44,7 +44,7 @@ impl PyLiquidityProfile {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, instrument_id, mid, bid, ask, avg_daily_volume, avg_trade_size, spread_volatility, spread_volatility_kind='relative', observation_days=20)"
+        text_signature = "(*, instrument_id, mid, bid, ask, avg_daily_volume, spread_volatility, spread_volatility_kind='relative')"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: LiquidityProfile =
@@ -61,10 +61,8 @@ py_getters!(PyLiquidityProfile("LiquidityProfile", module = "finstack_quant.mode
     bid -> f64 = s.inner.bid;
     ask -> f64 = s.inner.ask;
     avg_daily_volume -> f64 = s.inner.avg_daily_volume;
-    avg_trade_size -> f64 = s.inner.avg_trade_size;
     spread_volatility -> f64 = s.inner.spread_volatility;
     spread_volatility_kind -> PyResult<String> = crate::bindings::extract::label(&s.inner.spread_volatility_kind);
-    observation_days -> u32 = s.inner.observation_days;
     spread -> f64 = s.inner.spread();
     relative_spread -> f64 = s.inner.relative_spread();
     half_spread -> f64 = s.inner.half_spread();

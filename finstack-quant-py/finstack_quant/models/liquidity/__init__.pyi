@@ -59,19 +59,14 @@ class LiquidityProfile:
         Positive best ask.
     avg_daily_volume : float
         Non-negative average daily volume in shares/contracts.
-    avg_trade_size : float
-        Non-negative average trade size in shares/contracts.
     spread_volatility : float
         Non-negative spread standard deviation; ``0.0`` when unavailable.
     spread_volatility_kind : str
         ``"relative"`` (default, the Rust ``SpreadVolatilityKind`` default)
         or ``"absolute"``.
-    observation_days : int
-        Trading-day window behind the volume and spread statistics; at least 1
-        (default 20, ``LiquidityProfile::DEFAULT_OBSERVATION_DAYS``).
 
     Every field is keyword-only: Rust reads the keywords as the
-    ``LiquidityProfile`` wire struct, supplies the two defaults and rejects
+    ``LiquidityProfile`` wire struct, supplies the default and rejects
     an unknown keyword.
 
     Raises
@@ -79,8 +74,7 @@ class LiquidityProfile:
     ValueError
         If a required field is missing, a keyword is unknown, a price is
         non-positive, the market is crossed, a statistic is negative or
-        non-finite, ``spread_volatility_kind`` is unknown, or
-        ``observation_days`` is 0.
+        non-finite, or ``spread_volatility_kind`` is unknown.
     TypeError
         If a positional argument is passed.
 
@@ -93,7 +87,6 @@ class LiquidityProfile:
     ...     bid=99.95,
     ...     ask=100.05,
     ...     avg_daily_volume=1_000_000.0,
-    ...     avg_trade_size=500.0,
     ...     spread_volatility=0.0002,
     ... )
     >>> (round(profile.spread, 6), round(profile.relative_spread, 6), profile.spread_volatility_kind)
@@ -108,10 +101,8 @@ class LiquidityProfile:
         bid: float,
         ask: float,
         avg_daily_volume: float,
-        avg_trade_size: float,
         spread_volatility: float,
         spread_volatility_kind: Literal["relative", "absolute"] = "relative",
-        observation_days: int = 20,
     ) -> None: ...
     @property
     def instrument_id(self) -> str:
@@ -194,22 +185,6 @@ class LiquidityProfile:
         ...
 
     @property
-    def avg_trade_size(self) -> float:
-        """
-        Average size of a single trade in this instrument.
-
-        Returns
-        -------
-        float
-            Trade size in shares or contracts, used to scale the fixed portion of the spread cost.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
     def spread_volatility(self) -> float:
         """
         Standard deviation of the quoted bid-ask spread.
@@ -234,22 +209,6 @@ class LiquidityProfile:
         -------
         str
             Either ``"relative"`` (fraction of mid) or ``"absolute"`` (price units); the constructor rejects any other string.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def observation_days(self) -> int:
-        """
-        Length of the window the profile statistics were estimated over.
-
-        Returns
-        -------
-        int
-            Number of trading days of history behind the volume, trade-size and spread statistics; larger windows smooth the estimates.
 
         Notes
         -----
@@ -343,7 +302,6 @@ class LiquidityProfile:
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
         >>> LiquidityProfile.from_json(p.to_json()) == p
@@ -379,7 +337,6 @@ class LiquidityProfile:
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
         >>> LiquidityProfile.from_json(p.to_json()).instrument_id
@@ -437,7 +394,6 @@ class TradeParams:
     ...     bid=99.95,
     ...     ask=100.05,
     ...     avg_daily_volume=1e6,
-    ...     avg_trade_size=500.0,
     ...     spread_volatility=0.0,
     ... )
     >>> params = TradeParams(10_000.0, 1.0, 0.02, profile)
@@ -509,7 +465,7 @@ class TradeParams:
         Returns
         -------
         LiquidityProfile
-            The :class:`LiquidityProfile` supplying mid, spread, volume and trade-size statistics for this order.
+            The :class:`LiquidityProfile` supplying mid, spread and volume statistics for this order.
 
         Notes
         -----
@@ -571,7 +527,6 @@ class TradeParams:
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
         >>> TradeParams.from_json(TradeParams(10.0, 1.0, 0.02, profile).to_json()).quantity
@@ -607,7 +562,6 @@ class TradeParams:
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
         >>> TradeParams.from_json(TradeParams(10.0, 1.0, 0.02, profile).to_json()).horizon_days
@@ -650,7 +604,6 @@ class ImpactEstimate(_FactoryOnly):
     ...     bid=0.999,
     ...     ask=1.001,
     ...     avg_daily_volume=1_000_000.0,
-    ...     avg_trade_size=1.0,
     ...     spread_volatility=0.0,
     ... )
     >>> est = AlmgrenChrissModel(1e-10, 4e-5, 0.5).estimate_cost(TradeParams(100_000, 5.0, 0.20, profile))
@@ -762,7 +715,6 @@ class ImpactEstimate(_FactoryOnly):
         ...     bid=0.999,
         ...     ask=1.001,
         ...     avg_daily_volume=1_000_000.0,
-        ...     avg_trade_size=1.0,
         ...     spread_volatility=0.0,
         ... )
         >>> model = AlmgrenChrissModel(1e-10, 4e-5, 0.5)
@@ -793,7 +745,6 @@ class ImpactEstimate(_FactoryOnly):
         ...     bid=0.999,
         ...     ask=1.001,
         ...     avg_daily_volume=1_000_000.0,
-        ...     avg_trade_size=1.0,
         ...     spread_volatility=0.0,
         ... )
         >>> model = AlmgrenChrissModel(1e-10, 4e-5, 0.5)
@@ -826,7 +777,6 @@ class ImpactEstimate(_FactoryOnly):
         ...     bid=0.999,
         ...     ask=1.001,
         ...     avg_daily_volume=1_000_000.0,
-        ...     avg_trade_size=1.0,
         ...     spread_volatility=0.0,
         ... )
         >>> model = AlmgrenChrissModel(1e-10, 4e-5, 0.5)
@@ -899,7 +849,6 @@ class ImpactEstimate(_FactoryOnly):
         ...     bid=0.999,
         ...     ask=1.001,
         ...     avg_daily_volume=1_000_000.0,
-        ...     avg_trade_size=1.0,
         ...     spread_volatility=0.0,
         ... )
         >>> model = AlmgrenChrissModel(1e-10, 4e-5, 0.5)
@@ -972,7 +921,6 @@ class ExecutionTrajectory(_FactoryOnly):
     ...     bid=99.95,
     ...     ask=100.05,
     ...     avg_daily_volume=1e6,
-    ...     avg_trade_size=500.0,
     ...     spread_volatility=0.0,
     ... )
     >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4)
@@ -1083,7 +1031,6 @@ class ExecutionTrajectory(_FactoryOnly):
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
         >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4)
@@ -1117,7 +1064,6 @@ class ExecutionTrajectory(_FactoryOnly):
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
         >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4)
@@ -1192,7 +1138,6 @@ class ExecutionTrajectory(_FactoryOnly):
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
         >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 2)
@@ -1564,7 +1509,6 @@ class AlmgrenChrissModel:
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
         >>> AlmgrenChrissModel.from_profile(profile, 0.02).delta
@@ -1647,7 +1591,6 @@ class AlmgrenChrissModel:
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
         >>> model = AlmgrenChrissModel.from_profile(profile, 0.02)
@@ -1690,7 +1633,6 @@ class AlmgrenChrissModel:
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
         >>> model = AlmgrenChrissModel(1e-7, 1e-4, 1.0)
@@ -1833,7 +1775,6 @@ class KyleLambdaModel:
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
         >>> KyleLambdaModel(0.001).estimate_cost(TradeParams(1_000.0, 1.0, 0.02, profile)).total_cost
@@ -1870,7 +1811,6 @@ class KyleLambdaModel:
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     avg_trade_size=500.0,
         ...     spread_volatility=0.0,
         ... )
         >>> KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4).quantities

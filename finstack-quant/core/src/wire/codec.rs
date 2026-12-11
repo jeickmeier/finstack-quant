@@ -8,13 +8,10 @@ use serde::ser::Impossible;
 use serde::{Deserialize, Serialize, Serializer};
 
 /// Numeric schema revision for contracts whose sole supported revision is v1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(transparent)]
-#[cfg_attr(feature = "json-schema", schemars(transparent))]
-pub struct SchemaVersion(
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 1, max = 1)))] u32,
-);
+#[schemars(transparent)]
+pub struct SchemaVersion(#[schemars(range(min = 1, max = 1))] u32);
 
 impl SchemaVersion {
     /// Canonical numeric revision used by every v1-only wire contract.

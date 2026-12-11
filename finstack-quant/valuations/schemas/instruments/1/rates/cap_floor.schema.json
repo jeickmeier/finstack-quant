@@ -2,7 +2,7 @@
   "$defs": {
     "CapFloor": {
       "additionalProperties": false,
-      "description": "Interest rate option instrument.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
+      "description": "Interest rate option instrument.\n\nEvery caplet and floorlet is European and cash-settled; the contract has no\nexercise-style or settlement election.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
       "properties": {
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
@@ -31,11 +31,6 @@
         "discount_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
           "description": "Discount curve identifier"
-        },
-        "exercise_style": {
-          "$ref": "#/$defs/ExerciseStyle",
-          "default": "european",
-          "description": "Exercise style (defaults to European; caps/floors are virtually always European)"
         },
         "forward_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -112,11 +107,6 @@
           "$ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
           "description": "Scenario-only pricing adjustments."
         },
-        "settlement": {
-          "$ref": "#/$defs/SettlementType",
-          "default": "cash",
-          "description": "Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)"
-        },
         "spread_bp": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
           "description": "Contractual margin added to the referenced rate, in basis points (10 = 10bp).\n\nTerm-index coupons add this spread after projecting the index. For\novernight coupons, [`OvernightSpreadCompounding`] determines whether it\nis added after compounding or included in every daily factor."
@@ -187,26 +177,6 @@
         {
           "const": "auto",
           "description": "Follow the volatility source's own convention metadata.\n\nThe surface's quote type (and displacement, if any) selects Black,\nshifted Black or Bachelier for each caplet/floorlet; no quote is\nconverted between conventions. A source without convention metadata\nis rejected. A lognormal quote requires a positive (shifted) forward\nand strike and returns an error otherwise; it is not repriced with a\nnormal model. Explicit `Lognormal`, `ShiftedLognormal`, and `Normal`\noverride the source convention.",
-          "type": "string"
-        }
-      ]
-    },
-    "ExerciseStyle": {
-      "description": "Exercise schedule convention for option models.",
-      "oneOf": [
-        {
-          "const": "european",
-          "description": "Exercise only at expiry.",
-          "type": "string"
-        },
-        {
-          "const": "american",
-          "description": "Exercise at any eligible time through expiry.",
-          "type": "string"
-        },
-        {
-          "const": "bermudan",
-          "description": "Exercise on a finite schedule of eligible dates.",
           "type": "string"
         }
       ]
@@ -398,21 +368,6 @@
         }
       ]
     },
-    "SettlementType": {
-      "description": "Settlement type for options",
-      "oneOf": [
-        {
-          "const": "physical",
-          "description": "Physical delivery",
-          "type": "string"
-        },
-        {
-          "const": "cash",
-          "description": "Cash settlement",
-          "type": "string"
-        }
-      ]
-    },
     "StubKind": {
       "description": "Stub period handling when start/end dates don't align with payment frequency.\n\nControls how schedules are generated when the start and end dates don't\ndivide evenly by the payment frequency, resulting in an irregular period\n(stub) at the beginning or end of the schedule.\n\n# Variants\n\n- **`None`**: No stub allowed (default). Generates regular periods from\n  start to end and returns an error\n  ([`InputError::NonIntegerScheduleTenor`]) when the dates don't divide\n  evenly by the frequency. Use a stub variant for misaligned schedules.\n\n[`InputError::NonIntegerScheduleTenor`]: crate::InputError::NonIntegerScheduleTenor\n- **`ShortFront`**: Short stub period at the start. Schedule is built\n  backward from the end date, creating a short first period.\n- **`ShortBack`**: Short stub period at the end. Schedule is built forward\n  from the start date, creating a short final period.\n- **`LongFront`**: Long stub period at the start. Combines the first two\n  periods into a single longer period.\n- **`LongBack`**: Long stub period at the end. Combines the last two periods\n  into a single longer period.\n\n# Financial Context\n\nStub conventions are important for:\n- Interest accrual calculations (short/long first coupons)\n- Cash flow present value computations\n- Matching market conventions for specific instruments\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{GridMode, Schedule, StubKind, Tenor};\nuse time::{Date, Month};\n\nlet start = Date::from_calendar_date(2025, Month::January, 10)?;\nlet end = Date::from_calendar_date(2025, Month::December, 15)?;\n\n// Short stub at front\nlet sched = Schedule::builder(start, end)?\n    .frequency(Tenor::quarterly())\n    .stub_rule(StubKind::ShortFront)\n    .grid(GridMode::Natural)\n    .unadjusted()\n    .build()?;\n# Ok::<(), Box<dyn std::error::Error>>(())\n```\n\n# See Also\n\n- [`ScheduleBuilder::stub_rule`] to configure stub behavior",
       "oneOf": [
@@ -474,7 +429,6 @@
           "calendar_id": null,
           "day_count": "act_360",
           "discount_curve_id": "USD-OIS",
-          "exercise_style": "european",
           "forward_curve_id": "USD-SOFR-3M",
           "frequency": {
             "count": 3,
@@ -487,7 +441,6 @@
             "currency": "USD"
           },
           "rate_option_type": "cap",
-          "settlement": "cash",
           "start_date": "2024-01-03",
           "strike": "0.03",
           "stub": "short_front",

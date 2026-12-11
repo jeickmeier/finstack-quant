@@ -73,13 +73,9 @@
 //! - [`CdsTranche`](crate::cds_tranche::CdsTranche) for synthetic CDO tranches
 //! - hazard curve calibration targets in `calibration::targets::hazard`
 
-/// CDS module - Single-name credit default swaps.
 pub mod cds;
-/// CDS index module - Credit indices (CDX, iTraxx).
 pub mod cds_index;
-/// CDS option module - Options on CDS spreads.
 pub mod cds_option;
-/// CDS tranche module - Synthetic CDO tranches.
 pub mod cds_tranche;
 pub mod constants;
 pub(crate) mod cs01;

@@ -422,7 +422,7 @@ export default [
     "path": "#/$defs/AgencyMbsPassthrough/properties/pool_type",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/AgencyMbsPassthrough/properties/pool_type",
     "default": "generic",
-    "description": "Pool type (generic or specified).",
+    "description": "Pool type label (generic or specified). Informational only: no\npricing, prepayment or metric calculation reads it.",
     "ref": "#/$defs/PoolType",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PoolType"
   },
@@ -2334,13 +2334,6 @@ export default [
     "format": "double"
   },
   {
-    "path": "#/$defs/Autocallable/properties/path_model",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Autocallable/properties/path_model",
-    "description": "Explicit path model selection.\n\n`AtmTermGbm` is an ATM-term-structure approximation and does not model\nequity strike skew; callers must opt into that limitation.",
-    "ref": "#/$defs/EquityPathModel",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityPathModel"
-  },
-  {
     "path": "#/$defs/Autocallable/properties/payment_dates",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Autocallable/properties/payment_dates",
     "description": "Contractual payment dates for coupons and early redemption.\n\nEach entry corresponds to `observation_dates` at the same index."
@@ -3044,7 +3037,7 @@ export default [
   {
     "path": "#/$defs/BermudanSwaption",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanSwaption",
-    "description": "Bermudan swaption with multiple exercise dates.\n\nA Bermudan swaption gives the holder the right to enter into an interest rate\nswap at any of a set of predetermined exercise dates. This is the most common\ntype of exotic swaption in the market, used extensively for:\n\n- Callable bond hedging\n- Mortgage prepayment risk management\n- Structured product hedging\n\n# Pricing Methods\n\nBermudan swaptions require numerical methods for pricing:\n- **Hull-White Tree** (default): Industry standard, calibrated to swaption\n  volatility. Official PV and risk use this path unless a caller selects\n  [`finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F`].\n- **LSMC**: Longstaff-Schwartz Monte Carlo, opt-in for path-dependent\n  validation and model comparison.\n\n# Example\n\n```\nuse finstack_quant_valuations_rates::swaption::{\n    BermudanSwaption, BermudanSchedule, BermudanType,\n};\nuse finstack_quant_valuations_core::instruments::SettlementType;\n\n// Create a 10NC2 (10-year swap, callable after 2 years)\nlet swaption = BermudanSwaption::example().expect(\"example\");\n```"
+    "description": "Bermudan swaption with multiple exercise dates.\n\nA Bermudan swaption gives the holder the right to enter into an interest rate\nswap at any of a set of predetermined exercise dates. This is the most common\ntype of exotic swaption in the market, used extensively for:\n\n- Callable bond hedging\n- Mortgage prepayment risk management\n- Structured product hedging\n\n# Pricing Methods\n\nBermudan swaptions require numerical methods for pricing:\n- **Hull-White Tree** (default): Industry standard, calibrated to swaption\n  volatility. Official PV and risk use this path unless a caller selects\n  [`finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F`].\n- **LSMC**: Longstaff-Schwartz Monte Carlo, opt-in for path-dependent\n  validation and model comparison.\n\n# Example\n\n```\nuse finstack_quant_valuations_rates::swaption::{\n    BermudanSwaption, BermudanSchedule,\n};\nuse finstack_quant_valuations_core::instruments::SettlementType;\n\n// Create a 10NC2 (10-year swap, callable after 2 years)\nlet swaption = BermudanSwaption::example().expect(\"example\");\n```"
   },
   {
     "path": "#/$defs/BermudanSwaption/properties/attributes",
@@ -3052,13 +3045,6 @@ export default [
     "description": "Attributes for scenario selection and tagging",
     "ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json#"
-  },
-  {
-    "path": "#/$defs/BermudanSwaption/properties/bermudan_type",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanSwaption/properties/bermudan_type",
-    "description": "Co-terminal or non-co-terminal exercise",
-    "ref": "#/$defs/BermudanType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanType"
   },
   {
     "path": "#/$defs/BermudanSwaption/properties/exercise_schedule",
@@ -3136,23 +3122,6 @@ export default [
     "description": "Volatility surface ID for calibration",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
-  },
-  {
-    "path": "#/$defs/BermudanType",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanType",
-    "description": "Co-terminal vs non-co-terminal Bermudan exercise.\n\nThis distinction affects pricing methodology and calibration:\n- Co-terminal: All exercise dates lead to the same swap end date\n- Non-co-terminal: Each exercise date may have a different remaining swap tenor"
-  },
-  {
-    "path": "#/$defs/BermudanType/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanType/oneOf/0",
-    "const": "co_terminal",
-    "description": "All exercise dates lead to same swap end date (most common)"
-  },
-  {
-    "path": "#/$defs/BermudanType/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanType/oneOf/1",
-    "const": "non_co_terminal",
-    "description": "Exercise dates may have different swap end dates"
   },
   {
     "path": "#/$defs/BinOp",
@@ -4003,7 +3972,7 @@ export default [
   {
     "path": "#/$defs/CapFloor",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CapFloor",
-    "description": "Interest rate option instrument.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility."
+    "description": "Interest rate option instrument.\n\nEvery caplet and floorlet is European and cash-settled; the contract has no\nexercise-style or settlement election.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility."
   },
   {
     "path": "#/$defs/CapFloor/properties/attributes",
@@ -4048,14 +4017,6 @@ export default [
     "description": "Discount curve identifier",
     "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
-  },
-  {
-    "path": "#/$defs/CapFloor/properties/exercise_style",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CapFloor/properties/exercise_style",
-    "default": "european",
-    "description": "Exercise style (defaults to European; caps/floors are virtually always European)",
-    "ref": "#/$defs/ExerciseStyle",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ExerciseStyle"
   },
   {
     "path": "#/$defs/CapFloor/properties/forward_curve_id",
@@ -4166,14 +4127,6 @@ export default [
     "description": "Scenario-only pricing adjustments.",
     "ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json#"
-  },
-  {
-    "path": "#/$defs/CapFloor/properties/settlement",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CapFloor/properties/settlement",
-    "default": "cash",
-    "description": "Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)",
-    "ref": "#/$defs/SettlementType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/SettlementType"
   },
   {
     "path": "#/$defs/CapFloor/properties/spread_bp",
@@ -5889,13 +5842,6 @@ export default [
     "path": "#/$defs/CliquetOption/properties/past_fixings/items/prefixItems/1",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CliquetOption/properties/past_fixings/items/prefixItems/1",
     "format": "double"
-  },
-  {
-    "path": "#/$defs/CliquetOption/properties/path_model",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CliquetOption/properties/path_model",
-    "description": "Explicit path model selection.\n\n`AtmTermGbm` is an ATM-term-structure approximation and does not model\nequity strike skew; callers must opt into that limitation.",
-    "ref": "#/$defs/EquityPathModel",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityPathModel"
   },
   {
     "path": "#/$defs/CliquetOption/properties/payoff_type",
@@ -9887,7 +9833,7 @@ export default [
   {
     "path": "#/$defs/CsaSpec",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CsaSpec",
-    "description": "Credit Support Annex specification (ISDA standard).\n\nThe CSA governs the exchange of collateral between counterparties\nfor OTC derivatives. This specification captures all key commercial\nterms needed for margin calculation and management.\n\n# ISDA Documentation\n\nThis type represents terms from:\n- ISDA 2016 Credit Support Annex for Variation Margin (VM CSA)\n- ISDA 2018 Credit Support Annex for Initial Margin (IM CSA)\n\n# References\n\n- ISDA 2016 VM CSA: `docs/REFERENCES.md#isda-vm-csa-2016`\n- ISDA 2018 IM CSA: `docs/REFERENCES.md#isda-im-csa-2018`\n- BCBS-IOSCO uncleared margin framework: `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`\n\n# Example\n\n```\nuse finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, MarginCallTiming, ImMethodology, MarginTenor};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet csa = CsaSpec {\n    id: \"USD-CSA-2024\".to_string(),\n    base_currency: Currency::USD,\n    vm_params: VmParameters::regulatory_standard(Currency::USD)?,\n    im_params: Some(ImParameters::for_methodology(finstack_quant_margin::types::ImMethodology::Simm, Currency::USD)?),\n    eligible_collateral: EligibleCollateralSchedule::bcbs_standard()?,\n    call_timing: MarginCallTiming::regulatory_standard()?,\n    collateral_curve_id: \"USD-OIS\".into(),\n    calendar_id: \"usny\".into(),\n};\n# Ok(())\n# }\n```"
+    "description": "Credit Support Annex specification (ISDA standard).\n\nThe CSA governs the exchange of collateral between counterparties\nfor OTC derivatives. This specification captures all key commercial\nterms needed for margin calculation and management.\n\n# ISDA Documentation\n\nThis type represents terms from:\n- ISDA 2016 Credit Support Annex for Variation Margin (VM CSA)\n- ISDA 2018 Credit Support Annex for Initial Margin (IM CSA)\n\n# References\n\n- ISDA 2016 VM CSA: `docs/REFERENCES.md#isda-vm-csa-2016`\n- ISDA 2018 IM CSA: `docs/REFERENCES.md#isda-im-csa-2018`\n- BCBS-IOSCO uncleared margin framework: `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`\n\n# Example\n\n```\nuse finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, ImMethodology, MarginTenor};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet csa = CsaSpec {\n    id: \"USD-CSA-2024\".to_string(),\n    base_currency: Currency::USD,\n    vm_params: VmParameters::regulatory_standard(Currency::USD)?,\n    im_params: Some(ImParameters::for_methodology(finstack_quant_margin::types::ImMethodology::Simm, Currency::USD)?),\n    eligible_collateral: EligibleCollateralSchedule::bcbs_standard()?,\n    collateral_curve_id: \"USD-OIS\".into(),\n    calendar_id: \"usny\".into(),\n};\n# Ok(())\n# }\n```"
   },
   {
     "path": "#/$defs/CsaSpec/properties/base_currency",
@@ -9900,13 +9846,6 @@ export default [
     "path": "#/$defs/CsaSpec/properties/calendar_id",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CsaSpec/properties/calendar_id",
     "description": "Contractual business-day calendar for calls and settlements."
-  },
-  {
-    "path": "#/$defs/CsaSpec/properties/call_timing",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CsaSpec/properties/call_timing",
-    "description": "Margin call timing parameters.",
-    "ref": "#/$defs/MarginCallTiming",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/MarginCallTiming"
   },
   {
     "path": "#/$defs/CsaSpec/properties/collateral_curve_id",
@@ -15800,12 +15739,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/CollateralEligibility"
   },
   {
-    "path": "#/$defs/EligibleCollateralSchedule/properties/rehypothecation_allowed",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EligibleCollateralSchedule/properties/rehypothecation_allowed",
-    "default": false,
-    "description": "Whether rehypothecation of posted collateral is permitted\n\nFor IM under BCBS-IOSCO rules, rehypothecation is prohibited.\nFor VM, rehypothecation may be permitted by bilateral agreement."
-  },
-  {
     "path": "#/$defs/EndogenousHazardSpec",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EndogenousHazardSpec",
     "description": "Specification for endogenous (leverage-dependent) hazard rate.\n\nModels the relationship between a firm's leverage and its instantaneous\nhazard rate, enabling a feedback loop where PIK accrual increases the\nnotional (and hence leverage), which drives the hazard rate higher.\nDeserialization validates the parameters and rejects incomplete or\ninconsistent tabular calibrations before they can be evaluated."
@@ -16410,29 +16343,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityOptionExercise/properties/spot",
     "description": "Observed underlying level used to determine the fixed cash payoff.",
     "format": "double"
-  },
-  {
-    "path": "#/$defs/EquityPathModel",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityPathModel",
-    "const": "atm_term_gbm",
-    "description": "Explicit stochastic model policy for path-dependent equity structures."
-  },
-  {
-    "path": "#/$defs/EquityPriceSeriesPolicy",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityPriceSeriesPolicy",
-    "description": "Corporate-action treatment of historical equity price observations."
-  },
-  {
-    "path": "#/$defs/EquityPriceSeriesPolicy/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityPriceSeriesPolicy/oneOf/0",
-    "const": "adjusted",
-    "description": "Input series is adjusted for splits and contractually relevant distributions."
-  },
-  {
-    "path": "#/$defs/EquityPriceSeriesPolicy/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityPriceSeriesPolicy/oneOf/1",
-    "const": "raw",
-    "description": "Input series contains raw official levels; corporate actions are intentionally retained."
   },
   {
     "path": "#/$defs/EquityTotalReturnFuture",
@@ -17957,296 +17867,290 @@ export default [
   {
     "path": "#/$defs/Function/oneOf/1",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/1",
-    "const": "lead",
-    "description": "Next N values (shift up)."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/10",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/10",
-    "const": "ewm_mean",
-    "description": "`ewm_mean(series, alpha, adjust?)`, with `alpha` normalized to\n`[1e-12, 1]`. An omitted or nonzero `adjust` uses normalized weights;\nzero selects the recursive form. Leading and interior NaNs are preserved,\nand the recursion starts at the first non-NaN observation."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/11",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/11",
-    "const": "std",
-    "description": "Population standard deviation (denominator `n`, pandas `ddof=0`),\nbroadcast over the input length. NaNs are excluded; fewer than two\nnon-NaN observations produce NaN."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/12",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/12",
-    "const": "var",
-    "description": "Population variance (denominator `n`, pandas `ddof=0`), broadcast over\nthe input length. NaNs are excluded; fewer than two non-NaN\nobservations produce NaN."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/13",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/13",
-    "const": "median",
-    "description": "Median."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/14",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/14",
-    "const": "rolling_std",
-    "description": "Rolling population standard deviation (`ddof=0`) over a fixed row\nwindow size. Incomplete windows and windows containing NaN return NaN."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/15",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/15",
-    "const": "rolling_var",
-    "description": "Rolling population variance (`ddof=0`) over a fixed row window size.\nIncomplete windows and windows containing NaN return NaN."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/16",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/16",
-    "const": "rolling_median",
-    "description": "Rolling median over a fixed row window size."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/17",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/17",
-    "const": "shift",
-    "description": "Shift values by N positions (positive = shift down, negative = shift up)."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/18",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/18",
-    "const": "rank",
-    "description": "Rank values (min ranking; ties share the minimum rank, pandas\n`method='min'`)."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/19",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/19",
-    "const": "quantile",
-    "description": "Calculate quantile/percentile of values.\n\nNote: This function reduces the entire series to a single scalar value\nand broadcasts that scalar across the output length. It is not a\nrolling/windowed quantile. For windowed behavior, prefer `RollingMedian`\nor a domain-specific rolling estimator."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/2",
     "const": "diff",
     "description": "First/lagged difference with step N (default 1)."
   },
   {
-    "path": "#/$defs/Function/oneOf/20",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/20",
+    "path": "#/$defs/Function/oneOf/10",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/10",
+    "const": "std",
+    "description": "Population standard deviation (denominator `n`, pandas `ddof=0`),\nbroadcast over the input length. NaNs are excluded; fewer than two\nnon-NaN observations produce NaN."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/11",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/11",
+    "const": "var",
+    "description": "Population variance (denominator `n`, pandas `ddof=0`), broadcast over\nthe input length. NaNs are excluded; fewer than two non-NaN\nobservations produce NaN."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/12",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/12",
+    "const": "median",
+    "description": "Median."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/13",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/13",
+    "const": "rolling_std",
+    "description": "Rolling population standard deviation (`ddof=0`) over a fixed row\nwindow size. Incomplete windows and windows containing NaN return NaN."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/14",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/14",
+    "const": "rolling_var",
+    "description": "Rolling population variance (`ddof=0`) over a fixed row window size.\nIncomplete windows and windows containing NaN return NaN."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/15",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/15",
+    "const": "rolling_median",
+    "description": "Rolling median over a fixed row window size."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/16",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/16",
+    "const": "shift",
+    "description": "Shift values by N positions (positive = shift down, negative = shift up)."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/17",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/17",
+    "const": "rank",
+    "description": "Rank values (min ranking; ties share the minimum rank, pandas\n`method='min'`)."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/18",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/18",
+    "const": "quantile",
+    "description": "Calculate quantile/percentile of values.\n\nNote: This function reduces the entire series to a single scalar value\nand broadcasts that scalar across the output length. It is not a\nrolling/windowed quantile. For windowed behavior, prefer `RollingMedian`\nor a domain-specific rolling estimator."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/19",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/19",
     "const": "rolling_min",
     "description": "Rolling minimum over a fixed row window size."
   },
   {
-    "path": "#/$defs/Function/oneOf/21",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/21",
-    "const": "rolling_max",
-    "description": "Rolling maximum over a fixed row window size."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/22",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/22",
-    "const": "rolling_count",
-    "description": "Count non-null values in rolling window."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/23",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/23",
-    "const": "ewm_std",
-    "description": "`ewm_std(series, alpha, adjust?)`, with `alpha` normalized to\n`[1e-12, 1]`. An omitted or positive `adjust` uses adjusted weights;\nzero or a negative value selects the recursive form. Leading and interior\nNaNs are preserved, and the recursion starts at the first non-NaN value.\nReturns weighted population standard deviation without a sample-bias\ncorrection; the first non-NaN observation has standard deviation zero."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/24",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/24",
-    "const": "ewm_var",
-    "description": "`ewm_var(series, alpha, adjust?)`, with `alpha` normalized to\n`[1e-12, 1]`. An omitted or positive `adjust` uses adjusted weights;\nzero or a negative value selects the recursive form. Leading and interior\nNaNs are preserved, and the recursion starts at the first non-NaN value.\nReturns weighted population variance without a sample-bias correction;\nthe first non-NaN observation has variance zero."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/25",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/25",
-    "const": "sum",
-    "description": "Sum of the arguments. Evaluated in the `statements` layer, where every\nargument must be available."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/26",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/26",
-    "const": "mean",
-    "description": "Mean of the arguments. Evaluated in the `statements` layer, where every\nargument must be available."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/27",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/27",
-    "const": "annualize",
-    "description": "Annualize a flow value by multiplying by a required annualization\nfactor: `annualize(value, annualization_factor)`. No factor is\ninferred from the period frequency.\n\nUse this for cash flows, income, and expense items.\nFor periodic rates, use `AnnualizeRate` instead."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/28",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/28",
-    "const": "annualize_rate",
-    "description": "Annualize a periodic rate with simple or compound methodology.\n\nArguments: (rate, periods_per_year, compounding)\n- compounding = 0.0: Simple (rate * periods_per_year)\n- compounding = 1.0: Compound ((1 + rate)^periods_per_year - 1)\n\nUse this for interest rates, returns, and growth rates.\nFor cash flows, use `Annualize` instead."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/29",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/29",
-    "const": "ttm",
-    "description": "Trailing twelve months: the twelve calendar months ending at the\nperiod's end, stepped through the model's period plan\n([`crate::dates::ltm_window`]); weekly models are an error.\n\nEvaluated in the `statements` layer (not in `core::expr`), where the\nperiod plan is known."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/3",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/3",
+    "path": "#/$defs/Function/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/2",
     "const": "pct_change",
     "description": "Percentage change over step N (default 1)."
   },
   {
-    "path": "#/$defs/Function/oneOf/30",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/30",
+    "path": "#/$defs/Function/oneOf/20",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/20",
+    "const": "rolling_max",
+    "description": "Rolling maximum over a fixed row window size."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/21",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/21",
+    "const": "rolling_count",
+    "description": "Count non-null values in rolling window."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/22",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/22",
+    "const": "ewm_std",
+    "description": "`ewm_std(series, alpha, adjust?)`, with `alpha` normalized to\n`[1e-12, 1]`. An omitted or positive `adjust` uses adjusted weights;\nzero or a negative value selects the recursive form. Leading and interior\nNaNs are preserved, and the recursion starts at the first non-NaN value.\nReturns weighted population standard deviation without a sample-bias\ncorrection; the first non-NaN observation has standard deviation zero."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/23",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/23",
+    "const": "ewm_var",
+    "description": "`ewm_var(series, alpha, adjust?)`, with `alpha` normalized to\n`[1e-12, 1]`. An omitted or positive `adjust` uses adjusted weights;\nzero or a negative value selects the recursive form. Leading and interior\nNaNs are preserved, and the recursion starts at the first non-NaN value.\nReturns weighted population variance without a sample-bias correction;\nthe first non-NaN observation has variance zero."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/24",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/24",
+    "const": "sum",
+    "description": "Sum of the arguments. Evaluated in the `statements` layer, where every\nargument must be available."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/25",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/25",
+    "const": "mean",
+    "description": "Mean of the arguments. Evaluated in the `statements` layer, where every\nargument must be available."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/26",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/26",
+    "const": "annualize",
+    "description": "Annualize a flow value by multiplying by a required annualization\nfactor: `annualize(value, annualization_factor)`. No factor is\ninferred from the period frequency.\n\nUse this for cash flows, income, and expense items.\nFor periodic rates, use `AnnualizeRate` instead."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/27",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/27",
+    "const": "annualize_rate",
+    "description": "Annualize a periodic rate with simple or compound methodology.\n\nArguments: (rate, periods_per_year, compounding)\n- compounding = 0.0: Simple (rate * periods_per_year)\n- compounding = 1.0: Compound ((1 + rate)^periods_per_year - 1)\n\nUse this for interest rates, returns, and growth rates.\nFor cash flows, use `Annualize` instead."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/28",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/28",
+    "const": "ttm",
+    "description": "Trailing twelve months: the twelve calendar months ending at the\nperiod's end, stepped through the model's period plan\n([`crate::dates::ltm_window`]); weekly models are an error.\n\nEvaluated in the `statements` layer (not in `core::expr`), where the\nperiod plan is known."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/29",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/29",
     "const": "ytd",
     "description": "Calendar year-to-date sum.\n\nEvaluated in the `statements` layer, using the period's calendar year\nand frequency (monthly, quarterly, weekly, semi-annual, annual)."
   },
   {
-    "path": "#/$defs/Function/oneOf/31",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/31",
-    "const": "qtd",
-    "description": "Quarter-to-date sum for monthly statement models.\n\nEvaluated in the `statements` layer; only valid for monthly periods."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/32",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/32",
-    "const": "fiscal_ytd",
-    "description": "Fiscal year-to-date sum with configurable fiscal start month.\n\nEvaluated in the `statements` layer for monthly periods. The fiscal\nstart month is provided as a numeric argument (1-12)."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/33",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/33",
-    "const": "coalesce",
-    "description": "First available argument, including zero (coalesce). Evaluated in the\n`statements` layer."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/34",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/34",
-    "const": "ratio",
-    "description": "Decimal ratio of a numerator to a strictly positive base\n(`ratio(numerator, base)`). Evaluated in the `statements` layer, where\na zero or negative base makes the result unavailable instead of an\nerror."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/35",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/35",
-    "const": "min",
-    "description": "Minimum of two or more values.\n\nEvaluated in the `statements` layer as an n-ary reducer over operands\nthat must all be available and in the same units."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/36",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/36",
-    "const": "max",
-    "description": "Maximum of two or more values.\n\nEvaluated in the `statements` layer as an n-ary reducer (see\n[`Function::Min`])."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/37",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/37",
-    "const": "abs",
-    "description": "Absolute value helper (`abs(expr)`)."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/38",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/38",
-    "const": "sign",
-    "description": "Sign helper returning -1, 0, or 1 (`sign(expr)`)."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/39",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/39",
-    "const": "growth_rate",
-    "description": "Compound annual growth rate between the current period and one a\nrequired number of periods back: `growth_rate(series, periods)`.\n\nEvaluated in the statements layer where period spacing is known."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/4",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/4",
+    "path": "#/$defs/Function/oneOf/3",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/3",
     "const": "cum_sum",
     "description": "Cumulative sum."
   },
   {
-    "path": "#/$defs/Function/oneOf/40",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/40",
+    "path": "#/$defs/Function/oneOf/30",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/30",
+    "const": "qtd",
+    "description": "Quarter-to-date sum for monthly statement models.\n\nEvaluated in the `statements` layer; only valid for monthly periods."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/31",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/31",
+    "const": "fiscal_ytd",
+    "description": "Fiscal year-to-date sum with configurable fiscal start month.\n\nEvaluated in the `statements` layer for monthly periods. The fiscal\nstart month is provided as a numeric argument (1-12)."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/32",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/32",
+    "const": "coalesce",
+    "description": "First available argument, including zero (coalesce). Evaluated in the\n`statements` layer."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/33",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/33",
+    "const": "ratio",
+    "description": "Decimal ratio of a numerator to a strictly positive base\n(`ratio(numerator, base)`). Evaluated in the `statements` layer, where\na zero or negative base makes the result unavailable instead of an\nerror."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/34",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/34",
+    "const": "min",
+    "description": "Minimum of two or more values.\n\nEvaluated in the `statements` layer as an n-ary reducer over operands\nthat must all be available and in the same units."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/35",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/35",
+    "const": "max",
+    "description": "Maximum of two or more values.\n\nEvaluated in the `statements` layer as an n-ary reducer (see\n[`Function::Min`])."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/36",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/36",
+    "const": "abs",
+    "description": "Absolute value helper (`abs(expr)`)."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/37",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/37",
+    "const": "sign",
+    "description": "Sign helper returning -1, 0, or 1 (`sign(expr)`)."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/38",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/38",
+    "const": "growth_rate",
+    "description": "Compound annual growth rate between the current period and one a\nrequired number of periods back: `growth_rate(series, periods)`.\n\nEvaluated in the statements layer where period spacing is known."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/39",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/39",
     "const": "pow",
     "description": "Exponentiation (`pow(base, exponent)`). Core rejects domain and overflow errors."
   },
   {
-    "path": "#/$defs/Function/oneOf/41",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/41",
+    "path": "#/$defs/Function/oneOf/4",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/4",
+    "const": "cum_prod",
+    "description": "Cumulative product."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/40",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/40",
     "const": "round",
     "description": "Quantize the represented value to a decimal place, with ties away from zero.\nDigits default to zero. Core requires a direct, integral i32 literal."
   },
   {
-    "path": "#/$defs/Function/oneOf/42",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/42",
+    "path": "#/$defs/Function/oneOf/41",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/41",
     "const": "floor",
     "description": "Largest integer less than or equal to the value (`floor(expr)`)."
   },
   {
-    "path": "#/$defs/Function/oneOf/43",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/43",
+    "path": "#/$defs/Function/oneOf/42",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/42",
     "const": "ceil",
     "description": "Smallest integer greater than or equal to the value (`ceil(expr)`)."
   },
   {
-    "path": "#/$defs/Function/oneOf/44",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/44",
+    "path": "#/$defs/Function/oneOf/43",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/43",
     "const": "ln",
     "description": "Natural logarithm of a positive operand (`ln(expr)`)."
   },
   {
-    "path": "#/$defs/Function/oneOf/45",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/45",
+    "path": "#/$defs/Function/oneOf/44",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/44",
     "const": "exp",
     "description": "Natural exponential (`exp(expr)`)."
   },
   {
-    "path": "#/$defs/Function/oneOf/46",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/46",
+    "path": "#/$defs/Function/oneOf/45",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/45",
     "const": "log10",
     "description": "Base-10 logarithm of a positive operand (`log10(expr)`)."
   },
   {
-    "path": "#/$defs/Function/oneOf/47",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/47",
+    "path": "#/$defs/Function/oneOf/46",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/46",
     "const": "sqrt",
     "description": "Square root of a nonnegative operand (`sqrt(expr)`)."
   },
   {
-    "path": "#/$defs/Function/oneOf/48",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/48",
+    "path": "#/$defs/Function/oneOf/47",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/47",
     "const": "clamp",
     "description": "Restrict a value to ordered, inclusive finite bounds (`clamp(expr, lo, hi)`).\nMissing operands propagate and infinite operands fail."
   },
   {
-    "path": "#/$defs/Function/oneOf/49",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/49",
+    "path": "#/$defs/Function/oneOf/48",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/48",
     "const": "is_missing",
     "description": "Missing-value predicate (`is_missing(expr)`); core admits NaN as its missing sentinel."
   },
   {
     "path": "#/$defs/Function/oneOf/5",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/5",
-    "const": "cum_prod",
-    "description": "Cumulative product."
-  },
-  {
-    "path": "#/$defs/Function/oneOf/6",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/6",
     "const": "cum_min",
     "description": "Cumulative minimum."
   },
   {
-    "path": "#/$defs/Function/oneOf/7",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/7",
+    "path": "#/$defs/Function/oneOf/6",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/6",
     "const": "cum_max",
     "description": "Cumulative maximum."
   },
   {
-    "path": "#/$defs/Function/oneOf/8",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/8",
+    "path": "#/$defs/Function/oneOf/7",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/7",
     "const": "rolling_mean",
     "description": "Rolling arithmetic mean over a fixed row window size."
   },
   {
-    "path": "#/$defs/Function/oneOf/9",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/9",
+    "path": "#/$defs/Function/oneOf/8",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/8",
     "const": "rolling_sum",
     "description": "Rolling sum over a fixed row window size."
+  },
+  {
+    "path": "#/$defs/Function/oneOf/9",
+    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Function/oneOf/9",
+    "const": "ewm_mean",
+    "description": "`ewm_mean(series, alpha, adjust?)`, with `alpha` normalized to\n`[1e-12, 1]`. An omitted or nonzero `adjust` uses normalized weights;\nzero selects the recursive form. Leading and interior NaNs are preserved,\nand the recursion starts at the first non-NaN observation."
   },
   {
     "path": "#/$defs/FundEvent",
@@ -18931,14 +18835,7 @@ export default [
   {
     "path": "#/$defs/FxDeltaConvention",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConvention",
-    "description": "Explicit venue and premium-currency convention for FX delta reporting."
-  },
-  {
-    "path": "#/$defs/FxDeltaConvention/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConvention/properties/kind",
-    "description": "Delta convention quoted by the venue.",
-    "ref": "#/$defs/FxDeltaConventionKind",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind"
+    "description": "Premium-currency convention for FX delta reporting.\n\nThe premium currency decides whether premium-adjusted deltas apply; the\ndelta metrics report every quoting convention (spot, forward and their\npremium-adjusted forms) as separate metrics."
   },
   {
     "path": "#/$defs/FxDeltaConvention/properties/premium_currency",
@@ -18946,40 +18843,6 @@ export default [
     "description": "Currency in which the option premium is paid.",
     "ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#"
-  },
-  {
-    "path": "#/$defs/FxDeltaConvention/properties/venue",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConvention/properties/venue",
-    "description": "Non-empty market venue or quoting-source identifier."
-  },
-  {
-    "path": "#/$defs/FxDeltaConventionKind",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind",
-    "description": "Pair/venue FX delta quoting convention selected by the contract."
-  },
-  {
-    "path": "#/$defs/FxDeltaConventionKind/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind/oneOf/0",
-    "const": "spot",
-    "description": "Unadjusted spot delta."
-  },
-  {
-    "path": "#/$defs/FxDeltaConventionKind/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind/oneOf/1",
-    "const": "forward",
-    "description": "Unadjusted forward delta."
-  },
-  {
-    "path": "#/$defs/FxDeltaConventionKind/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind/oneOf/2",
-    "const": "premium_adjusted_spot",
-    "description": "Premium-adjusted spot delta."
-  },
-  {
-    "path": "#/$defs/FxDeltaConventionKind/oneOf/3",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind/oneOf/3",
-    "const": "premium_adjusted_forward",
-    "description": "Premium-adjusted forward delta."
   },
   {
     "path": "#/$defs/FxDigitalOption",
@@ -19396,7 +19259,7 @@ export default [
   {
     "path": "#/$defs/FxOption/properties/delta_convention",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxOption/properties/delta_convention",
-    "description": "Pair/venue delta convention and premium currency.",
+    "description": "Premium-currency convention for the premium-adjusted delta metrics.",
     "ref": "#/$defs/FxDeltaConvention",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConvention"
   },
@@ -20301,12 +20164,6 @@ export default [
   {
     "path": "#/$defs/ImMethodology/oneOf/3",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ImMethodology/oneOf/3",
-    "const": "internal_model",
-    "description": "Internal model approved by regulator\n\nBank's proprietary VaR or ES-based model approved by supervisor.\nMust meet regulatory backtesting and validation requirements."
-  },
-  {
-    "path": "#/$defs/ImMethodology/oneOf/4",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ImMethodology/oneOf/4",
     "const": "clearing_house",
     "description": "Clearing house methodology\n\nCCP-specific IM calculation (typically VaR or SPAN-based).\nExamples: LCH SwapClear, CME, ICE Clear Credit"
   },
@@ -20393,12 +20250,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/IndexationMethod/oneOf/3",
     "const": "french",
     "description": "French OATi/OAT€i model"
-  },
-  {
-    "path": "#/$defs/IndexationMethod/oneOf/4",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/IndexationMethod/oneOf/4",
-    "const": "japanese",
-    "description": "Japanese JGBi model"
   },
   {
     "path": "#/$defs/IndexPricing",
@@ -23494,43 +23345,6 @@ export default [
     "description": "Incentive variant."
   },
   {
-    "path": "#/$defs/MarginCallTiming",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/MarginCallTiming",
-    "description": "Margin call timing parameters.\n\nSpecifies the operational timing for margin calls including\nnotification and dispute resolution windows."
-  },
-  {
-    "path": "#/$defs/MarginCallTiming/properties/delivery_grace_days",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/MarginCallTiming/properties/delivery_grace_days",
-    "description": "Grace period for collateral delivery (business days)",
-    "format": "uint8",
-    "maximum": 255,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/MarginCallTiming/properties/dispute_resolution_days",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/MarginCallTiming/properties/dispute_resolution_days",
-    "description": "Dispute resolution window (business days)",
-    "format": "uint8",
-    "maximum": 255,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/MarginCallTiming/properties/notification_deadline_hours",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/MarginCallTiming/properties/notification_deadline_hours",
-    "description": "Notification deadline (hours after valuation, e.g., 13:00 local time)",
-    "format": "uint8",
-    "maximum": 23,
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/MarginCallTiming/properties/response_deadline_hours",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/MarginCallTiming/properties/response_deadline_hours",
-    "description": "Response deadline (hours after notification)",
-    "format": "uint8",
-    "maximum": 255,
-    "minimum": 0
-  },
-  {
     "path": "#/$defs/MarginStep",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/MarginStep",
     "description": "Dated margin step (covenant penalty, scheduled change or pricing-grid move).\n\nShifts the interest margin by `delta_bp` from `date` onward (effective-from\ndate). Steps are cumulative. A negative `delta_bp` steps the margin down (a\nleverage-grid improvement); term loans accept only non-negative steps."
@@ -25620,7 +25434,7 @@ export default [
   {
     "path": "#/$defs/PoolType",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/PoolType",
-    "description": "Pool type classification.\n\nDistinguishes between generic (TBA-eligible) pools and specified pools\nwith known characteristics."
+    "description": "Pool type classification.\n\nLabels a pool as generic (TBA-eligible) or specified. The label is\ninformational metadata carried with the instrument: pricing, prepayment\nand metrics treat both variants identically."
   },
   {
     "path": "#/$defs/PoolType/oneOf/0",
@@ -27013,7 +26827,7 @@ export default [
   {
     "path": "#/$defs/RateSpec/oneOf/1",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RateSpec/oneOf/1",
-    "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).\n\nSingle-observation term coupons share the builder's benchmark projection\nand fixing selection; without a fixing calendar they count weekdays."
+    "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`].\n\nSingle-observation term coupons share the builder's benchmark projection\nand fixing selection; without a fixing calendar they count weekdays."
   },
   {
     "path": "#/$defs/RateSpec/oneOf/1/properties/floating",
@@ -27955,21 +27769,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#"
   },
   {
-    "path": "#/$defs/Repo/properties/margin_spec",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Repo/properties/margin_spec",
-    "description": "Optional margin specification for mark-to-market margining.\n\nWhen present, enables margin call generation, collateral valuation,\nand margin interest calculations. See [`RepoMarginSpec`] for details."
-  },
-  {
-    "path": "#/$defs/Repo/properties/margin_spec/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Repo/properties/margin_spec/anyOf/0",
-    "ref": "#/$defs/RepoMarginSpec",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec"
-  },
-  {
-    "path": "#/$defs/Repo/properties/margin_spec/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Repo/properties/margin_spec/anyOf/1"
-  },
-  {
     "path": "#/$defs/Repo/properties/maturity",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Repo/properties/maturity",
     "description": "Maturity date of the repo",
@@ -27991,13 +27790,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json#"
   },
   {
-    "path": "#/$defs/Repo/properties/repo_type",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Repo/properties/repo_type",
-    "description": "Type of repo",
-    "ref": "#/$defs/RepoType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoType"
-  },
-  {
     "path": "#/$defs/Repo/properties/scenario_pricing_overrides",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Repo/properties/scenario_pricing_overrides",
     "description": "Scenario-only pricing adjustments.",
@@ -28012,138 +27804,12 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/date.schema.json#"
   },
   {
-    "path": "#/$defs/Repo/properties/triparty",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Repo/properties/triparty",
-    "description": "Whether this is a tri-party repo"
-  },
-  {
     "path": "#/$defs/RepoDayCountWire",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoDayCountWire",
     "enum": [
       "act_360",
       "act_365f"
     ]
-  },
-  {
-    "path": "#/$defs/RepoMarginSpec",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec",
-    "description": "GMRA 2011 compliant repo margin specification.\n\nDefines margin maintenance parameters for repurchase agreements\nfollowing GMRA 2011 standards.\n\n# Example\n\n```\nuse finstack_quant_margin::types::{EligibleCollateralSchedule, MarginTenor, RepoMarginSpec, RepoMarginType};\n\nlet margin_spec = RepoMarginSpec {\n    margin_type: RepoMarginType::MarkToMarket,\n    margin_ratio: 1.02,           // 2% over-collateralization\n    margin_call_threshold: 0.01,  // 1% deviation triggers call\n    call_frequency: MarginTenor::Daily,\n    settlement_lag: 1,\n    pays_margin_interest: true,\n    margin_interest_rate: Some(0.05),\n    substitution_allowed: true,\n    eligible_substitutes: Some(EligibleCollateralSchedule::us_treasuries()?),\n};\n# Ok::<(), finstack_quant_core::Error>(())\n```\n\n# GMRA 2011 References\n\n- Paragraph 4: Margin Maintenance\n- Paragraph 5: Income Payments\n- Paragraph 8: Substitution\n- Annex I: Margin Ratio and Haircut"
-  },
-  {
-    "path": "#/$defs/RepoMarginSpec/properties/call_frequency",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec/properties/call_frequency",
-    "description": "Tenor of margin valuation and calls.",
-    "ref": "#/$defs/MarginTenor",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/MarginTenor"
-  },
-  {
-    "path": "#/$defs/RepoMarginSpec/properties/eligible_substitutes",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec/properties/eligible_substitutes",
-    "description": "Eligible collateral for substitution (if allowed)."
-  },
-  {
-    "path": "#/$defs/RepoMarginSpec/properties/eligible_substitutes/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec/properties/eligible_substitutes/anyOf/0",
-    "ref": "#/$defs/EligibleCollateralSchedule",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EligibleCollateralSchedule"
-  },
-  {
-    "path": "#/$defs/RepoMarginSpec/properties/eligible_substitutes/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec/properties/eligible_substitutes/anyOf/1"
-  },
-  {
-    "path": "#/$defs/RepoMarginSpec/properties/margin_call_threshold",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec/properties/margin_call_threshold",
-    "description": "Percentage deviation that triggers a margin call.\n\nE.g., 0.01 = 1% deviation from margin ratio triggers a call.\nIf the current ratio falls below `margin_ratio * (1 - threshold)`,\na margin call is generated.",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/RepoMarginSpec/properties/margin_interest_rate",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec/properties/margin_interest_rate",
-    "description": "Margin interest rate (if applicable).\n\nTypically tied to overnight rates (Fed Funds, SONIA, ESTR).",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/RepoMarginSpec/properties/margin_ratio",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec/properties/margin_ratio",
-    "description": "Margin ratio (e.g., 1.02 = 102% collateralization required).\n\nGMRA typically expresses this as the ratio of Market Value\nof Securities to Purchase Price.",
-    "format": "double"
-  },
-  {
-    "path": "#/$defs/RepoMarginSpec/properties/margin_type",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec/properties/margin_type",
-    "description": "Type of margin mechanism.",
-    "ref": "#/$defs/RepoMarginType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginType"
-  },
-  {
-    "path": "#/$defs/RepoMarginSpec/properties/pays_margin_interest",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec/properties/pays_margin_interest",
-    "description": "Whether margin interest is paid on cash margin transfers.\n\nUnder GMRA, the parties may agree to pay interest on\ncash margin transfers."
-  },
-  {
-    "path": "#/$defs/RepoMarginSpec/properties/settlement_lag",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec/properties/settlement_lag",
-    "description": "Settlement lag for margin transfers (business days).\n\nGMRA standard is typically same-day (0) or next-day (1).",
-    "format": "uint32",
-    "minimum": 0
-  },
-  {
-    "path": "#/$defs/RepoMarginSpec/properties/substitution_allowed",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec/properties/substitution_allowed",
-    "description": "Whether collateral substitution is permitted.\n\nGMRA Paragraph 8 governs substitution rights."
-  },
-  {
-    "path": "#/$defs/RepoMarginType",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginType",
-    "description": "Repo margin type.\n\nDifferent margin mechanisms offer varying levels of protection\nand operational complexity."
-  },
-  {
-    "path": "#/$defs/RepoMarginType/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginType/oneOf/0",
-    "const": "none",
-    "description": "No margining - fixed haircut only.\n\nSimplest approach where the haircut at inception is the only\nprotection mechanism. No margin calls during the life of the repo."
-  },
-  {
-    "path": "#/$defs/RepoMarginType/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginType/oneOf/1",
-    "const": "mark_to_market",
-    "description": "Mark-to-market margining with daily/periodic calls.\n\nCollateral is revalued periodically and margin calls are made\nwhen the coverage ratio falls below the margin ratio."
-  },
-  {
-    "path": "#/$defs/RepoMarginType/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginType/oneOf/2",
-    "const": "net_exposure",
-    "description": "Net exposure margining across a netting set.\n\nMultiple repos with the same counterparty are netted and\nmargin is calculated on the net position."
-  },
-  {
-    "path": "#/$defs/RepoMarginType/oneOf/3",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginType/oneOf/3",
-    "const": "triparty",
-    "description": "Tri-party repo managed by a third-party agent.\n\nA tri-party agent (e.g., Bank of New York Mellon, J.P. Morgan)\nmanages collateral allocation, substitution, and margin calls."
-  },
-  {
-    "path": "#/$defs/RepoType",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoType",
-    "description": "Type of repurchase agreement."
-  },
-  {
-    "path": "#/$defs/RepoType/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoType/oneOf/0",
-    "const": "term",
-    "description": "Term repo with fixed maturity date"
-  },
-  {
-    "path": "#/$defs/RepoType/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoType/oneOf/1",
-    "const": "open",
-    "description": "Open repo that can be terminated with notice"
-  },
-  {
-    "path": "#/$defs/RepoType/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoType/oneOf/2",
-    "const": "overnight",
-    "description": "Overnight repo maturing next business day"
   },
   {
     "path": "#/$defs/ReserveAccountSpec",
@@ -29130,21 +28796,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json#"
   },
   {
-    "path": "#/$defs/Snowball/properties/call_provision",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/call_provision",
-    "description": "Optional Bermudan call provision."
-  },
-  {
-    "path": "#/$defs/Snowball/properties/call_provision/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/call_provision/anyOf/0",
-    "ref": "#/$defs/BermudanCallProvision",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanCallProvision"
-  },
-  {
-    "path": "#/$defs/Snowball/properties/call_provision/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/call_provision/anyOf/1"
-  },
-  {
     "path": "#/$defs/Snowball/properties/coupon_cap",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/coupon_cap",
     "description": "Optional cap on each period coupon.",
@@ -29262,21 +28913,6 @@ export default [
     "description": "Snowball or inverse floater variant.",
     "ref": "#/$defs/SnowballVariant",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/SnowballVariant"
-  },
-  {
-    "path": "#/$defs/Snowball/properties/vol_surface_id",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/vol_surface_id",
-    "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
-  },
-  {
-    "path": "#/$defs/Snowball/properties/vol_surface_id/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/vol_surface_id/anyOf/0",
-    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
-  },
-  {
-    "path": "#/$defs/Snowball/properties/vol_surface_id/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Snowball/properties/vol_surface_id/anyOf/1"
   },
   {
     "path": "#/$defs/SnowballVariant",
@@ -30781,21 +30417,6 @@ export default [
     "format": "double"
   },
   {
-    "path": "#/$defs/Tarn/properties/vol_surface_id",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Tarn/properties/vol_surface_id",
-    "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
-  },
-  {
-    "path": "#/$defs/Tarn/properties/vol_surface_id/anyOf/0",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Tarn/properties/vol_surface_id/anyOf/0",
-    "ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-    "resolvedRef": "https://finstack_quant.dev/schemas/common/1/id.schema.json#"
-  },
-  {
-    "path": "#/$defs/Tarn/properties/vol_surface_id/anyOf/1",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/Tarn/properties/vol_surface_id/anyOf/1"
-  },
-  {
     "path": "#/$defs/TbaTerm",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/TbaTerm",
     "description": "TBA term enumeration (original loan term)."
@@ -31946,13 +31567,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/VarianceSwap/properties/previous_close_date/anyOf/1"
   },
   {
-    "path": "#/$defs/VarianceSwap/properties/price_series_policy",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/VarianceSwap/properties/price_series_policy",
-    "description": "Corporate-action policy applied to all historical price series.\n\nThe selected policy is declarative: input series must already conform to\nit. `Adjusted` is appropriate for single-stock variance where splits\nmust not create artificial returns; `Raw` is explicit for official index\nlevels or contracts whose calculation agent retains raw observations.",
-    "ref": "#/$defs/EquityPriceSeriesPolicy",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityPriceSeriesPolicy"
-  },
-  {
     "path": "#/$defs/VarianceSwap/properties/realized_var_method",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/VarianceSwap/properties/realized_var_method",
     "default": "close_to_close",
@@ -33083,12 +32697,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanSwaption"
   },
   {
-    "path": "#/properties/BermudanType",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/BermudanType",
-    "ref": "#/$defs/BermudanType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/BermudanType"
-  },
-  {
     "path": "#/properties/BinOp",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/BinOp",
     "ref": "#/$defs/BinOp",
@@ -33851,18 +33459,6 @@ export default [
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityOptionExercise"
   },
   {
-    "path": "#/properties/EquityPathModel",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/EquityPathModel",
-    "ref": "#/$defs/EquityPathModel",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityPathModel"
-  },
-  {
-    "path": "#/properties/EquityPriceSeriesPolicy",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/EquityPriceSeriesPolicy",
-    "ref": "#/$defs/EquityPriceSeriesPolicy",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/EquityPriceSeriesPolicy"
-  },
-  {
     "path": "#/properties/EquityTotalReturnFuture",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/EquityTotalReturnFuture",
     "ref": "#/$defs/EquityTotalReturnFuture",
@@ -34065,12 +33661,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/FxDeltaConvention",
     "ref": "#/$defs/FxDeltaConvention",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConvention"
-  },
-  {
-    "path": "#/properties/FxDeltaConventionKind",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/FxDeltaConventionKind",
-    "ref": "#/$defs/FxDeltaConventionKind",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/FxDeltaConventionKind"
   },
   {
     "path": "#/properties/FxDigitalOption",
@@ -34377,12 +33967,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/ManagementFeeType",
     "ref": "#/$defs/ManagementFeeType",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/ManagementFeeType"
-  },
-  {
-    "path": "#/properties/MarginCallTiming",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/MarginCallTiming",
-    "ref": "#/$defs/MarginCallTiming",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/MarginCallTiming"
   },
   {
     "path": "#/properties/MarginStep",
@@ -34857,24 +34441,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/RepoDayCountWire",
     "ref": "#/$defs/RepoDayCountWire",
     "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoDayCountWire"
-  },
-  {
-    "path": "#/properties/RepoMarginSpec",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/RepoMarginSpec",
-    "ref": "#/$defs/RepoMarginSpec",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginSpec"
-  },
-  {
-    "path": "#/properties/RepoMarginType",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/RepoMarginType",
-    "ref": "#/$defs/RepoMarginType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoMarginType"
-  },
-  {
-    "path": "#/properties/RepoType",
-    "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/properties/RepoType",
-    "ref": "#/$defs/RepoType",
-    "resolvedRef": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RepoType"
   },
   {
     "path": "#/properties/ReserveAccountSpec",

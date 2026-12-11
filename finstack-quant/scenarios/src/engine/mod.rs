@@ -1,6 +1,6 @@
 //! Deterministic scenario execution engine.
 //!
-//! Applies [`ScenarioSpec`] operations to a mutable [`ExecutionContext`] in a
+//! Applies [`ScenarioSpec`](crate::ScenarioSpec) operations to a mutable [`ExecutionContext`] in a
 //! fixed order, flushing market bumps after each operation so later adapters
 //! observe the fully-applied prior state.
 

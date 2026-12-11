@@ -223,7 +223,7 @@ export type DA53269F7F4E59581D652 = string;
  * schedule approach may be used. SIMM is the industry standard for large
  * dealers due to its risk-sensitivity.
  */
-export type DBa856Fef8Baff656E7Ef = "haircut" | "simm" | "schedule" | "internal_model" | "clearing_house";
+export type DBa856Fef8Baff656E7Ef = "haircut" | "simm" | "schedule" | "clearing_house";
 /**
  * Identifies a margin netting set.
  *

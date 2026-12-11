@@ -134,11 +134,6 @@ impl XccyBasisTarget {
         context: &MarketContext,
         global_config: &CalibrationConfig,
     ) -> Result<(DiscountCurve, CalibrationReport)> {
-        if schema_params.method != crate::config::CalibrationMethod::Bootstrap {
-            return Err(finstack_quant_core::Error::Validation(
-                "XCCY basis calibration supports only Bootstrap; GlobalSolve is unsupported".into(),
-            ));
-        }
         let domestic_discount = context.get_discounting(&schema_params.domestic_discount_id)?;
 
         let config = global_config.clone();
@@ -439,7 +434,6 @@ mod xccy_quote_calibration_tests {
             fx_spot: 1.10,
             domestic_discount_id: CurveId::new("USD-OIS"),
             rate_anchor_collateral: Default::default(),
-            method: crate::config::CalibrationMethod::Bootstrap,
             interpolation: InterpStyle::Linear,
             extrapolation: ExtrapolationPolicy::Flat,
             conventions: crate::config::RatesStepConventions {

@@ -96,8 +96,7 @@ pub(crate) fn initial_principal_sign(side: PayReceive) -> f64 {
 /// The leg's schedule, curves, spread, lags and compounding are a canonical
 /// [`FloatLegSpec`]; the leg currency is `notional`'s currency. A reset lag of
 /// `0` fixes on the business-day-adjusted accrual start; negative reset lags are rejected.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct XccySwapLeg {
     /// Leg notional in the leg currency.
@@ -119,8 +118,8 @@ pub struct XccySwapLeg {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct XccySwap {
     /// Unique identifier for this instrument.

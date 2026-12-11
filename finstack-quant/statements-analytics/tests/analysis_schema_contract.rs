@@ -1,16 +1,12 @@
 //! Generated statements-analytics schemas describe exactly what serde writes.
 //!
 //! Covers the contracts with a custom wire shape: non-finite `f64` sentinels
-//! (forecast metrics, explanation values) and the validating `try_from` PD
-//! curve. Each value is serialized, validated against the schema the registry
+//! (forecast metrics, explanation values). Each value is serialized, validated against the schema the registry
 //! publishes for its type (a root artifact or a `$defs` entry of one) and read
 //! back.
 
-use finstack_quant_statements_analytics::analysis::{
-    Explanation, RatingPdMap, RawPdCurve, backtest_forecast,
-};
+use finstack_quant_statements_analytics::analysis::{Explanation, backtest_forecast};
 use finstack_quant_statements_analytics::schema::ARTIFACTS;
-use indexmap::IndexMap;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -79,14 +75,4 @@ fn explanation_with_non_finite_values_validates() {
     }))
     .expect("explanation deserializes");
     assert_wire_matches_schema("Explanation", &explanation);
-}
-
-#[test]
-fn rating_pd_map_validates_through_its_raw_curve_wire() {
-    let mut curves = IndexMap::new();
-    curves.insert(
-        "BB".to_string(),
-        RawPdCurve::new("BB", vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.09)]).expect("curve"),
-    );
-    assert_wire_matches_schema("RatingPdMap", &RatingPdMap::new(curves));
 }

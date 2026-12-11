@@ -23,7 +23,6 @@ pub(crate) fn default_staging_config() -> StagingConfig {
 pub(crate) fn default_ecl_config() -> EclConfig {
     EclConfig {
         bucket_width_years: 0.25,
-        staging: default_staging_config(),
         lgd_type: LgdType::PointInTime,
         ttc_lgd: None,
         downturn_lgd: None,

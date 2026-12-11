@@ -580,7 +580,6 @@ fn forward_preflight_requires_quotes() {
             base_date,
             index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
             discount_curve_id: "USD-OIS".into(),
-            method: Default::default(),
             interpolation: Default::default(),
             extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
             conventions: Default::default(),

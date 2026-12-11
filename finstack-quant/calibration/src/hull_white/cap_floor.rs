@@ -473,8 +473,7 @@ pub(super) fn solve_cap_floor_sigma_for_fixed_kappa(
 /// On the wire an omitted `frequency` is [`SwapFrequency::default`]
 /// (semi-annual); every other field is required and unknown fields are
 /// rejected. Numeric bounds are validated when the bootstrap runs.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PiecewiseSigmaCalibrationConfig {
     /// Required positive maximum implied-normal-volatility error in decimal rate units.

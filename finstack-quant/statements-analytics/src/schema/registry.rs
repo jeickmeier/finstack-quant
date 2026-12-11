@@ -1,11 +1,4 @@
-//! Schema registry for the statements-analytics crate.
-//!
-//! Every root serde contract the bindings exchange with a host is registered
-//! here; the types it embeds are emitted as `$defs` of those roots. The
-//! `gen_statements_analytics_schemas` binary writes one JSON Schema per
-//! entry, and the WASM package generates its TypeScript declarations from
-//! them. Render an entry with
-//! [`SchemaArtifact::generate`](finstack_quant_core::schema::SchemaArtifact::generate).
+//! The statements-analytics schema registry and its external definitions.
 
 use finstack_quant_core::Result;
 use finstack_quant_core::schema::{
@@ -22,7 +15,7 @@ use serde_json::Value;
 const EXTERNAL_DEFINITIONS: &[ExternalSchemaDefinition] = &[
     ExternalSchemaDefinition::new::<FinancialModelSpec>(
         "FinancialModelSpec",
-        "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
+        finstack_quant_statements::statements_schema_id!("financial_model_spec.schema.json"),
     ),
     ExternalSchemaDefinition::new::<InstrumentJson>(
         "InstrumentJson",
@@ -30,11 +23,11 @@ const EXTERNAL_DEFINITIONS: &[ExternalSchemaDefinition] = &[
     ),
     ExternalSchemaDefinition::new::<NormalizationConfig>(
         "NormalizationConfig",
-        "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json",
+        finstack_quant_statements::statements_schema_id!("normalization_config.schema.json"),
     ),
     ExternalSchemaDefinition::new::<StatementResult>(
         "StatementResult",
-        "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
+        finstack_quant_statements::statements_schema_id!("statement_result.schema.json"),
     ),
     ExternalSchemaDefinition::new::<ValuationResult>(
         "ValuationResult",
@@ -58,34 +51,30 @@ pub fn package_schema(schema: &mut Value) -> Result<()> {
 }
 
 use crate::{
-    analysis::BridgeChart, analysis::CapexReconciliation, analysis::CapitalStructureSummary,
+    analysis::BridgeChart, analysis::CapitalStructureSummary,
     analysis::CapitalStructureSummaryConfig, analysis::CeclConfig, analysis::CeclResult,
     analysis::CorporateAnalysis, analysis::CorporateAnalysisOptions, analysis::CorporateDcfRequest,
-    analysis::CovenantCushionBinding, analysis::CovenantCushionRow, analysis::CoverageFloorCheck,
-    analysis::CreditAssessment, analysis::CreditAssessmentConfig, analysis::CreditContextReport,
-    analysis::CreditContextSpec, analysis::CreditScoringModel, analysis::DcfDistributionResult,
-    analysis::DcfInputs, analysis::DcfOptions, analysis::DcfProjection,
-    analysis::DcfSensitivityGridResult, analysis::DcfSensitivityGridSpec,
-    analysis::DcfSensitivityShocks, analysis::DcfShockReport, analysis::DependencyTree,
-    analysis::DepreciationReconciliation, analysis::DividendReconciliation, analysis::EclConfig,
-    analysis::EclScenario, analysis::EclScenarioOutcome, analysis::EffectiveTaxRateCheck,
-    analysis::Explanation, analysis::Exposure, analysis::FcfSignCheck, analysis::ForecastMetrics,
-    analysis::GoalSeekResult, analysis::GoalSeekSpec, analysis::GrowthRateConsistency,
+    analysis::CovenantCushionBinding, analysis::CovenantCushionRow, analysis::CreditAssessment,
+    analysis::CreditAssessmentConfig, analysis::CreditContextReport, analysis::CreditContextSpec,
+    analysis::CreditScoringModel, analysis::DcfDistributionResult, analysis::DcfInputs,
+    analysis::DcfOptions, analysis::DcfProjection, analysis::DcfSensitivityGridResult,
+    analysis::DcfSensitivityGridSpec, analysis::DcfSensitivityShocks, analysis::DcfShockReport,
+    analysis::DependencyTree, analysis::EclConfig, analysis::EclScenario,
+    analysis::EclScenarioOutcome, analysis::Explanation, analysis::Exposure,
+    analysis::ForecastMetrics, analysis::GoalSeekResult, analysis::GoalSeekSpec,
     analysis::ImpairedEclResult, analysis::ImpairedEclScenario, analysis::ImpairedExposure,
-    analysis::InterestExpenseReconciliation, analysis::LboDebtFunding, analysis::LboEarnings,
-    analysis::LboExitBridge, analysis::LboFunding, analysis::LboFundingResult,
-    analysis::LboRequest, analysis::LboResult, analysis::LeverageRangeCheck,
-    analysis::LiquidityRunwayCheck, analysis::PeerFilter, analysis::PeerSet, analysis::PeerStats,
-    analysis::RatingPdMap, analysis::RecoveryEvidence, analysis::RecoveryWaterfallReport,
-    analysis::RecoveryWaterfallSpec, analysis::RegressionResult, analysis::RelativeValueReport,
-    analysis::RelativeValueReportConfig, analysis::RelativeValueResult, analysis::ScenarioDiff,
-    analysis::ScenarioResults, analysis::ScenarioSet, analysis::ScoringDimension,
-    analysis::SensitivityResult, analysis::StageResult, analysis::StatementCovenantAssessment,
+    analysis::LboDebtFunding, analysis::LboEarnings, analysis::LboExitBridge, analysis::LboFunding,
+    analysis::LboFundingResult, analysis::LboRequest, analysis::LboResult, analysis::PeerFilter,
+    analysis::PeerSet, analysis::PeerStats, analysis::RecoveryEvidence,
+    analysis::RecoveryWaterfallReport, analysis::RecoveryWaterfallSpec, analysis::RegressionResult,
+    analysis::RelativeValueReport, analysis::RelativeValueReportConfig,
+    analysis::RelativeValueResult, analysis::ScenarioDiff, analysis::ScenarioResults,
+    analysis::ScenarioSet, analysis::ScoringDimension, analysis::SensitivityResult,
+    analysis::StageResult, analysis::StagingConfig, analysis::StatementCovenantAssessment,
     analysis::StatementCovenantForecast, analysis::StatementCovenantSpec,
     analysis::StatementScoringMapping, analysis::StatementValuationCut,
-    analysis::TerminalFcffBasis, analysis::TornadoEntry, analysis::TrendCheck,
-    analysis::VarianceConfig, analysis::WaccInputs, analysis::WeightedEclResult,
-    analysis::WeightedImpairedEclResult, analysis::WorkingCapitalConsistency,
+    analysis::TerminalFcffBasis, analysis::TornadoEntry, analysis::VarianceConfig,
+    analysis::WaccInputs, analysis::WeightedEclResult, analysis::WeightedImpairedEclResult,
     extensions::CorkscrewConfig, extensions::CorkscrewReport, extensions::ScorecardConfig,
     extensions::ScorecardReport, templates::cash_tax::LeveragedTaxNodes,
     templates::cash_tax::LeveragedTaxSpec, templates::real_estate::LeaseSpec,
@@ -103,15 +92,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Bridge chart for a single target metric and period."
     )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        CapexReconciliation,
-        "statements_analytics",
-        "capex_reconciliation",
-        Component,
-        "Verifies that cash-flow-statement capex equals the sum of PP&E additions and intangible additions."
-    )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::bridge_chart_examples),
     finstack_quant_core::schema_artifact!(
         CapitalStructureSummary,
         "statements_analytics",
@@ -119,7 +101,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Debt stack by seniority at one period: leverage and coverage through each payment class, and the maturity wall."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::capital_structure_summary_examples),
     finstack_quant_core::schema_artifact!(
         CapitalStructureSummaryConfig,
         "statements_analytics",
@@ -127,7 +110,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Reporting period and statement nodes for a capital structure summary."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::capital_structure_summary_config_examples),
     finstack_quant_core::schema_artifact!(
         CeclConfig,
         "statements_analytics",
@@ -135,7 +119,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Configuration for CECL (US GAAP ASC 326) calculation."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::cecl_config_examples),
     finstack_quant_core::schema_artifact!(
         CeclResult,
         "statements_analytics",
@@ -143,7 +128,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "CECL result for a single exposure."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::cecl_result_examples),
     finstack_quant_core::schema_artifact!(
         CorkscrewConfig,
         "statements_analytics",
@@ -151,7 +137,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Configuration for corkscrew analysis."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::corkscrew_config_examples),
     finstack_quant_core::schema_artifact!(
         CorkscrewReport,
         "statements_analytics",
@@ -159,7 +146,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Report produced by `CorkscrewExtension::execute`."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::corkscrew_report_examples),
     finstack_quant_core::schema_artifact!(
         CorporateAnalysis,
         "statements_analytics",
@@ -167,7 +155,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Unified analysis result combining statement, equity, and credit perspectives."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::corporate_analysis_examples),
     finstack_quant_core::schema_artifact!(
         CorporateAnalysisOptions,
         "statements_analytics",
@@ -175,15 +164,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Optional dated DCF, borrowing-scoped credit requests, and financial checks for one statement run."
     )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        CoverageFloorCheck,
-        "statements_analytics",
-        "coverage_floor_check",
-        Component,
-        "Flags periods where a coverage ratio (e.g."
-    )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::corporate_analysis_options_examples),
     finstack_quant_core::schema_artifact!(
         CreditContextSpec,
         "statements_analytics",
@@ -191,7 +173,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Explicit same-run borrowing, ratio selections and reference valuations."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::credit_context_spec_examples),
     finstack_quant_core::schema_artifact!(
         CreditContextReport,
         "statements_analytics",
@@ -199,7 +182,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Borrower credit observations and available minima on selected periods."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::credit_context_report_examples),
     finstack_quant_core::schema_artifact!(
         CreditScoringModel,
         "statements_analytics",
@@ -207,7 +191,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Elected statistical credit model and any matching market-equity observation."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::credit_scoring_model_examples),
     finstack_quant_core::schema_artifact!(
         StatementScoringMapping,
         "statements_analytics",
@@ -215,7 +200,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Monetary statement stock and LTM flow sources for a canonical credit score."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::statement_scoring_mapping_examples),
     finstack_quant_core::schema_artifact!(
         CreditAssessmentConfig,
         "statements_analytics",
@@ -223,7 +209,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Explicit statement node bindings for credit assessment ratios and liquidity."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::credit_assessment_config_examples),
     finstack_quant_core::schema_artifact!(
         CreditAssessment,
         "statements_analytics",
@@ -231,7 +218,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Structured credit assessment: gross/net leverage, total/cash/EBITDA-less-CapEx coverage, FCF/Debt, free cash flow, and liquidity plus a per-period trend series."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::credit_assessment_examples),
     finstack_quant_core::schema_artifact!(
         CorporateDcfRequest,
         "statements_analytics",
@@ -239,7 +227,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Named cash-flow and terminal assumptions on an explicit statement valuation cut."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::corporate_dcf_request_examples),
     finstack_quant_core::schema_artifact!(
         StatementValuationCut,
         "statements_analytics",
@@ -247,7 +236,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Effective valuation and information dates and a reporting currency."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::statement_valuation_cut_examples),
     finstack_quant_core::schema_artifact!(
         DcfProjection,
         "statements_analytics",
@@ -255,7 +245,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Authored terminal horizon, cash-flow basis and optional forward remainder."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::dcf_projection_examples),
     finstack_quant_core::schema_artifact!(
         TerminalFcffBasis,
         "statements_analytics",
@@ -263,7 +254,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Explicit annual cash flow or the complete additive trailing forecast."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::terminal_fcff_basis_examples),
     finstack_quant_core::schema_artifact!(
         DcfShockReport,
         "statements_analytics",
@@ -271,7 +263,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Ranked DCF sensitivity pairs preserving unavailable endpoints."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::dcf_shock_report_examples),
     finstack_quant_core::schema_artifact!(
         DcfSensitivityShocks,
         "statements_analytics",
@@ -279,7 +272,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Independent WACC and terminal value assumption shocks."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::dcf_sensitivity_shocks_examples),
     finstack_quant_core::schema_artifact!(
         DcfSensitivityGridSpec,
         "statements_analytics",
@@ -287,7 +281,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Ordered WACC and terminal parameter axes."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::dcf_sensitivity_grid_spec_examples),
     finstack_quant_core::schema_artifact!(
         DcfSensitivityGridResult,
         "statements_analytics",
@@ -295,7 +290,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Rectangular enterprise-value results and unavailable endpoints."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::dcf_sensitivity_grid_result_examples),
     finstack_quant_core::schema_artifact!(
         DcfDistributionResult,
         "statements_analytics",
@@ -303,7 +299,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Coherent repriced Monte Carlo enterprise and equity values by path and quantile."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::dcf_distribution_result_examples),
     finstack_quant_core::schema_artifact!(
         LboRequest,
         "statements_analytics",
@@ -311,7 +308,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Acquisition and exit dates, recognized funding and projected exit assumptions."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::lbo_request_examples),
     finstack_quant_core::schema_artifact!(
         LboResult,
         "statements_analytics",
@@ -319,7 +317,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Reconciled sources and uses and qualified sponsor returns."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::lbo_result_examples),
     finstack_quant_core::schema_artifact!(
         LboEarnings,
         "statements_analytics",
@@ -327,7 +326,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Matched earnings basis and purchase or exit multiple."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::lbo_earnings_examples),
     finstack_quant_core::schema_artifact!(
         LboDebtFunding,
         "statements_analytics",
@@ -335,7 +335,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Actual closing proceeds and contractual opening face."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::lbo_debt_funding_examples),
     finstack_quant_core::schema_artifact!(
         LboFunding,
         "statements_analytics",
@@ -343,7 +344,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Dated closing cash sources and uses."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::lbo_funding_examples),
     finstack_quant_core::schema_artifact!(
         LboFundingResult,
         "statements_analytics",
@@ -351,7 +353,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Reconciled funding gap and identified debt proportions."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::lbo_funding_result_examples),
     finstack_quant_core::schema_artifact!(
         LboExitBridge,
         "statements_analytics",
@@ -359,7 +362,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Signed exit equity and available sized and funded returns."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::lbo_exit_bridge_examples),
     finstack_quant_core::schema_artifact!(
         DcfInputs,
         "statements_analytics",
@@ -367,7 +371,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Headline DCF assumptions: decimal WACC, terminal value, unlevered free cash flow node and optional net-debt override."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::dcf_inputs_examples),
     finstack_quant_core::schema_artifact!(
         DcfOptions,
         "statements_analytics",
@@ -375,7 +380,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Optional configuration for DCF valuation beyond the core WACC/terminal parameters."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::dcf_options_examples),
     finstack_quant_core::schema_artifact!(
         DependencyTree,
         "statements_analytics",
@@ -383,23 +389,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Hierarchical dependency tree structure."
     )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        DepreciationReconciliation,
-        "statements_analytics",
-        "depreciation_reconciliation",
-        Component,
-        "Verifies PP&E(t) = PP&E(t−1) + Capex(t) − D&A(t) − Disposals(t)."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        DividendReconciliation,
-        "statements_analytics",
-        "dividend_reconciliation",
-        Component,
-        "Verifies that dividends on the cash flow statement equal the dividends charged against equity."
-    )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::dependency_tree_examples),
     finstack_quant_core::schema_artifact!(
         EclConfig,
         "statements_analytics",
@@ -407,15 +398,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Configuration for ECL calculation."
     )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        EffectiveTaxRateCheck,
-        "statements_analytics",
-        "effective_tax_rate_check",
-        Component,
-        "Verifies that the effective tax rate (tax expense / pretax income) falls within an expected range."
-    )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::ecl_config_examples),
     finstack_quant_core::schema_artifact!(
         Explanation,
         "statements_analytics",
@@ -423,7 +407,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Detailed explanation of a node's calculation."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::explanation_examples),
     finstack_quant_core::schema_artifact!(
         Exposure,
         "statements_analytics",
@@ -431,15 +416,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "A single credit exposure for ECL computation."
     )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        FcfSignCheck,
-        "statements_analytics",
-        "fcf_sign_check",
-        Component,
-        "Tracks consecutive periods of negative free cash flow and flags at configurable thresholds."
-    )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::exposure_examples),
     finstack_quant_core::schema_artifact!(
         ForecastMetrics,
         "statements_analytics",
@@ -447,7 +425,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Forecast accuracy metrics."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::forecast_metrics_examples),
     finstack_quant_core::schema_artifact!(
         GoalSeekResult,
         "statements_analytics",
@@ -455,7 +434,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Outcome of a `goal_seek` solve."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::goal_seek_result_examples),
     finstack_quant_core::schema_artifact!(
         GoalSeekSpec,
         "statements_analytics",
@@ -463,23 +443,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Driver (single cell, forecast path, or parallel rate curve shift), target (cell or horizon min/max), tolerances, and search bounds of a `goal_seek` solve."
     )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        GrowthRateConsistency,
-        "statements_analytics",
-        "growth_rate_consistency",
-        Component,
-        "Flags line items whose period-over-period growth exceeds configurable upper / lower bounds."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        InterestExpenseReconciliation,
-        "statements_analytics",
-        "interest_expense_reconciliation",
-        Component,
-        "Reconciles interest expense against debt balances or the capital-structure interest schedule."
-    )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::goal_seek_spec_examples),
     finstack_quant_core::schema_artifact!(
         StatementCovenantForecast,
         "statements_analytics",
@@ -487,7 +452,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Qualified forecast, breach evidence and per-period coverage."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::statement_covenant_forecast_examples),
     finstack_quant_core::schema_artifact!(
         StatementCovenantAssessment,
         "statements_analytics",
@@ -495,7 +461,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Effective covenant terms and available evidence by dated period."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::statement_covenant_assessment_examples),
     finstack_quant_core::schema_artifact!(
         StatementCovenantSpec,
         "statements_analytics",
@@ -503,7 +470,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Named covenants, result periods, publication cutoff and units."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::statement_covenant_spec_examples),
     finstack_quant_core::schema_artifact!(
         CovenantCushionBinding,
         "statements_analytics",
@@ -511,7 +479,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Statement node identifiers supplying a covenant's numerator and denominator for cushion and cure sizing."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::covenant_cushion_binding_examples),
     finstack_quant_core::schema_artifact!(
         CovenantCushionRow,
         "statements_analytics",
@@ -519,7 +488,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Per-period covenant headroom, EBITDA cushion, equity cure required, and debt paydown required."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::covenant_cushion_row_examples),
     finstack_quant_core::schema_artifact!(
         RecoveryWaterfallSpec,
         "statements_analytics",
@@ -527,7 +497,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Enterprise-value and EBITDA-multiple recovery waterfall specification with revolver draw, admin cost, and market price assumptions."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::recovery_waterfall_spec_examples),
     finstack_quant_core::schema_artifact!(
         RecoveryWaterfallReport,
         "statements_analytics",
@@ -535,7 +506,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Absolute-priority tranche recovery waterfall across valuation cases with fulcrum detection and market-implied creation multiples."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::credit::recovery_waterfall_report_examples),
     finstack_quant_core::schema_artifact!(
         ImpairedEclResult,
         "statements_analytics",
@@ -543,7 +515,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Signed recovery shortfall and nonnegative credit-impaired allowance."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::impaired_ecl_result_examples),
     finstack_quant_core::schema_artifact!(
         RecoveryEvidence,
         "statements_analytics",
@@ -551,7 +524,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Sourced expected recovery and dated receipt."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::recovery_evidence_examples),
     finstack_quant_core::schema_artifact!(
         ImpairedExposure,
         "statements_analytics",
@@ -559,7 +533,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Sourced carrying exposure, qualified report date, original effective rate and clock."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::impaired_exposure_examples),
     finstack_quant_core::schema_artifact!(
         WeightedImpairedEclResult,
         "statements_analytics",
@@ -567,7 +542,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Weighted impairment and dated recovery scenario contributions."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::weighted_impaired_ecl_result_examples),
     finstack_quant_core::schema_artifact!(
         ImpairedEclScenario,
         "statements_analytics",
@@ -575,7 +551,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Exact scenario probability and its scoped dated expected recovery."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::impaired_ecl_scenario_examples),
     finstack_quant_core::schema_artifact!(
         LeaseSpec,
         "statements_analytics",
@@ -583,23 +560,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Richer lease spec for rent roll generation: - rent steps (explicit bumps) - arbitrary free-rent windows - optional renewal with downtime + probability"
     )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        LeverageRangeCheck,
-        "statements_analytics",
-        "leverage_range_check",
-        Component,
-        "Flags periods where Debt / TTM EBITDA falls outside configurable warning and error ranges."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        LiquidityRunwayCheck,
-        "statements_analytics",
-        "liquidity_runway_check",
-        Component,
-        "Estimates the liquidity runway in months and flags periods that fall below configurable warning and error thresholds."
-    )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::lease_spec_examples),
     finstack_quant_core::schema_artifact!(
         ManagementFeeSpec,
         "statements_analytics",
@@ -607,7 +569,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Management fee specification."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::management_fee_spec_examples),
     finstack_quant_core::schema_artifact!(
         PeerFilter,
         "statements_analytics",
@@ -615,7 +578,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Criteria for filtering companies into a peer set."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::peer_filter_examples),
     finstack_quant_core::schema_artifact!(
         PeerSet,
         "statements_analytics",
@@ -623,7 +587,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "A set of comparable companies with their metrics."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::peer_set_examples),
     finstack_quant_core::schema_artifact!(
         PeerStats,
         "statements_analytics",
@@ -631,7 +596,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Descriptive statistics for a peer set metric."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::peer_stats_examples),
     finstack_quant_core::schema_artifact!(
         PropertyTemplateNodes,
         "statements_analytics",
@@ -639,15 +605,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Standard node ids for a full property operating statement template."
     )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        RatingPdMap,
-        "statements_analytics",
-        "rating_pd_map",
-        Component,
-        "Rating-keyed map of cumulative PD curves."
-    )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::property_template_nodes_examples),
     finstack_quant_core::schema_artifact!(
         RegressionResult,
         "statements_analytics",
@@ -655,7 +614,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "OLS regression result for fair-value estimation."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::regression_result_examples),
     finstack_quant_core::schema_artifact!(
         RelativeValueReport,
         "statements_analytics",
@@ -663,7 +623,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Comps table, peer statistics, regression scatter and composite rich/cheap score of a subject against its filtered peers."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::relative_value_report_examples),
     finstack_quant_core::schema_artifact!(
         RelativeValueReportConfig,
         "statements_analytics",
@@ -671,7 +632,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Peer filter, period basis, scoring dimensions and multiple columns for a relative value report."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::relative_value_report_config_examples),
     finstack_quant_core::schema_artifact!(
         RelativeValueResult,
         "statements_analytics",
@@ -679,7 +641,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Composite relative value result."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::relative_value_result_examples),
     finstack_quant_core::schema_artifact!(
         ScenarioDiff,
         "statements_analytics",
@@ -687,7 +650,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Variance-style diff between two evaluated scenarios."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::scenario_diff_examples),
     finstack_quant_core::schema_artifact!(
         ScenarioResults,
         "statements_analytics",
@@ -695,7 +659,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Evaluated results for all scenarios in a `ScenarioSet`."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::scenario_results_examples),
     finstack_quant_core::schema_artifact!(
         ScenarioSet,
         "statements_analytics",
@@ -703,7 +668,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Registry of named scenarios built on top of a base model."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::scenario_set_examples),
     finstack_quant_core::schema_artifact!(
         ScorecardConfig,
         "statements_analytics",
@@ -711,7 +677,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Configuration for credit scorecard analysis."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::scorecard_config_examples),
     finstack_quant_core::schema_artifact!(
         ScorecardReport,
         "statements_analytics",
@@ -719,7 +686,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Report produced by `CreditScorecardExtension::execute`."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::scorecard_report_examples),
     finstack_quant_core::schema_artifact!(
         ScoringDimension,
         "statements_analytics",
@@ -727,7 +695,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Configuration for a single rich/cheap scoring dimension."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::scoring_dimension_examples),
     finstack_quant_core::schema_artifact!(
         SensitivityResult,
         "statements_analytics",
@@ -735,7 +704,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Results of sensitivity analysis."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::sensitivity_result_examples),
     finstack_quant_core::schema_artifact!(
         StageResult,
         "statements_analytics",
@@ -743,7 +713,17 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "IFRS 9 stage classification with its ordered trigger audit trail."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::stage_result_examples),
+    finstack_quant_core::schema_artifact!(
+        StagingConfig,
+        "statements_analytics",
+        "staging_config",
+        Input,
+        "Configuration for IFRS 9 stage classification."
+    )
+    .with_packager(package_schema)
+    .with_examples(super::ecl::staging_config_examples),
     finstack_quant_core::schema_artifact!(
         TornadoEntry,
         "statements_analytics",
@@ -751,15 +731,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Downside and upside metric impacts for one sensitivity parameter."
     )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        TrendCheck,
-        "statements_analytics",
-        "trend_check",
-        Component,
-        "Flags a metric that has been deteriorating for `lookback_periods` consecutive periods."
-    )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::tornado_entry_examples),
     finstack_quant_core::schema_artifact!(
         VarianceConfig,
         "statements_analytics",
@@ -767,7 +740,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Configuration for variance analysis between two `StatementResult`."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::analysis::variance_config_examples),
     finstack_quant_core::schema_artifact!(
         WaccInputs,
         "statements_analytics",
@@ -775,7 +749,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Capital-structure inputs of a weighted-average cost of capital calculation."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::valuation::wacc_inputs_examples),
     finstack_quant_core::schema_artifact!(
         EclScenario,
         "statements_analytics",
@@ -783,7 +758,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Named cumulative-PD and LGD assumptions with an exact scenario probability."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::ecl_scenario_examples),
     finstack_quant_core::schema_artifact!(
         EclScenarioOutcome,
         "statements_analytics",
@@ -791,7 +767,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "A scenario weight and its measured or unavailable allowance."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::ecl_scenario_outcome_examples),
     finstack_quant_core::schema_artifact!(
         WeightedEclResult,
         "statements_analytics",
@@ -799,15 +776,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Probability-weighted ECL across macro scenarios with the per-scenario audit trail."
     )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        WorkingCapitalConsistency,
-        "statements_analytics",
-        "working_capital_consistency",
-        Component,
-        "Verifies that the change in working capital on the cash flow statement equals the negative delta of net working capital on the balance sheet."
-    )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::ecl::weighted_ecl_result_examples),
     finstack_quant_core::schema_artifact!(
         WorkingCapitalSpec,
         "statements_analytics",
@@ -815,7 +785,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "DSO, DIO, and DPO driver configuration for generating a working-capital and delta-NWC schedule."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::working_capital_spec_examples),
     finstack_quant_core::schema_artifact!(
         WorkingCapitalNodes,
         "statements_analytics",
@@ -823,7 +794,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Generated node identifiers for a working-capital schedule."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::working_capital_nodes_examples),
     finstack_quant_core::schema_artifact!(
         LeveragedTaxSpec,
         "statements_analytics",
@@ -831,7 +803,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "IRC 163(j) interest-limitation and NOL carryforward cash-tax schedule configuration."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::leveraged_tax_spec_examples),
     finstack_quant_core::schema_artifact!(
         LeveragedTaxNodes,
         "statements_analytics",
@@ -839,5 +812,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Generated node identifiers for a leveraged cash-tax schedule."
     )
-    .with_packager(package_schema),
+    .with_packager(package_schema)
+    .with_examples(super::templates::leveraged_tax_nodes_examples),
 ];

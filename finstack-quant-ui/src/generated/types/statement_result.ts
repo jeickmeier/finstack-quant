@@ -323,7 +323,7 @@ export type D_76Adf23Abc095Fd56514 =
         /**
          * The actual non-finite value, encoded as `"nan"`, `"inf"`, or `"-inf"`.
          */
-        value: number | ("nan" | "inf" | "-inf");
+        value: number | ("inf" | "-inf" | "nan");
         [k: string]: unknown;
       };
     }
@@ -4372,10 +4372,6 @@ export interface DD812Cec4E88E45C1B673 {
    * Number of periods evaluated
    */
   num_periods: number;
-  /**
-   * Numeric mode used for evaluation
-   */
-  numeric_mode?: "float64";
   /**
    * Whether parallel evaluation was used
    */

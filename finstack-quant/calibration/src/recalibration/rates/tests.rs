@@ -829,9 +829,6 @@ fn projection_replay_returns_the_accepted_solve_and_rejects_a_shifted_source() {
         currency: Currency::USD,
         index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
         discount_curve_id: CurveId::new("USD-OIS"),
-        method: CalibrationMethod::GlobalSolve {
-            use_analytical_jacobian: false,
-        },
         interpolation: InterpStyle::LogLinear,
         extrapolation: ExtrapolationPolicy::Extend,
         conventions: RatesStepConventions {

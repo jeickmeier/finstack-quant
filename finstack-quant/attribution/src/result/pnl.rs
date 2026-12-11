@@ -2,10 +2,8 @@
 
 use super::types::{AttributionFactor, AttributionMeta, AttributionMethod};
 use crate::{
-    CarryDetail, CorrelationsAttribution, CreditCarryDecomposition, CreditCurvesAttribution,
-    CreditFactorAttribution, CrossFactorDetail, FxAttribution, InflationCurvesAttribution,
-    ModelParamsAttribution, RatesCurvesAttribution, ScalarsAttribution, SensitivityStep,
-    VolAttribution, WaterfallStep,
+    CarryDetail, CreditCarryDecomposition, CreditFactorAttribution, CrossFactorDetail,
+    SensitivityStep, WaterfallStep,
 };
 use finstack_quant_core::config::RoundingContext;
 use finstack_quant_core::dates::Date;
@@ -73,8 +71,7 @@ use serde::{Deserialize, Serialize};
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PnlAttribution {
     /// Total P&L *as reported by this attribution*.
@@ -192,32 +189,8 @@ pub struct PnlAttribution {
     /// Detailed carry decomposition (theta + roll-down).
     pub carry_detail: Option<CarryDetail>,
 
-    /// Detailed rates curves attribution (by curve and tenor).
-    pub rates_detail: Option<RatesCurvesAttribution>,
-
-    /// Detailed credit curves attribution (by curve and tenor).
-    pub credit_detail: Option<CreditCurvesAttribution>,
-
-    /// Detailed inflation curves attribution (by curve, optional tenor).
-    pub inflation_detail: Option<InflationCurvesAttribution>,
-
-    /// Detailed correlations attribution (by curve).
-    pub correlations_detail: Option<CorrelationsAttribution>,
-
-    /// Detailed FX attribution (by currency pair).
-    pub fx_detail: Option<FxAttribution>,
-
-    /// Detailed volatility attribution (by surface).
-    pub vol_detail: Option<VolAttribution>,
-
     /// Detailed cross-factor attribution (by factor-pair label).
     pub cross_factor_detail: Option<CrossFactorDetail>,
-
-    /// Detailed model parameters attribution.
-    pub model_params_detail: Option<ModelParamsAttribution>,
-
-    /// Detailed market scalars attribution.
-    pub scalars_detail: Option<ScalarsAttribution>,
 
     /// Optional credit-factor-hierarchy decomposition of `credit_curves_pnl`.
     ///
@@ -316,68 +289,10 @@ macro_rules! visit_factor_money {
                 }
             }
         }
-        if let Some(detail) = & $($mutability)? $attribution.rates_detail {
-            for money in detail.by_curve.$values().chain(detail.by_tenor.$values()) {
-                $visit("rates_detail", money)?;
-            }
-            $visit("rates_detail.discount_total", & $($mutability)? detail.discount_total)?;
-            $visit("rates_detail.forward_total", & $($mutability)? detail.forward_total)?;
-        }
-        if let Some(detail) = & $($mutability)? $attribution.credit_detail {
-            for money in detail.by_curve.$values().chain(detail.by_tenor.$values()) {
-                $visit("credit_detail", money)?;
-            }
-        }
-        if let Some(detail) = & $($mutability)? $attribution.inflation_detail {
-            for money in detail.by_curve.$values() {
-                $visit("inflation_detail", money)?;
-            }
-            if let Some(by_tenor) = & $($mutability)? detail.by_tenor {
-                for money in by_tenor.$values() {
-                    $visit("inflation_detail.by_tenor", money)?;
-                }
-            }
-        }
-        if let Some(detail) = & $($mutability)? $attribution.correlations_detail {
-            for money in detail.by_curve.$values() {
-                $visit("correlations_detail", money)?;
-            }
-        }
-        if let Some(detail) = & $($mutability)? $attribution.fx_detail {
-            for money in detail.by_pair.$values() {
-                $visit("fx_detail", money)?;
-            }
-        }
-        if let Some(detail) = & $($mutability)? $attribution.vol_detail {
-            for money in detail.by_surface.$values() {
-                $visit("vol_detail", money)?;
-            }
-        }
         if let Some(detail) = & $($mutability)? $attribution.cross_factor_detail {
             $visit("cross_factor_detail.total", & $($mutability)? detail.total)?;
             for money in detail.by_pair.$values() {
                 $visit("cross_factor_detail.by_pair", money)?;
-            }
-        }
-        if let Some(detail) = & $($mutability)? $attribution.model_params_detail {
-            for money in [
-                & $($mutability)? detail.prepayment,
-                & $($mutability)? detail.default_rate,
-                & $($mutability)? detail.recovery_rate,
-                & $($mutability)? detail.conversion_ratio,
-            ].into_iter().flatten() {
-                $visit("model_params_detail", money)?;
-            }
-            for money in detail.other.$values() {
-                $visit("model_params_detail.other", money)?;
-            }
-        }
-        if let Some(detail) = & $($mutability)? $attribution.scalars_detail {
-            for money in detail.dividends.$values()
-                .chain(detail.inflation.$values())
-                .chain(detail.equity_prices.$values())
-                .chain(detail.commodity_prices.$values()) {
-                $visit("scalars_detail", money)?;
             }
         }
         if let Some(detail) = & $($mutability)? $attribution.credit_factor_detail {
@@ -484,15 +399,7 @@ impl PnlAttribution {
             fx_translation_pnl: zero,
             residual: total_pnl, // Initially all P&L is residual
             carry_detail: None,
-            rates_detail: None,
-            credit_detail: None,
-            inflation_detail: None,
-            correlations_detail: None,
-            fx_detail: None,
-            vol_detail: None,
             cross_factor_detail: None,
-            model_params_detail: None,
-            scalars_detail: None,
             credit_factor_detail: None,
             credit_carry_decomposition: None,
             waterfall_steps: Vec::new(),

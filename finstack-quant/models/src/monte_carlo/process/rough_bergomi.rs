@@ -89,14 +89,16 @@ use super::super::traits::{PathState, StateKey, StochasticProcess};
 use crate::monte_carlo::traits::ProcessMetadata;
 use finstack_quant_core::market_data::term_structures::ForwardVarianceCurve;
 use finstack_quant_core::math::fractional::HurstExponent;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_ROUGH_BERGOMI_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
 
 /// rBergomi model parameters.
 ///
 /// Encapsulates all inputs required to define the rough Bergomi dynamics.
 /// Serialization carries the forward variance curve `xi`; it is required on
 /// deserialization.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RoughBergomiParams {
     /// Risk-free rate (annual, continuously compounded).
@@ -191,18 +193,28 @@ impl RoughBergomiParams {
 /// fractional noise integration.
 #[derive(Debug, Clone)]
 pub struct RoughBergomiProcess {
+    id: u64,
     params: RoughBergomiParams,
 }
 
 impl RoughBergomiProcess {
     /// Create a new rBergomi process from validated parameters.
     pub fn new(params: RoughBergomiParams) -> Self {
-        Self { params }
+        Self {
+            id: NEXT_ROUGH_BERGOMI_PROCESS_ID.fetch_add(1, Ordering::Relaxed),
+            params,
+        }
     }
 
     /// Get a reference to the process parameters.
     pub fn params(&self) -> &RoughBergomiParams {
         &self.params
+    }
+
+    /// Monotonic identity for O(1) discretization cache matching.
+    #[inline]
+    pub(crate) fn id(&self) -> u64 {
+        self.id
     }
 }
 
@@ -239,6 +251,7 @@ impl StochasticProcess for RoughBergomiProcess {
         Ok(())
     }
 
+    #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         state.set_key(StateKey::Spot, x[0]);
     }

@@ -303,9 +303,6 @@ it("edits stored FX entries and scalar prices while preserving populated unopene
       {
         id: "EURUSD-DELTA-VOL",
         pair: { base: "EUR", quote: "USD" },
-        delta_convention: "forward_unadjusted",
-        atm_convention: "delta_neutral_straddle",
-        butterfly_convention: "smile",
         expiries: [1],
         atm_vols: [0.08],
         rr_25d: [0.01],

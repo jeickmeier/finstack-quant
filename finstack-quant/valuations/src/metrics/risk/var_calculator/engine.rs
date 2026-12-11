@@ -29,8 +29,7 @@ use finstack_quant_valuations_core::metrics::risk::{VarConfig, VarMethod};
 /// definition: the R type-7 / numpy-default linear-interpolated empirical
 /// quantile function (see [`VarResult::from_distribution`]). This guarantees
 /// the two measures are mutually consistent.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarResult {
     /// Value-at-Risk at specified confidence level.

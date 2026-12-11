@@ -40,8 +40,7 @@ const EQUITY_SENSITIVE_ABOVE: f64 = 0.80;
 /// 80 delta. Managers do not agree on the cutoffs: these are the bands Putnam and
 /// Lord Abbett publish, and MSCI uses thirds. See
 /// `docs/REFERENCES.md#convertible-delta-bands`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConvertibleRegime {
     /// Hedge ratio below 0.40: value follows the bond floor and the issuer's credit.
@@ -75,8 +74,7 @@ impl ConvertibleRegime {
 }
 
 /// A convertible at one share price: a row of a [`ConvertibleSpotLadder`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConvertibleSpotRow {
     /// Share price of this row, in the bond's currency.
@@ -110,17 +108,13 @@ pub struct ConvertibleSpotRow {
 }
 
 /// A convertible at a ladder of share prices. Returned by [`convertible_spot_ladder`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConvertibleSpotLadder {
     /// Identifier of the bond.
     pub instrument_id: String,
     /// Valuation date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Currency of the bond, which every money field is in.
     pub currency: Currency,

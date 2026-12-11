@@ -125,6 +125,7 @@ impl ShortRateTree {
         }
         let mut candidate = Self::new(self.config.clone());
         candidate.time_steps = (0..=self.config.steps).map(|i| i as f64 * dt).collect();
+        let mut target_dfs = Vec::with_capacity(self.config.steps + 1);
         for &time in &candidate.time_steps {
             let target = discount_curve.df(time)?;
             if !target.is_finite() || target <= 0.0 {
@@ -132,12 +133,13 @@ impl ShortRateTree {
                     "short-rate tree discount factor must be finite and positive at time {time}, got {target}"
                 )));
             }
+            target_dfs.push(target);
         }
 
         let mut rates = vec![Vec::new(); self.config.steps + 1];
 
         match self.config.model {
-            ShortRateModel::HoLee => candidate.calibrate_ho_lee(&mut rates, discount_curve, dt)?,
+            ShortRateModel::HoLee => candidate.calibrate_ho_lee(&mut rates, &target_dfs, dt)?,
             ShortRateModel::BlackDermanToy => {
                 if self.config.mean_reversion != 0.0 {
                     return Err(Error::Validation(format!(
@@ -147,7 +149,7 @@ impl ShortRateTree {
                         self.config.mean_reversion
                     )));
                 }
-                candidate.calibrate_bdt(&mut rates, discount_curve, dt)?;
+                candidate.calibrate_bdt(&mut rates, &target_dfs, dt)?;
             }
             ShortRateModel::BlackKarasinski => {
                 if self.config.volatility <= 0.0 {
@@ -164,7 +166,7 @@ impl ShortRateTree {
                          without mean reversion"
                     )));
                 }
-                candidate.calibrate_bk_trinomial(&mut rates, discount_curve, dt, kappa)?;
+                candidate.calibrate_bk_trinomial(&mut rates, &target_dfs, dt, kappa)?;
             }
         }
 

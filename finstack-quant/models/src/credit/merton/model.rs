@@ -22,8 +22,7 @@ use super::{AssetDynamics, MertonBarrierType};
 /// Deserialization is routed through [`MertonModel::new`] via
 /// `RawMertonModel`, so a model loaded from JSON satisfies exactly the same
 /// invariants as one built in Rust. Unknown fields are rejected.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawMertonModel")]
 pub struct MertonModel {
     /// Current firm asset value `V_0`, in the issuer's reporting currency.
@@ -54,9 +53,8 @@ pub struct MertonModel {
 /// [`MertonModel`] exactly, so the JSON representation is identical.
 /// Unknown fields are rejected, so a misspelled parameter fails instead of
 /// being silently ignored.
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "MertonModel"))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "MertonModel")]
 #[serde(deny_unknown_fields)]
 struct RawMertonModel {
     /// Current firm asset value `V_0`, in the issuer's reporting currency.

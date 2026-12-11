@@ -10,9 +10,8 @@
 #![allow(clippy::expect_used)]
 
 use finstack_quant_attribution::{
-    AttributionEnvelope, AttributionMethod, AttributionSpec, CreditFactorDetailOptions,
-    ReturnContributionFactor, ReturnContributionPosition, ReturnContributionSpec,
-    ReturnContributionWeighting,
+    AttributionEnvelope, AttributionMethod, AttributionSpec, ReturnContributionFactor,
+    ReturnContributionPosition, ReturnContributionSpec, ReturnContributionWeighting,
 };
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;

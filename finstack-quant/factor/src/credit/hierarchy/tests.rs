@@ -118,16 +118,11 @@ fn credit_factor_model_round_trips_json() {
 }
 
 #[test]
-fn strict_loader_fuses_schema_deserialization_and_validation() {
+fn from_json_enforces_schema_and_validation() {
     let model = minimal_model();
-    let bytes = serde_json::to_vec(&model).expect("serialize model");
-    let (loaded, report) = CreditFactorModel::from_slice_strict(
-        &bytes,
-        &finstack_quant_core::contract::LoadLimits::default(),
-    )
-    .expect("valid model");
+    let json = serde_json::to_string(&model).expect("serialize model");
+    let loaded = CreditFactorModel::from_json(&json).expect("valid model");
     assert_eq!(loaded.schema, CreditFactorModelSchema::CreditFactorModel);
-    assert!(report.diagnostics.is_empty());
 
     let base = serde_json::to_value(model).expect("serialize fixture");
     for schema in [
@@ -147,11 +142,7 @@ fn strict_loader_fuses_schema_deserialization_and_validation() {
             }
         }
         assert!(
-            CreditFactorModel::from_slice_strict(
-                &serde_json::to_vec(&value).expect("serialize fixture"),
-                &finstack_quant_core::contract::LoadLimits::default(),
-            )
-            .is_err(),
+            CreditFactorModel::from_json(&value.to_string()).is_err(),
             "invalid schema must fail"
         );
     }
@@ -159,11 +150,7 @@ fn strict_loader_fuses_schema_deserialization_and_validation() {
     let mut invalid = base;
     invalid["hierarchy"]["levels"] = serde_json::json!(["rating", "rating"]);
     assert!(
-        CreditFactorModel::from_slice_strict(
-            &serde_json::to_vec(&invalid).expect("serialize fixture"),
-            &finstack_quant_core::contract::LoadLimits::default(),
-        )
-        .is_err(),
+        CreditFactorModel::from_json(&invalid.to_string()).is_err(),
         "semantic validation must run"
     );
 }

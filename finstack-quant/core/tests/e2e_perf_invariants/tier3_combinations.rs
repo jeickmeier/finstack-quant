@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use crate::market_data::hierarchy_json::HierarchyJson;
 use finstack_quant_core::canonical::{content_hash, to_canonical_bytes};
 use finstack_quant_core::cashflow::{npv, xirr};
 use finstack_quant_core::contract::{LoadLimits, check_json_limits, parse_json_value};
@@ -15,9 +16,7 @@ use finstack_quant_core::dates::{
 use finstack_quant_core::expr::{BinOp, CompiledExpr, Expr, Function, SimpleContext};
 use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump, MarketDataTarget};
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
-use finstack_quant_core::market_data::hierarchy::{
-    HierarchyTarget, MarketDataHierarchy, TagFilter, TagPredicate,
-};
+use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, TagFilter, TagPredicate};
 use finstack_quant_core::market_data::scalars::{
     MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
 };
@@ -697,7 +696,7 @@ fn t3_fa7_fa7_hierarchy_tag_resolution_driving_market_context_bumps() {
         VolQuoteType::BlackLognormal,
     )
     .expect("vs");
-    let hier = MarketDataHierarchy::builder()
+    let hier = HierarchyJson::default()
         .add_node("Rates")
         .targets([
             MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS")),
@@ -711,9 +710,9 @@ fn t3_fa7_fa7_hierarchy_tag_resolution_driving_market_context_bumps() {
         ])
         .add_node("Credit/Tech")
         .tag("sector", "Tech")
-        .target(MarketDataTarget::HazardCurve(CurveId::new("AAPL-HZD")))
+        .targets([MarketDataTarget::HazardCurve(CurveId::new("AAPL-HZD"))])
         .add_node("Equity")
-        .target(MarketDataTarget::VolSurface(CurveId::new("EQ-VOL")))
+        .targets([MarketDataTarget::VolSurface(CurveId::new("EQ-VOL"))])
         .build()
         .expect("hier");
 
@@ -852,9 +851,9 @@ fn t3_fa7_fa8_market_context_condition_bump_and_canonical_digest() {
         prov.set_quotes(&[(Currency::EUR, Currency::USD, 1.08)])
             .expect("q");
         let fx = Arc::new(FxMatrix::new(prov, Some(Currency::USD)));
-        let hier = MarketDataHierarchy::builder()
+        let hier = HierarchyJson::default()
             .add_node("Rates")
-            .target(MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS")))
+            .targets([MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS"))])
             .build()
             .expect("h");
 

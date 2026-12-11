@@ -10,8 +10,7 @@ use serde::{Deserialize, Serialize};
 /// Edits are applied together by [`FinancialModelSpec::apply_edits`]: either
 /// every edit commits and the edited model passes runnable-model validation,
 /// or the model is left unchanged.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "edit", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ModelEdit {
     /// Add a new node. The node's id must not already be defined.
@@ -34,16 +33,13 @@ pub enum ModelEdit {
         /// Node that takes the observation.
         node_id: NodeId,
         /// Period of the model timeline the observation belongs to.
-        #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+        #[schemars(with = "String")]
         period: PeriodId,
         /// Finite scalar, or `Money` in the node's currency.
         value: AmountOrScalar,
         /// Date the observation was published. `None` clears a stored date.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
         availability_date: Option<Date>,
     },
     /// Remove one explicit observation and its availability date, leaving the
@@ -52,7 +48,7 @@ pub enum ModelEdit {
         /// Node that holds the observation.
         node_id: NodeId,
         /// Period whose observation is removed.
-        #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+        #[schemars(with = "String")]
         period: PeriodId,
     },
     /// Set the formula of a Calculated or Mixed node.

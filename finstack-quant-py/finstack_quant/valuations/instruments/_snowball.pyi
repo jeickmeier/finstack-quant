@@ -12,7 +12,7 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import BermudanCallProvision, InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class Snowball(_FactoryOnly):
     """Structured note with contractual observation and redemption rules.
@@ -478,36 +478,6 @@ class Snowball(_FactoryOnly):
         ...
 
     @property
-    def vol_surface_id(self) -> str | None:
-        """Read the contract's vol surface id.
-
-        Returns
-        -------
-        str | None
-            Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
-    def call_provision(self) -> dict[str, object] | str | None:
-        """Read the contract's call provision.
-
-        Returns
-        -------
-        dict[str, object] | str | None
-            Optional Bermudan call provision.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def day_count(self) -> DayCount:
         """Read the contract's day count.
 
@@ -798,46 +768,6 @@ class SnowballBuilder(_FactoryOnly):
         ----------
         value : str
             Discount curve ID.
-
-        Returns
-        -------
-        SnowballBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def vol_surface_id(self, value: str | None) -> SnowballBuilder:
-        """Set the contract's vol surface id.
-
-        Parameters
-        ----------
-        value : str | None
-            Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios.
-
-        Returns
-        -------
-        SnowballBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def call_provision(self, value: BermudanCallProvision | None) -> SnowballBuilder:
-        """Set the contract's call provision.
-
-        Parameters
-        ----------
-        value : BermudanCallProvision | None
-            Optional Bermudan call provision.
 
         Returns
         -------

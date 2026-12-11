@@ -162,7 +162,6 @@ def statement_tearsheet(
         eyebrow="Statement Review",
         title=title or "Financial Statements",
         subtitle=subtitle if subtitle is not None else auto_subtitle,
-        meta_lines=view.meta_lines(),
         kpis=kpis,
         sections=secs,
         generated=generated,

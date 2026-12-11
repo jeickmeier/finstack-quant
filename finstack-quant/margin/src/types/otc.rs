@@ -17,8 +17,7 @@ use finstack_quant_core::money::Money;
 /// qualifying, including high-yield sectors represented by SIMM buckets 7-12.
 /// Credit non-qualifying is reserved for securitizations and other exposures
 /// governed by the non-qualifying risk class.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 #[serde(tag = "risk_class", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum SimmCreditClassification {
@@ -112,8 +111,7 @@ impl<'de> serde::Deserialize<'de> for SimmCreditClassification {
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OtcMarginSpec {
     /// Full CSA specification (for bilateral trades)
@@ -215,7 +213,6 @@ impl OtcMarginSpec {
                     .to_im_params(ImMethodology::ClearingHouse, currency)?,
             ),
             eligible_collateral,
-            call_timing: registry.defaults.timing.ccp.clone(),
             collateral_curve_id: finstack_quant_core::types::CurveId::new(format!(
                 "{}-OIS",
                 currency

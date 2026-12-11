@@ -25,7 +25,6 @@ def test_almgren_chriss_model_returns_typed_estimate() -> None:
         bid=99.9,
         ask=100.1,
         avg_daily_volume=1_000_000.0,
-        avg_trade_size=1.0,
         spread_volatility=0.0,
     )
     calibrated = AlmgrenChrissModel.from_profile(profile, 0.02)
@@ -88,7 +87,6 @@ def test_impact_models_round_trip_and_trade() -> None:
         bid=99.95,
         ask=100.05,
         avg_daily_volume=1_000_000.0,
-        avg_trade_size=500.0,
         spread_volatility=0.0002,
     )
     assert profile.spread == pytest.approx(0.1)

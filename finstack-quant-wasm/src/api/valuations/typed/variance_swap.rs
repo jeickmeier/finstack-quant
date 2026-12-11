@@ -85,9 +85,6 @@ getters!(JsVarianceSwap, "VarianceSwap", |i| {
     /// Read the contract's trading days per year.
     /// @returns Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR (252).
     trading_days_per_year as tradingDaysPerYear: "number" => json(i.trading_days_per_year),
-    /// Read the contract's price series policy.
-    /// @returns Corporate-action policy applied to all historical price series. The selected policy is declarative: input series must already conform to it. Adjusted is appropriate for single-stock variance where splits must not create artificial returns; Raw is explicit for official index levels or contracts whose calculation agent retains raw observations.
-    price_series_policy as priceSeriesPolicy: "generated.valuations.VarianceSwap['price_series_policy']" => json(i.price_series_policy),
     /// Read the contract's open series id.
     /// @returns Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     open_series_id as openSeriesId: "string | null" => opt_text(i.open_series_id),
@@ -214,11 +211,6 @@ setters!(JsVarianceSwapBuilder, "VarianceSwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     trading_days_per_year as tradingDaysPerYear: "number" => js_f64,
-    /// Set the contract's price series policy.
-    /// @param value - Corporate-action policy applied to all historical price series. The selected policy is declarative: input series must already conform to it. Adjusted is appropriate for single-stock variance where splits must not create artificial returns; Raw is explicit for official index levels or contracts whose calculation agent retains raw observations.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    price_series_policy as priceSeriesPolicy: "generated.valuations.VarianceSwap['price_series_policy']" => js_wire,
     /// Set the contract's open series id.
     /// @param value - Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     /// @returns The active builder.

@@ -58,7 +58,7 @@ class ArrowTable(_FactoryOnly):
     >>> portfolio, _ = Portfolio.from_materialization(json.dumps(bundle))
     >>> table = value_portfolio(portfolio, MarketContext()).to_arrow()
     >>> (len(table), table.shape, table.column_names())
-    (0, (0, 10), ['position_id', 'entity_id', 'value_native', 'value_base', 'currency_native', 'currency_base', 'fx_rate', 'fx_triangulated', 'risk_metrics_complete', 'risk_error'])
+    (0, (0, 14), ['position_id', 'entity_id', 'value_native', 'value_base', 'currency_native', 'currency_base', 'fx_rate', 'fx_triangulated', 'risk_metrics_complete', 'risk_error', 'risk_error_kind', 'failed_metric', 'withheld_metrics', 'inapplicable_metrics'])
     >>> import pickle
     >>> pickle.loads(pickle.dumps(table)) == table
     True

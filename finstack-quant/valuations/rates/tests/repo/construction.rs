@@ -5,7 +5,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
-use finstack_quant_valuations_rates::repo::{Repo, RepoType};
+use finstack_quant_valuations_rates::repo::Repo;
 use rust_decimal::Decimal;
 
 #[test]
@@ -25,7 +25,6 @@ fn test_overnight_repo_factory() {
     .unwrap();
 
     assert_eq!(repo.id.as_str(), "REPO_ON_001");
-    assert_eq!(repo.repo_type, RepoType::Overnight);
     assert_eq!(repo.start_date, start_date);
     assert!(repo.maturity > start_date, "Maturity must be after start");
     assert_eq!(repo.cash_amount.amount(), 1_000_000.0);
@@ -54,7 +53,6 @@ fn test_term_repo_factory() {
     .expect("Repo construction should succeed");
 
     assert_eq!(repo.id.as_str(), "REPO_TERM_001");
-    assert_eq!(repo.repo_type, RepoType::Term);
     assert_eq!(repo.start_date, start_date);
     assert_eq!(repo.maturity, maturity);
     assert_eq!(repo.cash_amount.amount(), 2_000_000.0);
@@ -81,7 +79,6 @@ fn test_open_repo_factory() {
     )
     .expect("Repo construction should succeed");
 
-    assert_eq!(repo.repo_type, RepoType::Open);
     assert_eq!(repo.start_date, start_date);
     assert_eq!(repo.maturity, initial_maturity);
 }
@@ -97,12 +94,10 @@ fn test_builder_with_all_fields() {
         .repo_rate(Decimal::try_from(0.055).expect("valid decimal"))
         .start_date(date(2025, 1, 10))
         .maturity(date(2025, 7, 10))
-        .repo_type(RepoType::Term)
         .haircut(0.025)
         .day_count(DayCount::Act365F)
         .business_day_convention(BusinessDayConvention::ModifiedFollowing)
         .calendar_id_opt(Some("nyse".into()))
-        .triparty(true)
         .discount_curve_id("USD-OIS".into())
         .attributes(
             Attributes::new()
@@ -126,7 +121,6 @@ fn test_builder_with_all_fields() {
         repo.business_day_convention,
         BusinessDayConvention::ModifiedFollowing
     );
-    assert!(repo.triparty);
     assert!(repo.attributes.has_tag("funding"));
     assert!(repo.attributes.has_tag("bilateral"));
     assert_eq!(repo.attributes.get_meta("desk"), Some("rates_trading"));
@@ -144,8 +138,6 @@ fn test_builder_minimal_fields() {
         .start_date(date(2025, 1, 15))
         .maturity(date(2025, 4, 15))
         .haircut(0.02)
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act360)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))
@@ -156,8 +148,6 @@ fn test_builder_minimal_fields() {
 
     // Check values are set correctly
     assert_eq!(repo.haircut, 0.02);
-    assert_eq!(repo.repo_type, RepoType::Term);
-    assert!(!repo.triparty);
 }
 
 #[test]
@@ -297,28 +287,6 @@ fn test_overnight_repo_business_day_adjustment() {
 }
 
 #[test]
-fn test_repo_type_display() {
-    assert_eq!(RepoType::Term.to_string(), "term");
-    assert_eq!(RepoType::Open.to_string(), "open");
-    assert_eq!(RepoType::Overnight.to_string(), "overnight");
-}
-
-#[test]
-fn test_repo_type_from_str() {
-    use std::str::FromStr;
-
-    assert_eq!(RepoType::from_str("term").unwrap(), RepoType::Term);
-    assert_eq!(RepoType::from_str("open").unwrap(), RepoType::Open);
-    assert_eq!(
-        RepoType::from_str("overnight").unwrap(),
-        RepoType::Overnight
-    );
-    assert!(RepoType::from_str("TERM").is_err());
-
-    assert!(RepoType::from_str("invalid").is_err());
-}
-
-#[test]
 fn test_attributes_tagging() {
     let collateral = treasury_collateral();
 
@@ -330,8 +298,6 @@ fn test_attributes_tagging() {
         .start_date(date(2025, 1, 15))
         .maturity(date(2025, 4, 15))
         .haircut(0.02)
-        .repo_type(RepoType::Term)
-        .triparty(false)
         .day_count(DayCount::Act360)
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(Some("target2".into()))

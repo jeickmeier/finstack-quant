@@ -271,10 +271,8 @@ PROFILE = {
     "bid": 99.95,
     "ask": 100.05,
     "avg_daily_volume": 1_000_000.0,
-    "avg_trade_size": 500.0,
     "spread_volatility": 0.0002,
     "spread_volatility_kind": "relative",
-    "observation_days": 20,
 }
 TENORS = [1.0, 2.0, 5.0, 10.0]
 YIELDS = [
@@ -325,10 +323,8 @@ def _profile() -> liquidity.LiquidityProfile:
         bid=PROFILE["bid"],
         ask=PROFILE["ask"],
         avg_daily_volume=PROFILE["avg_daily_volume"],
-        avg_trade_size=PROFILE["avg_trade_size"],
         spread_volatility=PROFILE["spread_volatility"],
         spread_volatility_kind=PROFILE["spread_volatility_kind"],
-        observation_days=PROFILE["observation_days"],
     )
 
 
@@ -656,7 +652,6 @@ def _factor_cases() -> dict[str, Callable[[], Any]]:
             factor_credit.VolHorizon.n_steps(5).n,
             factor_credit.VolHorizon.parse('{"n_steps": 3}').kind,
             factor_credit.VolHorizon.one_step().kind,
-            factor_credit.VolHorizon.unconditional().kind,
         ],
         "factor.covariance_matrix": lambda: [
             matrix().variance("rates"),
@@ -827,9 +822,6 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
             [0.10, 0.11],
             [0.01, 0.012],
             [0.002, 0.003],
-            delta_convention="forward_unadjusted",
-            atm_convention="delta_neutral_straddle",
-            butterfly_convention="smile",
         )
 
     greeks = lambda: models.bs_greeks(_gbm("call"))  # noqa: E731

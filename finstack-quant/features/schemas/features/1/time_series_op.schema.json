@@ -2,6 +2,10 @@
   "$id": "https://finstack_quant.dev/schemas/features/1/time_series_op.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Supported time-series transform operation.",
+  "examples": [
+    "returns",
+    "rolling_mean"
+  ],
   "oneOf": [
     {
       "const": "returns",

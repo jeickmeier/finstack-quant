@@ -25,8 +25,9 @@ use std::{fmt, str::FromStr};
 /// path and the univariate z-score path. The default,
 /// `HigherIsCheap`, matches the historical regression-path convention
 /// (positive residual = actual spread above fitted fair spread = cheap).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ScoreDirection {
     /// Higher Y than peers means the subject is cheap (spread-like metrics).
@@ -51,8 +52,7 @@ impl FromStr for ScoreDirection {
 }
 
 /// Configuration for a single rich/cheap scoring dimension.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScoringDimension {
     /// Human-readable label (e.g., "Spread vs Leverage").
@@ -83,8 +83,7 @@ impl ScoringDimension {
 }
 
 /// Identifies which metric to extract from CompanyMetrics.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum MetricExtractor {
     /// A named field (e.g., "leverage", "oas_bp", "ebitda_margin").
@@ -119,8 +118,7 @@ impl FromStr for MetricExtractor {
 }
 
 /// Decomposed score for a single dimension.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DimensionScore {
     /// Label of the dimension.
     pub label: String,
@@ -142,8 +140,7 @@ pub struct DimensionScore {
 }
 
 /// Composite relative value result.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RelativeValueResult {
     /// Company being scored.
     pub company_id: CompanyId,
@@ -207,8 +204,7 @@ impl RelativeValueResult {
 ///
 /// The conditions are tested in declaration order and the first that holds is
 /// reported.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DimensionExclusion {
     /// The configured weight is zero, which disables the dimension.

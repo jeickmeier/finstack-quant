@@ -4,6 +4,13 @@ use crate::bond::Bond;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
+/// OAS root tolerance in basis points (0.01 bp precision on OAS).
+const OAS_TOLERANCE: f64 = 1e-6;
+/// Iteration cap for the Brent OAS solve; Brent typically converges in 10-20.
+const OAS_MAX_ITERATIONS: usize = 50;
+/// Initial bracket width in basis points for the OAS root search.
+const OAS_INITIAL_BRACKET_BP: f64 = 1000.0;
+
 #[cfg(test)]
 thread_local! {
     static OAS_SOLVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -74,7 +81,7 @@ pub(crate) fn oas_decimal_from_quote_overrides(
                 TreePricer::with_config(bond_tree_config(bond, context.curves.as_ref())?),
             ),
             finstack_quant_valuations_core::pricer::ModelKey::RatesCredit => {
-                Some(TreePricer::rates_credit(config.clone()))
+                Some(TreePricer::rates_credit(config))
             }
             _ => None,
         }
@@ -107,12 +114,12 @@ pub(crate) fn oas_decimal_from_quote_overrides(
     };
     #[cfg(test)]
     OAS_SOLVES.with(|calls| calls.set(calls.get() + 1));
-    let oas_bp = BrentSolver::new(config.tolerance, config.max_iterations)?.solve(
+    let oas_bp = BrentSolver::new(OAS_TOLERANCE, OAS_MAX_ITERATIONS)?.solve(
         objective,
         0.0,
         -10_000.0,
         20_000.0,
-        config.initial_bracket_size_bp.unwrap_or(1000.0),
+        OAS_INITIAL_BRACKET_BP,
         20,
     )?;
     let oas_decimal = oas_bp / 10_000.0;

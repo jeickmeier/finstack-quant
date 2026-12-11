@@ -202,15 +202,8 @@ test('FxDeltaVolSurface round trips JSON and exposes its quotes', () => {
   assert.equal(roundTrippedClock.dayCount.toString(), 'act_365f');
   assert.ok(Math.abs(clock.expiryTime(core.createDate(2026, 1, 15)) - 1.0) < 1e-12);
 
-  const three = new core.FxDeltaVolSurface('EURUSD', 'EUR/USD', [1], [0.12], [0.01], [0.002], {
-    deltaConvention: 'forward_unadjusted',
-    atmConvention: 'delta_neutral_straddle',
-    butterflyConvention: 'smile',
-  });
+  const three = new core.FxDeltaVolSurface('EURUSD', 'EUR/USD', [1], [0.12], [0.01], [0.002], {});
   assert.equal(three.pair, 'EUR/USD');
-  assert.equal(three.deltaConvention, 'forward_unadjusted');
-  assert.equal(three.atmConvention, 'delta_neutral_straddle');
-  assert.equal(three.butterflyConvention, 'smile');
   assert.equal(three.quoteType, 'black_lognormal');
   assert.equal(three.expiryClock, undefined);
   assert.deepEqual([...three.atmVols], [0.12]);
@@ -220,9 +213,6 @@ test('FxDeltaVolSurface round trips JSON and exposes its quotes', () => {
   assert.equal(three.bf10d, undefined);
 
   const five = new core.FxDeltaVolSurface('EURUSD', ['EUR', 'USD'], [1], [0.12], [0.01], [0.002], {
-    deltaConvention: 'forward_unadjusted',
-    atmConvention: 'delta_neutral_straddle',
-    butterflyConvention: 'smile',
     rr10d: [0.02],
     bf10d: [0.005],
     expiryClock: clock,

@@ -98,8 +98,8 @@
 //!
 //! # See Also
 //!
-//! - [`ScheduleBuilder`] for the main builder API
-//! - [`Tenor`] for payment frequency options
+//! - [`ScheduleBuilder`](crate::dates::ScheduleBuilder) for the main builder API
+//! - [`Tenor`](crate::dates::Tenor) for payment frequency options
 //! - [`StubKind`] for stub period handling
 //! - [`BusinessDayConvention`] for date adjustment rules
 //!

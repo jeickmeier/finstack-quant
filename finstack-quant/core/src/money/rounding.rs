@@ -2,7 +2,7 @@
 //!
 //! Amounts are stored as `Decimal` values to provide accounting-grade
 //! precision and deterministic arithmetic. The routines here provide Decimal arithmetic
-//! on that representation and expose helpers that honour [`RoundingMode`](crate::config::RoundingMode).
+//! on that representation and expose helpers that honour [`RoundingMode`].
 //!
 //! The rounding functions are used internally by `Money` operations and
 //! are not part of the public API. For rounding examples, see `Money` documentation.

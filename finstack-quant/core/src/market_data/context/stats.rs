@@ -1,4 +1,4 @@
-//! Introspection and summary statistics for [`MarketContext`](super::MarketContext).
+//! Introspection and summary statistics for [`MarketContext`].
 //!
 //! This submodule exposes lightweight queries over stored market data, such as
 //! counts, grouped identifiers, and other read-only diagnostics intended for
@@ -450,13 +450,6 @@ impl MarketContext {
     /// dividend schedules.
     pub fn clear_prices_mut(&mut self) -> &mut Self {
         self.prices = None;
-        self.invalidate_scratch_tokens();
-        self
-    }
-
-    /// Clear all stored scalar time series, including any `FIXING:*` series (mutable).
-    pub fn clear_series_mut(&mut self) -> &mut Self {
-        self.series = None;
         self.invalidate_scratch_tokens();
         self
     }

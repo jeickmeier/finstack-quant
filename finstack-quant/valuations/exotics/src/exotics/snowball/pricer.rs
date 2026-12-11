@@ -127,7 +127,6 @@ impl SnowballDiscountingPricer {
                     .to_string(),
             ));
         }
-        ensure_not_callable(inst)?;
 
         let first_coupon_date = inst.start_date;
         let final_coupon_date = *inst.payment_dates.last().ok_or_else(|| {
@@ -278,7 +277,6 @@ impl Hw1fNote for Snowball {
         as_of: Date,
     ) -> Result<MoneyEstimate> {
         self.validate()?;
-        ensure_not_callable(self)?;
 
         let spec = InAdvanceNoteSpec {
             label: Self::LABEL,
@@ -314,17 +312,6 @@ impl Hw1fNote for Snowball {
     }
 }
 
-fn ensure_not_callable(inst: &Snowball) -> Result<()> {
-    if inst.call_provision.is_some() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Snowball {} has a Bermudan call provision; callable snowball pricing requires \
-             a dedicated LSMC exercise pricer and is not handled by the discounting/HW1F MC pricers",
-            inst.id.as_str()
-        )));
-    }
-    Ok(())
-}
-
 /// Positive, finite accrual fraction of the coupon period `[start, end]`.
 fn coupon_accrual_fraction(inst: &Snowball, start: Date, end: Date) -> Result<f64> {
     let accrual_fraction = inst
@@ -342,7 +329,6 @@ fn coupon_accrual_fraction(inst: &Snowball, start: Date, end: Date) -> Result<f6
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::exotics::BermudanCallProvision;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{Date, DateExt, DayCount, Tenor};
     use finstack_quant_core::market_data::context::MarketContext;
@@ -375,8 +361,6 @@ mod tests {
             forward_curve_id: CurveId::new("USD-SOFR-6M"),
             index_tenor: Tenor::semi_annual(),
             discount_curve_id: CurveId::new("USD-OIS"),
-            vol_surface_id: Some(CurveId::new("USD-SOFR-HW-VOL")),
-            call_provision: None,
             day_count: DayCount::Act365F,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
@@ -706,23 +690,6 @@ mod tests {
             .price_internal(&test_snowball(), &market, as_of)
             .expect_err("snowball needs MC");
         assert!(err.to_string().contains("InverseFloater"));
-    }
-
-    #[test]
-    fn pricers_reject_callable_snowball_scope() {
-        let as_of = date(2025, Month::January, 1);
-        let market = market(as_of, 0.02, 0.03);
-        let mut inst = test_snowball();
-        inst.call_provision = Some(BermudanCallProvision::new(
-            vec![date(2026, Month::January, 1)],
-            100.0,
-            None,
-        ));
-
-        let err = deterministic_mc_pricer(8)
-            .price_estimate(&inst, &market, as_of)
-            .expect_err("callable snowball needs LSMC");
-        assert!(err.to_string().contains("call provision"));
     }
 
     /// Deterministic-σ snowball PV must match the **independent in-advance**

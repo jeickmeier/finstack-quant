@@ -13,9 +13,18 @@ use std::collections::BTreeMap;
 /// These differ from SIMM risk classes: GIRR replaces IR, CSR is split
 /// into three sub-types for securitization treatment.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum FrtbRiskClass {
@@ -68,9 +77,18 @@ impl std::fmt::Display for FrtbRiskClass {
 /// Low and high scenarios scale prescribed correlations per BCBS d457,
 /// floored/capped by the scenario-specific Basel formulas.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum CorrelationScenario {
     /// `rho_low = max(2 * rho_medium - 1, 0.75 * rho_medium)`
@@ -127,8 +145,17 @@ mod correlation_scenario_tests {
 }
 
 /// DRC sector classification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum DrcSector {
@@ -141,8 +168,17 @@ pub enum DrcSector {
 }
 
 /// DRC seniority for LGD assignment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum DrcSeniority {
@@ -171,8 +207,7 @@ pub enum DrcSeniority {
 /// represents the signed *notional* (positive = long, negative = short);
 /// `FrtbSbaEngine` multiplies by [`DrcSeniority`]
 /// LGD and then applies the `pnl_adjustment` and the sign-preserving floor.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DrcPosition {
     /// Residual contractual maturity in years; scaled into [0.25, 1.0] for JTD.
@@ -226,8 +261,7 @@ impl DrcPosition {
 /// RRAO applies to exotic instruments whose risks are not adequately
 /// captured by the delta/vega/curvature framework -- instruments with
 /// gap risk, correlation risk, or behavioral risk.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct RraoPosition {
     /// Instrument identifier.
     pub instrument_id: String,
@@ -245,12 +279,8 @@ pub struct RraoPosition {
 /// - CSR securitization sub-type separation
 /// - Curvature shock direction (up/down) per risk factor
 /// - Bucket assignment metadata required for FRTB aggregation
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(
-    feature = "json-schema",
-    schemars(with = "super::wire::FrtbSensitivitiesWire")
-)]
+#[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+#[schemars(with = "super::wire::FrtbSensitivitiesWire")]
 pub struct FrtbSensitivities {
     /// Base/reporting currency.
     pub base_currency: Currency,
@@ -1068,8 +1098,9 @@ impl FrtbSensitivities {
 /// Risk classes whose charge is zero are omitted, as in the top-level
 /// [`FrtbSbaResult`] maps. Amounts are in the reporting currency of the
 /// sensitivities.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct FrtbScenarioCharges {
     /// Delta risk charge by risk class under this scenario.
@@ -1081,8 +1112,7 @@ pub struct FrtbScenarioCharges {
 }
 
 /// Complete FRTB SBA capital charge result.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct FrtbSbaResult {
     /// Total capital charge (sum of all components).
     pub total: f64,

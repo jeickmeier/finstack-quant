@@ -51,8 +51,7 @@ use serde::{Deserialize, Serialize};
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CdsTrancheQuote {
     /// Unique identifier.
@@ -68,10 +67,7 @@ pub struct CdsTrancheQuote {
     /// Detachment point (decimal, e.g. 0.07).
     pub detachment: f64,
     /// Maturity date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: finstack_quant_core::dates::Date,
     /// Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
     pub upfront_pct: f64,
@@ -80,10 +76,7 @@ pub struct CdsTrancheQuote {
     /// Whether the signed upfront is clean or actual buyer settlement cash.
     pub upfront_basis: super::CdsUpfrontBasis,
     /// Contractual buyer cash settlement date for this quote.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub settlement_date: finstack_quant_core::dates::Date,
     /// Recognized credit events as of the quote close, in original pool units.
     pub credit_events: Vec<finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent>,

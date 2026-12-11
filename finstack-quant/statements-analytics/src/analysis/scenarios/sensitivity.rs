@@ -378,7 +378,8 @@ impl<'a> SensitivityAnalyzer<'a> {
     }
 
     /// Apply one shock to `model` or `bumps`. Returns `true` if `model` underwent
-    /// a structural change requiring a fresh [`PreparedEvaluation`].
+    /// a structural change requiring a fresh
+    /// [`PreparedEvaluation`](finstack_quant_statements::evaluator::PreparedEvaluation).
     fn apply_shock(
         &self,
         model: &mut FinancialModelSpec,
@@ -749,6 +750,7 @@ fn extract_metric_value(results: &StatementResult, node_id: &str, period: Period
 mod tests {
     use super::*;
     use crate::analysis::scenarios::types::ParameterSpec;
+    use crate::test_support::HandSetResult;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::PeriodId;
     use finstack_quant_core::money::Money;

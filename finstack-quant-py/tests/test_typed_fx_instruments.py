@@ -99,7 +99,7 @@ class TestFxOptionTyped:
             .quote_currency(Currency("USD"))
             .strike(1.12)
             .option_type("call")
-            .delta_convention({"kind": "forward", "premium_currency": "USD", "venue": "generic_interbank"})
+            .delta_convention({"premium_currency": "USD"})
             .expiry(datetime.date(2025, 12, 15))
             .notional(Money(1_000_000.0, Currency("EUR")))
             .domestic_discount_curve_id("USD-OIS")
@@ -115,13 +115,9 @@ class TestFxOptionTyped:
         with pytest.raises(ValueError, match="invalid option_type"):
             FxOption.builder().option_type("straddle")
 
-    def test_delta_convention_wrong_case_is_rejected(self) -> None:
+    def test_delta_convention_unknown_key_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="invalid FxDeltaConvention"):
-            FxOption.builder().delta_convention({"kind": "Forward", "premium_currency": "USD", "venue": "test"})
-
-    def test_delta_convention_blank_venue_is_rejected(self) -> None:
-        with pytest.raises(ValueError, match="venue must not be blank"):
-            FxOption.builder().delta_convention({"kind": "forward", "premium_currency": "USD", "venue": "  "})
+            FxOption.builder().delta_convention({"premium_currency": "USD", "venue": "test"})
 
     def test_delta_convention_getter_round_trips_into_setter(self) -> None:
         example = FxOption.example()
@@ -147,29 +143,3 @@ class TestFxOptionTyped:
             assert rebuilt.delta_convention == example.delta_convention
         with pytest.raises(ValueError, match="invalid FxDeltaConvention: invalid type: string"):
             FxOption.builder().delta_convention(json.dumps(example.delta_convention))
-
-    @pytest.mark.parametrize(
-        "value",
-        ["spot", "forward", "premium_adjusted_spot", "premium_adjusted_forward"],
-    )
-    def test_every_delta_convention_literal_value_accepted(self, value: str) -> None:
-        option = (
-            FxOption
-            .builder()
-            .spot_basis({"type": "cash"})
-            .delivery({"type": "cash_at_expiry"})
-            .id("EURUSD-DELTA")
-            .base_currency(Currency("EUR"))
-            .quote_currency(Currency("USD"))
-            .strike(1.12)
-            .option_type("call")
-            .delta_convention({"kind": value, "premium_currency": Currency("EUR"), "venue": "test"})
-            .expiry(datetime.date(2025, 12, 15))
-            .notional(Money(1_000_000.0, Currency("EUR")))
-            .domestic_discount_curve_id("USD-OIS")
-            .foreign_discount_curve_id("EUR-OIS")
-            .vol_surface_id("EURUSD-VOL")
-            .build()
-        )
-        payload = json.loads(option.to_json())
-        assert payload["instrument"]["spec"]["delta_convention"]["kind"] == value

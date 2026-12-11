@@ -49,8 +49,8 @@ use finstack_quant_valuations_core::instruments::SettlementType;
     serde::Serialize,
     serde::Deserialize,
     finstack_quant_valuations_macros::FinancialBuilder,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct Swaption {
     /// Unique instrument identifier
@@ -60,10 +60,7 @@ pub struct Swaption {
     /// Notional amount of underlying swap
     pub notional: Money,
     /// Option expiry date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Settlement method (physical or cash)
     pub settlement: SettlementType,

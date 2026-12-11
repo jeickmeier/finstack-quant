@@ -15,9 +15,7 @@ export default [
               "type": "cash_at_expiry"
             },
             "delta_convention": {
-              "kind": "forward",
-              "premium_currency": "USD",
-              "venue": "generic_interbank"
+              "premium_currency": "USD"
             },
             "domestic_discount_curve_id": "USD-OIS",
             "expiry": "2030-06-21",
@@ -572,35 +570,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json#/$defs/Compounding/oneOf/2",
     "const": "simple",
     "description": "Simple interest (no compounding): r = (1/DF - 1) / t\n\nUsed for money market instruments with maturity < 1 year, including:\n- Interbank deposits\n- T-bills and commercial paper\n- SOFR, SONIA, €STR fixings\n\nTypically paired with ACT/360 (USD, EUR) or ACT/365F (GBP) day counts."
-  },
-  {
-    "path": "#/$defs/d_5dc0cd94145cbc704a95",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json#/$defs/FxDeltaConventionKind",
-    "description": "Pair/venue FX delta quoting convention selected by the contract."
-  },
-  {
-    "path": "#/$defs/d_5dc0cd94145cbc704a95/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json#/$defs/FxDeltaConventionKind/oneOf/0",
-    "const": "spot",
-    "description": "Unadjusted spot delta."
-  },
-  {
-    "path": "#/$defs/d_5dc0cd94145cbc704a95/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json#/$defs/FxDeltaConventionKind/oneOf/1",
-    "const": "forward",
-    "description": "Unadjusted forward delta."
-  },
-  {
-    "path": "#/$defs/d_5dc0cd94145cbc704a95/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json#/$defs/FxDeltaConventionKind/oneOf/2",
-    "const": "premium_adjusted_spot",
-    "description": "Premium-adjusted spot delta."
-  },
-  {
-    "path": "#/$defs/d_5dc0cd94145cbc704a95/oneOf/3",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json#/$defs/FxDeltaConventionKind/oneOf/3",
-    "const": "premium_adjusted_forward",
-    "description": "Premium-adjusted forward delta."
   },
   {
     "path": "#/$defs/d_78102f94ceb92cc3f3ca",
@@ -4111,14 +4080,7 @@ export default [
   {
     "path": "#/$defs/d_ee1801801f5abe1ae6a6",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json#/$defs/FxDeltaConvention",
-    "description": "Explicit venue and premium-currency convention for FX delta reporting."
-  },
-  {
-    "path": "#/$defs/d_ee1801801f5abe1ae6a6/properties/kind",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json#/$defs/FxDeltaConvention/properties/kind",
-    "description": "Delta convention quoted by the venue.",
-    "ref": "#/$defs/FxDeltaConventionKind",
-    "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json#/$defs/FxDeltaConventionKind"
+    "description": "Premium-currency convention for FX delta reporting.\n\nThe premium currency decides whether premium-adjusted deltas apply; the\ndelta metrics report every quoting convention (spot, forward and their\npremium-adjusted forms) as separate metrics."
   },
   {
     "path": "#/$defs/d_ee1801801f5abe1ae6a6/properties/premium_currency",
@@ -4126,11 +4088,6 @@ export default [
     "description": "Currency in which the option premium is paid.",
     "ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
     "resolvedRef": "https://finstack_quant.dev/schemas/common/1/currency.schema.json#"
-  },
-  {
-    "path": "#/$defs/d_ee1801801f5abe1ae6a6/properties/venue",
-    "source": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json#/$defs/FxDeltaConvention/properties/venue",
-    "description": "Non-empty market venue or quoting-source identifier."
   },
   {
     "path": "#/$defs/d_f2834e0dc8039c010dc1",
@@ -4169,7 +4126,7 @@ export default [
   {
     "path": "#/$defs/d_f2834e0dc8039c010dc1/properties/delta_convention",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json#/$defs/FxOption/properties/delta_convention",
-    "description": "Pair/venue delta convention and premium currency.",
+    "description": "Premium-currency convention for the premium-adjusted delta metrics.",
     "ref": "#/$defs/FxDeltaConvention",
     "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json#/$defs/FxDeltaConvention"
   },

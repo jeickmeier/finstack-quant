@@ -16,7 +16,7 @@ pub(super) const SOBOL_SCRAMBLE_DOMAIN_SALT: u64 = 0x534F_424F_4C53_4352; // "SO
 pub(super) const SOBOL_QMC_REPLICATES: usize = 16;
 
 /// Upper bound on captured path points (`num_paths x (num_steps + 1)`) in
-/// [`PathDependentPricer::price_with_lrm_greeks_from_payoff`], which keeps every path in
+/// [`PathDependentPricer::price_with_lrm_greeks_from_payoff`](super::PathDependentPricer::price_with_lrm_greeks_from_payoff), which keeps every path in
 /// memory to rebuild its shocks. Checked before any path is simulated.
 pub(crate) const MAX_LRM_CAPTURED_POINTS: usize = 4_000_000;
 

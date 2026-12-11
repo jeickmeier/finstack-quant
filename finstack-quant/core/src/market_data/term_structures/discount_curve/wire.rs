@@ -9,14 +9,13 @@ use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
 define_factor_transform_wire!(DiscountCurveTransformWire, "DiscountCurveTransform");
 
 /// Raw serializable state of DiscountCurve.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RawDiscountCurve {
     /// Curve identifier
     pub id: String,
     /// Base date
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub base: Date,
     /// Day count convention for discount time basis
     pub day_count: DayCount,

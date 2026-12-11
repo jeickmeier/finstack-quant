@@ -95,18 +95,14 @@
 //! - [`Autocallable`](crate::autocallable::Autocallable) for structured notes
 //! - [`PrivateMarketsFund`](crate::private_markets_fund::PrivateMarketsFund) for PE/credit fund valuation
 
-/// Autocallable module - Autocallable structured notes.
 pub mod autocallable;
-/// Cliquet option module - Cliquet/ratchet options.
 pub mod cliquet_option;
-/// DCF equity module - Discounted cash flow for equity.
 pub mod dcf_equity;
 pub(crate) mod dividend01;
 /// Exchange-listed equity, equity-index, and fixed-currency quanto futures.
 pub mod equity_future;
 /// Exchange-listed options on equity futures.
 pub mod equity_future_option;
-/// Equity option module - Vanilla equity options.
 pub mod equity_option;
 /// Exchange-listed equity and equity-index total-return futures.
 pub mod equity_total_return_future;
@@ -119,26 +115,22 @@ pub(crate) mod past_fixings;
 /// Shared piecewise-constant GBM process and forward-vol/rate bootstrap for the
 /// equity path-dependent MC pricers (cliquet, autocallable).
 pub(crate) mod piecewise_gbm;
-/// PE fund module - Private equity/markets funds.
 pub mod private_markets_fund;
 /// Real estate asset valuation (unlevered DCF and direct capitalization).
 pub mod real_estate;
-/// Equity spot module - Equity spot positions.
 pub mod spot;
 /// Spot-pinned finite-difference Greeks for products struck at inception spot.
 pub(crate) mod spot_pinned;
 /// Equity underlying asset parameters.
 pub(crate) mod underlying;
-/// Variance swap module - Variance and volatility swaps.
 pub mod variance_swap;
 pub(crate) mod vega;
-/// Volatility index future module.
 pub mod vol_index_future;
 /// Exchange-listed options on volatility-index futures.
 pub mod vol_index_future_option;
 
+pub use underlying::EquityUnderlyingParams;
 pub(crate) use underlying::equity_vol_dependencies;
-pub use underlying::{EquityPathModel, EquityUnderlyingParams};
 
 mod family;
 

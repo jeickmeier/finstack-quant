@@ -175,8 +175,7 @@ fn metrics_supported_by_leg(
 /// assert_eq!(composite.state.resolved_legs.len(), 2);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompositeInstrument {
     /// Economic definition and future rebalance policy.

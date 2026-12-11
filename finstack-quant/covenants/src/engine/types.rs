@@ -4,8 +4,7 @@ use finstack_quant_core::dates::Date;
 use serde::{Deserialize, Serialize};
 
 /// Whether a covenant is tested periodically or only upon an action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CovenantScope {
     /// Tested on a schedule (e.g., quarterly leverage tests).
@@ -15,8 +14,7 @@ pub enum CovenantScope {
 }
 
 /// Optional activation condition for springing covenants.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpringingCondition {
     /// Metric that controls activation (e.g., revolver utilization), named by
@@ -27,18 +25,18 @@ pub struct SpringingCondition {
 }
 
 /// Financial covenant specification with test frequency and consequences.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Covenant {
     /// Type of covenant (leverage, coverage, etc.)
     pub covenant_type: CovenantType,
-    /// How frequently the covenant is tested.
+    /// Nominal test frequency, when the agreement records one.
     ///
     /// Descriptive metadata only: the engine does **not** enforce this
     /// schedule. Callers control test dates by choosing when to invoke
     /// [`super::CovenantEngine::evaluate`].
-    pub test_frequency: finstack_quant_core::dates::Tenor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_frequency: Option<finstack_quant_core::dates::Tenor>,
     /// Optional cure period in days before default
     pub cure_period_days: Option<i32>,
     /// Actions taken if covenant is breached
@@ -63,14 +61,10 @@ impl Covenant {
     ///
     /// `label` is the covenant's identity in reports, breaches and waivers;
     /// two covenants of the same type must carry different labels.
-    pub fn new(
-        covenant_type: CovenantType,
-        test_frequency: finstack_quant_core::dates::Tenor,
-        label: impl Into<String>,
-    ) -> Self {
+    pub fn new(covenant_type: CovenantType, label: impl Into<String>) -> Self {
         Self {
             covenant_type,
-            test_frequency,
+            test_frequency: None,
             cure_period_days: Some(30),
             consequences: Vec::new(),
             is_active: true,
@@ -78,6 +72,22 @@ impl Covenant {
             springing_condition: None,
             label: label.into(),
         }
+    }
+
+    /// Record the agreement's nominal test frequency.
+    ///
+    /// # Arguments
+    ///
+    /// * `test_frequency` - How often the agreement tests the covenant (for
+    ///   example quarterly). Descriptive metadata: the engine does not
+    ///   schedule or enforce it.
+    #[must_use]
+    pub fn with_test_frequency(
+        mut self,
+        test_frequency: finstack_quant_core::dates::Tenor,
+    ) -> Self {
+        self.test_frequency = Some(test_frequency);
+        self
     }
 
     /// Set cure period (days before breach becomes default)
@@ -140,8 +150,7 @@ impl Covenant {
 }
 
 /// Type of financial or operational covenant
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum CovenantType {
     /// Maximum debt-to-EBITDA ratio
@@ -285,8 +294,7 @@ impl std::fmt::Display for CovenantType {
 }
 
 /// Threshold test type (maximum or minimum bound)
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ThresholdTest {
     /// Maximum allowed value
@@ -296,8 +304,7 @@ pub enum ThresholdTest {
 }
 
 /// Direction of inequality for numeric covenants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BoundKind {
     /// Covenant passes when the metric is less than or equal to the threshold.
@@ -492,8 +499,7 @@ impl CovenantType {
 }
 
 /// Consequence of covenant breach
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum CovenantConsequence {
     /// Event of default
@@ -510,7 +516,12 @@ pub enum CovenantConsequence {
     },
     /// Block distributions to equity holders
     BlockDistributions,
-    /// Require additional collateral
+    /// Require additional collateral.
+    ///
+    /// Record-only: applying it records the consequence (and its
+    /// `description`) on the period's applied consequences, but the
+    /// capital-structure runtime makes no mechanical change — no collateral
+    /// balance, haircut or cash movement is modelled.
     RequireCollateral {
         /// Description of collateral requirement
         description: String,
@@ -518,10 +529,7 @@ pub enum CovenantConsequence {
     /// Accelerate loan maturity date
     AccelerateMaturity {
         /// New accelerated maturity date
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         new_maturity: Date,
     },
     /// Halt new delayed-draw term loan or revolving credit drawings while uncured.
@@ -571,24 +579,17 @@ impl CovenantConsequence {
 }
 
 /// A covenant waiver or amendment granted by lenders.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantWaiver {
     /// Stable instance identifier of the waived covenant
     /// (from [`Covenant::label`]).
     pub covenant_id: String,
     /// Start date of the waiver period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub effective_date: Date,
     /// End date of the waiver period (None = permanent amendment).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub expiry_date: Option<Date>,
     /// Amended threshold (if this is an amendment rather than a full waiver).
     pub amended_threshold: Option<f64>,
@@ -597,8 +598,7 @@ pub struct CovenantWaiver {
 }
 
 /// Covenant evaluation specification.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantSpec {
     /// The covenant to evaluate
@@ -638,9 +638,9 @@ impl CovenantSpec {
     ///
     /// let covenant = Covenant::new(
     ///     CovenantType::MaxNetDebtToEbitda { threshold: 4.0 },
-    ///     Tenor::quarterly(),
     ///     "net_leverage",
-    /// );
+    /// )
+    /// .with_test_frequency(Tenor::quarterly());
     /// let spec = CovenantSpec::new(covenant);
     /// assert!(spec.metric_id.is_none());
     /// assert_eq!(spec.denominator_metric_id.as_ref().map(|id| id.as_str()), Some("ebitda"));
@@ -733,29 +733,21 @@ impl CovenantSpec {
 }
 
 /// Covenant window for scheduled testing.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantWindow {
     /// Start date of the window
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
     /// End date of the window
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end: Date,
     /// Covenants active during this window
     pub covenants: Vec<CovenantSpec>,
 }
 
 /// Covenant breach tracking.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantBreach {
     /// Stable identifier matching [`Covenant::label`].
@@ -764,20 +756,14 @@ pub struct CovenantBreach {
     /// Human-readable description (from `Display`).
     pub covenant_type: String,
     /// Date of the breach
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub breach_date: Date,
     /// Actual value that caused the breach
     pub actual_value: Option<f64>,
     /// Required threshold
     pub threshold: Option<f64>,
     /// Cure period end date (if applicable)
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub cure_deadline: Option<Date>,
     /// Whether the breach has been cured
     pub is_cured: bool,

@@ -20,6 +20,7 @@
 use crate::trees::kink_smoothing::{smoothed_call, smoothed_max};
 use finstack_quant_core::Result;
 use finstack_quant_core::math::Compounding;
+use smallvec::SmallVec;
 
 /// Trait for instrument-specific valuation logic on a tree
 pub trait TreeValuator: Send + Sync {
@@ -132,6 +133,83 @@ impl NodeClaim {
     }
 }
 
+/// Reusable scratch buffers for [`resolve_level_with_scratch`].
+#[derive(Debug, Default)]
+pub(crate) struct LevelResolveScratch {
+    floors: Vec<f64>,
+    prices: Vec<f64>,
+    frictions: Vec<f64>,
+}
+
+/// Resolve the exercise decisions of one lattice level using caller-owned scratch
+/// buffers (zero heap allocations across steps even on exercise levels).
+pub(crate) fn resolve_level_with_scratch(
+    claims: &[NodeClaim],
+    values: &mut [f64],
+    scratch: &mut LevelResolveScratch,
+) {
+    debug_assert_eq!(claims.len(), values.len());
+    let mut any_floor = false;
+    let mut all_floor = !claims.is_empty();
+    let mut any_cap = false;
+    let mut all_cap = !claims.is_empty();
+    for claim in claims {
+        let has_floor = claim.floor.is_some();
+        let has_cap = claim.cap.is_some();
+        any_floor |= has_floor;
+        all_floor &= has_floor;
+        any_cap |= has_cap;
+        all_cap &= has_cap;
+    }
+    if !any_floor && !any_cap {
+        for (value, claim) in values.iter_mut().zip(claims) {
+            *value = claim.hold + claim.cashflow;
+        }
+        return;
+    }
+
+    for (value, claim) in values.iter_mut().zip(claims) {
+        *value = claim.hold;
+    }
+    if any_floor {
+        if all_floor {
+            scratch.floors.clear();
+            scratch.floors.extend(claims.iter().filter_map(|c| c.floor));
+            smoothed_max(values, &scratch.floors);
+        } else {
+            for (value, claim) in values.iter_mut().zip(claims) {
+                if let Some(floor) = claim.floor {
+                    *value = value.max(floor);
+                }
+            }
+        }
+    }
+    if any_cap {
+        if all_cap {
+            scratch.prices.clear();
+            scratch.frictions.clear();
+            for claim in claims {
+                if let Some(cap) = claim.cap {
+                    scratch.prices.push(cap.price);
+                    scratch.frictions.push(cap.friction);
+                }
+            }
+            smoothed_call(values, &scratch.prices, &scratch.frictions);
+        } else {
+            for (value, claim) in values.iter_mut().zip(claims) {
+                if let Some(cap) = claim.cap
+                    && *value > cap.price + cap.friction
+                {
+                    *value = cap.price;
+                }
+            }
+        }
+    }
+    for (value, claim) in values.iter_mut().zip(claims) {
+        *value += claim.cashflow;
+    }
+}
+
 /// Resolve the exercise decisions of one lattice level.
 ///
 /// When every node of the level carries a put floor, or every node carries a
@@ -150,13 +228,33 @@ impl NodeClaim {
 ///   units; must have the same length as `claims`.
 pub fn resolve_level(claims: &[NodeClaim], values: &mut [f64]) {
     debug_assert_eq!(claims.len(), values.len());
+    let mut any_floor = false;
+    let mut all_floor = !claims.is_empty();
+    let mut any_cap = false;
+    let mut all_cap = !claims.is_empty();
+    for claim in claims {
+        let has_floor = claim.floor.is_some();
+        let has_cap = claim.cap.is_some();
+        any_floor |= has_floor;
+        all_floor &= has_floor;
+        any_cap |= has_cap;
+        all_cap &= has_cap;
+    }
+    if !any_floor && !any_cap {
+        for (value, claim) in values.iter_mut().zip(claims) {
+            *value = claim.hold + claim.cashflow;
+        }
+        return;
+    }
+
     for (value, claim) in values.iter_mut().zip(claims) {
         *value = claim.hold;
     }
-    let floors: Option<Vec<f64>> = claims.iter().map(|claim| claim.floor).collect();
-    match floors {
-        Some(floors) if !floors.is_empty() => smoothed_max(values, &floors),
-        _ => {
+    if any_floor {
+        if all_floor {
+            let floors: SmallVec<[f64; 128]> = claims.iter().filter_map(|c| c.floor).collect();
+            smoothed_max(values, &floors);
+        } else {
             for (value, claim) in values.iter_mut().zip(claims) {
                 if let Some(floor) = claim.floor {
                     *value = value.max(floor);
@@ -164,14 +262,18 @@ pub fn resolve_level(claims: &[NodeClaim], values: &mut [f64]) {
             }
         }
     }
-    let caps: Option<Vec<CallCap>> = claims.iter().map(|claim| claim.cap).collect();
-    match caps {
-        Some(caps) if !caps.is_empty() => {
-            let prices: Vec<f64> = caps.iter().map(|cap| cap.price).collect();
-            let frictions: Vec<f64> = caps.iter().map(|cap| cap.friction).collect();
+    if any_cap {
+        if all_cap {
+            let mut prices: SmallVec<[f64; 128]> = SmallVec::with_capacity(claims.len());
+            let mut frictions: SmallVec<[f64; 128]> = SmallVec::with_capacity(claims.len());
+            for claim in claims {
+                if let Some(cap) = claim.cap {
+                    prices.push(cap.price);
+                    frictions.push(cap.friction);
+                }
+            }
             smoothed_call(values, &prices, &frictions);
-        }
-        _ => {
+        } else {
             for (value, claim) in values.iter_mut().zip(claims) {
                 if let Some(cap) = claim.cap
                     && *value > cap.price + cap.friction
@@ -233,6 +335,16 @@ pub struct NodeState {
 /// * `dt` - Year-fraction step size.
 #[inline]
 pub fn tree_df(compounding: Compounding, rate: f64, dt: f64) -> f64 {
+    if matches!(compounding, Compounding::Continuous) {
+        if !rate.is_finite() || !dt.is_finite() || dt < 0.0 {
+            return 0.0;
+        }
+        if dt == 0.0 || rate == 0.0 {
+            return 1.0;
+        }
+        let df = (-rate * dt).exp();
+        return if df.is_finite() && df > 0.0 { df } else { 0.0 };
+    }
     const FLOOR: f64 = 1e-15;
     match (compounding, compounding.periods_per_year().map(f64::from)) {
         (_, Some(n)) if 1.0 + rate / n < FLOOR => FLOOR.powf(-n * dt),
@@ -288,6 +400,7 @@ pub fn tree_to_continuous(compounding: Compounding, rate: f64, dt: f64) -> f64 {
 }
 
 /// Node values and discounting of the lattice driving the induction.
+#[cfg(test)]
 #[derive(Clone, Copy)]
 pub(crate) enum RecombiningLattice<'a> {
     /// Multiplicative asset-price lattice discounted at a flat rate. Node
@@ -317,6 +430,7 @@ pub(crate) enum RecombiningLattice<'a> {
 }
 
 /// Inputs for the shared binomial recombining engine.
+#[cfg(test)]
 #[derive(Clone)]
 pub(crate) struct RecombiningInputs<'a, V: TreeValuator> {
     /// Number of time steps in the tree
@@ -334,22 +448,7 @@ pub(crate) struct RecombiningInputs<'a, V: TreeValuator> {
 }
 
 /// Price an instrument on a binomial recombining tree with backward induction.
-///
-/// Node `i` at step `n` has `i` up moves and `n - i` down moves. Payoffs are
-/// evaluated at maturity and expected values are discounted backward to the
-/// root. The evolving node value is the spot (equity trees) or the short rate
-/// (short-rate trees), handed to the valuator in the matching [`NodeState`]
-/// field.
-///
-/// # Arguments
-///
-/// * `inputs` - Complete tree configuration: step count, horizon in years,
-///   valuator, branch probabilities and the lattice supplying node values and
-///   discounting
-///
-/// # Returns
-///
-/// Present value of the instrument at time 0
+#[cfg(test)]
 pub(crate) fn price_recombining_tree<V: TreeValuator>(
     inputs: RecombiningInputs<'_, V>,
 ) -> Result<f64> {

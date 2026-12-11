@@ -2,6 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Optional configuration for DCF valuation beyond the core WACC/terminal parameters.",
+  "examples": [
+    {
+      "equity_bridge": null,
+      "exit_multiple_metric_node": null,
+      "mid_year_convention": true,
+      "shares_outstanding": 10,
+      "valuation_discounts": null
+    }
+  ],
   "properties": {
     "equity_bridge": {
       "anyOf": [

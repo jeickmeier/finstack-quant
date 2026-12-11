@@ -11,7 +11,6 @@ mod correctness_regressions;
 mod performance_smoke;
 #[path = "result_tables.rs"]
 mod result_tables;
-#[cfg(feature = "json-schema")]
 #[path = "schema_contract.rs"]
 mod schema_contract;
 #[path = "support.rs"]

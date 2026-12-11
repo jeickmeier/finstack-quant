@@ -17,17 +17,13 @@ use finstack_quant_valuations_fixed_income::loan_terms::DrawEvent;
 
 /// Event that ends the revolving period early and turns the facility out
 /// (principal collections then repay the lender sequentially).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AmortizationEvent {
     /// A scheduled amortization date earlier than `revolving_end`.
     Date {
         /// Date revolving stops.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         date: Date,
     },
     /// Cumulative collateral losses above `max_cumulative_loss` of the
@@ -96,8 +92,7 @@ impl AmortizationEvent {
 /// and whatever collateral is left is then liquidated at the facility's
 /// `liquidation_price_pct` to repay the balance (the residual takes the
 /// rest).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TermOutSpec {
     /// Months from the revolving end to the facility's final repayment date.
@@ -167,9 +162,13 @@ impl<'de> Deserialize<'de> for TermOutSpec {
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 #[derive(
-    Clone, Debug, finstack_quant_valuations_macros::FinancialBuilder, Serialize, Deserialize,
+    Clone,
+    Debug,
+    finstack_quant_valuations_macros::FinancialBuilder,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct AssetBackedFacility {
     /// Stable facility identifier.
@@ -192,28 +191,16 @@ pub struct AssetBackedFacility {
     /// (`50` = 0.50%). Defaults to zero.
     #[builder(default)]
     #[serde(default, with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub commitment_fee_bp: Decimal,
     /// Closing date; the first payment date is one `frequency` later.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub closing_date: Date,
     /// Scheduled end of the revolving period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub revolving_end: Date,
     /// Legal final maturity of the facility.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Payment frequency of interest, fees and the borrowing-base test.
     pub frequency: Tenor,

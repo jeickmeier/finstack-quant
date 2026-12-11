@@ -70,10 +70,8 @@ test('models.liquidity preserves estimator and risk results', () => {
     bid: 99.9,
     ask: 100.1,
     avg_daily_volume: 1_000_000,
-    avg_trade_size: 1,
     spread_volatility: 0,
     spread_volatility_kind: 'relative',
-    observation_days: 20,
   };
   const proxy = liquidity.kyleVolumeProxy([0.01], [10_000], 100);
   assert.ok(Math.abs(proxy - 0.0001) < 1e-15);
@@ -141,10 +139,8 @@ test('liquidity profile and trade-params derived values are computed in Rust', (
     bid: 99.5,
     ask: 100.5,
     avg_daily_volume: 1_000_000,
-    avg_trade_size: 200,
     spread_volatility: 0.05,
     spread_volatility_kind: 'absolute',
-    observation_days: 20,
   };
   assert.equal(liquidity.liquidityProfileSpread(profile), 1);
   assert.equal(liquidity.liquidityProfileRelativeSpread(profile), 0.01);

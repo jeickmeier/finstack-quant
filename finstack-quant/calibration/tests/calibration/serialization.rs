@@ -129,7 +129,6 @@ fn step_params_v2_roundtrip_for_all_variants() {
         base_date,
         index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
         discount_curve_id: "USD-OIS".into(),
-        method: CalibrationMethod::Bootstrap,
         interpolation: Default::default(),
         extrapolation: ExtrapolationPolicy::Extend,
         conventions: Default::default(),

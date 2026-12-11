@@ -3,6 +3,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Criteria for filtering companies into a peer set.",
+  "examples": [
+    {
+      "countries": [],
+      "excluded_tags": [],
+      "gics_industries": [],
+      "gics_sectors": [
+        "Energy"
+      ],
+      "market_cap_max": null,
+      "market_cap_min": null,
+      "ratings": [],
+      "required_tags": [],
+      "selectors": []
+    }
+  ],
   "properties": {
     "countries": {
       "default": [],

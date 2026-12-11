@@ -81,7 +81,7 @@ where
 }
 
 /// Pre-sized chunk index ranges for parallel path loops (avoids `Vec` reallocations).
-pub(super) fn parallel_path_chunks(num_paths: usize, chunk_size: usize) -> Vec<Range<usize>> {
+pub(crate) fn parallel_path_chunks(num_paths: usize, chunk_size: usize) -> Vec<Range<usize>> {
     let num_chunks = num_paths.div_ceil(chunk_size);
     let mut chunks = Vec::with_capacity(num_chunks);
     for start in (0..num_paths).step_by(chunk_size) {
@@ -302,19 +302,6 @@ impl McEngine {
     }
 
     pub(crate) fn validate_rng<R: RandomStream>(&self, rng: &R) -> Result<()> {
-        if rng.is_quasi_random() {
-            return Err(finstack_quant_core::Error::Validation(
-                "the generic Monte Carlo engine does not support quasi-random streams \
-                 (e.g. SobolRng): it consumes draws step-by-step, destroying the \
-                 per-path low-discrepancy point structure, and reports an i.i.d. \
-                 standard error that is statistically invalid over dependent QMC \
-                 points. Use PathDependentPricer with use_sobol=true, which draws one \
-                 Sobol point per path and estimates the error across independently \
-                 scrambled replicates, or switch to PhiloxRng."
-                    .to_string(),
-            ));
-        }
-
         if self.config.use_parallel && !rng.supports_splitting() {
             return Err(finstack_quant_core::Error::Validation(
                 "Parallel Monte Carlo requires a splittable RNG (e.g., PhiloxRng); \
@@ -356,8 +343,6 @@ impl McEngine {
     /// * `initial_state.len() != process.dim()`
     /// * `discount_factor` is not finite or is negative
     /// * `target_ci_half_width` is non-positive or combined with parallel mode
-    /// * the RNG is quasi-random (e.g. `SobolRng`); quasi-Monte Carlo pricing
-    ///   goes through `PathDependentPricer` instead
     /// * parallel mode is requested with an RNG that does not support splitting
     ///
     /// # Determinism
@@ -650,7 +635,23 @@ impl McEngine {
         D: Discretization<P> + Clone,
         F: Payoff,
     {
-        self.validate_inputs(inputs, Some(&process_params))?;
+        self.price_with_optional_capture(inputs, Some(process_params))
+    }
+
+    /// Price with optional capture metadata, avoiding `ProcessParams` construction
+    /// when path capture is disabled.
+    pub(crate) fn price_with_optional_capture<R, P, D, F>(
+        &self,
+        inputs: McPricingInputs<'_, R, P, D, F>,
+        process_params: Option<ProcessParams>,
+    ) -> Result<MonteCarloResult>
+    where
+        R: RandomStream,
+        P: StochasticProcess,
+        D: Discretization<P> + Clone,
+        F: Payoff,
+    {
+        self.validate_inputs(inputs, process_params.as_ref())?;
 
         let capture_enabled = self.config.path_capture.enabled;
 
@@ -672,10 +673,15 @@ impl McEngine {
         mut estimate: Estimate,
         mut collected_paths: Vec<SimulatedPath>,
         currency: Currency,
-        process_params: ProcessParams,
+        process_params: Option<ProcessParams>,
     ) -> finstack_quant_core::Result<MonteCarloResult> {
         let capture_enabled = self.config.path_capture.enabled;
         let paths = if capture_enabled {
+            let process_params = process_params.ok_or_else(|| {
+                finstack_quant_core::Error::Internal(
+                    "missing process metadata for path capture".to_string(),
+                )
+            })?;
             let sampling_method = match &self.config.path_capture.capture_mode {
                 PathCaptureMode::All => PathSamplingMethod::All,
                 PathCaptureMode::Sample { count, seed } => PathSamplingMethod::RandomSample {

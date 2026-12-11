@@ -227,7 +227,7 @@ fn valueless_result_cells_and_warnings_round_trip_and_validate_schema() {
         q(2025, 1),
         ResultCell::without_value(CellStatus::Masked),
     );
-    result.set_scalar("zero", q(2025, 1), 0.0).unwrap();
+    result.set_cell("zero", q(2025, 1), ResultCell::scalar(0.0).unwrap());
     let json = serde_json::to_value(&result).unwrap();
     assert_eq!(
         json["cells"]["nan"]["2025Q1"],

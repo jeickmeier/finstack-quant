@@ -7,9 +7,17 @@ use std::fmt;
 /// Determines how often margin calls are made and collateral is exchanged.
 /// Industry standard for OTC derivatives is daily under BCBS-IOSCO rules.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case")]
 pub enum MarginTenor {
@@ -60,9 +68,17 @@ impl std::str::FromStr for MarginTenor {
 /// schedule approach may be used. SIMM is the industry standard for large
 /// dealers due to its risk-sensitivity.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case")]
 pub enum ImMethodology {
@@ -94,12 +110,6 @@ pub enum ImMethodology {
     /// - FX: 6%
     Schedule,
 
-    /// Internal model approved by regulator
-    ///
-    /// Bank's proprietary VaR or ES-based model approved by supervisor.
-    /// Must meet regulatory backtesting and validation requirements.
-    InternalModel,
-
     /// Clearing house methodology
     ///
     /// CCP-specific IM calculation (typically VaR or SPAN-based).
@@ -113,7 +123,6 @@ impl fmt::Display for ImMethodology {
             ImMethodology::Haircut => write!(f, "haircut"),
             ImMethodology::Simm => write!(f, "simm"),
             ImMethodology::Schedule => write!(f, "schedule"),
-            ImMethodology::InternalModel => write!(f, "internal_model"),
             ImMethodology::ClearingHouse => write!(f, "clearing_house"),
         }
     }
@@ -127,7 +136,6 @@ impl std::str::FromStr for ImMethodology {
             "haircut" => Ok(ImMethodology::Haircut),
             "simm" => Ok(ImMethodology::Simm),
             "schedule" => Ok(ImMethodology::Schedule),
-            "internal_model" => Ok(ImMethodology::InternalModel),
             "clearing_house" => Ok(ImMethodology::ClearingHouse),
             other => Err(format!("Unknown IM methodology: {}", other)),
         }
@@ -138,8 +146,17 @@ impl std::str::FromStr for ImMethodology {
 ///
 /// Determines whether a trade is cleared through a CCP or remains bilateral
 /// under a CSA agreement.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case")]
 pub enum ClearingStatus {

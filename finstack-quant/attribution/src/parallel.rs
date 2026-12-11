@@ -313,10 +313,11 @@ fn note_skipped_empty_t0_factors(
 /// println!("Total P&L: {}", attribution.total_pnl);
 /// println!("Carry: {}", attribution.carry);
 /// println!("Rates: {}", attribution.rates_curves_pnl);
-/// println!("Residual: {} ({:.2}%)",
-///     attribution.residual,
-///     attribution.meta.residual_pct
-/// );
+/// // `residual_pct` is `None` when total P&L is effectively zero.
+/// match attribution.meta.residual_pct {
+///     Some(pct) => println!("Residual: {} ({pct:.2}%)", attribution.residual),
+///     None => println!("Residual: {} (share undefined)", attribution.residual),
+/// }
 /// # Ok(())
 /// # }
 /// ```

@@ -39,13 +39,14 @@
 //!
 //! # Work Buffer Layout
 //!
-//! The `work` buffer stores the drift and noise components of the Volterra
-//! integrand separately so they can be weighted independently:
+//! The `work` buffer stores the combined Volterra integrand per historical step
+//! (folding `noise_weight = kernel_int / Δt_j` into the per-step integrand so
+//! each convolution step performs a single dot product):
 //!
 //! | Offset | Content |
 //! |--------|---------|
-//! | `0 .. num_steps` | `a_j = κ(θ − V_j)` — drift rate at step j |
-//! | `num_steps .. 2·num_steps` | `n_j = σᵥ √(max(V_j, 0)) Z̃_j √Δt_j` — noise increment at step j |
+//! | `0 .. num_steps` | `κ(θ − V_j) + σᵥ √(max(V_j, 0)) Z̃_j √Δt / Δt_j` — combined integrand at step j |
+//! | `num_steps .. 2·num_steps` | Reserved (unchanged / zero-initialized) |
 //! | `2·num_steps` | Step counter (as `f64`) |
 //!
 //! # Noise Layout
@@ -86,6 +87,27 @@
 use super::super::process::rough_heston::RoughHestonProcess;
 use super::super::traits::Discretization;
 
+#[derive(Debug, Clone)]
+enum VolterraKernel {
+    /// Uniform grid: 1D reversed lag array `kernel_rev[n - m]` for lag `m = 1..=n`
+    /// (L1-resident and constructed in O(n) `powf` calls).
+    Uniform {
+        dt: f64,
+        inv_dt: f64,
+        sqrt_dt: f64,
+        inv_sqrt_dt: f64,
+        bridge_std: f64,
+        kernel_rev: Vec<f64>,
+    },
+    /// General non-uniform grid: lower-triangular `kernel_int` (noise weight
+    /// is folded into `work[step]` via `dt_grid[step]`).
+    General {
+        dt_grid: Vec<f64>,
+        kernel_int: Vec<f64>,
+        bridge_std: Vec<f64>,
+    },
+}
+
 /// Hybrid Euler–Maruyama discretization for the rough Heston model.
 ///
 /// At each time step the Volterra integral is evaluated by summing over all
@@ -105,20 +127,9 @@ pub struct RoughHestonHybrid {
     num_steps: usize,
     /// Precomputed 1 / Γ(α).
     inv_gamma_alpha: f64,
-    /// Precomputed lower-triangular kernel-integral weights.
-    ///
-    /// Entry `(step, j)` for `0 ≤ j ≤ step` lives at index
-    /// `step·(step+1)/2 + j` and holds the exact interval integral
-    /// `∫_{t_j}^{t_{j+1}} (t_{step+1} − s)^{α−1} ds`. These depend only on the
-    /// fixed grid and α, so they are identical across every simulated path and
-    /// are computed once here instead of via O(n²) `powf` calls per path.
-    kernel_int: Vec<f64>,
-    /// Precomputed interval-average noise weights, using the same triangular
-    /// indexing as [`Self::kernel_int`].
-    noise_weight: Vec<f64>,
-    /// Conditional standard deviation of the near-field kernel integral,
-    /// after conditioning on the ordinary Brownian increment.
-    bridge_std: Vec<f64>,
+    /// Precomputed Volterra kernel representation (1D Toeplitz for uniform grids,
+    /// lower-triangular for arbitrary non-uniform grids).
+    kernel: VolterraKernel,
 }
 
 impl RoughHestonHybrid {
@@ -171,44 +182,62 @@ impl RoughHestonHybrid {
                  consider this cost before running large path counts"
             );
         }
-        let dt_grid: Vec<f64> = times.windows(2).map(|w| w[1] - w[0]).collect();
 
-        // Precompute the lower-triangular Volterra kernel weights. For step `k`
-        // the integral V_{k+1} sums over intervals j = 0..=k; the per-interval
-        // kernel integral and noise weight depend only on the fixed grid and α
-        // (not on path state), so they are identical across every simulated
-        // path. Precomputing them here turns the O(n²) `powf` calls in the
-        // per-step hot path into O(n²) multiply-adds. `t_next` uses the same
-        // `t + dt` expression as the runtime loop (t = times[k], dt = dt_grid[k]),
-        // so the accumulated values stay bit-identical to the direct evaluation.
         // Var(∫K dW | ΔW) = dt^(2α−1) [1/(2α−1) − 1/α²].
         // The factored form avoids cancellation as H approaches 0.5.
         let bridge_factor = (0.5 - hurst) / (alpha * (2.0 * hurst).sqrt());
-        let bridge_std = dt_grid
-            .iter()
-            .map(|dt| dt.powf(hurst) * bridge_factor)
-            .collect();
-        let tri_len = num_steps * (num_steps + 1) / 2;
-        let mut kernel_int = Vec::with_capacity(tri_len);
-        let mut noise_weight = Vec::with_capacity(tri_len);
-        for step in 0..num_steps {
-            let t_next = times[step] + dt_grid[step];
-            for j in 0..=step {
-                let a = t_next - times[j]; // lag to interval start (> 0)
-                let b = (t_next - times[j + 1]).max(0.0); // lag to interval end
-                let ki = (a.powf(alpha) - b.powf(alpha)) / alpha;
-                let nw = ki / dt_grid[j];
-                kernel_int.push(ki);
-                noise_weight.push(nw);
+
+        let t_end = times[num_steps];
+        let dt_uniform = t_end / num_steps as f64;
+        let uniform_tol = 4.0 * f64::EPSILON * t_end;
+        let is_uniform =
+            (1..=num_steps).all(|i| (times[i] - i as f64 * dt_uniform).abs() <= uniform_tol);
+
+        let kernel = if is_uniform {
+            let scale = dt_uniform.powf(alpha) / alpha;
+            let mut kernel_rev = vec![0.0; num_steps];
+            let mut prev_pow = 0.0_f64;
+            for m in 1..=num_steps {
+                let curr_pow = (m as f64).powf(alpha);
+                kernel_rev[num_steps - m] = (curr_pow - prev_pow) * scale;
+                prev_pow = curr_pow;
             }
-        }
+            let sqrt_dt = dt_uniform.sqrt();
+            VolterraKernel::Uniform {
+                dt: dt_uniform,
+                inv_dt: 1.0 / dt_uniform,
+                sqrt_dt,
+                inv_sqrt_dt: 1.0 / sqrt_dt,
+                bridge_std: dt_uniform.powf(hurst) * bridge_factor,
+                kernel_rev,
+            }
+        } else {
+            let dt_grid: Vec<f64> = times.windows(2).map(|w| w[1] - w[0]).collect();
+            let bridge_std = dt_grid
+                .iter()
+                .map(|dt| dt.powf(hurst) * bridge_factor)
+                .collect();
+            let tri_len = num_steps * (num_steps + 1) / 2;
+            let mut kernel_int = Vec::with_capacity(tri_len);
+            for step in 0..num_steps {
+                let t_next = times[step] + dt_grid[step];
+                for j in 0..=step {
+                    let a = t_next - times[j]; // lag to interval start (> 0)
+                    let b = (t_next - times[j + 1]).max(0.0); // lag to interval end
+                    kernel_int.push((a.powf(alpha) - b.powf(alpha)) / alpha);
+                }
+            }
+            VolterraKernel::General {
+                dt_grid,
+                kernel_int,
+                bridge_std,
+            }
+        };
 
         Ok(Self {
             num_steps,
             inv_gamma_alpha,
-            kernel_int,
-            noise_weight,
-            bridge_std,
+            kernel,
         })
     }
 }
@@ -238,39 +267,60 @@ impl Discretization<RoughHestonProcess> for RoughHestonHybrid {
         }
 
         let v_current = x[1].max(0.0);
+        let sqrt_v = v_current.sqrt();
         let z_vol = z[1];
-        let dw_tilde = z_vol * dt.sqrt();
+        let drift_rate = p.model.kappa * (p.model.theta - v_current);
 
-        // a_j = κ(θ − V_j)            (drift rate, weighted by ∫K ds)
-        // n_j = σᵥ √V_j dW̃_j          (noise increment)
-        work[step] = p.model.kappa * (p.model.theta - v_current);
-        work[n + step] = p.model.vol_of_vol * v_current.sqrt() * dw_tilde;
+        // Fold `noise_weight = kernel_int / dt_grid[j]` into `work[step]` so
+        // the Volterra history integral is a single contiguous dot product.
+        let (sqrt_dt, bridge_std, volterra_base) = match &self.kernel {
+            VolterraKernel::Uniform {
+                dt: grid_dt,
+                inv_dt,
+                sqrt_dt: grid_sqrt_dt,
+                inv_sqrt_dt,
+                bridge_std,
+                kernel_rev,
+            } => {
+                let (sqrt_dt, noise_scale) = if dt.to_bits() == grid_dt.to_bits() {
+                    (*grid_sqrt_dt, *inv_sqrt_dt)
+                } else {
+                    let sdt = dt.sqrt();
+                    (sdt, sdt * *inv_dt)
+                };
+                work[step] = drift_rate + p.model.vol_of_vol * sqrt_v * z_vol * noise_scale;
+                let start = n - 1 - step;
+                let sum = crate::monte_carlo::rng::fbm::dot_product(
+                    &work[..=step],
+                    &kernel_rev[start..n],
+                );
+                (sqrt_dt, *bridge_std, sum)
+            }
+            VolterraKernel::General {
+                dt_grid,
+                kernel_int,
+                bridge_std,
+            } => {
+                let sqrt_dt = dt.sqrt();
+                work[step] =
+                    drift_rate + (p.model.vol_of_vol * sqrt_v * z_vol * sqrt_dt) / dt_grid[step];
+                let base = step * (step + 1) / 2;
+                let sum = crate::monte_carlo::rng::fbm::dot_product(
+                    &work[..=step],
+                    &kernel_int[base..base + step + 1],
+                );
+                (sqrt_dt, bridge_std[step], sum)
+            }
+        };
 
-        // V_{next} = v₀ + (1/Γ(α)) Σ_{j=0}^{step} [a_j·∫_{t_j}^{t_{j+1}}K ds
-        //                                          + w_j·n_j]
-        //
-        // The per-interval kernel integral and noise weight depend only on the
-        // fixed grid and α, so they are precomputed once in `new`
-        // (`kernel_int`/`noise_weight`, triangular-indexed by step). This hot
-        // path only accumulates the path-dependent drift/noise components
-        // (`work[..]`) against those weights — no `powf` per step. The
-        // accumulation order is unchanged, so results are bit-identical to the
-        // direct evaluation.
-        let base = step * (step + 1) / 2;
-        let mut volterra_sum = 0.0;
-        for j in 0..=step {
-            let w = base + j;
-            volterra_sum += work[j] * self.kernel_int[w];
-            volterra_sum += work[n + j] * self.noise_weight[w];
-        }
         // The extra near-field innovation is independent of both ordinary
         // Brownian increments. Only ΔW is retained for the far-field history.
-        volterra_sum += p.model.vol_of_vol * v_current.sqrt() * self.bridge_std[step] * z[2];
+        let volterra_sum = volterra_base + p.model.vol_of_vol * sqrt_v * bridge_std * z[2];
         let v_next = (p.model.v0 + self.inv_gamma_alpha * volterra_sum).max(0.0);
 
-        let z_spot = p.model.rho * z_vol + (1.0 - p.model.rho * p.model.rho).max(0.0).sqrt() * z[0];
-
-        let sqrt_v_dt = (v_current * dt).max(0.0).sqrt();
+        let rho = p.model.rho;
+        let z_spot = rho * z_vol + (1.0 - rho * rho).max(0.0).sqrt() * z[0];
+        let sqrt_v_dt = sqrt_v * sqrt_dt;
         x[0] *= ((p.r - p.q - 0.5 * v_current) * dt + sqrt_v_dt * z_spot).exp();
 
         x[1] = v_next;
@@ -782,5 +832,114 @@ mod tests {
                 x[1]
             );
         }
+    }
+
+    fn direct_volterra_reference(
+        process: &RoughHestonProcess,
+        times: &[f64],
+        shocks: &[[f64; 3]],
+    ) -> [f64; 2] {
+        let p = process.params();
+        let h = p.hurst.get_value();
+        let alpha = h + 0.5;
+        let inv_gamma = 1.0
+            / finstack_quant_core::math::special_functions::ln_gamma(alpha)
+                .expect("valid alpha")
+                .exp();
+        let bridge_factor = (0.5 - h) / (alpha * (2.0 * h).sqrt());
+        let n = times.len() - 1;
+        let mut a_hist = vec![0.0; n];
+        let mut n_hist = vec![0.0; n];
+        let mut x = [100.0, p.model.v0];
+        for step in 0..n {
+            let dt = times[step + 1] - times[step];
+            let v_cur = x[1].max(0.0);
+            let z = shocks[step];
+            a_hist[step] = p.model.kappa * (p.model.theta - v_cur);
+            n_hist[step] = p.model.vol_of_vol * v_cur.sqrt() * z[1] * dt.sqrt();
+            let t_next = times[step] + dt;
+            let mut sum = 0.0;
+            for j in 0..=step {
+                let a = t_next - times[j];
+                let b = (t_next - times[j + 1]).max(0.0);
+                let ki = (a.powf(alpha) - b.powf(alpha)) / alpha;
+                let dt_j = times[j + 1] - times[j];
+                sum += a_hist[j] * ki + n_hist[j] * (ki / dt_j);
+            }
+            let bridge_std = dt.powf(h) * bridge_factor;
+            sum += p.model.vol_of_vol * v_cur.sqrt() * bridge_std * z[2];
+            let v_next = (p.model.v0 + inv_gamma * sum).max(0.0);
+            let z_spot =
+                p.model.rho * z[1] + (1.0 - p.model.rho * p.model.rho).max(0.0).sqrt() * z[0];
+            x[0] *= ((p.r - p.q - 0.5 * v_cur) * dt + (v_cur * dt).sqrt() * z_spot).exp();
+            x[1] = v_next;
+        }
+        x
+    }
+
+    #[test]
+    fn uniform_and_non_uniform_kernels_match_direct_volterra_formula() {
+        let process = make_process();
+        let h = process.params().hurst.get_value();
+
+        // Uniform n = 1 and n = 16
+        for n in [1usize, 16] {
+            let times = uniform_grid(n, 1.0);
+            let disc = RoughHestonHybrid::new(&times, h).expect("valid uniform grid");
+            assert!(matches!(disc.kernel, VolterraKernel::Uniform { .. }));
+            let shocks: Vec<[f64; 3]> = (0..n)
+                .map(|i| {
+                    let f = (i as f64 + 1.0) * 0.17;
+                    [f.sin(), (2.0 * f).cos(), (0.5 * f).sin()]
+                })
+                .collect();
+            let mut x = [100.0, process.params().model.v0];
+            let mut work = vec![0.0; disc.work_size(&process)];
+            for (i, z) in shocks.iter().enumerate() {
+                disc.step(
+                    &process,
+                    times[i],
+                    times[i + 1] - times[i],
+                    &mut x,
+                    z,
+                    &mut work,
+                )
+                .expect("valid step");
+            }
+            let expected = direct_volterra_reference(&process, &times, &shocks);
+            assert!(
+                (x[0] - expected[0]).abs() < 1e-12 && (x[1] - expected[1]).abs() < 1e-13,
+                "uniform n={n} mismatch: got {x:?} vs {expected:?}"
+            );
+        }
+
+        // Non-uniform grid (exercises General path)
+        let non_uniform = vec![0.0, 0.01, 0.03, 0.08, 0.2, 0.5, 1.0];
+        let disc = RoughHestonHybrid::new(&non_uniform, h).expect("valid non-uniform grid");
+        assert!(matches!(disc.kernel, VolterraKernel::General { .. }));
+        let shocks: Vec<[f64; 3]> = (0..non_uniform.len() - 1)
+            .map(|i| {
+                let f = (i as f64 + 1.0) * 0.29;
+                [f.cos(), f.sin(), -0.5 * f.cos()]
+            })
+            .collect();
+        let mut x = [100.0, process.params().model.v0];
+        let mut work = vec![0.0; disc.work_size(&process)];
+        for (i, z) in shocks.iter().enumerate() {
+            disc.step(
+                &process,
+                non_uniform[i],
+                non_uniform[i + 1] - non_uniform[i],
+                &mut x,
+                z,
+                &mut work,
+            )
+            .expect("valid step");
+        }
+        let expected = direct_volterra_reference(&process, &non_uniform, &shocks);
+        assert!(
+            (x[0] - expected[0]).abs() < 1e-12 && (x[1] - expected[1]).abs() < 1e-13,
+            "non-uniform mismatch: got {x:?} vs {expected:?}"
+        );
     }
 }

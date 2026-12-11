@@ -100,6 +100,32 @@ pub fn value_portfolio_with_metrics(
     to_js_value_with_bigints(&ValuationWithMetrics { valuation, metrics })
 }
 
+/// Roll position values up the portfolio's book hierarchy.
+///
+/// Twin of Python `aggregate_by_book` (Rust
+/// `grouping::aggregate_by_book` over the portfolio's books and base
+/// currency). Each book's total is its own positions' base-currency values
+/// plus the totals of every book in its `child_book_ids`, recursively;
+/// traversal follows `child_book_ids` only, not `parent_id`.
+/// @param valuation - `PortfolioValuation` of `portfolio` (object or JSON from `valuePortfolio`), supplying each position's `value_base`.
+/// @param portfolio - Built portfolio supplying the book tree and the base currency of the sums.
+/// @returns Plain object keyed by book id with each rolled-up total as `MoneyValue` in the base currency (integer-like ids enumerate in numeric order).
+/// @throws Error if `valuation` does not match the `PortfolioValuation` schema or lacks a position a book holds, a book references an unknown child, the child links form a cycle or nest too deeply, or a monetary addition fails.
+#[wasm_bindgen(js_name = aggregateByBook, unchecked_return_type = "Record<string, MoneyValue>")]
+pub fn aggregate_by_book(
+    #[wasm_bindgen(unchecked_param_type = "PortfolioValuation | string")] valuation: JsValue,
+    portfolio: &JsPortfolio,
+) -> Result<JsValue, JsValue> {
+    let valuation: PortfolioValuation = crate::utils::input::from_js_json(&valuation, "valuation")?;
+    let totals = finstack_quant_portfolio::grouping::aggregate_by_book(
+        &valuation,
+        &portfolio.inner.books,
+        portfolio.inner.base_currency,
+    )
+    .map_err(to_js_err)?;
+    crate::utils::to_js_value(&totals)
+}
+
 fn value(
     portfolio: &JsPortfolio,
     market: &JsMarketContext,

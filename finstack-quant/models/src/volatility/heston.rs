@@ -79,8 +79,9 @@ const HESTON_EXPONENT_REAL_LIMIT: f64 = 700.0;
 /// ).expect("checked Heston price");
 /// assert!(call > 0.0 && call < 100.0);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "RawHestonParams")]
 pub struct HestonParams {
     /// Initial variance (v₀ ≥ 0).
@@ -111,8 +112,7 @@ impl Default for HestonParams {
 ///
 /// Mirrors the current serialized field layout; conversion runs
 /// [`HestonParams::new`] validation and rejects unknown fields.
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawHestonParams {
     /// Initial variance.
@@ -304,6 +304,11 @@ pub enum HestonCfStatus {
     Overflow,
 }
 
+#[inline]
+fn complex_max_abs(z: Complex64) -> f64 {
+    z.re.abs().max(z.im.abs())
+}
+
 /// Heston probability characteristic function ψ_j(φ) for j ∈ {1, 2}.
 ///
 /// This is the single canonical implementation of the "Little Heston Trap"
@@ -353,7 +358,6 @@ pub fn heston_pj_characteristic_function(
     let rho = params.rho;
     let v0 = params.v0;
 
-    let i = Complex64::i();
     let one = Complex64::new(1.0, 0.0);
     let zero = Complex64::new(0.0, 0.0);
 
@@ -373,33 +377,44 @@ pub fn heston_pj_characteristic_function(
     let sigma_sq = vol_of_vol * vol_of_vol;
 
     // d = sqrt((ρσiφ − b)² − σ²(2u_j iφ − φ²))
-    let rsi_phi = Complex64::new(0.0, rho * vol_of_vol * phi);
-    let b = Complex64::new(b_j, 0.0);
-    let d_sq = (rsi_phi - b).powi(2) - sigma_sq * (Complex64::new(-phi * phi, 2.0 * u_j * phi));
+    let rsi_im = rho * vol_of_vol * phi;
+    let neg_bm = Complex64::new(-b_j, rsi_im);
+    let phi_term = Complex64::new(-phi * phi, 2.0 * u_j * phi);
+    let d_sq = neg_bm * neg_bm - sigma_sq * phi_term;
     let d = d_sq.sqrt();
 
     // Little Heston Trap: g = (b − ρσiφ − d)/(b − ρσiφ + d)
-    let bm = b - rsi_phi;
+    let bm = Complex64::new(b_j, -rsi_im);
     let g_denom = bm + d;
-    let g_denom_limit = HESTON_G_DENOM_EPS * (1.0 + bm.norm() + d.norm());
-    if !g_denom.is_finite() || g_denom.norm() <= g_denom_limit {
+    if !g_denom.is_finite() {
         return (zero, HestonCfStatus::Overflow);
     }
+    let g_max = complex_max_abs(g_denom);
+    let fast_bound = HESTON_G_DENOM_EPS * 2.0 * (1.0 + complex_max_abs(bm) + complex_max_abs(d));
+    if g_max <= fast_bound {
+        let g_denom_limit = HESTON_G_DENOM_EPS * (1.0 + bm.norm() + d.norm());
+        if g_denom.norm() <= g_denom_limit {
+            return (zero, HestonCfStatus::Overflow);
+        }
+    }
+
     // Rationalize (bm-d)/sigma² before subtraction loses its significant
     // digits. This remains well conditioned as vol-of-vol tends to zero.
-    let scaled_difference = Complex64::new(-phi * phi, 2.0 * u_j * phi) / g_denom;
-    let g = sigma_sq * scaled_difference / g_denom;
+    let scaled_difference = phi_term / g_denom;
+    let scaled_g = scaled_difference / g_denom;
+    let g = sigma_sq * scaled_g;
     if !g.is_finite() {
         return (zero, HestonCfStatus::Overflow);
     }
 
-    let exp_minus_dt = (-d * t).exp();
+    let dt = d * t;
+    let exp_minus_dt = (-dt).exp();
     if !exp_minus_dt.is_finite() {
         return (zero, HestonCfStatus::Overflow);
     }
 
-    let one_minus_exp = if (d * t).norm() < 1e-4 {
-        let z = -d * t;
+    let one_minus_exp = if dt.norm_sqr() < 1e-8 {
+        let z = -dt;
         // -expm1(z), evaluated without cancellation for small complex z.
         -z * (one + z * (0.5 + z * (1.0 / 6.0 + z * (1.0 / 24.0 + z / 120.0))))
     } else {
@@ -408,20 +423,21 @@ pub fn heston_pj_characteristic_function(
     // log((1-g exp(-dT))/(1-g))/sigma² = log1p(w)/w * w/sigma².
     // Computing w/sigma² directly preserves the deterministic limit even if
     // sigma² underflows. No Black-Scholes substitution is needed.
-    let scaled_w = scaled_difference / g_denom * one_minus_exp / (one - g);
+    let scaled_w = scaled_g * one_minus_exp / (one - g);
     let w = sigma_sq * scaled_w;
-    let log1p_ratio = if w.norm() < 1e-4 {
+    let log1p_ratio = if w.norm_sqr() < 1e-8 {
         one + w * (-0.5 + w * (1.0 / 3.0 + w * (-0.25 + w / 5.0)))
     } else {
         (one + w).ln() / w
     };
-    let c_val = i * phi * (r - q) * t + a * (scaled_difference * t - 2.0 * scaled_w * log1p_ratio);
+    let c_val = Complex64::new(0.0, phi * (r - q) * t)
+        + a * (scaled_difference * t - 2.0 * scaled_w * log1p_ratio);
     let d_val = scaled_difference * one_minus_exp / (one - g * exp_minus_dt);
     if !c_val.is_finite() || !d_val.is_finite() {
         return (zero, HestonCfStatus::Overflow);
     }
 
-    let exponent = c_val + d_val * v0 + i * phi * log_spot;
+    let exponent = c_val + d_val * v0 + Complex64::new(0.0, phi * log_spot);
     if !exponent.is_finite() || exponent.re > HESTON_EXPONENT_REAL_LIMIT {
         return (zero, HestonCfStatus::Overflow);
     }

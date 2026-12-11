@@ -66,14 +66,12 @@ pub mod constants;
 pub mod margin;
 /// Market quotes and conventions
 pub mod market;
-/// Pricing dispatch and registry infrastructure.
 pub mod pricer;
 /// Contracts for quote-driven market recalibration supplied by the calibration crate.
 pub mod recalibration;
 /// Valuation result envelopes and metadata.
 pub mod results;
 /// JSON-Schema packaging for schemas built on the valuations wire types.
-#[cfg(feature = "json-schema")]
 pub mod schema;
 #[doc(hidden)]
 pub mod serde_defaults;
@@ -86,7 +84,6 @@ pub mod __private {
 }
 
 #[macro_use]
-/// Financial instrument definitions and builders.
 pub mod instruments;
 /// Risk metric calculators and registries.
 pub mod metrics;

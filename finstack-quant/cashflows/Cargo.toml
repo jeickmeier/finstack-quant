@@ -11,27 +11,19 @@ autobenches = false
 autotests = false
 
 [dependencies]
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", default-features = false }
+finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
 indexmap = { workspace = true, features = ["serde"] }
 num-rational = "0.4"
 rust_decimal = { workspace = true }
-schemars = { workspace = true, optional = true }
+schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 time = { workspace = true }
 tracing = { version = "0.1", default-features = false }
 
-[features]
-default = [
-    "json-schema",
-    "finstack-quant-core/default",
-]
-json-schema = ["dep:schemars", "finstack-quant-core/json-schema"]
-
 [[bin]]
 name = "gen_cashflow_schemas"
 path = "src/bin/gen_schemas.rs"
-required-features = ["json-schema"]
 test = false
 
 [dev-dependencies]

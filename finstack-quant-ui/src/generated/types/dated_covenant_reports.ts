@@ -72,7 +72,10 @@ export interface DCb941D84Bacd00Bfbc0F {
   threshold?: number | null;
 }
 /**
- * Audit stamp: numeric mode, rounding context, and FX policy in force.
+ * Audit stamp: numeric mode and rounding context of the configuration in
+ * force. Engine reports echo the engine's
+ * [`CovenantEngine::with_config`](crate::CovenantEngine::with_config)
+ * configuration; hand-built reports carry the default configuration.
  */
 export interface D_67F9D1D7A161Ba6Df54F {
   /**

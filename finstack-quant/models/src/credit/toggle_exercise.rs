@@ -31,8 +31,7 @@ use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 /// Observable credit state at a point in time.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreditState {
     /// Current hazard rate (annualised instantaneous default intensity).
     pub hazard_rate: f64,
@@ -141,8 +140,7 @@ impl CreditState {
 }
 
 /// Which credit metric drives the toggle decision.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CreditStateVariable {
     /// Use the hazard rate.
@@ -154,8 +152,7 @@ pub enum CreditStateVariable {
 }
 
 /// Direction for threshold comparison.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ThresholdDirection {
     /// PIK when state > threshold (e.g., hazard rate above limit).
@@ -165,8 +162,7 @@ pub enum ThresholdDirection {
 }
 
 /// Toggle exercise model for PIK/cash decision.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ToggleExerciseModel {
     /// Hard threshold: PIK when credit metric crosses boundary.
@@ -178,8 +174,7 @@ pub enum ToggleExerciseModel {
 }
 
 /// Hard threshold toggle configuration.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ThresholdToggle {
     /// Credit metric to observe.
     pub state_variable: CreditStateVariable,
@@ -190,8 +185,7 @@ pub struct ThresholdToggle {
 }
 
 /// Stochastic (sigmoid) toggle configuration.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct StochasticToggle {
     /// Credit metric to observe.
     pub state_variable: CreditStateVariable,
@@ -215,8 +209,7 @@ pub struct StochasticToggle {
 /// PIK is elected when the estimated equity value under PIK exceeds
 /// that under cash.  The nested simulation uses a simple GBM forward
 /// evolution of asset value with a first-passage barrier check.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OptimalToggle {
     /// Number of nested Monte Carlo paths for continuation value estimation.
@@ -361,27 +354,34 @@ fn nested_equity_mc(
     let n_steps = ((horizon * NESTED_STEPS_PER_YEAR as f64).ceil() as usize).max(1);
     let dt = horizon / n_steps as f64;
     let sqrt_dt = dt.sqrt();
+    let vol_sqrt_dt = sigma * sqrt_dt;
     let drift = (risk_free_rate - 0.5 * sigma * sigma) * dt;
+    let log_v0 = v_start.ln();
+    let log_barrier = if barrier > 0.0 {
+        barrier.ln()
+    } else {
+        f64::NEG_INFINITY
+    };
 
     let mut total_payoff = 0.0;
 
     for path_idx in 0..num_paths {
         let mut nested_rng = Pcg64Rng::new(base_seed, path_idx as u64);
-        let mut v = v_start;
+        let mut log_v = log_v0;
         let mut defaulted = false;
 
         for _step in 0..n_steps {
             let z = nested_rng.normal(0.0, 1.0)?;
-            v *= (drift + sigma * sqrt_dt * z).exp();
+            log_v += drift + vol_sqrt_dt * z;
 
-            if v <= barrier {
+            if log_v <= log_barrier {
                 defaulted = true;
                 break;
             }
         }
 
         if !defaulted {
-            let equity = (v - barrier).max(0.0);
+            let equity = (log_v.exp() - barrier).max(0.0);
             total_payoff += equity;
         }
     }

@@ -18,8 +18,7 @@ use finstack_quant_core::{Error, InputError, Result};
 use serde::{Deserialize, Serialize};
 
 /// Recovery model specification.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DynamicRecoveryModel {
     /// Constant recovery (ignores notional changes).
@@ -51,8 +50,7 @@ pub enum DynamicRecoveryModel {
 /// rate in default. As PIK accrual increases the notional relative to the
 /// original base, recovery declines according to the chosen [`DynamicRecoveryModel`].
 /// Deserialization enforces the same parameter invariants as the constructors.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 // Deserialization runs the validating constructor (see `RawDynamicRecoverySpec`),
 // so a spec loaded from JSON satisfies the same invariants as one built in
 // Rust.
@@ -71,9 +69,8 @@ pub struct DynamicRecoverySpec {
 /// Exists solely so `#[serde(try_from = ...)]` can funnel deserialization
 /// through the validating constructor. Field names and types mirror
 /// [`DynamicRecoverySpec`] exactly, so the JSON representation is identical.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "DynamicRecoverySpec"))]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "DynamicRecoverySpec")]
 #[serde(deny_unknown_fields)]
 struct RawDynamicRecoverySpec {
     /// Base (reference) recovery rate `R_0`.

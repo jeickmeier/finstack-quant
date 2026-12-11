@@ -19,6 +19,30 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_report.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Report produced by `CreditScorecardExtension::execute`.",
+  "examples": [
+    {
+      "data": {
+        "metric_scores": [
+          {
+            "metric": "leverage",
+            "score": 90.0,
+            "value": 3.33333333333,
+            "weight": 1.0,
+            "weighted_score": 90.0
+          }
+        ],
+        "partial": false,
+        "period": "2025Q4",
+        "rating": "A",
+        "rating_scale": "illustrative",
+        "rating_scale_source": "Example utility bands; not an agency calibration",
+        "total_score": 90.0,
+        "weight_coverage": 1.0
+      },
+      "message": "Credit scorecard complete. Rating: A (Score: 90.00)",
+      "status": "success"
+    }
+  ],
   "properties": {
     "data": {
       "additionalProperties": true,

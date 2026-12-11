@@ -11,7 +11,6 @@ use finstack_quant_margin::Marginable;
 use finstack_quant_margin::constants;
 use finstack_quant_margin::types::NettingSetId;
 use finstack_quant_margin::types::OtcMarginSpec;
-use finstack_quant_margin::types::RepoMarginSpec;
 use finstack_quant_margin::types::SimmSensitivities;
 
 impl Marginable for Repo {
@@ -20,12 +19,8 @@ impl Marginable for Repo {
     }
 
     fn margin_spec(&self) -> Option<&OtcMarginSpec> {
-        // Repos don't use OtcMarginSpec - they use RepoMarginSpec
+        // Repos carry no OTC CSA terms.
         None
-    }
-
-    fn repo_margin_spec(&self) -> Option<&RepoMarginSpec> {
-        self.margin_spec.as_ref()
     }
 
     fn netting_set_id(&self) -> Option<NettingSetId> {
@@ -79,7 +74,6 @@ mod tests {
     fn test_repo_marginable() {
         let repo = Repo::example().expect("example");
 
-        // Repo uses repo_margin_spec, not margin_spec
         assert!(repo.margin_spec().is_none());
 
         // Should have netting set

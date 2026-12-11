@@ -15,7 +15,7 @@ pub(crate) use forward::{
 pub(crate) use greeks::{
     FxSpotGreekSpec, FxVolGreekSpec, discount_rho_greek, fx_matrix_bumped_market,
     fx_valuation_details, greeks_expired, option_spot_delta, option_spot_gamma, option_vanna,
-    option_vega, option_volga, settled_schedule, spot_delta,
+    option_vega, option_volga, settled_schedule, spot_delta, theta_not_an_option_greek,
 };
 pub(crate) use option::{
     FxOptionInputRequest, FxOptionInputs, FxOptionInputsNoVol, collect_fx_option_inputs,

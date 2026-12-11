@@ -69,8 +69,17 @@ where
 /// case-insensitive and ignores surrounding whitespace; serde accepts only
 /// the canonical label.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 // Declaration order is the final same-date tie-break in cashflow ordering;
 // reordering variants changes the order of otherwise identical rows.
@@ -382,16 +391,15 @@ impl CFKind {
 /// Contractual accrual metadata attached to one cashflow.
 ///
 /// Deserialization validates the slice (record CORE-CONVENTIONS-015 #10).
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, try_from = "CashFlowAccrualWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct CashFlowAccrual {
     /// Contractual accrual-period start date.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub(super) start: Date,
     /// Contractual accrual-period end date.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub(super) end: Date,
     /// Day-count convention used for the accrual factor.
     pub(super) day_count: DayCount,
@@ -417,7 +425,7 @@ pub struct CashFlowAccrual {
     pub(super) context: DayCountContextState,
     /// Consecutive nominal boundaries for a coupon spanning multiple ICMA reference periods.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<crate::wire::DateWire>"))]
+    #[schemars(with = "Vec<crate::wire::DateWire>")]
     pub(super) nominal_dates: Option<std::sync::Arc<Vec<Date>>>,
 }
 
@@ -814,20 +822,16 @@ impl CashFlowAccrual {
 ///
 /// Deserialization validates the row (record CORE-CONVENTIONS-015 #10), so no
 /// wire format can create an invalid cashflow.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, try_from = "CashFlowWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct CashFlow {
     /// Payment date (or payment date for principal/fee, or reset date for `CFKind::Floating`).
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub(super) date: Date,
     /// Optional index reset date (for floating coupons).
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<crate::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<crate::wire::DateWire>")]
     pub(super) reset_date: Option<Date>,
     /// Monetary amount including its currency.
     pub(super) amount: Money,
@@ -864,10 +868,7 @@ pub struct CashFlow {
     /// otherwise; there is no payment-date fallback. PIK and write-down rows
     /// are dated at it (record CORE-CONVENTIONS-015 #6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<crate::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<crate::wire::DateWire>")]
     pub(super) principal_date: Option<Date>,
 }
 

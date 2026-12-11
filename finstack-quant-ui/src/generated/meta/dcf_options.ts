@@ -4,6 +4,15 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json#",
     "description": "Optional configuration for DCF valuation beyond the core WACC/terminal parameters.",
+    "examples": [
+      {
+        "equity_bridge": null,
+        "exit_multiple_metric_node": null,
+        "mid_year_convention": true,
+        "shares_outstanding": 10,
+        "valuation_discounts": null
+      }
+    ],
     "title": "DcfOptions"
   },
   {

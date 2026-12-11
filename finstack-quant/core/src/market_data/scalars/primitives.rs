@@ -42,8 +42,17 @@ use time::Duration as TimeDuration;
 /// let mid_date = Date::from_calendar_date(2024, Month::January, 15).expect("Valid date");
 /// assert_eq!(series.get_value(mid_date).expect("Value lookup should succeed"), 100.0);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SeriesInterpolation {
     /// Last observation carried forward
@@ -56,8 +65,17 @@ pub enum SeriesInterpolation {
 ///
 /// Applies only to dates strictly after the latest observation; queries on an
 /// empty series or strictly before the earliest observation always fail.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SeriesExtrapolation {
     /// Hold the latest observed value flat after the final observation date.
@@ -133,10 +151,9 @@ impl std::str::FromStr for SeriesInterpolation {
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "MarketScalarWire", into = "MarketScalarWire")]
-#[cfg_attr(feature = "json-schema", schemars(try_from = "MarketScalarWire"))]
+#[schemars(try_from = "MarketScalarWire")]
 pub struct MarketScalar(MarketScalarKind);
 
 /// The validated value stored in a [MarketScalar].
@@ -148,8 +165,7 @@ pub enum MarketScalarKind {
     Price(crate::money::Money),
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum MarketScalarWire {
     Unitless(f64),
@@ -420,10 +436,9 @@ impl TimeSeriesStorage {
 /// let interpolated = series.get_value(mid).expect("Value lookup should succeed");
 /// assert!(interpolated > 3.7 && interpolated < 3.9);
 /// ```
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "ScalarTimeSeriesWire", into = "ScalarTimeSeriesWire")]
-#[cfg_attr(feature = "json-schema", schemars(try_from = "ScalarTimeSeriesWire"))]
+#[schemars(try_from = "ScalarTimeSeriesWire")]
 pub struct ScalarTimeSeries {
     id: CurveId,
     currency: Option<Currency>,
@@ -724,8 +739,7 @@ fn from_days(days: i32) -> Date {
 }
 
 /// Raw serializable state of a ScalarTimeSeries
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ScalarTimeSeriesWire {
     /// Series identifier
@@ -733,10 +747,7 @@ struct ScalarTimeSeriesWire {
     /// Optional currency
     pub currency: Option<Currency>,
     /// Observations as (date, value) pairs
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(crate::wire::DateWire, f64)>")
-    )]
+    #[schemars(with = "Vec<(crate::wire::DateWire, f64)>")]
     pub observations: Vec<(Date, f64)>,
     /// Interpolation method
     pub interpolation: SeriesInterpolation,

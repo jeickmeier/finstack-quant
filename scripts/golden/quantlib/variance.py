@@ -117,7 +117,6 @@ def build_variance_swap() -> dict[str, Any]:
                     "observation_business_day_convention": "following",
                     "observation_end_of_month": False,
                     "realized_var_method": "close_to_close",
-                    "price_series_policy": "adjusted",
                     "trading_days_per_year": 252.0,
                     "side": "receive",
                     "day_count": "act_365f",

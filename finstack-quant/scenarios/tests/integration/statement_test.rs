@@ -41,7 +41,9 @@ fn test_statement_forecast_percent() {
 
     let revenue_node = NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values);
 
-    model.add_node(revenue_node);
+    model
+        .nodes
+        .insert(revenue_node.node_id.clone(), revenue_node);
 
     // Verify initial values
     let initial_values: Vec<f64> = model
@@ -127,7 +129,7 @@ fn test_statement_forecast_assign() {
     }
 
     let node = NodeSpec::new("TestNode", NodeType::Value).with_values(values);
-    model.add_node(node);
+    model.nodes.insert(node.node_id.clone(), node);
 
     // Create scenario to assign fixed value
     let scenario = ScenarioSpec {
@@ -189,7 +191,8 @@ fn forecast_assignment_preserves_currency_and_actual_values() {
             )
             .expect("valid period plan"),
         );
-        model.add_node(
+        model.nodes.insert(
+            "Revenue".into(),
             NodeSpec::new("Revenue", NodeType::Value).with_values(IndexMap::from([
                 (
                     periods[0].id,
@@ -293,7 +296,10 @@ fn invalid_rate_conversion_reports_failure_without_mutating_forecasts() {
             )
             .expect("valid period plan"),
         );
-        model.add_node(NodeSpec::new("Rate", NodeType::Value).with_values(initial_values.clone()));
+        model.nodes.insert(
+            "Rate".into(),
+            NodeSpec::new("Rate", NodeType::Value).with_values(initial_values.clone()),
+        );
         model.validate_semantics().expect("valid original model");
 
         let scenario = ScenarioSpec {
@@ -371,7 +377,8 @@ fn rate_binding_rejects_monetary_nodes_without_mutating_values() {
             )
             .expect("valid period plan"),
         );
-        model.add_node(
+        model.nodes.insert(
+            "InterestExpense".into(),
             NodeSpec::new("InterestExpense", NodeType::Value).with_values(initial_values.clone()),
         );
         if validated {
@@ -440,7 +447,8 @@ fn forecast_percent_reaches_spec_driven_forecast_periods() {
         )
         .expect("valid period plan"),
     );
-    model.add_node(
+    model.nodes.insert(
+        "Revenue".into(),
         NodeSpec::new("Revenue", NodeType::Mixed)
             .with_values(IndexMap::from([(
                 periods[0].id,
@@ -506,7 +514,10 @@ fn forecast_shock_with_nothing_to_change_errors_and_empty_binding_is_not_counted
         .iter()
         .map(|p| (p.id, AmountOrScalar::Scalar(0.05)))
         .collect();
-    model.add_node(NodeSpec::new("Rate", NodeType::Value).with_values(actuals));
+    model.nodes.insert(
+        "Rate".into(),
+        NodeSpec::new("Rate", NodeType::Value).with_values(actuals),
+    );
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
@@ -586,7 +597,8 @@ fn rate_binding_assigns_spec_driven_forecast_periods() {
         )
         .expect("valid period plan"),
     );
-    model.add_node(
+    model.nodes.insert(
+        "Rate".into(),
         NodeSpec::new("Rate", NodeType::Mixed)
             .with_values(IndexMap::from([(
                 periods[0].id,

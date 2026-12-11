@@ -20,25 +20,21 @@
 //!
 //! # Weighting
 //!
-//! [`WeightingMethod`](crate::instruments::composite::WeightingMethod) converts each leg's signed `score` into a quantity only
+//! [`WeightingMethod`] converts each leg's signed `score` into a quantity only
 //! at initialization or rebalance:
 //!
-//! - [`WeightingMethod::FixedQuantity`](crate::instruments::composite::WeightingMethod::FixedQuantity): `quantity = score`.
-//! - [`WeightingMethod::NotionalWeighted`](crate::instruments::composite::WeightingMethod::NotionalWeighted): allocate a target gross
-//!   reporting-currency notional by absolute score, then divide by each
+//! - [`WeightingMethod::FixedQuantity`]: `quantity = score`.
+//! - [`WeightingMethod::NotionalWeighted`]: allocate a target gross reporting-currency notional by absolute score, then divide by each
 //!   leg's unit notional.
-//! - [`WeightingMethod::MetricWeighted`](crate::instruments::composite::WeightingMethod::MetricWeighted): scale so each leg's metric
-//!   contribution tracks its (optionally neutralized) score relative to
+//! - [`WeightingMethod::MetricWeighted`]: scale so each leg's metric contribution tracks its (optionally neutralized) score relative to
 //!   an anchor quantity.
-//! - [`WeightingMethod::VolatilityWeighted`](crate::instruments::composite::WeightingMethod::VolatilityWeighted): inverse annualized unit-P&L
-//!   volatility versus an anchor quantity.
-//! - [`WeightingMethod::UserDefined`](crate::instruments::composite::WeightingMethod::UserDefined): one scalar expression per leg,
-//!   evaluated against reporting-currency value, FX, optional notional,
+//! - [`WeightingMethod::VolatilityWeighted`]: inverse annualized unit-P&L volatility versus an anchor quantity.
+//! - [`WeightingMethod::UserDefined`]: one scalar expression per leg, evaluated against reporting-currency value, FX, optional notional,
 //!   required metrics, and optional unit-P&L volatility.
 //!
 //! # History
 //!
-//! [`history()`](crate::instruments::composite::history) and [`history_from_spec`](crate::instruments::composite::history_from_spec) walk strictly increasing dated market snapshots.
+//! [`history()`](fn@crate::instruments::composite::history) and [`history_from_spec`] walk strictly increasing dated market snapshots.
 //! Warmup observations are visible to dynamic weighting but are not emitted.
 //! Each output row values the state held *into* that close. A scheduled
 //! rebalance is close-effective: the row still reports pre-trade P&L, then the
@@ -81,9 +77,9 @@
 //!
 //! # See Also
 //!
-//! - [`CompositeSpec`](crate::instruments::composite::CompositeSpec) for the unresolved definition and weighting policy
-//! - [`CompositeInstrument`](crate::instruments::composite::CompositeInstrument) for the priceable resolved state
-//! - [`history()`](crate::instruments::composite::history) / [`history_from_spec`](crate::instruments::composite::history_from_spec) for dated total-return and rebalance history
+//! - [`CompositeSpec`] for the unresolved definition and weighting policy
+//! - [`CompositeInstrument`] for the priceable resolved state
+//! - [`history()`](fn@crate::instruments::composite::history) / [`history_from_spec`] for dated total-return and rebalance history
 //! - [`crate::instruments::Instrument`] for generic pricing and metric dispatch
 //!
 //! # References

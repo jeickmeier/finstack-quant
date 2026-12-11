@@ -29,8 +29,8 @@ use std::borrow::Cow;
 /// `"equity"`, `"commodity"`, `"fx"`, `"other"`) or `"custom_<name>"`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "ScheduleAssetClassWire", into = "ScheduleAssetClassWire")]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(with = "ScheduleAssetClassWire"))]
+#[derive(schemars::JsonSchema)]
+#[schemars(with = "ScheduleAssetClassWire")]
 pub enum ScheduleAssetClass {
     /// Interest rate derivatives
     InterestRate,
@@ -68,26 +68,20 @@ impl ScheduleAssetClass {
 /// or underscores (checked by the `TryFrom` conversion).
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "ScheduleAssetClass"))]
+#[derive(schemars::JsonSchema)]
+#[schemars(rename = "ScheduleAssetClass")]
 enum ScheduleAssetClassWire {
     /// One of the built-in asset classes.
     BuiltIn(BuiltInScheduleAssetClass),
     /// A user-defined class, `custom_` followed by lowercase ASCII letters,
     /// digits or underscores.
-    Custom(
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(regex(pattern = r"^custom_[a-z0-9_]+$"))
-        )]
-        String,
-    ),
+    Custom(#[schemars(regex(pattern = r"^custom_[a-z0-9_]+$"))] String),
 }
 
 /// Built-in [`ScheduleAssetClass`] spellings.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(schemars::JsonSchema)]
 enum BuiltInScheduleAssetClass {
     /// `interest_rate`.
     InterestRate,

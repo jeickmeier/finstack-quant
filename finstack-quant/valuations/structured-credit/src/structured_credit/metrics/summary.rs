@@ -41,8 +41,7 @@ use std::collections::BTreeMap;
 /// note — no current balance, or no positive settlement value in the
 /// projection — reports zero prices, spreads and sensitivities and no yield
 /// instead of failing the solves.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrancheMetrics {
     /// Identifier of the tranche.
@@ -686,8 +685,7 @@ mod currency_stamp_tests {
 ///
 /// With nothing invested (a zero purchase price or a zero balance) `irr`, `moic` and
 /// every `cash_on_cash` share are `None`: each divides by `invested`, so none exists.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EquityMetrics {
     /// Identifier of the equity tranche.
@@ -711,7 +709,7 @@ pub struct EquityMetrics {
     /// Each distribution as a decimal fraction of `invested`, by payment date and
     /// not annualized; the fractions sum to `moic`. The share is `None` when
     /// nothing is invested.
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<(String, Option<f64>)>"))]
+    #[schemars(with = "Vec<(String, Option<f64>)>")]
     pub cash_on_cash: Vec<(Date, Option<f64>)>,
 }
 

@@ -18,8 +18,9 @@ use finstack_quant_valuations_core::instruments::MarketDependencies;
 use finstack_quant_valuations_core::pricer::InstrumentType;
 
 /// Timing election for the dates of the explicit FCFF projection.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ForecastTiming {
     /// Discount every cash flow on its individually authored receipt date.
@@ -29,10 +30,7 @@ pub enum ForecastTiming {
     Midpoints {
         /// Actual start date for each forecast period, aligned to its authored
         /// flow end date. A forward stub begins on the valuation date.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
         period_starts: Vec<Date>,
     },
 }
@@ -89,8 +87,7 @@ impl ForecastTiming {
 }
 
 /// Terminal value calculation method for DCF.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TerminalValueSpec {
     /// Gordon Growth Model: TV = FCF_terminal × (1 + g) / (WACC - g)
@@ -139,8 +136,7 @@ pub enum TerminalValueSpec {
 ///
 /// Every [`DiscountedCashFlow`] carries one; a flat net-debt deduction is
 /// written as `EquityBridge { total_debt, cash, ..Default::default() }`.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EquityBridge {
     /// Total interest-bearing debt.
@@ -187,8 +183,7 @@ impl EquityBridge {
 /// The enterprise value reported by a DCF remains pre-discount. When discounts
 /// are present, `enterprise_value - net_debt` reconciles to pre-discount
 /// equity value, not to the discounted fair-market equity value.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValuationDiscounts {
     /// Discount for Lack of Marketability (0.0–1.0, e.g., 0.25 for 25%).
@@ -257,8 +252,7 @@ impl ValuationDiscounts {
 ///
 /// Used to compute diluted shares outstanding from options, warrants,
 /// RSUs, or convertible instruments.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DilutionSecurity {
     /// Descriptive name (e.g., "Employee Stock Options").
@@ -296,8 +290,8 @@ pub struct DilutionSecurity {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct DiscountedCashFlow {
     /// Unique identifier for the DCF.
@@ -305,28 +299,19 @@ pub struct DiscountedCashFlow {
     /// Currency for all cashflows.
     pub currency: Currency,
     /// Explicit period free cash flows (date, amount pairs).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
     pub flows: Vec<(Date, Money)>,
     /// Weighted Average Cost of Capital (discount rate).
     pub wacc: f64,
     /// Terminal value specification.
     pub terminal_value: TerminalValueSpec,
     /// Valuation date (as-of date for the DCF).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub valuation_date: Date,
     /// Authored receipt or actual midpoint timing for the explicit projection.
     pub forecast_timing: ForecastTiming,
     /// Terminal horizon on or after the final forecast end, independently discounted.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub terminal_date: Date,
     /// Normalized signed annual FCFF at the terminal date, in instrument currency.
     /// Required for Gordon and H-model, and absent for exit-multiple valuation.

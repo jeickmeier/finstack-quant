@@ -85,9 +85,6 @@ getters!(JsAutocallable, "Autocallable", |i| {
     /// Read the contract's vol surface id.
     /// @returns Volatility surface ID for option pricing
     vol_surface_id as volSurfaceId: "string" => text(i.vol_surface_id),
-    /// Read the contract's path model.
-    /// @returns Explicit path model selection. AtmTermGbm is an ATM-term-structure approximation and does not model equity strike skew; callers must opt into that limitation.
-    path_model as pathModel: "generated.valuations.Autocallable['path_model']" => json(i.path_model),
     /// Read the contract's div yield id.
     /// @returns Optional dividend-yield scalar ID. Some(id): lookup MUST succeed (a missing or non-unitless scalar returns an error). None: no implicit default; treated as zero continuous dividend yield. Set explicitly for index underlyings.
     div_yield_id as divYieldId: "string | null" => opt_text(i.div_yield_id),
@@ -199,11 +196,6 @@ setters!(JsAutocallableBuilder, "AutocallableBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     vol_surface_id as volSurfaceId: "string" => id,
-    /// Set the contract's path model.
-    /// @param value - Explicit path model selection. AtmTermGbm is an ATM-term-structure approximation and does not model equity strike skew; callers must opt into that limitation.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    path_model as pathModel: "generated.valuations.Autocallable['path_model']" => js_wire,
     /// Set the contract's div yield id.
     /// @param value - Optional dividend-yield scalar ID. Some(id): lookup MUST succeed (a missing or non-unitless scalar returns an error). None: no implicit default; treated as zero continuous dividend yield. Set explicitly for index underlyings.
     /// @returns The active builder.

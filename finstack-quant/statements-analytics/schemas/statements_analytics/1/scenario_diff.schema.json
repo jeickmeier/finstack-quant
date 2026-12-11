@@ -78,6 +78,50 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_diff.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Variance-style diff between two evaluated scenarios.",
+  "examples": [
+    {
+      "baseline": "base",
+      "comparison": "downside",
+      "variance": {
+        "baseline_label": "base",
+        "comparison_label": "downside",
+        "rows": [
+          {
+            "abs_var": -10000.0,
+            "baseline": 100000.0,
+            "comparison": 90000.0,
+            "metric": "revenue",
+            "pct_var": -0.1,
+            "period": "2025Q1"
+          },
+          {
+            "abs_var": 0.0,
+            "baseline": 110000.0,
+            "comparison": 110000.0,
+            "metric": "revenue",
+            "pct_var": 0.0,
+            "period": "2025Q2"
+          },
+          {
+            "abs_var": -6000.0,
+            "baseline": 60000.0,
+            "comparison": 54000.0,
+            "metric": "ebitda",
+            "pct_var": -0.1,
+            "period": "2025Q1"
+          },
+          {
+            "abs_var": 0.0,
+            "baseline": 66000.0,
+            "comparison": 66000.0,
+            "metric": "ebitda",
+            "pct_var": 0.0,
+            "period": "2025Q2"
+          }
+        ]
+      }
+    }
+  ],
   "properties": {
     "baseline": {
       "description": "Baseline scenario name.",

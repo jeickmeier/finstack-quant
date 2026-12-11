@@ -56,7 +56,61 @@
 //!   1877–1886. `docs/REFERENCES.md#mccrickerd-pakkanen-2018`
 
 use super::super::process::rough_bergomi::RoughBergomiProcess;
-use super::super::traits::Discretization;
+use super::super::traits::{Discretization, StepInterval};
+use finstack_quant_core::math::time_grid::TimeGrid;
+
+#[derive(Debug, Clone, Copy)]
+struct PreparedRoughBergomiStep {
+    t: f64,
+    dt: f64,
+    sqrt_dt: f64,
+    xi_t: f64,
+    convexity: f64,
+}
+
+#[derive(Debug, Clone)]
+struct PreparedRoughBergomi {
+    process_id: u64,
+    sqrt_one_minus_rho_sq: f64,
+    steps: Vec<PreparedRoughBergomiStep>,
+}
+
+#[inline]
+fn step_with_constants(
+    process: &RoughBergomiProcess,
+    c: PreparedRoughBergomiStep,
+    sqrt_one_minus_rho_sq: f64,
+    x: &mut [f64],
+    z: &[f64],
+    work: &mut [f64],
+) -> finstack_quant_core::Result<()> {
+    let params = process.params();
+    let eta = params.eta;
+    let rho = params.rho;
+
+    let z_indep = z[0]; // Independent standard normal (uncorrelated spot)
+    let d_y = z[1]; // RL Volterra increment ΔỸ for this step (pre-generated)
+    let z_drive = z[2]; // Unit-variance driving Brownian normal Z̃ = ΔW̃/√dt
+
+    let v_t = super::rough_level_with_convexity(c.xi_t, eta, work[0], c.t, c.convexity, 1.0)?;
+
+    let z_correlated = rho * z_drive + sqrt_one_minus_rho_sq * z_indep;
+
+    let drift = (params.r - params.q - 0.5 * v_t) * c.dt;
+    let diffusion = v_t.sqrt() * c.sqrt_dt * z_correlated;
+    let next_spot = x[0] * (drift + diffusion).exp();
+
+    let next_history = work[0] + d_y;
+    if !next_spot.is_finite() || next_spot <= 0.0 || !next_history.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "rBergomi step produced invalid spot or history".into(),
+        ));
+    }
+    x[0] = next_spot;
+    work[0] = next_history;
+    Ok(())
+}
+
 /// Euler discretization for the rBergomi process.
 ///
 /// This scheme reconstructs the variance from the forward variance curve and
@@ -68,16 +122,72 @@ use super::super::traits::Discretization;
 /// See the [module-level documentation](self) for details on noise layout,
 /// correlation handling, and the work buffer.
 #[derive(Debug, Clone, Default)]
-pub struct RoughBergomiEuler;
+pub struct RoughBergomiEuler {
+    prepared: Option<PreparedRoughBergomi>,
+}
 
 impl RoughBergomiEuler {
     /// Create a new rBergomi Euler discretization.
     pub fn new() -> Self {
-        Self
+        Self { prepared: None }
     }
 }
 
 impl Discretization<RoughBergomiProcess> for RoughBergomiEuler {
+    fn prepare(&mut self, process: &RoughBergomiProcess, time_grid: &TimeGrid) {
+        let num_steps = time_grid.num_steps();
+        if num_steps == 0 {
+            self.prepared = None;
+            return;
+        }
+        let params = process.params();
+        let two_h = 2.0 * params.hurst.get_value();
+        let eta = params.eta;
+        let sqrt_one_minus_rho_sq = (1.0 - params.rho * params.rho).max(0.0).sqrt();
+
+        let mut steps = Vec::with_capacity(num_steps);
+        for i in 0..num_steps {
+            let t = time_grid.time(i);
+            let dt = time_grid.dt(i);
+            let Ok(xi_t) = params.xi.get_value(t) else {
+                self.prepared = None;
+                return;
+            };
+            steps.push(PreparedRoughBergomiStep {
+                t,
+                dt,
+                sqrt_dt: dt.sqrt(),
+                xi_t,
+                convexity: 0.5 * eta * eta * t.powf(two_h),
+            });
+        }
+        self.prepared = Some(PreparedRoughBergomi {
+            process_id: process.id(),
+            sqrt_one_minus_rho_sq,
+            steps,
+        });
+    }
+
+    #[inline]
+    fn step_at(
+        &self,
+        interval: StepInterval,
+        process: &RoughBergomiProcess,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+    ) -> finstack_quant_core::Result<()> {
+        if let Some(prepared) = &self.prepared
+            && prepared.process_id == process.id()
+            && let Some(&c) = prepared.steps.get(interval.index)
+            && c.t.to_bits() == interval.t.to_bits()
+            && c.dt.to_bits() == interval.dt.to_bits()
+        {
+            return step_with_constants(process, c, prepared.sqrt_one_minus_rho_sq, x, z, work);
+        }
+        self.step(process, interval.t, interval.dt, x, z, work)
+    }
+
     fn step(
         &self,
         process: &RoughBergomiProcess,
@@ -91,47 +201,15 @@ impl Discretization<RoughBergomiProcess> for RoughBergomiEuler {
         let h = params.hurst.get_value();
         let eta = params.eta;
         let rho = params.rho;
-
-        let z_indep = z[0]; // Independent standard normal (uncorrelated spot)
-        let d_y = z[1]; // RL Volterra increment ΔỸ for this step (pre-generated)
-        let z_drive = z[2]; // Unit-variance driving Brownian normal Z̃ = ΔW̃/√dt
-
-        // Reconstruct the LEFT-endpoint variance V_t from the Volterra process
-        // accumulated *up to* time t (work[0] = Ỹ_t, before this step's ΔỸ):
-        //   V_t = ξ₀(t) exp(η Ỹ_t − ½ η² t^{2H})
-        //
-        // Using the left-endpoint variance is essential for the forward-Euler
-        // scheme to preserve the spot martingale: V_t is built from driving
-        // normals strictly before this step, so it is independent of this
-        // step's shock Z̃_k. Using the *end*-of-step variance V_{t+dt} (which
-        // depends on ΔỸ_k, hence on Z̃_k) would correlate the variance with the
-        // step's own shock and bias E[S_T] away from the forward.
-        // Var(Ỹ_t) = t^{2H} for the √(2H)-normalised RL Volterra process, so
-        // the convexity correction at time t is ½η²t^{2H}.
-        let v_t = super::rough_level(params.xi.get_value(t)?, eta, work[0], t, h, 1.0)?;
-
-        // Correlate spot noise with the Volterra driver. The Bayer-Friz-Gatheral
-        // coupling is dW·dW̃ = ρ dt, so the correlated spot normal is built from
-        // the unit-variance driving normal Z̃ — exact, with no dt^H rescaling.
-        let z_correlated = rho * z_drive + (1.0 - rho * rho).max(0.0).sqrt() * z_indep;
-
-        // Log-spot update over [t, t+dt] with the left-endpoint variance:
-        //   S_{t+dt} = S_t exp((r − q − ½V_t) dt + √V_t √dt Z_corr)
-        let drift = (params.r - params.q - 0.5 * v_t) * dt;
-        let diffusion = v_t.sqrt() * dt.sqrt() * z_correlated;
-        let next_spot = x[0] * (drift + diffusion).exp();
-
-        // Accumulate the Volterra process for the next step:
-        //   Ỹ_{t+dt} = Ỹ_t + ΔỸ,  with Ỹ_t = √(2H)∫₀ᵗ(t−s)^{H−½}dW̃_s.
-        let next_history = work[0] + d_y;
-        if !next_spot.is_finite() || next_spot <= 0.0 || !next_history.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "rBergomi step produced invalid spot or history".into(),
-            ));
-        }
-        x[0] = next_spot;
-        work[0] = next_history;
-        Ok(())
+        let c = PreparedRoughBergomiStep {
+            t,
+            dt,
+            sqrt_dt: dt.sqrt(),
+            xi_t: params.xi.get_value(t)?,
+            convexity: 0.5 * eta * eta * t.powf(2.0 * h),
+        };
+        let sqrt_one_minus_rho_sq = (1.0 - rho * rho).max(0.0).sqrt();
+        step_with_constants(process, c, sqrt_one_minus_rho_sq, x, z, work)
     }
 
     fn work_size(&self, _process: &RoughBergomiProcess) -> usize {
@@ -171,17 +249,17 @@ mod tests {
         let mut state = [100.0];
         let mut history = [1000.0];
         let noise = [0.0, -1000.0, 0.0];
-        RoughBergomiEuler
+        RoughBergomiEuler::new()
             .step(&process, 0.5, 0.5, &mut state, &noise, &mut history)
             .unwrap();
         assert_eq!(state, [100.0]);
         assert_eq!(history, [0.0]);
         assert!(
-            RoughBergomiEuler
+            RoughBergomiEuler::new()
                 .step(&process, -1.0, 1.0, &mut state, &noise, &mut history)
                 .is_err()
         );
-        RoughBergomiEuler
+        RoughBergomiEuler::new()
             .step(&process, 1.0, 1.0, &mut state, &[0.0; 3], &mut history)
             .unwrap();
         assert!(state[0] < 100.0);
@@ -594,5 +672,125 @@ mod tests {
             "η→0 rBergomi ATM call {mc_price} should converge to Black-Scholes \
              {bs_price} (rel err {rel})"
         );
+    }
+
+    #[test]
+    fn prepared_step_at_is_bit_identical_and_invalidates_on_process_or_grid_change() {
+        let xi_a = ForwardVarianceCurve::from_intervals(&[(0.4, 0.0), (1.0, 0.05), (2.0, 0.09)])
+            .expect("valid interval curve");
+        let xi_b = ForwardVarianceCurve::from_intervals(&[(0.4, 0.02), (1.0, 0.08), (2.0, 0.12)])
+            .expect("valid interval curve");
+        let h = HurstExponent::new(0.12).expect("valid hurst");
+        let proc_a = RoughBergomiProcess::new(
+            RoughBergomiParams::new(0.04, 0.01, h, 1.7, -0.75, xi_a).expect("valid"),
+        );
+        // Differs ONLY in ForwardVarianceCurve
+        let proc_b = RoughBergomiProcess::new(
+            RoughBergomiParams::new(0.04, 0.01, h, 1.7, -0.75, xi_b).expect("valid"),
+        );
+
+        let grids = [
+            TimeGrid::uniform(1.0, 8).expect("uniform"),
+            TimeGrid::from_times(vec![0.0, 0.1, 0.4, 0.75, 1.2, 2.0]).expect("non-uniform"),
+        ];
+        for grid in &grids {
+            let mut prepared = RoughBergomiEuler::new();
+            prepared.prepare(&proc_a, grid);
+            assert!(prepared.prepared.is_some());
+            let direct = RoughBergomiEuler::new();
+
+            let mut x_prep = [100.0];
+            let mut w_prep = [0.0];
+            let mut x_dir = [100.0];
+            let mut w_dir = [0.0];
+
+            for i in 0..grid.num_steps() {
+                let t = grid.time(i);
+                let dt = grid.dt(i);
+                let z = [0.25 * (i as f64 - 2.0), 0.03 * (i as f64 + 1.0), -0.4];
+                prepared
+                    .step_at(
+                        StepInterval { index: i, t, dt },
+                        &proc_a,
+                        &mut x_prep,
+                        &z,
+                        &mut w_prep,
+                    )
+                    .expect("prepared step");
+                direct
+                    .step(&proc_a, t, dt, &mut x_dir, &z, &mut w_dir)
+                    .expect("direct step");
+                assert_eq!(x_prep[0].to_bits(), x_dir[0].to_bits());
+                assert_eq!(w_prep[0].to_bits(), w_dir[0].to_bits());
+            }
+
+            // Calling prepared scheme with proc_b (different curve only) must match direct proc_b.
+            let mut x_b_prep = [100.0];
+            let mut w_b_prep = [0.05];
+            let mut x_b_dir = [100.0];
+            let mut w_b_dir = [0.05];
+            let interval = StepInterval {
+                index: 1,
+                t: grid.time(1),
+                dt: grid.dt(1),
+            };
+            prepared
+                .step_at(
+                    interval,
+                    &proc_b,
+                    &mut x_b_prep,
+                    &[0.5, 0.02, -0.3],
+                    &mut w_b_prep,
+                )
+                .expect("fallback on different process");
+            direct
+                .step(
+                    &proc_b,
+                    interval.t,
+                    interval.dt,
+                    &mut x_b_dir,
+                    &[0.5, 0.02, -0.3],
+                    &mut w_b_dir,
+                )
+                .expect("direct proc_b");
+            assert_eq!(x_b_prep[0].to_bits(), x_b_dir[0].to_bits());
+            assert_eq!(w_b_prep[0].to_bits(), w_b_dir[0].to_bits());
+
+            // Mismatched (t, dt) must fall back to direct step.
+            let mut x_mis_prep = [100.0];
+            let mut w_mis_prep = [0.05];
+            let mut x_mis_dir = [100.0];
+            let mut w_mis_dir = [0.05];
+            prepared
+                .step_at(
+                    StepInterval {
+                        index: 0,
+                        t: 0.5,
+                        dt: 0.25,
+                    },
+                    &proc_a,
+                    &mut x_mis_prep,
+                    &[0.3, 0.01, -0.2],
+                    &mut w_mis_prep,
+                )
+                .expect("fallback on mismatched interval");
+            direct
+                .step(
+                    &proc_a,
+                    0.5,
+                    0.25,
+                    &mut x_mis_dir,
+                    &[0.3, 0.01, -0.2],
+                    &mut w_mis_dir,
+                )
+                .expect("direct mismatched");
+            assert_eq!(x_mis_prep[0].to_bits(), x_mis_dir[0].to_bits());
+            assert_eq!(w_mis_prep[0].to_bits(), w_mis_dir[0].to_bits());
+
+            // Empty grid clears cache.
+            let empty = TimeGrid::from_times(vec![0.0]).expect("empty grid");
+            prepared.prepare(&proc_a, &empty);
+            assert!(prepared.prepared.is_none());
+        }
     }
 }

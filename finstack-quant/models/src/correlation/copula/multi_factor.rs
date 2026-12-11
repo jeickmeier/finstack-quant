@@ -25,13 +25,10 @@
 //! - Analytical correlation-product valuation: `docs/REFERENCES.md#hull-white-2004-cdo`
 //!
 
-use super::{Copula, select_quadrature};
-use finstack_quant_core::math::integration::GaussHermiteQuadrature;
+use super::Copula;
 
 /// CDF argument clipping to prevent overflow.
 const CDF_CLIP: f64 = 10.0;
-/// Default quadrature order for multi-dimensional integration.
-const MULTI_FACTOR_QUADRATURE_ORDER: u8 = 10;
 
 /// Global-plus-sector two-factor Gaussian copula.
 ///
@@ -42,28 +39,10 @@ const MULTI_FACTOR_QUADRATURE_ORDER: u8 = 10;
 ///
 /// - `docs/REFERENCES.md#andersen-sidenius-basu-2003`
 /// - `docs/REFERENCES.md#hull-white-2004-cdo`
+#[derive(Clone, Debug)]
 pub struct MultiFactorCopula {
     /// Fraction of total correlation attributed to the shared sector factor.
     sector_fraction: f64,
-    /// Cached quadrature for integration.
-    quadrature: GaussHermiteQuadrature,
-}
-
-impl Clone for MultiFactorCopula {
-    fn clone(&self) -> Self {
-        Self {
-            sector_fraction: self.sector_fraction,
-            quadrature: select_quadrature(MULTI_FACTOR_QUADRATURE_ORDER),
-        }
-    }
-}
-
-impl std::fmt::Debug for MultiFactorCopula {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MultiFactorCopula")
-            .field("sector_fraction", &self.sector_fraction)
-            .finish()
-    }
 }
 
 const NUM_FACTORS: usize = 2;
@@ -79,7 +58,6 @@ impl MultiFactorCopula {
     pub fn new() -> Self {
         Self {
             sector_fraction: 0.4,
-            quadrature: select_quadrature(MULTI_FACTOR_QUADRATURE_ORDER),
         }
     }
 
@@ -89,25 +67,6 @@ impl MultiFactorCopula {
     fn idiosyncratic_loading(&self, global_loading: f64, sector_loading: f64) -> f64 {
         let sum_sq = global_loading * global_loading + sector_loading * sector_loading;
         (1.0 - sum_sq).max(0.0).sqrt()
-    }
-
-    /// Recursive two-dimensional Gauss-Hermite integration.
-    ///
-    /// The quadrature uses the physicists' `e^{-z²}` convention. Each
-    /// dimension applies `x = √2·z` and the `1/√π` normalization.
-    fn integrate_recursive(
-        &self,
-        f: &dyn Fn(&[f64]) -> finstack_quant_core::Result<f64>,
-        scratch: &mut [f64],
-        depth: usize,
-    ) -> finstack_quant_core::Result<f64> {
-        if depth == scratch.len() {
-            return f(scratch);
-        }
-        self.quadrature.integrate(|z| {
-            scratch[depth] = z;
-            self.integrate_recursive(f, scratch, depth + 1)
-        })
     }
 
     fn decompose_correlation(&self, total_correlation: f64) -> (f64, f64) {
@@ -194,16 +153,6 @@ impl Copula for MultiFactorCopula {
         crate::gaussian::norm_cdf_or_nan(conditional_threshold.clamp(-CDF_CLIP, CDF_CLIP))
     }
 
-    fn integrate_fn(
-        &self,
-        f: &dyn Fn(&[f64]) -> finstack_quant_core::Result<f64>,
-    ) -> finstack_quant_core::Result<f64> {
-        // Nested Gauss-Hermite integration over one global dimension and,
-        // when configured, one shared sector dimension.
-        let mut scratch = [0.0_f64; NUM_FACTORS];
-        self.integrate_recursive(f, &mut scratch, 0)
-    }
-
     fn num_factors(&self) -> usize {
         NUM_FACTORS
     }
@@ -258,11 +207,10 @@ mod tests {
         let threshold = standard_normal_inv_cdf(pd).expect("valid probability");
         let correlation = 0.30;
 
-        let integrated_prob = copula
-            .integrate_fn(&|factors| {
-                Ok(copula.conditional_default_prob(threshold, factors, correlation))
-            })
-            .unwrap();
+        let integrated_prob = super::super::oracle::normals(NUM_FACTORS, 10, &|factors| {
+            Ok(copula.conditional_default_prob(threshold, factors, correlation))
+        })
+        .unwrap();
 
         assert!(
             (integrated_prob - pd).abs() < 0.01,

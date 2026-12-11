@@ -6,7 +6,7 @@
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_models::credit::migration::{
-    GeneratorMatrix, MigrationSimulator, RatingPath, RatingScale, TransitionMatrix,
+    GeneratorMatrix, MigrationSimulator, RatingPath, RatingScale, TransitionMatrix, project,
 };
 use std::hint::black_box;
 
@@ -215,5 +215,124 @@ fn benchmark_migration(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, benchmark_migration);
+fn check_rows_bitwise_equal(first: &[Vec<f64>], second: &[Vec<f64>]) {
+    assert_eq!(first.len(), second.len());
+    for (r1, r2) in first.iter().zip(second) {
+        assert_eq!(r1.len(), r2.len());
+        assert!(
+            r1.iter()
+                .map(|v| v.to_bits())
+                .eq(r2.iter().map(|v| v.to_bits())),
+            "matrix extraction/projection must repeat bit-for-bit"
+        );
+    }
+}
+
+fn benchmark_generator_and_projection(c: &mut Criterion) {
+    let mut gen_group = c.benchmark_group("generator_from_transition");
+    for &n in &[5usize, 10] {
+        gen_group.throughput(Throughput::Elements((n * n) as u64));
+        gen_group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
+            let gen_true = build_generator(n);
+            let p1 = project(&gen_true, 1.0).expect("valid 1y transition projection");
+            let p1_rows = p1.to_rows();
+
+            let q1 = GeneratorMatrix::from_transition_matrix(&p1, Some(1e-6))
+                .expect("valid generator extraction");
+            let q2 = GeneratorMatrix::from_transition_matrix(&p1, Some(1e-6))
+                .expect("valid generator repeat");
+            assert_eq!(q1.n_states(), n);
+            assert!(
+                q1.round_trip_error().is_finite() && q1.round_trip_error() < 1e-6,
+                "generator round-trip error too large: {}",
+                q1.round_trip_error()
+            );
+            let q1_rows = q1.to_rows();
+            let q2_rows = q2.to_rows();
+            check_rows_bitwise_equal(&q1_rows, &q2_rows);
+
+            for (i, row) in q1_rows.iter().enumerate() {
+                assert_eq!(row.len(), n);
+                let row_sum: f64 = row.iter().sum();
+                assert!(row_sum.abs() < 1e-9, "generator row {i} sum={row_sum}");
+                for (j, &val) in row.iter().enumerate() {
+                    assert!(val.is_finite());
+                    if i == n - 1 {
+                        assert_eq!(val, 0.0, "absorbing default row must be zero");
+                    } else if i == j {
+                        assert!(val <= 0.0, "diagonal must be non-positive");
+                    } else {
+                        assert!(val >= 0.0, "off-diagonal must be non-negative");
+                    }
+                }
+            }
+            let p_rt = project(&q1, 1.0).expect("valid round-trip projection");
+            let p_rt_rows = p_rt.to_rows();
+            let max_diff = p_rt_rows
+                .iter()
+                .zip(&p1_rows)
+                .flat_map(|(r1, r2)| r1.iter().zip(r2).map(|(a, b)| (a - b).abs()))
+                .fold(0.0_f64, f64::max);
+            assert!(max_diff < 1e-6, "exp(Q*1) disagrees with P by {max_diff:e}");
+
+            b.iter(|| {
+                black_box(
+                    GeneratorMatrix::from_transition_matrix(black_box(&p1), black_box(Some(1e-6)))
+                        .expect("bench: generator extraction"),
+                )
+            });
+        });
+    }
+    gen_group.finish();
+
+    let mut proj_group = c.benchmark_group("projection_exp_qt");
+    for &n in &[5usize, 10] {
+        proj_group.throughput(Throughput::Elements((n * n) as u64));
+        proj_group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
+            let gen_mat = build_generator(n);
+
+            let p1 = project(&gen_mat, HORIZON).expect("valid 5y projection");
+            let p2 = project(&gen_mat, HORIZON).expect("valid 5y projection repeat");
+            assert_eq!(p1.n_states(), n);
+            assert_eq!(p1.horizon(), HORIZON);
+            let rows1 = p1.to_rows();
+            let rows2 = p2.to_rows();
+            check_rows_bitwise_equal(&rows1, &rows2);
+
+            for (from, row) in rows1.iter().enumerate() {
+                assert_eq!(row.len(), n);
+                let row_sum: f64 = row.iter().sum();
+                assert!(
+                    (row_sum - 1.0).abs() < 1e-12,
+                    "projected row {from} sum={row_sum}"
+                );
+                for (to, &actual) in row.iter().enumerate() {
+                    let expected = expected_probability(from, to, n);
+                    assert!(
+                        actual.is_finite() && (0.0..=1.0).contains(&actual),
+                        "invalid probability at ({from}, {to}): {actual}"
+                    );
+                    assert!(
+                        (actual - expected).abs() < 1e-11,
+                        "exp(Q*T) mismatch at ({from}, {to}): {actual} vs {expected}"
+                    );
+                }
+            }
+
+            b.iter(|| {
+                black_box(
+                    project(black_box(&gen_mat), black_box(HORIZON))
+                        .expect("bench: matrix exponential projection"),
+                )
+            });
+        });
+    }
+    proj_group.finish();
+}
+
+criterion_group!(
+    benches,
+    benchmark_migration,
+    benchmark_generator_and_projection
+);
 criterion_main!(benches);

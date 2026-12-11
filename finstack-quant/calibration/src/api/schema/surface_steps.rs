@@ -8,19 +8,15 @@ use finstack_quant_core::types::{CurveId, IndexId};
 use serde::{Deserialize, Serialize};
 
 /// Parameters for volatility surface calibration step.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VolSurfaceParams {
     /// Identifier for the volatility surface being built.
     #[serde(default)]
-    #[cfg_attr(feature = "json-schema", schemars(!default))]
+    #[schemars(!default)]
     pub vol_surface_id: String,
     /// Base date for the surface.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Identifier for the underlying instrument.
     pub underlying_ticker: String,
@@ -47,8 +43,7 @@ pub struct VolSurfaceParams {
 }
 
 /// Tail used when sampling fitted equity smile slices outside their expiry range.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FittedExpiryExtrapolation {
     /// Reject any requested expiry before the first fit or after the last fit.
@@ -71,19 +66,15 @@ impl FittedExpiryExtrapolation {
 ///
 /// Defines the structure and conventions for building a volatility surface
 /// from swaption quotes using the SABR model.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SwaptionVolParams {
     /// Identifier for the volatility surface.
     #[serde(default)]
-    #[cfg_attr(feature = "json-schema", schemars(!default))]
+    #[schemars(!default)]
     pub vol_surface_id: String,
     /// Base date for the calibration.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Discount curve identifier for pricing.
     pub discount_curve_id: CurveId,
@@ -145,8 +136,9 @@ pub struct SwaptionVolParams {
 }
 
 /// Extrapolation policy for volatility surface construction.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SurfaceExtrapolationPolicy {
     /// Reject out-of-bounds targets with an explicit error (vendor-matching).
@@ -160,8 +152,7 @@ pub enum SurfaceExtrapolationPolicy {
 ///
 /// Defines the structure for building a base correlation curve from
 /// CDS tranche quotes with different detachment points.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BaseCorrelationParams {
     /// Fixed dependence law used to infer all detachment correlations.
@@ -175,16 +166,10 @@ pub struct BaseCorrelationParams {
     /// Published version of the series, starting at one.
     pub index_version: u16,
     /// Literal contractual maturity of every calibration tranche.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Base date for the calibration.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Discount curve identifier for pricing.
     pub discount_curve_id: CurveId,
@@ -234,15 +219,11 @@ pub struct BaseCorrelationParams {
 /// - `initial_df`: Starting guess for the degrees of freedom (e.g., 5.0).
 /// - `df_bounds`: Feasible domain for `df` as `(lo, hi)`, e.g., `(2.1, 50.0)`.
 /// - `correlation`: Market-implied flat correlation for the tranche.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StudentTParams {
     /// Valuation close used for quote accrual and protection.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Positive original pool notional in the tranche quote currency.
     pub notional: f64,
@@ -281,8 +262,7 @@ pub(super) fn default_student_t_df_bounds() -> (f64, f64) {
 /// ATM European swaption market prices using Jamshidian decomposition.
 /// Supplied strikes must match the contractual forward swap rate within
 /// `1e-8` in decimal rate units (0.0001 bp); off-ATM quotes are rejected.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HullWhiteStepParams {
     /// Required positive maximum implied-quote error in quoted volatility units.
@@ -294,10 +274,7 @@ pub struct HullWhiteStepParams {
     /// Currency for conventions.
     pub currency: Currency,
     /// Base date for the calibration.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Optional initial guess for mean reversion κ.
     #[serde(default)]
@@ -308,8 +285,9 @@ pub struct HullWhiteStepParams {
 }
 
 /// Parameters for Hull-White 1-factor calibration to cap/floor volatility quotes.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum HullWhiteVolatilityMode {
     /// Calibrate and persist one scalar short-rate volatility.
@@ -320,8 +298,7 @@ pub enum HullWhiteVolatilityMode {
 }
 
 /// Parameters for Hull-White 1-factor calibration to cap/floor volatility quotes.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CapFloorHullWhiteStepParams {
     /// Required positive maximum implied-quote error in quoted volatility units.
@@ -336,10 +313,7 @@ pub struct CapFloorHullWhiteStepParams {
     /// Currency for conventions.
     pub currency: Currency,
     /// Base date for the calibration.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Optional source mean reversion κ. Required for one-quote calibration.
     #[serde(default)]
@@ -363,19 +337,15 @@ pub struct CapFloorHullWhiteStepParams {
 ///
 /// Fits a Stochastic Volatility Inspired (SVI) parameterization per-expiry
 /// to market-implied volatilities.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SviSurfaceParams {
     /// Identifier for the volatility surface being built.
     #[serde(default)]
-    #[cfg_attr(feature = "json-schema", schemars(!default))]
+    #[schemars(!default)]
     pub vol_surface_id: String,
     /// Base date for the surface.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Underlying instrument ticker.
     pub underlying_ticker: String,
@@ -405,8 +375,7 @@ pub struct SviSurfaceParams {
 }
 
 /// Volatility quoting convention for swaptions.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SwaptionVolConvention {
     /// Normal (Bachelier) absolute volatility in decimal rate units.

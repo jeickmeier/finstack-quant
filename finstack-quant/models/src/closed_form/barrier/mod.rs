@@ -92,7 +92,8 @@
 //! - Zero-vol and near-zero-vol touch probability paths fall back to the deterministic limit
 //! - `time <= 0` helper behavior uses the current terminal spot as a convenience convention;
 //!   realized expired barrier state still requires observed path history at the instrument layer
-//! - Knock-out rebates support explicit [`PayoutTiming::AtHit`] and [`PayoutTiming::AtExpiry`]; knock-in (no-hit) rebates support only `AtExpiry`
+//! - Knock-out rebates support explicit [`PayoutTiming::AtHit`](finstack_quant_core::types::PayoutTiming::AtHit) and
+//!   [`PayoutTiming::AtExpiry`](finstack_quant_core::types::PayoutTiming::AtExpiry); knock-in (no-hit) rebates support only `AtExpiry`
 //! - For discrete monitoring in production, apply Broadie-Glasserman-Kou correction
 //!
 //! # Examples
@@ -124,7 +125,7 @@
 //!
 //! # See Also
 //!
-//! - [`BarrierType`] for barrier option classification
+//! - [`BarrierType`](finstack_quant_core::types::BarrierType) for barrier option classification
 //! - [`BarrierParams`] for parameter grouping
 //! - Monte Carlo barrier pricing for discrete monitoring and exotic payoffs
 

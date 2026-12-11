@@ -1,7 +1,7 @@
 use super::*;
 
 fn profile(adv: f64) -> LiquidityProfile {
-    LiquidityProfile::new("AC", 100.0, 99.9, 100.1, adv, 1.0, 0.0).expect("liquidity profile")
+    LiquidityProfile::new("AC", 100.0, 99.9, 100.1, adv, 0.0).expect("liquidity profile")
 }
 
 fn trade(profile: LiquidityProfile) -> TradeParams {

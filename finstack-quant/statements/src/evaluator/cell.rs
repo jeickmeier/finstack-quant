@@ -8,8 +8,7 @@ use serde::{Deserialize, Serialize};
 /// An unavailable cell is not an error: the model is well formed and the run
 /// continues. Invalid arithmetic, an invalid mask and unrepresentable money
 /// are errors instead and fail the run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum UnavailableReason {
     /// The node's `where` predicate had no value for the period, so whether

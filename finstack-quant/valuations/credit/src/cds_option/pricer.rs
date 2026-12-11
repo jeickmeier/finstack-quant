@@ -1,7 +1,7 @@
 //! Bloomberg CDSO pricer for [`CdsOption`].
 //!
 //! Pricing primitives — NPV, par spread, theta, implied volatility — that
-//! flow through the [`bloomberg_quadrature`](super::bloomberg_quadrature)
+//! flow through the [`bloomberg_quadrature`]
 //! numerical-quadrature engine. Greek metrics (delta, gamma, vega, theta) are
 //! exposed through registered metric calculators.
 //!

@@ -278,26 +278,18 @@ impl PyVolQuote {
 impl PyVolQuote {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.option_vol")]
     #[staticmethod]
-    #[pyo3(signature = (id, underlying, expiry, strike, vol, option_type = None))]
-    #[pyo3(text_signature = "(id, underlying, expiry, strike, vol, option_type=None)")]
+    #[pyo3(signature = (id, underlying, expiry, strike, vol))]
+    #[pyo3(text_signature = "(id, underlying, expiry, strike, vol)")]
     fn option_vol(
         id: &str,
         underlying: &str,
         expiry: &Bound<'_, PyAny>,
         strike: f64,
         vol: f64,
-        option_type: Option<&str>,
     ) -> PyResult<Self> {
-        VolQuote::option_vol(
-            id,
-            underlying,
-            py_to_date(expiry)?,
-            strike,
-            vol,
-            option_type,
-        )
-        .map(Self::from_inner)
-        .map_err(core_to_py)
+        VolQuote::option_vol(id, underlying, py_to_date(expiry)?, strike, vol)
+            .map(Self::from_inner)
+            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.swaption_vol")]

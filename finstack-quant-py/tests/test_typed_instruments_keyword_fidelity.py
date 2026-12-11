@@ -173,7 +173,7 @@ def test_fx_option_builder_setters_accept_keyword_value() -> None:
         .strike(value=1.12)
         .option_type(value="call")
         .delta_convention(
-            value={"kind": "forward", "premium_currency": Currency("USD"), "venue": "generic_interbank"},
+            value={"premium_currency": Currency("USD")},
         )
         .expiry(value=datetime.date(2025, 12, 15))
         .notional(value=Money(1_000_000.0, Currency("EUR")))

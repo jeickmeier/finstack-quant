@@ -10,8 +10,7 @@ use finstack_quant_statements::{Error, Result};
 /// Basis for management fee calculation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[derive(Default)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Default, schemars::JsonSchema)]
 pub enum ManagementFeeBase {
     /// Fee is applied to EGI.
     #[default]
@@ -23,8 +22,7 @@ pub enum ManagementFeeBase {
 /// Management fee specification.
 ///
 /// `rate` is a decimal fraction, so `0.03` means `3%`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ManagementFeeSpec {
     /// Management fee rate as a decimal fraction (e.g., 0.03 for 3%).
@@ -48,8 +46,7 @@ impl Default for ManagementFeeSpec {
 /// These ids define the aggregate outputs produced by
 /// [`add_property_operating_statement`]. Per-lease detail nodes from the rent
 /// roll remain derived from the individual lease ids.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PropertyTemplateNodes {
     /// Rent roll output nodes (PGI/free rent/vacancy/effective rent).

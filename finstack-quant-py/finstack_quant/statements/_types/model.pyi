@@ -178,48 +178,6 @@ class NodeId:
         """Return the canonical JSON decoder and arguments for pickle."""
         ...
 
-class NumericMode(_FactoryOnly):
-    """
-    Numeric evaluation mode for statement evaluation.
-
-    Examples
-    --------
-    >>> from finstack_quant.statements import NumericMode
-    >>> str(NumericMode.FLOAT64)
-    'float64'
-    >>> NumericMode.FLOAT64 == NumericMode.FLOAT64
-    True
-
-    """
-
-    FLOAT64: NumericMode
-    """IEEE-754 double-precision (64-bit floating-point) arithmetic mode."""
-
-    def __eq__(self, other: object) -> bool:
-        """Return whether two numeric mode tokens are equal."""
-        ...
-
-    def __hash__(self) -> int:
-        """Return a hash consistent with ``__eq__``."""
-        ...
-
-    def __str__(self) -> str:
-        """Return the canonical snake-case wire label (``"float64"``)."""
-        ...
-
-    def __repr__(self) -> str:
-        """Return a debug representation of this numeric mode.
-
-        Returns
-        -------
-        str
-        """
-        ...
-
-    def __reduce__(self) -> tuple[object, tuple[type[NumericMode], str]]:
-        """Return the reconstruction callable and class-constant lookup for pickle."""
-        ...
-
 class NodeSpec:
     """One node of a :class:`FinancialModelSpec`: type, values, formula, forecast.
 

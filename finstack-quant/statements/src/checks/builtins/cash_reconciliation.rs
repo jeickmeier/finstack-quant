@@ -31,8 +31,7 @@ use crate::types::{AmountOrScalar, NodeId};
 /// `|total cash flow|` for the components, with no floor. A comparison with
 /// a missing input is incomplete; the check passes only when every enabled
 /// comparison is complete and within tolerance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CashReconciliation {
     /// Node for the closing cash balance of each period.
     pub cash_balance_node: NodeId,

@@ -13,8 +13,7 @@ use finstack_quant_valuations_core::metrics::MetricId;
 use serde::{Deserialize, Serialize};
 
 /// One carry horizon with its sensitivity and solved signed shift.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BondBreakevenRow {
     /// Requested calendar tenor measured from the valuation date.
@@ -28,17 +27,13 @@ pub struct BondBreakevenRow {
 }
 
 /// Safely repriced carry and breakeven across caller-selected bond horizons.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BondBreakevenLadder {
     /// Identifier of the priced bond.
     pub instrument_id: String,
     /// Valuation date anchoring the horizons.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Native currency of carry and sensitivity.
     pub currency: Currency,

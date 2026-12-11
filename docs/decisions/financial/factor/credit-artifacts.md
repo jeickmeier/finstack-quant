@@ -33,7 +33,7 @@ The credit root is closed and requires typed `schema=finstack_quant.credit_facto
 
 ## Selection and controls
 
-`CreditFactorModel::from_json` structurally decodes and then validates semantics. `from_slice_strict` additionally applies explicit core resource limits and structured contract diagnostics, returning a validation report on success. These are distinct contracts: semantic validation alone does not establish resource-limited loading. `to_json` on `CreditFactorModel` serializes without calling `validate`; the envelope constructor and content hash likewise do not establish semantic validity. Schema ownership remains tied to the published models path and URI despite the factor Rust crate. Authorized development changes replace v1 in place and propagate to all in-workspace consumers and generated artifacts; no compatibility branch is retained. No schema regeneration occurred in this audit.
+`CreditFactorModel::from_json` structurally decodes and then validates semantics. (The resource-limited `from_slice_strict` loader was removed 2026-12-10: no host or consumer called it.) `to_json` on `CreditFactorModel` serializes without calling `validate`; the envelope constructor and content hash likewise do not establish semantic validity. Schema ownership remains tied to the published models path and URI despite the factor Rust crate. Authorized development changes replace v1 in place and propagate to all in-workspace consumers and generated artifacts; no compatibility branch is retained. No schema regeneration occurred in this audit.
 
 ## Limitations, failures, and fallbacks
 

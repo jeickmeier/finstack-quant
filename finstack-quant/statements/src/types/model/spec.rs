@@ -42,8 +42,7 @@ pub const FINANCIAL_MODEL_CONTRACT: ContractDescriptor =
 /// Period order in [`FinancialModelSpec::periods`] defines the evaluation timeline:
 /// engines iterate periods in this sequence when resolving dependencies and rolling
 /// windows.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FinancialModelSpec {
     /// Unique model identifier
@@ -533,14 +532,6 @@ impl FinancialModelSpec {
     /// its `prepare` inferred.
     pub(crate) fn canonical_hash(&self) -> finstack_quant_core::Result<String> {
         finstack_quant_core::canonical::content_hash(self)
-    }
-
-    /// Add a node to the model.
-    ///
-    /// # Arguments
-    /// * `node` - Fully configured [`NodeSpec`](crate::types::NodeSpec)
-    pub fn add_node(&mut self, node: NodeSpec) {
-        self.nodes.insert(node.node_id.clone(), node);
     }
 
     /// Get a mutable reference to a node by ID.

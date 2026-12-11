@@ -364,7 +364,7 @@
         "pool_type": {
           "$ref": "#/$defs/PoolType",
           "default": "generic",
-          "description": "Pool type (generic or specified)."
+          "description": "Pool type label (generic or specified). Informational only: no\npricing, prepayment or metric calculation reads it."
         },
         "prepayment_spec": {
           "$ref": "https://finstack_quant.dev/schemas/cashflow/1/prepayment_model_spec.schema.json",
@@ -2238,10 +2238,6 @@
           },
           "type": "array"
         },
-        "path_model": {
-          "$ref": "#/$defs/EquityPathModel",
-          "description": "Explicit path model selection.\n\n`AtmTermGbm` is an ATM-term-structure approximation and does not model\nequity strike skew; callers must opt into that limitation."
-        },
         "payment_dates": {
           "description": "Contractual payment dates for coupons and early redemption.\n\nEach entry corresponds to `observation_dates` at the same index.",
           "items": {
@@ -2283,7 +2279,6 @@
         "discount_curve_id",
         "spot_id",
         "vol_surface_id",
-        "path_model",
         "attributes"
       ],
       "type": "object"
@@ -2874,15 +2869,11 @@
     },
     "BermudanSwaption": {
       "additionalProperties": false,
-      "description": "Bermudan swaption with multiple exercise dates.\n\nA Bermudan swaption gives the holder the right to enter into an interest rate\nswap at any of a set of predetermined exercise dates. This is the most common\ntype of exotic swaption in the market, used extensively for:\n\n- Callable bond hedging\n- Mortgage prepayment risk management\n- Structured product hedging\n\n# Pricing Methods\n\nBermudan swaptions require numerical methods for pricing:\n- **Hull-White Tree** (default): Industry standard, calibrated to swaption\n  volatility. Official PV and risk use this path unless a caller selects\n  [`finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F`].\n- **LSMC**: Longstaff-Schwartz Monte Carlo, opt-in for path-dependent\n  validation and model comparison.\n\n# Example\n\n```\nuse finstack_quant_valuations_rates::swaption::{\n    BermudanSwaption, BermudanSchedule, BermudanType,\n};\nuse finstack_quant_valuations_core::instruments::SettlementType;\n\n// Create a 10NC2 (10-year swap, callable after 2 years)\nlet swaption = BermudanSwaption::example().expect(\"example\");\n```",
+      "description": "Bermudan swaption with multiple exercise dates.\n\nA Bermudan swaption gives the holder the right to enter into an interest rate\nswap at any of a set of predetermined exercise dates. This is the most common\ntype of exotic swaption in the market, used extensively for:\n\n- Callable bond hedging\n- Mortgage prepayment risk management\n- Structured product hedging\n\n# Pricing Methods\n\nBermudan swaptions require numerical methods for pricing:\n- **Hull-White Tree** (default): Industry standard, calibrated to swaption\n  volatility. Official PV and risk use this path unless a caller selects\n  [`finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F`].\n- **LSMC**: Longstaff-Schwartz Monte Carlo, opt-in for path-dependent\n  validation and model comparison.\n\n# Example\n\n```\nuse finstack_quant_valuations_rates::swaption::{\n    BermudanSwaption, BermudanSchedule,\n};\nuse finstack_quant_valuations_core::instruments::SettlementType;\n\n// Create a 10NC2 (10-year swap, callable after 2 years)\nlet swaption = BermudanSwaption::example().expect(\"example\");\n```",
       "properties": {
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
           "description": "Attributes for scenario selection and tagging"
-        },
-        "bermudan_type": {
-          "$ref": "#/$defs/BermudanType",
-          "description": "Co-terminal or non-co-terminal exercise"
         },
         "exercise_schedule": {
           "$ref": "#/$defs/BermudanSchedule",
@@ -2936,27 +2927,11 @@
         "settlement",
         "vol_surface_id",
         "exercise_schedule",
-        "bermudan_type",
         "underlying_fixed_leg",
         "underlying_float_leg",
         "attributes"
       ],
       "type": "object"
-    },
-    "BermudanType": {
-      "description": "Co-terminal vs non-co-terminal Bermudan exercise.\n\nThis distinction affects pricing methodology and calibration:\n- Co-terminal: All exercise dates lead to the same swap end date\n- Non-co-terminal: Each exercise date may have a different remaining swap tenor",
-      "oneOf": [
-        {
-          "const": "co_terminal",
-          "description": "All exercise dates lead to same swap end date (most common)",
-          "type": "string"
-        },
-        {
-          "const": "non_co_terminal",
-          "description": "Exercise dates may have different swap end dates",
-          "type": "string"
-        }
-      ]
     },
     "BinOp": {
       "description": "Binary operators for expressions.",
@@ -3887,7 +3862,7 @@
     },
     "CapFloor": {
       "additionalProperties": false,
-      "description": "Interest rate option instrument.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
+      "description": "Interest rate option instrument.\n\nEvery caplet and floorlet is European and cash-settled; the contract has no\nexercise-style or settlement election.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
       "properties": {
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
@@ -3916,11 +3891,6 @@
         "discount_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
           "description": "Discount curve identifier"
-        },
-        "exercise_style": {
-          "$ref": "#/$defs/ExerciseStyle",
-          "default": "european",
-          "description": "Exercise style (defaults to European; caps/floors are virtually always European)"
         },
         "forward_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -3996,11 +3966,6 @@
         "scenario_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
           "description": "Scenario-only pricing adjustments."
-        },
-        "settlement": {
-          "$ref": "#/$defs/SettlementType",
-          "default": "cash",
-          "description": "Settlement type (defaults to Cash; caps/floors are virtually always cash-settled)"
         },
         "spread_bp": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
@@ -5332,10 +5297,6 @@
           },
           "type": "array"
         },
-        "path_model": {
-          "$ref": "#/$defs/EquityPathModel",
-          "description": "Explicit path model selection.\n\n`AtmTermGbm` is an ATM-term-structure approximation and does not model\nequity strike skew; callers must opt into that limitation."
-        },
         "payoff_type": {
           "$ref": "#/$defs/CliquetPayoffType",
           "default": "additive",
@@ -5379,7 +5340,6 @@
         "discount_curve_id",
         "spot_id",
         "vol_surface_id",
-        "path_model",
         "attributes"
       ],
       "type": "object"
@@ -8819,7 +8779,7 @@
     },
     "CsaSpec": {
       "additionalProperties": false,
-      "description": "Credit Support Annex specification (ISDA standard).\n\nThe CSA governs the exchange of collateral between counterparties\nfor OTC derivatives. This specification captures all key commercial\nterms needed for margin calculation and management.\n\n# ISDA Documentation\n\nThis type represents terms from:\n- ISDA 2016 Credit Support Annex for Variation Margin (VM CSA)\n- ISDA 2018 Credit Support Annex for Initial Margin (IM CSA)\n\n# References\n\n- ISDA 2016 VM CSA: `docs/REFERENCES.md#isda-vm-csa-2016`\n- ISDA 2018 IM CSA: `docs/REFERENCES.md#isda-im-csa-2018`\n- BCBS-IOSCO uncleared margin framework: `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`\n\n# Example\n\n```\nuse finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, MarginCallTiming, ImMethodology, MarginTenor};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet csa = CsaSpec {\n    id: \"USD-CSA-2024\".to_string(),\n    base_currency: Currency::USD,\n    vm_params: VmParameters::regulatory_standard(Currency::USD)?,\n    im_params: Some(ImParameters::for_methodology(finstack_quant_margin::types::ImMethodology::Simm, Currency::USD)?),\n    eligible_collateral: EligibleCollateralSchedule::bcbs_standard()?,\n    call_timing: MarginCallTiming::regulatory_standard()?,\n    collateral_curve_id: \"USD-OIS\".into(),\n    calendar_id: \"usny\".into(),\n};\n# Ok(())\n# }\n```",
+      "description": "Credit Support Annex specification (ISDA standard).\n\nThe CSA governs the exchange of collateral between counterparties\nfor OTC derivatives. This specification captures all key commercial\nterms needed for margin calculation and management.\n\n# ISDA Documentation\n\nThis type represents terms from:\n- ISDA 2016 Credit Support Annex for Variation Margin (VM CSA)\n- ISDA 2018 Credit Support Annex for Initial Margin (IM CSA)\n\n# References\n\n- ISDA 2016 VM CSA: `docs/REFERENCES.md#isda-vm-csa-2016`\n- ISDA 2018 IM CSA: `docs/REFERENCES.md#isda-im-csa-2018`\n- BCBS-IOSCO uncleared margin framework: `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`\n\n# Example\n\n```\nuse finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, ImMethodology, MarginTenor};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet csa = CsaSpec {\n    id: \"USD-CSA-2024\".to_string(),\n    base_currency: Currency::USD,\n    vm_params: VmParameters::regulatory_standard(Currency::USD)?,\n    im_params: Some(ImParameters::for_methodology(finstack_quant_margin::types::ImMethodology::Simm, Currency::USD)?),\n    eligible_collateral: EligibleCollateralSchedule::bcbs_standard()?,\n    collateral_curve_id: \"USD-OIS\".into(),\n    calendar_id: \"usny\".into(),\n};\n# Ok(())\n# }\n```",
       "properties": {
         "base_currency": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
@@ -8828,10 +8788,6 @@
         "calendar_id": {
           "description": "Contractual business-day calendar for calls and settlements.",
           "type": "string"
-        },
-        "call_timing": {
-          "$ref": "#/$defs/MarginCallTiming",
-          "description": "Margin call timing parameters."
         },
         "collateral_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -8867,7 +8823,6 @@
         "calendar_id",
         "vm_params",
         "eligible_collateral",
-        "call_timing",
         "collateral_curve_id"
       ],
       "type": "object"
@@ -9976,11 +9931,6 @@
             "$ref": "#/$defs/CollateralEligibility"
           },
           "type": "array"
-        },
-        "rehypothecation_allowed": {
-          "default": false,
-          "description": "Whether rehypothecation of posted collateral is permitted\n\nFor IM under BCBS-IOSCO rules, rehypothecation is prohibited.\nFor VM, rehypothecation may be permitted by bilateral agreement.",
-          "type": "boolean"
         }
       },
       "required": [
@@ -10488,26 +10438,6 @@
         "exercised"
       ],
       "type": "object"
-    },
-    "EquityPathModel": {
-      "const": "atm_term_gbm",
-      "description": "Explicit stochastic model policy for path-dependent equity structures.",
-      "type": "string"
-    },
-    "EquityPriceSeriesPolicy": {
-      "description": "Corporate-action treatment of historical equity price observations.",
-      "oneOf": [
-        {
-          "const": "adjusted",
-          "description": "Input series is adjusted for splits and contractually relevant distributions.",
-          "type": "string"
-        },
-        {
-          "const": "raw",
-          "description": "Input series contains raw official levels; corporate actions are intentionally retained.",
-          "type": "string"
-        }
-      ]
     },
     "EquityTotalReturnFuture": {
       "additionalProperties": false,
@@ -11883,11 +11813,6 @@
           "type": "string"
         },
         {
-          "const": "lead",
-          "description": "Next N values (shift up).",
-          "type": "string"
-        },
-        {
           "const": "diff",
           "description": "First/lagged difference with step N (default 1).",
           "type": "string"
@@ -12735,52 +12660,17 @@
     },
     "FxDeltaConvention": {
       "additionalProperties": false,
-      "description": "Explicit venue and premium-currency convention for FX delta reporting.",
+      "description": "Premium-currency convention for FX delta reporting.\n\nThe premium currency decides whether premium-adjusted deltas apply; the\ndelta metrics report every quoting convention (spot, forward and their\npremium-adjusted forms) as separate metrics.",
       "properties": {
-        "kind": {
-          "$ref": "#/$defs/FxDeltaConventionKind",
-          "description": "Delta convention quoted by the venue."
-        },
         "premium_currency": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
           "description": "Currency in which the option premium is paid."
-        },
-        "venue": {
-          "description": "Non-empty market venue or quoting-source identifier.",
-          "type": "string"
         }
       },
       "required": [
-        "kind",
-        "premium_currency",
-        "venue"
+        "premium_currency"
       ],
       "type": "object"
-    },
-    "FxDeltaConventionKind": {
-      "description": "Pair/venue FX delta quoting convention selected by the contract.",
-      "oneOf": [
-        {
-          "const": "spot",
-          "description": "Unadjusted spot delta.",
-          "type": "string"
-        },
-        {
-          "const": "forward",
-          "description": "Unadjusted forward delta.",
-          "type": "string"
-        },
-        {
-          "const": "premium_adjusted_spot",
-          "description": "Premium-adjusted spot delta.",
-          "type": "string"
-        },
-        {
-          "const": "premium_adjusted_forward",
-          "description": "Premium-adjusted forward delta.",
-          "type": "string"
-        }
-      ]
     },
     "FxDigitalOption": {
       "additionalProperties": false,
@@ -13096,7 +12986,7 @@
         },
         "delta_convention": {
           "$ref": "#/$defs/FxDeltaConvention",
-          "description": "Pair/venue delta convention and premium currency."
+          "description": "Premium-currency convention for the premium-adjusted delta metrics."
         },
         "domestic_discount_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -13846,11 +13736,6 @@
           "type": "string"
         },
         {
-          "const": "internal_model",
-          "description": "Internal model approved by regulator\n\nBank's proprietary VaR or ES-based model approved by supervisor.\nMust meet regulatory backtesting and validation requirements.",
-          "type": "string"
-        },
-        {
           "const": "clearing_house",
           "description": "Clearing house methodology\n\nCCP-specific IM calculation (typically VaR or SPAN-based).\nExamples: LCH SwapClear, CME, ICE Clear Credit",
           "type": "string"
@@ -13991,11 +13876,6 @@
         {
           "const": "french",
           "description": "French OATi/OAT€i model",
-          "type": "string"
-        },
-        {
-          "const": "japanese",
-          "description": "Japanese JGBi model",
           "type": "string"
         }
       ]
@@ -16956,47 +16836,6 @@
         }
       ]
     },
-    "MarginCallTiming": {
-      "additionalProperties": false,
-      "description": "Margin call timing parameters.\n\nSpecifies the operational timing for margin calls including\nnotification and dispute resolution windows.",
-      "properties": {
-        "delivery_grace_days": {
-          "description": "Grace period for collateral delivery (business days)",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "dispute_resolution_days": {
-          "description": "Dispute resolution window (business days)",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "notification_deadline_hours": {
-          "description": "Notification deadline (hours after valuation, e.g., 13:00 local time)",
-          "format": "uint8",
-          "maximum": 23,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "response_deadline_hours": {
-          "description": "Response deadline (hours after notification)",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "notification_deadline_hours",
-        "response_deadline_hours",
-        "dispute_resolution_days",
-        "delivery_grace_days"
-      ],
-      "type": "object"
-    },
     "MarginStep": {
       "additionalProperties": false,
       "description": "Dated margin step (covenant penalty, scheduled change or pricing-grid move).\n\nShifts the interest margin by `delta_bp` from `date` onward (effective-from\ndate). Steps are cumulative. A negative `delta_bp` steps the margin down (a\nleverage-grid improvement); term loans accept only non-negative steps.",
@@ -19090,7 +18929,7 @@
       "type": "object"
     },
     "PoolType": {
-      "description": "Pool type classification.\n\nDistinguishes between generic (TBA-eligible) pools and specified pools\nwith known characteristics.",
+      "description": "Pool type classification.\n\nLabels a pool as generic (TBA-eligible) or specified. The label is\ninformational metadata carried with the instrument: pricing, prepayment\nand metrics treat both variants identically.",
       "oneOf": [
         {
           "const": "generic",
@@ -20319,7 +20158,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).\n\nSingle-observation term coupons share the builder's benchmark projection\nand fixing selection; without a fixing calendar they count weekdays.",
+          "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`].\n\nSingle-observation term coupons share the builder's benchmark projection\nand fixing selection; without a fixing calendar they count weekdays.",
           "properties": {
             "floating": {
               "$ref": "#/$defs/FloatingRateSpec"
@@ -21231,17 +21070,6 @@
           "$ref": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json",
           "description": "Instrument-owned pricing inputs."
         },
-        "margin_spec": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RepoMarginSpec"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional margin specification for mark-to-market margining.\n\nWhen present, enables margin call generation, collateral valuation,\nand margin interest calculations. See [`RepoMarginSpec`] for details."
-        },
         "maturity": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
           "description": "Maturity date of the repo"
@@ -21254,10 +21082,6 @@
           "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
           "description": "Repo rate (annual, as decimal)"
         },
-        "repo_type": {
-          "$ref": "#/$defs/RepoType",
-          "description": "Type of repo"
-        },
         "scenario_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
           "description": "Scenario-only pricing adjustments."
@@ -21265,10 +21089,6 @@
         "start_date": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
           "description": "Start date of the repo"
-        },
-        "triparty": {
-          "description": "Whether this is a tri-party repo",
-          "type": "boolean"
         }
       },
       "required": [
@@ -21279,8 +21099,6 @@
         "start_date",
         "maturity",
         "haircut",
-        "repo_type",
-        "triparty",
         "day_count",
         "discount_curve_id",
         "attributes"
@@ -21293,118 +21111,6 @@
         "act_365f"
       ],
       "type": "string"
-    },
-    "RepoMarginSpec": {
-      "additionalProperties": false,
-      "description": "GMRA 2011 compliant repo margin specification.\n\nDefines margin maintenance parameters for repurchase agreements\nfollowing GMRA 2011 standards.\n\n# Example\n\n```\nuse finstack_quant_margin::types::{EligibleCollateralSchedule, MarginTenor, RepoMarginSpec, RepoMarginType};\n\nlet margin_spec = RepoMarginSpec {\n    margin_type: RepoMarginType::MarkToMarket,\n    margin_ratio: 1.02,           // 2% over-collateralization\n    margin_call_threshold: 0.01,  // 1% deviation triggers call\n    call_frequency: MarginTenor::Daily,\n    settlement_lag: 1,\n    pays_margin_interest: true,\n    margin_interest_rate: Some(0.05),\n    substitution_allowed: true,\n    eligible_substitutes: Some(EligibleCollateralSchedule::us_treasuries()?),\n};\n# Ok::<(), finstack_quant_core::Error>(())\n```\n\n# GMRA 2011 References\n\n- Paragraph 4: Margin Maintenance\n- Paragraph 5: Income Payments\n- Paragraph 8: Substitution\n- Annex I: Margin Ratio and Haircut",
-      "properties": {
-        "call_frequency": {
-          "$ref": "#/$defs/MarginTenor",
-          "description": "Tenor of margin valuation and calls."
-        },
-        "eligible_substitutes": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/EligibleCollateralSchedule"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Eligible collateral for substitution (if allowed)."
-        },
-        "margin_call_threshold": {
-          "description": "Percentage deviation that triggers a margin call.\n\nE.g., 0.01 = 1% deviation from margin ratio triggers a call.\nIf the current ratio falls below `margin_ratio * (1 - threshold)`,\na margin call is generated.",
-          "format": "double",
-          "type": "number"
-        },
-        "margin_interest_rate": {
-          "description": "Margin interest rate (if applicable).\n\nTypically tied to overnight rates (Fed Funds, SONIA, ESTR).",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "margin_ratio": {
-          "description": "Margin ratio (e.g., 1.02 = 102% collateralization required).\n\nGMRA typically expresses this as the ratio of Market Value\nof Securities to Purchase Price.",
-          "format": "double",
-          "type": "number"
-        },
-        "margin_type": {
-          "$ref": "#/$defs/RepoMarginType",
-          "description": "Type of margin mechanism."
-        },
-        "pays_margin_interest": {
-          "description": "Whether margin interest is paid on cash margin transfers.\n\nUnder GMRA, the parties may agree to pay interest on\ncash margin transfers.",
-          "type": "boolean"
-        },
-        "settlement_lag": {
-          "description": "Settlement lag for margin transfers (business days).\n\nGMRA standard is typically same-day (0) or next-day (1).",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "substitution_allowed": {
-          "description": "Whether collateral substitution is permitted.\n\nGMRA Paragraph 8 governs substitution rights.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "margin_type",
-        "margin_ratio",
-        "margin_call_threshold",
-        "call_frequency",
-        "settlement_lag",
-        "pays_margin_interest",
-        "substitution_allowed"
-      ],
-      "type": "object"
-    },
-    "RepoMarginType": {
-      "description": "Repo margin type.\n\nDifferent margin mechanisms offer varying levels of protection\nand operational complexity.",
-      "oneOf": [
-        {
-          "const": "none",
-          "description": "No margining - fixed haircut only.\n\nSimplest approach where the haircut at inception is the only\nprotection mechanism. No margin calls during the life of the repo.",
-          "type": "string"
-        },
-        {
-          "const": "mark_to_market",
-          "description": "Mark-to-market margining with daily/periodic calls.\n\nCollateral is revalued periodically and margin calls are made\nwhen the coverage ratio falls below the margin ratio.",
-          "type": "string"
-        },
-        {
-          "const": "net_exposure",
-          "description": "Net exposure margining across a netting set.\n\nMultiple repos with the same counterparty are netted and\nmargin is calculated on the net position.",
-          "type": "string"
-        },
-        {
-          "const": "triparty",
-          "description": "Tri-party repo managed by a third-party agent.\n\nA tri-party agent (e.g., Bank of New York Mellon, J.P. Morgan)\nmanages collateral allocation, substitution, and margin calls.",
-          "type": "string"
-        }
-      ]
-    },
-    "RepoType": {
-      "description": "Type of repurchase agreement.",
-      "oneOf": [
-        {
-          "const": "term",
-          "description": "Term repo with fixed maturity date",
-          "type": "string"
-        },
-        {
-          "const": "open",
-          "description": "Open repo that can be terminated with notice",
-          "type": "string"
-        },
-        {
-          "const": "overnight",
-          "description": "Overnight repo maturing next business day",
-          "type": "string"
-        }
-      ]
     },
     "ReserveAccountSpec": {
       "additionalProperties": false,
@@ -22296,17 +22002,6 @@
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
           "description": "Attributes."
         },
-        "call_provision": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/BermudanCallProvision"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional Bermudan call provision."
-        },
         "coupon_cap": {
           "description": "Optional cap on each period coupon.",
           "format": "double",
@@ -22384,17 +22079,6 @@
         "variant": {
           "$ref": "#/$defs/SnowballVariant",
           "description": "Snowball or inverse floater variant."
-        },
-        "vol_surface_id": {
-          "anyOf": [
-            {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
         }
       },
       "required": [
@@ -23771,17 +23455,6 @@
           "description": "Target cumulative coupon level (triggers early redemption).\n\nA zero target is allowed and represents redemption at the first\nfuture coupon date without coupon accrual.",
           "format": "double",
           "type": "number"
-        },
-        "vol_surface_id": {
-          "anyOf": [
-            {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional normal-vol surface used to infer HW1F short-rate σ for stress scenarios."
         }
       },
       "required": [
@@ -24835,10 +24508,6 @@
           ],
           "description": "Contractual closing fixing immediately before the first Yang–Zhang target bar.\nResolved exactly in the same close series as the target bars."
         },
-        "price_series_policy": {
-          "$ref": "#/$defs/EquityPriceSeriesPolicy",
-          "description": "Corporate-action policy applied to all historical price series.\n\nThe selected policy is declarative: input series must already conform to\nit. `Adjusted` is appropriate for single-stock variance where splits\nmust not create artificial returns; `Raw` is explicit for official index\nlevels or contracts whose calculation agent retains raw observations."
-        },
         "realized_var_method": {
           "$ref": "#/$defs/RealizedVarMethod",
           "default": "close_to_close",
@@ -24903,7 +24572,6 @@
         "maturity",
         "observation_frequency",
         "observation_calendar_id",
-        "price_series_policy",
         "side",
         "discount_curve_id",
         "day_count",

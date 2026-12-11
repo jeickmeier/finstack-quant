@@ -522,21 +522,6 @@ class VarianceSwap(_FactoryOnly):
         ...
 
     @property
-    def price_series_policy(self) -> dict[str, object] | str:
-        """Read the contract's price series policy.
-
-        Returns
-        -------
-        dict[str, object] | str
-            Corporate-action policy applied to all historical price series. The selected policy is declarative: input series must already conform to it. Adjusted is appropriate for single-stock variance where splits must not create artificial returns; Raw is explicit for official index levels or contracts whose calculation agent retains raw observations.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def open_series_id(self) -> str | None:
         """Read the contract's open series id.
 
@@ -992,26 +977,6 @@ class VarianceSwapBuilder(_FactoryOnly):
         ----------
         value : float
             Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR (252).
-
-        Returns
-        -------
-        VarianceSwapBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def price_series_policy(self, value: dict[str, object] | str) -> VarianceSwapBuilder:
-        """Set the contract's price series policy.
-
-        Parameters
-        ----------
-        value : dict[str, object] | str
-            Corporate-action policy applied to all historical price series. The selected policy is declarative: input series must already conform to it. Adjusted is appropriate for single-stock variance where splits must not create artificial returns; Raw is explicit for official index levels or contracts whose calculation agent retains raw observations.
 
         Returns
         -------

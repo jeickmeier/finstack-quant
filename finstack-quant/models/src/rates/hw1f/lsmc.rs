@@ -2,6 +2,7 @@
 
 use super::FittedHullWhite;
 use crate::monte_carlo::results::MoneyEstimate;
+use crate::monte_carlo::rng::fbm::dot_product;
 use crate::rates::hw1f::config::Hw1fMcConfig;
 use crate::rates::hw1f::exercise::ExerciseBoundaryPayoff;
 use crate::rates::hw1f::mc::{Hw1fPaths, build_event_aligned_grid, money_estimate_from_pairs};
@@ -35,13 +36,21 @@ pub struct Hw1fLsmcPricer {
     pub currency: Currency,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Default)]
 struct Snapshot {
-    basis: Vec<f64>,
+    basis_start: usize,
+    basis_len: usize,
     common_state: bool,
     call: f64,
     bank: f64,
     retained_pv: f64,
+}
+
+impl Snapshot {
+    #[inline]
+    fn basis<'a>(&self, basis_data: &'a [f64]) -> &'a [f64] {
+        &basis_data[self.basis_start..self.basis_start + self.basis_len]
+    }
 }
 
 struct Policy {
@@ -58,6 +67,7 @@ impl Policy {
         common: bool,
         tolerance: f64,
         iterations: usize,
+        scratch: &mut Vec<f64>,
     ) -> Result<Self> {
         let width = rows.first().map_or(0, |row| row.len());
         if width == 0 || groups < width.max(2) || (width == 1) != common {
@@ -83,20 +93,27 @@ impl Policy {
             ));
         }
         let response_scale = response.iter().fold(0.0_f64, |scale, y| scale.max(y.abs()));
-        let ys = DVector::from_iterator(
-            response.len(),
-            response.iter().map(|y| {
-                if response_scale == 0.0 {
-                    0.0
-                } else {
-                    y / response_scale
-                }
-            }),
-        );
+        let m = rows.len();
         let coefficients = if common {
-            vec![ys.mean()]
-        } else {
-            let design = DMatrix::from_fn(rows.len(), width, |i, j| rows[i][j] / scales[j]);
+            let sum: f64 = response.iter().sum();
+            let mean = if response_scale == 0.0 {
+                0.0
+            } else {
+                sum / (m as f64 * response_scale)
+            };
+            vec![mean]
+        } else if m <= width {
+            let ys = DVector::from_iterator(
+                m,
+                response.iter().map(|y| {
+                    if response_scale == 0.0 {
+                        0.0
+                    } else {
+                        y / response_scale
+                    }
+                }),
+            );
+            let design = DMatrix::from_fn(m, width, |i, j| rows[i][j] / scales[j]);
             let svd = design
                 .try_svd(true, true, f64::EPSILON, iterations)
                 .ok_or_else(|| {
@@ -115,6 +132,109 @@ impl Policy {
                 .map_err(|e| Error::Validation(e.into()))?
                 .as_slice()
                 .to_vec()
+        } else {
+            // Chan's thin in-place Householder QR on column-major [X | y], then width×width SVD.
+            scratch.resize(m * (width + 1), 0.0);
+            let (cols_buf, rhs_buf) = scratch.split_at_mut(m * width);
+            for (j, col) in cols_buf.chunks_exact_mut(m).enumerate() {
+                let inv_scale = 1.0 / scales[j];
+                for (dst, row) in col.iter_mut().zip(rows.iter()) {
+                    *dst = row[j] * inv_scale;
+                }
+            }
+            if response_scale == 0.0 {
+                rhs_buf.fill(0.0);
+            } else {
+                let inv_resp = 1.0 / response_scale;
+                for (dst, &y) in rhs_buf.iter_mut().zip(response.iter()) {
+                    *dst = y * inv_resp;
+                }
+            }
+            for j in 0..width {
+                let col_start = j * m;
+                let tail_start = col_start + j + 1;
+                let col_end = col_start + m;
+                let alpha = scratch[col_start + j];
+                let tail_sq =
+                    dot_product(&scratch[tail_start..col_end], &scratch[tail_start..col_end]);
+                let norm_sq = alpha * alpha + tail_sq;
+                let (col_j, remaining) = scratch[col_start..].split_at_mut(m);
+                let (diag_slot, tail) = col_j[j..m].split_at_mut(1);
+                let tau = if norm_sq.is_finite() && norm_sq > 1.0e-200 {
+                    if tail_sq == 0.0 {
+                        continue;
+                    }
+                    let norm = norm_sq.sqrt();
+                    let beta = if alpha >= 0.0 { -norm } else { norm };
+                    let v0 = alpha - beta;
+                    let inv_v0 = 1.0 / v0;
+                    for v in tail.iter_mut() {
+                        *v *= inv_v0;
+                    }
+                    diag_slot[0] = beta;
+                    -v0 / beta
+                } else {
+                    let mut tail_max = 0.0_f64;
+                    for &v in tail.iter() {
+                        tail_max = tail_max.max(v.abs());
+                    }
+                    if tail_max == 0.0 {
+                        continue;
+                    }
+                    let max_abs = alpha.abs().max(tail_max);
+                    let s_alpha = alpha / max_abs;
+                    let mut s_tail_sq = 0.0_f64;
+                    for &v in tail.iter() {
+                        let sv = v / max_abs;
+                        s_tail_sq += sv * sv;
+                    }
+                    let s_norm = (s_alpha * s_alpha + s_tail_sq).sqrt();
+                    let s_beta = if s_alpha >= 0.0 { -s_norm } else { s_norm };
+                    let s_v0 = s_alpha - s_beta;
+                    let inv_v0 = 1.0 / (max_abs * s_v0);
+                    for v in tail.iter_mut() {
+                        *v *= inv_v0;
+                    }
+                    diag_slot[0] = max_abs * s_beta;
+                    -s_v0 / s_beta
+                };
+                for other in remaining.chunks_exact_mut(m) {
+                    let other_j = other[j];
+                    let dot = dot_product(tail, &other[j + 1..m]);
+                    let scale = tau * (other_j + dot);
+                    other[j] = other_j - scale;
+                    for (dst, &vi) in other[j + 1..m].iter_mut().zip(tail.iter()) {
+                        *dst -= scale * vi;
+                    }
+                }
+            }
+            let mut r_mat = DMatrix::<f64>::zeros(width, width);
+            for c in 0..width {
+                let col = &scratch[c * m..(c + 1) * m];
+                for r in 0..=c {
+                    r_mat[(r, c)] = col[r];
+                }
+            }
+            let rhs_col = &scratch[width * m..(width + 1) * m];
+            let qt_y = DVector::from_iterator(width, rhs_col[..width].iter().copied());
+            let svd = r_mat
+                .try_svd(true, true, f64::EPSILON, iterations)
+                .ok_or_else(|| {
+                    Error::Validation("issuer continuation SVD failed to converge".into())
+                })?;
+            let singular = &svd.singular_values;
+            if !singular.iter().all(|s| s.is_finite())
+                || singular[0] <= 0.0
+                || singular[width - 1] / singular[0] <= tolerance
+            {
+                return Err(Error::Validation(
+                    "rank-deficient issuer continuation design".into(),
+                ));
+            }
+            svd.solve(&qt_y, 0.0)
+                .map_err(|e| Error::Validation(e.into()))?
+                .as_slice()
+                .to_vec()
         };
         if !coefficients.iter().all(|c| c.is_finite()) {
             return Err(Error::Validation(
@@ -128,9 +248,10 @@ impl Policy {
         })
     }
 
-    fn exercise(&self, state: &Snapshot) -> Result<bool> {
-        if state.basis.len() != self.scales.len()
-            || state.basis[0].to_bits() != 1.0_f64.to_bits()
+    fn exercise(&self, state: &Snapshot, basis_data: &[f64]) -> Result<bool> {
+        let basis = state.basis(basis_data);
+        if basis.len() != self.scales.len()
+            || basis[0].to_bits() != 1.0_f64.to_bits()
             || state.common_state != (self.scales.len() == 1)
         {
             return Err(Error::Validation(
@@ -138,8 +259,7 @@ impl Policy {
             ));
         }
         let estimate = self.response_scale
-            * state
-                .basis
+            * basis
                 .iter()
                 .zip(&self.scales)
                 .zip(&self.coefficients)
@@ -204,6 +324,7 @@ impl Hw1fLsmcPricer {
         let mut snapshots = Vec::new();
         snapshots.try_reserve_exact(count).map_err(|_| overflow())?;
         snapshots.resize(count, Snapshot::default());
+        let mut basis_data = Vec::with_capacity(count * 4);
         let mut full = vec![0.0; n_paths];
         let mut retained = vec![0.0; count];
 
@@ -232,8 +353,12 @@ impl Hw1fLsmcPricer {
                             "invalid issuer snapshot at decision {ex}"
                         )));
                     }
+                    let basis_start = basis_data.len();
+                    let basis_len = basis.len();
+                    basis_data.extend_from_slice(&basis);
                     snapshots[p * n_ex + ex] = Snapshot {
-                        basis,
+                        basis_start,
+                        basis_len,
                         common_state: payoff.common_decision_state(ex),
                         call: call.amount(),
                         bank,
@@ -263,15 +388,18 @@ impl Hw1fLsmcPricer {
             snapshot.retained_pv = kept;
         }
         let mut policies = Vec::with_capacity(n_ex);
+        let mut rows: Vec<&[f64]> = Vec::with_capacity(training_legs);
+        let mut response: Vec<f64> = Vec::with_capacity(training_legs);
+        let mut qr_scratch = Vec::new();
         for ex in (0..n_ex).rev() {
             let mut groups = 0;
             let mut last_group = None;
-            let mut rows = Vec::new();
-            let mut response = Vec::new();
+            rows.clear();
+            response.clear();
             let mut common = None;
             for (p, pv) in full[..training_legs].iter().enumerate() {
                 let s = &snapshots[p * n_ex + ex];
-                if s.basis.is_empty() {
+                if s.basis_len == 0 {
                     continue;
                 }
                 if common.is_some_and(|declared| declared != s.common_state) {
@@ -285,7 +413,7 @@ impl Hw1fLsmcPricer {
                     groups += 1;
                     last_group = Some(group);
                 }
-                rows.push(s.basis.as_slice());
+                rows.push(s.basis(&basis_data));
                 response.push((pv - s.retained_pv) * s.bank);
             }
             let policy = Policy::fit(
@@ -295,6 +423,7 @@ impl Hw1fLsmcPricer {
                 common.unwrap_or(false),
                 self.rank_tolerance,
                 self.svd_iterations,
+                &mut qr_scratch,
             )
             .map_err(|e| {
                 Error::Validation(format!(
@@ -304,7 +433,7 @@ impl Hw1fLsmcPricer {
             })?;
             for (p, pv) in full[..training_legs].iter_mut().enumerate() {
                 let s = &snapshots[p * n_ex + ex];
-                if !s.basis.is_empty() && policy.exercise(s)? {
+                if s.basis_len > 0 && policy.exercise(s, &basis_data)? {
                     *pv = s.retained_pv + s.call / s.bank;
                 }
             }
@@ -315,7 +444,7 @@ impl Hw1fLsmcPricer {
             .zip(&mut full[training_legs..])
         {
             for (state, policy) in states.iter().zip(policies.iter().rev()) {
-                if !state.basis.is_empty() && policy.exercise(state)? {
+                if state.basis_len > 0 && policy.exercise(state, &basis_data)? {
                     *pv = state.retained_pv + state.call / state.bank;
                     break;
                 }
@@ -443,19 +572,22 @@ mod tests {
     #[test]
     fn sparse_issuer_decisions_fail_and_common_state_uses_conditional_mean() {
         let rows: Vec<&[f64]> = vec![&[1.0], &[1.0]];
-        assert!(Policy::fit(&rows, &[0.0, 30.0], 1, true, 1e-12, 1000).is_err());
-        let policy =
-            Policy::fit(&rows, &[0.0, 30.0], 2, true, 1e-12, 1000).expect("conditional mean");
+        let mut scratch = Vec::new();
+        assert!(Policy::fit(&rows, &[0.0, 30.0], 1, true, 1e-12, 1000, &mut scratch).is_err());
+        let policy = Policy::fit(&rows, &[0.0, 30.0], 2, true, 1e-12, 1000, &mut scratch)
+            .expect("conditional mean");
+        let basis_data = [1.0];
         let state = Snapshot {
-            basis: vec![1.0],
+            basis_start: 0,
+            basis_len: 1,
             common_state: true,
             call: 10.0,
             bank: 1.0,
             retained_pv: 0.0,
         };
-        assert!(policy.exercise(&state).unwrap());
+        assert!(policy.exercise(&state, &basis_data).unwrap());
         let rows: Vec<&[f64]> = vec![&[1.0, 2.0], &[1.0, 2.0]];
-        assert!(Policy::fit(&rows, &[10.0, 20.0], 2, false, 1e-12, 1000).is_err());
+        assert!(Policy::fit(&rows, &[10.0, 20.0], 2, false, 1e-12, 1000, &mut scratch).is_err());
     }
 
     /// With θ = r0 the short rate stays near r0 and the at-exercise

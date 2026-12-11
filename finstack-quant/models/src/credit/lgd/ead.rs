@@ -17,22 +17,17 @@ use finstack_quant_core::Result;
 ///
 /// Represents the fraction of undrawn commitments expected to be drawn
 /// at the time of default.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "CreditConversionFactorWire")]
 pub struct CreditConversionFactor {
     /// CCF value in \[0, 1\].
     ccf: f64,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CreditConversionFactorWire {
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::ClosedUnitIntervalF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::ClosedUnitIntervalF64Wire")]
     ccf: f64,
 }
 
@@ -87,8 +82,7 @@ impl CreditConversionFactor {
 ///
 /// Optionally supports Loan Equivalency (LEQ) estimation for revolving
 /// facilities where the CCF varies with utilization.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "EadCalculatorWire")]
 pub struct EadCalculator {
     /// Currently drawn amount.
@@ -99,19 +93,12 @@ pub struct EadCalculator {
     ccf: CreditConversionFactor,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct EadCalculatorWire {
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")]
     drawn: f64,
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")]
     undrawn: f64,
     ccf: CreditConversionFactor,
 }

@@ -14,12 +14,12 @@ export interface CalibrationWire {
   /**
    * Flat, id-addressable market data inputs.
    */
-  market_data?: Local47[];
-  plan: Local76;
+  market_data?: Local45[];
+  plan: Local73;
   /**
    * Pre-built calibrated objects from a prior run.
    */
-  prior_market?: Local80[];
+  prior_market?: Local77[];
   schema: Local15;
 }
 
@@ -55,7 +55,7 @@ export type Local0 = "unadjusted" | "following" | "modified_following" | "preced
  */
 export interface Local1 {
   context?: DayCountContextState;
-  day_count: Local68;
+  day_count: Local65;
   reference_date: Local10;
 }
 
@@ -76,21 +76,21 @@ export type Local2 =
        */
       quote_set: string;
       base_date: Local10;
-      conventions?: Local32;
-      currency: Local67;
-      curve_id: Local56;
+      conventions?: Local31;
+      currency: Local64;
+      curve_id: Local53;
       extrapolation?: Local7;
-      interpolation?: Local77;
+      interpolation?: Local74;
       kind: "discount";
       method?: Local19;
       /**
        * Optional shared overnight projection role; mutually exclusive with an independent projection curve.
        */
-      overnight_projection?: Local69 | null;
+      overnight_projection?: Local66 | null;
       /**
        * Optional forward curve ID for pricing (if needed).
        */
-      pricing_forward_id?: Local56 | null;
+      pricing_forward_id?: Local53 | null;
     }
   | {
       /**
@@ -102,18 +102,17 @@ export type Local2 =
        */
       quote_set: string;
       base_date: Local10;
-      conventions?: Local32;
-      currency: Local67;
-      curve_id: Local56;
-      discount_curve_id: Local56;
+      conventions?: Local31;
+      currency: Local64;
+      curve_id: Local53;
+      discount_curve_id: Local53;
       extrapolation?: Local7;
       /**
        * Contractual index tenor metadata attached to the calibrated forward curve.
        */
       index_tenor?: Local23 | null;
-      interpolation?: Local77;
+      interpolation?: Local74;
       kind: "forward";
-      method?: Local19;
     }
   | {
       /**
@@ -131,9 +130,9 @@ export type Local2 =
        */
       cds_valuation_convention?:
         ("isda_dirty" | "bloomberg_cdsw_clean" | "bloomberg_cdsw_clean_full_premium" | "quant_lib_isda_parity") | null;
-      currency: Local67;
-      curve_id: Local56;
-      discount_curve_id: Local56;
+      currency: Local64;
+      curve_id: Local53;
+      discount_curve_id: Local53;
       /**
        * Optional CDS documentation-clause assertion.
        *
@@ -159,7 +158,7 @@ export type Local2 =
        * Required recovery-rate assumption as a decimal fraction in `[0, 1]`.
        */
       recovery_rate: number;
-      seniority: Local58;
+      seniority: Local55;
     }
   | {
       /**
@@ -180,16 +179,16 @@ export type Local2 =
        * Source-clock holiday calendar; required for business-day clocks.
        */
       calendar_id?: string | null;
-      currency: Local67;
-      curve_id: Local56;
-      day_count: Local68;
-      discount_curve_id: Local56;
+      currency: Local64;
+      curve_id: Local53;
+      day_count: Local65;
+      discount_curve_id: Local53;
       extrapolation: Local7;
       /**
        * Reference index (e.g. "USA-CPI-U").
        */
       index: string;
-      interpolation: Local77;
+      interpolation: Local74;
       kind: "inflation";
       method?: Local19;
       /**
@@ -227,12 +226,12 @@ export type Local2 =
       /**
        * Discount curve ID.
        */
-      discount_curve_id?: Local56 | null;
+      discount_curve_id?: Local53 | null;
       /**
        * Optional dividend yield override.
        */
       dividend_yield_override?: number | null;
-      expiry_extrapolation: Local61;
+      expiry_extrapolation: Local58;
       kind: "vol_surface";
       /**
        * Optional spot price override.
@@ -276,13 +275,13 @@ export type Local2 =
        * Optional calendar identifier for date adjustments.
        */
       calendar_id?: string | null;
-      currency: Local67;
-      discount_curve_id: Local56;
+      currency: Local64;
+      discount_curve_id: Local53;
       /**
        * Optional day count convention for fixed-leg coupon accrual only.
        * Option expiry and variance always use ACT/365F.
        */
-      fixed_day_count?: Local68 | null;
+      fixed_day_count?: Local65 | null;
       /**
        * Optional forward curve identifier (if different from discount curve).
        */
@@ -301,7 +300,7 @@ export type Local2 =
        *
        * If omitted, individual swaption quotes must provide `float_leg_conventions.index`.
        */
-      swap_index?: Local56 | null;
+      swap_index?: Local53 | null;
       /**
        * Target option expiry times in ACT/365F years from `base_date`, independent
        * of the fixed-leg coupon day-count convention.
@@ -311,7 +310,7 @@ export type Local2 =
        * Target tenor times (in years) for the surface grid.
        */
       target_tenors?: number[];
-      vol_convention?: Local52;
+      vol_convention?: Local49;
       /**
        * Identifier for the volatility surface.
        */
@@ -369,8 +368,8 @@ export type Local2 =
         | {
             type: "multi_factor";
           };
-      currency: Local67;
-      curve_id: Local56;
+      currency: Local64;
+      curve_id: Local53;
       /**
        * Contractual date regime of the synthetic tranches (record
        * CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
@@ -381,14 +380,14 @@ export type Local2 =
       /**
        * Day count convention for synthetic tranche premium accrual.
        */
-      day_count?: Local68 | null;
+      day_count?: Local65 | null;
       /**
        * Expected tranche detachment points as decimals in `(0, 1]` (e.g. `0.03`
        * for 3%), the same unit as `CdsTrancheQuote.detachment`. When non-empty,
        * every quote must match one point and every point must be quoted.
        */
       detachment_points?: number[];
-      discount_curve_id: Local56;
+      discount_curve_id: Local53;
       /**
        * Payment frequency for synthetic tranches (e.g., quarterly).
        */
@@ -443,7 +442,7 @@ export type Local2 =
        * @maxItems 2
        */
       df_bounds?: [number, number];
-      discount_curve_id: Local56;
+      discount_curve_id: Local53;
       /**
        * Authored market ID for the fitted degrees of freedom and companion correlation basis.
        */
@@ -472,8 +471,8 @@ export type Local2 =
        */
       quote_set: string;
       base_date: Local10;
-      currency: Local67;
-      curve_id: Local56;
+      currency: Local64;
+      curve_id: Local53;
       /**
        * Required positive maximum implied-quote error in quoted volatility units.
        * Normal quotes use decimal rate volatility; Black quotes use relative volatility.
@@ -500,8 +499,8 @@ export type Local2 =
        */
       quote_set: string;
       base_date: Local10;
-      currency: Local67;
-      discount_curve_id: Local56;
+      currency: Local64;
+      discount_curve_id: Local53;
       /**
        * Required positive maximum implied-quote error in quoted volatility units.
        * Normal quotes use decimal rate volatility; Black quotes use relative volatility.
@@ -512,8 +511,8 @@ export type Local2 =
        * Optional source mean reversion κ. Required for one-quote calibration.
        */
       fixed_kappa?: number | null;
-      forward_curve_id: Local56;
-      index_id: Local56;
+      forward_curve_id: Local53;
+      index_id: Local53;
       /**
        * Optional initial guess for mean reversion κ when solving both κ and σ.
        */
@@ -523,7 +522,7 @@ export type Local2 =
        */
       initial_sigma?: number | null;
       kind: "cap_floor_hull_white";
-      volatility_mode?: Local82;
+      volatility_mode?: Local79;
     }
   | {
       /**
@@ -538,7 +537,7 @@ export type Local2 =
       /**
        * Discount curve ID (optional).
        */
-      discount_curve_id?: Local56 | null;
+      discount_curve_id?: Local53 | null;
       /**
        * Optional continuous dividend yield in decimal units. Without an override,
        * uses the unitless market scalar `"<underlying_ticker>-DIVYIELD"`. When a
@@ -546,7 +545,7 @@ export type Local2 =
        * carry instead; otherwise an explicit yield is required.
        */
       dividend_yield_override?: number | null;
-      expiry_extrapolation: Local61;
+      expiry_extrapolation: Local58;
       kind: "svi_surface";
       /**
        * Maximum absolute annual Black volatility error on each original fitted-slice quote.
@@ -584,10 +583,10 @@ export type Local2 =
        */
       quote_set: string;
       base_date: Local10;
-      conventions?: Local32;
-      currency: Local67;
-      curve_id: Local56;
-      domestic_discount_id: Local56;
+      conventions?: Local31;
+      currency: Local64;
+      curve_id: Local53;
+      domestic_discount_id: Local53;
       extrapolation?: Local7;
       /**
        * T+0 cash FX rate (domestic per foreign), used when a quote omits `spot_fx`.
@@ -599,15 +598,14 @@ export type Local2 =
        * by roughly 1–2 bp.
        */
       fx_spot: number;
-      interpolation?: Local77;
+      interpolation?: Local74;
       kind: "xccy_basis";
-      method?: Local19;
       /**
        * Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.
        * Each deposit or swap must be collateralized in the domestic currency of the XCCY pair.
        */
       rate_anchor_collateral?: {
-        [k: string]: Local67;
+        [k: string]: Local64;
       };
     }
   | {
@@ -620,19 +618,19 @@ export type Local2 =
        */
       quote_set: string;
       base_date: Local10;
-      currency: Local67;
-      curve_id: Local56;
+      currency: Local64;
+      curve_id: Local53;
       /**
        * Independent index projection for swaps. When absent, eligible overnight
        * observations project from the fitted discount factors.
        */
-      forward_curve_id?: Local56 | null;
+      forward_curve_id?: Local53 | null;
       /**
        * Optional initial parameter guesses.
        */
-      initial_params?: Local46 | null;
+      initial_params?: Local44 | null;
       kind: "parametric";
-      model: Local42;
+      model: Local41;
     };
 
 /**
@@ -672,7 +670,7 @@ export interface Local4 {
  * ```
  */
 export interface Local5 {
-  currency: Local67;
+  currency: Local64;
   /**
    * The documentation clause (e.g. CR14, MM14).
    */
@@ -687,7 +685,7 @@ export type Local6 =
       scalar: number;
     }
   | {
-      piecewise: Local86;
+      piecewise: Local83;
     };
 
 /**
@@ -751,17 +749,17 @@ export type Local10 = string;
  * Benchmark conventions and quotes associated with a rate curve.
  */
 export interface Local11 {
-  currency: Local67;
-  curve_day_count: Local68;
+  currency: Local64;
+  curve_day_count: Local65;
   /**
    * Original execution evidence. A transcribed benchmark list has no qualified replay.
    */
-  execution?: Local83 | null;
+  execution?: Local80 | null;
   method: Local27;
   /**
    * Optional OIS floating-leg compounding override.
    */
-  ois_compounding?: Local53 | null;
+  ois_compounding?: Local50 | null;
   /**
    * Complete typed quote set required for exact replay.
    */
@@ -899,8 +897,8 @@ export interface Local16 {
 export type Local17 =
   | {
       deposit: {
-        index_id: Local56;
-        pillar: Local54;
+        index_id: Local53;
+        pillar: Local51;
         /**
          * Quoted deposit rate.
          */
@@ -909,18 +907,18 @@ export type Local17 =
     }
   | {
       fra: {
-        end: Local54;
-        index_id: Local56;
+        end: Local51;
+        index_id: Local53;
         /**
          * Quoted FRA rate.
          */
         rate: number;
-        start: Local54;
+        start: Local51;
       };
     }
   | {
       futures: {
-        contract: Local56;
+        contract: Local53;
         /**
          * Optional pre-computed convexity adjustment.
          */
@@ -934,8 +932,8 @@ export type Local17 =
     }
   | {
       swap: {
-        index_id: Local56;
-        pillar: Local54;
+        index_id: Local53;
+        pillar: Local51;
         /**
          * Quoted fixed rate.
          */
@@ -948,8 +946,8 @@ export type Local17 =
     }
   | {
       basis: {
-        index_id: Local56;
-        pillar: Local54;
+        index_id: Local53;
+        pillar: Local51;
         /**
          * Quoted basis spread in decimal form.
          */
@@ -1049,8 +1047,8 @@ export interface Local20 {
  * ```
  */
 export interface Local21 {
-  base: Local67;
-  quote: Local67;
+  base: Local64;
+  quote: Local64;
 }
 
 /**
@@ -1060,7 +1058,7 @@ export interface Local21 {
  * quadratic polynomials.
  */
 export interface Local22 {
-  adjustment: Local84;
+  adjustment: Local81;
   source_base_date: Local10;
   /**
    * Original, untransformed interpolation pillars.
@@ -1077,16 +1075,16 @@ export interface Local23 {
    * rejected because a zero-length period makes schedule generation loop.
    */
   count: number;
-  unit: Local39;
+  unit: Local38;
 }
 
 /**
  * Market identities of a calibrated cap/floor volatility strip.
  */
 export interface Local24 {
-  discount_curve_id: Local56;
-  forward_curve_id: Local56;
-  index_id: Local56;
+  discount_curve_id: Local53;
+  forward_curve_id: Local53;
+  index_id: Local53;
 }
 
 /**
@@ -1107,7 +1105,6 @@ export interface Local25 {
    * Maximum permitted snapshot age in seconds, measured at `as_of_timestamp`.
    */
   max_age_seconds?: number | null;
-  quote_side?: Local89;
   /**
    * RFC3339 timestamp at which the quote snapshot was captured.
    */
@@ -1118,8 +1115,8 @@ export interface Local25 {
  * Currency-tagged monetary amount.
  */
 export interface Local26 {
-  amount: Local66;
-  currency: Local55;
+  amount: Local63;
+  currency: Local52;
 }
 
 /**
@@ -1143,21 +1140,21 @@ export type Local27 =
 export type Local28 =
   | {
       discount: {
-        projection_curve_id: Local56;
+        projection_curve_id: Local53;
         [k: string]: unknown;
       };
     }
   | {
       linked_overnight: {
-        discount_curve_id: Local56;
-        index_id: Local56;
-        projection_curve_id: Local56;
+        discount_curve_id: Local53;
+        index_id: Local53;
+        projection_curve_id: Local53;
         [k: string]: unknown;
       };
     }
   | {
       projection: {
-        discount_curve_id: Local56;
+        discount_curve_id: Local53;
         [k: string]: unknown;
       };
     };
@@ -1168,16 +1165,11 @@ export type Local28 =
 export type Local29 = "vol" | "total_variance";
 
 /**
- * Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.
- */
-export type Local30 = "forward_unadjusted";
-
-/**
  * Level family a [`PriceCurve`] represents.
  *
  * The kind determines level validation and the typed market-context lookup.
  */
-export type Local31 = "price" | "vol_index";
+export type Local30 = "price" | "vol_index";
 
 /**
  * Step-level conventions for rates calibration (discount and forward curves).
@@ -1185,11 +1177,11 @@ export type Local31 = "price" | "vol_index";
  * This is a Bloomberg/FinCad-style design: curve construction uses a small set of
  * *step-level* conventions (e.g., curve time-axis day count).
  */
-export interface Local32 {
+export interface Local31 {
   /**
    * Day count used to map dates to year fractions for curve knot times.
    */
-  curve_day_count?: Local68 | null;
+  curve_day_count?: Local65 | null;
   /**
    * Optional override for the OIS floating-leg compounding mode used by
    * the calibration's bootstrap-internal swaps.
@@ -1259,7 +1251,7 @@ export interface Local32 {
  * assert_eq!(id.as_str(), "USD-SOFR-DEP-1M");
  * ```
  */
-export type Local33 = string;
+export type Local32 = string;
 
 /**
  * Policy for weighting residuals in global solve calibration.
@@ -1273,7 +1265,7 @@ export type Local33 = string;
  * - `SqrtTime`: Weights increase with the square root of time (market-standard).
  * - `InverseDuration`: Weights based on inverse DV01 approximation.
  */
-export type Local34 = "equal" | "linear_time" | "sqrt_time" | "inverse_duration";
+export type Local33 = "equal" | "linear_time" | "sqrt_time" | "inverse_duration";
 
 /**
  * Validation configuration for curve and surface sanity checks.
@@ -1282,7 +1274,7 @@ export type Local34 = "equal" | "linear_time" | "sqrt_time" | "inverse_duration"
  * (forward rates, hazard rates, inflation growth) and toggles
  * for specific arbitrage and monotonicity checks.
  */
-export interface Local35 {
+export interface Local34 {
   /**
    * Allow negative rate environments (DF > 1.0 at short end)
    */
@@ -1348,7 +1340,7 @@ export interface Local35 {
 /**
  * One gross cash distribution per entitled share on its schedule's share basis.
  */
-export interface Local36 {
+export interface Local35 {
   amount: Local26;
   event_id: string;
   ex_date: Local10;
@@ -1358,12 +1350,12 @@ export interface Local36 {
 /**
  * Named child or root entry preserving authored sequence order at a hierarchy level.
  */
-export interface Local37 {
+export interface Local36 {
   /**
    * Exact node segment name at this hierarchy level.
    */
   name: string;
-  node: Local45;
+  node: Local43;
 }
 
 /**
@@ -1388,11 +1380,7 @@ export interface Local37 {
  * };
  * ```
  */
-export interface Local38 {
-  /**
-   * Override final-curve monotonicity enforcement (None = policy-driven).
-   */
-  allow_non_monotonic_final?: boolean | null;
+export interface Local37 {
   /**
    * Whether to use a sequential bootstrap to seed a global solve.
    */
@@ -1435,18 +1423,18 @@ export interface Local38 {
    * Default: `1e-8` (suitable for per-unit-notional residuals).
    */
   validation_tolerance?: number;
-  weighting_scheme?: Local34;
+  weighting_scheme?: Local33;
 }
 
 /**
  * Unit of a tenor period.
  */
-export type Local39 = "days" | "weeks" | "months" | "years";
+export type Local38 = "days" | "weeks" | "months" | "years";
 
 /**
  * One atomic quote binding retained for hazard calibration replay.
  */
-export interface Local40 {
+export interface Local39 {
   pillar_date: Local10;
   /**
    * Frozen year-fraction pillar time used by the original solve.
@@ -1491,7 +1479,7 @@ export interface Local40 {
  * let pillar = Pillar::Date(Date::from_calendar_date(2029, time::Month::June, 20).unwrap());
  * ```
  */
-export type Local41 =
+export type Local40 =
   | {
       tenor: Local23;
     }
@@ -1502,7 +1490,7 @@ export type Local41 =
 /**
  * Nelson-Siegel model variant selector.
  */
-export type Local42 = "ns" | "nss";
+export type Local41 = "ns" | "nss";
 
 /**
  * Opt-in configuration for generating explanation traces.
@@ -1510,7 +1498,7 @@ export type Local42 = "ns" | "nss";
  * Controls whether detailed execution traces are captured during computation.
  * When disabled, there is zero runtime overhead.
  */
-export interface Local43 {
+export interface Local42 {
   /**
    * Whether explanation tracing is enabled
    */
@@ -1523,21 +1511,16 @@ export interface Local43 {
 }
 
 /**
- * At-the-money strike convention on [`FxDeltaVolSurface`].
- */
-export type Local44 = "delta_neutral_straddle";
-
-/**
  * A single node within [`MarketDataHierarchy`].
  *
  * Nodes can contain tags (key-value pairs for filtering), ordered child entries,
  * and typed [`MarketDataTarget`] associations.
  */
-export interface Local45 {
+export interface Local43 {
   /**
    * Ordered child entries at this level.
    */
-  children?: Local37[];
+  children?: Local36[];
   /**
    * Metadata tags for tag-filter selection.
    */
@@ -1547,13 +1530,13 @@ export interface Local45 {
   /**
    * Typed market-data targets stored directly at this node in authored order.
    */
-  targets?: Local79[];
+  targets?: Local76[];
 }
 
 /**
  * Validated Nelson-Siegel or Nelson-Siegel-Svensson model parameters.
  */
-export type Local46 =
+export type Local44 =
   | {
       beta0: number;
       beta1: number;
@@ -1577,12 +1560,12 @@ export type Local46 =
  * Each variant is tagged via serde as `{"kind": "<snake_case_variant>", ...}`
  * so callers can author flat heterogeneous lists in JSON/YAML.
  */
-export type Local47 =
+export type Local45 =
   | ((
       | {
-          id: Local33;
-          index: Local56;
-          pillar: Local41;
+          id: Local32;
+          index: Local53;
+          pillar: Local40;
           /**
            * Rate value (decimal).
            */
@@ -1591,19 +1574,19 @@ export type Local47 =
           [k: string]: unknown;
         }
       | {
-          end: Local41;
-          id: Local33;
-          index: Local56;
+          end: Local40;
+          id: Local32;
+          index: Local53;
           /**
            * Rate value (decimal).
            */
           rate: number;
-          start: Local41;
+          start: Local40;
           type: "fra";
           [k: string]: unknown;
         }
       | {
-          contract: Local85;
+          contract: Local82;
           /**
            * Convexity adjustment as a decimal rate (Hull convention).
            *
@@ -1616,7 +1599,7 @@ export type Local47 =
            */
           convexity_adjustment: number;
           expiry: Local10;
-          id: Local33;
+          id: Local32;
           /**
            * Price of the future (e.g. 98.50).
            */
@@ -1625,9 +1608,9 @@ export type Local47 =
           [k: string]: unknown;
         }
       | {
-          id: Local33;
-          index: Local56;
-          pillar: Local41;
+          id: Local32;
+          index: Local53;
+          pillar: Local40;
           /**
            * Fixed rate (decimal) making the swap PV=0.
            */
@@ -1653,8 +1636,8 @@ export type Local47 =
            * Reference entity name.
            */
           entity: string;
-          id: Local33;
-          pillar: Local41;
+          id: Local32;
+          pillar: Local40;
           /**
            * Recovery rate assumption (e.g. 0.40).
            */
@@ -1676,14 +1659,14 @@ export type Local47 =
            * Reference entity name.
            */
           entity: string;
-          id: Local33;
-          pillar: Local41;
+          id: Local32;
+          pillar: Local40;
           /**
            * Recovery rate assumption.
            */
           recovery_rate: number;
           type: "cds_upfront";
-          upfront_basis: Local62;
+          upfront_basis: Local59;
           /**
            * Signed upfront fraction of notional (0.01 is 1%).
            */
@@ -1716,7 +1699,7 @@ export type Local47 =
        * Maximum accepted absolute repricing error as a fraction of original tranche notional.
        */
       fit_tolerance: number;
-      id: Local33;
+      id: Local32;
       /**
        * Index identifier (e.g. CDX.NA.HY).
        */
@@ -1732,7 +1715,7 @@ export type Local47 =
        */
       series: number;
       settlement_date: Local10;
-      upfront_basis: Local62;
+      upfront_basis: Local59;
       /**
        * Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
        */
@@ -1742,7 +1725,7 @@ export type Local47 =
       | {
           inflation_swap: {
             convention: Local14;
-            id: Local33;
+            id: Local32;
             /**
              * Inflation index identifier
              */
@@ -1759,7 +1742,7 @@ export type Local47 =
           yoy_inflation_swap: {
             convention: Local14;
             frequency: Local23;
-            id: Local33;
+            id: Local32;
             /**
              * Inflation index identifier
              */
@@ -1780,18 +1763,17 @@ export type Local47 =
       | {
           option_vol: {
             expiry: Local10;
-            id: Local33;
-            /**
-             * Option type (Call or Put).
-             */
-            option_type: "call" | "put";
+            id: Local32;
             /**
              * Strike
              */
             strike: number;
-            underlying: Local56;
+            underlying: Local53;
             /**
              * Implied volatility in decimal units (for example, `0.20` for 20%).
+             *
+             * Calls and puts at one strike share a Black implied volatility
+             * under put-call parity, so the quote carries no payoff direction.
              */
             vol: number;
           };
@@ -1799,11 +1781,11 @@ export type Local47 =
         }
       | {
           swaption_vol: {
-            convention: Local64;
+            convention: Local61;
             expiry: Local10;
-            id: Local33;
+            id: Local32;
             maturity: Local10;
-            quote_type: Local87;
+            quote_type: Local84;
             /**
              * Strike rate
              */
@@ -1819,12 +1801,12 @@ export type Local47 =
       | {
           cap_floor_vol: {
             expiry: Local10;
-            id: Local33;
+            id: Local32;
             /**
              * `true` for cap, `false` for floor.
              */
             is_cap: boolean;
-            quote_type: Local87;
+            quote_type: Local84;
             /**
              * Strike rate.
              */
@@ -1846,9 +1828,9 @@ export type Local47 =
        * Basis spread in basis points on the base-currency leg.
        */
       basis_spread_bp: number;
-      convention: Local50;
-      far_pillar: Local41;
-      id: Local33;
+      convention: Local48;
+      far_pillar: Local40;
+      id: Local32;
       kind: "xccy_quote";
       /**
        * Optional spot FX quote (quote currency per 1 unit of base currency).
@@ -1856,7 +1838,7 @@ export type Local47 =
       spot_fx?: number | null;
     }
   | {
-      from: Local67;
+      from: Local64;
       /**
        * Stable identifier for this datum.
        */
@@ -1866,7 +1848,7 @@ export type Local47 =
        * Rate such that `1 from = rate to`.
        */
       rate: number;
-      to: Local67;
+      to: Local64;
     }
   | {
       /**
@@ -1877,18 +1859,18 @@ export type Local47 =
       scalar: Local13;
     }
   | {
-      currency: Local67;
-      events: Local36[];
-      id: Local56;
+      currency: Local64;
+      events: Local35[];
+      id: Local53;
       kind: "dividend_schedule";
       share_basis: string;
-      underlying: Local56;
+      underlying: Local53;
     }
   | {
       /**
        * Optional currency
        */
-      currency?: Local67 | null;
+      currency?: Local64 | null;
       extrapolation: Local8;
       /**
        * Series identifier
@@ -1905,11 +1887,11 @@ export type Local47 =
       observations: [Local10, number][];
     }
   | {
-      currency: Local67;
+      currency: Local64;
       /**
        * Distinct strictly ascending monthly expected-release schedule assumptions.
        */
-      expected_releases?: Local74[];
+      expected_releases?: Local71[];
       /**
        * Unique identifier.
        */
@@ -1920,7 +1902,7 @@ export type Local47 =
        * Strictly ascending canonical monthly fixing observations.
        */
       observations: Local4[];
-      series?: Local63 | null;
+      series?: Local60 | null;
     }
   | {
       /**
@@ -1930,7 +1912,7 @@ export type Local47 =
       /**
        * Exact dated correlation sources for calibrated tranches of this index.
        */
-      correlation_bindings?: Local59[];
+      correlation_bindings?: Local56[];
       /**
        * Unique identifier for this credit index
        */
@@ -1968,7 +1950,6 @@ export type Local47 =
       recovery_rate: number;
     }
   | {
-      atm_convention: Local44;
       /**
        * ATM delta-neutral straddle vols per expiry.
        */
@@ -1981,8 +1962,6 @@ export type Local47 =
        * 25-delta arithmetic smile butterfly per expiry.
        */
       bf_25d: number[];
-      butterfly_convention: Local51;
-      delta_convention: Local30;
       /**
        * Expiry times in years.
        */
@@ -1991,7 +1970,7 @@ export type Local47 =
        * Optional volatility clock translating calendar expiry dates to `expiries`.
        */
       expiry_clock?: Local1 | null;
-      id: Local56;
+      id: Local53;
       kind: "fx_vol_surface";
       pair: Local21;
       /**
@@ -2022,7 +2001,7 @@ export type Local47 =
       /**
        * Row-major: params[expiry_idx * n_tenors + tenor_idx]
        */
-      params: Local49[];
+      params: Local47[];
       /**
        * Underlying swap tenors in years, strictly increasing. Indexes the
        * second axis.
@@ -2051,7 +2030,7 @@ export type Local47 =
  * # Ok::<(), serde_json::Error>(())
  * ```
  */
-export interface Local48 {
+export interface Local46 {
   /**
    * Maximum number of provider-observed quotes retained in the LRU cache.
    */
@@ -2064,7 +2043,7 @@ export interface Local48 {
    * market-order inference. A pair whose market convention routes through
    * another currency needs its direct quote seeded explicitly.
    */
-  pivot_currency: Local67 | null;
+  pivot_currency: Local64 | null;
 }
 
 /**
@@ -2074,7 +2053,7 @@ export interface Local48 {
  * calibration, and convention conversion are owned by
  * `finstack-quant-models`.
  */
-export interface Local49 {
+export interface Local47 {
   /**
    * Initial volatility level, strictly positive.
    */
@@ -2100,17 +2079,12 @@ export interface Local49 {
 /**
  * Identifier for cross-currency swap market conventions (e.g., "EUR/USD-XCCY").
  */
-export type Local50 = string;
-
-/**
- * Butterfly quote convention on [`FxDeltaVolSurface`].
- */
-export type Local51 = "smile";
+export type Local48 = string;
 
 /**
  * Volatility quoting convention for swaptions.
  */
-export type Local52 =
+export type Local49 =
   | "normal"
   | "lognormal"
   | {
@@ -2128,7 +2102,7 @@ export type Local52 =
 /**
  * OIS floating-leg compounding convention used during calibration.
  */
-export type Local53 =
+export type Local50 =
   | "simple"
   | {
       compounded_in_arrears: {
@@ -2161,7 +2135,7 @@ export type Local53 =
 /**
  * Typed maturity specification retained from an original market quote.
  */
-export type Local54 =
+export type Local51 =
   | {
       tenor: Local23;
     }
@@ -2172,7 +2146,7 @@ export type Local54 =
 /**
  * ISO 4217 currency enumeration
  */
-export type Local55 =
+export type Local52 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -2338,7 +2312,7 @@ export type Local55 =
 /**
  * Opaque string identifier.
  */
-export type Local56 = string;
+export type Local53 = string;
 
 /**
  * How `CalibrationConfig` obtains rate bounds.
@@ -2346,7 +2320,7 @@ export type Local56 = string;
  * Market-standard bounds depend on currency/market regime. `AutoCurrency` makes this choice
  * explicit and avoids relying on `RateBounds::default()` as an implicit assumption.
  */
-export type Local57 = "auto_currency" | "explicit";
+export type Local54 = "auto_currency" | "explicit";
 
 /**
  * Seniority level for credit exposures.
@@ -2355,17 +2329,17 @@ export type Local57 = "auto_currency" | "explicit";
  * `Subordinated`, and `Junior`, but the relative ordering of `Subordinated`
  * vs. `Junior` is jurisdiction-dependent. Do not rely on `Ord` semantics.
  */
-export type Local58 = "senior_secured" | "senior" | "subordinated" | "junior";
+export type Local55 = "senior_secured" | "senior" | "subordinated" | "junior";
 
 /**
  * Exact contractual scope of one fitted base-correlation curve within an index.
  */
-export interface Local59 {
+export interface Local56 {
   /**
    * Canonical digest of the pricing copula, including its fitted-model parameters.
    */
   copula_fingerprint: string;
-  curve_id: Local56;
+  curve_id: Local53;
   /**
    * Published series version, starting at one.
    */
@@ -2398,7 +2372,7 @@ export interface Local59 {
  * };
  * ```
  */
-export interface Local60 {
+export interface Local57 {
   /**
    * Maximum allowed hazard rate.
    *
@@ -2423,23 +2397,23 @@ export interface Local60 {
    * Default: `1e-8` (suitable for per-unit-notional residuals).
    */
   validation_tolerance?: number;
-  weighting_scheme?: Local34;
+  weighting_scheme?: Local33;
 }
 
 /**
  * Tail used when sampling fitted equity smile slices outside their expiry range.
  */
-export type Local61 = "error" | "flat_total_variance";
+export type Local58 = "error" | "flat_total_variance";
 
 /**
  * Representation of a single-name CDS upfront quote.
  */
-export type Local62 = "clean" | "actual_cash";
+export type Local59 = "clean" | "actual_cash";
 
 /**
  * Publication identity and units of an observed or projected inflation level.
  */
-export interface Local63 {
+export interface Local60 {
   /**
    * Published reference period and index scale, for example `1982-84=100`.
    */
@@ -2460,7 +2434,7 @@ export interface Local63 {
  * Used to look up [`SwaptionConventions`](crate::market::conventions::SwaptionConventions)
  * from the convention registry.
  */
-export type Local64 = string;
+export type Local61 = string;
 
 /**
  * Semantic meaning of the secondary axis on a [`VolSurface`].
@@ -2470,7 +2444,7 @@ export type Local64 = string;
  * explicit prevents consumers from accidentally interpreting tenor buckets as
  * strikes.
  */
-export type Local65 = "strike" | "tenor";
+export type Local62 = "strike" | "tenor";
 
 /**
  * Exact decimal encoded only as a JSON string.
@@ -2481,12 +2455,12 @@ export type Local65 = "strike" | "tenor";
  * fixed-point text with trailing zeros removed and signed zero normalized
  * (`"1.5"`, `"0"`), never scientific notation.
  */
-export type Local66 = string;
+export type Local63 = string;
 
 /**
  * ISO 4217 currency code.
  */
-export type Local67 =
+export type Local64 =
   | "AED"
   | "AFN"
   | "ALL"
@@ -2652,7 +2626,7 @@ export type Local67 =
 /**
  * Day-count convention.
  */
-export type Local68 =
+export type Local65 =
   | "one_one"
   | "act_360"
   | "act_365f"
@@ -2671,9 +2645,9 @@ export type Local68 =
 /**
  * A named overnight projection role supplied by the fitted discount evaluator.
  */
-export interface Local69 {
-  index_id: Local56;
-  projection_curve_id: Local56;
+export interface Local66 {
+  index_id: Local53;
+  projection_curve_id: Local53;
 }
 
 /**
@@ -2692,7 +2666,7 @@ export interface Local69 {
  * };
  * ```
  */
-export interface Local70 {
+export interface Local67 {
   /**
    * Maximum allowed CPI level during calibration.
    *
@@ -2720,7 +2694,7 @@ export interface Local70 {
    * Default: `1e-8` (suitable for per-unit-notional residuals).
    */
   validation_tolerance?: number;
-  weighting_scheme?: Local34;
+  weighting_scheme?: Local33;
 }
 
 /**
@@ -2728,7 +2702,7 @@ export interface Local70 {
  * retained across [`HazardCurve::condition`] transformations so dated survival
  * integrates directly on the retained source timeline.
  */
-export interface Local71 {
+export interface Local68 {
   base_date: Local10;
   /**
    * Original `(time_years, hazard_rate)` pillars from `base_date`.
@@ -2745,7 +2719,7 @@ export interface Local71 {
  * complete serde payloads avoids replacing date pillars with rounded tenors or
  * silently substituting current defaults for the original solver policy.
  */
-export interface Local72 {
+export interface Local69 {
   /**
    * Exact serialized `CalibrationConfig`, including solver and validation policy.
    */
@@ -2755,7 +2729,7 @@ export interface Local72 {
   /**
    * Original par-spread or upfront inputs used to calibrate the curve.
    */
-  calibration_inputs: Local40[];
+  calibration_inputs: Local39[];
   /**
    * Exact serialized `HazardCurveParams` used for the original solve.
    */
@@ -2765,7 +2739,7 @@ export interface Local72 {
   /**
    * Par-spread-only inputs used for quote-space spread risk.
    */
-  spread_risk_inputs: Local40[];
+  spread_risk_inputs: Local39[];
 }
 
 /**
@@ -2785,7 +2759,7 @@ export interface Local72 {
  * };
  * ```
  */
-export interface Local73 {
+export interface Local70 {
   /**
    * Tolerance for determining calibration *success* (applied to residuals).
    *
@@ -2799,13 +2773,13 @@ export interface Local73 {
    * Default: `1e-8` (suitable for per-unit-notional residuals).
    */
   validation_tolerance?: number;
-  weighting_scheme?: Local34;
+  weighting_scheme?: Local33;
 }
 
 /**
  * One expected-release schedule assumption for a monthly CPI/RPI reference period.
  */
-export interface Local74 {
+export interface Local71 {
   expected_release: Local10;
   known_on: Local10;
   reference_month: Local10;
@@ -2875,7 +2849,7 @@ export interface Local74 {
  * - Multi-curve construction context: `docs/REFERENCES.md#andersen-piterbarg-interest-rate-modeling`
  * - Curve interpolation context: `docs/REFERENCES.md#hagan-west-monotone-convex`
  */
-export interface Local75 {
+export interface Local72 {
   /**
    * Whether to compute detailed calibration diagnostics (condition number,
    * per-quote quality metrics, singular values, R-squared, etc.).
@@ -2889,8 +2863,8 @@ export interface Local75 {
    * Default: `false`.
    */
   compute_diagnostics?: boolean;
-  discount_curve?: Local38;
-  explain?: Local43;
+  discount_curve?: Local37;
+  explain?: Local42;
   /**
    * When `true`, a calibration step whose solver reports
    * `report.success == false` is propagated as a
@@ -2903,29 +2877,29 @@ export interface Local75 {
    * report without aborting can set this to `false`.
    */
   fail_on_bad_fit?: boolean;
-  forward_curve?: Local73;
+  forward_curve?: Local70;
   /**
    * FX matrix config (explicit routing pivot and cache capacity) for a
    * market built from FX spot quotes. `None` (the key omitted) supplies no
    * FX configuration: building an FX matrix from quotes then errors rather
    * than inferring a pivot (record CORE-CONVENTIONS-013 #5).
    */
-  fx?: Local48 | null;
-  hazard_curve?: Local60;
+  fx?: Local46 | null;
+  hazard_curve?: Local57;
   /**
    * Optional market-data hierarchy snapshot.
    */
-  hierarchy?: Local81 | null;
-  inflation_curve?: Local70;
+  hierarchy?: Local78 | null;
+  inflation_curve?: Local67;
   market_freshness?: Local25;
   rate_bounds?: Local12;
-  rate_bounds_policy?: Local57;
+  rate_bounds_policy?: Local54;
   solver?: Local16;
   /**
    * Use parallel processing when available (e.g., for independent curves).
    */
   use_parallel?: boolean;
-  validation?: Local35;
+  validation?: Local34;
   validation_mode?: Local18;
   vol_surface?: Local20;
 }
@@ -2936,7 +2910,7 @@ export interface Local75 {
  * A plan organizes market data into named sets and defines a sequence of
  * [`CalibrationStep`] to be executed.
  */
-export interface Local76 {
+export interface Local73 {
   /**
    * Optional human-readable description of the plan's purpose.
    */
@@ -2951,9 +2925,9 @@ export interface Local76 {
    * selects its optimizer observation. All listed companions retain native fit checks.
    */
   quote_sets?: {
-    [k: string]: Local33[];
+    [k: string]: Local32[];
   };
-  settings?: Local75;
+  settings?: Local72;
   /**
    * Sequence of calibration steps to execute.
    */
@@ -2963,12 +2937,12 @@ export interface Local76 {
 /**
  * Enum of supported interpolation styles. The default is `Linear`.
  */
-export type Local77 = "linear" | "log_linear" | "monotone_convex" | "cubic_hermite" | "piecewise_quadratic_forward";
+export type Local74 = "linear" | "log_linear" | "monotone_convex" | "cubic_hermite" | "piecewise_quadratic_forward";
 
 /**
  * Identity and resolved maturity of a quote in its original evaluator.
  */
-export interface Local78 {
+export interface Local75 {
   pillar_date: Local10;
   /**
    * Curve-clock year fraction at the resolved maturity.
@@ -2989,64 +2963,64 @@ export interface Local78 {
  * `ScalarTimeSeries`). `MarketDataTarget` pairs an exact [`CurveId`] with the
  * exact store and subkind to select without multi-store probing.
  */
-export type Local79 =
+export type Local76 =
   | {
-      id: Local56;
+      id: Local53;
       kind: "discount_curve";
       [k: string]: unknown;
     }
   | {
-      id: Local56;
+      id: Local53;
       kind: "forward_curve";
       [k: string]: unknown;
     }
   | {
-      id: Local56;
+      id: Local53;
       kind: "parametric_curve";
       [k: string]: unknown;
     }
   | {
-      id: Local56;
+      id: Local53;
       kind: "hazard_curve";
       [k: string]: unknown;
     }
   | {
-      id: Local56;
+      id: Local53;
       kind: "inflation_curve";
       [k: string]: unknown;
     }
   | {
-      id: Local56;
+      id: Local53;
       kind: "price_curve";
       [k: string]: unknown;
     }
   | {
-      id: Local56;
+      id: Local53;
       kind: "vol_index_curve";
       [k: string]: unknown;
     }
   | {
-      id: Local56;
+      id: Local53;
       kind: "base_correlation";
       [k: string]: unknown;
     }
   | {
-      id: Local56;
+      id: Local53;
       kind: "vol_surface";
       [k: string]: unknown;
     }
   | {
-      id: Local56;
+      id: Local53;
       kind: "price_scalar";
       [k: string]: unknown;
     }
   | {
-      id: Local56;
+      id: Local53;
       kind: "unitless_scalar";
       [k: string]: unknown;
     }
   | {
-      id: Local56;
+      id: Local53;
       kind: "series";
       [k: string]: unknown;
     };
@@ -3058,7 +3032,7 @@ export type Local79 =
  * callers can author flat heterogeneous lists in JSON/YAML. Each wrapped
  * curve or surface contributes its own derived JSON Schema.
  */
-export type Local80 =
+export type Local77 =
   | {
       base_date: Local10;
       /**
@@ -3087,7 +3061,7 @@ export type Local80 =
        * Original pool principal fraction at which the tranche is exhausted.
        */
       detachment: number;
-      discount_curve_id: Local56;
+      discount_curve_id: Local53;
       /**
        * Authored identifier selected by trades using this fitted law.
        */
@@ -3117,7 +3091,7 @@ export type Local80 =
        * Registered holiday calendar id of the business-day time axis.
        */
       calendar_id?: string | null;
-      day_count: Local68;
+      day_count: Local65;
       extrapolation: Local7;
       /**
        * Opaque FX policy stamp; see [`DiscountCurve::fx_policy`].
@@ -3127,7 +3101,7 @@ export type Local80 =
        * Curve identifier
        */
       id: string;
-      interp_style: Local77;
+      interp_style: Local74;
       kind: "discount_curve";
       /**
        * Time/value pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
@@ -3148,7 +3122,7 @@ export type Local80 =
        * Registered holiday calendar id of the business-day time axis.
        */
       calendar_id?: string | null;
-      day_count: Local68;
+      day_count: Local65;
       extrapolation: Local7;
       /**
        * Opaque FX policy stamp; see [`ForwardCurve::fx_policy`].
@@ -3162,7 +3136,7 @@ export type Local80 =
        * Optional index accrual tenor metadata.
        */
       index_tenor?: Local23 | null;
-      interp_style: Local77;
+      interp_style: Local74;
       kind: "forward_curve";
       /**
        * Time/factor pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
@@ -3175,13 +3149,13 @@ export type Local80 =
       /**
        * Canonical source interpolation and accumulated continuous transformations.
        */
-      transform?: Local88 | null;
+      transform?: Local85 | null;
     }
   | {
       /**
        * Merged continuous piecewise-linear intensity overlay in source-clock coordinates.
        */
-      adjustment?: Local84 | null;
+      adjustment?: Local81 | null;
       base: Local10;
       /**
        * Registered holiday calendar id of the business-day time axis.
@@ -3190,8 +3164,8 @@ export type Local80 =
       /**
        * Currency.
        */
-      currency?: Local67 | null;
-      day_count: Local68;
+      currency?: Local64 | null;
+      day_count: Local65;
       /**
        * Opaque FX policy stamp; see [`crate::market_data::term_structures::DiscountCurve::fx_policy`].
        */
@@ -3199,7 +3173,7 @@ export type Local80 =
       /**
        * Exact calibration replay inputs.
        */
-      hazard_calibration?: Local72 | null;
+      hazard_calibration?: Local69 | null;
       /**
        * Curve identifier.
        */
@@ -3220,11 +3194,11 @@ export type Local80 =
       /**
        * Seniority.
        */
-      seniority?: Local58 | null;
+      seniority?: Local55 | null;
       /**
        * Source coordinate anchor for conditioned curves.
        */
-      source?: Local71 | null;
+      source?: Local68 | null;
     }
   | {
       base_date: Local10;
@@ -3232,43 +3206,43 @@ export type Local80 =
        * Optional registered holiday calendar identifier (`"brbd"`, `"usny+target2"`, etc.).
        */
       calendar_id?: string | null;
-      day_count: Local68;
+      day_count: Local65;
       extrapolation: Local7;
       /**
        * Curve identifier.
        */
       id: string;
-      interp_style: Local77;
+      interp_style: Local74;
       kind: "inflation_curve";
       /**
        * Strictly increasing `(time_years, cpi_level)` pillars starting at `0.0`.
        */
       knot_points: [number, number][];
-      series?: Local63 | null;
+      series?: Local60 | null;
     }
   | {
       correlations: number[];
       detachment_points: number[];
-      id: Local56;
+      id: Local53;
       kind: "base_correlation_curve";
     }
   | {
       /**
        * Accumulated continuous-zero shock adjustment on the source clock.
        */
-      adjustment?: Local84 | null;
+      adjustment?: Local81 | null;
       base_date: Local10;
       /**
        * Registered holiday calendar id for Bus/252.
        */
       calendar_id?: string | null;
-      day_count: Local68;
+      day_count: Local65;
       /**
        * Curve identifier.
        */
       id: string;
       kind: "parametric_curve";
-      model: Local46;
+      model: Local44;
       /**
        * Original anchor date when the curve has been conditioned.
        */
@@ -3280,19 +3254,19 @@ export type Local80 =
        * Registered holiday calendar for the source clock.
        */
       calendar_id?: string | null;
-      day_count: Local68;
+      day_count: Local65;
       extrapolation: Local7;
       /**
        * Curve identifier
        */
       id: string;
-      interp_style: Local77;
+      interp_style: Local74;
       kind: "price_curve";
       /**
        * Time/value pairs used to construct the curve
        */
       knot_points: [number, number][];
-      level_kind: Local31;
+      level_kind: Local30;
     }
   | {
       base: Local10;
@@ -3300,19 +3274,19 @@ export type Local80 =
        * Registered holiday calendar for the source clock.
        */
       calendar_id?: string | null;
-      day_count: Local68;
+      day_count: Local65;
       extrapolation: Local7;
       /**
        * Curve identifier
        */
       id: string;
-      interp_style: Local77;
+      interp_style: Local74;
       kind: "volatility_index_curve";
       /**
        * Time/value pairs used to construct the curve
        */
       knot_points: [number, number][];
-      level_kind: Local31;
+      level_kind: Local30;
     }
   | {
       /**
@@ -3339,8 +3313,8 @@ export type Local80 =
       id: string;
       interpolation_mode: Local29;
       kind: "vol_surface";
-      quote_type: Local87;
-      secondary_axis: Local65;
+      quote_type: Local84;
+      secondary_axis: Local62;
       /**
        * Secondary-axis coordinates (absolute strikes or positive underlying tenors).
        */
@@ -3359,22 +3333,22 @@ export type Local80 =
  * use explicit name/node entry arrays so numeric-looking names retain their
  * authored sequence across Rust, Python, and JavaScript.
  */
-export interface Local81 {
+export interface Local78 {
   /**
    * Top-level ordered `(name, node)` entries.
    */
-  roots: Local37[];
+  roots: Local36[];
 }
 
 /**
  * Parameters for Hull-White 1-factor calibration to cap/floor volatility quotes.
  */
-export type Local82 = "scalar" | "piecewise";
+export type Local79 = "scalar" | "piecewise";
 
 /**
  * Executed evaluator, resolved instruments and original outcome of a rate calibration.
  */
-export interface Local83 {
+export interface Local80 {
   /**
    * Whether the original fit passed its recorded acceptance policy.
    */
@@ -3382,7 +3356,7 @@ export interface Local83 {
   /**
    * Resolved quote identities and maturities, in input order.
    */
-  bindings: Local78[];
+  bindings: Local75[];
   /**
    * Solver controls and residual acceptance thresholds used by the evaluator.
    */
@@ -3401,7 +3375,7 @@ export interface Local83 {
  * A flat function representation: repeated shocks merge on a breakpoint union
  * rather than forming a recursively nested transformation history.
  */
-export interface Local84 {
+export interface Local81 {
   /**
    * Constant value before the first breakpoint.
    */
@@ -3418,12 +3392,12 @@ export interface Local84 {
  * Used to look up [`IrFutureConventions`](crate::market::conventions::IrFutureConventions)
  * from the convention registry.
  */
-export type Local85 = string;
+export type Local82 = string;
 
 /**
  * A finite, right-continuous piecewise-constant curve.
  */
-export interface Local86 {
+export interface Local83 {
   /**
    * @minItems 1
    */
@@ -3446,7 +3420,7 @@ export interface Local86 {
  * quote type lets consumers enforce their convention via
  * [`VolSurface::require_quote_type`].
  */
-export type Local87 = "black_lognormal" | "shifted_black_lognormal" | "normal";
+export type Local84 = "black_lognormal" | "shifted_black_lognormal" | "normal";
 
 /**
  * Source interpolation and a single accumulated transformation, never a chain
@@ -3454,16 +3428,11 @@ export type Local87 = "black_lognormal" | "shifted_black_lognormal" | "normal";
  * so evaluating beyond a completed triangular shock does not subtract large
  * quadratic polynomials.
  */
-export interface Local88 {
-  adjustment: Local84;
+export interface Local85 {
+  adjustment: Local81;
   source_base_date: Local10;
   /**
    * Original, untransformed interpolation pillars.
    */
   source_points: [number, number][];
 }
-
-/**
- * Selected side of the market snapshot.
- */
-export type Local89 = "mid" | "bid" | "ask";

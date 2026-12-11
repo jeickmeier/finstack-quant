@@ -333,7 +333,7 @@ class AgencyMbsPassthrough(_FactoryOnly):
         Returns
         -------
         dict[str, object] | str
-            Pool type (generic or specified).
+            Pool type label (generic or specified). Informational only: no pricing, prepayment or metric calculation reads it.
 
         Notes
         -----
@@ -646,7 +646,7 @@ class AgencyMbsPassthroughBuilder(_FactoryOnly):
         Parameters
         ----------
         value : dict[str, object] | str
-            Pool type (generic or specified).
+            Pool type label (generic or specified). Informational only: no pricing, prepayment or metric calculation reads it.
 
         Returns
         -------

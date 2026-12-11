@@ -25,17 +25,6 @@ fn default_trading_days_per_year() -> f64 {
     finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR
 }
 
-/// Corporate-action treatment of historical equity price observations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum EquityPriceSeriesPolicy {
-    /// Input series is adjusted for splits and contractually relevant distributions.
-    Adjusted,
-    /// Input series contains raw official levels; corporate actions are intentionally retained.
-    Raw,
-}
-
 /// Variance swap instrument.
 ///
 /// A variance swap is a forward contract on realized variance with payoff:
@@ -86,8 +75,8 @@ pub enum EquityPriceSeriesPolicy {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct VarianceSwap {
     /// Unique instrument identifier
@@ -109,23 +98,14 @@ pub struct VarianceSwap {
     /// Strike variance (annualized)
     pub strike_variance: f64,
     /// Start date of observation period
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Contractual end of the observation period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Optional cash-settlement date. Defaults to the adjusted final observation date.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub settlement_date: Option<Date>,
     /// Observation frequency
     pub observation_frequency: Tenor,
@@ -152,13 +132,6 @@ pub struct VarianceSwap {
     #[serde(default = "default_trading_days_per_year")]
     #[builder(default = finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR)]
     pub trading_days_per_year: f64,
-    /// Corporate-action policy applied to all historical price series.
-    ///
-    /// The selected policy is declarative: input series must already conform to
-    /// it. `Adjusted` is appropriate for single-stock variance where splits
-    /// must not create artificial returns; `Raw` is explicit for official index
-    /// levels or contracts whose calculation agent retains raw observations.
-    pub price_series_policy: EquityPriceSeriesPolicy,
     /// Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     #[serde(default)]
     pub open_series_id: Option<String>,
@@ -174,10 +147,7 @@ pub struct VarianceSwap {
     /// Contractual closing fixing immediately before the first Yang–Zhang target bar.
     /// Resolved exactly in the same close series as the target bars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub previous_close_date: Option<Date>,
     /// Pay/receive variance
     pub side: PayReceive,
@@ -314,7 +284,6 @@ impl VarianceSwap {
             .side(PayReceive::Receive)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Act365F)
-            .price_series_policy(EquityPriceSeriesPolicy::Adjusted)
             .attributes(Attributes::new())
             .build()
     }

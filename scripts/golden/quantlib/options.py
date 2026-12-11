@@ -281,9 +281,7 @@ def build_european_fx_option() -> dict[str, Any]:
                     "delivery": {"type": "cash_at_expiry"},
                     "id": "EURUSD-ATM-CALL-3M-QUANTLIB",
                     "delta_convention": {
-                        "kind": "premium_adjusted_forward",
                         "premium_currency": "EUR",
-                        "venue": "golden_reference",
                     },
                     "base_currency": "EUR",
                     "quote_currency": "USD",

@@ -73,7 +73,7 @@ fn validate_fields(
 
 impl DayCountContext<'_> {
     /// Structural validation of every supplied field, independent of the
-    /// convention; see [`super::DayCount::validate_context`].
+    /// convention; see [`DayCount::validate_context`](crate::dates::DayCount::validate_context).
     #[inline]
     pub(super) fn validate_structure(&self) -> crate::Result<()> {
         validate_fields(self.bus_basis, self.coupon_period)
@@ -92,10 +92,11 @@ impl<'a> std::fmt::Debug for DayCountContext<'a> {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields, try_from = "DayCountContextStateFields")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 /// Serializable snapshot of [`DayCountContext`] state for persistence and interchange.
 ///
 /// This struct captures the optional context parameters (calendar, frequency, business-day basis)
@@ -116,10 +117,7 @@ pub struct DayCountContextState {
     /// Required for exact ICMA accrual on round-trip. `None` selects the
     /// frequency-only ICMA calculation path; ACT/365L requires these dates.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<(crate::wire::DateWire, crate::wire::DateWire)>")
-    )]
+    #[schemars(with = "Option<(crate::wire::DateWire, crate::wire::DateWire)>")]
     coupon_period: Option<(Date, Date)>,
     /// Whether the later accrual endpoint is the contractual termination
     /// date; `None` (omitted or `null` on the wire) means unspecified, which

@@ -1,4 +1,4 @@
-//! Attach post-fit validation outcomes to [`CalibrationReport`](crate::CalibrationReport).
+//! Attach post-fit validation outcomes to [`CalibrationReport`].
 
 use super::ValidationMode;
 use crate::{CalibrationReport, config::CalibrationConfig};

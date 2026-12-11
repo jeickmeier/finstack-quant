@@ -374,31 +374,25 @@ test('core.FxDeltaVolSurface constructs from 25-delta quotes', () => {
     [0.1, 0.11, 0.12],
     [-0.01, -0.012, -0.015],
     [0.002, 0.0025, 0.003],
-    {
-      deltaConvention: 'forward_unadjusted',
-      atmConvention: 'delta_neutral_straddle',
-      butterflyConvention: 'smile',
-    }
+    {}
   );
   assert.equal(surface.id, 'EURUSD-VOL');
   assert.equal(surface.pair, 'EUR/USD');
   assert.equal(surface.expiries.length, 3);
 });
 
-test('core FX delta surfaces require all three quote conventions', () => {
-  const fields = {
-    deltaConvention: 'forward_unadjusted',
-    atmConvention: 'delta_neutral_straddle',
-    butterflyConvention: 'smile',
-  };
-  for (const key of Object.keys(fields)) {
-    const partial = { ...fields };
-    delete partial[key];
+test('core FX delta surfaces take a fixed quote profile and no convention options', () => {
+  const surface = new core.FxDeltaVolSurface('FX', 'EUR/USD', [1], [0.1], [0.01], [0.002]);
+  surface.free();
+  for (const key of ['deltaConvention', 'atmConvention', 'butterflyConvention']) {
     assert.throws(
-      () => new core.FxDeltaVolSurface('FX', 'EUR/USD', [1], [0.1], [0.01], [0.002], partial)
+      () =>
+        new core.FxDeltaVolSurface('FX', 'EUR/USD', [1], [0.1], [0.01], [0.002], {
+          [key]: 'forward_unadjusted',
+        }),
+      new RegExp(key)
     );
   }
-  assert.throws(() => new core.FxDeltaVolSurface('FX', 'EUR/USD', [1], [0.1], [0.01], [0.002]));
 });
 
 test('core FX delta surface validates options, currency pair, and absent wings', () => {
@@ -409,11 +403,7 @@ test('core FX delta surface validates options, currency pair, and absent wings',
     [0.1],
     [0],
     [0],
-    {
-      deltaConvention: 'forward_unadjusted',
-      atmConvention: 'delta_neutral_straddle',
-      butterflyConvention: 'smile',
-    }
+    {}
   );
   try {
     assert.equal(surface.pair, 'EUR/USD');
@@ -424,9 +414,6 @@ test('core FX delta surface validates options, currency pair, and absent wings',
   assert.throws(
     () =>
       new core.FxDeltaVolSurface('EURUSD', 'EUR/USD', [1], [0.1], [0], [0], {
-        deltaConvention: 'forward_unadjusted',
-        atmConvention: 'delta_neutral_straddle',
-        butterflyConvention: 'smile',
         rr10d: [],
         bf10d: [],
       })
@@ -434,29 +421,16 @@ test('core FX delta surface validates options, currency pair, and absent wings',
   assert.throws(
     () =>
       new core.FxDeltaVolSurface('EURUSD', 'EUR/USD', [1], [0.1], [0], [0], {
-        deltaConvention: 'forward_unadjusted',
-        atmConvention: 'delta_neutral_straddle',
-        butterflyConvention: 'smile',
         rr10d: [0],
       })
   );
   assert.throws(
     () =>
       new core.FxDeltaVolSurface('EURUSD', 'EUR/USD', [1], [0.1], [0], [0], {
-        deltaConvention: 'forward_unadjusted',
-        atmConvention: 'delta_neutral_straddle',
-        butterflyConvention: 'smile',
         unknownKey: true,
       })
   );
-  assert.throws(
-    () =>
-      new core.FxDeltaVolSurface('EURUSD', 'EUR/EUR', [1], [0.1], [0], [0], {
-        deltaConvention: 'forward_unadjusted',
-        atmConvention: 'delta_neutral_straddle',
-        butterflyConvention: 'smile',
-      })
-  );
+  assert.throws(() => new core.FxDeltaVolSurface('EURUSD', 'EUR/EUR', [1], [0.1], [0], [0], {}));
 });
 
 test('core FX pair convention keeps the supplied order and explicit pip size', () => {

@@ -1,6 +1,6 @@
 //! Curve shock adapters (discount, forward, hazard, inflation, commodity, vol-index).
 //!
-//! Functions here translate curve-oriented [`OperationSpec`](crate::spec::OperationSpec)
+//! Functions here translate curve-oriented [`OperationSpec`]
 //! variants into [`ScenarioEffect`]s. Curves are rebuilt rather than mutated
 //! in place to preserve determinism and metadata such as identifiers and base
 //! dates.

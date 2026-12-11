@@ -299,8 +299,17 @@ impl CalendarSpreadCheck {
 }
 
 /// Strike probes used for the fixed-forward-moneyness calendar check.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum CalendarProbeScope {
     /// Probe earlier-expiry strikes and clamp the matched later strike to the grid.

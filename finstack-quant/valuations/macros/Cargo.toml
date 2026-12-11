@@ -12,7 +12,7 @@ description = "Procedural macros for the finstack-quant-valuations crates (`Fina
 proc-macro = true
 
 [dependencies]
-syn = "2"
+syn = "3"
 quote = "1"
 
 [lints]

@@ -76,7 +76,6 @@
 //! - Day-count and schedule conventions: `docs/REFERENCES.md#isda-2006-definitions`
 //! - Bond-market accrued-interest conventions: `docs/REFERENCES.md#icma-rule-book`
 
-/// Currency-preserving aggregation utilities for cashflows.
 pub mod aggregation;
 /// Raw index observations retained for realized-forward scenario rolls.
 pub mod fixings;
@@ -91,7 +90,6 @@ mod traits;
 
 pub mod accrual;
 mod json;
-#[cfg(feature = "json-schema")]
 pub mod schema;
 
 pub use json::{

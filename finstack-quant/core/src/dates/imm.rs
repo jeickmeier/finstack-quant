@@ -390,8 +390,17 @@ pub fn next_third_friday(date: Date) -> crate::Result<Date> {
 /// SIFMA publishes distinct settlement dates for four classes of agency MBS.
 /// The class determines which specific settlement date applies within a given
 /// month. There is no default class: every lookup selects one explicitly. See <https://www.sifma.org/resources/general/mbs-notification-and-settlement-dates/>.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SifmaSettlementClass {
     /// Class A: Conventional 30-year (FNMA/FHLMC UMBS).

@@ -22,7 +22,6 @@
             "currency": "USD"
           },
           "past_fixings": [],
-          "path_model": "atm_term_gbm",
           "payoff_type": "additive",
           "reset_dates": [
             "2024-03-29",
@@ -239,11 +238,6 @@
       },
       "title": "Attributes",
       "type": "object"
-    },
-    "d_31bab9c57c9e6a2f1aed": {
-      "const": "atm_term_gbm",
-      "description": "Explicit stochastic model policy for path-dependent equity structures.",
-      "type": "string"
     },
     "d_4ac4dad3ab3a5d25d3f9": {
       "description": "Policy for evaluating volatility surfaces outside their calibrated grid.\n\nMarket-standard production systems typically make this choice explicit because\nextrapolation can materially affect PV and greeks.\n\n# Market Standards\n\n- **Error**: Conservative approach for production systems; forces explicit handling.\n- **Clamp**: Simple flat extrapolation; common for quick prototyping.",
@@ -2713,10 +2707,6 @@
           },
           "type": "array"
         },
-        "path_model": {
-          "$ref": "#/$defs/d_31bab9c57c9e6a2f1aed",
-          "description": "Explicit path model selection.\n\n`AtmTermGbm` is an ATM-term-structure approximation and does not model\nequity strike skew; callers must opt into that limitation."
-        },
         "payoff_type": {
           "$ref": "#/$defs/d_c252f52390284aa90e14",
           "default": "additive",
@@ -2760,7 +2750,6 @@
         "discount_curve_id",
         "spot_id",
         "vol_surface_id",
-        "path_model",
         "attributes"
       ],
       "type": "object"

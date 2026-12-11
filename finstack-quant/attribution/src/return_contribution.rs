@@ -24,8 +24,9 @@ const NET_MV_LEVERAGE_WARN_FRACTION: f64 = 0.01;
 const EXPLICIT_WEIGHT_SUM_WARN_TOLERANCE: f64 = 1e-6;
 
 /// Input weighting mode for market-value positions.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ReturnContributionWeighting {
     /// Normalize by signed net market value: `w_i = MV_i / Σ MV_j`.
@@ -39,8 +40,7 @@ pub enum ReturnContributionWeighting {
 }
 
 /// JSON specification for single-period return contribution attribution.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReturnContributionSpec {
     /// Position rows to attribute.
@@ -57,8 +57,7 @@ pub struct ReturnContributionSpec {
 }
 
 /// Position input row for return contribution attribution.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReturnContributionPosition {
     /// Stable instrument identifier.
@@ -80,8 +79,7 @@ pub struct ReturnContributionPosition {
 }
 
 /// Factor exposure input row.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReturnContributionFactor {
     /// Factor identifier.
@@ -93,8 +91,7 @@ pub struct ReturnContributionFactor {
 }
 
 /// Return-contribution attribution result.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct ReturnContributionResult {
     /// Total portfolio return, equal to summed instrument contribution.
     pub portfolio_return: f64,
@@ -159,8 +156,7 @@ impl ReturnContributionResult {
 }
 
 /// Per-instrument contribution output row.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct InstrumentContribution {
     /// Stable instrument identifier.
     pub id: String,
@@ -177,8 +173,7 @@ pub struct InstrumentContribution {
 }
 
 /// Group-level contribution row.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct GroupContribution {
     /// Group bucket key.
     pub key: String,
@@ -187,8 +182,7 @@ pub struct GroupContribution {
 }
 
 /// Factor contribution output row.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct FactorReturnContribution {
     /// Factor identifier.
     pub factor: String,
@@ -201,8 +195,7 @@ pub struct FactorReturnContribution {
 }
 
 /// Benchmark-relative return attribution.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct BenchmarkRelativeContribution {
     /// Benchmark total return.
     pub benchmark_return: f64,

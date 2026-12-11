@@ -23,8 +23,9 @@ pub struct ResolvedTargetMatch {
 }
 
 /// Controls how shocks at multiple hierarchy levels combine for a single market target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ResolutionMode {
     /// The deepest (most specific) matching hierarchy operation wins per exact target.
@@ -36,9 +37,8 @@ pub enum ResolutionMode {
 }
 
 /// A predicate for filtering nodes by their tags.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(!try_from))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[schemars(!try_from)]
 #[serde(
     rename_all = "snake_case",
     deny_unknown_fields,
@@ -121,8 +121,7 @@ impl TagPredicate {
 }
 
 /// A filter combining multiple tag predicates (AND semantics).
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TagFilter {
     /// All predicates must match (AND semantics).
@@ -164,9 +163,8 @@ fn tag_filter_is_empty(filter: &Option<TagFilter>) -> bool {
 }
 
 /// A target specifying a hierarchy path with an optional tag filter.
-#[derive(Debug, Clone, Serialize, Deserialize, Eq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[derive(Debug, Clone, Serialize, Deserialize, Eq, schemars::JsonSchema)]
+#[schemars(!try_from, deny_unknown_fields)]
 #[serde(deny_unknown_fields, try_from = "RawHierarchyTarget")]
 pub struct HierarchyTarget {
     /// Non-empty path through the hierarchy (e.g., `["Credit", "US", "IG"]`).
@@ -220,20 +218,6 @@ impl HierarchyTarget {
         };
         canonical.validate()?;
         Ok(canonical)
-    }
-
-    /// Construct and validate an unfiltered [`HierarchyTarget`] from path segments.
-    ///
-    /// # Arguments
-    ///
-    /// * `path` - Non-empty list of valid segment names (non-blank, no `'/'`).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::Error::Validation`] if `path` is empty or any segment is
-    /// blank or contains `'/'`.
-    pub fn unfiltered(path: Vec<String>) -> crate::Result<Self> {
-        Self::new(path, None)
     }
 
     /// Return the effective non-empty tag filter, treating an empty filter identically to `None`.

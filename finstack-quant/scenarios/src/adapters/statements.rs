@@ -411,7 +411,8 @@ mod tests {
             )
             .expect("valid period plan"),
         );
-        model.add_node(
+        model.nodes.insert(
+            "rate".into(),
             NodeSpec::new("rate", NodeType::Value).with_values(IndexMap::from([
                 (periods[0].id, AmountOrScalar::Scalar(100.0)),
                 (periods[1].id, AmountOrScalar::Scalar(200.0)),

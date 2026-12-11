@@ -48,8 +48,7 @@
 //!
 //! # Delta Conventions
 //!
-//! `FxOption::delta_convention` records the quoted venue convention and premium
-//! currency. The metric surface keeps each hedge coordinate distinct:
+//! `FxOption::delta_convention` records the premium currency. The metric surface keeps each hedge coordinate distinct:
 //!
 //! - `delta`: PV sensitivity per unit of the active spot quote
 //! - `delta_forward`: unadjusted forward delta
@@ -108,11 +107,11 @@
 //!
 //! # Examples
 //!
-//! See [`FxOption`](crate::fx_option::FxOption) for construction and usage examples.
+//! See [`FxOption`] for construction and usage examples.
 //!
 //! # See Also
 //!
-//! - [`FxOption`](crate::fx_option::FxOption) for FX option struct
+//! - [`FxOption`] for FX option struct
 //! - `pricer` for Garman-Kohlhagen pricing calculations
 //! - `FxOptionGreeks` for Greeks computation
 //! - FX option metrics module for risk metrics
@@ -124,6 +123,6 @@ pub(crate) mod pricer;
 mod types;
 
 pub use types::{
-    FxDeltaConvention, FxDeltaConventionKind, FxOption, FxOptionBuilder, FxOptionDelivery,
-    FxOptionParams, FxOptionPosition,
+    FxDeltaConvention, FxOption, FxOptionBuilder, FxOptionDelivery, FxOptionParams,
+    FxOptionPosition,
 };

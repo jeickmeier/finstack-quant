@@ -21,9 +21,7 @@
         },
         "base_currency": "USD",
         "delta_convention": {
-          "kind": "premium_adjusted_forward",
-          "premium_currency": "USD",
-          "venue": "golden_reference"
+          "premium_currency": "USD"
         },
         "domestic_discount_curve_id": "JPY-OIS",
         "expiry": "2027-04-30",

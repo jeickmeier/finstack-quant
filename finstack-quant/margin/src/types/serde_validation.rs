@@ -29,12 +29,6 @@ fn validate_positive_u32(value: u32, field: &str) -> Result<(), String> {
         .ok_or_else(|| format!("{field} must be at least 1"))
 }
 
-fn validate_maximum_u8(value: u8, maximum: u8, field: &str) -> Result<(), String> {
-    (value <= maximum)
-        .then_some(())
-        .ok_or_else(|| format!("{field} must be between 0 and {maximum} inclusive"))
-}
-
 macro_rules! optional_f64_field {
     ($module:ident, $field:literal, $minimum:expr_2021, $maximum:expr_2021) => {
         pub(super) mod $module {
@@ -120,27 +114,6 @@ pub(super) mod mpor_days {
         S: Serializer,
     {
         validate_positive_u32(*value, "mpor_days").map_err(S::Error::custom)?;
-        value.serialize(serializer)
-    }
-}
-
-pub(super) mod notification_deadline_hours {
-    use super::*;
-
-    pub(crate) fn deserialize<'de, D>(deserializer: D) -> Result<u8, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let value = u8::deserialize(deserializer)?;
-        validate_maximum_u8(value, 23, "notification_deadline_hours").map_err(D::Error::custom)?;
-        Ok(value)
-    }
-
-    pub(crate) fn serialize<S>(value: &u8, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        validate_maximum_u8(*value, 23, "notification_deadline_hours").map_err(S::Error::custom)?;
         value.serialize(serializer)
     }
 }

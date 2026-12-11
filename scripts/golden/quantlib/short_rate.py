@@ -251,7 +251,6 @@ def build_hull_white_bermudan_swaption() -> dict[str, Any]:
                     "option_type": "call",
                     "notional": {"amount": "10000000", "currency": "USD"},
                     "settlement": "physical",
-                    "bermudan_type": "co_terminal",
                     "exercise_schedule": {"exercise_dates": EXERCISE_DATES, "lockout_end": None},
                     "vol_surface_id": "USD-SWAPTION-VOL-UNUSED",
                     "underlying_fixed_leg": {**leg, "rate": str(STRIKE)},

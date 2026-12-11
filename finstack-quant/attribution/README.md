@@ -49,20 +49,21 @@ it never touches instruments or market contexts.
 
 `AttributionFactor` in [`types/result.rs`](src/types/result.rs) enumerates the
 nine factor families. Each populates a top-level field on `PnlAttribution` (`carry`,
-`rates_curves_pnl`, …) and, when requested, an optional `*_detail` struct with
-finer breakdowns:
+`rates_curves_pnl`, …). Finer breakdowns come from `carry_detail`,
+`cross_factor_detail`, the credit-factor detail structs, and the per-factor
+`waterfall_steps` / `sensitivity_steps` rows:
 
 - **Carry** — theta, accrual, pull-to-par, financing.
-- **RatesCurves** — per-curve and optional per-tenor IR risk
-  (`RatesCurvesAttribution`).
+- **RatesCurves** — discount and forward curve moves; key-rate buckets appear
+  in `sensitivity_steps`.
 - **CreditCurves** — per-hazard-curve spread P&L, with optional generic /
   per-level / adder decomposition via a calibrated `CreditFactorModel`
   (`CreditFactorAttribution`).
 - **InflationCurves** — CPI curve moves and published inflation index changes.
 - **Correlations** — base correlation curve changes for structured credit.
 - **Fx** — spot FX revaluation in the target reporting currency.
-- **Volatility** — implied-vol surface moves (`VolAttribution`); parallel and
-  waterfall also classify declared scalar volatility quotes here.
+- **Volatility** — implied-vol surface moves; parallel and waterfall also
+  classify declared scalar volatility quotes here.
 - **ModelParameters** — prepayment, default, recovery, conversion-policy and
   other model inputs snapshotted via
   `finstack_quant_attribution::ModelParamsSnapshot`.
@@ -122,8 +123,7 @@ conventions, lives in the crate rustdoc
 
 Metrics-based attribution needs `ValuationResult`s priced at both dates with
 the metrics in [`default_attribution_metrics`](src/spec.rs) (or a caller-chosen
-subset). When parallel or waterfall runs request curve detail, optional
-`rates_detail` exposes per-`(curve_id, tenor)` P&L.
+subset).
 
 ## JSON specification
 
@@ -168,7 +168,7 @@ Two schema artifacts are checked in under
 | `attribute_pnl_metrics_based`                                                     | `metrics_based`  | Linear approximation from precomputed metrics |
 | `attribute_pnl` + `AttributionMethod::Taylor`, `TaylorAttributionConfig`          | `taylor`         | Sensitivity-based expansion mapped to `PnlAttribution` |
 | `PnlAttribution`, `AttributionFactor`, `AttributionMethod`, `AttributionMeta`     | `types`          | Result envelope and factor enums            |
-| `CarryDetail`, `RatesCurvesAttribution`, `CreditCurvesAttribution`, `CreditFactorAttribution`, `InflationCurvesAttribution`, `CorrelationsAttribution`, `FxAttribution`, `VolAttribution`, `ModelParamsAttribution`, `ScalarsAttribution`, `CrossFactorDetail`, `CreditCarryDecomposition`, `CreditCarryByLevel`, `LevelCarry`, `LevelPnl`, `SourceLine` | `types` | Per-factor detail structs                   |
+| `CarryDetail`, `CreditFactorAttribution`, `CrossFactorDetail`, `CreditCarryDecomposition`, `CreditCarryByLevel`, `LevelCarry`, `LevelPnl`, `SourceLine` | `types` | Per-factor detail structs                   |
 | `translate_to_target_currency`                                                         | `target_currency`     | Post-hoc translation of a native-currency `PnlAttribution` into a reporting currency, adding `fx_translation_pnl` |
 | `attribute_pnl_many` | `spec` | Ordered instrument batch with shared `AttributionInputs` and one market reconstruction |
 | `AttributionInputs` | `spec` | Shared markets, dates and options for instrument batches |

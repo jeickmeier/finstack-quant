@@ -158,8 +158,14 @@ fn test_statements_rate_bindings_curve() {
         rate_values.insert(period.id, AmountOrScalar::Scalar(0.02));
     }
 
-    model.add_node(NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values));
-    model.add_node(NodeSpec::new("InterestRate", NodeType::Value).with_values(rate_values));
+    model.nodes.insert(
+        "Revenue".into(),
+        NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values),
+    );
+    model.nodes.insert(
+        "InterestRate".into(),
+        NodeSpec::new("InterestRate", NodeType::Value).with_values(rate_values),
+    );
 
     let scenario = ScenarioSpec {
         id: "stmt_curve".into(),
@@ -444,8 +450,14 @@ fn test_multiple_statement_operations() {
         cost_values.insert(period.id, AmountOrScalar::Scalar(600.0));
     }
 
-    model.add_node(NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values));
-    model.add_node(NodeSpec::new("Cost", NodeType::Value).with_values(cost_values));
+    model.nodes.insert(
+        "Revenue".into(),
+        NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values),
+    );
+    model.nodes.insert(
+        "Cost".into(),
+        NodeSpec::new("Cost", NodeType::Value).with_values(cost_values),
+    );
 
     let scenario = ScenarioSpec {
         id: "multi_stmt".into(),

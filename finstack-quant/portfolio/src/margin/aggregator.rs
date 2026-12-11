@@ -445,8 +445,8 @@ impl MarginRun<'_> {
         // set with no `margin_spec` has no CSA to apply, so negative gross MTM is
         // reported as desk outflow — that is a degradation, not a result, and it is
         // recorded rather than passed off silently. Repo netting sets reach
-        // this path: they carry a `RepoMarginSpec` that portfolio margin does
-        // not yet consume, so their haircut terms are not reflected in VM.
+        // this path: repos carry no CSA terms, so their haircuts are not
+        // reflected in VM.
         if netting_set.margin_spec.is_none() && !is_cleared {
             for position in &netting_set.positions {
                 notes.push((

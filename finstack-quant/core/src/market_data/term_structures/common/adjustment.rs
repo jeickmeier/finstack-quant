@@ -6,8 +6,7 @@ use crate::math::summation::NeumaierAccumulator;
 
 /// A flat function representation: repeated shocks merge on a breakpoint union
 /// rather than forming a recursively nested transformation history.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PiecewiseLinearAdjustment {
     /// Constant value before the first breakpoint.
@@ -16,9 +15,8 @@ pub(crate) struct PiecewiseLinearAdjustment {
     segments: Vec<Segment>,
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "CurveAdjustmentSegment"))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "CurveAdjustmentSegment")]
 #[serde(deny_unknown_fields)]
 struct Segment {
     /// Segment origin in the source curve's time coordinates.

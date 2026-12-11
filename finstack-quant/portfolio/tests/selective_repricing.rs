@@ -158,22 +158,18 @@ fn build_two_curve_portfolio() -> Portfolio {
 
 // Dependency Index Tests
 
-#[test]
-fn dependency_index_built_by_builder() {
-    let portfolio = build_two_curve_portfolio();
-    let index = portfolio.dependency_index();
-
-    assert!(!index.is_empty(), "index should contain factor keys");
-    assert!(
-        index.factor_count() >= 2,
-        "at least USD + EUR discount curves"
-    );
+fn affected(portfolio: &Portfolio, key: MarketFactorKey) -> Vec<usize> {
+    portfolio
+        .dependency_index()
+        .affected_positions(&[key], &MarketContext::new())
+        .expect("dependency routing")
 }
 
 #[test]
 fn dependency_index_rebuilt_after_mutation() {
     let mut portfolio = build_two_curve_portfolio();
-    let count_before = portfolio.dependency_index().factor_count();
+    let gbp_key = MarketFactorKey::curve("GBP".into(), RatesCurveKind::Discount);
+    assert!(affected(&portfolio, gbp_key.clone()).is_empty());
 
     let dep3 = make_deposit("DEP_GBP", "GBP", 250_000.0);
     let pos3 = Position::new(
@@ -188,18 +184,18 @@ fn dependency_index_rebuilt_after_mutation() {
 
     portfolio.add_position(pos3).unwrap();
 
-    assert!(
-        portfolio.dependency_index().factor_count() > count_before,
+    assert_eq!(
+        affected(&portfolio, gbp_key).len(),
+        1,
         "new GBP curve should appear in the index"
     );
 }
 
 #[test]
-fn positions_for_key_returns_correct_indices() {
+fn affected_positions_route_each_curve_to_its_position() {
     let portfolio = build_two_curve_portfolio();
-    let index = portfolio.dependency_index();
 
-    let usd_indices = index.positions_for_key(&usd_discount_key());
+    let usd_indices = affected(&portfolio, usd_discount_key());
     assert_eq!(usd_indices.len(), 1);
     assert_eq!(
         portfolio.positions()[usd_indices[0]].position_id.as_str(),
@@ -207,7 +203,7 @@ fn positions_for_key_returns_correct_indices() {
     );
 
     let eur_key = MarketFactorKey::curve("EUR".into(), RatesCurveKind::Discount);
-    let eur_indices = index.positions_for_key(&eur_key);
+    let eur_indices = affected(&portfolio, eur_key);
     assert_eq!(eur_indices.len(), 1);
     assert_eq!(
         portfolio.positions()[eur_indices[0]].position_id.as_str(),
@@ -234,8 +230,8 @@ fn empty_portfolio_has_empty_index() {
         .as_of(base_date())
         .build()
         .unwrap();
-    assert!(portfolio.dependency_index().is_empty());
-    assert_eq!(portfolio.dependency_index().factor_count(), 0);
+    assert_eq!(portfolio.dependency_index().indexed_position_count(), 0);
+    assert!(affected(&portfolio, usd_discount_key()).is_empty());
 }
 
 // Selective Repricing Parity Tests
@@ -581,12 +577,6 @@ fn unresolved_positions_always_included_in_affected() {
         .unwrap();
 
     let index = portfolio.dependency_index();
-    assert_eq!(
-        index.unresolved().len(),
-        1,
-        "one position should be unresolved"
-    );
-
     let unrelated_key = MarketFactorKey::curve("JPY".into(), RatesCurveKind::Discount);
     let affected = index
         .affected_positions(&[unrelated_key], &MarketContext::new())
@@ -620,10 +610,6 @@ fn empty_dependencies_are_resolved_and_never_affected() {
         .unwrap();
 
     let index = portfolio.dependency_index();
-    assert!(
-        index.unresolved().is_empty(),
-        "an explicit empty dependency set is resolved, not unresolved"
-    );
     assert!(
         index
             .affected_positions(

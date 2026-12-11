@@ -14,8 +14,17 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::impl_instrument_base;
 
 /// TBA term enumeration (original loan term).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum TbaTerm {
@@ -95,8 +104,8 @@ impl TbaTerm {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct AgencyTba {
     /// Unique instrument identifier.
@@ -123,10 +132,7 @@ pub struct AgencyTba {
     /// [`AgencyTba::effective_settlement_date`]. Dollar rolls use this to keep leg
     /// pricing consistent with explicit roll settlement dates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub settlement_date: Option<Date>,
     /// Current face amount purchased at settlement, in the trade currency.
     pub notional: Money,
@@ -134,10 +140,7 @@ pub struct AgencyTba {
     pub trade_price: f64,
     /// Trade date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub trade_date: Option<Date>,
     /// Current/original face ratio in `(0, 1]` for the assumed delivered pool.
     /// Defaults to 1.0 for a generic pool. Original face is `notional / factor`;

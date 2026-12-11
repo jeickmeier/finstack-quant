@@ -33,9 +33,9 @@
 //! # fn main() -> finstack_quant_core::Result<()> {
 //! let covenant = Covenant::new(
 //!     CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-//!     Tenor::quarterly(),
 //!     "max_total_leverage", // instance label — also the report key
-//! );
+//! )
+//! .with_test_frequency(Tenor::quarterly());
 //! let mut engine = CovenantEngine::default();
 //! engine.add_spec(CovenantSpec::with_metric(covenant, "debt_to_ebitda"));
 //!
@@ -73,7 +73,6 @@ pub(crate) mod forward;
 pub(crate) mod metric;
 pub(crate) mod report;
 pub(crate) mod schedule;
-#[cfg(feature = "json-schema")]
 pub mod schema;
 pub(crate) mod series;
 pub mod templates;

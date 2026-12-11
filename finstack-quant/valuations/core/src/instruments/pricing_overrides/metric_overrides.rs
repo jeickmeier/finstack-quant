@@ -5,8 +5,9 @@ use crate::instruments::BreakevenConfig;
 use finstack_quant_core::money::Money;
 
 /// Bump sizes for finite-difference sensitivity calculations.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(default, deny_unknown_fields)]
 pub struct BumpConfig {
     /// Yield bump in basis points (1.0 = 1bp) for numerical yield duration and
@@ -77,8 +78,17 @@ impl BumpConfig {
 /// Selects whether analytical risk metrics (duration, convexity, DV01) evaluate
 /// the maturity/workout cashflow path under quoted yields or reprice the embedded
 /// option via the callable OAS/tree model.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum BondRiskBasis {
     /// Use maturity/workout cashflows under the quoted-yield convention.
@@ -95,8 +105,17 @@ pub enum BondRiskBasis {
 ///
 /// Applied by the analytic-theta pricers (EquityOption, FxOption,
 /// FxDigitalOption) through `metric_pricing_overrides.theta_day_basis`.
-#[derive(PartialEq, Eq, Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    PartialEq,
+    Eq,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ThetaDayBasis {
     /// Calendar-day theta: annual theta divided by
@@ -122,8 +141,9 @@ impl ThetaDayBasis {
 }
 
 /// Metric-time overrides derived from an instrument's pricing metadata.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(default, deny_unknown_fields)]
 pub struct MetricPricingOverrides {
     /// Bump sizes for finite-difference sensitivities.
@@ -306,8 +326,9 @@ impl MetricPricingOverrides {
 }
 
 /// Scenario-only valuation adjustments.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(default, deny_unknown_fields)]
 pub struct ScenarioPricingOverrides {
     /// Scenario price shock as a decimal fraction (`-0.05` = a -5% price

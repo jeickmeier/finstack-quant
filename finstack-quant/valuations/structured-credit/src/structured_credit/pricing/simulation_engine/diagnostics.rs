@@ -8,8 +8,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 
 /// One coverage test as the waterfall executor evaluated it in a period.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct CoverageTestDiagnostic {
     /// `CoverageTestSpec::id` of the test.
     pub test_id: String,
@@ -28,8 +27,7 @@ pub struct CoverageTestDiagnostic {
 }
 
 /// When one coverage test first failed over a simulation.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct CoverageTestBreach {
     /// Id of the test: `CoverageTestDiagnostic::test_id` for a test the
     /// waterfall carries (`OC_<tranche>`), or `OC_<tranche>_trigger` /
@@ -37,16 +35,12 @@ pub struct CoverageTestBreach {
     pub test_id: String,
     /// First payment date this simulation found the test failing; a later cure
     /// does not clear it. `None` when it never failed.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub first_breach: Option<Date>,
 }
 
 /// One tranche's credit enhancement at a period's end.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct TrancheCreditEnhancement {
     /// Id of the tranche (`Tranche::id`).
     pub tranche_id: String,
@@ -63,8 +57,9 @@ pub struct TrancheCreditEnhancement {
 }
 
 /// Where cash paid to a tranche outside the waterfall came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum NonWaterfallSource {
@@ -86,15 +81,11 @@ pub enum NonWaterfallSource {
 }
 
 /// Cash paid to one tranche outside the waterfall.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct NonWaterfallPayment {
     /// Date the tranche received the cash. A recovery settling after the last
     /// period carries its own later date here.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub payment_date: Date,
     /// Id of the tranche paid (`Tranche::id`), equity classes included.
     pub tranche_id: String,
@@ -135,14 +126,10 @@ impl NonWaterfallPayment {
 /// Balances are end-of-period; collections, defaults, recoveries and fees are
 /// the period's amounts; composition statistics are balance-weighted over the
 /// performing pool at period end.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct PeriodDiagnostics {
     /// Payment date of the period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub payment_date: Date,
     /// Collateral balance at period end.
     pub pool_balance: Money,
@@ -268,8 +255,7 @@ impl PeriodDiagnostics {
 }
 
 /// Deal-level accounting produced alongside the tranche cashflows.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct SimulationDiagnostics {
     /// Per-period deal accounting, in payment order. A deal with no payment
     /// period left that still settles cash (a fully defaulted pool with
@@ -278,16 +264,10 @@ pub struct SimulationDiagnostics {
     #[serde(default)]
     pub periods: Vec<PeriodDiagnostics>,
     /// Reserve-account balance at the end of each simulated period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
     pub reserve_balance_path: Vec<(Date, Money)>,
     /// Reserve interest earned each period, before routing to its destination.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
     pub reserve_interest_paid: Vec<(Date, Money)>,
     /// Collateral draws funded from the reserve account over the simulation.
     pub draws_from_reserve: Money,
@@ -300,17 +280,11 @@ pub struct SimulationDiagnostics {
     /// Payment date on which an early-amortization event (or a coverage-test
     /// acceleration) ended the revolving period, when one fired.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub early_amortization_date: Option<Date>,
     /// Lender draws applied to notes, as `(tranche id, payment date, amount)`.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(String, finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Vec<(String, finstack_quant_core::wire::DateWire, Money)>")]
     pub tranche_draws: Vec<(String, Date, Money)>,
     /// First failure of each coverage test, one entry per test sorted by
     /// `test_id`. Covers every test the waterfall carries (each also on

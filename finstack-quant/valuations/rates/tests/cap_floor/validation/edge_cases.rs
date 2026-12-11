@@ -10,9 +10,7 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
-use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::SettlementType;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_rates::cap_floor::{CapFloor, CapFloorVolType, RateOptionType};
 use rust_decimal::Decimal;
@@ -70,8 +68,6 @@ fn test_zero_vol_itm_cap() {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -121,8 +117,6 @@ fn test_zero_vol_otm_cap() {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -176,8 +170,6 @@ fn test_very_high_strike() {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -228,8 +220,6 @@ fn test_very_low_strike_floor() {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -280,8 +270,6 @@ fn test_very_short_maturity() {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -332,8 +320,6 @@ fn test_expired_cap() {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -389,8 +375,6 @@ fn test_zero_notional() {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),
@@ -444,8 +428,6 @@ fn test_very_high_vol() {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: "USD_OIS".into(),
         index_id: None,
         forward_curve_id: "USD_LIBOR_3M".into(),

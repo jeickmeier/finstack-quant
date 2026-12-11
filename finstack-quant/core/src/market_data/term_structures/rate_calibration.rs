@@ -5,8 +5,7 @@ use crate::dates::{Date, DayCount, Tenor};
 use crate::types::{CurveId, IndexId};
 
 /// Marker for [`RateCalibrationFutureContractId`].
-#[derive(Debug, Clone, Copy, Default)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Default, schemars::JsonSchema)]
 pub struct RateCalibrationFutureContractTag;
 
 /// Serialized identifier for an interest-rate futures convention.
@@ -15,8 +14,9 @@ pub struct RateCalibrationFutureContractTag;
 pub type RateCalibrationFutureContractId = crate::types::Id<RateCalibrationFutureContractTag>;
 
 /// Numerical method used to calibrate a rate curve.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RateCalibrationMethod {
     /// Sequential bootstrap.
@@ -29,8 +29,9 @@ pub enum RateCalibrationMethod {
 }
 
 /// OIS floating-leg compounding convention used during calibration.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RateCalibrationOisCompounding {
     /// Simple term-rate accrual.
@@ -53,8 +54,9 @@ pub enum RateCalibrationOisCompounding {
 }
 
 /// A named overnight projection role supplied by the fitted discount evaluator.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct OvernightProjection {
     /// Exact overnight fixing benchmark authorized for discount-backed projection.
@@ -64,8 +66,9 @@ pub struct OvernightProjection {
 }
 
 /// Role of a curve and its linked rate-curve identifier during calibration.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RateCalibrationCurveRole {
     /// Discount curve, linked to the projection curve used to price its instruments.
@@ -90,19 +93,19 @@ pub enum RateCalibrationCurveRole {
 }
 
 /// Typed maturity specification retained from an original market quote.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RateCalibrationPillar {
     /// Relative tenor resolved from the calibration base date.
     Tenor(Tenor),
     /// Absolute calendar date.
-    Date(#[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))] Date),
+    Date(#[schemars(with = "crate::wire::DateWire")] Date),
 }
 
 /// Lossless rate quote representation used by calibration replay.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum RateCalibrationQuote {
     /// Money-market deposit quote.
@@ -130,7 +133,7 @@ pub enum RateCalibrationQuote {
         /// Convention-registry identifier for the futures contract.
         contract: RateCalibrationFutureContractId,
         /// Futures expiry date.
-        #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+        #[schemars(with = "crate::wire::DateWire")]
         expiry: Date,
         /// Quoted futures price.
         price: f64,
@@ -160,22 +163,20 @@ pub enum RateCalibrationQuote {
 }
 
 /// Identity and resolved maturity of a quote in its original evaluator.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RateQuoteBinding {
     /// Original stable market quote identifier.
     pub quote_id: String,
     /// Contractual maturity resolved using the instrument conventions.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub pillar_date: Date,
     /// Curve-clock year fraction at the resolved maturity.
     pub pillar_time: f64,
 }
 
 /// Executed evaluator, resolved instruments and original outcome of a rate calibration.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RateCalibrationExecution {
     /// Resolved quote identities and maturities, in input order.
@@ -189,8 +190,7 @@ pub struct RateCalibrationExecution {
 }
 
 /// Benchmark conventions and quotes associated with a rate curve.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RateCalibrationRecipe {
     /// Original execution evidence. A transcribed benchmark list has no qualified replay.

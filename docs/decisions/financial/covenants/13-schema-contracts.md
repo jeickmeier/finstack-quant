@@ -16,11 +16,11 @@
 
 ## Observed registry and generated surface
 
-With feature `json-schema`, `schema::ARTIFACTS` registers ten roots: `ConsequenceApplication` (Component); `CovenantEngine`, `CovenantForecastConfig`, `CovenantTemplate`, `DatedMetrics`, `HashMapMetricSource` (Input); and `CovenantForecast`, `CovenantReport`, `DatedCovenantReports`, `FutureBreach` (Output). Nested specs, windows, schedules, types and consequences are emitted through those roots' definitions rather than separate registry entries. The binary delegates argument parsing and artifact emission to the core generator, writes under `schemas/covenants`, and updates `schemas/index.json`. Generation is plumbing; the registry's shape/default choices are part of the data contract.
+With feature `json-schema`, `schema::ARTIFACTS` registers eight roots: `CovenantEngine`, `CovenantForecastConfig`, `CovenantTemplate`, `DatedMetrics` (Input); and `CovenantForecast`, `CovenantReport`, `DatedCovenantReports`, `FutureBreach` (Output). Nested specs, windows, schedules, types and consequences are emitted through those roots' definitions rather than separate registry entries. The binary delegates argument parsing and artifact emission to the core generator, writes under `schemas/covenants`, and updates `schemas/index.json`. Generation is plumbing; the registry's shape/default choices are part of the data contract.
 
 The schema represents dates as ISO strings using `DateWire` annotations. Threshold schedules use two-element `[date, threshold]` arrays. Enum representations are snake-case externally tagged variants except `CovenantTemplate`, which is internally tagged by `kind`. `ThresholdTest::new` accepts exactly `maximum` or `minimum`, case-sensitive. Engine wire requires `specs` and defaults history, windows and waivers to empty. The current forecast config defaults omitted fields. Optional spec denominator and schedule fields omit `None`, and nullable measurements preserve absence separately from finite values.
 
-Most specification/output structs explicitly deny unknown fields. `HashMapMetricSource` and `ConsequenceApplication` do not declare that serde policy, so strictness is not uniform. `HashMapMetricSource`'s registered representation wraps the private `metrics` map; the `from_json`/evaluation convenience parser instead accepts a bare metric object. These are distinct entry contracts, not interchangeable schemas.
+Most specification/output structs explicitly deny unknown fields. `HashMapMetricSource` is not a serde contract: hosts pass a bare metric object, which `from_json`/`from_pairs` convert.
 
 ## Observed validation boundaries
 

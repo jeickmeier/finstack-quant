@@ -28,8 +28,8 @@ fn is_default_overadvance_policy(policy: &OveradvancePolicy) -> bool {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct RevolvingCredit {
     /// Unique identifier for the facility.
@@ -117,17 +117,11 @@ pub struct RevolvingCredit {
     pub drawn: Money,
 
     /// Date when the facility becomes available.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
 
     /// Date when the facility expires.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
 
     /// Base rate specification (fixed or floating).

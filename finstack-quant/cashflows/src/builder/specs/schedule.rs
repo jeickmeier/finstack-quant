@@ -38,9 +38,17 @@ use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Teno
 /// - `docs/REFERENCES.md#isda-cds-standard-model`
 /// - CME IMM date rules (third Wednesday of the contract month)
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case")]
 pub enum RollRule {
@@ -67,8 +75,7 @@ impl RollRule {
 /// This type controls how accrual boundaries and payment dates are generated.
 /// The fields describe schedule construction conventions, not discounting or
 /// valuation conventions.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduleParams {
     /// Accrual and payment frequency used to generate the schedule boundaries.

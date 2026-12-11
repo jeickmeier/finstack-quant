@@ -5,11 +5,8 @@ use time::macros::date;
 
 fn leverage() -> CovenantSpec {
     CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-            Tenor::quarterly(),
-            "leverage",
-        ),
+        Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.5 }, "leverage")
+            .with_test_frequency(Tenor::quarterly()),
         "leverage",
     )
 }
@@ -230,11 +227,8 @@ fn dated_series() -> DatedMetricSeries {
 #[test]
 fn net_cash_passes_but_non_positive_denominator_does_not() {
     let spec = CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::MaxNetDebtToEbitda { threshold: 4.5 },
-            Tenor::quarterly(),
-            "net",
-        ),
+        Covenant::new(CovenantType::MaxNetDebtToEbitda { threshold: 4.5 }, "net")
+            .with_test_frequency(Tenor::quarterly()),
         "net_debt_to_ebitda",
     );
     let engine = engine(spec.clone());
@@ -367,11 +361,8 @@ fn forecast_rejects_reversed_dates_future_reference_and_one_independent_sample()
 
 #[test]
 fn metric_less_spec_shares_net_leverage_denominator_and_round_trips_through_json() {
-    let covenant = Covenant::new(
-        CovenantType::MaxNetDebtToEbitda { threshold: 4.0 },
-        Tenor::quarterly(),
-        "lev",
-    );
+    let covenant = Covenant::new(CovenantType::MaxNetDebtToEbitda { threshold: 4.0 }, "lev")
+        .with_test_frequency(Tenor::quarterly());
     let spec = CovenantSpec::new(covenant.clone());
     assert!(spec.metric_id.is_none());
     assert_eq!(

@@ -33,8 +33,7 @@ const SCENARIO_BATCH_MAX_ACTIVE_STATES: usize = 8;
 /// ```compile_fail
 /// use finstack_quant_portfolio::scenarios::ScenarioRevalueEnvelope;
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ScenarioRevalueView {
     /// Stressed portfolio valuation.
     pub valuation: crate::valuation::PortfolioValuation,
@@ -317,8 +316,7 @@ pub fn apply_scenario_and_revalue(
 /// `by_position` is deterministically ordered: positions present in the
 /// stressed valuation come first, in stressed-valuation order, followed by any
 /// position that only exists in the base valuation, in base-valuation order.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ScenarioPnl {
     /// Total scenario P&L in the portfolio base currency
     /// (`stressed.total_base_currency - base.total_base_currency`).
@@ -330,8 +328,7 @@ pub struct ScenarioPnl {
 
 /// One scenario's P&L with its provenance: each ordered entry of
 /// [`scenario_pnl`].
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ScenarioPnlBatchItem {
     /// Identifier copied from the input scenario.
     pub scenario_id: String,
@@ -384,8 +381,7 @@ fn diff_valuations(
 }
 
 /// Attribution of a stressed portfolio under a market-then-contract sequence.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ScenarioAttributionView {
     /// Stressed portfolio valuation and complete scenario application report.
     pub revaluation: ScenarioRevalueView,

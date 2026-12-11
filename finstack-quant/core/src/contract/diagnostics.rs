@@ -6,8 +6,7 @@ use super::LoadLimits;
 
 /// Stage of persisted artifact loading that produced a diagnostic.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LoadPhase {
     /// Source bytes were parsed into a JSON document.
@@ -18,8 +17,6 @@ pub enum LoadPhase {
     Structure,
     /// Domain invariants and references were checked.
     Semantic,
-    /// The validated artifact was converted to canonical JSON bytes.
-    Canonicalize,
     /// A content digest was calculated or checked.
     Hash,
     /// Runtime domain objects were built from the validated payload.
@@ -28,8 +25,7 @@ pub enum LoadPhase {
 
 /// Severity assigned to a persisted artifact diagnostic.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     /// A finding that prevents successful loading.
@@ -43,8 +39,7 @@ pub enum Severity {
 /// Field names and enum representations are a persisted JSON contract. Unknown
 /// fields are rejected during deserialization.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Diagnostic {
     /// Stable machine-readable code, such as `"contract/version-unsupported"`.
@@ -229,8 +224,7 @@ impl Diagnostic {
 }
 
 /// Bounded collection of diagnostics produced by a validation operation.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValidationReport {
     /// Individual findings retained up to the configured diagnostic limit.

@@ -164,7 +164,7 @@ pub(super) fn clone_with_crn_seed(instrument: &dyn Instrument) -> Result<Box<dyn
     Ok(seeded)
 }
 
-/// Clone of `instrument` seeded with [`CRN_SEED_SCENARIO`] so base and bumped
+/// Clone of `instrument` seeded with the shared `"greeks_crn"` CRN seed label so base and bumped
 /// Monte Carlo reprices share random draws; any caller-set seed label is
 /// replaced. Instruments without pricing overrides cannot be Monte Carlo
 /// priced and are returned unchanged.

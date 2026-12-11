@@ -9,8 +9,7 @@ use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use serde::{Deserialize, Serialize};
 
 /// Descriptive statistics for a peer set metric.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PeerStats {
     /// Number of observations.
     pub count: usize,
@@ -195,8 +194,7 @@ pub fn z_score(values: &[f64], value: f64) -> Option<f64> {
 }
 
 /// OLS regression result for fair-value estimation.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RegressionResult {
     /// Intercept (alpha).
     pub intercept: f64,

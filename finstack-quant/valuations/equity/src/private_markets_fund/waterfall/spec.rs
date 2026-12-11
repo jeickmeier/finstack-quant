@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 
 /// Waterfall allocation style.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum WaterfallStyle {
     /// European style: aggregate all events at fund level
@@ -21,8 +22,9 @@ pub enum WaterfallStyle {
 }
 
 /// Catch-up mode for GP profit sharing.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum CatchUpMode {
     /// Full catch-up: GP gets 100% until target split is reached
@@ -33,8 +35,7 @@ pub enum CatchUpMode {
 }
 
 /// Individual tranche in the waterfall.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PeFundWaterfallTranche {
     /// Return LP capital contributions before any profit sharing
@@ -82,8 +83,7 @@ pub enum PeFundWaterfallTranche {
 
 /// Clawback specification for GP carry reconciliation, settled at fund end
 /// (the date of the last fund event).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ClawbackSpec {
     /// Optional share of GP carry held back until settlement, as a decimal
@@ -92,17 +92,13 @@ pub struct ClawbackSpec {
 }
 
 /// Complete waterfall specification.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct PeFundWaterfallSpec {
     /// Allocation style (European vs American)
     pub style: WaterfallStyle,
     /// Ordered sequence of waterfall tranches
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<PeFundWaterfallTranche>")
-    )]
+    #[schemars(with = "Vec<PeFundWaterfallTranche>")]
     pub tranches: SmallVec<[PeFundWaterfallTranche; 8]>,
     /// Clawback specification; `None` means no clawback (presence is the switch)
     #[serde(default)]

@@ -36,21 +36,53 @@
 ///
 /// - Roll, R. (1984). `docs/REFERENCES.md#roll-1984`
 pub fn roll_effective_spread(returns: &[f64]) -> Option<f64> {
-    if returns.len() < 2 || returns.iter().any(|r| !r.is_finite()) {
+    let n = returns.len();
+    if n < 2 {
         return None;
     }
 
-    let n = returns.len();
-
-    let mean: f64 = returns.iter().sum::<f64>() / n as f64;
+    let mut s0 = 0.0_f64;
+    let mut s1 = 0.0_f64;
+    let mut s2 = 0.0_f64;
+    let mut s3 = 0.0_f64;
+    let chunks = returns.chunks_exact(4);
+    let rem = chunks.remainder();
+    for c in chunks {
+        s0 += c[0];
+        s1 += c[1];
+        s2 += c[2];
+        s3 += c[3];
+    }
+    for &r in rem {
+        s0 += r;
+    }
+    let sum = (s0 + s1) + (s2 + s3);
+    if !sum.is_finite() {
+        return None;
+    }
+    let mean = sum / n as f64;
 
     // Serial covariance: Cov(r_t, r_{t-1})
     // = (1/(n-1)) * sum_{t=1}^{n-1} (r_t - mean)(r_{t-1} - mean)
-    let mut cov_sum = 0.0;
-    for i in 1..n {
-        cov_sum += (returns[i] - mean) * (returns[i - 1] - mean);
+    let pairs = n - 1;
+    let cur = &returns[1..];
+    let prev = &returns[..pairs];
+    let n4 = (pairs / 4) * 4;
+    let mut c0 = 0.0_f64;
+    let mut c1 = 0.0_f64;
+    let mut c2 = 0.0_f64;
+    let mut c3 = 0.0_f64;
+    for idx in (0..n4).step_by(4) {
+        c0 += (cur[idx] - mean) * (prev[idx] - mean);
+        c1 += (cur[idx + 1] - mean) * (prev[idx + 1] - mean);
+        c2 += (cur[idx + 2] - mean) * (prev[idx + 2] - mean);
+        c3 += (cur[idx + 3] - mean) * (prev[idx + 3] - mean);
     }
-    let serial_cov = cov_sum / (n - 1) as f64;
+    for idx in n4..pairs {
+        c0 += (cur[idx] - mean) * (prev[idx] - mean);
+    }
+    let cov_sum = (c0 + c1) + (c2 + c3);
+    let serial_cov = cov_sum / pairs as f64;
 
     if !serial_cov.is_finite() || serial_cov >= 0.0 {
         // Positive serial covariance violates Roll model assumption
@@ -97,6 +129,73 @@ pub(super) fn mean_return_per_volume(
     }
     if returns.is_empty() {
         return Ok(None);
+    }
+
+    if (1e-100..=1e100).contains(&scale) {
+        let mut fast_ok = true;
+        let mut s0 = 0.0_f64;
+        let mut s1 = 0.0_f64;
+        let mut s2 = 0.0_f64;
+        let mut s3 = 0.0_f64;
+        let r_chunks = returns.chunks_exact(4);
+        let v_chunks = volumes.chunks_exact(4);
+        let r_rem = r_chunks.remainder();
+        let v_rem = v_chunks.remainder();
+        for (rc, vc) in r_chunks.zip(v_chunks) {
+            let (a0, a1, a2, a3) = (rc[0].abs(), rc[1].abs(), rc[2].abs(), rc[3].abs());
+            let valid = rc[0] >= -1.0
+                && a0 <= 1e100
+                && (a0 == 0.0 || a0 >= 1e-100)
+                && rc[1] >= -1.0
+                && a1 <= 1e100
+                && (a1 == 0.0 || a1 >= 1e-100)
+                && rc[2] >= -1.0
+                && a2 <= 1e100
+                && (a2 == 0.0 || a2 >= 1e-100)
+                && rc[3] >= -1.0
+                && a3 <= 1e100
+                && (a3 == 0.0 || a3 >= 1e-100)
+                && vc[0] >= 1e-100
+                && vc[0] <= 1e100
+                && vc[1] >= 1e-100
+                && vc[1] <= 1e100
+                && vc[2] >= 1e-100
+                && vc[2] <= 1e100
+                && vc[3] >= 1e-100
+                && vc[3] <= 1e100;
+            if !valid {
+                fast_ok = false;
+                break;
+            }
+            s0 += a0 / vc[0];
+            s1 += a1 / vc[1];
+            s2 += a2 / vc[2];
+            s3 += a3 / vc[3];
+        }
+        if fast_ok {
+            for (&r, &v) in r_rem.iter().zip(v_rem) {
+                let a = r.abs();
+                if !(r >= -1.0
+                    && a <= 1e100
+                    && (a == 0.0 || a >= 1e-100)
+                    && (1e-100..=1e100).contains(&v))
+                {
+                    fast_ok = false;
+                    break;
+                }
+                s0 += a / v;
+            }
+        }
+        if fast_ok {
+            let sum = (s0 + s1) + (s2 + s3);
+            if sum == 0.0 {
+                return Ok(Some(0.0));
+            }
+            let mean = (sum / returns.len() as f64) * scale;
+            if mean.is_normal() {
+                return Ok(Some(mean));
+            }
+        }
     }
 
     let mut exponent = i32::MIN;
@@ -227,5 +326,35 @@ mod tests {
     #[test]
     fn amihud_nan_return() {
         assert!(amihud_illiquidity(&[f64::NAN], &[100.0]).is_err());
+    }
+
+    #[test]
+    fn amihud_mixed_zero_subnormal_and_normal()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let tiny = f64::from_bits(1);
+        let returns = [0.0, tiny, 0.01, 0.0, tiny, -0.02];
+        let volumes = [100.0, 4.0, 2.0, 50.0, 4.0, 5.0];
+        let got = mean_return_per_volume(&returns, &volumes, 4.0)?
+            .ok_or_else(|| std::io::Error::other("expected Amihud estimate"))?;
+        let expected = ((0.01 / 2.0 + 0.02 / 5.0) / 6.0) * 4.0 + (2.0 * tiny) / 6.0;
+        assert!((got - expected).abs() <= 1e-16 * expected);
+
+        let small = tiny * 8.0;
+        let scaled_subnormal =
+            mean_return_per_volume(&[0.0, small, 0.0, 0.0], &[4.0, 4.0, 4.0, 4.0], 4.0)?
+                .ok_or_else(|| std::io::Error::other("expected subnormal estimate"))?;
+        assert_eq!(scaled_subnormal, small / 4.0);
+        Ok(())
+    }
+
+    #[test]
+    fn amihud_boundary_minus_one_and_negative_zero()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let got = amihud_illiquidity(&[-1.0, -0.0, 0.5, -0.5], &[10.0, 20.0, 10.0, 10.0])?
+            .ok_or_else(|| std::io::Error::other("expected boundary estimate"))?;
+        let expected = (1.0 / 10.0 + 0.0 + 0.5 / 10.0 + 0.5 / 10.0) / 4.0;
+        assert!((got - expected).abs() < 1e-15);
+        assert!(amihud_illiquidity(&[-1.0001], &[10.0]).is_err());
+        Ok(())
     }
 }

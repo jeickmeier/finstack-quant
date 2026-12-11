@@ -1,6 +1,6 @@
 {
   "source": "finstack-quant/calibration/examples/market_bootstrap/07_swaption_vol_surface.json",
-  "sha256": "0e0dcf7f1e82e4caad66a8062cc91a12b02b44dda7d4e6add9fcee476ee575f2",
+  "sha256": "21f6d2590b8b9e7b6a37c4545466537969ad297d097303d0f511fcf5cc5ed13b",
   "market": {
     "schema_version": 1,
     "curves": [
@@ -75,7 +75,6 @@
             "calibration_config": {
               "compute_diagnostics": false,
               "discount_curve": {
-                "allow_non_monotonic_final": null,
                 "bootstrap_seed_global_solve": true,
                 "df_hard_max": 1000000,
                 "df_hard_min": 1e-12,
@@ -292,17 +291,11 @@
                 "unit": "months"
               },
               "interpolation": "linear",
-              "kind": "forward",
-              "method": {
-                "global_solve": {
-                  "use_analytical_jacobian": false
-                }
-              }
+              "kind": "forward"
             },
             "calibration_config": {
               "compute_diagnostics": false,
               "discount_curve": {
-                "allow_non_monotonic_final": null,
                 "bootstrap_seed_global_solve": true,
                 "df_hard_max": 1000000,
                 "df_hard_min": 1e-12,

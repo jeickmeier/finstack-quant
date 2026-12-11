@@ -28,8 +28,9 @@ use super::parameters::CdsIndexParams;
 use finstack_quant_valuations_core::impl_instrument_base;
 
 /// Pricing mode for CDS indices.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum IndexPricing {
     /// Price the index against a single index hazard curve (synthetic CDS)
@@ -39,8 +40,7 @@ pub enum IndexPricing {
 }
 
 /// Constituent in a CDS index with weight and credit parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CdsIndexConstituent {
     /// Credit configuration for the issuer (includes hazard curve id and recovery)
@@ -87,8 +87,8 @@ impl CdsIndexConstituent {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CdsIndex {
     /// Whether scheduled premium and actual upfront payable on the valuation date
@@ -139,10 +139,7 @@ pub struct CdsIndex {
     /// discounted from its payment date and dropped once that date is before
     /// the valuation date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")]
     #[builder(default)]
     pub upfront: Option<(Date, Money)>,
     /// Instrument-owned pricing inputs.

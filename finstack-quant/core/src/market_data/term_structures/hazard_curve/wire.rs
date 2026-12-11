@@ -6,14 +6,13 @@ use crate::currency::Currency;
 use crate::dates::{Date, DayCount};
 
 /// Raw serializable state of a [`HazardCurve`].
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RawHazardCurve {
     /// Curve identifier.
     pub id: String,
     /// Base date.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub base: Date,
     /// Day count convention.
     pub day_count: DayCount,

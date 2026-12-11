@@ -225,7 +225,6 @@ impl Evaluator {
                 eval_time_ms: None,
                 num_nodes: model.nodes.len(),
                 num_periods: model.periods.len(),
-                numeric_mode: crate::evaluator::NumericMode::Float64,
                 parallel: false,
                 warnings: all_warnings,
             },
@@ -921,8 +920,9 @@ impl Default for Evaluator {
 /// Which explicit observations an evaluation may read.
 ///
 /// On the wire: `"full_snapshot"`, or `{"through": "2025-04-25"}`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ObservationCutoff {
     /// Read every observation in the model's snapshot, with no publication
@@ -931,10 +931,6 @@ pub enum ObservationCutoff {
     /// Read an observation only when its availability date is on or before
     /// this date, inclusive through the end of the day.
     Through(
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
-        finstack_quant_core::dates::Date,
+        #[schemars(with = "finstack_quant_core::wire::DateWire")] finstack_quant_core::dates::Date,
     ),
 }

@@ -8,7 +8,8 @@ use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind};
 
-/// Parsed CDS convention tables used to build [`ConventionRegistry`].
+/// Parsed CDS convention tables used to build
+/// [`ConventionRegistry`](crate::market::conventions::ConventionRegistry).
 #[derive(Debug)]
 pub(crate) struct CdsRegistryTables {
     /// Explicit `{currency}:{clause}` rows.

@@ -401,24 +401,6 @@
       "sha256": "c0f3e77b872714b27b29ba2581e132f0677bd7a51ee7a2b7dbd00874d75df877"
     },
     {
-      "path": "finstack-quant/margin/src/types/repo_cashflows.rs",
-      "classification": "algorithm",
-      "records": [
-        "MARGIN-COLLATERAL-IM-020"
-      ],
-      "reason": "Collateral-margin recursion, business-day settlements, prior-balance interest and cashflow direction mapping.",
-      "sha256": "f20bc3a35823b7f4fa7499b4230e9e514cbeea9d58ec97524189015385939910"
-    },
-    {
-      "path": "finstack-quant/margin/src/types/repo_margin.rs",
-      "classification": "algorithm",
-      "records": [
-        "MARGIN-COLLATERAL-IM-020"
-      ],
-      "reason": "Repo active-type defaults, target/trigger/deficit/excess formulas and substitution/interest elections.",
-      "sha256": "17d910b948ad21fe06961800babf4244963e2709a0668996a47c11616b5f3aa6"
-    },
-    {
       "path": "finstack-quant/margin/src/types/serde_validation.rs",
       "classification": "algorithm",
       "records": [
