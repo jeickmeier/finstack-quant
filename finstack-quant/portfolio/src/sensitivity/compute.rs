@@ -66,9 +66,10 @@ fn reject_factors_without_exposure(factors: &[FactorDefinition]) -> Result<()> {
 /// `portfolio.base_currency` with spot FX on each bumped market at `as_of`.
 /// Rows follow portfolio position order and columns follow `factors`.
 ///
-/// Credit hierarchy factors ([`FactorType::Credit`] with an empty
-/// [`MarketMapping::CurveParallel`] curve list, as emitted by credit-factor
-/// calibration) are rejected: their exposure is the issuer CS01 scaled by the
+/// Credit hierarchy factors ([`finstack_quant_factor::FactorType::Credit`]
+/// with an empty [`finstack_quant_factor::MarketMapping::CurveParallel`]
+/// curve list from credit-factor calibration) are rejected: their exposure is
+/// the issuer CS01 scaled by the
 /// calibrated beta of each factor assignment, which needs a
 /// [`crate::factor_model::FactorModel`] and its
 /// [`compute_sensitivities`](crate::factor_model::FactorModel::compute_sensitivities).
