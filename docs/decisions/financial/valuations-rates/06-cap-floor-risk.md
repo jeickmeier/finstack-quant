@@ -106,8 +106,9 @@
    triangular direct key-rate experiments. Report signed native currency
    per positive bp using the represented central difference. A shared OIS
    evaluator receives one shock through all bound roles. Retire the
-   cap/floor discount-DV01-as-`rho` registration and keep `forward_pv01`
-   as the canonical projection-only key (amended 2026-12-10);
+   cap/floor discount-DV01-as-`rho` registration once typed `pv01` rows
+   exist, and keep `forward_pv01` as the canonical projection-only key
+   (amended 2026-12-10);
    `pv01` rows identify the source and roles, including any joint role.
    Reprice the same holder mark, retaining active quote sources and fitted
    parameters, with any qualified forward-dependent quote coordinate

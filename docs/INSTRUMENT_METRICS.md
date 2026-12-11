@@ -1,7 +1,7 @@
 # Instrument and metric reference
 
 **10 December 2026** · 79 priced instrument types · 214 unique metric IDs ·
-1,555 registered pairs. The [standard registry snapshot](../finstack-quant/valuations/tests/data/registry_snapshot.json)
+1,556 registered pairs. The [standard registry snapshot](../finstack-quant/valuations/tests/data/registry_snapshot.json)
 defines the type-level menu. Present value is the result's `value` field.
 It is separate from the requested metrics.
 
@@ -27,7 +27,7 @@ recalibration provider. Each ID received an independent result through
 | `breakeven` | Requires a configured target, carry and a usable sensitivity. |
 | `hvar`, `expected_shortfall` | Historical risk needs market history. The structured-credit deal overrides shortfall with a stochastic model output. |
 
-**Interpreting errors.** Of 1,555 requests, 1,161 returned finite numbers and
+**Interpreting errors.** Of 1,556 requests, 1,162 returned finite numbers and
 394 returned errors. Missing quotes, model choices, dates and calibration
 inputs can all cause errors. A finite result alone does not validate the
 shock, units or position sizing. The last column gives review priorities,
@@ -46,7 +46,7 @@ outside the static list.
 | `xccy_swap` (17) | `bucketed_dv01`, `cross_gamma_fx_rates`, `dv01`, `fx01`, `pv01` | — | Add basis-curve risk and FX risk by currency pair. |
 | `interest_rate_future` (17) | `bucketed_dv01`, `convexity_adjustment`, `dv01`, `futures_price`, `implied_forward` | — | Show quote BPV even when a live mark is fixed. Distinguish modeled curve risk. |
 | `interest_rate_future_option` (16) | `delta`, `dv01`, `gamma`, `vega` | — | Add key rates and volatility buckets by expiry and strike. |
-| `cap_floor` (20) | `bucketed_dv01`, `delta`, `dv01`, `forward_pv01`, `gamma`, `hw_sigma_vega`†, `implied_vol`†, `vega` | `theta_carry`, `theta_roll_down` | Repair theta around payments and report caplet volatility buckets. |
+| `cap_floor` (21) | `bucketed_dv01`, `delta`, `dv01`, `forward_pv01`, `gamma`, `hw_sigma_vega`†, `implied_vol`†, `rho`, `vega` | `theta_carry`, `theta_roll_down` | Repair theta around payments and report caplet volatility buckets. |
 | `swaption` (20) | `bucketed_dv01`, `delta`, `dv01`, `gamma`, `hw_sigma_vega`†, `implied_vol`†, `rho`, `vega` | — | Add expiry, swap-tenor and strike vega buckets. |
 | `bermudan_swaption` (17) | `delta`, `dv01`, `expected_exercise_time`, `gamma`, `hw_sigma_vega` | — | Add key rates and calibrated volatility risk alongside model sigma risk. |
 | `cms_swap` (15) | `bucketed_dv01`, `convexity_adjustment_risk`, `dv01` | — | Expose the volatility risk of the convexity adjustment. |

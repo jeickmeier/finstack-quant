@@ -28,7 +28,7 @@ pub(crate) fn register_cms_option_metrics(
         registry: registry,
         instrument: InstrumentType::CmsOption,
         metrics: [
-            (ForwardPv01, ForwardPv01Calculator, NativeMoney),
+            (ForwardPv01, ForwardPv01Calculator),
             (Vega, VegaCalculator, PositionOnly),
             (Rho, RhoCalculator, NativeMoney),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),

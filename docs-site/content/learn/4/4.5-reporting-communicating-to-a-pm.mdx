@@ -411,6 +411,7 @@ The attribution report retains the Taylor residual; its companion whole-book wat
 ```python exec id=attribution-and-proxy-risk role=build
 from _shared.analyst_liquidity import position_factor_panel
 
+from finstack_quant.core.math import linalg
 from finstack_quant.models.factor.risk import (
     PositionRiskRequest,
     PositionRiskSource,
@@ -432,10 +433,12 @@ Path("whole-book-attribution.svg").write_text(
     + "\n"
 )
 
-# Same 3.2/4.4 synthetic proxy method, applied to the current surviving holdings.
+# Same synthetic proxy exposures as lessons 3.2/4.4, with shrinkage for the current holdings.
 report_ids = report_book.position_ids
 proxy_exposures = [100_000 * position.quantity for position in report_book.positions]
-proxy_cov = position_factor_panel()[report_ids].cov().to_numpy()
+# Shrinkage regularizes the singular synthetic proxy covariance while preserving PSD.
+proxy_cov, _ = linalg.ledoit_wolf_shrinkage(position_factor_panel()[report_ids])
+proxy_cov = np.asarray(proxy_cov)
 report_var = position_risk_report(
     PositionRiskRequest(
         report_ids, PositionRiskSource.parametric(proxy_exposures, proxy_cov), confidence=0.99

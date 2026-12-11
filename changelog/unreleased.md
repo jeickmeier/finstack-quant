@@ -2,6 +2,27 @@
 
 ## Itemized changes
 
+### Metric keys are consolidated onto canonical identifiers
+
+- One key now names each shared measure, and the retired spelling is not
+  accepted: `deposit_par_rate` is `par_rate`, revolver `accrued_interest` is
+  `accrued`, inflation swap `fixed_leg_pv` and `inflation_leg_pv` are
+  `pv_fixed` and `pv_inflation`, `cs_gamma` is `spread_gamma`, FX swap
+  `carry_pv` is `base_leg_pv`, equity TRS `index_delta` is `delta`, inflation
+  cap/floor `gamma` is `inflation_convexity`, and CMS option `delta` is
+  `forward_pv01`. In Rust the matching `MetricId` constants are renamed or
+  removed (`CsGamma` is `SpreadGamma`; `DepositParRate`, `IndexDelta` and
+  `SpreadDv01` are gone; `PvInflation` is new).
+- `spread_dv01` is removed. A CDS tranche reports `risky_pv01` instead, as the
+  nonnegative premium annuity coefficient: a protection buyer's value changes
+  sign from the old key. A CDS option no longer publishes its underlying's
+  spread DV01.
+- Asian and barrier options no longer register `rho`; it repeated `dv01`.
+- Inflation swap leg PVs, `base_leg_pv` and inflation cap/floor
+  `inflation_convexity` aggregate as native money. `pv_fixed` and
+  `pv_inflation` report unit `currency` (was `unknown`), and equity TRS
+  `delta` reports `currency` (was `dimensionless` as `index_delta`).
+
 ### Variation margin preserves exact CSA rounding boundaries
 
 - VM netting, the minimum-transfer test, and transfer rounding use decimal

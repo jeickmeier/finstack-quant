@@ -478,7 +478,10 @@ eur_govt_cs01 = after.by_position["EUR-GOVT"]["metrics"]["cs01::EUR-GOVT"]
 for stage, report in reports.items():
     print(stage)
     print(report.to_pandas().to_string(index=False))
-print({"bond_z_spread_USD_per_bp_before": z_spread_before, "USD_per_bp_by_shock_after": spread_groups})
+print({
+    "bond_z_spread_USD_per_bp_before": z_spread_before,
+    "USD_per_bp_by_shock_after": spread_groups,
+})
 print({
     "EUR-GOVT_cs01_per_bp_EUR": eur_govt_cs01,
     "EUR-GOVT_cs01_per_bp_USD": after.get_total("cs01::EUR-GOVT"),

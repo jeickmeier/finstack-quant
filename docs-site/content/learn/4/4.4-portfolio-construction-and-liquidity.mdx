@@ -222,6 +222,7 @@ Use the optimized quantities times their risk-capital scale as currency exposure
 
 {/* notebook-block notebook="05_portfolio/liquidity_risk.ipynb" cell="position-risk-budget" role="build" */}
 ```python exec id=position-risk-budget role=build
+from finstack_quant.core.math import linalg
 from finstack_quant.models.factor.risk import (
     PositionRiskRequest,
     PositionRiskSource,
@@ -229,7 +230,9 @@ from finstack_quant.models.factor.risk import (
     position_risk_report,
 )
 
-covariance = panel[position_ids].cov().to_numpy()
+# Shrinkage keeps the singular synthetic proxy returns inside the PSD cone.
+covariance, _ = linalg.ledoit_wolf_shrinkage(panel[position_ids])
+covariance = np.asarray(covariance)
 # Currency exposure is position quantity times the disclosed 100k proxy-risk-capital denominator.
 exposure = (100_000 * constrained.to_pandas().implied_quantity[position_ids]).tolist()
 

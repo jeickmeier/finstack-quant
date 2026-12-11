@@ -132,7 +132,9 @@ aggregated = aggregate_metrics(valuation)
 
 # A qualified key keeps the curve or the issuer that the risk belongs to.
 totals = aggregated.to_pandas().sort_values("metric_id")
-qualified = totals[totals.complete & totals.metric_id.str.startswith(("cs01::", "pv01::", "dv01::"))]
+qualified = totals[
+    totals.complete & totals.metric_id.str.startswith(("cs01::", "pv01::", "dv01::"))
+]
 
 print(qualified.to_string(index=False))
 print("Complete qualified key count:", len(qualified))

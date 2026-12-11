@@ -17,7 +17,7 @@ pub(crate) fn register_cds_tranche_metrics(
         registry: registry,
         instrument: InstrumentType::CdsTranche,
         metrics: [
-            (RiskyPv01, RiskyPv01Calculator, NativeMoney),
+            (RiskyPv01, RiskyPv01Calculator),
             (Correlation01, Correlation01Calculator),
             (Recovery01, super::recovery01::Recovery01Calculator),
             (Cs01, super::cs01::CdsTrancheCs01Calculator, NativeMoney),

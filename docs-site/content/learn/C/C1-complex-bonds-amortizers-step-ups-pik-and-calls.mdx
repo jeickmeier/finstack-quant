@@ -336,7 +336,13 @@ for name, rule in amortizations.items():
     amort_rows.append({
         "rule": name,
         "principal_paid": paid,
-        "repayment_life_act365f": sum(f.amount.amount * (f.date - AS_OF).days for f in schedule.get_flows() if f.date > AS_OF and f.kind in (CFKind.AMORTIZATION, CFKind.NOTIONAL)) / paid / 365,
+        "repayment_life_act365f": sum(
+            f.amount.amount * (f.date - AS_OF).days
+            for f in schedule.get_flows()
+            if f.date > AS_OF and f.kind in (CFKind.AMORTIZATION, CFKind.NOTIONAL)
+        )
+        / paid
+        / 365,
     })
 
 amort_table = pd.DataFrame(amort_rows).set_index("rule")

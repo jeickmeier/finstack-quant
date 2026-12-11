@@ -591,6 +591,7 @@
         "hw_sigma_vega",
         "implied_vol",
         "pull_to_par",
+        "rho",
         "roll_down",
         "theta",
         "theta_carry",

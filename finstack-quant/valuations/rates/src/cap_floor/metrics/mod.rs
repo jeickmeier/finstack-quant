@@ -10,6 +10,7 @@
 //! - Vega (market normal-vol quote sensitivity)
 //! - HwSigmaVega (direct Hull-White short-rate sigma sensitivity)
 //! - Theta
+//! - Rho
 //! - ImpliedVol (placeholder)
 
 mod caplet;
