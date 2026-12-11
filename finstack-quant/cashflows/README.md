@@ -227,10 +227,12 @@ The authoritative contract, including the deliberately Rust-only surface, is
 
 | Path | Contents |
 |------|----------|
-| [`tests/main.rs`](tests/main.rs) | Single integration-test target; declares the `tests/cashflows/` tree (builder cases, worked examples, schema round-trips) |
+| [`tests/main.rs`](tests/main.rs) | Single integration-test target; declares `tests/cashflows/` (builder cases, sculpting, worked examples, schema round-trips), `tests/e2e_invariants/` (end-to-end invariant and property suites), and `tests/performance/` (bit-exact history and accrual regression panels) |
 | `tests/main.rs` module `coupon_spec_strictness` | `deny_unknown_fields` and spec-validation behavior |
-| [`benches/cashflow_hot_paths.rs`](benches/cashflow_hot_paths.rs) | Build, accrual, and aggregation hot paths |
-| [`benches/cashflow_scaling.rs`](benches/cashflow_scaling.rs) | Complexity scaling as schedule length grows |
+| [`benches/cashflow_hot_paths.rs`](benches/cashflow_hot_paths.rs) | Fixed-size complete calls, structured programs, lifecycle/period APIs, history/piece axes, and named workflows |
+| [`benches/cashflow_scaling.rs`](benches/cashflow_scaling.rs) | Coupon, row, and query count scaling sweeps plus fixed-size adjustment axes |
+| [`benches/cashflow_workflows.rs`](benches/cashflow_workflows.rs) | Debt sculpting, fixing rolls, overnight/term replay, registered index conventions, and 360-month credit calculators |
+| [`benches/README.md`](benches/README.md) | Benchmark target inventory, fixture conventions, preflight checks, and `--test`/`--filter`/`--baseline` usage |
 
 ## References
 
@@ -246,7 +248,9 @@ Entries live in [`docs/REFERENCES.md`](../../docs/REFERENCES.md):
 ```bash
 mise run rust-lint-crate -- finstack-quant-cashflows
 mise run rust-test-crate -- finstack-quant-cashflows
-mise run rust-bench-crate -- finstack-quant-cashflows cashflow_hot_paths
+mise run rust-bench-crate -- finstack-quant-cashflows cashflow_hot_paths --test
+mise run rust-bench-crate -- finstack-quant-cashflows cashflow_scaling --test
+mise run rust-bench-crate -- finstack-quant-cashflows cashflow_workflows --test
 ```
 
 Workspace gates (`mise run rust-lint`, `mise run rust-test`, `mise run rust-doc`

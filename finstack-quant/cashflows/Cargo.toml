@@ -40,6 +40,10 @@ harness = false
 name = "cashflow_scaling"
 harness = false
 
+[[bench]]
+name = "cashflow_workflows"
+harness = false
+
 [lints]
 workspace = true
 

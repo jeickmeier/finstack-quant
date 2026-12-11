@@ -32,7 +32,7 @@
 
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::fixings::require_fixing_value_exact;
+use finstack_quant_core::market_data::fixings::{FIXING_PREFIX, require_fixing_value_exact};
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 
@@ -200,6 +200,7 @@ impl TryFrom<&crate::builder::specs::FloatingRateSpec> for FloatingRateParams {
 /// let rate = calculate_floating_rate(0.03, &params); // 3% index + 2% spread = 5%
 /// assert!((rate - 0.05).abs() < 0.0001);
 /// ```
+#[inline]
 pub fn calculate_floating_rate(index_rate: f64, params: &FloatingRateParams) -> f64 {
     let eff_index = apply_bp_bounds(index_rate, params.index_floor_bp, params.index_cap_bp);
     let rate = if params.gearing_includes_spread {
@@ -221,6 +222,7 @@ pub fn calculate_floating_rate(index_rate: f64, params: &FloatingRateParams) -> 
 /// * `floor_bp` - Optional lower bound in basis points.
 /// * `cap_bp` - Optional upper bound in basis points.
 #[must_use]
+#[inline]
 pub fn apply_bp_bounds(rate: f64, floor_bp: Option<f64>, cap_bp: Option<f64>) -> f64 {
     let floored = floor_bp.map_or(rate, |floor| rate.max(floor * 1e-4));
     cap_bp.map_or(floored, |cap| floored.min(cap * 1e-4))
@@ -365,6 +367,15 @@ pub fn observed_published_fixing(
     published_today: bool,
 ) -> Result<Option<f64>> {
     if publication_date < as_of || (publication_date == as_of && published_today) {
+        if let Some(series) = fixings
+            && !index_id.is_empty()
+            && index_id.trim() == index_id
+            && !index_id.starts_with(FIXING_PREFIX)
+            && series.id().as_str().strip_prefix(FIXING_PREFIX) == Some(index_id)
+            && let Ok(value) = series.get_value_exact(value_date)
+        {
+            return Ok(Some(value));
+        }
         return require_fixing_value_exact(fixings, index_id, value_date)
             .map(Some)
             .map_err(|err| {

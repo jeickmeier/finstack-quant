@@ -91,16 +91,14 @@ impl TargetDscrSpec {
     pub fn at(&self, date: Date) -> Result<f64> {
         match self {
             Self::Constant { dscr } => Ok(*dscr),
-            Self::Stepped { schedule } => schedule
-                .iter()
-                .rev()
-                .find(|(effective, _)| *effective <= date)
-                .map(|(_, dscr)| *dscr)
-                .ok_or_else(|| {
+            Self::Stepped { schedule } => {
+                let idx = schedule.partition_point(|(effective, _)| *effective <= date);
+                idx.checked_sub(1).map(|i| schedule[i].1).ok_or_else(|| {
                     Error::Validation(format!(
                         "no target DSCR step is effective on or before {date}"
                     ))
-                }),
+                })
+            }
         }
     }
 }
@@ -306,96 +304,123 @@ impl SculptedDebtResult {
     ///
     /// Returns a validation error if table assembly fails.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        let n = self.periods.len();
+        let mut accrual_start = Vec::with_capacity(n);
+        let mut accrual_end = Vec::with_capacity(n);
+        let mut payment_date = Vec::with_capacity(n);
+        let mut cfads = Vec::with_capacity(n);
+        let mut target_dscr = Vec::with_capacity(n);
+        let mut actual_dscr = Vec::with_capacity(n);
+        let mut effective_rate = Vec::with_capacity(n);
+        let mut year_fraction = Vec::with_capacity(n);
+        let mut opening_balance = Vec::with_capacity(n);
+        let mut interest = Vec::with_capacity(n);
+        let mut fees = Vec::with_capacity(n);
+        let mut scheduled_principal = Vec::with_capacity(n);
+        let mut total_debt_service = Vec::with_capacity(n);
+        let mut closing_balance = Vec::with_capacity(n);
+        let mut currency = Vec::with_capacity(n);
+
+        let mut prev_closing: Option<([u8; 16], f64)> = None;
+        let mut prev_cfads: Option<([u8; 16], f64)> = None;
+        let mut prev_total_ds: Option<([u8; 16], f64)> = None;
+        let mut prev_fees: Option<([u8; 16], f64)> = None;
+
+        for p in &self.periods {
+            accrual_start.push(p.accrual_start);
+            accrual_end.push(p.accrual_end);
+            payment_date.push(p.payment_date);
+
+            let cfads_bytes = p.cfads.amount_decimal().serialize();
+            let cfads_f64 = match prev_cfads {
+                Some((bytes, val)) if bytes == cfads_bytes => val,
+                _ => {
+                    let val = p.cfads.amount();
+                    prev_cfads = Some((cfads_bytes, val));
+                    val
+                }
+            };
+            cfads.push(cfads_f64);
+
+            target_dscr.push(p.target_dscr);
+            actual_dscr.push(p.actual_dscr);
+            effective_rate.push(p.effective_rate);
+            year_fraction.push(p.year_fraction);
+
+            let opening_bytes = p.opening_balance.amount_decimal().serialize();
+            let opening_f64 = match prev_closing {
+                Some((bytes, val)) if bytes == opening_bytes => val,
+                _ => p.opening_balance.amount(),
+            };
+            opening_balance.push(opening_f64);
+
+            let interest_bytes = p.interest.amount_decimal().serialize();
+            let interest_f64 = p.interest.amount();
+            interest.push(interest_f64);
+
+            let fees_bytes = p.fees.amount_decimal().serialize();
+            let fees_f64 = match prev_fees {
+                Some((bytes, val)) if bytes == fees_bytes => val,
+                _ => {
+                    let val = p.fees.amount();
+                    prev_fees = Some((fees_bytes, val));
+                    val
+                }
+            };
+            fees.push(fees_f64);
+
+            let sched_prin_f64 = p.scheduled_principal.amount();
+            scheduled_principal.push(sched_prin_f64);
+
+            let total_ds_bytes = p.total_debt_service.amount_decimal().serialize();
+            let total_ds_f64 = if total_ds_bytes == interest_bytes {
+                interest_f64
+            } else {
+                match prev_total_ds {
+                    Some((bytes, val)) if bytes == total_ds_bytes => val,
+                    _ => {
+                        let val = p.total_debt_service.amount();
+                        prev_total_ds = Some((total_ds_bytes, val));
+                        val
+                    }
+                }
+            };
+            total_debt_service.push(total_ds_f64);
+
+            let closing_bytes = p.closing_balance.amount_decimal().serialize();
+            let closing_f64 = if closing_bytes == opening_bytes {
+                opening_f64
+            } else {
+                p.closing_balance.amount()
+            };
+            closing_balance.push(closing_f64);
+            prev_closing = Some((closing_bytes, closing_f64));
+
+            currency.push(p.opening_balance.currency().code().to_owned());
+        }
+
         let columns = vec![
-            TableColumn::new(
-                "accrual_start",
-                TableColumnData::Date(self.periods.iter().map(|p| p.accrual_start).collect()),
-            ),
-            TableColumn::new(
-                "accrual_end",
-                TableColumnData::Date(self.periods.iter().map(|p| p.accrual_end).collect()),
-            ),
-            TableColumn::new(
-                "payment_date",
-                TableColumnData::Date(self.periods.iter().map(|p| p.payment_date).collect()),
-            ),
-            TableColumn::new(
-                "cfads",
-                TableColumnData::Float64(self.periods.iter().map(|p| p.cfads.amount()).collect()),
-            ),
-            TableColumn::new(
-                "target_dscr",
-                TableColumnData::Float64(self.periods.iter().map(|p| p.target_dscr).collect()),
-            ),
-            TableColumn::new(
-                "actual_dscr",
-                TableColumnData::NullableFloat64(
-                    self.periods.iter().map(|p| p.actual_dscr).collect(),
-                ),
-            ),
-            TableColumn::new(
-                "effective_rate",
-                TableColumnData::Float64(self.periods.iter().map(|p| p.effective_rate).collect()),
-            ),
-            TableColumn::new(
-                "year_fraction",
-                TableColumnData::Float64(self.periods.iter().map(|p| p.year_fraction).collect()),
-            ),
-            TableColumn::new(
-                "opening_balance",
-                TableColumnData::Float64(
-                    self.periods
-                        .iter()
-                        .map(|p| p.opening_balance.amount())
-                        .collect(),
-                ),
-            ),
-            TableColumn::new(
-                "interest",
-                TableColumnData::Float64(
-                    self.periods.iter().map(|p| p.interest.amount()).collect(),
-                ),
-            ),
-            TableColumn::new(
-                "fees",
-                TableColumnData::Float64(self.periods.iter().map(|p| p.fees.amount()).collect()),
-            ),
+            TableColumn::new("accrual_start", TableColumnData::Date(accrual_start)),
+            TableColumn::new("accrual_end", TableColumnData::Date(accrual_end)),
+            TableColumn::new("payment_date", TableColumnData::Date(payment_date)),
+            TableColumn::new("cfads", TableColumnData::Float64(cfads)),
+            TableColumn::new("target_dscr", TableColumnData::Float64(target_dscr)),
+            TableColumn::new("actual_dscr", TableColumnData::NullableFloat64(actual_dscr)),
+            TableColumn::new("effective_rate", TableColumnData::Float64(effective_rate)),
+            TableColumn::new("year_fraction", TableColumnData::Float64(year_fraction)),
+            TableColumn::new("opening_balance", TableColumnData::Float64(opening_balance)),
+            TableColumn::new("interest", TableColumnData::Float64(interest)),
+            TableColumn::new("fees", TableColumnData::Float64(fees)),
             TableColumn::new(
                 "scheduled_principal",
-                TableColumnData::Float64(
-                    self.periods
-                        .iter()
-                        .map(|p| p.scheduled_principal.amount())
-                        .collect(),
-                ),
+                TableColumnData::Float64(scheduled_principal),
             ),
             TableColumn::new(
                 "total_debt_service",
-                TableColumnData::Float64(
-                    self.periods
-                        .iter()
-                        .map(|p| p.total_debt_service.amount())
-                        .collect(),
-                ),
+                TableColumnData::Float64(total_debt_service),
             ),
-            TableColumn::new(
-                "closing_balance",
-                TableColumnData::Float64(
-                    self.periods
-                        .iter()
-                        .map(|p| p.closing_balance.amount())
-                        .collect(),
-                ),
-            ),
-            TableColumn::new(
-                "currency",
-                TableColumnData::String(
-                    self.periods
-                        .iter()
-                        .map(|p| p.opening_balance.currency().to_string())
-                        .collect(),
-                ),
-            ),
+            TableColumn::new("closing_balance", TableColumnData::Float64(closing_balance)),
+            TableColumn::new("currency", TableColumnData::String(currency)),
         ];
         TableEnvelope::new(columns, Default::default())
     }
