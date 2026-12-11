@@ -1,5 +1,13 @@
 # ATTRIBUTION-009: Metric rates and credit first- and second-order P&L
 
+> **Amended 2026-12-11 (owner).** `hazard01` and `bucketed_hazard01` are
+> testing diagnostics, not market risk. Metrics-based attribution no longer
+> pairs them with intensity moves: credit is attributed in quote space only
+> (CS01 against par-quote moves), and a hazard curve with no quotes to replay
+> leaves its credit P&L in residual with a note. Portfolios size the two keys
+> per position and publish no total. See
+> [credit sensitivities](../valuations-framework/credit-sensitivities.md).
+
 - Decision status: Accepted 2026-11-16 for checked metric rate and credit P&L.
 - Implementation status: Observed for the source scope listed below. Runtime, producer, arithmetic and host reconciliation with the accepted contract are pending.
 - Validation status: Independent exact examples checked credit twists, matched spread and rate curvature, native intensity risk and checked product scaling. Production attribution and host qualification remain pending.

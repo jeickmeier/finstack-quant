@@ -168,88 +168,6 @@ pub(super) fn apply(
                     inputs.shifts.credit_curves_measured
                 ));
             }
-        } else if !inputs.hazard_keyrates.is_empty() {
-            let mut hazard_acc = NeumaierAccumulator::new();
-            let mut hazard_valid = true;
-            let mut curves_with_data = 0usize;
-            for curve_id in credit_curve_ids {
-                let Some(buckets) = inputs.hazard_keyrates.get(curve_id) else {
-                    continue;
-                };
-                let mut curve_acc = NeumaierAccumulator::new();
-                let mut curve_valid = true;
-                for bucket in buckets {
-                    let term = bucket.sensitivity * bucket.move_bp;
-                    if hazard_acc.add(term).is_err() {
-                        hazard_valid = false;
-                    }
-                    if curve_acc.add(term).is_err() {
-                        curve_valid = false;
-                    }
-                }
-                curves_with_data += 1;
-                let curve_pnl = if curve_valid {
-                    curve_acc.get_total().unwrap_or_else(|_| {
-                        *non_finite_detected = true;
-                        f64::NAN
-                    })
-                } else {
-                    *non_finite_detected = true;
-                    f64::NAN
-                };
-                push_first_order_step(
-                    attribution,
-                    &format!("Hazard:{curve_id}"),
-                    FactorWorking::KeyRate {
-                        unit: MoveUnit::BasisPoint,
-                        buckets: buckets
-                            .iter()
-                            .map(|bucket| (bucket.tenor_years, bucket.sensitivity, bucket.move_bp))
-                            .collect(),
-                    },
-                    curve_pnl,
-                );
-            }
-            if curves_with_data > 0 {
-                let hazard_pnl = if hazard_valid {
-                    hazard_acc.get_total().unwrap_or_else(|_| {
-                        *non_finite_detected = true;
-                        f64::NAN
-                    })
-                } else {
-                    *non_finite_detected = true;
-                    f64::NAN
-                };
-                attribution.credit_curves_pnl = inputs.money(
-                    hazard_pnl,
-                    "hazard intensity P&L (key-rate)",
-                    attribution,
-                    non_finite_detected,
-                );
-                credit_has_data = true;
-                attribution.meta.notes.push(format!(
-                    "Credit attribution computed using direct intensity BucketedHazard01 across {} curve(s)",
-                    curves_with_data
-                ));
-            }
-        } else if let Some((hazard01, parallel_shift)) = inputs.shifts.parallel_hazard {
-            attribution.credit_curves_pnl = inputs.money(
-                hazard01 * parallel_shift,
-                "hazard intensity P&L",
-                attribution,
-                non_finite_detected,
-            );
-            push_first_order_step(
-                attribution,
-                "Hazard",
-                FactorWorking::Scalar {
-                    unit: MoveUnit::BasisPoint,
-                    sensitivity: hazard01,
-                    market_move: parallel_shift,
-                },
-                hazard01 * parallel_shift,
-            );
-            credit_has_data = true;
         } else if inputs
             .shifts
             .avg_credit_shift_bp
@@ -260,7 +178,7 @@ pub(super) fn apply(
             // note the silent zero (see the rates-ladder counterpart above).
             note_warning(
                 attribution,
-                "Credit attribution skipped: no Cs01/BucketedCs01/Hazard01/BucketedHazard01 metric in the T0 valuation \
+                "Credit attribution skipped: no Cs01/BucketedCs01 metric in the T0 valuation \
                  while the credit curves moved; credit P&L set to zero (move flows to residual)",
                 inputs.instrument.id(),
                 "credit_curves",

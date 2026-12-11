@@ -1,5 +1,13 @@
 # ATTRIBUTION-008: Metric selection, horizon matching and exact market-move pairing
 
+> **Amended 2026-12-11 (owner).** `hazard01` and `bucketed_hazard01` are
+> testing diagnostics, not market risk. Metrics-based attribution no longer
+> pairs them with intensity moves: credit is attributed in quote space only
+> (CS01 against par-quote moves), and a hazard curve with no quotes to replay
+> leaves its credit P&L in residual with a note. Portfolios size the two keys
+> per position and publish no total. See
+> [credit sensitivities](../valuations-framework/credit-sensitivities.md).
+
 - Decision status: Accepted 2026-11-16 for checked metric selection, horizon matching and market-move pairing.
 - Implementation status: Observed for the source scope listed below. Runtime, metric, pricing, cash lineage and host reconciliation with the accepted contract are pending.
 - Validation status: Independent exact examples checked native rate-clock mapping, a nonparallel credit move, directed FX, model-parameter repricing, exact carry horizon and cash reconciliation. Production attribution and host qualification remain pending.

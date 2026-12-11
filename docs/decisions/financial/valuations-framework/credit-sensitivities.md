@@ -60,7 +60,8 @@
    Amended 2026-12-11 by the owner: a direct hazard bump exists to test a
    pricer and a curve. It is not a market risk measure, and the only valid
    market CS01 on a hazard curve bumps the quotes and recalibrates (item 3).
-   Shift canonical
+   Portfolios size `hazard01` per position and publish no total, and
+   attribution never uses it as a factor. Shift canonical
    annual intensity parameters additively while holding recovery fixed.
    Use one explicit parallel, exact ending-parameter or triangular
    shape. For triangular risk sample the weights at the actual ending

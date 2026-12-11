@@ -277,12 +277,13 @@ impl AttributionMethod {
     /// Returns the risk metrics required for this attribution method.
     ///
     /// For `MetricsBased`, returns first-order sensitivities (Theta, aggregate
-    /// and bucketed DV01/CS01, Hazard01, Vega, Delta, FX01, Inflation01) plus
+    /// and bucketed DV01/CS01, Vega, Delta, FX01, Inflation01) plus
     /// second-order terms (Gamma, Convexity, IrConvexity, Volga, SpreadGamma,
     /// InflationConvexity, cross gammas) needed by the metrics-based
-    /// attribution algorithm. Every listed metric is consumed: `Hazard01`
-    /// attributes credit on curves without a par-spread recipe (when no CS01 is
-    /// available).
+    /// attribution algorithm. Every listed metric is consumed. Credit is
+    /// attributed in quote space only: a hazard curve without a par-spread
+    /// recipe has no CS01, and its P&L flows to residual. The direct-intensity
+    /// `hazard01` is a testing diagnostic and is never an attribution factor.
     ///
     /// All other methods return an empty vec (they reprice directly rather than
     /// using pre-computed metrics).
@@ -304,7 +305,6 @@ impl AttributionMethod {
                 MetricId::Delta,
                 MetricId::Fx01,
                 MetricId::Inflation01,
-                MetricId::Hazard01,
                 // Second-order metrics
                 MetricId::Gamma,
                 MetricId::Convexity,

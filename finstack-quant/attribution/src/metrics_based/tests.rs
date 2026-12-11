@@ -849,7 +849,7 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
         .collect();
     assert!(moves.iter().all(|movement| *movement > 0.0), "{moves:?}");
     let explained = -moves[0] - 40.0 * moves[1] - 90.0 * moves[2];
-    // Verify exact intensity-diff / Hazard01 also works cleanly without fabricated par spreads
+    // A curve built directly from intensities has no par spreads to measure.
     let intensity_only = HazardCurve::builder("HZ-DIRECT")
         .base_date(base)
         .day_count(DayCount::Act365F)
@@ -910,171 +910,6 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
     assert!((result.credit_curves_pnl.amount() - explained).abs() < 1e-8);
     assert!(result.residual.amount().abs() < 1e-6);
     assert!(!result.result_invalid);
-}
-
-fn intensity_curve(
-    id: &str,
-    knots: &[(f64, f64)],
-) -> Result<finstack_quant_core::market_data::term_structures::HazardCurve> {
-    finstack_quant_core::market_data::term_structures::HazardCurve::builder(id)
-        .base_date(date!(2025 - 01 - 01))
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .recovery_rate(0.4)
-        .knots(knots.iter().copied())
-        .build()
-}
-
-#[test]
-fn conditioned_hazard_buckets_pair_the_original_ending_parameters() -> Result<()> {
-    let as_of = date!(2027 - 01 - 01);
-    let earlier = intensity_curve("H", &[(1., 0.01), (3., 0.02), (5., 0.03)])?;
-    let later = intensity_curve("H", &[(1., 0.01), (3., 0.02), (5., 0.04)])?;
-    let opening = MarketContext::new().insert(earlier.condition(as_of)?)?;
-    let closing = MarketContext::new().insert(later.condition(as_of)?)?;
-    let instrument: Arc<dyn Instrument> = Arc::new(CreditCurvesTestInstrument::new(
-        "CONDITIONED",
-        Money::from((1_000_i64, Currency::USD)),
-        &["H"],
-    ));
-    let measures = IndexMap::from([
-        (MetricId::custom("bucketed_hazard01::H::1y"), -1.0),
-        (MetricId::custom("bucketed_hazard01::H::3y"), -2.0),
-        (MetricId::Hazard01, -3.0),
-    ]);
-    let opening_value = ValuationResult::stamped(
-        instrument.id(),
-        as_of,
-        Money::from((1_000_i64, Currency::USD)),
-    );
-    let closing_value = ValuationResult::stamped(
-        instrument.id(),
-        as_of,
-        Money::from((800_i64, Currency::USD)),
-    );
-    let attribute = |measures| {
-        attribute_pnl_metrics_based(
-            &instrument,
-            &opening,
-            &closing,
-            &opening_value.clone().with_measures(measures),
-            &closing_value,
-            as_of,
-            as_of,
-        )
-    };
-    let result = attribute(measures)?;
-    assert!((result.credit_curves_pnl.amount() + 200.0).abs() < 1e-10);
-    assert!(result.residual.amount().abs() < 1e-10);
-    assert!(attribute(IndexMap::from([(MetricId::Hazard01, -3.0)])).is_err());
-    Ok(())
-}
-
-#[test]
-fn conditioned_hazard_endpoint_does_not_round_into_the_next_interval() -> Result<()> {
-    use finstack_quant_valuations::metrics::format_key_rate_label;
-    let as_of = date!(2025 - 01 - 01) + time::Duration::days(181);
-    let end = 364.0 / 365.0;
-    let opening_curve = intensity_curve("H", &[(end, 0.01), (2.0, 0.02)])?.condition(as_of)?;
-    let closing_curve = intensity_curve("H", &[(end, 0.02), (2.0, 0.02)])?.condition(as_of)?;
-    // Reconstructing the first endpoint by adding the offset selects the next segment.
-    assert!(opening_curve.knots()[0] + 181.0 / 365.0 > end);
-    let measures = opening_curve
-        .knots()
-        .iter()
-        .map(|&tenor| {
-            (
-                MetricId::custom(format!(
-                    "bucketed_hazard01::H::{}",
-                    format_key_rate_label(tenor)
-                )),
-                1.0,
-            )
-        })
-        .collect();
-    let curves = [finstack_quant_core::types::CurveId::new("H")];
-    let buckets = extract_hazard_intensity_keyrates(
-        &measures,
-        &curves,
-        &MarketContext::new().insert(opening_curve)?,
-        &MarketContext::new().insert(closing_curve)?,
-    )?;
-    assert!((buckets[&curves[0]][0].move_bp - 100.0).abs() < 1e-10);
-    assert_eq!(buckets[&curves[0]][1].move_bp, 0.0);
-    Ok(())
-}
-
-#[test]
-fn conditioned_hazard_tail_keeps_the_last_source_parameter() -> Result<()> {
-    let as_of = date!(2032 - 01 - 01);
-    let opening = MarketContext::new()
-        .insert(intensity_curve("H", &[(1., 0.01), (3., 0.02), (5., 0.03)])?.condition(as_of)?)?;
-    let closing = MarketContext::new()
-        .insert(intensity_curve("H", &[(1., 0.01), (3., 0.02), (5., 0.04)])?.condition(as_of)?)?;
-    let curves = [finstack_quant_core::types::CurveId::new("H")];
-    let measures = IndexMap::from([(MetricId::custom("bucketed_hazard01::H::1y"), 3.)]);
-    let buckets = extract_hazard_intensity_keyrates(&measures, &curves, &opening, &closing)?;
-    assert_eq!(buckets[&curves[0]].len(), 1);
-    assert!((buckets[&curves[0]][0].move_bp - 100.).abs() < 1e-10);
-    let different_tail = MarketContext::new()
-        .insert(intensity_curve("H", &[(1., 0.01), (3., 0.02), (6., 0.04)])?.condition(as_of)?)?;
-    assert!(
-        extract_hazard_intensity_keyrates(&measures, &curves, &opening, &different_tail).is_err()
-    );
-    Ok(())
-}
-
-#[test]
-fn hazard_buckets_require_complete_matching_parameter_grids() -> Result<()> {
-    let earlier = intensity_curve("H", &[(1., 0.01), (3., 0.02)])?;
-    let opening = MarketContext::new().insert(earlier)?;
-    let curves = [finstack_quant_core::types::CurveId::new("H")];
-    let short = IndexMap::from([(MetricId::custom("bucketed_hazard01::H::1y"), 1.)]);
-    assert!(extract_hazard_intensity_keyrates(&short, &curves, &opening, &opening).is_err());
-    let measures = IndexMap::from([
-        (MetricId::custom("bucketed_hazard01::H::1y"), 1.),
-        (MetricId::custom("bucketed_hazard01::H::3y"), 2.),
-    ]);
-    let different =
-        MarketContext::new().insert(intensity_curve("H", &[(1., 0.01), (4., 0.02)])?)?;
-    assert!(extract_hazard_intensity_keyrates(&measures, &curves, &opening, &different).is_err());
-    assert!(measure_parallel_hazard_shift_bp(&curves, &opening, &different).is_err());
-    Ok(())
-}
-
-#[test]
-fn parallel_hazard_shift_requires_one_amplitude_across_curves() -> Result<()> {
-    use finstack_quant_core::types::CurveId;
-    let a = intensity_curve("A", &[(1., 0.01), (3., 0.02)])?;
-    let b = intensity_curve("B", &[(2., 0.03), (4., 0.04)])?;
-    let opening = MarketContext::new().insert(a.clone())?.insert(b.clone())?;
-    let a_up = a.with_parallel_hazard_rate_bump_bp(25.)?;
-    let curves = [CurveId::new("A"), CurveId::new("B")];
-    let both_up = MarketContext::new()
-        .insert(a_up.clone())?
-        .insert(b.with_parallel_hazard_rate_bump_bp(25.)?)?;
-    assert!((measure_parallel_hazard_shift_bp(&curves, &opening, &both_up)? - 25.).abs() < 1e-10);
-    let opposed = MarketContext::new()
-        .insert(a_up.clone())?
-        .insert(b.with_parallel_hazard_rate_bump_bp(-25.)?)?;
-    assert!(measure_parallel_hazard_shift_bp(&curves, &opening, &opposed).is_err());
-    let missing = MarketContext::new().insert(a_up)?;
-    assert!(measure_parallel_hazard_shift_bp(&curves, &opening, &missing).is_err());
-    Ok(())
-}
-
-#[test]
-fn parallel_hazard_shift_distinguishes_moves_that_round_to_the_same_bp() -> Result<()> {
-    let curves = [finstack_quant_core::types::CurveId::new("H")];
-    let opening = MarketContext::new().insert(intensity_curve("H", &[(1., 1.), (2., 1.)])?)?;
-    let closing =
-        MarketContext::new().insert(intensity_curve("H", &[(1., 1e-20), (2., 2e-20)])?)?;
-    assert!(measure_parallel_hazard_shift_bp(&curves, &opening, &closing).is_err());
-
-    let opening = MarketContext::new().insert(intensity_curve("H", &[(1., 1.)])?)?;
-    let closing = MarketContext::new().insert(intensity_curve("H", &[(1., 1e-20)])?)?;
-    let shift = measure_parallel_hazard_shift_bp(&curves, &opening, &closing)?;
-    assert!((shift + 10_000.0).abs() < 1e-10);
-    Ok(())
 }
 
 fn exact_credit_recipe_curve(
@@ -1308,25 +1143,22 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
 }
 
 #[test]
-fn direct_hazard_attribution_rejects_mismatched_bus252_calendars() {
+fn direct_hazard_sensitivities_are_never_an_attribution_factor() {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::HazardCurve;
     let base = date!(2025 - 11 - 26);
-    // Both markets have the same complete parameter grid. Only the calendar
-    // that maps a year of 252 business days to civil dates differs.
-    let snapshot = |calendar: &str| {
-        let curve = HazardCurve::builder("HZ")
-            .base_date(base)
-            .day_count(DayCount::Bus252)
-            .calendar_id(calendar)
-            .recovery_rate(0.4)
-            .knots([(1.0, 0.03)])
-            .build()
-            .unwrap();
-        MarketContext::new().insert(curve).unwrap()
-    };
-    let open = snapshot("usny");
-    let close = snapshot("gblo");
+    // A curve built directly from intensities, moved by ten intensity bp.
+    let curve = HazardCurve::builder("HZ")
+        .base_date(base)
+        .day_count(DayCount::Act365F)
+        .recovery_rate(0.4)
+        .knots([(1.0, 0.03)])
+        .build()
+        .unwrap();
+    let close = MarketContext::new()
+        .insert(curve.with_parallel_hazard_rate_bump_bp(10.0).unwrap())
+        .unwrap();
+    let open = MarketContext::new().insert(curve).unwrap();
     let value = Money::from((100_000_i64, Currency::USD));
     let inst: Arc<dyn Instrument> =
         Arc::new(CreditCurvesTestInstrument::new("CREDIT", value, &["HZ"]));
@@ -1337,16 +1169,21 @@ fn direct_hazard_attribution_rejects_mismatched_bus252_calendars() {
     ] {
         let opening = ValuationResult::stamped(inst.id(), base, value)
             .with_measures(IndexMap::from([(sensitivity, 50.0)]));
-        let error =
+        let result =
             attribute_pnl_metrics_based(&inst, &open, &close, &opening, &closing, base, base)
-                .unwrap_err();
-        assert!(error.to_string().contains("incompatible Bus/252 calendars"));
+                .expect("the diagnostic is ignored, not an error");
+        // The testing diagnostic explains nothing: the move is reported.
+        assert_eq!(result.credit_curves_pnl.amount(), 0.0);
+        assert!(
+            result
+                .meta
+                .notes
+                .iter()
+                .any(|note| note.contains("Credit attribution skipped")),
+            "{:?}",
+            result.meta.notes
+        );
     }
-    // No direct intensity risk was requested. Optional movement diagnostics
-    // skip this incompatible clock, as they do for different source dates.
-    assert!(
-        attribute_pnl_metrics_based(&inst, &open, &close, &closing, &closing, base, base).is_ok()
-    );
 }
 
 /// `Vanna` (∂²V/∂S_abs∂σ, per unit spot per vol point) must NOT be used as

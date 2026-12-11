@@ -37,6 +37,13 @@
   from a direct bump of hazard intensities. `hazard01` and `bucketed_hazard01`
   are documented as diagnostics for testing a pricer and a curve, not market
   risk measures; their values did not move.
+- **Breaking.** `hazard01` and `bucketed_hazard01` no longer reach portfolio
+  totals or attribution. Portfolios and composites scale them by holding size
+  per position and publish no total. Metrics-based attribution drops
+  `hazard01` from its default metric menu and no longer pairs either key with
+  hazard-intensity moves: credit is attributed in quote space only, and a
+  hazard curve with no quotes leaves its credit P&L in residual with a
+  "Credit attribution skipped" note. A supplied `hazard01` value is ignored.
 - The replay discounts on the curve the quotes were bootstrapped on, so a bond
   or loan must name that discount curve for `recovery01`, as for `cs01`.
 - Rust module `finstack_quant_valuations_fixed_income::cs01_direct_hazard` is

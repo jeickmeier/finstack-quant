@@ -15,9 +15,8 @@ use std::sync::Arc;
 
 use super::shifts::{
     CreditKeyRateBucket, CreditMoveBasis, RateCurveFamily, average_over, extract_credit_keyrates,
-    extract_hazard_intensity_keyrates, extract_keyrate_per_curve, measure_credit_curve_shift_bp,
-    measure_parallel_hazard_shift_bp, measure_per_tenor_rate_shift, measure_rate_curve_shift_bp,
-    measure_scalar_native_amount_diff,
+    extract_keyrate_per_curve, measure_credit_curve_shift_bp, measure_per_tenor_rate_shift,
+    measure_rate_curve_shift_bp, measure_scalar_native_amount_diff,
 };
 
 pub(super) struct MarketShifts {
@@ -26,7 +25,6 @@ pub(super) struct MarketShifts {
     pub(super) avg_credit_shift_bp: Option<f64>,
     pub(super) credit_curves_measured: usize,
     /// Elected parallel sensitivity and its verified common intensity move in bp.
-    pub(super) parallel_hazard: Option<(f64, f64)>,
     pub(super) unmeasured_hazard_moved: bool,
     pub(super) avg_vol_shift_abs: Option<f64>,
     pub(super) vol_shift_error: Option<String>,
@@ -59,7 +57,6 @@ pub(super) struct MetricsContext<'a> {
     pub(super) rates_curves: Vec<(CurveId, RateCurveFamily)>,
     pub(super) rate_keyrates: finstack_quant_core::FxHashMap<CurveId, Vec<(f64, f64, f64)>>,
     pub(super) credit_keyrates: finstack_quant_core::FxHashMap<CurveId, Vec<CreditKeyRateBucket>>,
-    pub(super) hazard_keyrates: finstack_quant_core::FxHashMap<CurveId, Vec<CreditKeyRateBucket>>,
     pub(super) shifts: MarketShifts,
 }
 
@@ -189,12 +186,6 @@ impl<'a> MetricsContext<'a> {
             &credit_basis,
             &finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default(),
         )?;
-        let hazard_keyrates = extract_hazard_intensity_keyrates(
-            &val_t0.measures,
-            &market_deps.curves.credit_curves,
-            market_t0,
-            market_t1,
-        )?;
         let require_par_spread = val_t0
             .measures
             .contains_key(finstack_quant_valuations::metrics::MetricId::Cs01.as_str())
@@ -213,27 +204,12 @@ impl<'a> MetricsContext<'a> {
             );
         let (avg_credit_shift_bp, credit_curves_measured) =
             average_credit(&market_deps, &credit_basis, require_par_spread)?;
-        let direct_credit = credit_keyrates.is_empty()
+        // Credit P&L is attributed in quote space only. A hazard curve that
+        // moved with no CS01 to pair it with is reported, not attributed.
+        let unmeasured_hazard_moved = credit_keyrates.is_empty()
             && !val_t0
                 .measures
                 .contains_key(finstack_quant_valuations::metrics::MetricId::Cs01.as_str())
-            && hazard_keyrates.is_empty();
-        let parallel_hazard = if direct_credit
-            && let Some(&sensitivity) = val_t0
-                .measures
-                .get(finstack_quant_valuations::metrics::MetricId::Hazard01.as_str())
-        {
-            let shift = measure_parallel_hazard_shift_bp(
-                &market_deps.curves.credit_curves,
-                market_t0,
-                market_t1,
-            )?;
-            Some((sensitivity, shift))
-        } else {
-            None
-        };
-        let unmeasured_hazard_moved = direct_credit
-            && parallel_hazard.is_none()
             && market_deps.curves.credit_curves.iter().any(|id| {
                 market_t0.get_hazard(id.as_str()).is_ok_and(|opening| {
                     let knots: Vec<_> = opening.iter_source_knots().map(|(t, _)| t).collect();
@@ -298,13 +274,11 @@ impl<'a> MetricsContext<'a> {
             rates_curves,
             rate_keyrates: paired_rate_keyrates,
             credit_keyrates,
-            hazard_keyrates,
             shifts: MarketShifts {
                 avg_rate_shift_bp,
                 rate_curves_measured,
                 avg_credit_shift_bp,
                 credit_curves_measured,
-                parallel_hazard,
                 unmeasured_hazard_moved,
                 avg_vol_shift_abs,
                 vol_shift_error,

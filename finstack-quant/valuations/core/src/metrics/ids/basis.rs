@@ -23,10 +23,11 @@ impl MetricId {
                 (MetricAggregation::NativeMoney, ShockBasis::DirectRate)
             }
             "cs01" | "bucketed_cs01" => (MetricAggregation::NativeMoney, ShockBasis::ParSpread),
-            // A direct intensity bump is a diagnostic for testing. The market
-            // credit measure is `cs01`, which bumps quotes and recalibrates.
+            // A direct intensity bump is a diagnostic for testing, so it is
+            // sized per position and never totalled. The market credit
+            // measure is `cs01`, which bumps quotes and recalibrates.
             "hazard01" | "bucketed_hazard01" => {
-                (MetricAggregation::NativeMoney, ShockBasis::HazardRate)
+                (MetricAggregation::PositionOnly, ShockBasis::HazardRate)
             }
             "accrued"
             | "bucketed_vega"

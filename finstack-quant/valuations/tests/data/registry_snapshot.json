@@ -342,10 +342,10 @@
       "basis": {
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
-        "bucketed_hazard01": "native_money/hazard_rate",
+        "bucketed_hazard01": "position_only/hazard_rate",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
-        "hazard01": "native_money/hazard_rate",
+        "hazard01": "position_only/hazard_rate",
         "theta": "theta_period_money/none"
       },
       "metrics": [
@@ -2429,10 +2429,10 @@
         "accrued": "native_money/none",
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
-        "bucketed_hazard01": "native_money/hazard_rate",
+        "bucketed_hazard01": "position_only/hazard_rate",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
-        "hazard01": "native_money/hazard_rate",
+        "hazard01": "position_only/hazard_rate",
         "recovery01": "native_money/none",
         "theta": "theta_period_money/none"
       },

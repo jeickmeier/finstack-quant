@@ -31,7 +31,8 @@ recalibration provider. Each ID received an independent result through
 on a hazard curve they bump the par CDS quotes and recalibrate, and a bond or
 loan with no hazard curve bumps its z-spread. `hazard01` and
 `bucketed_hazard01` bump hazard intensities directly. They are diagnostics for
-testing, not market risk. `recovery01` holds the credit spread quotes
+testing, not market risk: portfolios publish no total for them and attribution
+does not use them. `recovery01` holds the credit spread quotes
 constant, shocks the recovery rate and recalibrates the hazard rates. The
 hazard curves in the test market are built directly from hazard rates and
 carry no quotes, so both `cs01` and `recovery01` return errors on them here.
