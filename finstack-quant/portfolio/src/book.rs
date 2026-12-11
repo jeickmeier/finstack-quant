@@ -176,8 +176,7 @@ pub(crate) fn validate_books<'a>(
 }
 
 /// Marker type for portfolio book identifiers.
-#[derive(Debug, Clone, Copy, Default)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Default, schemars::JsonSchema)]
 pub struct BookTag;
 
 /// Book identifier; serialized as a bare string.
@@ -201,8 +200,7 @@ pub type BookId = finstack_quant_core::types::Id<BookTag>;
 /// - [`Book::child_book_ids`] drives rollup in [`crate::grouping::aggregate_by_book`];
 ///   [`crate::Portfolio::validate`] checks parent/child consistency
 ///   between child lists and [`Book::parent_id`]
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Book {
     /// Unique identifier for this book

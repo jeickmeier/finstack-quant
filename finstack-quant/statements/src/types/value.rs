@@ -10,8 +10,7 @@ use serde::{Deserialize, Serialize};
 /// Used for node values that can represent:
 /// - **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)
 /// - **Scalar**: Unitless values (e.g., ratios, percentages, counts)
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum AmountOrScalar {
     /// Currency-aware amount

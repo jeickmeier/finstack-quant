@@ -9,8 +9,9 @@ use finstack_quant_valuations_core::impl_instrument_base;
 use rust_decimal::Decimal;
 
 /// Snowball note variant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SnowballVariant {
     /// Path-dependent snowball: c_i = max(c_{i-1} + fixed - gearing * floating, floor).
@@ -49,8 +50,8 @@ pub enum SnowballVariant {
     Debug,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct Snowball {
     /// Unique instrument identifier.
@@ -61,10 +62,7 @@ pub struct Snowball {
     pub initial_coupon: f64,
     /// Fixed rate component as a decimal annual rate (0.05 = 5%).
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub fixed_rate: Decimal,
     /// Multiplier on the floating fixing applied in both `Snowball` and `InverseFloater` variants.
     pub gearing: f64,
@@ -76,18 +74,12 @@ pub struct Snowball {
     pub notional: Money,
     /// Accrual start of the first coupon period; also the first in-advance
     /// fixing date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Coupon payment dates, one per period, strictly ascending and after
     /// `start_date`. Period `i` accrues from the previous payment date (or
     /// `start_date`) to `payment_dates[i]` and fixes in advance at its start.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub payment_dates: Vec<Date>,
     /// Rates forward curve that projects the floating index (also the fixing-series key).
     pub forward_curve_id: CurveId,

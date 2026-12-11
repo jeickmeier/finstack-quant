@@ -13,8 +13,7 @@ use finstack_quant_valuations_core::market::conventions::CdsValuationConvention;
 use serde::{Deserialize, Serialize};
 
 /// Polymorphic parameters for different calibration step types.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum StepParams {
     /// Discount curve calibration.
@@ -200,21 +199,17 @@ impl StepParams {
 // Step Parameter Structs
 
 /// Parameters for discount curve calibration step.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DiscountCurveParams {
     /// Identifier for the discount curve being built.
     #[serde(default = "omitted_curve_id")]
-    #[cfg_attr(feature = "json-schema", schemars(!default))]
+    #[schemars(!default)]
     pub curve_id: CurveId,
     /// Currency of the curve.
     pub currency: Currency,
     /// Base date for the curve.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Calibration method to use.
     #[serde(default)]
@@ -247,21 +242,17 @@ pub struct DiscountCurveParams {
 /// finite-difference Jacobian: contractual off-grid reset intervals couple
 /// adjacent rates through projection discount factors, so a sequential
 /// bootstrap cannot preserve their quote meaning.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForwardCurveParams {
     /// Identifier for the forward curve being built.
     #[serde(default = "omitted_curve_id")]
-    #[cfg_attr(feature = "json-schema", schemars(!default))]
+    #[schemars(!default)]
     pub curve_id: CurveId,
     /// Currency of the curve.
     pub currency: Currency,
     /// Base date for the curve.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Contractual index tenor metadata attached to the calibrated forward curve.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -286,27 +277,23 @@ pub struct ForwardCurveParams {
 }
 
 /// Parameters for hazard curve calibration step.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HazardCurveParams {
     /// Identifier for the hazard curve being built.
     #[serde(default = "omitted_curve_id")]
-    #[cfg_attr(feature = "json-schema", schemars(!default))]
+    #[schemars(!default)]
     pub curve_id: CurveId,
     /// Entity name.
     pub entity: String,
     /// Seniority of the debt. Authoring defaults to senior unsecured.
     #[serde(default = "default_seniority")]
-    #[cfg_attr(feature = "json-schema", schemars(!default))]
+    #[schemars(!default)]
     pub seniority: Seniority,
     /// Currency of the curve.
     pub currency: Currency,
     /// Base date for the curve.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Identifier for the discount curve to use.
     pub discount_curve_id: CurveId,
@@ -336,21 +323,17 @@ pub struct HazardCurveParams {
 }
 
 /// Parameters for inflation curve calibration step.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InflationCurveParams {
     /// Identifier for the inflation curve being built.
     #[serde(default = "omitted_curve_id")]
-    #[cfg_attr(feature = "json-schema", schemars(!default))]
+    #[schemars(!default)]
     pub curve_id: CurveId,
     /// Currency of the curve.
     pub currency: Currency,
     /// Valuation and calibration-instrument start date, independent of the source origin.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Identifier for the discount curve to use.
     pub discount_curve_id: CurveId,
@@ -363,10 +346,7 @@ pub struct InflationCurveParams {
     /// This denominator is independent of the projection source's origin CPI.
     pub base_cpi: f64,
     /// Explicit original date of the absolute CPI projection source.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub source_base_date: Date,
     /// Finite positive absolute CPI level at the projection source's origin.
     pub source_base_cpi: f64,
@@ -411,21 +391,17 @@ pub(super) fn default_sabr_beta() -> f64 {
 ///
 /// Derives a foreign-currency discount curve from a domestic OIS curve,
 /// FX spot rate, and cross-currency basis swap or FX forward quotes.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct XccyBasisParams {
     /// Identifier for the foreign discount curve being built.
     #[serde(default = "omitted_curve_id")]
-    #[cfg_attr(feature = "json-schema", schemars(!default))]
+    #[schemars(!default)]
     pub curve_id: CurveId,
     /// Foreign currency being calibrated.
     pub currency: Currency,
     /// Base date for the curve.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// T+0 cash FX rate (domestic per foreign), used when a quote omits `spot_fx`.
     ///
@@ -461,8 +437,7 @@ pub struct XccyBasisParams {
 ///
 /// Fits a Nelson-Siegel or Nelson-Siegel-Svensson yield curve model to
 /// rate instrument quotes using global (Levenberg-Marquardt) optimization.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ParametricCurveParams {
     /// Currency shared by the source and all calibration instruments.
@@ -472,17 +447,14 @@ pub struct ParametricCurveParams {
     pub forward_curve_id: Option<CurveId>,
     /// Identifier of the analytical discount source being fitted.
     #[serde(default = "omitted_curve_id")]
-    #[cfg_attr(feature = "json-schema", schemars(!default))]
+    #[schemars(!default)]
     pub curve_id: CurveId,
     /// Base date for the curve.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Nelson-Siegel variant (NS or NSS). Authoring defaults to NS.
     #[serde(default = "default_parametric_model")]
-    #[cfg_attr(feature = "json-schema", schemars(!default))]
+    #[schemars(!default)]
     pub model: NsVariant,
     /// Optional initial parameter guesses.
     #[serde(default)]

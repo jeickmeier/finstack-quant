@@ -13,9 +13,17 @@ use super::schedule::ScheduleParams;
 /// - `Split { cash_fraction, pik_fraction }`: decimal shares (summing to 1) of
 ///   the coupon amount paid in cash and capitalized.
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum CouponType {
@@ -29,18 +37,12 @@ pub enum CouponType {
         /// Fraction of the coupon paid in cash, expressed as a decimal share in
         /// `[0, 1]`.
         #[serde(with = "finstack_quant_core::wire::decimal")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DecimalWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
         cash_fraction: Decimal,
         /// Fraction of the coupon capitalized as PIK, expressed as a decimal
         /// share in `[0, 1]`.
         #[serde(with = "finstack_quant_core::wire::decimal")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DecimalWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
         pik_fraction: Decimal,
     },
 }
@@ -94,11 +96,10 @@ impl CouponType {
 ///
 /// This type combines the coupon quote, payment behavior, and schedule
 /// conventions required to emit a fixed-rate leg.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(from = "RawFixedCouponSpec")]
-#[cfg_attr(feature = "json-schema", schemars(!from))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[schemars(!from)]
+#[schemars(deny_unknown_fields)]
 pub struct FixedCouponSpec {
     /// Coupon settlement behavior: cash, PIK, or an explicit split of the
     /// coupon amount.
@@ -106,10 +107,7 @@ pub struct FixedCouponSpec {
     pub coupon_type: CouponType,
     /// Coupon rate as a decimal (e.g., 0.05 for 5%). Uses Decimal for exact representation.
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub rate: Decimal,
     /// Accrual and payment schedule conventions.
     #[serde(flatten)]
@@ -177,9 +175,17 @@ impl From<RawFixedCouponSpec> for FixedCouponSpec {
 /// );
 /// ```
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum FloatingLegCompounding {
@@ -204,7 +210,7 @@ pub enum FloatingLegCompounding {
         /// day-count weights stay on the original accrual dates ("lookback
         /// without observation shift", ISDA 2021 / ARRC). `0` is plain
         /// in-arrears, the cleared-OIS convention.
-        #[cfg_attr(feature = "json-schema", schemars(range(min = 0, max = 31)))]
+        #[schemars(range(min = 0, max = 31))]
         lookback_days: u32,
     },
 
@@ -213,7 +219,7 @@ pub enum FloatingLegCompounding {
     /// (ISDA 2021 Definitions Section 4.5(c)).
     CompoundedWithObservationShift {
         /// Business days to shift both observation dates and weights.
-        #[cfg_attr(feature = "json-schema", schemars(range(min = 0, max = 31)))]
+        #[schemars(range(min = 0, max = 31))]
         shift_days: u32,
     },
 
@@ -225,7 +231,7 @@ pub enum FloatingLegCompounding {
     /// Reference: ARRC, December 3, 2021 Statement, Appendix A ("Lockout").
     CompoundedWithRateCutoff {
         /// Business days before period end over which the rate is frozen.
-        #[cfg_attr(feature = "json-schema", schemars(range(min = 0, max = 31)))]
+        #[schemars(range(min = 0, max = 31))]
         cutoff_days: u32,
     },
 }
@@ -269,9 +275,17 @@ fn default_reset_lag() -> i32 {
 
 /// Where overnight index floors/caps are applied for daily-compounded rates.
 #[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum OvernightIndexConstraintApplication {
@@ -380,8 +394,7 @@ impl OvernightIndexConstraintApplication {
 ///     index_day_count: None,
 /// };
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FloatingRateSpec {
     /// Contractual rate index used for historical observations in FIXING series.
@@ -391,10 +404,7 @@ pub struct FloatingRateSpec {
 
     /// Spread/margin over index in basis points. Uses Decimal for exact representation.
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub spread_bp: Decimal,
 
     /// Gearing/leverage multiplier (default: 1.0), applied before the all-in
@@ -409,10 +419,7 @@ pub struct FloatingRateSpec {
     /// (negative gearing) are not currently expressible with this field.
     #[serde(default = "default_gearing")]
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub gearing: Decimal,
 
     /// Whether gearing includes the spread (default: true).
@@ -427,10 +434,7 @@ pub struct FloatingRateSpec {
     /// Example: index_floor_bp = Some(0.0) ensures index rate >= 0%.
     #[serde(default)]
     #[serde(with = "finstack_quant_core::wire::optional_decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DecimalWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DecimalWire>")]
     pub index_floor_bp: Option<Decimal>,
 
     /// Floor on all-in rate in basis points (Min Coupon).
@@ -438,10 +442,7 @@ pub struct FloatingRateSpec {
     /// Applied to the final calculated rate after gearing and spread.
     #[serde(default)]
     #[serde(with = "finstack_quant_core::wire::optional_decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DecimalWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DecimalWire>")]
     pub all_in_floor_bp: Option<Decimal>,
 
     /// Cap on all-in rate in basis points (applied after spread and gearing).
@@ -449,19 +450,13 @@ pub struct FloatingRateSpec {
     /// Example: all_in_cap_bp = Some(1000.0) ensures all-in rate <= 10%.
     #[serde(default)]
     #[serde(with = "finstack_quant_core::wire::optional_decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DecimalWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DecimalWire>")]
     pub all_in_cap_bp: Option<Decimal>,
 
     /// Cap on index rate in basis points (applied to index component).
     #[serde(default)]
     #[serde(with = "finstack_quant_core::wire::optional_decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DecimalWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DecimalWire>")]
     pub index_cap_bp: Option<Decimal>,
 
     /// Index floor/cap application policy for overnight-compounded coupons.
@@ -742,11 +737,10 @@ impl FloatingRateSpec {
 /// Used by the cashflow builder for instruments with floating rate coupons.
 /// Embeds the canonical `FloatingRateSpec` for rate projection and adds
 /// coupon-specific settings like payment frequency and PIK behavior.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(from = "RawFloatingCouponSpec")]
-#[cfg_attr(feature = "json-schema", schemars(!from))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[schemars(!from)]
+#[schemars(deny_unknown_fields)]
 pub struct FloatingCouponSpec {
     /// Floating rate specification (contains index, spread, floor, cap, etc).
     pub rate_spec: FloatingRateSpec,
@@ -824,21 +818,17 @@ impl From<RawFloatingCouponSpec> for FloatingCouponSpec {
 ///     },
 /// };
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(from = "RawStepUpCouponSpec")]
-#[cfg_attr(feature = "json-schema", schemars(!from))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[schemars(!from)]
+#[schemars(deny_unknown_fields)]
 pub struct StepUpCouponSpec {
     /// Coupon type (Cash/PIK/Split).
     #[serde(default)]
     pub coupon_type: CouponType,
     /// Initial coupon rate (annual, decimal). Used until the first step date.
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub initial_rate: Decimal,
     /// Step schedule: (effective_date, new_rate). Must be sorted by date.
     /// Each entry sets the rate from that date forward until the next step.
@@ -849,11 +839,8 @@ pub struct StepUpCouponSpec {
     /// integer multiples of `frequency`); business-day adjustment is not
     /// applied here. The rate is set at accrual start (per market
     /// convention for step-up bonds).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(
-            with = "Vec<(finstack_quant_core::wire::DateWire, finstack_quant_core::wire::DecimalWire)>"
-        )
+    #[schemars(
+        with = "Vec<(finstack_quant_core::wire::DateWire, finstack_quant_core::wire::DecimalWire)>"
     )]
     pub step_schedule: Vec<(Date, Decimal)>,
     /// Accrual and payment schedule conventions.

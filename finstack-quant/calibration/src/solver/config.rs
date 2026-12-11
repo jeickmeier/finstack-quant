@@ -21,15 +21,14 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, PartialEq, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct SolverConfig {
     /// Positive finite numerical convergence tolerance, distinct from economic fit acceptance.
-    #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum" = 0.0)))]
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
     tolerance: f64,
     /// Positive maximum number of iterations available to each solver invocation.
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 1)))]
+    #[schemars(range(min = 1))]
     max_iterations: usize,
 }
 

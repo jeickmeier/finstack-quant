@@ -24,8 +24,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// Each variant is tagged via serde as `{"kind": "<snake_case_variant>", ...}`
 /// so callers can author flat heterogeneous lists in JSON/YAML.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MarketDatum {
     /// Interest-rate quote (deposit, FRA, future, swap, ...).
@@ -62,12 +61,8 @@ pub enum MarketDatum {
 }
 
 /// FX-spot quote payload for [`MarketDatum::FxSpot`].
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "json-schema",
-    derive(schemars::JsonSchema),
-    schemars(!try_from, deny_unknown_fields)
-)]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(!try_from, deny_unknown_fields)]
 #[serde(deny_unknown_fields, try_from = "FxSpotFields")]
 pub struct FxSpotDatum {
     /// Stable identifier for this datum.
@@ -135,8 +130,7 @@ impl FxSpotDatum {
 }
 
 /// Single-name spot-price payload for [`MarketDatum::Price`].
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PriceDatum {
     /// Stable identifier (e.g., asset ticker).

@@ -37,8 +37,7 @@ use serde::{Deserialize, Serialize};
 /// };
 /// assert_eq!(model.buckets(), 3);
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DelinquencyModel {
     /// Monthly probability, per bucket, that the bucket's balance rolls to
@@ -60,8 +59,7 @@ pub struct DelinquencyModel {
 }
 
 /// Servicer advancing policy for missed principal and interest.
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "policy", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AdvancingPolicy {
     /// The servicer advances nothing; delinquent balances simply stop paying.
@@ -93,8 +91,7 @@ pub enum AdvancingPolicy {
 /// On a rep line the modified share blends into the line's coupon and level
 /// payment; the line's maturity is unchanged, so principal the extended term
 /// pushes past it is paid as a balloon on that date.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModificationSpec {
     /// Coupon reduction granted to modified balances, in basis points.

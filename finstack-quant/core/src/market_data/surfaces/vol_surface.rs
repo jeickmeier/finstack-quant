@@ -67,8 +67,9 @@ use crate::{
 /// workflows materialize ATM matrices on `expiry × tenor`. Keeping the axis type
 /// explicit prevents consumers from accidentally interpreting tenor buckets as
 /// strikes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum VolSurfaceAxis {
     /// The secondary axis is literal absolute strike in underlying units.
@@ -96,8 +97,9 @@ impl std::fmt::Display for VolSurfaceAxis {
 /// Black), so misreading one as the other silently mis-prices. Tagging the
 /// quote type lets consumers enforce their convention via
 /// [`VolSurface::require_quote_type`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum VolQuoteType {
     /// Black (lognormal) implied volatility in relative units per square-root source year.
@@ -134,8 +136,9 @@ impl std::str::FromStr for VolQuoteType {
 }
 
 /// Interpolation contract for vol surfaces.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum VolInterpolationMode {
     /// Interpolate implied volatility directly.
@@ -189,10 +192,9 @@ pub struct CalendarViolation {
 /// Volatility surface defined on an expiry × secondary-coordinate grid.
 ///
 /// Internally stores annual volatilities in row-major order as a boxed slice.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "VolSurfaceWire", into = "VolSurfaceWire")]
-#[cfg_attr(feature = "json-schema", schemars(try_from = "VolSurfaceWire"))]
+#[schemars(try_from = "VolSurfaceWire")]
 pub struct VolSurface {
     id: CurveId,
     expiries: Box<[f64]>,
@@ -209,8 +211,7 @@ pub struct VolSurface {
 }
 
 /// Raw serializable state of a VolSurface.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct VolSurfaceWire {
     /// Surface identifier.

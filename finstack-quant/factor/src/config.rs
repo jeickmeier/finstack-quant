@@ -18,8 +18,9 @@ use std::fmt;
 ///
 /// Serializes in `snake_case`, matching the crate-wide wire convention and
 /// this type's own `Display` representation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum UnmatchedPolicy {
@@ -46,8 +47,7 @@ impl fmt::Display for UnmatchedPolicy {
 }
 
 /// Risk measure used when aggregating factor exposures.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[derive(Default)]
 #[non_exhaustive]
@@ -72,7 +72,7 @@ pub enum RiskMeasure {
     #[serde(rename = "var")]
     VaR {
         /// Confidence level in the open interval `(0.5, 1)`.
-        #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum" = 0.5, "exclusiveMaximum" = 1.0)))]
+        #[schemars(extend("exclusiveMinimum" = 0.5, "exclusiveMaximum" = 1.0))]
         confidence: f64,
     },
     /// Aggregate exposures using expected shortfall at a fixed one-sided loss confidence level.
@@ -82,7 +82,7 @@ pub enum RiskMeasure {
     /// **negative** number using the P&L sign convention.
     ExpectedShortfall {
         /// Confidence level in the open interval `(0.5, 1)`.
-        #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum" = 0.5, "exclusiveMaximum" = 1.0)))]
+        #[schemars(extend("exclusiveMinimum" = 0.5, "exclusiveMaximum" = 1.0))]
         confidence: f64,
     },
 }
@@ -173,8 +173,7 @@ impl<'de> Deserialize<'de> for RiskMeasure {
 /// Unknown fields are rejected on deserialization: every field here has a
 /// serde default, so a typo'd key (e.g. `"credit_bp"`) would otherwise be
 /// silently dropped and the bump would silently revert to 1.0.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BumpSizeConfig {
     /// Default rates bump in basis points.
@@ -248,8 +247,7 @@ impl BumpSizeConfig {
 /// The `factors` vector defines the canonical factor ordering. The covariance
 /// matrix must use the same factor IDs and ordering, and the matching
 /// configuration is expected to emit exposures against that same universe.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorModelConfig {
     /// Factor definitions spanning the model universe.

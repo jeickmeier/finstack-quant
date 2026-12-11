@@ -73,8 +73,7 @@ use crate::types::SimmSensitivities;
 /// | `Constant` | `1` | Evergreen / constantly re-hedged books |
 /// | `LinearToMaturity` | `max(1 − t/T, 0)` | Amortizing linear-risk books |
 /// | `SqrtTime` | `sqrt(max(1 − t/T, 0))` | DV01-style risk ∝ √(remaining time) |
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ImDecayProfile {
     /// IM stays at today's level for the whole horizon.
@@ -161,8 +160,7 @@ impl ImDecayProfile {
 }
 
 /// Source of the expected posted initial margin on a dated grid.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ImProjectionBasis {
     /// Qualified expected posted IM from a supplied risk calculation.
@@ -202,25 +200,18 @@ impl ImProjectionBasis {
 }
 
 /// Complete dated expected posted initial margin in one currency and netting set.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImProfile {
     /// Reporting date and first observation.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Currency of the opening and every projected amount.
     pub currency: Currency,
     /// Legal scope, source and election for the expected IM.
     pub basis: ImProjectionBasis,
     /// Calendar observations starting with the valuation date and ending at the horizon.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub dates: Vec<Date>,
     /// Expected posted IM in major units of the calculation currency, nonnegative.
     pub im_values: Vec<f64>,
@@ -277,15 +268,11 @@ fn elapsed_years(as_of: Date, date: Date) -> f64 {
 }
 
 /// Forecast scope and decay election for one dated posted-margin projection.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImProjectionSpec {
     /// Day on which opening SIMM and the projected profile are measured.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Currency for aggregation and all values in the projection.
     pub currency: Currency,
@@ -294,18 +281,14 @@ pub struct ImProjectionSpec {
     /// Identity of the admitted margin run or snapshot.
     pub scope_source: String,
     /// Dated projection grid, including valuation and horizon and any within-horizon runoff date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub dates: Vec<Date>,
     /// Explicitly elected deterministic margin runoff approximation.
     pub decay: ImDecayProfile,
 }
 
 /// Funding-spread election in basis points for a dated IM profile.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MarginFundingSpread {
     /// Apply one finite nonnegative spread at all dates.
@@ -317,10 +300,7 @@ pub enum MarginFundingSpread {
     Dated {
         /// Calendar dates and spread quotes in basis points. The dates must
         /// cover the open and close of the admitted IM horizon.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")
-        )]
+        #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
         knots: Vec<(Date, f64)>,
     },
 }
@@ -436,15 +416,11 @@ fn dated_interpolate(knots: &[(Date, f64)], date: Date) -> f64 {
 }
 
 /// Full set of observed dated factors at one end of an MVA interval.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MvaPoint {
     /// Calendar date at which each curve is sampled on its own clock.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Expected posted IM in major units of the result currency.
     pub expected_im: f64,
@@ -471,8 +447,7 @@ impl MvaPoint {
 }
 
 /// Replayable interval on the merged IM and funding-spread grid.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MvaInterval {
     /// Factors at the start of the interval.
@@ -486,8 +461,7 @@ pub struct MvaInterval {
 }
 
 /// Posted-margin funding cost, coverage, and arithmetic evidence.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MvaResult {
     /// Expected funding cost in reporting currency per calculation horizon.

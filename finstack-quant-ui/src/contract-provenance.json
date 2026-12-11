@@ -2875,7 +2875,7 @@
   ],
   "scenarioAuthority": {
     "source": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/scenario.rs",
-    "sha256": "e4c379bb89de62e1d269f760ad5ef284e5681e88d7a7e13398678b36f0452d3a"
+    "sha256": "d0ec4de0e868ef0252cba743f5cc554b2c93cd495c2808734fcafcd3242906a0"
   },
   "deferred": {
     "machine-readable-units": "Generic values stay raw; do not infer units from names or decimal refs.",

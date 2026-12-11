@@ -1,708 +1,125 @@
 // Generated from the finstack-quant-portfolio JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
+import type * as _common from '../_common.js';
 import type * as valuations from '../valuations/index.js';
 
-/**
- * Linear measure basis declared by the instrument's metric owner.
- */
-export type MetricAggregation = "native_money" | "theta_period_money" | "factor_quantity" | "position_only";
-/**
- * Financial experiment underlying a sensitivity in its published unit.
- */
-export type ShockBasis =
-  | "none"
-  | "direct_rate"
-  | "discount_rate"
-  | "forward_rate"
-  | "per_curve_rate"
-  | "rate_quote"
-  | "workout_yield"
-  | "callable_oas"
-  | "par_spread"
-  | "z_spread"
-  | "option_adjusted_spread"
-  | "hazard_rate";
-/**
- * ISO 4217 currency enumeration
- */
-export type Currency =
-  | "AED"
-  | "AFN"
-  | "ALL"
-  | "AMD"
-  | "ANG"
-  | "AOA"
-  | "ARS"
-  | "AUD"
-  | "AWG"
-  | "AZN"
-  | "BAM"
-  | "BBD"
-  | "BDT"
-  | "BGN"
-  | "BHD"
-  | "BIF"
-  | "BMD"
-  | "BND"
-  | "BOB"
-  | "BRL"
-  | "BSD"
-  | "BTN"
-  | "BWP"
-  | "BYN"
-  | "BZD"
-  | "CAD"
-  | "CDF"
-  | "CHF"
-  | "CLF"
-  | "CLP"
-  | "CNY"
-  | "COP"
-  | "CRC"
-  | "CUC"
-  | "CUP"
-  | "CVE"
-  | "CZK"
-  | "DJF"
-  | "DKK"
-  | "DOP"
-  | "DZD"
-  | "EGP"
-  | "ERN"
-  | "ETB"
-  | "EUR"
-  | "FJD"
-  | "FKP"
-  | "GBP"
-  | "GEL"
-  | "GHS"
-  | "GIP"
-  | "GMD"
-  | "GNF"
-  | "GTQ"
-  | "GYD"
-  | "HKD"
-  | "HNL"
-  | "HRK"
-  | "HTG"
-  | "HUF"
-  | "IDR"
-  | "ILS"
-  | "INR"
-  | "IQD"
-  | "IRR"
-  | "ISK"
-  | "JMD"
-  | "JOD"
-  | "JPY"
-  | "KES"
-  | "KGS"
-  | "KHR"
-  | "KMF"
-  | "KPW"
-  | "KRW"
-  | "KWD"
-  | "KYD"
-  | "KZT"
-  | "LAK"
-  | "LBP"
-  | "LKR"
-  | "LRD"
-  | "LSL"
-  | "LYD"
-  | "MAD"
-  | "MDL"
-  | "MGA"
-  | "MKD"
-  | "MMK"
-  | "MNT"
-  | "MOP"
-  | "MRU"
-  | "MUR"
-  | "MVR"
-  | "MWK"
-  | "MXN"
-  | "MYR"
-  | "MZN"
-  | "NAD"
-  | "NGN"
-  | "NIO"
-  | "NOK"
-  | "NPR"
-  | "NZD"
-  | "OMR"
-  | "PAB"
-  | "PEN"
-  | "PGK"
-  | "PHP"
-  | "PKR"
-  | "PLN"
-  | "PYG"
-  | "QAR"
-  | "RON"
-  | "RSD"
-  | "RUB"
-  | "RWF"
-  | "SAR"
-  | "SBD"
-  | "SCR"
-  | "SDG"
-  | "SEK"
-  | "SGD"
-  | "SHP"
-  | "SLE"
-  | "SLL"
-  | "SOS"
-  | "SRD"
-  | "SSP"
-  | "STN"
-  | "SYP"
-  | "SZL"
-  | "THB"
-  | "TJS"
-  | "TMT"
-  | "TND"
-  | "TOP"
-  | "TRY"
-  | "TTD"
-  | "TWD"
-  | "TZS"
-  | "UAH"
-  | "UGX"
-  | "USD"
-  | "UYU"
-  | "UZS"
-  | "VED"
-  | "VES"
-  | "VND"
-  | "VUV"
-  | "WST"
-  | "XAF"
-  | "XCD"
-  | "XCG"
-  | "XOF"
-  | "XPF"
-  | "YER"
-  | "ZAR"
-  | "ZMW"
-  | "ZWG"
-  | "ZWL";
-/**
- * A phantom-typed identifier that prevents mixing different kinds of IDs.
- *
- * This type wraps a string identifier with a phantom type parameter to ensure
- * type safety at compile time. Different `Id<T>` types with different `T`
- * cannot be compared or mixed accidentally, preventing entire classes of bugs.
- *
- * # Type Parameters
- *
- * * `T` - Phantom type tag that distinguishes this ID from IDs with different tags
- *
- * # Invariants
- *
- * - Storage uses `Arc<str>` for efficient cloning
- * - The phantom marker has zero size and runtime cost
- * - Two `Id<T>` values are equal if their string values are equal
- * - IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
- *
- * # Thread Safety
- *
- * `Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
- * safely share and clone IDs with minimal synchronization overhead.
- */
-export type Id = string;
+export type {
+  ApplicationReport,
+  AppliedShock,
+  AppliedShockTarget,
+  AttributionFactor,
+  AttributionMeta,
+  AttributionMethod,
+  BaseVolatility,
+  CFKind,
+  CarryDetail,
+  CashflowRepresentation,
+  CheyetteRoughVolParams,
+  CirParams,
+  CollateralAssetClass,
+  CollateralEligibility,
+  CreditCarryByLevel,
+  CreditCarryDecomposition,
+  CreditFactorAttribution,
+  CrossFactorDetail,
+  CsaSpec,
+  Currency,
+  CurveKind,
+  CurveType,
+  DateWire,
+  DecimalWire,
+  Diagnostic,
+  Dividend,
+  DrcPosition,
+  DrcSector,
+  DrcSeniority,
+  EligibleCollateralSchedule,
+  ErrorKind,
+  ExecutionPolicy,
+  FactorContribution,
+  FbmSpec,
+  ForwardVarianceCurve,
+  FrtbSensitivities,
+  FxConversionPolicy,
+  FxPair,
+  FxPolicyMeta,
+  GbmParams,
+  HullWhite1FParams,
+  HurstExponent,
+  Id,
+  ImCollateralResult,
+  ImMethodology,
+  ImParameters,
+  InstrumentCurves,
+  InstrumentType,
+  Interpolation,
+  LevelCarry,
+  LevelChange,
+  LevelPnl,
+  LoadPhase,
+  LocalVolGridKind,
+  LocalVolSurface,
+  MarginTenor,
+  MarketDependencies,
+  MarketDependency,
+  MaturityConstraints,
+  MetricAggregation,
+  MetricBasis,
+  MetricFailure,
+  MetricId,
+  Money,
+  MoveUnit,
+  NettingSetId,
+  NonFiniteF64Wire,
+  NonFiniteSentinel,
+  PathSimulationSpec,
+  PiecewiseConstantCurve,
+  PnlAttribution,
+  PositionFactorContribution,
+  PositionResidualContribution,
+  PositiveF64Wire,
+  ProcessSpec,
+  ResidualContributionSource,
+  ResultsMeta,
+  RiskDecomposition,
+  RiskMeasure,
+  RollForwardReport,
+  RoundingContext,
+  RoundingMode,
+  RraoPosition,
+  ScenarioChangeManifest,
+  ScenarioMarketTarget,
+  SchemaVersion,
+  SchemeSpec,
+  Seniority,
+  SensitivityBucket,
+  SensitivityStep,
+  Severity,
+  ShockBasis,
+  ShockMagnitude,
+  ShockNode,
+  ShockUnit,
+  SimmCreditSector,
+  SimmCurvatureSensitivity,
+  SimmRiskClass,
+  SimmSensitivitiesJson,
+  SourceLine,
+  TaylorAttributionConfig,
+  TimeGridSpec,
+  ToleranceConfig,
+  UnmodelledReason,
+  UnmodelledRisk,
+  UnresolvedTargetKind,
+  ValidationReport,
+  VmParameters,
+  VolatilityDependency,
+  Warning,
+  WaterfallStep,
+} from '../_common.js';
+
 /**
  * Strategy allocation scheme.
  */
 export type AllocationScheme = "equal" | "fixed" | "inverse_volatility" | "risk_budget";
-/**
- * What one applied shock was applied to.
- */
-export type AppliedShockTarget =
-  | {
-      scope: "market";
-      /**
-       * Concrete market-data target that was shocked.
-       */
-      target: ScenarioMarketTarget;
-    }
-  | {
-      /**
-       * Zero-based inventory indices of the instruments the shock changed,
-       * ascending.
-       */
-      indices: number[];
-      scope: "instruments";
-    };
-/**
- * A concrete market-data target changed while applying a scenario.
- *
- * Targets are recorded from hierarchy-expanded operations together with the
- * effects that were actually accepted by the engine. Consequently, every
- * identifier is a resolved market identifier rather than an unresolved
- * hierarchy path or a best-effort reconstruction of the original spec.
- */
-export type ScenarioMarketTarget =
-  | {
-      /**
-       * Concrete identifier changed in that collection.
-       */
-      curve_id: Id;
-      /**
-       * Curve family used to select the market-data collection.
-       */
-      curve_kind: CurveKind;
-      kind: "curve";
-    }
-  | {
-      /**
-       * Concrete volatility-index curve identifier.
-       */
-      curve_id: Id;
-      kind: "volatility_index";
-    }
-  | {
-      kind: "base_correlation";
-      /**
-       * Concrete base-correlation surface identifier.
-       */
-      surface_id: Id;
-    }
-  | {
-      kind: "vol_surface";
-      /**
-       * Concrete volatility-surface identifier.
-       */
-      vol_surface_id: Id;
-    }
-  | {
-      kind: "equity_price";
-      /**
-       * Concrete `MarketContext::get_price` scalar identifier.
-       */
-      spot_id: Id;
-    }
-  | {
-      /**
-       * Base currency strengthened or weakened by the operation.
-       */
-      base: Currency;
-      kind: "fx";
-      /**
-       * Quote currency used for the shocked rate.
-       */
-      quote: Currency;
-    };
-/**
- * Identifies which family of curve an operation targets.
- *
- * These variants map to the market data collections exposed by
- * `finstack_quant_core::market_data::context::MarketContext`.
- * They also determine which quoting and interpolation conventions apply when
- * downstream helpers extract rates or apply node shocks.
- */
-export type CurveKind = "discount" | "forward" | "par_cds" | "inflation" | "commodity";
-/**
- * Size and shape of one applied shock.
- *
- * Sizes are the shock as requested on the (hierarchy-expanded) operation, in
- * that operation's own quote space, with the resolved location where the
- * engine produced one. Delivery adjustments that change how the request
- * reaches the market object — interpolation splits across neighbouring
- * knots, solve-to-par recalibration, first-order hazard shifts, clamping —
- * are reported in [`ApplicationReport::warnings`], not here.
- */
-export type ShockMagnitude =
-  | {
-      kind: "uniform";
-      /**
-       * Unit of `value`.
-       */
-      unit: ShockUnit;
-      /**
-       * Shock size in `unit`.
-       */
-      value: number;
-    }
-  | {
-      kind: "key_rate";
-      /**
-       * Knot time the bump is centred on, in years on the curve's own time
-       * axis.
-       */
-      time_years: number;
-      /**
-       * Unit of `value`.
-       */
-      unit: ShockUnit;
-      /**
-       * Bump size delivered at that knot, in `unit`. For an off-knot tenor
-       * matched by interpolation this is the knot's calibrated share of
-       * the requested shock.
-       */
-      value: number;
-    }
-  | {
-      kind: "nodes";
-      /**
-       * Requested `(tenor, size)` nodes in operation order.
-       */
-      nodes: ShockNode[];
-      /**
-       * Unit of every node `value`.
-       */
-      unit: ShockUnit;
-    }
-  | {
-      /**
-       * Surface grid expiries the shock was restricted to, in years, after
-       * snapping the requested tenors to the grid. Absent when every
-       * expiry is shocked.
-       */
-      expiries_years?: number[] | null;
-      kind: "vol_bucket";
-      /**
-       * Strikes the shock was restricted to. Absent when every strike is
-       * shocked.
-       */
-      strikes?: number[] | null;
-      /**
-       * Unit of `value`.
-       */
-      unit: ShockUnit;
-      /**
-       * Shock size in `unit`.
-       */
-      value: number;
-    }
-  | {
-      /**
-       * Detachment points the shock was restricted to, in basis points
-       * (`300` = 3%), as supplied on the operation.
-       */
-      detachments_bp: number[];
-      kind: "detachment_bucket";
-      /**
-       * Unit of `value`.
-       */
-      unit: ShockUnit;
-      /**
-       * Shock size in `unit`.
-       */
-      value: number;
-    };
-/**
- * Unit in which an applied shock's size is expressed.
- */
-export type ShockUnit = "bp" | "percent" | "absolute";
-/**
- * Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
- *
- * There is no default mode: every financial rounding names one explicitly.
- */
-export type RoundingMode = "bankers" | "midpoint_away_from_zero" | "toward_zero" | "floor" | "ceil";
-/**
- * Finite JSON number that is strictly greater than zero.
- *
- * This type is used by serde field adapters so runtime deserialization and
- * generated schemas enforce the same positive-number contract.
- */
-export type PositiveF64Wire = number;
-/**
- * Exact decimal encoded only as a JSON string.
- *
- * Restoration routes through [`crate::decimal::parse_decimal`], the single
- * exact text-admission rule: JSON numbers, malformed text and inexact values
- * are rejected rather than rounded. Serialization writes canonical
- * fixed-point text with trailing zeros removed and signed zero normalized
- * (`"1.5"`, `"0"`), never scientific notation.
- */
-export type DecimalWire = string;
-/**
- * ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
- */
-export type DateWire = string;
-/**
- * A single warning emitted by an adapter, the engine, or a downstream helper.
- *
- * New variants will be added over time; pattern matches on `Warning` should
- * always include a wildcard arm.
- */
-export type Warning =
-  | {
-      /**
-       * The discount curve selected by the heuristic.
-       */
-      chosen_discount: string;
-      /**
-       * Curve identifier the heuristic was applied to.
-       */
-      for_curve: string;
-      kind: "discount_curve_heuristic";
-      /**
-       * Reason text describing the heuristic path.
-       */
-      reason: string;
-      [k: string]: unknown;
-    }
-  | {
-      kind: "unresolved_target";
-      /**
-       * The unresolved identifier or filter, as written in the operation.
-       */
-      target: string;
-      /**
-       * What kind of target failed to resolve.
-       */
-      target_kind: UnresolvedTargetKind;
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Curve identifier from which the rate would have been extracted.
-       */
-      curve_id: string;
-      kind: "rate_binding_no_forecast_values";
-      /**
-       * Statement node identifier.
-       */
-      node_id: string;
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Curve identifier.
-       */
-      curve_id: string;
-      kind: "rate_binding_failed";
-      /**
-       * Statement node identifier.
-       */
-      node_id: string;
-      /**
-       * Underlying error message.
-       */
-      reason: string;
-      [k: string]: unknown;
-    }
-  | {
-      kind: "statement_op_failed";
-      /**
-       * Statement node identifier.
-       */
-      node_id: string;
-      /**
-       * Operation name.
-       */
-      op: string;
-      /**
-       * Underlying error message.
-       */
-      reason: string;
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Free-text detail naming the inconsistent pair and computed values.
-       */
-      detail: string;
-      kind: "fx_triangulation_inconsistent";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Canonical type of the instrument that could not take the shock.
-       */
-      inst_type: InstrumentType;
-      /**
-       * Identifier of the instrument left unchanged.
-       */
-      instrument_id: string;
-      kind: "instrument_shock_not_applied";
-      /**
-       * Whether the shock is a price (`"price"`) or spread (`"spread"`).
-       */
-      shock_kind: string;
-      [k: string]: unknown;
-    }
-  | {
-      kind: "correlation_shock_no_match";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Detail string describing what was clamped.
-       */
-      detail: string;
-      /**
-       * Instrument identifier.
-       */
-      instrument_id: string;
-      kind: "correlation_clamped";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Curve identifier.
-       */
-      curve_id: string;
-      /**
-       * Free-text describing the tenor and the gap.
-       */
-      detail: string;
-      kind: "tenor_extrapolated";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Curve identifier.
-       */
-      curve_id: string;
-      /**
-       * Free-text describing the tenor and adjacent pillars.
-       */
-      detail: string;
-      kind: "interpolated_node_bump_first_order";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Earlier expiry, in years.
-       */
-      earlier_expiry: number;
-      /**
-       * Total variance at the earlier expiry.
-       */
-      earlier_total_variance: number;
-      kind: "vol_surface_calendar_arbitrage";
-      /**
-       * Later expiry, in years.
-       */
-      later_expiry: number;
-      /**
-       * Total variance at the later expiry, below the earlier one.
-       */
-      later_total_variance: number;
-      /**
-       * Strike of the column.
-       */
-      secondary_value: number;
-      /**
-       * Volatility-surface identifier.
-       */
-      vol_surface_id: string;
-      [k: string]: unknown;
-    }
-  | {
-      kind: "vol_surface_bucket_empty_selection";
-      /**
-       * Volatility-surface identifier.
-       */
-      vol_surface_id: string;
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Instrument identifier.
-       */
-      instrument_id: string;
-      kind: "time_roll_instrument_failed";
-      /**
-       * Underlying valuation error message.
-       */
-      reason: string;
-      [k: string]: unknown;
-    };
-/**
- * Kind of target named by a [`Warning::UnresolvedTarget`].
- */
-export type UnresolvedTargetKind = "equity" | "instrument_types" | "instrument_attrs";
-/**
- * Strongly-typed instrument classification for pricer dispatch.
- *
- * Each variant represents a distinct instrument type with its own pricing
- * logic and risk characteristics. Used by the pricing registry to route
- * instruments to appropriate pricer implementations.
- */
-export type InstrumentType =
-  | "bond"
-  | "credit_default_swap"
-  | "cds_index"
-  | "cds_tranche"
-  | "cds_option"
-  | "interest_rate_swap"
-  | "cap_floor"
-  | "swaption"
-  | "bermudan_swaption"
-  | "basis_swap"
-  | "basket"
-  | "convertible_bond"
-  | "deposit"
-  | "equity_option"
-  | "fx_option"
-  | "fx_spot"
-  | "fx_swap"
-  | "xccy_swap"
-  | "inflation_linked_bond"
-  | "inflation_swap"
-  | "yoy_inflation_swap"
-  | "inflation_cap_floor"
-  | "interest_rate_future"
-  | "variance_swap"
-  | "fx_variance_swap"
-  | "equity"
-  | "repo"
-  | "forward_rate_agreement"
-  | "structured_credit"
-  | "private_markets_fund"
-  | "revolving_credit"
-  | "asian_option"
-  | "barrier_option"
-  | "lookback_option"
-  | "quanto_option"
-  | "autocallable"
-  | "cms_option"
-  | "cms_swap"
-  | "cliquet_option"
-  | "range_accrual"
-  | "fx_barrier_option"
-  | "term_loan"
-  | "discounted_cash_flow"
-  | "real_estate_asset"
-  | "levered_real_estate_equity"
-  | "trs_equity"
-  | "trs_fixed_income_index"
-  | "bond_future"
-  | "commodity_forward"
-  | "commodity_swap"
-  | "commodity_spot_option"
-  | "commodity_asian_option"
-  | "commodity_swaption"
-  | "commodity_spread_option"
-  | "volatility_index_future"
-  | "fx_forward"
-  | "ndf"
-  | "agency_mbs_passthrough"
-  | "agency_tba"
-  | "dollar_roll"
-  | "agency_cmo"
-  | "fx_digital_option"
-  | "fx_touch_option"
-  | "tarn"
-  | "cms_spread_option"
-  | "callable_range_accrual"
-  | "snowball"
-  | "composite"
-  | "commodity_future"
-  | "fx_future"
-  | "equity_future"
-  | "equity_total_return_future"
-  | "interest_rate_future_option"
-  | "equity_future_option"
-  | "fx_future_option"
-  | "commodity_future_option"
-  | "volatility_index_future_option"
-  | "asset_backed_facility"
-  | "structured_credit_tranche";
 /**
  * Comparison operator for attribute-based filtering.
  *
@@ -721,152 +138,6 @@ export type ComparisonOp = "eq" | "ne" | "lt" | "le" | "gt" | "ge";
  * (credit score, ESG score) usable in metric expressions.
  */
 export type AttributeValue = string | number;
-/**
- * Factor types for P&L attribution.
- *
- * Groups `MarketContext` inputs by their economic role:
- * - **RatesCurves**: discount_curves + forward_curves
- * - **CreditCurves**: hazard_curves
- * - **InflationCurves**: inflation_curves + published inflation_indices
- * - **Correlations**: base_correlation_curves
- * - **Fx**: FxMatrix
- * - **Volatility**: surfaces and declared scalar volatility quotes
- * - **MarketScalars**: other prices, non-fixing series and dividends
- */
-export type AttributionFactor =
-  | "carry"
-  | "rates_curves"
-  | "credit_curves"
-  | "inflation_curves"
-  | "correlations"
-  | "fx"
-  | "volatility"
-  | "market_scalars"
-  | "model_parameters";
-/**
- * Controls where attribution repricing work spends parallelism.
- *
- * `Serial` is the default: typical standalone factor sets are small enough
- * that inner Rayon costs more than it saves. `Parallel` opts into Rayon for
- * independent factor repricings when the caller is not already parallelizing
- * an outer portfolio or batch loop.
- */
-export type ExecutionPolicy = "parallel" | "serial";
-/**
- * Provider-selection purpose of a point-date FX query (record
- * CORE-CONVENTIONS-013 #1/#2).
- *
- * The policy tells a provider which source purpose the rate serves; it does
- * not calculate dates or choose spot versus forward. There is no default:
- * every query names its policy. Period averages are not point queries; an
- * owner that needs one computes the oriented aggregate itself.
- */
-export type FxConversionPolicy = "cashflow_date" | "period_end";
-/**
- * Attribution methodology for decomposing P&L.
- *
- * Four methodologies are supported:
- * - **Parallel**: Independent factor isolation (may not sum due to cross-effects)
- * - **Waterfall**: Sequential application (guarantees sum = total, order matters)
- * - **MetricsBased**: Linear approximation using existing metrics (fast but approximate)
- * - **Taylor**: Sensitivity-based Taylor expansion (first/second order via bump-and-reprice)
- */
-export type AttributionMethod =
-  | "parallel"
-  | {
-      waterfall: AttributionFactor[];
-    }
-  | "metrics_based"
-  | {
-      taylor: TaylorAttributionConfig;
-    };
-/**
- * Cheyette base volatility in decimal rate units per square-root model year.
- *
- * A level of 0.005 is a 50 basis point rate amplitude. The process samples
- * the amplitude at the left endpoint of each step and squares it for the
- * variance-state drift.
- */
-export type BaseVolatility =
-  | {
-      amplitudes: [number, number][];
-      interpolation: "linear";
-    }
-  | {
-      amplitudes: [number, number][];
-      interpolation: "constant_intervals";
-    };
-/**
- * Enumeration of cash-flow kinds for classification and ordering.
- *
- * Used to distinguish between different types of cashflows for
- * proper sequencing, risk calculation, and accounting treatment.
- *
- * # Sign Convention
- *
- * The enum itself is **view agnostic**: individual instruments are
- * responsible for mapping these kinds into a holder or issuer view.
- * By convention in this crate:
- *
- * | Kind | Holder View (Long) | Issuer View (Short) |
- * |------|-------------------|---------------------|
- * | Interest (Fixed/Float) | Positive (receive) | Negative (pay) |
- * | Notional (initial) | Negative (pay) | Positive (receive) |
- * | Notional (final) | Positive (receive) | Negative (pay) |
- * | Amortization | Positive (receive) | Negative (pay) |
- * | PIK | Increases notional | Increases liability |
- * | Fee | Negative (pay) | Positive (receive) |
- *
- * When constructing cashflow schedules, instruments should apply the appropriate
- * sign based on the economic perspective being represented.
- *
- * # Cashflow Categories
- *
- * Variants are grouped by category:
- * - **Interest**: `Fixed`, `Floating`, `Stub`
- * - **Inflation**: `InflationCoupon`
- * - **Fees**: `Fee`, `CommitmentFee`, `UsageFee`, `FacilityFee`, `LcFee`, `FrontingFee`
- * - **Principal**: `Notional`, `PIK`, `Amortization`, `PrePayment`
- * - **Revolving**: `RevolvingDraw`, `RevolvingRepayment`
- * - **Credit Events**: `DefaultedNotional`, `Recovery`
- * - **Margin/Collateral**: `InitialMarginPost`, `VariationMarginPay`, etc.
- *
- * # Labels
- *
- * `Display`, `FromStr`, and serde share one snake_case label per kind
- * (`"fixed"`, `"floating"`, `"pre_payment"`). `FromStr` is ASCII
- * case-insensitive and ignores surrounding whitespace; serde accepts only
- * the canonical label.
- */
-export type CFKind =
-  | "fixed"
-  | "floating"
-  | "inflation_coupon"
-  | "fee"
-  | "commitment_fee"
-  | "usage_fee"
-  | "facility_fee"
-  | "lc_fee"
-  | "fronting_fee"
-  | "notional"
-  | "pik"
-  | "amortization"
-  | "pre_payment"
-  | "revolving_draw"
-  | "revolving_repayment"
-  | "defaulted_notional"
-  | "recovery"
-  | "accrued_on_default"
-  | "protection_payment"
-  | "stub"
-  | "initial_margin_post"
-  | "initial_margin_return"
-  | "variation_margin_receive"
-  | "variation_margin_pay"
-  | "margin_interest"
-  | "collateral_substitution_in"
-  | "collateral_substitution_out"
-  | "derivative_settlement";
 /**
  * Unit of position measurement.
  *
@@ -903,7 +174,7 @@ export type CFKind =
 export type PositionUnit =
   | "units"
   | {
-      notional: Currency | null;
+      notional: _common.Currency | null;
     }
   | "face_value"
   | "percentage";
@@ -917,30 +188,6 @@ export type PositionUnit =
  * later dates.
  */
 export type CashflowFxPolicy = "cip_forward";
-/**
- * Meaning of the emitted schedule relative to pricing and waterfall policy.
- */
-export type CashflowRepresentation = "contractual" | "projected" | "placeholder" | "no_residual";
-/**
- * Collateral asset classes per BCBS-IOSCO standards.
- *
- * Asset classes determine baseline haircuts and eligibility criteria.
- * The BCBS-IOSCO framework specifies minimum haircuts by asset class.
- *
- * # Reference
- *
- * BCBS-IOSCO "Margin requirements for non-centrally cleared derivatives" (2020)
- * Annex A: Standardized haircut schedule `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`
- */
-export type CollateralAssetClass =
-  | "cash"
-  | "government_bonds"
-  | "agency_bonds"
-  | "covered_bonds"
-  | "corporate_bonds"
-  | "equity"
-  | "gold"
-  | "mutual_funds";
 /**
  * Declarative constraint specification.
  */
@@ -1045,13 +292,13 @@ export type MetricExpr =
 export type PositionFilter =
   | "all"
   | {
-      by_entity_id: Id;
+      by_entity_id: _common.Id;
     }
   | {
       by_attribute: AttributeTest;
     }
   | {
-      by_position_ids: Id[];
+      by_position_ids: _common.Id[];
     }
   | {
       not: PositionFilter;
@@ -1067,7 +314,7 @@ export type PositionFilter =
  */
 export type PerPositionMetric =
   | {
-      metric: MetricId;
+      metric: _common.MetricId;
     }
   | {
       custom_key: string;
@@ -1083,107 +330,9 @@ export type PerPositionMetric =
       constant: number;
     };
 /**
- * Strongly-typed metric identifier.
- *
- * Provides compile-time validation, autocomplete support, and safe refactoring
- * when metric names change. Covers bond, IRS, deposit, and risk metrics.
- *
- * See unit tests and `examples/` for usage.
- */
-export type MetricId = string;
-/**
  * Inequality/equality operator.
  */
 export type Inequality = "le" | "ge" | "eq";
-/**
- * Risk measure used when aggregating factor exposures.
- */
-export type RiskMeasure =
-  | "variance"
-  | "volatility"
-  | {
-      var: {
-        /**
-         * Confidence level in the open interval `(0.5, 1)`.
-         */
-        confidence: number;
-      };
-    }
-  | {
-      expected_shortfall: {
-        /**
-         * Confidence level in the open interval `(0.5, 1)`.
-         */
-        confidence: number;
-      };
-    };
-/**
- * Initial margin calculation methodology.
- *
- * Different methodologies are used depending on regulatory requirements,
- * product type, and whether trades are cleared or bilateral.
- *
- * # BCBS-IOSCO Standards
- *
- * For bilateral (uncleared) OTC derivatives, either SIMM or the regulatory
- * schedule approach may be used. SIMM is the industry standard for large
- * dealers due to its risk-sensitivity.
- */
-export type ImMethodology = "haircut" | "simm" | "schedule" | "clearing_house";
-/**
- * Margin call frequency.
- *
- * Determines how often margin calls are made and collateral is exchanged.
- * Industry standard for OTC derivatives is daily under BCBS-IOSCO rules.
- */
-export type MarginTenor = "daily" | "weekly" | "monthly" | "on_demand";
-/**
- * Seniority level for credit exposures.
- *
- * Order is **not** total — `SeniorSecured` is strictly senior to `Senior`,
- * `Subordinated`, and `Junior`, but the relative ordering of `Subordinated`
- * vs. `Junior` is jurisdiction-dependent. Do not rely on `Ord` semantics.
- */
-export type Seniority = "senior_secured" | "senior" | "subordinated" | "junior";
-/**
- * DRC sector classification.
- */
-export type DrcSector = "sovereign" | "corporate" | "local_government";
-/**
- * DRC seniority for LGD assignment.
- */
-export type DrcSeniority = "covered_bond" | "senior_unsecured" | "subordinated" | "equity";
-/**
- * Classification of a curve dependency's role.
- */
-export type CurveType = "discount" | "forward" | "hazard" | "inflation" | "base_correlation";
-/**
- * Stage of persisted artifact loading that produced a diagnostic.
- */
-export type LoadPhase = "parse" | "version" | "structure" | "semantic" | "hash" | "build";
-/**
- * Severity assigned to a persisted artifact diagnostic.
- */
-export type Severity = "error" | "warning";
-/**
- * Dividend payment specification.
- */
-export type Dividend =
-  | {
-      cash: number;
-    }
-  | {
-      proportional: number;
-    };
-/**
- * Coarse classification of an [`Error`] for host-language exception mapping.
- *
- * Language bindings map this three-way split onto their native exception
- * types (Python `KeyError` / `ValueError` / `RuntimeError`; JS error
- * `kind` of `"not_found"` / `"validation"` / `"computation"`), so the
- * partition is defined once here, by variant, never by message text.
- */
-export type ErrorKind = "not_found" | "validation" | "computation";
 /**
  * Mapping from an admitted simulation state component to an exact market target.
  */
@@ -1192,15 +341,15 @@ export type ExposureFactor =
       /**
        * Exact market curve identifier.
        */
-      curve_id: Id;
+      curve_id: _common.Id;
       /**
        * Discount or forward curve selected for the parallel move.
        */
-      curve_kind: CurveKind;
+      curve_kind: _common.CurveKind;
       /**
        * Explicit discount dependency when the curve's shock recipe requires it.
        */
-      discount_curve_id?: Id | null;
+      discount_curve_id?: _common.Id | null;
       kind: "rate";
       /**
        * Index into the selected process state vector.
@@ -1211,12 +360,12 @@ export type ExposureFactor =
       /**
        * Base currency in the simulation quote.
        */
-      base: Currency;
+      base: _common.Currency;
       kind: "fx";
       /**
        * Quote currency in the simulation quote.
        */
-      quote: Currency;
+      quote: _common.Currency;
       /**
        * Index into the selected process state vector.
        */
@@ -1227,489 +376,11 @@ export type ExposureFactor =
       /**
        * Exact market price identifier.
        */
-      price_id: Id;
+      price_id: _common.Id;
       /**
        * Index into the selected process state vector.
        */
       state: number;
-    };
-/**
- * Identifies a margin netting set.
- *
- * Instruments in the same netting set can offset each other for margin
- * calculation purposes. The netting set is typically defined by the
- * CSA agreement (bilateral) or by CCP membership (cleared) — these two
- * shapes are mutually exclusive, so the type encodes them as enum
- * variants rather than as a struct with two `Option<String>` fields
- * that could in principle both be set or both be unset.
- */
-export type NettingSetId =
-  | {
-      /**
-       * Counterparty identifier
-       */
-      counterparty_id: string;
-      /**
-       * CSA identifier
-       */
-      csa_id: string;
-      kind: "bilateral";
-    }
-  | {
-      /**
-       * CCP identifier (also used as the counterparty id)
-       */
-      ccp_id: string;
-      kind: "cleared";
-    };
-/**
- * Generator of the fractional increments consumed by `rough_bergomi` and
- * `cheyette_rough`.
- *
- * Serialized as an internally tagged object: `{"type": "volterra"}`. The
- * Hurst exponent always comes from the process parameters.
- *
- * Only `volterra` reproduces the published models: both are defined on the
- * Riemann-Liouville Volterra process, whose increments are not stationary.
- * `cholesky` and `windowed_conditional` drive the same recursion with true
- * fractional Brownian motion instead. Forwards are unchanged. Exact
- * fractional Brownian motion has the same marginal variance `t^(2H)`, so the
- * expected variance is unchanged too, but its autocovariance differs, so
- * smiles and path statistics differ. The windowed generator only
- * approximates the level variance once the path is longer than its window,
- * which biases the expected variance.
- *
- * The variants without settings are written `FbmSpec::Volterra {}` so that
- * the tagged object rejects unknown keys.
- *
- * # References
- *
- * - Hybrid scheme: `docs/REFERENCES.md#bennedsen-lunde-pakkanen-2017`
- * - Rough Bergomi: `docs/REFERENCES.md#bayer-friz-gatheral-2016`
- */
-export type FbmSpec =
-  | {
-      type: "volterra";
-    }
-  | {
-      type: "cholesky";
-    }
-  | {
-      /**
-       * Positive window length in steps, capped at the number of steps.
-       * Omitted selects `min(max(10, √n), 50)`.
-       */
-      near_field_size?: number | null;
-      type: "windowed_conditional";
-    };
-/**
- * Stochastic process to simulate, with its parameters.
- *
- * Serialized as an internally tagged object: `{"type": "gbm", "r": 0.03, ...}`.
- * Parameters are re-validated when [`simulate_paths`](super::simulate_paths) runs, so a spec read
- * from JSON cannot bypass the range checks of the Rust constructors.
- */
-export type ProcessSpec =
-  | {
-      /**
-       * Dividend/foreign rate (annual)
-       */
-      q: number;
-      /**
-       * Risk-free rate (annual)
-       */
-      r: number;
-      /**
-       * Volatility (annual)
-       */
-      sigma: number;
-      type: "gbm";
-    }
-  | {
-      /**
-       * Dividend schedule as `[time, dividend]` pairs. `time` is the
-       * ex-dividend time in years: strictly positive and distinct, in any
-       * order. A cash dividend is a non-negative amount in spot units and
-       * a proportional dividend a non-negative decimal fraction of spot.
-       */
-      dividends: [number, Dividend][];
-      /**
-       * Diffusion parameters between dividend dates. Set `q` to zero when
-       * every dividend is listed explicitly.
-       */
-      params: GbmParams;
-      type: "gbm_with_dividends";
-    }
-  | {
-      /**
-       * Per-asset parameters; the vector length is the state dimension.
-       */
-      assets: GbmParams[];
-      /**
-       * Row-major `n x n` correlation matrix of the driving Brownian
-       * motions; omitted means independent assets.
-       */
-      correlation?: number[] | null;
-      type: "multi_gbm";
-    }
-  | {
-      /**
-       * Constant drift per year.
-       */
-      mu: number;
-      /**
-       * Constant diffusion scale per square root year.
-       */
-      sigma: number;
-      type: "brownian";
-    }
-  | {
-      /**
-       * Row-major `n x n` correlation matrix of the driving Brownian
-       * motions; omitted means independent components.
-       */
-      correlation?: number[] | null;
-      /**
-       * Per-component drifts per year; the vector length is the state
-       * dimension.
-       */
-      mus: number[];
-      /**
-       * Per-component diffusion scales per square-root year, non-negative.
-       */
-      sigmas: number[];
-      type: "multi_brownian";
-    }
-  | {
-      /**
-       * Optional row-major `n x n` correlation matrix.
-       */
-      correlation?: number[] | null;
-      /**
-       * Mean-reversion speeds `κ_i` per year.
-       */
-      kappas: number[];
-      /**
-       * Diffusion scales `σ_i` per square root year.
-       */
-      sigmas: number[];
-      /**
-       * Long-run means `θ_i` in state units.
-       */
-      thetas: number[];
-      type: "multi_ou";
-    }
-  | (HullWhite1FParams & {
-      type: "hull_white_1f";
-      [k: string]: unknown;
-    })
-  | {
-      /**
-       * Mean reversion speed (κ)
-       */
-      kappa: number;
-      /**
-       * Volatility of volatility (σ)
-       */
-      sigma: number;
-      /**
-       * Long-term mean (θ)
-       */
-      theta: number;
-      type: "cir";
-    }
-  | {
-      /**
-       * Parameters of the unshifted CIR factor.
-       */
-      params: CirParams;
-      /**
-       * Shift values `φ` as decimal rates, one per entry of `shift_times`;
-       * each applies from its time until the next.
-       */
-      shift_curve: number[];
-      /**
-       * Strictly increasing shift start times in years. Times before the
-       * first entry use the first shift value.
-       */
-      shift_times: number[];
-      type: "cir_plus_plus";
-    }
-  | {
-      /**
-       * Mean reversion speed.
-       */
-      kappa: number;
-      /**
-       * Continuously compounded dividend or foreign yield as an annual decimal.
-       */
-      q: number;
-      /**
-       * Continuously compounded risk-free rate as an annual decimal.
-       */
-      r: number;
-      /**
-       * Spot-variance correlation.
-       */
-      rho: number;
-      /**
-       * Long-run variance.
-       */
-      theta: number;
-      type: "heston";
-      /**
-       * Initial variance.
-       */
-      v0: number;
-      /**
-       * Vol-of-vol.
-       */
-      vol_of_vol: number;
-    }
-  | {
-      /**
-       * Mean reversion speed for short-term deviation (κ_X)
-       */
-      kappa: number;
-      /**
-       * Constant risk-premium drift shift for the short-term factor (λ_X).
-       *
-       * Under the risk-neutral measure the short-term factor follows
-       * `dX = (−κ_X X − λ_X) dt + σ_X dW*` (Schwartz & Smith 2000): a constant
-       * drift shift at unchanged κ_X. Defaults to 0 (physical measure).
-       */
-      lambda_x?: number;
-      /**
-       * Drift of long-term trend (μ_Y)
-       */
-      mu_y: number;
-      /**
-       * Correlation between X and Y (ρ)
-       */
-      rho_xy: number;
-      /**
-       * Volatility of short-term component (σ_X)
-       */
-      sigma_x: number;
-      /**
-       * Volatility of long-term component (σ_Y)
-       */
-      sigma_y: number;
-      type: "schwartz_smith";
-    }
-  | {
-      /**
-       * Dividend yield or foreign rate, continuously compounded (annualized
-       * decimal).
-       */
-      q: number;
-      /**
-       * Risk-free rate, continuously compounded (annualized decimal).
-       */
-      r: number;
-      /**
-       * Local volatility `σ_loc(t, S)`: expiry axis in years from the
-       * simulation start, strike axis in spot price units. Flat outside its
-       * grid.
-       */
-      surface: LocalVolSurface;
-      type: "local_vol";
-    }
-  | {
-      /**
-       * Accrual factors τ_i = T_{i+1} − T_i (length N).
-       */
-      accrual_factors: number[];
-      /**
-       * Displacement per forward for negative-rate support (length N).
-       */
-      displacements: number[];
-      /**
-       * Initial forward rates F_i(0) from the curve (length N).
-       */
-      initial_forwards: number[];
-      /**
-       * Number of Brownian factors (2 or 3).
-       */
-      num_factors: number;
-      /**
-       * Number of forward rates (N).
-       */
-      num_forwards: number;
-      /**
-       * Tenor dates T_0, T_1, ..., T_N (N+1 dates, year fractions).
-       */
-      tenors: number[];
-      type: "lmm";
-      /**
-       * Piecewise-constant vol breakpoints (ascending, length M).
-       */
-      vol_times: number[];
-      /**
-       * Factor loadings λ_{i,k}(t) per forward, per time period.
-       *
-       * Outer: M+1 time periods.
-       * Inner: N forwards, each with up to 3 factor loadings.
-       */
-      vol_values: [number, number, number][][];
-    }
-  | {
-      /**
-       * Vol-of-vol scaling (η > 0).
-       */
-      eta: number;
-      /**
-       * Hurst exponent H ∈ (0, 0.5), typically 0.07–0.12 for equity indices.
-       */
-      hurst: HurstExponent;
-      /**
-       * Dividend yield (annual, continuously compounded).
-       */
-      q: number;
-      /**
-       * Risk-free rate (annual, continuously compounded).
-       */
-      r: number;
-      /**
-       * Spot-vol correlation ρ ∈ [-1, 1].
-       */
-      rho: number;
-      type: "rough_bergomi";
-      /**
-       * Initial forward variance curve ξ₀(t).
-       */
-      xi: ForwardVarianceCurve;
-    }
-  | {
-      /**
-       * Hurst exponent H ∈ (0, 0.5) — controls the roughness of the variance.
-       */
-      hurst: HurstExponent;
-      /**
-       * Mean reversion speed (κ > 0).
-       */
-      kappa: number;
-      /**
-       * Dividend yield (annual, continuously compounded).
-       */
-      q: number;
-      /**
-       * Risk-free rate (annual, continuously compounded).
-       */
-      r: number;
-      /**
-       * Spot–variance correlation ρ ∈ (−1, 1).
-       */
-      rho: number;
-      /**
-       * Long-run variance level (θ > 0).
-       */
-      theta: number;
-      type: "rough_heston";
-      /**
-       * Initial variance (v₀ > 0).
-       */
-      v0: number;
-      /**
-       * Volatility of variance — vol-of-vol (σᵥ > 0).
-       */
-      vol_of_vol: number;
-    }
-  | (CheyetteRoughVolParams & {
-      type: "cheyette_rough";
-      [k: string]: unknown;
-    });
-/**
- * Origin and time interpretation of a local volatility grid.
- */
-export type LocalVolGridKind = "explicit" | "pointwise" | "calibrated";
-export type Interpolation = "linear" | "constant_intervals";
-/**
- * Time-discretization scheme used to advance the process.
- */
-export type SchemeSpec = "default" | "euler" | "log_euler" | "milstein";
-/**
- * Simulation dates, as year fractions from the simulation start.
- */
-export type TimeGridSpec =
-  | {
-      /**
-       * Finite positive horizon in years.
-       */
-      expiry: number;
-      /**
-       * Positive number of steps.
-       */
-      num_steps: number;
-      type: "uniform";
-    }
-  | {
-      /**
-       * Strictly increasing finite times in years, starting at exactly
-       * `0.0`, with at least two entries.
-       */
-      times: number[];
-      type: "times";
-    };
-/**
- * A single market dependency extracted from an instrument.
- */
-export type MarketDependency =
-  | {
-      curve: {
-        /**
-         * Role played by the curve.
-         */
-        curve_type: CurveType;
-        /**
-         * Curve identifier.
-         */
-        id: Id;
-      };
-    }
-  | {
-      credit_curve: {
-        /**
-         * Curve identifier.
-         */
-        id: Id;
-      };
-    }
-  | {
-      spot: {
-        /**
-         * Spot identifier or ticker.
-         */
-        id: string;
-      };
-    }
-  | {
-      vol_surface: {
-        /**
-         * Surface identifier.
-         */
-        id: string;
-      };
-    }
-  | {
-      fx_pair: {
-        /**
-         * Base currency.
-         */
-        base: Currency;
-        /**
-         * Quote currency.
-         */
-        quote: Currency;
-      };
-    }
-  | {
-      series: {
-        /**
-         * Series identifier.
-         */
-        id: string;
-      };
     };
 /**
  * Availability reason for a position that contributes no supported ordinary quote rows.
@@ -1723,25 +394,25 @@ export type GirrQuoteSource =
       /**
        * Exact discount-curve identifier.
        */
-      curve_id: Id;
+      curve_id: _common.Id;
       kind: "discount";
     }
   | {
       /**
        * Exact term projection-curve identifier.
        */
-      curve_id: Id;
+      curve_id: _common.Id;
       kind: "projection";
     }
   | {
       /**
        * Discount representation of the OIS curve.
        */
-      discount_curve_id: Id;
+      discount_curve_id: _common.Id;
       /**
        * Projection representation of the same OIS curve.
        */
-      forward_curve_id: Id;
+      forward_curve_id: _common.Id;
       kind: "linked_ois";
     };
 /**
@@ -1753,7 +424,7 @@ export type MarketFactorKey =
         /**
          * Curve identifier matching [`CurveId`] in market data.
          */
-        id: Id;
+        id: _common.Id;
         /**
          * Curve kind (discount, forward, credit, or inflation).
          */
@@ -1761,10 +432,10 @@ export type MarketFactorKey =
       };
     }
   | {
-      base_correlation: Id;
+      base_correlation: _common.Id;
     }
   | {
-      credit_index: Id;
+      credit_index: _common.Id;
     }
   | {
       spot: string;
@@ -1777,11 +448,11 @@ export type MarketFactorKey =
         /**
          * Base currency.
          */
-        base: Currency;
+        base: _common.Currency;
         /**
          * Quote currency.
          */
-        quote: Currency;
+        quote: _common.Currency;
       };
     }
   | {
@@ -1803,57 +474,13 @@ export type PercentagePositionUnitWire = "percentage";
 export type NonPercentagePositionUnitWire =
   | NonPercentagePositionUnitName
   | {
-      notional: Currency | null;
+      notional: _common.Currency | null;
     };
 export type NonPercentagePositionUnitName = "units" | "face_value";
 /**
  * How to handle missing metrics for a position.
  */
 export type MissingMetricPolicy = "zero" | "exclude" | "strict";
-/**
- * Unit of a [`SensitivityStep`] market move; the sensitivity is a currency
- * amount per one such unit.
- */
-export type MoveUnit = "basis_point" | "vol_point" | "percent" | "price_unit";
-/**
- * SIMM credit sector for bucket assignment.
- *
- * Maps reference entities to ISDA SIMM credit qualifying buckets.
- * See ISDA SIMM v2.6 Table 2.
- */
-export type SimmCreditSector =
-  | "sovereign"
-  | "financial"
-  | "basic_materials"
-  | "consumer_goods"
-  | "technology_media"
-  | "health_care"
-  | "high_yield_sovereign"
-  | "high_yield_financial"
-  | "high_yield_basic_materials"
-  | "high_yield_consumer_goods"
-  | "high_yield_technology_media"
-  | "high_yield_health_care"
-  | "residual";
-/**
- * Risk classes for SIMM categorization.
- */
-export type SimmRiskClass =
-  "interest_rate" | "credit_qualifying" | "credit_non_qualifying" | "equity" | "commodity" | "fx";
-/**
- * An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,
- * otherwise one of the strings `"inf"`, `"-inf"` or `"nan"`.
- *
- * Contract types store plain `f64` fields with
- * `#[serde(with = "finstack_quant_core::wire::non_finite_f64")]` and name this
- * type in `#[schemars(with = ...)]`, so the generated schema describes the
- * sentinel strings the serializer actually writes.
- */
-export type NonFiniteF64Wire = number | NonFiniteSentinel;
-/**
- * Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.
- */
-export type NonFiniteSentinel = "inf" | "-inf" | "nan";
 /**
  * Optimization direction and target.
  */
@@ -1884,10 +511,6 @@ export type OptimizationStatus =
  * Sole supported portfolio-materialization contract marker.
  */
 export type PortfolioMaterializationSchema = "finstack_quant.portfolio_materialization/1";
-/**
- * Numeric schema revision for contracts whose sole supported revision is v1.
- */
-export type SchemaVersion = number;
 /**
  * Direction of a trade.
  */
@@ -1951,12 +574,12 @@ export type RequestedMetrics =
       [k: string]: unknown;
     }
   | {
-      metrics: MetricId[];
+      metrics: _common.MetricId[];
       mode: "standard_plus";
       [k: string]: unknown;
     }
   | {
-      metrics: MetricId[];
+      metrics: _common.MetricId[];
       mode: "only";
       [k: string]: unknown;
     };
@@ -1969,7 +592,7 @@ export type PositionChange =
       /**
        * Position identifier to remove from the scenario.
        */
-      position_id: Id;
+      position_id: _common.Id;
     }
   | {
       kind: "resize";
@@ -1980,25 +603,7 @@ export type PositionChange =
       /**
        * Position identifier to resize.
        */
-      position_id: Id;
-    };
-/**
- * Source of a per-position residual variance contribution.
- *
- * Distinguishes residuals derived from a credit factor model (where the
- * idiosyncratic adder is calibrated per issuer) from generic / unattributed
- * residual sources used by other decomposers.
- */
-export type ResidualContributionSource =
-  | {
-      /**
-       * Issuer whose idiosyncratic vol drives this residual contribution.
-       */
-      issuer_id: string;
-      kind: "from_credit_model";
-    }
-  | {
-      kind: "other";
+      position_id: _common.Id;
     };
 /**
  * What to compute at each replay step.
@@ -2008,34 +613,6 @@ export type ReplayMode = "pv_only" | "pv_and_pnl" | "full_attribution";
  * What to do when a single snapshot fails to revalue.
  */
 export type ReplayErrorPolicy = "strict" | "best_effort";
-/**
- * Why part of a position's risk is not in a decomposition.
- */
-export type UnmodelledReason =
-  | {
-      unmatched_dependency: {
-        /**
-         * The unmatched dependency, as its debug description.
-         */
-        dependency: string;
-      };
-    }
-  | {
-      undeclared_factor: {
-        /**
-         * The undeclared factor identifier.
-         */
-        factor_id: Id;
-      };
-    }
-  | {
-      uncalibrated_issuer: {
-        /**
-         * The position's issuer id; `None` when the instrument carries none.
-         */
-        issuer_id?: string | null;
-      };
-    };
 
 /**
  * One ordered sum of compatible contributions to a named metric.
@@ -2047,7 +624,7 @@ export interface AggregatedMetric {
   /**
    * Owner-declared unit family and economic shock for this group.
    */
-  basis: MetricBasis;
+  basis: _common.MetricBasis;
   /**
    * Aggregated values by entity
    */
@@ -2057,7 +634,7 @@ export interface AggregatedMetric {
   /**
    * Reporting currency for money measures. Factor quantities have no currency.
    */
-  currency?: Currency | null;
+  currency?: _common.Currency | null;
   /**
    * Metric identifier
    */
@@ -2065,7 +642,7 @@ export interface AggregatedMetric {
   /**
    * Applicable holdings without qualified contributions. Empty for a complete group.
    */
-  missing_positions?: Id[];
+  missing_positions?: _common.Id[];
   /**
    * Realized calendar-day horizon for a theta total.
    */
@@ -2075,20 +652,6 @@ export interface AggregatedMetric {
    */
   total: number;
   [k: string]: unknown;
-}
-/**
- * Unit and shock declaration for one emitted metric key. The key carries
- * the factor coordinates, and theta's companion supplies its horizon.
- */
-export interface MetricBasis {
-  /**
-   * How signed holding size and reporting FX apply to this output.
-   */
-  aggregation: MetricAggregation;
-  /**
-   * Financial experiment that must agree before amounts can be combined.
-   */
-  shock: ShockBasis;
 }
 /**
  * Portfolio-level allocation diagnostics.
@@ -2102,306 +665,6 @@ export interface AllocationDiagnostics {
    * Sum of allocation weights.
    */
   weights_sum: number;
-}
-/**
- * Report describing what happened during [`crate::ScenarioEngine::apply`].
- */
-export interface ApplicationReport {
-  /**
-   * Size of every market and instrument shock applied, in application
-   * order: one entry per accepted effect, so the entries reconcile with
-   * [`changes`](Self::changes) (every market target named there appears
-   * here at least once, and the instrument indices here union to
-   * `changes.changed_instrument_indices`).
-   *
-   * Statement-forecast operations, rate bindings and the time roll are not
-   * listed. Empty when the scenario applied no market or instrument shock,
-   * and on reports deserialized from JSON written before this field
-   * existed.
-   */
-  applied_shocks?: AppliedShock[];
-  /**
-   * Authoritative metadata describing the state changed by applied effects.
-   */
-  changes: ScenarioChangeManifest;
-  /**
-   * Number of direct (non-hierarchy) operations produced after hierarchy
-   * expansion and resolution-mode deduplication. No-match expansion and
-   * deduplication can make this smaller than `user_operations`. Because
-   * `operations_applied` counts effects rather than operations, the two
-   * counters are not directly comparable.
-   */
-  expanded_operations: number;
-  /**
-   * Audit stamp describing the numeric mode, rounding context, and FX
-   * policy under which the scenario was applied.
-   */
-  meta?: ResultsMeta | null;
-  /**
-   * Number of effects successfully applied to the execution context.
-   *
-   * One user-level operation can produce zero, one, or many effects after
-   * hierarchy expansion and target resolution. This low-level effect count
-   * is therefore not an operation-coverage ratio; inspect `changes` and
-   * `warnings` to determine which targets changed or were skipped.
-   */
-  operations_applied: number;
-  /**
-   * Roll-forward report from the Phase 0 `TimeRollForward` operation,
-   * when the scenario contained one. Carries the per-instrument carry
-   * decomposition and the new valuation date; instruments whose valuation
-   * failed during the roll are also surfaced as
-   * [`Warning::TimeRollInstrumentFailed`] entries in `warnings`.
-   */
-  time_roll?: RollForwardReport | null;
-  /**
-   * Number of user-provided `OperationSpec` entries in the scenario
-   * (before hierarchy expansion and deduplication).
-   */
-  user_operations: number;
-  /**
-   * Structured warnings generated during application (non-fatal).
-   */
-  warnings: Warning[];
-}
-/**
- * One shock the engine applied, in application order.
- *
- * [`ScenarioChangeManifest`] says *which* targets changed (deduplicated, for
- * cache invalidation); this says *by how much*. A target shocked by several
- * effects has one entry per effect.
- */
-export interface AppliedShock {
-  /**
-   * Market target or instruments the shock was applied to.
-   */
-  applies_to: AppliedShockTarget;
-  /**
-   * Stored level before and after the shock.
-   *
-   * Present only for scalar price targets
-   * ([`ScenarioMarketTarget::EquityPrice`]), where both levels are read
-   * from the market context around the mutation. Absent for FX, curves,
-   * surfaces and instruments.
-   */
-  level_change?: LevelChange | null;
-  /**
-   * Size, unit and shape of the shock.
-   */
-  shock: ShockMagnitude;
-}
-/**
- * Level of a scalar market value immediately before and after a shock.
- */
-export interface LevelChange {
-  /**
-   * Stored level after the shock, in the same units.
-   */
-  after: number;
-  /**
-   * Stored level before the shock, in the scalar's own units (the amount
-   * for a monetary price).
-   */
-  before: number;
-}
-/**
- * One requested curve-node shock, as written on the operation.
- */
-export interface ShockNode {
-  /**
-   * Tenor label of the node as supplied on the operation (for example `"5Y"`).
-   */
-  tenor: string;
-  /**
-   * Shock size requested at that tenor, in the enclosing
-   * [`ShockMagnitude::Nodes`] unit.
-   */
-  value: number;
-}
-/**
- * Authoritative change manifest produced while applying a scenario.
- *
- * Readers use the manifest to invalidate only the market factors and
- * instruments that actually changed, while `all_dirty` provides a
- * conservative escape hatch for changes that cannot be represented precisely.
- */
-export interface ScenarioChangeManifest {
-  /**
-   * Whether callers must conservatively treat every dependency as dirty.
-   *
-   * This is set for effective time rolls because date-sensitive values can
-   * change even when no explicit market or instrument target was mutated.
-   */
-  all_dirty: boolean;
-  /**
-   * Whether the execution context's effective valuation date changed.
-   */
-  as_of_changed: boolean;
-  /**
-   * Zero-based indices of portfolio instruments mutated in place.
-   */
-  changed_instrument_indices: number[];
-  /**
-   * Concrete market-data targets changed by applied effects.
-   */
-  market_targets: ScenarioMarketTarget[];
-}
-/**
- * Metadata bundle that accompanies valuation outputs.
- *
- * The metadata is intentionally small so it can be attached to reports and
- * downstream data stores for reproducibility and audit trails.
- */
-export interface ResultsMeta {
-  /**
-   * Optional FX policy applied by the computing layer (human-readable key).
-   */
-  fx_policy_applied?: string | null;
-  /**
-   * Numeric engine mode used to produce the results.
-   *
-   * Always [`NUMERIC_MODE_F64`] today; a plain string so result
-   * envelopes stay wire-compatible across host languages.
-   */
-  numeric_mode: string;
-  /**
-   * Whether the producing computation ran in parallel.
-   *
-   * Serial results omit the field entirely so existing payloads and golden
-   * files stay byte-identical.
-   */
-  parallel?: boolean;
-  /**
-   * Rounding context snapshot applied to IO boundaries.
-   */
-  rounding: RoundingContext;
-  /**
-   * Timestamp when result was computed (ISO 8601 format).
-   * Useful for audit trails and reproducibility.
-   */
-  timestamp?: string | null;
-  /**
-   * Finstack Quant library version used to produce the result.
-   */
-  version?: string | null;
-  [k: string]: unknown;
-}
-/**
- * Snapshot of active rounding settings used for result stamping.
- *
- * Instances are produced from a [`FinstackConfig`] via `RoundingContext::from` and persisted
- * alongside valuation results.
- */
-export interface RoundingContext {
-  /**
-   * Validated ingest scale snapshot by currency code, with values in `0..=28`.
-   */
-  ingest_scale_by_currency: {
-    [k: string]: number;
-  };
-  /**
-   * Explicitly selected rounding mode; absent when none was selected.
-   */
-  mode?: RoundingMode | null;
-  /**
-   * Validated output scale snapshot by currency code, with values in `0..=28`.
-   */
-  output_scale_by_currency: {
-    [k: string]: number;
-  };
-  /**
-   * Tolerance settings snapshot for floating-point comparisons.
-   */
-  tolerances?: ToleranceConfig;
-  /**
-   * Schema version for forward compatibility.
-   */
-  version: number;
-  [k: string]: unknown;
-}
-/**
- * Numerical tolerance configuration for floating-point comparisons.
- *
- * Provides the configurable epsilon for generic floating-point zero-checks.
- * The default is chosen to balance numerical stability with practical
- * precision requirements.
- */
-export interface ToleranceConfig {
-  /**
-   * Epsilon for generic floating-point comparisons (default: 1e-10).
-   *
-   * Used for general numerical comparisons where higher tolerance is acceptable.
-   */
-  generic_epsilon?: PositiveF64Wire;
-}
-/**
- * Report from time roll-forward operation.
- */
-export interface RollForwardReport {
-  /**
-   * Calendar days between `old_date` and `new_date`.
-   *
-   * Always a calendar-day span, including under
-   * [`TimeRollMode::BusinessDays`](crate::TimeRollMode::BusinessDays):
-   * the target date is business-day adjusted, but the span back to
-   * `old_date` is still calendar days. Downstream ACT/365F annualization
-   * depends on this.
-   */
-  days: number;
-  /**
-   * Instruments whose carry calculation failed but did not abort the roll.
-   */
-  failed_instruments: [string, string][];
-  /**
-   * Carry of each instrument over the roll, as `(instrument id, amount)`
-   * in input order, when instruments were supplied.
-   *
-   * One amount per instrument, in that instrument's PV currency:
-   * `PV(new_date) - PV(old_date) + period cash`, the valuations theta over
-   * the same window. Cash paid in another currency is converted at its
-   * payment-date FX rate. An instrument whose last payment falls inside
-   * the roll is valued at that date. The roll records crossed coupon
-   * fixings with existing observations taking priority, where theta keeps
-   * the opening projection; that is the one input in which the two differ.
-   */
-  instrument_carry: [string, Money][];
-  /**
-   * New as-of date after roll.
-   */
-  new_date: DateWire;
-  /**
-   * Original as-of date.
-   */
-  old_date: DateWire;
-  /**
-   * Sum of `instrument_carry` per PV currency, with no cross-currency
-   * conversion.
-   */
-  total_carry: {
-    [k: string]: Money;
-  };
-  [k: string]: unknown;
-}
-/**
- * Currency-tagged monetary amount with safe arithmetic.
- *
- * Values retain decimal precision independently of ISO 4217 display precision.
- *
- * When you need configurable rounding during ingestion, use
- * [`Money::new_with_config`].
- */
-export interface Money {
-  /**
-   * Monetary amount, carried on the wire as an exact decimal string rather
-   * than a JSON number so no precision is lost in transit. Construction with
-   * configuration applies the selected ingest scale; raw construction does not.
-   */
-  amount: DecimalWire;
-  /**
-   * ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-   * requires this to match; there is no implicit conversion.
-   */
-  currency: Currency;
 }
 /**
  * One asset's contribution to the specific (selection) effect.
@@ -2446,111 +709,6 @@ export interface AttributeTest {
   value: AttributeValue;
 }
 /**
- * Attribution metadata.
- *
- * Records methodology, dates, repricing count, and residual statistics.
- */
-export interface AttributionMeta {
-  /**
-   * Execution policy the attribution ran under (workspace
-   * policy-visibility invariant: results stamp the parallel flag).
-   * `None` for methods without a policy knob (metrics-based).
-   */
-  execution_policy?: ExecutionPolicy | null;
-  /**
-   * FX policy metadata (if FX conversions were applied).
-   */
-  fx_policy?: FxPolicyMeta | null;
-  /**
-   * Instrument identifier.
-   */
-  instrument_id: string;
-  /**
-   * Attribution method used.
-   */
-  method: AttributionMethod;
-  /**
-   * Diagnostic notes and warnings.
-   */
-  notes: string[];
-  /**
-   * Number of top-level valuation calls, including attempted carry-helper
-   * metric, flat-yield and funding valuations. Internal risk-metric bump
-   * valuations are not counted separately.
-   */
-  num_repricings: number;
-  /**
-   * Residual as a percentage of total P&L (`25.0` = 25%). `None` when
-   * total P&L is effectively zero under the rounding context, so the
-   * share is undefined (the absolute residual still applies), or when the
-   * residual could not be computed.
-   */
-  residual_pct?: number | null;
-  /**
-   * Rounding context used for calculations.
-   */
-  rounding: RoundingContext;
-  /**
-   * Start date (T₀).
-   */
-  t0: DateWire;
-  /**
-   * End date (T₁).
-   */
-  t1: DateWire;
-  /**
-   * Absolute tolerance for residual validation, in the currency of
-   * `total_pnl`; finite and non-negative.
-   */
-  tolerance_abs: number;
-  /**
-   * Relative tolerance for residual validation in **percent** of
-   * `|total_pnl|` (`0.1` means 0.1%); finite and non-negative.
-   */
-  tolerance_pct: number;
-}
-/**
- * Metadata describing the policy applied by the provider.
- *
- * Attach [`FxPolicyMeta`] to valuation results so auditors can understand how
- * FX conversions were sourced.
- */
-export interface FxPolicyMeta {
-  /**
-   * Free-form provenance or audit notes supplied by the provider.
-   */
-  notes: string;
-  /**
-   * Strategy the provider actually applied or was instructed to apply.
-   */
-  strategy: FxConversionPolicy;
-  /**
-   * Optional target currency stamped onto the resulting valuation.
-   */
-  target_currency?: Currency | null;
-}
-/**
- * Configuration for Taylor-based P&L attribution.
- */
-export interface TaylorAttributionConfig {
-  /**
-   * Credit spread bump size for CS01 computation (basis points).
-   */
-  credit_spread_bump_bp?: number;
-  /**
-   * Include second-order (gamma/convexity) terms.
-   */
-  include_gamma?: boolean;
-  /**
-   * Rate bump size for DV01 computation (basis points).
-   */
-  rate_bump_bp?: number;
-  /**
-   * Vol bump size for vega computation (absolute vol points, e.g. 0.01 = 1%).
-   */
-  vol_bump?: number;
-}
-/**
  * A book represents a folder-like organizational unit within a portfolio.
  *
  * Books can contain positions and/or child books, forming a hierarchical tree.
@@ -2574,11 +732,11 @@ export interface Book {
   /**
    * Child book IDs (for hierarchical organization)
    */
-  child_book_ids: Id[];
+  child_book_ids: _common.Id[];
   /**
    * Unique identifier for this book
    */
-  id: Id;
+  id: _common.Id;
   /**
    * Additional metadata
    */
@@ -2592,11 +750,11 @@ export interface Book {
   /**
    * Parent book identifier (None for root books)
    */
-  parent_id?: Id | null;
+  parent_id?: _common.Id | null;
   /**
    * Position IDs directly assigned to this book (non-recursive)
    */
-  position_ids: Id[];
+  position_ids: _common.Id[];
   /**
    * Book-level tags for grouping and filtering
    */
@@ -2671,7 +829,7 @@ export interface CalibrationQuoteCoordinate {
   /**
    * Contractual pillar of the original execution, after holiday adjustments.
    */
-  pillar_date: DateWire;
+  pillar_date: _common.DateWire;
   /**
    * Identifier of the authored market quote, without tenor normalization.
    */
@@ -2687,9 +845,9 @@ export interface CandidatePosition {
   attributes?: {
     [k: string]: AttributeValue;
   };
-  entity_id: Id;
-  id: Id;
-  instrument_spec: valuations.InstrumentJson;
+  entity_id: _common.Id;
+  id: _common.Id;
+  instrument_spec: _common.InstrumentJson;
   max_weight: number;
   min_weight: number;
   unit: PositionUnit;
@@ -2732,98 +890,6 @@ export interface CarinoLinkedAttribution {
   [k: string]: unknown;
 }
 /**
- * Detailed carry decomposition.
- *
- * When available, breaks carry into sub-components:
- * - **coupon_income**: Net cashflows (coupons, interest) received during the period
- * - **pull_to_par**: PV convergence toward par (time effect at flat yield)
- * - **roll_down**: Curve shape benefit from aging along a sloped curve
- * - **funding_cost**: Cost of financing the position
- *
- * Carry and endpoint P&L are both gross of financing:
- * `coupon_income + pull_to_par + roll_down = total`. Funding remains a
- * separately identified overlay; net financed carry is `total - funding_cost`.
- * Metrics-based attribution adds FundingCost back to the net CarryTotal metric.
- *
- * In metrics-based attribution, these fields are populated from pre-computed
- * carry decomposition metrics when available. In repricing-based attribution
- * methods, pull-to-par uses a flat curve that inverts the instrument's YTM
- * compounding convention, and `funding_cost` is isolated when a funding/repo
- * curve is configured and present on the carry market.
- *
- * `coupon_income` and `roll_down` are typed as [`SourceLine`] so that
- * callers with a `CreditFactorModel` may further split them into rates and
- * credit components.
- *
- * # Reference
- *
- * Bloomberg PORT decomposes carry into Carry (coupon/funding), Curve Roll-Down,
- * and Shift as distinct P&L components. `docs/REFERENCES.md#campisi-2000`
- */
-export interface CarryDetail {
-  /**
-   * Coupon/interest income received during the period (with optional
-   * rates / credit split).
-   */
-  coupon_income?: SourceLine | null;
-  /**
-   * Cost of financing the position. Pure rates, never split.
-   */
-  funding_cost?: Money | null;
-  /**
-   * PV convergence toward par (time effect at flat yield).
-   *
-   * The wire field is a single unsplit `Money` (v1 schema). When a
-   * `CreditFactorModel` drives the carry split, its rates / credit shares
-   * (same `s / (r + s)` ratio as `coupon_income`) enter
-   * [`CreditCarryDecomposition::rates_carry_total`] and
-   * [`CreditCarryDecomposition::credit_carry_total`], so those two totals
-   * partition [`CarryDetail::total`] exactly.
-   */
-  pull_to_par?: Money | null;
-  /**
-   * Curve shape benefit from aging along a sloped curve, with optional
-   * rates / credit split.
-   *
-   * This field includes slide/rolldown effects separate from pure pull-to-par.
-   * On repricing paths where the full split is unavailable, the price-carry
-   * residual is folded here so the partition invariant always holds.
-   */
-  roll_down?: SourceLine | null;
-  /**
-   * Gross carry P&L. Equals `CarryTotal + FundingCost` on the metrics-based
-   * path, or the repricing-based time drift plus coupons paid on the
-   * reprice paths. The populated sub-lines always partition this total.
-   */
-  total: Money;
-  [k: string]: unknown;
-}
-/**
- * One source-line of carry, optionally split into rates / credit components.
- *
- * Used for `CarryDetail.coupon_income` and `CarryDetail.roll_down`. When no
- * `CreditFactorModel` is supplied to attribution, `rates_part` and
- * `credit_part` are both `None` and `total` carries the canonical scalar
- * value. When a model is supplied, the two parts sum to `total` at
- * 1e-8 absolute tolerance.
- */
-export interface SourceLine {
-  /**
-   * Credit-only contribution (populated only when a credit factor model
-   * drove the split).
-   */
-  credit_part?: Money | null;
-  /**
-   * Rates-only contribution (populated only when a credit factor model
-   * drove the split).
-   */
-  rates_part?: Money | null;
-  /**
-   * Total signed amount for this line (always populated).
-   */
-  total: Money;
-}
-/**
  * Options for `aggregate_full_cashflows`.
  */
 export interface CashflowAggregationOptions {
@@ -2846,7 +912,7 @@ export interface CashflowExtractionIssue {
   /**
    * Underlying instrument type key.
    */
-  instrument_type: InstrumentType;
+  instrument_type: _common.InstrumentType;
   /**
    * Human-readable failure detail.
    */
@@ -2854,7 +920,7 @@ export interface CashflowExtractionIssue {
   /**
    * Position whose cashflow extraction was attempted.
    */
-  position_id: Id;
+  position_id: _common.Id;
   [k: string]: unknown;
 }
 /**
@@ -2913,327 +979,6 @@ export interface CellReturn {
   upper: number;
 }
 /**
- * Cheyette + rough stochastic volatility model parameters.
- *
- * Encapsulates all inputs required to define the Cheyette dynamics with a
- * rough vol driver. Serialization preserves both the base-volatility curve
- * and initial-forward curve; deserialization validates the complete model
- * through the same constructor used for market inputs.
- */
-export interface CheyetteRoughVolParams {
-  /**
-   * Vol-of-vol scaling (η > 0).
-   */
-  eta: number;
-  /**
-   * Hurst exponent H ∈ (0, 0.5) for the rough vol driver.
-   */
-  hurst: HurstExponent;
-  /**
-   * Mean reversion of the short rate (κ > 0).
-   */
-  kappa: number;
-  /**
-   * Time knots for the initial forward rate curve φ(t) = f(0, t).
-   */
-  phi_times: number[];
-  /**
-   * Value knots for the initial forward rate curve φ(t) = f(0, t).
-   */
-  phi_values: number[];
-  /**
-   * Correlation between rate and vol innovations ρ ∈ [-1, 1].
-   */
-  rho: number;
-  /**
-   * Base volatility term structure σ₀(t) for the rate process.
-   */
-  sigma_base: BaseVolatility;
-  [k: string]: unknown;
-}
-/**
- * Validated Hurst exponent H ∈ (0, 1).
- *
- * The Hurst exponent determines the roughness of fractional Brownian motion:
- *
- * - H < 0.5 — rough (anti-persistent increments)
- * - H = 0.5 — standard Brownian motion
- * - H > 0.5 — more regular paths with persistent increments
- */
-export interface HurstExponent {
-  h: number;
-}
-/**
- * CIR process parameters.
- */
-export interface CirParams {
-  /**
-   * Mean reversion speed (κ)
-   */
-  kappa: number;
-  /**
-   * Volatility of volatility (σ)
-   */
-  sigma: number;
-  /**
-   * Long-term mean (θ)
-   */
-  theta: number;
-}
-/**
- * Single collateral eligibility entry.
- *
- * Defines eligibility criteria and haircut for a specific type of collateral.
- */
-export interface CollateralEligibility {
-  /**
-   * Asset class
-   */
-  asset_class: CollateralAssetClass;
-  /**
-   * Concentration limit as fraction of total collateral (optional)
-   *
-   * E.g., 0.30 means max 30% of collateral can be this type.
-   */
-  concentration_limit?: number | null;
-  /**
-   * Additional FX haircut for currency mismatch (decimal)
-   *
-   * Applied when collateral currency differs from settlement currency.
-   */
-  fx_haircut_addon?: number;
-  /**
-   * Haircut as decimal (e.g., 0.02 = 2%)
-   */
-  haircut: number;
-  /**
-   * Remaining maturity constraints
-   */
-  maturity_constraints?: MaturityConstraints | null;
-  /**
-   * Minimum credit rating requirement (e.g., "A-", "BBB")
-   *
-   * If None, no rating constraint applies.
-   */
-  min_rating?: string | null;
-}
-/**
- * Maturity constraints for eligible collateral.
- *
- * Some CSAs restrict collateral based on remaining maturity to limit
- * duration risk in the collateral portfolio.
- */
-export interface MaturityConstraints {
-  /**
-   * Maximum remaining years to maturity (if any)
-   */
-  max_remaining_years?: number | null;
-  /**
-   * Minimum remaining years to maturity (if any)
-   */
-  min_remaining_years?: number | null;
-}
-/**
- * Per-factor breakdown of credit carry.
- */
-export interface CreditCarryByLevel {
-  /**
-   * Optional per-issuer adder breakdown (gated by
-   * `CreditFactorDetailOptions.include_per_issuer_adder`).
-   */
-  adder_by_issuer?: {
-    [k: string]: Money;
-  } | null;
-  /**
-   * Sum of issuer-specific adder carry contributions.
-   */
-  adder_total: Money;
-  /**
-   * Generic (PC) factor contribution to credit carry.
-   */
-  generic: Money;
-  /**
-   * One entry per hierarchy level, in spec order.
-   */
-  levels: LevelCarry[];
-  [k: string]: unknown;
-}
-/**
- * Carry contribution from a single hierarchy level.
- */
-export interface LevelCarry {
-  /**
-   * Optional per-bucket breakdown keyed by dotted bucket path.
-   */
-  by_bucket?: {
-    [k: string]: Money;
-  };
-  /**
-   * Human-readable level name (e.g. `"rating"`, `"region"`).
-   */
-  level_name: string;
-  /**
-   * Aggregate carry for this level across all buckets.
-   */
-  total: Money;
-  [k: string]: unknown;
-}
-/**
- * Factor-cut decomposition of carry under a calibrated `CreditFactorModel`.
- * Populated only when an `AttributionSpec.credit_factor_model` was supplied.
- * Purely additive — does not modify any existing field.
- *
- * # Reconciliation invariants (§7.4, all at 1e-8 absolute tolerance)
- *
- * With `w = s / (r + s)` the credit share used for the coupon split
- * (see `compute_carry_credit_split_and_decomposition`):
- *
- * - `rates_carry_total + credit_carry_total ≡ carry_detail.total` — the two
- *   legs partition the full carry, **including `pull_to_par`**, which is
- *   split on the same `w` (its wire field stays a single unsplit `Money`)
- * - `credit_carry_total ≡ Σ_lines SourceLine.credit_part + w × pull_to_par`
- *   (lines = coupon + roll)
- * - `credit_carry_total ≡ generic + Σ_levels(level.total) + adder_total`
- * - `rates_carry_total ≡ Σ_lines SourceLine.rates_part
- *   + (1 − w) × pull_to_par`
- * - `funding_cost` is a separate financing overlay outside both gross totals.
- *
- * # Attribution method coverage
- *
- * All four methods populate `carry_detail`: Parallel, Waterfall and Taylor
- * via `apply_total_return_carry` (theta + period economic cash, with financing
- * identified separately when configured), MetricsBased from the carry
- * decomposition metrics. `credit_carry_decomposition` is therefore emitted
- * on any path whose `carry_detail.coupon_income` is populated when a
- * `CreditFactorModel` is supplied — the decomposition logic is
- * method-agnostic.
- */
-export interface CreditCarryDecomposition {
-  /**
-   * Per-factor breakdown of `credit_carry_total`.
-   */
-  credit_by_level: CreditCarryByLevel;
-  /**
-   * Sum of credit components across split source lines.
-   */
-  credit_carry_total: Money;
-  /**
-   * Deterministic traceability id of the model used (matches
-   * `CreditFactorAttribution.model_id`).
-   */
-  model_id: string;
-  /**
-   * Sum of rates components across split source lines, minus funding cost.
-   */
-  rates_carry_total: Money;
-  [k: string]: unknown;
-}
-/**
- * Hierarchy-level decomposition of credit P&L, opt-in via
- * `AttributionSpec.credit_factor_model`.
- *
- * The reconciliation invariant
- *
- * ```text
- * generic_pnl + Σ_levels(level.total) + adder_pnl_total + curve_shape_pnl ≡ credit_curves_pnl
- * ```
- *
- * holds at absolute tolerance `1e-8` for both metrics-based and Taylor methods.
- * `curve_shape_pnl` is the non-parallel hazard-curve residual;
- * for a purely parallel credit move it is zero and the invariant reduces to
- * the historical `generic + Σ levels + adder` form.
- *
- * **Single-instrument scope**: when produced via the valuations-layer
- * per-instrument attribution wire (`metrics_based`, `taylor`), each call
- * processes a single instrument. Therefore `LevelPnl.by_bucket` will contain
- * at most one entry per call (the issuer's bucket at that level).
- * Portfolio-level multi-bucket aggregation is provided at the portfolio layer.
- */
-export interface CreditFactorAttribution {
-  /**
-   * Diagnostic: absolute magnitude of the per-issuer adder step P&L
-   * (`|adder_pnl_total|`). Surfaced so downstream consumers can detect
-   * when the adder is absorbing significant non-parallel curve moves.
-   * A `tracing::warn!` is also emitted by the cascade builder when the
-   * adder magnitude exceeds `credit_cascade::ADDER_MAGNITUDE_WARN_RATIO`
-   * of total credit P&L.
-   */
-  adder_magnitude?: Money | null;
-  /**
-   * Optional per-issuer adder breakdown (gated by
-   * `CreditFactorDetailOptions.include_per_issuer_adder`, default off).
-   */
-  adder_pnl_by_issuer?: {
-    [k: string]: Money;
-  } | null;
-  /**
-   * Total adder P&L: `Σ_i CS01_i × Δadder_i` (canonical signed CS01).
-   * This is the **parallel** issuer-idiosyncratic move only; non-parallel
-   * curve-shape risk is reported separately in [`Self::curve_shape_pnl`].
-   *
-   * **Degenerate (no factor observations) semantics**: when the market
-   * carries no scalar series for any credit factor, nothing about the
-   * issuer's spread move is identifiably systematic, so the entire
-   * parallel ΔS is routed here (generic and level components are zero).
-   */
-  adder_pnl_total: Money;
-  /**
-   * P&L attributed to the **non-parallel** part of the hazard-curve move
-   * (steepening / twist / term-structure roll) — the curve-shape residual.
-   *
-   * On the linear (MetricsBased / Taylor) wire the parallel steps are
-   * single-CS01 × Δbp products, so this closing residual also absorbs
-   * **spread convexity** of large parallel moves — read it as
-   * "non-parallel + higher-order", not pure curve shape, on that path.
-   * The reprice-based parallel/waterfall cascades distribute convexity
-   * into the steps via cumulative bumps.
-   *
-   * The reconciliation invariant is:
-   * `generic + Σ levels + adder + curve_shape ≡ credit_curves_pnl`.
-   */
-  curve_shape_pnl: Money;
-  /**
-   * P&L attributed to the generic (PC) credit factor:
-   * `Σ_i CS01_i × β_i^PC × ΔF_PC` (canonical signed CS01 = ∂PV/∂s,
-   * negative for long credit — no extra negation).
-   */
-  generic_pnl: Money;
-  /**
-   * One entry per [`finstack_quant_factor::credit::hierarchy::HierarchyDimension`]
-   * in the spec order recorded by the model's hierarchy.
-   */
-  levels: LevelPnl[];
-  /**
-   * Deterministic traceability ID for the calibrated model. Format:
-   * `format!("{}/{:016x}", model.as_of, fnv1a64(serde_json::to_string(model)))`.
-   */
-  model_id: string;
-  [k: string]: unknown;
-}
-/**
- * P&L contribution from a single hierarchy level.
- */
-export interface LevelPnl {
-  /**
-   * Optional per-bucket breakdown keyed by dotted bucket path
-   * (e.g. `"IG.EU.FIN"`). Empty when
-   * `CreditFactorDetailOptions.include_per_bucket_breakdown == false`.
-   */
-  by_bucket?: {
-    [k: string]: Money;
-  };
-  /**
-   * Human-readable level name (e.g. `"rating"`, `"region"`, `"sector"`,
-   * or a custom dimension key).
-   */
-  level_name: string;
-  /**
-   * Aggregate P&L for this level across all buckets.
-   */
-  total: Money;
-  [k: string]: unknown;
-}
-/**
  * Aggregated credit risk grouped by hierarchy level.
  */
 export interface CreditVolReport {
@@ -3256,7 +1001,7 @@ export interface CreditVolReport {
   /**
    * Risk measure used by the underlying decomposition.
    */
-  measure: RiskMeasure;
+  measure: _common.RiskMeasure;
   /**
    * Total risk under the selected measure.
    */
@@ -3300,209 +1045,12 @@ export interface PositionVolContribution {
   /**
    * Portfolio position identifier.
    */
-  position_id: Id;
+  position_id: _common.Id;
   /**
    * Sum of systematic and idiosyncratic contributions.
    */
   total: number;
   [k: string]: unknown;
-}
-/**
- * Detailed attribution for cross-factor interaction terms.
- */
-export interface CrossFactorDetail {
-  /**
-   * P&L by human-readable factor-pair label.
-   */
-  by_pair?: {
-    [k: string]: Money;
-  };
-  /**
-   * Total cross-factor P&L across all populated pairs.
-   */
-  total: Money;
-  [k: string]: unknown;
-}
-/**
- * Credit Support Annex specification (ISDA standard).
- *
- * The CSA governs the exchange of collateral between counterparties
- * for OTC derivatives. This specification captures all key commercial
- * terms needed for margin calculation and management.
- *
- * # ISDA Documentation
- *
- * This type represents terms from:
- * - ISDA 2016 Credit Support Annex for Variation Margin (VM CSA)
- * - ISDA 2018 Credit Support Annex for Initial Margin (IM CSA)
- *
- * # References
- *
- * - ISDA 2016 VM CSA: `docs/REFERENCES.md#isda-vm-csa-2016`
- * - ISDA 2018 IM CSA: `docs/REFERENCES.md#isda-im-csa-2018`
- * - BCBS-IOSCO uncleared margin framework: `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`
- */
-export interface CsaSpec {
-  /**
-   * Base currency for margin calculations.
-   *
-   * All exposures and collateral values are converted to this currency
-   * for netting and comparison with thresholds.
-   */
-  base_currency: Currency;
-  /**
-   * Contractual business-day calendar for calls and settlements.
-   */
-  calendar_id: string;
-  /**
-   * Discount curve ID for collateral valuation.
-   *
-   * Cash collateral is typically discounted at OIS/RFR rates.
-   * This curve should match the CSA's collateral interest rate.
-   */
-  collateral_curve_id: Id;
-  /**
-   * Eligible collateral schedule.
-   *
-   * Defines what collateral types are acceptable and associated haircuts.
-   */
-  eligible_collateral: EligibleCollateralSchedule;
-  /**
-   * CSA identifier (e.g., "USD-CSA-STANDARD", "COUNTERPARTY-XYZ-CSA")
-   */
-  id: string;
-  /**
-   * Initial margin parameters (optional).
-   *
-   * If None, no IM is exchanged (either not in scope for regulations
-   * or trade is cleared).
-   */
-  im_params?: ImParameters | null;
-  /**
-   * Variation margin parameters.
-   *
-   * Governs daily mark-to-market collateral exchange.
-   */
-  vm_params: VmParameters;
-}
-/**
- * Eligible collateral schedule with haircuts.
- *
- * Defines the complete set of collateral types accepted under a CSA
- * or margin agreement, along with associated haircuts and constraints.
- */
-export interface EligibleCollateralSchedule {
-  /**
-   * Default haircut for unlisted collateral (if accepted)
-   *
-   * If None, only explicitly listed collateral types are accepted.
-   */
-  default_haircut?: number | null;
-  /**
-   * List of eligible collateral types with haircuts
-   */
-  eligible: CollateralEligibility[];
-}
-/**
- * Initial margin parameters.
- *
- * Initial margin is collateral posted to cover potential future exposure (PFE)
- * during the close-out period following a default. IM is required for
- * non-centrally cleared derivatives under BCBS-IOSCO rules.
- *
- * # Margin Period of Risk (MPOR)
- *
- * The MPOR determines the horizon over which PFE is calculated:
- * - Standard: 10 business days for bilateral derivatives
- * - Reduced: 5 days for certain liquid products
- */
-export interface ImParameters {
-  /**
-   * IM calculation methodology.
-   *
-   * Options include SIMM, regulatory schedule, or CCP methodology.
-   */
-  methodology: ImMethodology;
-  /**
-   * Margin Period of Risk in business days.
-   *
-   * Standard is 10 days under BCBS-IOSCO. CCPs may use shorter periods.
-   */
-  mpor_days: number;
-  /**
-   * Minimum Transfer Amount for IM.
-   *
-   * Combined IM+VM MTA must not exceed €500,000 under BCBS-IOSCO.
-   */
-  mta: Money;
-  /**
-   * Whether IM must be held in a segregated account.
-   *
-   * Under BCBS-IOSCO, IM must be segregated with a third-party custodian
-   * to protect it in case of the collecting party's insolvency.
-   */
-  segregated: boolean;
-  /**
-   * Group-level IM threshold allocated to this CSA by the caller.
-   *
-   * BCBS-IOSCO permits €50M aggregate threshold at group level.
-   * Many large dealers operate with zero threshold by agreement.
-   */
-  threshold: Money;
-}
-/**
- * Variation margin parameters.
- *
- * These parameters govern the daily (or periodic) exchange of variation margin
- * under a CSA agreement. VM is exchanged to eliminate mark-to-market exposure.
- *
- * # ISDA CSA Standard Terms
- *
- * The 2016 VM CSA introduced standardized terms for variation margin:
- * - Zero threshold for in-scope entities
- * - Daily exchange with T+1 settlement
- * - Cash or highly liquid securities as collateral
- */
-export interface VmParameters {
-  /**
-   * Margin call frequency.
-   *
-   * Under BCBS-IOSCO, daily margin exchange is required.
-   */
-  frequency: MarginTenor;
-  /**
-   * Independent Amount (IA) / Additional Margin.
-   *
-   * Fixed collateral amount required regardless of exposure.
-   * Often used for credit enhancement or as a buffer.
-   */
-  independent_amount: Money;
-  /**
-   * Minimum Transfer Amount (MTA).
-   *
-   * Margin calls below MTA are not made. BCBS-IOSCO permits combined
-   * IM+VM MTA up to €500,000 equivalent.
-   */
-  mta: Money;
-  /**
-   * Rounding increment for margin amounts.
-   *
-   * Margin calls are typically rounded to the nearest multiple of this amount.
-   */
-  rounding: Money;
-  /**
-   * Settlement lag in business days (T+n).
-   *
-   * Standard is T+1 for VM under 2016 VM CSA.
-   */
-  settlement_lag: number;
-  /**
-   * Threshold amount below which no margin is exchanged.
-   *
-   * Under BCBS-IOSCO rules for covered entities, VM threshold must be zero.
-   * Legacy bilateral CSAs may have non-zero thresholds.
-   */
-  threshold: Money;
 }
 /**
  * Dated issuer identity and approved ordinary CSR risk bucket.
@@ -3511,7 +1059,7 @@ export interface CsrQuoteClassification {
   /**
    * Information cut of the supplied issuer, bucket and seniority assignment.
    */
-  as_of: DateWire;
+  as_of: _common.DateWire;
   /**
    * One-based prescribed non-securitisation CSR bucket.
    */
@@ -3519,7 +1067,7 @@ export interface CsrQuoteClassification {
   /**
    * Payment currency of the CDS spread and contractual claims.
    */
-  currency: Currency;
+  currency: _common.Currency;
   /**
    * Authoritative issuer identifier matching the executed calibration quotes.
    */
@@ -3527,7 +1075,7 @@ export interface CsrQuoteClassification {
   /**
    * Seniority of the funded reference claim.
    */
-  seniority: Seniority;
+  seniority: _common.Seniority;
   /**
    * Identifier of the classification evidence admitted for this date.
    */
@@ -3540,7 +1088,7 @@ export interface CsrQuoteDelta {
   /**
    * Portfolio valuation date for the classification and pricing.
    */
-  as_of: DateWire;
+  as_of: _common.DateWire;
   /**
    * Immutable original market fingerprint, before center or quote replay.
    */
@@ -3560,7 +1108,7 @@ export interface CsrQuoteDelta {
   /**
    * Ordinary non-securitisation credit spread aggregation inputs.
    */
-  sensitivities: FrtbSensitivities;
+  sensitivities: _common.FrtbSensitivities;
   /**
    * Qualified issuer, currency, seniority, curve and exact quote evidence.
    */
@@ -3574,7 +1122,7 @@ export interface CsrQuoteRisk {
   /**
    * Issuer spread curve that was rebuilt on the selected quote.
    */
-  curve_id: Id;
+  curve_id: _common.Id;
   /**
    * Position changes with the held reporting FX evidence.
    */
@@ -3592,11 +1140,11 @@ export interface RegulatoryQuoteReprice {
   /**
    * Baseline value on the held valuation basis in the instrument's currency.
    */
-  center_native: Money;
+  center_native: _common.Money;
   /**
    * Owner of the position within the trading book.
    */
-  entity_id: Id;
+  entity_id: _common.Id;
   /**
    * Held reporting FX rate in units of reporting currency per native unit.
    * Absent when the currencies match.
@@ -3614,11 +1162,11 @@ export interface RegulatoryQuoteReprice {
   /**
    * Signed upward reprice difference in instrument currency per basis point.
    */
-  pnl_native_per_bp: Money;
+  pnl_native_per_bp: _common.Money;
   /**
    * Position whose risk is represented, after applying its signed quantity.
    */
-  position_id: Id;
+  position_id: _common.Id;
   /**
    * Signed scaling from the instrument price to the held position.
    */
@@ -3626,120 +1174,7 @@ export interface RegulatoryQuoteReprice {
   /**
    * Value on the same basis after an upward one-basis-point quote replay.
    */
-  shocked_native: Money;
-  [k: string]: unknown;
-}
-/**
- * FRTB sensitivity inputs organized by risk class.
- *
- * Compared to `SimmSensitivities`, this struct adds:
- * - GIRR inflation and cross-currency basis risk factors
- * - CSR securitization sub-type separation
- * - Curvature shock direction (up/down) per risk factor
- * - Bucket assignment metadata required for FRTB aggregation
- */
-export interface FrtbSensitivities {
-  base_currency: Currency;
-  commodity_curvature: [string, number, number, number][];
-  commodity_delta: [string, number, string, string, number][];
-  commodity_vega: [string, number, string, number][];
-  csr_nonsec_curvature: [string, number, number, number][];
-  csr_nonsec_delta: [string, number, string, string, number][];
-  csr_nonsec_vega: [string, number, string, number][];
-  csr_sec_ctp_curvature: [string, number, number, number][];
-  csr_sec_ctp_delta: [string, number, string, string, number][];
-  csr_sec_ctp_vega: [string, number, string, number][];
-  csr_sec_nonctp_curvature: [string, number, number, number][];
-  csr_sec_nonctp_delta: [string, number, string, string, number][];
-  csr_sec_nonctp_vega: [string, number, string, number][];
-  drc_positions: DrcPosition[];
-  equity_curvature: [string, number, number, number][];
-  equity_delta: [string, number, number][];
-  equity_repo_delta: [string, number, number][];
-  equity_vega: [string, number, string, number][];
-  fx_curvature: [Currency, Currency, number, number][];
-  fx_delta: [Currency, Currency, number][];
-  fx_vega: [Currency, Currency, string, number][];
-  girr_curvature: [Currency, number, number][];
-  girr_delta: [Currency, Id, string, number][];
-  girr_inflation_delta: [Currency, number][];
-  girr_vega: [Currency, string, string, number][];
-  girr_xccy_basis_delta: [Currency, number][];
-  rrao_exotic_notionals: RraoPosition[];
-}
-/**
- * A position subject to the Default Risk Charge.
- *
- * Per MAR22.9, gross JTD for a position is:
- *
- * ```text
- * long:  gross = max(LGD * notional + P&L, 0)
- * short: gross = min(LGD * notional + P&L, 0)
- * ```
- *
- * where the `P&L` term captures any mark-to-market adjustment already
- * reflected in the trading-book valuation (e.g. an underwater long bond
- * has a small negative `P&L` that reduces the exposed JTD). `jtd_amount`
- * represents the signed *notional* (positive = long, negative = short);
- * `FrtbSbaEngine` multiplies by [`DrcSeniority`]
- * LGD and then applies the `pnl_adjustment` and the sign-preserving floor.
- */
-export interface DrcPosition {
-  /**
-   * Issuer identifier.
-   */
-  issuer: string;
-  /**
-   * Signed JTD *notional* (positive = long, negative = short). Does
-   * **not** include the LGD multiplier — `FrtbSbaEngine` applies LGD.
-   */
-  jtd_amount: number;
-  /**
-   * Residual contractual maturity in years; scaled into [0.25, 1.0] for JTD.
-   * Cash equities use the elected three-month or greater-than-one-year horizon.
-   */
-  maturity_years: number;
-  /**
-   * Mark-to-market / P&L adjustment from MAR22.9. Default 0. Add a
-   * negative value for a long position with unrealised loss so the
-   * gross JTD is correctly floored at zero when the mark-down already
-   * exceeds `LGD * notional`.
-   */
-  pnl_adjustment?: number;
-  /**
-   * Credit rating bucket (1-based per FRTB specification).
-   */
-  rating_bucket: number;
-  /**
-   * Sector for DRC bucket assignment.
-   */
-  sector: DrcSector;
-  /**
-   * Seniority for LGD determination.
-   */
-  seniority: DrcSeniority;
-}
-/**
- * A position subject to the Residual Risk Add-On.
- *
- * RRAO applies to exotic instruments whose risks are not adequately
- * captured by the delta/vega/curvature framework -- instruments with
- * gap risk, correlation risk, or behavioral risk.
- */
-export interface RraoPosition {
-  /**
-   * Instrument identifier.
-   */
-  instrument_id: string;
-  /**
-   * Whether the instrument bears exotic underlying risk (1.0% weight)
-   * or other residual risk (0.1% weight).
-   */
-  is_exotic: boolean;
-  /**
-   * Gross notional amount.
-   */
-  notional: number;
+  shocked_native: _common.Money;
   [k: string]: unknown;
 }
 /**
@@ -3753,7 +1188,7 @@ export interface CsrQuoteSource {
   /**
    * Exact hazard curve in the issuer market.
    */
-  curve_id: Id;
+  curve_id: _common.Id;
   /**
    * One executed coordinate per prescribed CSR vertex.
    */
@@ -3774,68 +1209,12 @@ export interface DatedCashflow {
   /**
    * Cashflow date.
    */
-  date: DateWire;
+  date: _common.DateWire;
 }
 export interface DegradedPosition {
   message: string;
   position_id: string;
   [k: string]: unknown;
-}
-/**
- * One structured finding produced while loading a persisted artifact.
- *
- * Field names and enum representations are a persisted JSON contract. Unknown
- * fields are rejected during deserialization.
- */
-export interface Diagnostic {
-  /**
-   * Version found in the payload, when one was present.
-   */
-  actual_version?: number | null;
-  /**
-   * Canonical artifact digest, including its algorithm prefix, when available.
-   */
-  artifact_hash?: string | null;
-  /**
-   * Stable machine-readable code, such as `"contract/version-unsupported"`.
-   */
-  code: string;
-  /**
-   * Stable persisted contract identifier, when the finding is contract-specific.
-   */
-  contract?: string | null;
-  /**
-   * Version expected by the loader, when version context is available.
-   */
-  expected_version?: number | null;
-  /**
-   * Instrument identifier associated with the finding, when available.
-   */
-  instrument_id?: string | null;
-  /**
-   * Human-readable explanation with source details such as parse line and column.
-   */
-  message: string;
-  /**
-   * Loading stage that produced the finding.
-   */
-  phase: LoadPhase;
-  /**
-   * JSON Pointer locating the finding in the source document, when known.
-   */
-  pointer?: string | null;
-  /**
-   * Portfolio-position identifier associated with the finding, when available.
-   */
-  position_id?: string | null;
-  /**
-   * Storage revision identifier associated with the artifact, when available.
-   */
-  revision_id?: string | null;
-  /**
-   * Whether the finding is fatal or recoverable.
-   */
-  severity: Severity;
 }
 /**
  * A single external cashflow within a TWRR sub-period.
@@ -3882,7 +1261,7 @@ export interface Entity {
   /**
    * Unique identifier for the entity
    */
-  id: Id;
+  id: _common.Id;
   /**
    * Additional metadata
    */
@@ -4002,11 +1381,11 @@ export interface ExposureCashVm {
    * Settled cash at the valuation cut before the first modeled call.
    * Positive means held and negative means posted.
    */
-  opening_settled: Money;
+  opening_settled: _common.Money;
   /**
    * Terms of the named bilateral agreement in the reporting currency.
    */
-  terms: CsaSpec;
+  terms: _common.CsaSpec;
 }
 /**
  * Dated simulated market states, factor mappings, legal scope and optional cash collateral.
@@ -4020,7 +1399,7 @@ export interface ExposureSimulationConfig {
   /**
    * Observation calendar dates, including the portfolio valuation date.
    */
-  dates: DateWire[];
+  dates: _common.DateWire[];
   /**
    * Explicit selection and units of each market factor to simulate.
    */
@@ -4028,7 +1407,7 @@ export interface ExposureSimulationConfig {
   /**
    * Structural counterparty and agreement scope for the supplied positions.
    */
-  netting_set: NettingSetId;
+  netting_set: _common.NettingSetId;
   /**
    * Identifier of the authoritative record admitting the supplied book.
    */
@@ -4042,155 +1421,7 @@ export interface ExposureSimulationConfig {
    * the ACT/365 Fixed observation dates. Unmapped state channels remain
    * internal to the process, such as variance driving the equity spot.
    */
-  simulation: PathSimulationSpec;
-}
-/**
- * Complete, serializable description of one path simulation.
- */
-export interface PathSimulationSpec {
-  /**
-   * Emit an antithetic partner after each path, driven by the negated
-   * normal draws of the same stream.
-   */
-  antithetic?: boolean;
-  /**
-   * Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;
-   * omitted selects `volterra`, the generator the pricers use. Setting it
-   * for any other process is a validation error.
-   */
-  fbm?: FbmSpec | null;
-  /**
-   * State at time zero, in the layout documented on the [`ProcessSpec`]
-   * variant. Heston and rough Heston take only spot here and use their
-   * own `v0` for the starting variance.
-   */
-  initial_state: number[];
-  /**
-   * Number of independent random streams, in `1..=100_000`. Each stream
-   * yields one path, or two when `antithetic` is set.
-   */
-  num_paths: number;
-  /**
-   * Process and parameters.
-   */
-  process: ProcessSpec;
-  /**
-   * Discretization scheme; defaults to the process's canonical scheme.
-   */
-  scheme?: SchemeSpec;
-  /**
-   * Root seed of the Philox generator. The same spec always reproduces the
-   * same paths bit for bit.
-   */
-  seed: number;
-  /**
-   * Simulation dates.
-   */
-  time_grid: TimeGridSpec;
-}
-/**
- * Geometric Brownian Motion parameters.
- */
-export interface GbmParams {
-  /**
-   * Dividend/foreign rate (annual)
-   */
-  q: number;
-  /**
-   * Risk-free rate (annual)
-   */
-  r: number;
-  /**
-   * Volatility (annual)
-   */
-  sigma: number;
-}
-/**
- * Validated Hull-White one-factor process parameters.
- */
-export interface HullWhite1FParams {
-  kappa: number;
-  theta_curve: number[];
-  theta_times: number[];
-  volatility: PiecewiseConstantCurve;
-  [k: string]: unknown;
-}
-/**
- * A finite, right-continuous piecewise-constant curve.
- */
-export interface PiecewiseConstantCurve {
-  /**
-   * @minItems 1
-   */
-  times: [number, ...number[]];
-  /**
-   * @minItems 1
-   */
-  values: [number, ...number[]];
-}
-/**
- * Local volatility surface `σ_loc(T, K)` on a rectangular expiry-by-strike
- * grid. Explicit and pointwise grids interpolate bilinearly. Premium-calibrated
- * rows are constant across each preceding tenor interval and linear in strike.
- * Outside the grid the nearest boundary value applies.
- *
- * # Invariants
- *
- * - Expiries and strikes are finite and strictly increasing; expiries are
- *   non-negative and strikes positive.
- * - There is one finite, non-negative local volatility per grid node, stored
- *   row-major with the expiry as the slow axis.
- *
- * Deserialization enforces the same invariants.
- */
-export interface LocalVolSurface {
-  /**
-   * Calibration carry basis indexed by time: inception spot followed by one outright forward per tenor.
-   */
-  calibration_forwards?: number[] | null;
-  /**
-   * Expiry axis in years, strictly increasing and non-negative.
-   */
-  expiries: number[];
-  /**
-   * Source and time interpolation policy.
-   */
-  kind: LocalVolGridKind;
-  /**
-   * Local volatilities as annualized decimals, finite and non-negative,
-   * row-major: `local_vols[expiry_index * strikes.len() + strike_index]`.
-   */
-  local_vols: number[];
-  /**
-   * Strike axis in price units of the underlying, strictly increasing and
-   * positive.
-   */
-  strikes: number[];
-}
-/**
- * Forward variance curve ξ₀(t) for rough volatility models.
- *
- * Represents `ξ₀(t) = E^Q[V_t | F₀]`, expected instantaneous variance under
- * the consuming model's pricing measure. Values are supplied or calibrated by
- * the caller. The integral sets the model's expected accumulated variance.
- *
- * Differencing ATM implied total variance is an optional proxy, not an exact
- * variance-swap bootstrap. This type interpolates the supplied curve; it does
- * not perform market calibration.
- */
-export interface ForwardVarianceCurve {
-  /**
-   * Interpolation contract used by the constructor.
-   */
-  interpolation: Interpolation;
-  /**
-   * Point times or interval ends (strictly increasing year fractions).
-   */
-  times: number[];
-  /**
-   * Point samples or constant interval variances (all nonnegative).
-   */
-  values: number[];
+  simulation: _common.PathSimulationSpec;
 }
 /**
  * Assignment results for a portfolio-level factor mapping pass.
@@ -4217,11 +1448,11 @@ export interface PositionAssignment {
   /**
    * Matched `(dependency, factor_id, beta)` triples for this position.
    */
-  mappings: [MarketDependency, Id, number][];
+  mappings: [_common.MarketDependency, _common.Id, number][];
   /**
    * Portfolio position identifier.
    */
-  position_id: Id;
+  position_id: _common.Id;
   [k: string]: unknown;
 }
 /**
@@ -4231,11 +1462,11 @@ export interface UnmatchedEntry {
   /**
    * Dependency that could not be matched.
    */
-  dependency: MarketDependency;
+  dependency: _common.MarketDependency;
   /**
    * Portfolio position identifier.
    */
-  position_id: Id;
+  position_id: _common.Id;
   [k: string]: unknown;
 }
 /**
@@ -4324,33 +1555,6 @@ export interface FactorBrinsonResult {
   selection: number;
 }
 /**
- * Contribution of a single factor to portfolio risk.
- *
- * See [`RiskDecomposition`] for the sign convention applied to each field.
- */
-export interface FactorContribution {
-  /**
-   * Absolute contribution of the factor to the chosen risk measure.
-   * Sign follows the measure's convention.
-   */
-  absolute_risk: number;
-  /**
-   * Identifier of the factor being reported.
-   */
-  factor_id: Id;
-  /**
-   * Marginal sensitivity of portfolio risk to the factor. Same sign
-   * convention as `absolute_risk`.
-   */
-  marginal_risk: number;
-  /**
-   * Contribution expressed as a share of total portfolio risk. Dimensionless,
-   * non-negative for standard long-risk portfolios (signs of numerator and
-   * denominator cancel).
-   */
-  relative_risk: number;
-}
-/**
  * Base/after delta for a single factor contribution.
  */
 export interface FactorContributionDelta {
@@ -4361,7 +1565,7 @@ export interface FactorContributionDelta {
   /**
    * Factor identifier whose contribution changed.
    */
-  factor_id: Id;
+  factor_id: _common.Id;
   /**
    * Relative change in the reported risk contribution.
    */
@@ -4375,11 +1579,11 @@ export interface FactorPnlProfile {
   /**
    * Reporting currency of all per-position P&L amounts.
    */
-  base_currency: Currency;
+  base_currency: _common.Currency;
   /**
    * Identifier of the shocked factor.
    */
-  factor_id: Id;
+  factor_id: _common.Id;
   /**
    * Ordered position identifiers indexing the inner `position_pnls` axis.
    */
@@ -4404,11 +1608,11 @@ export interface FiAttributionConfig {
   /**
    * Reporting currency of returns, opening marks and annual cash coupon income.
    */
-  currency: Currency;
+  currency: _common.Currency;
   /**
    * Closing valuation date strictly after the opening date.
    */
-  end: DateWire;
+  end: _common.DateWire;
   /**
    * Unique, explicitly ordered sector labels. Include any cash and financing buckets.
    */
@@ -4416,7 +1620,7 @@ export interface FiAttributionConfig {
   /**
    * Opening valuation date whose observable holdings and rates set the attribution basis.
    */
-  start: DateWire;
+  start: _common.DateWire;
 }
 /**
  * The common return, valuation, FX and fee conventions for the two sides.
@@ -4606,7 +1810,7 @@ export interface FiPositionSnapshot {
   /**
    * Opening annual cash coupon income in the same currency as the positive mark.
    */
-  annual_coupon: Money;
+  annual_coupon: _common.Money;
   /**
    * Position identifier unique on its side of the report.
    */
@@ -4614,7 +1818,7 @@ export interface FiPositionSnapshot {
   /**
    * Positive magnitude of the opening market value in reporting currency.
    */
-  opening_market_value: Money;
+  opening_market_value: _common.Money;
   /**
    * Sector label on the declared sector axis.
    */
@@ -4634,7 +1838,7 @@ export interface FiPositionSnapshot {
   /**
    * Exact signed fraction of net opening capital, summing to one per side.
    */
-  weight: DecimalWire;
+  weight: _common.DecimalWire;
 }
 /**
  * Matched observations and opening normalized price sensitivity for one Campisi leg.
@@ -4758,25 +1962,12 @@ export interface FrtbUnmappedPosition {
   /**
    * Original position identifier in the portfolio.
    */
-  position_id: Id;
+  position_id: _common.Id;
   /**
    * Classification of why this position supplies no rows.
    */
   reason: OrdinaryDeltaStatus;
   [k: string]: unknown;
-}
-/**
- * FX pair identifier using base/quote currency ordering.
- */
-export interface FxPair {
-  /**
-   * Base currency (numerator).
-   */
-  base: Currency;
-  /**
-   * Quote currency (denominator).
-   */
-  quote: Currency;
 }
 /**
  * Ordinary GIRR regulatory inputs and their signed position-level quote reprices.
@@ -4785,7 +1976,7 @@ export interface GirrQuoteDelta {
   /**
    * Valuation date held fixed across all reprices.
    */
-  as_of: DateWire;
+  as_of: _common.DateWire;
   /**
    * Content fingerprint of the center market, including its calibration evidence.
    */
@@ -4805,7 +1996,7 @@ export interface GirrQuoteDelta {
   /**
    * Aggregation inputs for the ordinary yield-curve component of GIRR.
    */
-  sensitivities: FrtbSensitivities;
+  sensitivities: _common.FrtbSensitivities;
   [k: string]: unknown;
 }
 /**
@@ -4833,11 +2024,11 @@ export interface GirrQuoteTarget {
   /**
    * Risk currency used to bucket the factor, independent of PV currency.
    */
-  risk_currency: Currency;
+  risk_currency: _common.Currency;
   /**
    * Exact grouping ID for this yield curve, preserving the regulated subcurve.
    */
-  risk_curve_id: Id;
+  risk_curve_id: _common.Id;
   /**
    * Curve representation, roles, and dependency replay basis.
    */
@@ -4995,35 +2186,6 @@ export interface GridPosition {
   weight: number;
 }
 /**
- * One-way IM collateral account after applying the CSA's allocated threshold.
- *
- * IM remains separate from VM. Segregation determines the custody requirement;
- * it does not discount gross model risk or allow the account to offset VM.
- */
-export interface ImCollateralResult {
-  /**
-   * Existing nonnegative collateral balance in this one-way IM account.
-   */
-  current_collateral: Money;
-  /**
-   * Gross model IM after MPOR adjustment, before contractual thresholds.
-   */
-  gross_initial_margin: Money;
-  /**
-   * Target collateral balance, max(gross IM minus allocated CSA threshold, 0).
-   */
-  required_collateral: Money;
-  /**
-   * True requires separate custody with no reuse to satisfy VM obligations.
-   */
-  segregated: boolean;
-  /**
-   * Signed transfer: positive posts additional IM, negative returns excess.
-   * Absolute transfers strictly below MTA are zero; equality triggers transfer.
-   */
-  transfer: Money;
-}
-/**
  * One unique, content-addressed instrument artifact.
  */
 export interface InstrumentArtifact {
@@ -5038,85 +2200,11 @@ export interface InstrumentArtifact {
   /**
    * Optional producer dependency claim, checked against runtime extraction.
    */
-  dependencies?: MarketDependencies | null;
+  dependencies?: _common.MarketDependencies | null;
   /**
    * Full typed, strict instrument envelope.
    */
-  envelope: valuations.InstrumentEnvelope;
-}
-/**
- * Unified dependency container for instrument market data requirements.
- */
-export interface MarketDependencies {
-  /**
-   * Credit-index aggregates resolved through `MarketContext::get_credit_index`.
-   *
-   * These identifiers are distinct from direct hazard-curve IDs because a
-   * credit index also carries base correlation and optional issuer curves.
-   */
-  credit_index_ids?: Id[];
-  /**
-   * Curve dependencies grouped by type.
-   */
-  curves: InstrumentCurves;
-  /**
-   * FX pairs required for pricing (spot matrices).
-   */
-  fx_pairs: FxPair[];
-  /**
-   * Scalar market-value identifiers resolved through `MarketContext::get_price`.
-   *
-   * This includes tradable spots and non-price unitless scalars such as
-   * continuous dividend yields. [`Self::series_ids`] is reserved for
-   * `MarketContext::get_series` dependencies.
-   */
-  market_scalar_ids: string[];
-  /**
-   * Scalar time series identifiers (e.g., OHLC price series for realized variance).
-   */
-  series_ids: string[];
-  /**
-   * Typed volatility dependencies in deterministic insertion order.
-   */
-  volatility_dependencies: VolatilityDependency[];
-}
-/**
- * Collection of curves used by an instrument, categorized by market role.
- */
-export interface InstrumentCurves {
-  /**
-   * Credit/hazard curves used by the instrument.
-   */
-  credit_curves: Id[];
-  /**
-   * Discount curves used by the instrument (including primary and foreign).
-   */
-  discount_curves: Id[];
-  /**
-   * Forward/projection curves used by the instrument.
-   */
-  forward_curves: Id[];
-  /**
-   * Inflation curves or published inflation indices used by the instrument.
-   */
-  inflation_curves: Id[];
-}
-/**
- * A volatility-surface dependency with the context needed for diagnostics.
- */
-export interface VolatilityDependency {
-  /**
-   * Optional contractual strike used by local volatility diagnostics.
-   */
-  reference_strike?: number | null;
-  /**
-   * Optional market-scalar id of the underlying spot paired with the surface.
-   */
-  spot_id?: Id | null;
-  /**
-   * Volatility surface identifier.
-   */
-  vol_surface_id: Id;
+  envelope: _common.InstrumentEnvelope;
 }
 /**
  * Result of geometrically linking sub-period returns.
@@ -5202,7 +2290,7 @@ export interface MaterializationReport {
   /**
    * Bounded non-fatal diagnostics retained during loading.
    */
-  report: ValidationReport;
+  report: _common.ValidationReport;
   /**
    * Whether the host supplied a monotonic clock for every phase.
    *
@@ -5214,22 +2302,6 @@ export interface MaterializationReport {
    * Number of unique instrument artifacts in the input bundle.
    */
   unique_instruments: number;
-}
-/**
- * Bounded collection of diagnostics produced by a validation operation.
- */
-export interface ValidationReport {
-  /**
-   * Individual findings retained up to the configured diagnostic limit.
-   */
-  diagnostics: Diagnostic[];
-  /**
-   * Whether one or more additional findings were omitted due to the limit.
-   *
-   * A truncated report with no retained diagnostics is treated as fatal
-   * because the wire format cannot distinguish omitted warnings from errors.
-   */
-  truncated: boolean;
 }
 export interface PercentageMaterializedPositionWire {
   /**
@@ -5309,37 +2381,13 @@ export interface NonPercentageMaterializedPositionWire {
   unit: NonPercentagePositionUnitWire;
 }
 /**
- * An isolated risk calculation failed after the canonical model admitted PV.
- *
- * The failed batch publishes none of its measures. Values already supplied
- * by the base pricer remain in [`ValuationResult::measures`].
- */
-export interface MetricFailure {
-  /**
-   * Typed error category, including the cause of a failed dependency.
-   */
-  cause: ErrorKind;
-  /**
-   * Diagnostic from the selected pricer and the failing calculation.
-   */
-  message: string;
-  /**
-   * Calculator or dependency that failed, absent for a batch-wide failure.
-   */
-  metric_id?: MetricId | null;
-  /**
-   * Other requested keys withheld atomically, in original request order.
-   */
-  withheld_metrics: MetricId[];
-}
-/**
  * One decoded portfolio risk coordinate with basis, coverage and per-entity totals.
  */
 export interface MetricSeriesEntry {
   /**
    * Owner-declared financial basis of the contributions.
    */
-  basis: MetricBasis;
+  basis: _common.MetricBasis;
   /**
    * Per-entity sums on the same financial basis, in holding order.
    */
@@ -5358,11 +2406,11 @@ export interface MetricSeriesEntry {
   /**
    * Reporting currency for monetary values, absent for factor quantities.
    */
-  currency?: Currency | null;
+  currency?: _common.Currency | null;
   /**
    * Holdings whose missing contributions prevent complete coverage.
    */
-  missing_positions: Id[];
+  missing_positions: _common.Id[];
   /**
    * Calendar-day horizon for theta, absent for non-period measures.
    */
@@ -5377,485 +2425,20 @@ export interface MetricSeriesEntry {
  * Margin results for a single netting set.
  */
 export interface NettingSetMargin {
-  as_of: DateWire;
+  as_of: _common.DateWire;
   csa_id?: string | null;
-  degraded_position_ids?: Id[];
+  degraded_position_ids?: _common.Id[];
   im_breakdown: {
-    [k: string]: Money;
+    [k: string]: _common.Money;
   };
-  im_methodology: ImMethodology;
-  initial_margin: Money;
+  im_methodology: _common.ImMethodology;
+  initial_margin: _common.Money;
   is_approximate: boolean;
-  netting_set_id: NettingSetId;
+  netting_set_id: _common.NettingSetId;
   position_count: number;
-  sensitivities?: SimmSensitivitiesJson | null;
-  total_margin: Money;
-  variation_margin: Money;
-  [k: string]: unknown;
-}
-/**
- * JSON-friendly representation of [`SimmSensitivities`].
- *
- * Tuple-keyed maps cannot be represented directly as JSON object keys, so this
- * DTO stores each bucket as an array of tuples. It is the canonical JSON shape
- * used by language bindings and examples.
- */
-export interface SimmSensitivitiesJson {
-  /**
-   * Base currency for the sensitivities.
-   */
-  base_currency: Currency;
-  /**
-   * Commodity delta buckets as `(bucket, amount)`.
-   */
-  commodity_delta?: [string, number][];
-  /**
-   * Commodity vega buckets as `(bucket, amount)`.
-   */
-  commodity_vega?: [string, number][];
-  /**
-   * Credit non-qualifying delta buckets as `(name, tenor, amount)`.
-   */
-  credit_non_qualifying_delta?: [string, string, number][];
-  /**
-   * Credit non-qualifying vega buckets as `(name, tenor, amount)`.
-   */
-  credit_non_qualifying_vega?: [string, string, number][];
-  /**
-   * Credit qualifying deltas as `(sector, name, tenor, amount)`.
-   */
-  credit_qualifying_delta?: [SimmCreditSector, string, string, number][];
-  /**
-   * Credit qualifying vegas as `(sector, name, tenor, amount)`.
-   */
-  credit_qualifying_vega?: [SimmCreditSector, string, string, number][];
-  /**
-   * Expiry-resolved volatility-weighted vega inputs before curvature scaling.
-   */
-  curvature?: SimmCurvatureSensitivity[];
-  /**
-   * Equity delta buckets as `(underlier, amount)`.
-   */
-  equity_delta?: [string, number][];
-  /**
-   * Equity vega buckets as `(underlier, amount)`.
-   */
-  equity_vega?: [string, number][];
-  /**
-   * FX delta buckets as `(currency, amount)`.
-   */
-  fx_delta?: [Currency, number][];
-  /**
-   * FX vega buckets as `(ccy1, ccy2, amount)`.
-   */
-  fx_vega?: [Currency, Currency, number][];
-  /**
-   * Interest-rate delta buckets as `(currency, tenor, amount)`.
-   */
-  ir_delta?: [Currency, string, number][];
-  /**
-   * Interest-rate vega buckets as `(currency, tenor, amount)`.
-   */
-  ir_vega?: [Currency, string, number][];
-}
-/**
- * One volatility-weighted vega input before SIMM curvature scaling.
- *
- * The amount is `sigma * dPV/dsigma` in the sensitivity container's base
- * currency, before HVR, vega risk weights or concentration. For equity, FX
- * and commodity, `sigma` is the paragraph 10(b) prescribed volatility proxy;
- * for rates and credit it is the matching quoted ATM volatility. Preserve
- * separate expiries until `SF(t) = 0.5 * min(1, 14/t_days)` has been applied.
- */
-export interface SimmCurvatureSensitivity {
-  /**
-   * Currency code for IR, credit sector for qualifying credit, numeric
-   * commodity bucket, `fx` for FX, or `residual` for equity/non-qualifying credit.
-   */
-  bucket: string;
-  /**
-   * Option-expiry tenor from [`SIMM_TENORS`]. Two weeks means 14 calendar
-   * days; months use 365/12 days and years use 365 days.
-   */
-  expiry_tenor: string;
-  /**
-   * IR subcurve name, credit issuer, equity underlier, commodity name,
-   * or an FX currency pair such as `EUR/USD`; must be nonempty.
-   */
-  factor: string;
-  /**
-   * SIMM risk class selecting the prescribed bucket and correlation rules.
-   */
-  risk_class: SimmRiskClass;
-  /**
-   * IR or credit risk-factor tenor. Required for IR and credit; absent for
-   * equity, commodity and FX. This is distinct from the option expiry.
-   */
-  risk_tenor?: string | null;
-  /**
-   * Signed base-currency `sigma * dPV/dsigma` before SF, HVR, VRW or concentration.
-   */
-  volatility_weighted_vega: number;
-}
-/**
- * Complete P&L attribution result for a single instrument.
- *
- * Decomposes total P&L into constituent factors with optional detailed
- * breakdowns by curve, tenor, FX pair, etc.
- */
-export interface PnlAttribution {
-  /**
-   * Carry P&L (theta + accruals).
-   */
-  carry: Money;
-  /**
-   * Detailed carry decomposition (theta + roll-down).
-   */
-  carry_detail?: CarryDetail | null;
-  /**
-   * Base correlation curves P&L.
-   */
-  correlations_pnl: Money;
-  /**
-   * Optional credit-factor-hierarchy decomposition of carry.
-   *
-   * Populated only when an `AttributionSpec.credit_factor_model` was
-   * supplied.
-   */
-  credit_carry_decomposition?: CreditCarryDecomposition | null;
-  /**
-   * Credit hazard curves P&L.
-   */
-  credit_curves_pnl: Money;
-  /**
-   * Optional credit-factor-hierarchy decomposition of `credit_curves_pnl`.
-   *
-   * Populated only when an `AttributionSpec.credit_factor_model` was supplied
-   * to the attribution call. When present, this is purely additive detail —
-   * `credit_curves_pnl` itself is unchanged.
-   */
-  credit_factor_detail?: CreditFactorAttribution | null;
-  /**
-   * Detailed cross-factor attribution (by factor-pair label).
-   */
-  cross_factor_detail?: CrossFactorDetail | null;
-  /**
-   * Cross-factor interaction P&L (rates×credit, spot×vol, FX×rates, etc.).
-   *
-   * Stored as the **additive contribution to the attributed sum**: for the
-   * parallel method this is the negated mixed second difference
-   * `V(a@T₀) + V(b@T₀) − V(all-T₁) − V(ab@T₀)` summed over factor pairs,
-   * so that extracting cross terms drives the residual toward zero; for
-   * the metrics-based method it is the Taylor cross-gamma term, which is
-   * additive by construction. A positive value means factor co-movement
-   * added P&L beyond the sum of the isolated factor effects.
-   */
-  cross_factor_pnl: Money;
-  /**
-   * FX rate changes P&L — the **pricing-impact** component of FX moves on
-   * cross-currency instruments (the FX matrix feeding into the instrument's
-   * own pricer). For pure single-currency instruments this is zero.
-   */
-  fx_pnl: Money;
-  /**
-   * FX translation P&L — the **reporting-currency** component of FX moves.
-   *
-   * Populated only when the attribution call passed an explicit
-   * `target_currency` that differs from the instrument's native pricing currency
-   * (`val_t1.currency()`). In that case the native-currency P&L is
-   * translated into `target_currency` using `market_t0`'s FX at T₀ and
-   * `market_t1`'s FX at T₁; the difference between those two translated
-   * totals lands here.
-   *
-   * For attribution calls that report in native currency (the default —
-   * `target_currency = None`), this is always zero in the `total_pnl` currency.
-   *
-   * The field is always constructed in the same currency as `total_pnl`.
-   */
-  fx_translation_pnl: Money;
-  /**
-   * Inflation curves P&L.
-   */
-  inflation_curves_pnl: Money;
-  /**
-   * Pure mark-to-market change: `val_t1 − val_t0` with **no** intra-period
-   * cashflow adjustment.
-   *
-   * Separates the raw user-input price change from
-   * the total-return view stamped on `total_pnl`. When the attribution path
-   * added period economic cash to `total_pnl` (the standard total-return convention
-   * in parallel / waterfall / taylor attribution), this field still reports
-   * the raw `val_t1 − val_t0` so a downstream consumer that computed their
-   * own total from the underlying valuations can reconcile cleanly.
-   *
-   * Attribution paths that cannot provide the raw mark-to-market change use
-   * `None`.
-   */
-  mark_to_market_pnl?: Money | null;
-  /**
-   * Market scalars P&L.
-   */
-  market_scalars_pnl: Money;
-  /**
-   * Attribution metadata.
-   */
-  meta: AttributionMeta;
-  /**
-   * Model parameters P&L.
-   */
-  model_params_pnl: Money;
-  /**
-   * Present value at T₀ on the T₀ market: the opening endpoint of the
-   * attribution, in the `total_pnl` currency.
-   *
-   * `mark_to_market_pnl == pv_t1 − pv_t0`, and `total_pnl` adds the period
-   * cash receipts the method documents. After a target-currency
-   * translation this is the opening value converted at T₀ FX.
-   *
-   * Absent when the result was not produced from two endpoint valuations in
-   * the `total_pnl` currency: a bare [`Self::new`] result, a payload
-   * written before this field existed, or an opening value quoted in a
-   * different currency from the closing value.
-   */
-  pv_t0?: Money | null;
-  /**
-   * Present value at T₁ on the T₁ market: the closing endpoint of the
-   * attribution, in the `total_pnl` currency.
-   *
-   * After a target-currency translation this is the closing value
-   * converted at T₁ FX. Absent under the same conditions as
-   * [`Self::pv_t0`].
-   */
-  pv_t1?: Money | null;
-  /**
-   * Interest rate curves P&L.
-   */
-  rates_curves_pnl: Money;
-  /**
-   * Residual P&L (total - sum of attributed factors).
-   */
-  residual: Money;
-  /**
-   * True if residual computation encountered non-finite (NaN/Inf) inputs,
-   * or if any factor P&L value is non-finite. When `true`, `residual` and
-   * `meta.residual_pct` are not meaningful and downstream callers should
-   * treat the attribution as invalid.
-   */
-  result_invalid: boolean;
-  /**
-   * The working behind each factor of a sensitivity-based attribution, in
-   * the order computed: sensitivity, observed market move, first-order
-   * P&L and second-order P&L (or the repriced value for factors isolated
-   * by a reprice).
-   *
-   * Populated by the Taylor and metrics-based methods. Each factor bucket
-   * equals the sum of `explained_pnl + gamma_pnl` over its rows, with two
-   * metrics-based exceptions that have no rows: `carry` is read directly
-   * from the T₀ carry metrics (see `carry_detail`), and `cross_factor_pnl`
-   * is itemized by pair in `cross_factor_detail`. Empty for
-   * the parallel and waterfall methods, for a composite aggregate, and for
-   * payloads written before this field existed.
-   */
-  sensitivity_steps?: SensitivityStep[];
-  /**
-   * Total P&L *as reported by this attribution*.
-   *
-   * In the standard total-return convention (the default carry path uses
-   * the internal total-return carry helper), this is
-   * `(val_t1 − val_t0) + economic_cash_between(T0, T1)`. Cashflows received
-   * during the period are added back so that
-   * `total_pnl == carry + factor_sum + residual` holds: the `carry` field
-   * includes income and principal receipts, and reconciliation against the user's
-   * observed val_t1 − val_t0 must subtract the economic cash out of
-   * `total_pnl` to recover the pure mark-to-market move.
-   *
-   * **For a raw mark-to-market view that excludes intra-period cashflows,
-   * read [`Self::mark_to_market_pnl`].** That field, when present, is the
-   * untouched `val_t1 − val_t0` and never absorbs cash receipts.
-   */
-  total_pnl: Money;
-  /**
-   * Implied volatility changes P&L.
-   */
-  vol_pnl: Money;
-  /**
-   * Ordered repricing steps of a waterfall attribution: the running
-   * present value before and after each factor, in the order applied.
-   *
-   * The step P&Ls chain from [`Self::pv_t0`] to the fully rolled value and
-   * sum to `mark_to_market_pnl − residual`. After a target-currency
-   * translation every step value is converted at T₁ FX, so the first
-   * `pv_before` equals `pv_t0 + fx_translation_pnl`.
-   *
-   * Empty for every other method, for a composite aggregate, and for
-   * payloads written before this field existed.
-   */
-  waterfall_steps?: WaterfallStep[];
-}
-/**
- * The working behind one factor of a sensitivity-based (Taylor or
- * metrics-based) attribution.
- *
- * Rows are stored on [`crate::PnlAttribution::sensitivity_steps`] in the
- * order the method computed them. A row's contribution to its factor bucket
- * is `explained_pnl + gamma_pnl`. Exactly one of four shapes applies:
- *
- * - **Scalar** (`sensitivity` and `market_move` present, `buckets` empty):
- *   `explained_pnl = sensitivity × market_move`.
- * - **Key-rate** (`buckets` non-empty): `explained_pnl = Σ bucket
- *   sensitivity × bucket market_move`.
- * - **Second-order only** (`market_move` present, no `sensitivity`, no
- *   `buckets`): `explained_pnl` is zero and `gamma_pnl` is the second-order
- *   term the metrics-based method computed from the T₀ convexity / gamma
- *   metric of the supplied valuation and this `market_move`.
- * - **Repriced** (`repriced_pv` present): the factor was isolated by a full
- *   reprice instead of a sensitivity. For the Taylor `Theta` row
- *   `repriced_pv` is the value at the T₁ date on the T₀ market and
- *   `explained_pnl = (repriced_pv − pv_t0) + period cash receipts`. For every
- *   other repriced row `repriced_pv` is the T₁ value with that factor
- *   restored to its T₀ state and `explained_pnl = pv_t1 − repriced_pv`.
- *
- * When a sensitivity or move is not finite the working is omitted (the row
- * keeps only `factor`, `explained_pnl` and `gamma_pnl`), a note records it
- * and the attribution is flagged invalid.
- *
- * After a target-currency translation every amount on a row is converted at
- * T₁ FX, so these identities still hold with one substitution: in the
- * `Theta` identity `pv_t0 + fx_translation_pnl` stands in for `pv_t0`
- * (which is converted at T₀ FX).
- *
- * # Factor labels
- *
- * | Method | Labels | Bucket |
- * |---|---|---|
- * | Taylor | `Rates:{curve}`, `Forward:{curve}` | `rates_curves_pnl` |
- * | Taylor | `Credit:{curve}` | `credit_curves_pnl` |
- * | Taylor | `Vol:{surface}`, `Vol:scalars` | `vol_pnl` |
- * | Taylor | `Fx`, `Inflation`, `Correlations`, `MarketScalars`, `ModelParameters` | the bucket of the same name |
- * | Taylor | `Theta` | `carry` |
- * | Metrics-based | `Rates:{curve}`, `Rates`, `RatesConvexity` | `rates_curves_pnl` |
- * | Metrics-based | `Credit:{curve}`, `Credit`, `CreditGamma` | `credit_curves_pnl` |
- * | Metrics-based | `Vol`, `Volga` | `vol_pnl` |
- * | Metrics-based | `Fx`, `FxGamma` | `fx_pnl` |
- * | Metrics-based | `Spot`, `SpotGamma` | `market_scalars_pnl` |
- * | Metrics-based | `Inflation`, `InflationConvexity` | `inflation_curves_pnl` |
- * | Metrics-based | `ModelParameters` | `model_params_pnl` |
- *
- * A label without a curve id (`Rates`, `Credit`) is the aggregate fallback:
- * one parallel sensitivity times the average move across the instrument's
- * curves.
- */
-export interface SensitivityStep {
-  /**
-   * Per-tenor sensitivities and moves for key-rate factors; empty
-   * otherwise.
-   */
-  buckets?: SensitivityBucket[];
-  /**
-   * First-order (or fully repriced) P&L of this factor, in the attribution
-   * currency.
-   */
-  explained_pnl: Money;
-  /**
-   * Factor label, including its market-data id where one applies
-   * (`"Rates:USD-OIS"`, `"Credit:ACME-HZD"`, `"Vol:SPX"`, `"Fx"`,
-   * `"Theta"`).
-   */
-  factor: string;
-  /**
-   * Second-order (gamma / convexity / volga) P&L of this factor, in the
-   * attribution currency. Absent when no second-order term was computed.
-   */
-  gamma_pnl?: Money | null;
-  /**
-   * Observed T₀ → T₁ market move in `move_unit`. For a second-order-only
-   * row this is the (averaged) move the convexity term was applied to.
-   * Absent for key-rate and repriced rows.
-   */
-  market_move?: number | null;
-  /**
-   * Unit of `market_move` and of the sensitivity denominator: basis points
-   * for rates, credit and inflation rows, volatility points
-   * for volatility rows, percent for the metrics-based `Fx` row and price
-   * units for `Spot` rows. Absent for repriced rows.
-   */
-  move_unit?: MoveUnit | null;
-  /**
-   * Repriced present value used to isolate this factor, in the attribution
-   * currency. Absent for sensitivity rows.
-   */
-  repriced_pv?: Money | null;
-  /**
-   * Scalar sensitivity: currency amount per one `move_unit`. Absent for
-   * key-rate and repriced rows.
-   */
-  sensitivity?: Money | null;
-  [k: string]: unknown;
-}
-/**
- * One tenor bucket of a key-rate [`SensitivityStep`].
- *
- * The bucket's first-order P&L is `sensitivity × market_move`; the bucket
- * products of one step sum to that step's `explained_pnl`.
- */
-export interface SensitivityBucket {
-  /**
-   * Observed T₀ → T₁ market move at this tenor, in the step's `move_unit`.
-   */
-  market_move: number;
-  /**
-   * Bucket sensitivity: currency amount per one unit of the step's
-   * `move_unit` (per basis point for key-rate DV01 / CS01).
-   */
-  sensitivity: Money;
-  /**
-   * Bucket tenor in years from the T₀ curve base date.
-   */
-  tenor_years: number;
-  [k: string]: unknown;
-}
-/**
- * One sequential repricing step of a waterfall attribution.
- *
- * Rows are stored on [`crate::PnlAttribution::waterfall_steps`] in the order
- * the waterfall applied them, so the present values chain:
- * `steps[0].pv_before` is the opening value, each `pv_after` is the next
- * row's `pv_before`, and the last `pv_after` is the value with every listed
- * factor moved to T₁.
- *
- * `step_pnl == pv_after − pv_before` for every row. The factor bucket on
- * [`crate::PnlAttribution`] equals `step_pnl`, except
- * [`AttributionFactor::Carry`]: the `carry` bucket is the carry row's
- * `step_pnl` plus the period cash receipts (`total_pnl −
- * mark_to_market_pnl`).
- *
- * A factor the instrument does not use is not repriced and appears with
- * `pv_after == pv_before`. When a credit-factor model replaces the single
- * credit step with a hierarchy cascade, the cascade is one
- * [`AttributionFactor::CreditCurves`] row spanning all of its sub-steps; the
- * per-level amounts are in `credit_factor_detail`.
- */
-export interface WaterfallStep {
-  /**
-   * Factor moved from its T₀ state to its T₁ state in this step.
-   */
-  factor: AttributionFactor;
-  /**
-   * Running present value after this step, in the attribution currency.
-   */
-  pv_after: Money;
-  /**
-   * Running present value before this step, in the attribution currency.
-   */
-  pv_before: Money;
-  /**
-   * Zero-based position of this step in the applied factor order.
-   */
-  step_index: number;
-  /**
-   * P&L of this step, `pv_after − pv_before`, in the attribution currency.
-   */
-  step_pnl: Money;
+  sensitivities?: _common.SimmSensitivitiesJson | null;
+  total_margin: _common.Money;
+  variation_margin: _common.Money;
   [k: string]: unknown;
 }
 /**
@@ -5915,41 +2498,41 @@ export interface PortfolioAttribution {
    * base-currency totals.
    */
   by_position: {
-    [k: string]: PnlAttribution;
+    [k: string]: _common.PnlAttribution;
   };
   /**
    * Carry P&L (theta + accruals) in base currency.
    */
-  carry: Money;
+  carry: _common.Money;
   /**
    * Base correlation curves P&L in base currency.
    */
-  correlations_pnl: Money;
+  correlations_pnl: _common.Money;
   /**
    * Credit hazard curves P&L in base currency.
    */
-  credit_curves_pnl: Money;
+  credit_curves_pnl: _common.Money;
   /**
    * Cross-factor interaction P&L in base currency.
    *
    * Aggregated from each position's native-currency `cross_factor_pnl`
    * after conversion to portfolio base currency.
    */
-  cross_factor_pnl: Money;
+  cross_factor_pnl: _common.Money;
   /**
    * FX rate changes P&L in base currency.
    *
    * This captures FX exposure within instruments (e.g., cross-currency swaps),
    * not the translation effect from converting instrument P&L to base currency.
    */
-  fx_pnl: Money;
+  fx_pnl: _common.Money;
   /**
    * FX policy applied translating positions into the base currency
    * (factors at T1 FX, opening principal's FX move in
    * `fx_translation_pnl`). `None` when every position is in the base
    * currency.
    */
-  fx_policy?: FxPolicyMeta | null;
+  fx_policy?: _common.FxPolicyMeta | null;
   /**
    * FX translation P&L from revaluing opening principal to base currency.
    *
@@ -5967,19 +2550,19 @@ export interface PortfolioAttribution {
    *
    * This is separate from `fx_pnl` which captures FX exposure within instruments.
    */
-  fx_translation_pnl: Money;
+  fx_translation_pnl: _common.Money;
   /**
    * Inflation curves P&L in base currency.
    */
-  inflation_curves_pnl: Money;
+  inflation_curves_pnl: _common.Money;
   /**
    * Market scalars P&L in base currency.
    */
-  market_scalars_pnl: Money;
+  market_scalars_pnl: _common.Money;
   /**
    * Model parameters P&L in base currency.
    */
-  model_params_pnl: Money;
+  model_params_pnl: _common.Money;
   /**
    * Diagnostic notes merged from the position attributions.
    */
@@ -5987,11 +2570,11 @@ export interface PortfolioAttribution {
   /**
    * Interest rate curves P&L in base currency.
    */
-  rates_curves_pnl: Money;
+  rates_curves_pnl: _common.Money;
   /**
    * Residual P&L (unexplained) in base currency.
    */
-  residual: Money;
+  residual: _common.Money;
   /**
    * True if any constituent position's attribution was flagged invalid
    * (for example, a non-finite factor sensitivity — see
@@ -6010,11 +2593,11 @@ export interface PortfolioAttribution {
    * Note: This differs from a simple sum of factor attributions because
    * cross-currency positions include FX translation P&L on the principal.
    */
-  total_pnl: Money;
+  total_pnl: _common.Money;
   /**
    * Implied volatility changes P&L in base currency.
    */
-  vol_pnl: Money;
+  vol_pnl: _common.Money;
 }
 /**
  * One scaled portfolio cash settlement derived from an instrument schedule.
@@ -6031,11 +2614,11 @@ export interface PortfolioCashflowEvent {
   /**
    * Position-scaled amount.
    */
-  amount: Money;
+  amount: _common.Money;
   /**
    * Payment date.
    */
-  date: DateWire;
+  date: _common.DateWire;
   /**
    * Underlying instrument identifier.
    */
@@ -6043,15 +2626,15 @@ export interface PortfolioCashflowEvent {
   /**
    * Underlying instrument type key.
    */
-  instrument_type: InstrumentType;
+  instrument_type: _common.InstrumentType;
   /**
    * Cashflow classification preserved from the instrument schedule.
    */
-  kind: CFKind;
+  kind: _common.CFKind;
   /**
    * Position contributing the event.
    */
-  position_id: Id;
+  position_id: _common.Id;
   /**
    * Effective rate used to compute the event when available.
    */
@@ -6059,7 +2642,7 @@ export interface PortfolioCashflowEvent {
   /**
    * Optional reset date for floating coupons.
    */
-  reset_date?: DateWire | null;
+  reset_date?: _common.DateWire | null;
   [k: string]: unknown;
 }
 /**
@@ -6077,15 +2660,15 @@ export interface PortfolioCashflowPositionSummary {
   /**
    * Underlying instrument type key.
    */
-  instrument_type: InstrumentType;
+  instrument_type: _common.InstrumentType;
   /**
    * Position identifier.
    */
-  position_id: Id;
+  position_id: _common.Id;
   /**
    * Schedule representation carried by the instrument.
    */
-  representation: CashflowRepresentation;
+  representation: _common.CashflowRepresentation;
   [k: string]: unknown;
 }
 /**
@@ -6098,7 +2681,7 @@ export interface PortfolioCashflows {
   by_date: {
     [k: string]: {
       [k: string]: {
-        [k: string]: Money;
+        [k: string]: _common.Money;
       };
     };
   };
@@ -6170,7 +2753,7 @@ export interface PortfolioFrtbSensitivitiesResult {
   /**
    * Ordinary GIRR and non-securitisation CSR deltas in reporting currency per percentage point.
    */
-  sensitivities: FrtbSensitivities;
+  sensitivities: _common.FrtbSensitivities;
   [k: string]: unknown;
 }
 /**
@@ -6180,11 +2763,11 @@ export interface PortfolioHeader {
   /**
    * Valuation date for the materialized portfolio.
    */
-  as_of: DateWire;
+  as_of: _common.DateWire;
   /**
    * Reporting currency used for portfolio aggregation.
    */
-  base_currency: Currency;
+  base_currency: _common.Currency;
   /**
    * Optional book hierarchy keyed by stable book IDs.
    */
@@ -6222,22 +2805,22 @@ export interface PortfolioHeader {
  * Portfolio-wide margin calculation results.
  */
 export interface PortfolioMarginResult {
-  as_of: DateWire;
-  base_currency: Currency;
+  as_of: _common.DateWire;
+  base_currency: _common.Currency;
   by_csa: {
-    [k: string]: ImCollateralResult;
+    [k: string]: _common.ImCollateralResult;
   };
   degraded_positions: DegradedPosition[];
   netting_sets: NettingSetMargin[];
   notes?: DegradedPosition[];
   positions_without_margin: number;
-  total_im_transfer: Money;
-  total_initial_margin: Money;
-  total_margin: Money;
+  total_im_transfer: _common.Money;
+  total_initial_margin: _common.Money;
+  total_margin: _common.Money;
   total_positions: number;
-  total_required_im_collateral: Money;
-  total_segregated_im: Money;
-  total_variation_margin: Money;
+  total_required_im_collateral: _common.Money;
+  total_segregated_im: _common.Money;
+  total_variation_margin: _common.Money;
   [k: string]: unknown;
 }
 /**
@@ -6294,7 +2877,7 @@ export interface PortfolioMetrics {
    * Positions with an admitted PV but a failed risk batch. Affected
    * sums are labeled with the actual missing positions in [`Self::subtotals`].
    */
-  degraded_positions?: Id[];
+  degraded_positions?: _common.Id[];
   /**
    * Positions each requested metric was not computed for, because their
    * instrument type has no calculator for it, keyed by metric.
@@ -6307,7 +2890,7 @@ export interface PortfolioMetrics {
    * so a total should be read together with this list.
    */
   inapplicable_positions?: {
-    [k: string]: Id[];
+    [k: string]: _common.Id[];
   };
   /**
    * Positions whose non-finite metric values were excluded from aggregation.
@@ -6344,18 +2927,18 @@ export interface PositionMetrics {
   /**
    * Native currency for this position's valuation and non-summable metrics.
    */
-  currency: Currency;
+  currency: _common.Currency;
   /**
    * Producer metadata keyed by the complete factor coordinate.
    */
   metric_bases?: {
-    [k: string]: MetricBasis;
+    [k: string]: _common.MetricBasis;
   };
   /**
    * Failed calculator or dependency and the requested keys withheld with it.
    * Present even if this position published no measures.
    */
-  metric_failure?: MetricFailure | null;
+  metric_failure?: _common.MetricFailure | null;
   /**
    * Metric values for the position: size-linear measures position-sized,
    * ratios and levels per unit.
@@ -6367,7 +2950,7 @@ export interface PositionMetrics {
    * Measures whose signed native value is outside binary64 range.
    * Their converted value may still be representable in a monetary total.
    */
-  unrepresentable_metrics?: MetricId[];
+  unrepresentable_metrics?: _common.MetricId[];
   [k: string]: unknown;
 }
 /**
@@ -6382,7 +2965,7 @@ export interface SkippedMetric {
   /**
    * Position that produced the non-finite value.
    */
-  position_id: Id;
+  position_id: _common.Id;
   /**
    * Non-finite value spelled `NaN`, `inf` or `-inf` so JSON preserves the diagnostic.
    */
@@ -6407,7 +2990,7 @@ export interface PortfolioOptimizationResult {
    * the budget as `budget` and an unlabeled turnover cap as `turnover`.
    */
   constraint_slacks: {
-    [k: string]: NonFiniteF64Wire;
+    [k: string]: _common.NonFiniteF64Wire;
   };
   /**
    * Pre‑trade weights (current portfolio state).
@@ -6421,7 +3004,7 @@ export interface PortfolioOptimizationResult {
    * entered as missing (see [`Self::missing_metric_positions`]). Only under
    * the `Zero` and `Exclude` policies; `Strict` fails instead.
    */
-  degraded_positions?: Id[];
+  degraded_positions?: _common.Id[];
   /**
    * Implied target quantities for each position (units / face / notional).
    *
@@ -6448,21 +3031,21 @@ export interface PortfolioOptimizationResult {
   /**
    * Configuration and numerical provenance from the solve.
    */
-  meta: ResultsMeta;
+  meta: _common.ResultsMeta;
   /**
    * Positions missing an input the objective or a metric bound reads, in
    * decision order: under `Zero` the coefficient was filled with 0, under
    * `Exclude` the position was frozen at its current weight. A position on
    * [`Self::degraded_positions`] is listed here when it lacks such an input.
    */
-  missing_metric_positions?: Id[];
+  missing_metric_positions?: _common.Id[];
   /**
    * Objective value at the solution.
    *
    * `NaN` when the solve is not feasible; non-finite values travel as the
    * string sentinels `"nan"`, `"inf"` and `"-inf"` so the result round-trips.
    */
-  objective_value: NonFiniteF64Wire;
+  objective_value: _common.NonFiniteF64Wire;
   /**
    * Optimal weights per position (for positions in the universe).
    * Non‑universe positions implicitly keep weight = current_weight.
@@ -6473,7 +3056,7 @@ export interface PortfolioOptimizationResult {
   /**
    * Required numeric v1 marker.
    */
-  schema_version: SchemaVersion;
+  schema_version: _common.SchemaVersion;
   /**
    * Solver outcome; see [`OptimizationStatus::is_feasible`].
    */
@@ -6493,7 +3076,7 @@ export interface PortfolioOptimizationResult {
    * turnover" would be indistinguishable from "already optimal"; encoded
    * like `objective_value`.
    */
-  turnover: NonFiniteF64Wire;
+  turnover: _common.NonFiniteF64Wire;
   /**
    * Weight changes (`optimal - current`).
    */
@@ -6528,7 +3111,7 @@ export interface TradeSpec {
   /**
    * Position identifier in the optimized portfolio.
    */
-  position_id: Id;
+  position_id: _common.Id;
   /**
    * Post‑trade quantity.
    */
@@ -6591,11 +3174,11 @@ export interface PortfolioSpec {
   /**
    * Valuation date
    */
-  as_of: DateWire;
+  as_of: _common.DateWire;
   /**
    * Base currency for aggregation
    */
-  base_currency: Currency;
+  base_currency: _common.Currency;
   /**
    * Optional hierarchical book organization
    */
@@ -6649,11 +3232,11 @@ export interface PositionSpec {
   /**
    * Optional book identifier
    */
-  book_id?: Id | null;
+  book_id?: _common.Id | null;
   /**
    * Entity identifier
    */
-  entity_id: Id;
+  entity_id: _common.Id;
   /**
    * Instrument identifier (for reference/lookup)
    */
@@ -6664,7 +3247,7 @@ export interface PositionSpec {
    * If `None`, the position can still be serialized but cannot be
    * reconstructed without an external instrument registry.
    */
-  instrument_spec?: valuations.InstrumentJson | null;
+  instrument_spec?: _common.InstrumentJson | null;
   /**
    * Additional metadata
    */
@@ -6674,7 +3257,7 @@ export interface PositionSpec {
   /**
    * Position identifier
    */
-  position_id: Id;
+  position_id: _common.Id;
   /**
    * Signed quantity. For [`PositionUnit::Notional`], a lot multiplier.
    */
@@ -6739,11 +3322,11 @@ export interface PortfolioPrimitiveAggregate {
   /**
    * Sum of absolute primitive path values in portfolio base currency.
    */
-  gross_value: Money;
+  gross_value: _common.Money;
   /**
    * Primitive instrument identifier.
    */
-  instrument_id: Id;
+  instrument_id: _common.Id;
   /**
    * Canonical primitive instrument type discriminator.
    */
@@ -6761,7 +3344,7 @@ export interface PortfolioPrimitiveAggregate {
   /**
    * Algebraic primitive value in portfolio base currency.
    */
-  net_value: Money;
+  net_value: _common.Money;
 }
 /**
  * Portfolio primitive decomposition retaining both path and concentration views.
@@ -6774,7 +3357,7 @@ export interface PortfolioPrimitiveExposureReport {
   /**
    * Reporting currency for PV and monetary risk. Quantities retain their factor units.
    */
-  base_currency: Currency;
+  base_currency: _common.Currency;
   /**
    * Position-aware primitive paths before overlap netting.
    */
@@ -6787,7 +3370,7 @@ export interface PortfolioPrimitivePath {
   /**
    * Primitive instrument identifier.
    */
-  instrument_id: Id;
+  instrument_id: _common.Id;
   /**
    * Canonical primitive instrument type discriminator.
    */
@@ -6805,7 +3388,7 @@ export interface PortfolioPrimitivePath {
   /**
    * Portfolio position containing the direct instrument or root composite.
    */
-  position_id: Id;
+  position_id: _common.Id;
   /**
    * Signed primitive quantity after position and nested-leg scaling.
    */
@@ -6813,7 +3396,7 @@ export interface PortfolioPrimitivePath {
   /**
    * Signed primitive value in portfolio base currency.
    */
-  value: Money;
+  value: _common.Money;
 }
 /**
  * Complete results from portfolio evaluation.
@@ -6822,7 +3405,7 @@ export interface PortfolioResult {
   /**
    * Metadata about the calculation
    */
-  meta: ResultsMeta;
+  meta: _common.ResultsMeta;
   /**
    * Aggregated metrics
    */
@@ -6830,7 +3413,7 @@ export interface PortfolioResult {
   /**
    * Required wire-format schema version. Only numeric `1` is accepted.
    */
-  schema_version: SchemaVersion;
+  schema_version: _common.SchemaVersion;
   /**
    * Portfolio valuation results
    */
@@ -6846,17 +3429,17 @@ export interface PortfolioValuation {
   /**
    * Valuation date carried through from the portfolio.
    */
-  as_of: DateWire;
+  as_of: _common.DateWire;
   /**
    * Aggregated values by entity
    */
   by_entity: {
-    [k: string]: Money;
+    [k: string]: _common.Money;
   };
   /**
    * Positions with an admitted PV but an incomplete risk batch.
    */
-  degraded_positions?: Id[];
+  degraded_positions?: _common.Id[];
   /**
    * FX policy applied when collapsing position values to the base currency.
    *
@@ -6865,7 +3448,7 @@ export interface PortfolioValuation {
    * applied [`FxConversionPolicy`] so the result envelope satisfies the
    * policy-visibility invariant (the FX strategy is stamped, not implied).
    */
-  fx_collapse_policy: FxConversionPolicy;
+  fx_collapse_policy: _common.FxConversionPolicy;
   /**
    * Values for each position
    */
@@ -6875,7 +3458,7 @@ export interface PortfolioValuation {
   /**
    * Total portfolio value in base currency
    */
-  total_base_currency: Money;
+  total_base_currency: _common.Money;
   [k: string]: unknown;
 }
 /**
@@ -6888,7 +3471,7 @@ export interface PositionValue {
   /**
    * Entity that owns this position
    */
-  entity_id: Id;
+  entity_id: _common.Id;
   /**
    * Spot FX rate applied to collapse [`value_native`](Self::value_native)
    * into [`value_base`](Self::value_base): units of the portfolio base
@@ -6923,14 +3506,14 @@ export interface PositionValue {
    *
    * Listed in menu order. Empty for a position that supports the whole menu.
    */
-  inapplicable_metrics?: MetricId[];
+  inapplicable_metrics?: _common.MetricId[];
   /**
    * Owner-declared scaling, units and shock basis for each emitted measure.
    * Monetary contributions use the valuation's frozen FX rate, while factor
    * quantities retain their units. Undeclared values stay per holding.
    */
   metric_bases?: {
-    [k: string]: MetricBasis;
+    [k: string]: _common.MetricBasis;
   };
   /**
    * Linear scaling factor to apply to summable risk measures.
@@ -6944,7 +3527,7 @@ export interface PositionValue {
   /**
    * Position identifier
    */
-  position_id: Id;
+  position_id: _common.Id;
   /**
    * Original failure message for an incomplete risk batch.
    */
@@ -6967,11 +3550,11 @@ export interface PositionValue {
   /**
    * Value converted to portfolio base currency
    */
-  value_base: Money;
+  value_base: _common.Money;
   /**
    * Value in the instrument's native currency
    */
-  value_native: Money;
+  value_native: _common.Money;
   [k: string]: unknown;
 }
 /**
@@ -7005,47 +3588,6 @@ export interface PortfolioValuationOptions {
   strict_risk?: boolean;
 }
 /**
- * Contribution of a single position to a specific factor bucket.
- */
-export interface PositionFactorContribution {
-  /**
-   * Identifier of the contributing factor.
-   */
-  factor_id: Id;
-  /**
-   * Portfolio position identifier.
-   */
-  position_id: string;
-  /**
-   * Risk attributed to this position-factor pair.
-   */
-  risk_contribution: number;
-}
-/**
- * Annualized residual variance contributed by a single position.
- *
- * `residual_variance` is reported in variance units (not vol) so that
- * per-position residuals add linearly into a portfolio-level total. Callers
- * that want per-position residual *vol* should take the square root of this
- * field after summing the relevant subset.
- */
-export interface PositionResidualContribution {
-  /**
-   * Portfolio position identifier.
-   */
-  position_id: string;
-  /**
-   * Annualized variance allocated to this position's idiosyncratic risk.
-   * A hedge sharing another position's issuer shock may receive a negative
-   * allocation; the total residual variance must remain non-negative.
-   */
-  residual_variance: number;
-  /**
-   * Where the residual variance came from.
-   */
-  source: ResidualContributionSource;
-}
-/**
  * Report from reconciling an attribution's effect buckets against its total.
  */
 export interface ReconciliationReport {
@@ -7066,7 +3608,7 @@ export interface ReconciliationReport {
    * non-finite values travel as the string sentinels `"nan"`, `"inf"` and
    * `"-inf"` so the report round-trips.
    */
-  total_residual: NonFiniteF64Wire;
+  total_residual: _common.NonFiniteF64Wire;
   [k: string]: unknown;
 }
 /**
@@ -7090,7 +3632,7 @@ export interface ReplayConfig {
   /**
    * Attribution method (only used in `FullAttribution` mode).
    */
-  attribution_method?: AttributionMethod;
+  attribution_method?: _common.AttributionMethod;
   /**
    * What to compute at each step.
    */
@@ -7114,13 +3656,13 @@ export interface ReplayResult {
    * keeps its valuation and P&L with `attribution: None`. Empty in strict
    * mode (the run would have aborted instead).
    */
-  skipped_attributions?: [DateWire, string][];
+  skipped_attributions?: [_common.DateWire, string][];
   /**
    * Snapshots that were skipped because their valuation failed and the
    * run was configured for [`ReplayErrorPolicy::BestEffort`]. Empty in
    * strict mode (the run would have aborted instead).
    */
-  skipped_dates?: [DateWire, string][];
+  skipped_dates?: [_common.DateWire, string][];
   /**
    * Per-step output.
    */
@@ -7143,15 +3685,15 @@ export interface ReplayStep {
   /**
    * Cumulative mark-to-market P&L, excluding paid cashflows (this PV minus initial PV). `None` at step 0.
    */
-  cumulative_mtm_pnl?: Money | null;
+  cumulative_mtm_pnl?: _common.Money | null;
   /**
    * Daily mark-to-market P&L, excluding paid cashflows (this PV minus prior PV). `None` at step 0.
    */
-  daily_mtm_pnl?: Money | null;
+  daily_mtm_pnl?: _common.Money | null;
   /**
    * Valuation date.
    */
-  date: DateWire;
+  date: _common.DateWire;
   /**
    * Full portfolio valuation at this date.
    */
@@ -7165,16 +3707,16 @@ export interface ReplaySummary {
   /**
    * Last date in the timeline.
    */
-  end_date: DateWire;
+  end_date: _common.DateWire;
   /**
    * Portfolio value at the last step.
    */
-  end_value: Money;
+  end_value: _common.Money;
   /**
    * Maximum mark-to-market drawdown from peak to trough, selected on the largest
    * base-currency (dollar) decline from a running high-water mark.
    */
-  max_mtm_drawdown: Money;
+  max_mtm_drawdown: _common.Money;
   /**
    * Maximum percentage mark-to-market drawdown, selected independently of
    * [`max_mtm_drawdown`](Self::max_mtm_drawdown) as the largest `decline / peak`
@@ -7189,20 +3731,20 @@ export interface ReplaySummary {
    * Date of the peak before the maximum percentage-selected drawdown.
    * `None` when no positive peak ever produced a decline.
    */
-  max_mtm_drawdown_pct_peak_date?: DateWire | null;
+  max_mtm_drawdown_pct_peak_date?: _common.DateWire | null;
   /**
    * Date of the trough of the maximum percentage-selected drawdown.
    * `None` when no positive peak ever produced a decline.
    */
-  max_mtm_drawdown_pct_trough_date?: DateWire | null;
+  max_mtm_drawdown_pct_trough_date?: _common.DateWire | null;
   /**
    * Date of the peak before the maximum (dollar-selected) drawdown.
    */
-  max_mtm_drawdown_peak_date: DateWire;
+  max_mtm_drawdown_peak_date: _common.DateWire;
   /**
    * Date of the trough of the maximum (dollar-selected) drawdown.
    */
-  max_mtm_drawdown_trough_date: DateWire;
+  max_mtm_drawdown_trough_date: _common.DateWire;
   /**
    * Number of steps (including step 0).
    */
@@ -7210,89 +3752,16 @@ export interface ReplaySummary {
   /**
    * First date in the timeline.
    */
-  start_date: DateWire;
+  start_date: _common.DateWire;
   /**
    * Portfolio value at step 0.
    */
-  start_value: Money;
+  start_value: _common.Money;
   /**
    * Total mark-to-market P&L (end PV minus start PV), excluding paid cashflows.
    */
-  total_mtm_pnl: Money;
+  total_mtm_pnl: _common.Money;
   [k: string]: unknown;
-}
-/**
- * Portfolio-level decomposition of total risk across common factors and residuals.
- *
- * # Sign convention
- *
- * The sign of [`RiskDecomposition::total_risk`], [`FactorContribution::absolute_risk`],
- * [`FactorContribution::marginal_risk`], and [`RiskDecomposition::residual_risk`]
- * depends on the selected [`RiskMeasure`]:
- *
- * * [`RiskMeasure::Variance`] and [`RiskMeasure::Volatility`] — non-negative.
- * * [`RiskMeasure::VaR`] and [`RiskMeasure::ExpectedShortfall`] — **non-positive**
- *   (losses reported as negative numbers; see [`RiskMeasure`] for details).
- *
- * [`FactorContribution::relative_risk`] is always a dimensionless share and
- * stays non-negative for a long-risk portfolio because numerator and denominator
- * carry the same sign.
- */
-export interface RiskDecomposition {
-  /**
-   * Aggregate factor-level contributions to portfolio risk.
-   */
-  factor_contributions: FactorContribution[];
-  /**
-   * Risk measure used to aggregate and report the decomposition.
-   */
-  measure: RiskMeasure;
-  /**
-   * Per-position, per-factor contributions that roll up into the portfolio view.
-   */
-  position_factor_contributions: PositionFactorContribution[];
-  /**
-   * Per-position residual (idiosyncratic) variance contributions.
-   *
-   * Populated only by credit-aware position decomposers that have access to
-   * per-issuer idiosyncratic vol estimates. Empty when the decomposer has no
-   * position-level residual allocation.
-   */
-  position_residual_contributions: PositionResidualContribution[];
-  /**
-   * Unattributed or idiosyncratic risk left after factor aggregation.
-   * Same sign convention as `total_risk`.
-   */
-  residual_risk: number;
-  /**
-   * Total portfolio risk under the selected `measure`. Sign follows the
-   * measure's convention (see struct-level docs).
-   */
-  total_risk: number;
-  /**
-   * Risk the decomposition leaves out, per position, and why.
-   *
-   * Each entry is exposure the model could not measure: a dependency no
-   * factor matched, a factor the matcher named that the model does not
-   * declare (both only under `UnmatchedPolicy::Warn`; `Strict` fails), or a
-   * credit position whose issuer has no calibrated idiosyncratic vol, whose
-   * specific risk is therefore absent from `residual_risk`. Empty when the
-   * decomposition covers every position completely.
-   */
-  unmodelled_risk?: UnmodelledRisk[];
-}
-/**
- * One position's risk that a decomposition leaves out.
- */
-export interface UnmodelledRisk {
-  /**
-   * Portfolio position identifier.
-   */
-  position_id: string;
-  /**
-   * Which part of the position's risk is missing.
-   */
-  reason: UnmodelledReason;
 }
 /**
  * Ordered portfolio scenario attribution and stressed revaluation.
@@ -7317,7 +3786,7 @@ export interface ScenarioAttributionView {
   /**
    * Economic attribution including the selected market method's carry and the contract change.
    */
-  total_pnl: Money;
+  total_pnl: _common.Money;
   [k: string]: unknown;
 }
 /**
@@ -7346,13 +3815,13 @@ export interface ScenarioPnl {
    * Per-position scenario P&L in the portfolio base currency.
    */
   by_position: {
-    [k: string]: Money;
+    [k: string]: _common.Money;
   };
   /**
    * Total scenario P&L in the portfolio base currency
    * (`stressed.total_base_currency - base.total_base_currency`).
    */
-  total: Money;
+  total: _common.Money;
   [k: string]: unknown;
 }
 /**
@@ -7365,7 +3834,7 @@ export interface ScenarioRevalueView {
   /**
    * Scenario application report.
    */
-  report: ApplicationReport;
+  report: _common.ApplicationReport;
   /**
    * Stressed portfolio valuation.
    */
@@ -7383,7 +3852,7 @@ export interface ScenarioPnlBatchItem {
   /**
    * Application provenance and warnings for this scenario.
    */
-  report: ApplicationReport;
+  report: _common.ApplicationReport;
   /**
    * Identifier copied from the input scenario.
    */
@@ -7431,7 +3900,7 @@ export interface SensitivityMatrixJson {
   /**
    * Reporting currency of every monetary sensitivity.
    */
-  base_currency: Currency;
+  base_currency: _common.Currency;
   /**
    * Sensitivities as nested rows, `data[position][factor]`.
    */
@@ -7439,7 +3908,7 @@ export interface SensitivityMatrixJson {
   /**
    * Ordered factor identifiers, one per column of `data`.
    */
-  factor_ids: Id[];
+  factor_ids: _common.Id[];
   /**
    * Ordered position identifiers, one per row of `data`.
    */
@@ -7499,7 +3968,7 @@ export interface StressPnl {
   /**
    * Per-position P&L contributions.
    */
-  position_pnl: [Id, number][];
+  position_pnl: [_common.Id, number][];
   /**
    * Total portfolio P&L under the stressed market.
    */
@@ -7513,11 +3982,11 @@ export interface StressResult {
   /**
    * Per-position P&L contributions.
    */
-  position_pnl: [Id, number][];
+  position_pnl: [_common.Id, number][];
   /**
    * Risk decomposition recomputed under the stressed market.
    */
-  stressed_decomposition: RiskDecomposition;
+  stressed_decomposition: _common.RiskDecomposition;
   /**
    * Total portfolio P&L under the stressed market.
    */
@@ -7600,11 +4069,11 @@ export interface WhatIfResult {
   /**
    * Decomposition after applying the requested position changes.
    */
-  after: RiskDecomposition;
+  after: _common.RiskDecomposition;
   /**
    * Baseline decomposition used as the comparison point.
    */
-  before: RiskDecomposition;
+  before: _common.RiskDecomposition;
   /**
    * Per-factor changes between `before` and `after`.
    */

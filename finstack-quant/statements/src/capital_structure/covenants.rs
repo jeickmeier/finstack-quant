@@ -19,8 +19,7 @@ fn default_true() -> bool {
 }
 
 /// Comparable units of an elected statement observation bound to a covenant metric.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CovenantStatementUnit {
     /// Scalar ratio in turns or decimal fraction (for example `4.2` for 4.2x
@@ -34,8 +33,7 @@ pub enum CovenantStatementUnit {
 }
 
 /// Bind one contractual covenant metric, denominator, or springing trigger to a named statement node.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantObservationBinding {
     /// Exact statement node identifier, with no name fallback.
@@ -52,8 +50,7 @@ pub struct CovenantObservationBinding {
 /// Uncured breaches past their cure deadline apply their contractual
 /// consequences starting in the next period without creating
 /// any same-period circularity.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CapitalStructureCovenantsSpec {
     /// Financial and operational covenant specifications tested each period.

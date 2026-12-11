@@ -24,8 +24,7 @@ use std::collections::{BTreeMap, btree_map::Entry};
 use std::sync::Arc;
 
 /// One primitive exposure path traced back to its owning portfolio position.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioPrimitivePath {
     /// Portfolio position containing the direct instrument or root composite.
@@ -45,8 +44,7 @@ pub struct PortfolioPrimitivePath {
 }
 
 /// Net and gross portfolio exposure for one primitive instrument identifier.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioPrimitiveAggregate {
     /// Primitive instrument identifier.
@@ -68,8 +66,7 @@ pub struct PortfolioPrimitiveAggregate {
 }
 
 /// Portfolio primitive decomposition retaining both path and concentration views.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioPrimitiveExposureReport {
     /// Reporting currency for PV and monetary risk. Quantities retain their factor units.

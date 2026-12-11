@@ -323,7 +323,7 @@ export type D_76Adf23Abc095Fd56514 =
         /**
          * The actual non-finite value, encoded as `"nan"`, `"inf"`, or `"-inf"`.
          */
-        value: number | ("nan" | "inf" | "-inf");
+        value: number | ("inf" | "-inf" | "nan");
         [k: string]: unknown;
       };
     }

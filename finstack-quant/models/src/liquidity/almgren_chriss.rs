@@ -35,10 +35,9 @@ use super::types::LiquidityProfile;
 /// where `v` is the trading rate, `gamma` is the permanent impact coefficient,
 /// `eta` is the temporary impact coefficient, and `delta` is the power-law
 /// exponent (typically 0.5-0.6).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawAlmgrenChrissModel")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from))]
+#[schemars(!try_from)]
 pub struct AlmgrenChrissModel {
     /// Permanent impact coefficient (gamma).
     gamma: f64,

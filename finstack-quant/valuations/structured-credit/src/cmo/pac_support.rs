@@ -10,23 +10,18 @@ use finstack_quant_cashflows::builder::{annual_to_monthly, psa_cpr};
 use finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::pool_month_step;
 
 /// Dated contractual PAC principal target, in the tranche currency's major units.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PacPayment {
     /// Contractual payment date, including the collateral's payment delay.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: finstack_quant_core::dates::Date,
     /// Planned principal payment, finite and nonnegative.
     pub principal: f64,
 }
 
 /// Original contractual PAC schedule. Pricing never regenerates these targets.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PacSchedule {
     /// Strictly increasing dated principal targets fixed at construction.

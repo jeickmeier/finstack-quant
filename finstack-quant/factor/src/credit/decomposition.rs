@@ -40,8 +40,7 @@ use finstack_quant_core::validation::{require_with, validate_f64_finite};
 ///
 /// The `values` map is keyed by the dotted bucket path (e.g. `"IG.EU.FIN"`),
 /// matching the convention used elsewhere in the credit hierarchy artifact.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LevelValuesAtDate {
     /// Zero-based index of this level inside [`crate::credit::hierarchy::CreditHierarchySpec::levels`].
@@ -55,15 +54,11 @@ pub struct LevelValuesAtDate {
 
 /// Snapshot of all hierarchy-level factor values at a single date,
 /// produced from observed issuer spreads.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LevelsAtDate {
     /// Date the spreads were observed.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Generic (PC) factor value at `date`. Equal to the input
     /// `observed_generic` and propagated unchanged.
@@ -75,8 +70,7 @@ pub struct LevelsAtDate {
 }
 
 /// Per-level bucket-value deltas produced by [`decompose_period`].
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LevelValuesDelta {
     /// Zero-based level index, mirroring [`LevelValuesAtDate::level_index`].
@@ -92,21 +86,14 @@ pub struct LevelValuesDelta {
 ///
 /// Only issuers and buckets present in **both** snapshots are included so that
 /// the linear reconciliation invariant on `ΔS_i` holds for every entry.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PeriodDecomposition {
     /// Earlier snapshot date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub from: Date,
     /// Later snapshot date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub to: Date,
     /// `to.generic - from.generic`.
     pub d_generic: f64,

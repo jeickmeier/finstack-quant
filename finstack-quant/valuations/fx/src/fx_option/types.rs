@@ -58,8 +58,9 @@ use finstack_quant_valuations_core::impl_instrument_base;
 /// The premium currency decides whether premium-adjusted deltas apply; the
 /// delta metrics report every quoting convention (spot, forward and their
 /// premium-adjusted forms) as separate metrics.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct FxDeltaConvention {
     /// Currency in which the option premium is paid.
@@ -80,8 +81,9 @@ impl FxDeltaConvention {
 }
 
 /// Holder direction of a physically delivered FX option.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum FxOptionPosition {
     /// Holder receives the exercised option exchange.
@@ -91,8 +93,9 @@ pub enum FxOptionPosition {
 }
 
 /// Settlement profile of the FX option.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FxOptionDelivery {
     /// Cash-settled benchmark option whose intrinsic payoff is due at expiry.
@@ -100,10 +103,7 @@ pub enum FxOptionDelivery {
     /// Deliverable option with a fixed native cash exchange on exercise.
     Physical {
         /// Booked value date of both currency legs, on or after expiry.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         date: Date,
         /// Signed holder position with positive base notional.
         position: FxOptionPosition,
@@ -139,8 +139,8 @@ impl FxOptionDelivery {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct FxOption {
     /// Selected spot quote's fixed value-date basis.
@@ -165,10 +165,7 @@ pub struct FxOption {
     /// Premium-currency convention for the premium-adjusted delta metrics.
     pub delta_convention: FxDeltaConvention,
     /// Option expiry date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Day count convention
     #[serde(default = "finstack_quant_valuations_core::serde_defaults::day_count_act365f")]
@@ -213,8 +210,7 @@ pub struct FxOption {
 finstack_quant_valuations_core::validate_on_deserialize!(FxOption);
 
 /// Inputs of [`FxOption::european`].
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FxOptionParams {
     /// Selected spot quote's fixed value-date basis.
@@ -230,10 +226,7 @@ pub struct FxOptionParams {
     /// Strike exchange rate, quote currency per unit of base currency.
     pub strike: f64,
     /// Date anchoring expiry and the option volatility clock.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Notional in `base_currency`.
     pub notional: Money,

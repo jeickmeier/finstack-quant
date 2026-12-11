@@ -58,9 +58,17 @@ use crate::dates::ScheduleBuilder;
 ///
 /// - [`ScheduleBuilder::stub_rule`] to configure stub behavior
 #[derive(
-    Debug, Clone, Copy, Default, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    Hash,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case")]
 pub enum StubKind {
@@ -121,8 +129,17 @@ impl std::str::FromStr for StubKind {
 /// assert_eq!(GridMode::QuarterlyImm.to_string(), "quarterly_imm");
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Hash,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum GridMode {
     /// Tenor-arithmetic dates with no snapping.
@@ -196,12 +213,8 @@ impl std::str::FromStr for GridMode {
 /// # See Also
 ///
 /// - [`ScheduleBuilder`] for constructing schedules
-#[derive(Clone, serde::Deserialize)]
-#[cfg_attr(
-    feature = "json-schema",
-    derive(schemars::JsonSchema),
-    schemars(with = "ScheduleWire")
-)]
+#[derive(Clone, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(with = "ScheduleWire")]
 #[serde(try_from = "ScheduleWire")]
 pub struct Schedule {
     /// Unadjusted accrual grid (period start plus each period end).
@@ -252,19 +265,18 @@ impl serde::Serialize for Schedule {
 /// Wire form of [`Schedule`]: all three arrays are required (an omitted
 /// fixing series is an empty array), and the shape is validated on
 /// conversion.
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ScheduleWire {
     /// Unadjusted accrual grid (period start plus each period end).
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<crate::wire::DateWire>"))]
+    #[schemars(with = "Vec<crate::wire::DateWire>")]
     dates: Vec<Date>,
     /// Payment date for each accrual period (one per period end).
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<crate::wire::DateWire>"))]
+    #[schemars(with = "Vec<crate::wire::DateWire>")]
     payment_dates: Vec<Date>,
     /// Fixing date for each accrual period, or empty when no fixing lag is
     /// configured.
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<crate::wire::DateWire>"))]
+    #[schemars(with = "Vec<crate::wire::DateWire>")]
     fixing_dates: Vec<Date>,
 }
 
@@ -400,7 +412,7 @@ impl IntoIterator for Schedule {
     }
 }
 
-#[cfg(all(test, feature = "json-schema"))]
+#[cfg(test)]
 mod schema_tests {
     use super::Schedule;
     use schemars::JsonSchema;

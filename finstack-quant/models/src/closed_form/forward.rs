@@ -69,8 +69,9 @@ use crate::types::OptionType;
 /// assert!(g.gamma > 0.0 && g.vega > 0.0);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct ForwardGreeks {
     /// Sensitivity of the undiscounted premium to the forward (`dV/dF`).

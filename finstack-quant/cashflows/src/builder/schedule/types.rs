@@ -7,8 +7,17 @@ use finstack_quant_core::dates::{Date, DateExt, DayCount};
 use finstack_quant_core::money::Money;
 
 /// Meaning of the emitted schedule relative to pricing and waterfall policy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum CashflowRepresentation {
     /// Fixed or contractually scheduled future dated cash amounts.
@@ -23,17 +32,13 @@ pub enum CashflowRepresentation {
 }
 
 /// An original overnight coupon retained for cutoff-specific exercise claims.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OvernightCoupon {
     /// Original accrual period with its complete contractual day-count context.
     pub accrual: finstack_quant_core::cashflow::CashFlowAccrual,
     /// Cash settlement date for this parent; PIK capitalizes on its accrual end.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub payment_date: Date,
     /// Currency of the funded balance to which the overnight rate applies.
     pub currency: finstack_quant_core::currency::Currency,
@@ -46,8 +51,7 @@ pub struct OvernightCoupon {
 /// Carries the representation tag, the issue and maturity dates, projected
 /// fixings for time rolls, and two informational fields (`calendar_ids`,
 /// `commitment`) that no Rust engine reads.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CashFlowMeta {
     /// Original overnight parents used to replay earned interest at an exercise cutoff.
@@ -81,17 +85,11 @@ pub struct CashFlowMeta {
     /// Merging schedules retains the date only when every input agrees. Each
     /// cash coupon carries its own accrual dates for quotation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub issue_date: Option<Date>,
     /// Contractual maturity date, distinct from an adjusted final payment date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub maturity: Option<Date>,
 }
 
@@ -99,12 +97,11 @@ pub struct CashFlowMeta {
 ///
 /// Contains ordered cashflows plus notional and a representative `DayCount`.
 /// Methods provide convenient accessors commonly used by pricing and analysis.
-#[derive(Debug, Clone, serde::Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CashFlowSchedule {
     /// Ordered cashflows (coupons, principal payments, fees)
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<CashFlow>"))]
+    #[schemars(with = "Vec<CashFlow>")]
     pub(crate) flows: Vec<CashFlow>,
     /// Notional schedule (constant or amortizing)
     pub(crate) notional: Notional,

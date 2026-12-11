@@ -22,8 +22,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// Immutable resolved quantity for one top-level composite leg.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResolvedCompositeLeg {
     /// Identifier of the corresponding leg specification.
@@ -33,8 +32,7 @@ pub struct ResolvedCompositeLeg {
 }
 
 /// Path-level primitive exposure in a resolved composite tree.
-#[derive(Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrimitiveExposure {
     /// Composite and leg identifiers from the root to the primitive.
@@ -52,12 +50,12 @@ pub struct PrimitiveExposure {
     /// Runtime instrument of this path, retained for recursive consumers of
     /// a live decomposition and never serialized.
     #[serde(skip)]
-    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    #[schemars(skip)]
     pub instrument: Option<Arc<dyn Instrument>>,
     /// Metric overrides inherited from the enclosing composites (innermost wins),
     /// applied to the primitive as defaults when it is priced; never serialized.
     #[serde(skip)]
-    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    #[schemars(skip)]
     pub metric_defaults: MetricPricingOverrides,
 }
 
@@ -92,8 +90,7 @@ impl std::fmt::Debug for PrimitiveExposure {
 }
 
 /// Net and gross exposure aggregated by primitive instrument identifier.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrimitiveAggregate {
     /// Primitive instrument identifier.
@@ -169,8 +166,7 @@ impl PrimitiveAggregate {
 }
 
 /// Complete primitive decomposition with path, net, and gross views.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompositeExposureReport {
     /// Composite reporting currency.
@@ -253,15 +249,11 @@ impl CompositeExposureReport {
 }
 
 /// Rich structured details attached to composite valuation results.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompositeValuationDetails {
     /// Effective date of the frozen holdings state used for pricing.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub state_effective_date: Date,
     /// Currency of all reported values and additive risk measures.
     pub reporting_currency: Currency,
@@ -279,8 +271,7 @@ pub struct CompositeValuationDetails {
 }
 
 /// One top-level leg result retained in composite valuation details.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompositeLegValuation {
     /// Identifier of the top-level leg specification.

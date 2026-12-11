@@ -113,7 +113,6 @@ mod horizon;
 /// Utility helpers for scenario operations.
 mod interpolation;
 /// JSON Schema generation helpers for scenario contracts.
-#[cfg(feature = "json-schema")]
 pub mod schema;
 /// Scenario specification types and enums.
 mod spec;

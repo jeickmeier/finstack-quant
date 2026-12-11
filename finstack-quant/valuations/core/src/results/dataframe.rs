@@ -16,8 +16,7 @@ use serde::{Deserialize, Serialize};
 /// Contains the identifying fields plus every measure keyed by its
 /// string `MetricId`. When serialized, measures are flattened into the
 /// top-level object alongside the identifying fields.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ValuationRow {
     /// Instrument identifier.
     pub instrument_id: String,
@@ -37,8 +36,7 @@ pub struct ValuationRow {
 /// Composite keys are decoded into their coordinates: the first component is
 /// reported as `curve`, the second as `bucket`; any further components are
 /// joined into `bucket` with `::`. Scalar metrics carry `None` for both.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValuationLongRow {
     /// Base metric name (`bucketed_dv01`, `pv01`, `dv01`).

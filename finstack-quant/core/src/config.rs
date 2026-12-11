@@ -50,8 +50,7 @@ use std::collections::BTreeMap;
 /// cfg.rounding.mode = Some(RoundingMode::TowardZero);
 /// assert_eq!(cfg.rounding.mode, Some(RoundingMode::TowardZero));
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case")]
 pub enum RoundingMode {
@@ -105,8 +104,7 @@ impl std::str::FromStr for RoundingMode {
 /// cfg.rounding.output_scale.set_scale(Currency::CHF, 2).expect("valid decimal scale");
 /// assert_eq!(cfg.output_scale(Currency::CHF), 2);
 /// ```
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FinstackConfig {
     /// Detailed rounding policy (ingest/output scales by currency).
@@ -130,14 +128,10 @@ pub struct FinstackConfig {
 /// `valuations.structured_credit.ytm.v1`). Deserialization rejects keys that
 /// do not match, so obvious typos fail loudly instead of being silently
 /// carried along.
-#[derive(Clone, Debug, Default, Serialize, PartialEq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(
-    feature = "json-schema",
-    schemars(extend("propertyNames" = {
+#[derive(Clone, Debug, Default, Serialize, PartialEq, schemars::JsonSchema)]
+#[schemars(extend("propertyNames" = {
         "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+\\.v[0-9]+$"
-    }))
-)]
+    }))]
 pub struct ConfigExtensions {
     #[serde(flatten)]
     pub(crate) inner: BTreeMap<String, JsonValue>,
@@ -259,20 +253,16 @@ impl ConfigExtensions {
 ///
 /// assert_eq!(cfg.output_scale(Currency::KWD), 3);
 /// ```
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CurrencyScalePolicy {
     /// Explicit currency overrides, each within Decimal's supported 0..=28 scale.
     #[serde(deserialize_with = "deserialize_currency_scales")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(extend("additionalProperties" = {
+    #[schemars(extend("additionalProperties" = {
             "type": "integer",
             "minimum": 0,
             "maximum": 28
-        }))
-    )]
+        }))]
     overrides: BTreeMap<crate::currency::Currency, u32>,
 }
 
@@ -338,8 +328,7 @@ where
 }
 
 /// Full rounding policy used at IO boundaries and normalization steps.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RoundingPolicy {
     /// Explicitly selected rounding mode; `None` (absent on the wire) means no
@@ -370,10 +359,9 @@ pub struct RoundingPolicy {
 /// // Customize for stricter comparisons
 /// tol.generic_epsilon = 1e-12;
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[schemars(deny_unknown_fields)]
 pub struct ToleranceConfig {
     /// Epsilon for generic floating-point comparisons (default: 1e-10).
     ///
@@ -383,10 +371,7 @@ pub struct ToleranceConfig {
         serialize_with = "crate::wire::serialize_positive_f64",
         deserialize_with = "crate::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "crate::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "crate::wire::PositiveF64Wire")]
     pub generic_epsilon: f64,
 }
 
@@ -442,33 +427,26 @@ impl Default for ToleranceConfig {
 ///
 /// Instances are produced from a [`FinstackConfig`] via `RoundingContext::from` and persisted
 /// alongside valuation results.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RoundingContext {
     /// Explicitly selected rounding mode; absent when none was selected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<RoundingMode>,
     /// Validated ingest scale snapshot by currency code, with values in `0..=28`.
     #[serde(deserialize_with = "deserialize_currency_scales")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(extend("additionalProperties" = {
+    #[schemars(extend("additionalProperties" = {
             "type": "integer",
             "minimum": 0,
             "maximum": 28
-        }))
-    )]
+        }))]
     ingest_scale_by_currency: BTreeMap<crate::currency::Currency, u32>,
     /// Validated output scale snapshot by currency code, with values in `0..=28`.
     #[serde(deserialize_with = "deserialize_currency_scales")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(extend("additionalProperties" = {
+    #[schemars(extend("additionalProperties" = {
             "type": "integer",
             "minimum": 0,
             "maximum": 28
-        }))
-    )]
+        }))]
     output_scale_by_currency: BTreeMap<crate::currency::Currency, u32>,
     /// Tolerance settings snapshot for floating-point comparisons.
     #[serde(default)]
@@ -564,8 +542,7 @@ pub const NUMERIC_MODE_F64: &str = "f64";
 /// assert_eq!(meta.numeric_mode, NUMERIC_MODE_F64);
 /// assert!(meta.timestamp.is_none()); // deterministic by default
 /// ```
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ResultsMeta {
     /// Numeric engine mode used to produce the results.
     ///
@@ -590,7 +567,7 @@ pub struct ResultsMeta {
         default,
         with = "time::serde::iso8601::option"
     )]
-    #[cfg_attr(feature = "json-schema", schemars(with = "Option<String>"))]
+    #[schemars(with = "Option<String>")]
     pub timestamp: Option<time::OffsetDateTime>,
     /// Finstack Quant library version used to produce the result.
     #[serde(skip_serializing_if = "Option::is_none", default)]

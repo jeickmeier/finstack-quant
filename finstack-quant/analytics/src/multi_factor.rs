@@ -15,8 +15,9 @@ use nalgebra::DMatrix;
 /// Factors are explanatory observations in caller-supplied units. Only the
 /// dependent series is adjusted when [`ReturnKind::Total`] is used. The caller
 /// must select the interpretation explicitly.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ReturnKind {
     /// `returns` are already excess returns. Alpha is the annualized OLS
@@ -72,22 +73,18 @@ impl ReturnKind {
 }
 
 /// Result of a multi-factor regression.
-#[derive(Debug, Clone, serde::Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MultiFactorResult {
     /// Annualized OLS intercept of the (possibly rf-adjusted) dependent series.
     pub alpha: f64,
     /// Regression coefficients, one per factor.
-    #[cfg_attr(feature = "json-schema", schemars(length(min = 1)))]
+    #[schemars(length(min = 1))]
     pub betas: Vec<f64>,
     /// Fraction of variance explained; NaN for a constant dependent series.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(
-            with = "finstack_quant_core::wire::FiniteOrNanWire<finstack_quant_core::wire::ClosedUnitIntervalF64Wire>"
-        )
+    #[schemars(
+        with = "finstack_quant_core::wire::FiniteOrNanWire<finstack_quant_core::wire::ClosedUnitIntervalF64Wire>"
     )]
     pub r_squared: f64,
     /// Adjusted R-squared; NaN when R-squared or residual degrees of freedom are undefined.
@@ -96,24 +93,18 @@ pub struct MultiFactorResult {
     /// adj_R² = 1 − (1 − R²) × (n − 1) / (n − k − 1)
     /// ```
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::FiniteOrNanWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::FiniteOrNanWire")]
     pub adjusted_r_squared: f64,
     /// Annualized residual-df-adjusted volatility; NaN for a saturated fit.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(
-            with = "finstack_quant_core::wire::FiniteOrNanWire<finstack_quant_core::wire::NonNegativeF64Wire>"
-        )
+    #[schemars(
+        with = "finstack_quant_core::wire::FiniteOrNanWire<finstack_quant_core::wire::NonNegativeF64Wire>"
     )]
     pub residual_vol: f64,
     /// Number of observations the regression used: the common length of the
     /// dependent series and every factor series. Residual degrees of freedom
     /// are `n_obs − betas.len() − 1`. Required in the serialized result.
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 2)))]
+    #[schemars(range(min = 2))]
     pub n_obs: usize,
 }
 

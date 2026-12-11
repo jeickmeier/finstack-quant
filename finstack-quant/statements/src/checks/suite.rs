@@ -393,8 +393,7 @@ fn unique_check_ids(suite: &str, checks: &[Box<dyn Check>]) -> Result<()> {
 /// JSON for team-wide check policies.
 ///
 /// Both built-in and formula checks are resolved by [`CheckSuiteSpec::resolve`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckSuiteSpec {
     /// Suite name.
@@ -490,8 +489,7 @@ impl CheckSuiteSpec {
 /// Each variant wraps its check struct, so the struct is the single schema;
 /// the JSON shape is the struct's fields plus a `type` tag. Convert into a
 /// boxed [`Check`] via [`BuiltinCheckSpec::to_check`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum BuiltinCheckSpec {
     /// Balance sheet articulation: Assets = Liabilities + Equity.
@@ -523,8 +521,7 @@ impl BuiltinCheckSpec {
 }
 
 /// How a formula check judges its formula.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FormulaCheckMode {
     /// The formula is Boolean: true passes and false is a breach.
@@ -548,8 +545,7 @@ pub enum FormulaCheckMode {
 /// coverage finding) when a needed observation, or the eligibility
 /// condition, is missing or unavailable. A division by zero, a domain error
 /// or an overflow is an execution error, for an advisory check too.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FormulaCheckSpec {
     /// Unique identifier for this check instance.

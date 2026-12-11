@@ -5,8 +5,7 @@ use finstack_quant_core::{Error, Result, dates::Date, money::Money};
 /// CDS Tranche specific parameters.
 ///
 /// Groups parameters specific to CDS tranches.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CdsTrancheParams {
     /// Index name (e.g., "CDX.NA.IG", "iTraxx Europe")
@@ -22,10 +21,7 @@ pub struct CdsTrancheParams {
     /// Notional amount
     pub notional: Money,
     /// Maturity date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Running coupon in basis points
     pub coupon_bp: f64,

@@ -21,8 +21,9 @@ use super::check_finite_fields;
 /// 8. `quoted_i_spread` — decimal I-spread
 /// 9. `quoted_asw_market` — decimal ASW (market convention)
 /// 10. `quoted_japanese_simple_yield` — decimal Tokyo simple yield (単利)
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(default, deny_unknown_fields)]
 pub struct MarketQuoteOverrides {
     /// Quoted clean price in percent of par (e.g., `99.5` = 99.5% of par).

@@ -25,8 +25,9 @@ use std::collections::{BTreeMap, btree_map::Entry};
 use std::sync::Arc;
 
 /// Exact contractual scope of one fitted base-correlation curve within an index.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct TrancheCorrelationBinding {
     /// Published index series number.
@@ -34,7 +35,7 @@ pub struct TrancheCorrelationBinding {
     /// Published series version, starting at one.
     pub index_version: u16,
     /// Literal contractual maturity before payment-date adjustment.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub maturity: crate::dates::Date,
     /// Canonical digest of the pricing copula, including its fitted-model parameters.
     pub copula_fingerprint: String,

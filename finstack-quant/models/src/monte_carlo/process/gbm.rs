@@ -132,8 +132,7 @@ use finstack_quant_core::math::linalg::validate_correlation_matrix;
 use std::sync::Arc;
 
 /// Geometric Brownian Motion parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GbmParams {
     /// Risk-free rate (annual)

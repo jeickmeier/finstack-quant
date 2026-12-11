@@ -17,8 +17,17 @@ use finstack_quant_valuations_fixed_income::mbs_passthrough::{
 };
 
 /// CMO tranche type enumeration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum CmoTrancheType {
     /// Sequential pay - receives principal in order
@@ -52,8 +61,7 @@ impl std::fmt::Display for CmoTrancheType {
 }
 
 /// PAC collar boundaries.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PacCollar {
     /// Lower collar speed as a multiple of the standard PSA curve (`1.0` =
@@ -87,8 +95,7 @@ impl PacCollar {
 }
 
 /// CMO tranche definition.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CmoTranche {
     /// Tranche identifier (e.g., "A", "B", "IO")
@@ -248,8 +255,7 @@ impl CmoTranche {
 }
 
 /// CMO waterfall configuration.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CmoWaterfall {
     /// Tranches in the deal (ordered by priority for sequential)
@@ -315,8 +321,8 @@ impl CmoWaterfall {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct AgencyCmo {
     /// Unique instrument identifier.
@@ -326,10 +332,7 @@ pub struct AgencyCmo {
     /// Agency program
     pub agency: AgencyProgram,
     /// Issue date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
     /// Waterfall configuration with tranches
     pub waterfall: CmoWaterfall,

@@ -12,8 +12,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// Sole supported portfolio-materialization contract marker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum PortfolioMaterializationSchema {
     /// Canonical v1 materialization contract.
     #[serde(rename = "finstack_quant.portfolio_materialization/1")]
@@ -25,8 +24,7 @@ pub enum PortfolioMaterializationSchema {
 /// Unlike [`crate::PortfolioSpec`], this database-oriented format
 /// stores each instrument artifact once and lets ordered lightweight positions
 /// reference the artifact by ID.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioMaterializationEnvelope {
     /// Exact materialization contract marker.
@@ -40,8 +38,7 @@ pub struct PortfolioMaterializationEnvelope {
 }
 
 /// Portfolio fields shared by every materialized position.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioHeader {
     /// Stable portfolio identifier.
@@ -52,10 +49,7 @@ pub struct PortfolioHeader {
     /// Reporting currency used for portfolio aggregation.
     pub base_currency: Currency,
     /// Valuation date for the materialized portfolio.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Entities keyed by their stable IDs in deterministic order.
     pub entities: IndexMap<EntityId, Entity>,
@@ -71,8 +65,7 @@ pub struct PortfolioHeader {
 }
 
 /// One unique, content-addressed instrument artifact.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InstrumentArtifact {
     /// Immutable producer revision ID or content-addressed artifact ID.
@@ -87,23 +80,21 @@ pub struct InstrumentArtifact {
     pub dependencies: Option<MarketDependencies>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 enum MaterializedPositionWire {
     Percentage(PercentageMaterializedPositionWire),
     NonPercentage(NonPercentageMaterializedPositionWire),
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PercentageMaterializedPositionWire {
     /// Position identifier, unique within the materialized portfolio.
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     id: PositionId,
     /// Legal entity or book the position belongs to, used for rollups.
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     entity_id: EntityId,
     /// Identifier of the instrument this position holds.
     instrument_id: String,
@@ -121,15 +112,14 @@ struct PercentageMaterializedPositionWire {
     meta: IndexMap<String, serde_json::Value>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NonPercentageMaterializedPositionWire {
     /// Position identifier, unique within the materialized portfolio.
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     id: PositionId,
     /// Legal entity or book the position belongs to, used for rollups.
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     entity_id: EntityId,
     /// Identifier of the instrument this position holds.
     instrument_id: String,
@@ -148,26 +138,23 @@ struct NonPercentageMaterializedPositionWire {
     meta: IndexMap<String, serde_json::Value>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum PercentagePositionUnitWire {
     Percentage,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged, deny_unknown_fields)]
 enum NonPercentagePositionUnitWire {
     Named(NonPercentagePositionUnitName),
     Notional {
-        #[cfg_attr(feature = "json-schema", schemars(required))]
+        #[schemars(required)]
         notional: NullableCurrencyWire,
     },
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 enum NullableCurrencyWire {
     Currency(Currency),
@@ -192,8 +179,7 @@ impl From<NullableCurrencyWire> for Option<Currency> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum NonPercentagePositionUnitName {
     Units,
@@ -201,16 +187,15 @@ enum NonPercentagePositionUnitName {
 }
 
 /// Lightweight position referencing a unique instrument artifact.
-#[derive(Clone, Debug, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(from = "MaterializedPositionWire")]
-#[cfg_attr(feature = "json-schema", schemars(with = "MaterializedPositionWire"))]
+#[schemars(with = "MaterializedPositionWire")]
 pub struct MaterializedPosition {
     /// Stable position identifier.
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub id: PositionId,
     /// Stable ID of the entity that owns the position.
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub entity_id: EntityId,
     /// Instrument identifier exposed by portfolio lookup and reports.
     pub instrument_id: String,

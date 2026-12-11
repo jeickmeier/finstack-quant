@@ -14,8 +14,7 @@ fn invalid(message: impl Into<String>) -> Error {
 }
 
 /// Same-currency carrying exposure and annual effective interest policy at the reporting cut.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImpairedExposure {
     /// Exposure identity from the approved reporting population.
@@ -25,10 +24,7 @@ pub struct ImpairedExposure {
     /// Nonnegative carrying value in reporting currency.
     pub carrying_amount: Money,
     /// Effective reporting date for the carrying amount and discounting.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub reporting_date: Date,
     /// Elected annual effective original EIR as an exact decimal rate, above -100%.
     pub effective_interest_rate: DecimalWire,
@@ -37,8 +33,7 @@ pub struct ImpairedExposure {
 }
 
 /// Dated expected recovery assessed on the same exposure and currency basis.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryEvidence {
     /// Approved recovery estimate or sourced cash-recovery record.
@@ -46,16 +41,12 @@ pub struct RecoveryEvidence {
     /// Nonnegative expected cash recovery in the exposure currency.
     pub amount: Money,
     /// Date when the recovery cash is expected to be received.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
 }
 
 /// Credit-impaired allowance and its same-basis recovery bridge.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImpairedEclResult {
     /// Admitted carrying value, date, rate and source.
@@ -220,8 +211,7 @@ pub fn compute_impaired_ecl(
 }
 
 /// Exact probability and the recovery evidence attributable to one scenario.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImpairedEclScenario {
     /// Unique named economic scenario.
@@ -233,8 +223,7 @@ pub struct ImpairedEclScenario {
 }
 
 /// Measurement or reason a particular scenario has no measured allowance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ImpairedEclMeasurement {
     /// Positive probability with qualified recovery evidence.
@@ -254,8 +243,7 @@ pub enum ImpairedEclMeasurement {
 }
 
 /// Dated credit-impaired measurement for one elected scenario.
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImpairedEclOutcome {
     /// Scenario identity, preserved in caller order.
@@ -320,8 +308,7 @@ impl<'de> Deserialize<'de> for ImpairedEclOutcome {
 }
 
 /// Weighted credit-impaired allowance and its separate scenario evidence.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WeightedImpairedEclResult {
     /// Common carrying exposure, date, currency and original effective interest policy.

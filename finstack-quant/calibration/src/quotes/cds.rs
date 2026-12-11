@@ -79,8 +79,7 @@ fn is_standard_upfront_running_coupon_bp(coupon_bp: f64) -> bool {
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CdsQuote {
     /// Credit Default Swap (par spread).
@@ -120,8 +119,7 @@ pub enum CdsQuote {
 }
 
 /// Representation of a single-name CDS upfront quote.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CdsUpfrontBasis {
     /// Clean fraction of notional, before deducting the accrued premium rebate.
@@ -131,8 +129,7 @@ pub enum CdsUpfrontBasis {
 }
 
 /// Fields for authoring an upfront-plus-running-coupon CDS quote.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CdsUpfrontParams {
     /// Unique identifier used to label the quote and its calibration residual.

@@ -6,8 +6,7 @@ use std::fmt;
 
 mod factor_id {
     /// Marker for [`FactorId`].
-    #[derive(Debug, Clone, Copy, Default)]
-    #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+    #[derive(Debug, Clone, Copy, Default, schemars::JsonSchema)]
     pub struct FactorTag;
 
     /// Unique identifier for a risk factor.
@@ -19,8 +18,7 @@ mod factor_id {
 pub use factor_id::FactorId;
 
 /// Broad classification of a risk factor.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FactorType {
     /// Interest-rate factor.

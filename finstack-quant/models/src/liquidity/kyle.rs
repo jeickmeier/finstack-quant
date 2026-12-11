@@ -25,10 +25,9 @@ use super::impact::{ExecutionTrajectory, ImpactEstimate, TradeParams};
 /// ```
 ///
 /// Supply a coefficient from signed-flow data or the unsigned volume proxy.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawKyleLambdaModel")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from))]
+#[schemars(!try_from)]
 pub struct KyleLambdaModel {
     /// Price impact per unit of order flow.
     lambda: f64,

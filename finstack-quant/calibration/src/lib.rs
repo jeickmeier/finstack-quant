@@ -114,7 +114,6 @@ pub use lmm::calibrate_bermudan_lmm_base_vol;
 /// Raw market quote data-transfer objects.
 pub mod quotes;
 /// Checked-in JSON Schema artifacts owned by this crate.
-#[cfg(feature = "json-schema")]
 pub mod schema;
 /// Solver utilities and implementations used by calibration.
 pub(crate) mod solver;

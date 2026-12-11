@@ -14,8 +14,17 @@ const ROLLING_KERNEL_RECOMPUTE_INTERVAL: usize = 1024;
 ///
 /// Serialized as its lowercase name (`"volatility"`, `"sortino"`,
 /// `"sharpe"`, `"return"`), which hosts also use as the value-column label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RollingMetric {
     /// Annualized sample volatility (`Performance::rolling_volatility`).
@@ -57,8 +66,7 @@ impl std::fmt::Display for RollingMetric {
 /// (rolling Sharpe, Sortino, volatility, returns) reuse this struct so they
 /// share field names, serde shape, and helper methods; `value_column` names
 /// the metric that produced the values.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DatedSeries {
     /// Computed metric values, one per completed rolling window. Undefined
@@ -66,16 +74,10 @@ pub struct DatedSeries {
     /// genuine zero-risk ratios can be signed infinity. JSON preserves each
     /// nonfinite value with the corresponding string sentinel.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64_seq")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::NonFiniteF64Wire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::NonFiniteF64Wire>")]
     pub values: Vec<f64>,
     /// Window-end dates aligned 1:1 with `values`.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub dates: Vec<Date>,
     /// Metric carried by `values`; hosts use its name as the value-column label.
     pub value_column: RollingMetric,

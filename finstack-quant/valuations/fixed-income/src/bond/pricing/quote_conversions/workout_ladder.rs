@@ -20,8 +20,7 @@ use crate::bond::Bond;
 use crate::bond::pricing::settlement::{QuoteDateContext, model_dirty_at_quote_date};
 
 /// How the holder leaves the bond on a [`BondWorkoutRow`]'s date.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkoutExitKind {
     /// The issuer calls the bond; a lowered return floor also appears as a call.
@@ -45,16 +44,12 @@ impl WorkoutExitKind {
 }
 
 /// One admissible exit of a bond: a row of a [`BondWorkoutLadder`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BondWorkoutRow {
     /// Exit date. A maturity row carries the business-day-adjusted final payment
     /// date when that is later than the contractual maturity.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Whether the exit is a call, a put or maturity.
     pub kind: WorkoutExitKind,
@@ -86,23 +81,16 @@ pub struct BondWorkoutRow {
 
 /// Yield and spread to every exit of a bond at one market price; the return
 /// value of [`bond_workout_ladder`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BondWorkoutLadder {
     /// Identifier of the bond.
     pub instrument_id: String,
     /// Valuation date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Settlement date of the quote; every yield is timed from it.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub quote_date: Date,
     /// Clean price every row is solved at, as percent of the original notional:
     /// the quoted clean price, or for a bond with no exercise rights and no quote

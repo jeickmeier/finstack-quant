@@ -51,8 +51,7 @@ use std::sync::Arc;
 /// assert_eq!(spec.methods.len(), 2);
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RollupSpec {
     /// Target frequency: `quarterly`, `semi_annual` or `annual`. It must be
@@ -138,8 +137,7 @@ impl RollupSpec {
 }
 
 /// How a rolled-up result was produced.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RollupProvenance {
     /// The evaluation run the source result came from. Its diagnostics,

@@ -11,27 +11,17 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// Contractual coupon accrual retained independently of paid or deferred cash.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrancheAccrualPeriod {
     /// Unadjusted inclusive contractual accrual boundary.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
     /// Unadjusted exclusive contractual accrual boundary.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end: Date,
     /// Adjusted date on which the coupon is payable.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub payment_date: Date,
     /// Outstanding note balance at the start of the period, in note currency.
     pub opening_balance: Money,
@@ -62,39 +52,26 @@ impl TrancheAccrualPeriod {
 }
 
 /// Result containing tranche-specific cashflows and metadata.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrancheCashflows {
     /// Tranche identifier.
     pub tranche_id: String,
     /// Cashflow schedule for this tranche (simple dated flows).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
     pub cashflows: Vec<(Date, Money)>,
     /// Detailed cashflows with proper classification using CFKind.
     pub detailed_flows: Vec<CashFlow>,
     /// Contractual coupon periods with balances before projected principal events.
     pub accrual_periods: Vec<TrancheAccrualPeriod>,
     /// Interest cashflows (component of total).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
     pub interest_flows: Vec<(Date, Money)>,
     /// Principal cashflows (component of total).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
     pub principal_flows: Vec<(Date, Money)>,
     /// PIK capitalization flows.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
     pub pik_flows: Vec<(Date, Money)>,
     /// Interest DEFERRED to future periods on a non-PIK tranche.
     ///
@@ -105,16 +82,10 @@ pub struct TrancheCashflows {
     /// `total_pik` as capitalized balance — the two have different effects on
     /// notional, on later interest due, and on OC denominators.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
     pub deferred_flows: Vec<(Date, Money)>,
     /// Write-down flows (loss allocation reducing tranche balance).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
     pub writedown_flows: Vec<(Date, Money)>,
     /// Final tranche balance after all payments.
     pub final_balance: Money,

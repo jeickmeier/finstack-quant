@@ -44,8 +44,8 @@ use rust_decimal::Decimal;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CmsSwap {
     /// Unique instrument identifier.
@@ -59,16 +59,10 @@ pub struct CmsSwap {
     /// Tenor of the CMS reference swap (e.g. 10Y); must be month- or year-based.
     pub cms_tenor: Tenor,
     /// Fixing dates for CMS rate observations.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub fixing_dates: Vec<Date>,
     /// Payment dates for the CMS leg.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub payment_dates: Vec<Date>,
     /// Accrual fractions for each CMS period.
     pub accrual_fractions: Vec<f64>,
@@ -76,10 +70,7 @@ pub struct CmsSwap {
     pub day_count: DayCount,
     /// Additive spread over the CMS rate in basis points (10 = 10bp).
     #[serde(default, with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     #[builder(default)]
     pub cms_spread_bp: Decimal,
     /// Optional cap on the CMS rate (decimal).
@@ -155,33 +146,20 @@ pub struct CmsSwap {
 finstack_quant_valuations_core::validate_on_deserialize!(CmsSwap);
 
 /// Contractual dates and accrual fraction of one CMS funding coupon.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FundingPeriod {
     /// Inclusive accrual start, independent of the CMS observation date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub accrual_start: Date,
     /// Exclusive accrual end, independent of payment-date adjustment.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub accrual_end: Date,
     /// Contractual payment date after business-day adjustment.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub payment_date: Date,
     /// Floating index observation date; ignored for fixed funding.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub reset_date: Date,
     /// Positive year fraction measured using the funding leg day count.
     pub accrual_year_fraction: f64,
@@ -206,8 +184,7 @@ impl From<finstack_quant_cashflows::builder::SchedulePeriod> for FundingPeriod {
 }
 
 /// Funding leg specification for a CMS swap.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type")]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum FundingLeg {
@@ -215,10 +192,7 @@ pub enum FundingLeg {
     Fixed {
         /// Fixed coupon rate as a decimal annual rate (0.03 = 3%).
         #[serde(with = "finstack_quant_core::wire::decimal")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DecimalWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
         rate: Decimal,
         /// Funding accrual and payment schedule, in chronological order.
         periods: Vec<FundingPeriod>,
@@ -229,10 +203,7 @@ pub enum FundingLeg {
     Floating {
         /// Additive spread over the floating index in basis points (10 = 10bp).
         #[serde(with = "finstack_quant_core::wire::decimal")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DecimalWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
         spread_bp: Decimal,
         /// Funding accrual, reset and payment schedule, in chronological order.
         periods: Vec<FundingPeriod>,
@@ -248,23 +219,16 @@ pub enum FundingLeg {
 /// Both legs share one schedule (short-front stub, Modified Following, no
 /// payment lag) generated from `start_date`, `maturity` and `cms_frequency`
 /// on the `index_id` convention's calendar.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CmsSwapScheduleParams {
     /// Unique instrument identifier.
     pub id: InstrumentId,
     /// Inclusive schedule start date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Final payment date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Payment and fixing frequency of both the CMS and funding schedules.
     pub cms_frequency: Tenor,
@@ -272,10 +236,7 @@ pub struct CmsSwapScheduleParams {
     pub cms_tenor: Tenor,
     /// Additive spread on the CMS rate in basis points (10 = 10bp).
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub cms_spread_bp: Decimal,
     /// Fixed or floating funding leg; its schedule is generated from the same
     /// start, maturity and CMS frequency.
@@ -749,8 +710,7 @@ impl CmsSwap {
 }
 
 /// Simplified funding leg specification for [`CmsSwap::from_schedule`].
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type")]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum FundingLegSpec {
@@ -758,10 +718,7 @@ pub enum FundingLegSpec {
     Fixed {
         /// Fixed coupon rate as a decimal annual rate (0.03 = 3%).
         #[serde(with = "finstack_quant_core::wire::decimal")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DecimalWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
         rate: Decimal,
         /// Day count convention.
         day_count: DayCount,
@@ -770,10 +727,7 @@ pub enum FundingLegSpec {
     Floating {
         /// Additive spread over the floating index in basis points (10 = 10bp).
         #[serde(with = "finstack_quant_core::wire::decimal")]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DecimalWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
         spread_bp: Decimal,
         /// Day count convention.
         day_count: DayCount,

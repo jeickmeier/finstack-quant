@@ -10,15 +10,6 @@
       "type_name": "BridgeChart"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/capex_reconciliation.schema.json",
-      "bytes": 4643,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/capex_reconciliation.schema.json",
-      "summary": "Verifies that cash-flow-statement capex equals the sum of PP&E additions and intangible additions.",
-      "title": "CapexReconciliation",
-      "type_name": "CapexReconciliation"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json",
       "bytes": 41153,
       "kind": "output",
@@ -116,15 +107,6 @@
       "summary": "Per-period covenant headroom, EBITDA cushion, equity cure required, and debt paydown required.",
       "title": "CovenantCushionRow",
       "type_name": "CovenantCushionRow"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/coverage_floor_check.schema.json",
-      "bytes": 2375,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/coverage_floor_check.schema.json",
-      "summary": "Flags periods where a coverage ratio (e.g.",
-      "title": "CoverageFloorCheck",
-      "type_name": "CoverageFloorCheck"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_assessment.schema.json",
@@ -253,24 +235,6 @@
       "type_name": "DependencyTree"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/depreciation_reconciliation.schema.json",
-      "bytes": 4678,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/depreciation_reconciliation.schema.json",
-      "summary": "Verifies PP&E(t) = PP&E(t−1) + Capex(t) − D&A(t) − Disposals(t).",
-      "title": "DepreciationReconciliation",
-      "type_name": "DepreciationReconciliation"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dividend_reconciliation.schema.json",
-      "bytes": 4331,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/dividend_reconciliation.schema.json",
-      "summary": "Verifies that dividends on the cash flow statement equal the dividends charged against equity.",
-      "title": "DividendReconciliation",
-      "type_name": "DividendReconciliation"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_config.schema.json",
       "bytes": 7761,
       "kind": "input",
@@ -298,15 +262,6 @@
       "type_name": "EclScenarioOutcome"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/effective_tax_rate_check.schema.json",
-      "bytes": 2439,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/effective_tax_rate_check.schema.json",
-      "summary": "Verifies that the effective tax rate (tax expense / pretax income) falls within an expected range.",
-      "title": "EffectiveTaxRateCheck",
-      "type_name": "EffectiveTaxRateCheck"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/explanation.schema.json",
       "bytes": 29309,
       "kind": "component",
@@ -323,15 +278,6 @@
       "summary": "A single credit exposure for ECL computation.",
       "title": "Exposure",
       "type_name": "Exposure"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/fcf_sign_check.schema.json",
-      "bytes": 2319,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/fcf_sign_check.schema.json",
-      "summary": "Tracks consecutive periods of negative free cash flow and flags at configurable thresholds.",
-      "title": "FcfSignCheck",
-      "type_name": "FcfSignCheck"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/forecast_metrics.schema.json",
@@ -361,15 +307,6 @@
       "type_name": "GoalSeekSpec"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/growth_rate_consistency.schema.json",
-      "bytes": 3036,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/growth_rate_consistency.schema.json",
-      "summary": "Flags line items whose period-over-period growth exceeds configurable upper / lower bounds.",
-      "title": "GrowthRateConsistency",
-      "type_name": "GrowthRateConsistency"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/impaired_ecl_result.schema.json",
       "bytes": 41563,
       "kind": "output",
@@ -395,15 +332,6 @@
       "summary": "Sourced carrying exposure, qualified report date, original effective rate and clock.",
       "title": "ImpairedExposure",
       "type_name": "ImpairedExposure"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/interest_expense_reconciliation.schema.json",
-      "bytes": 2939,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/interest_expense_reconciliation.schema.json",
-      "summary": "Reconciles interest expense against debt balances or the capital-structure interest schedule.",
-      "title": "InterestExpenseReconciliation",
-      "type_name": "InterestExpenseReconciliation"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_debt_funding.schema.json",
@@ -478,15 +406,6 @@
       "type_name": "LeaseSpec"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/leverage_range_check.schema.json",
-      "bytes": 2741,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/leverage_range_check.schema.json",
-      "summary": "Flags periods where Debt / TTM EBITDA falls outside configurable warning and error ranges.",
-      "title": "LeverageRangeCheck",
-      "type_name": "LeverageRangeCheck"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/leveraged_tax_nodes.schema.json",
       "bytes": 2622,
       "kind": "output",
@@ -503,15 +422,6 @@
       "summary": "IRC 163(j) interest-limitation and NOL carryforward cash-tax schedule configuration.",
       "title": "LeveragedTaxSpec",
       "type_name": "LeveragedTaxSpec"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/liquidity_runway_check.schema.json",
-      "bytes": 2410,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/liquidity_runway_check.schema.json",
-      "summary": "Estimates the liquidity runway in months and flags periods that fall below configurable warning and error thresholds.",
-      "title": "LiquidityRunwayCheck",
-      "type_name": "LiquidityRunwayCheck"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/management_fee_spec.schema.json",
@@ -766,15 +676,6 @@
       "type_name": "TornadoEntry"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/trend_check.schema.json",
-      "bytes": 3578,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/trend_check.schema.json",
-      "summary": "Flags a metric that has been deteriorating for `lookback_periods` consecutive periods.",
-      "title": "TrendCheck",
-      "type_name": "TrendCheck"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/variance_config.schema.json",
       "bytes": 1271,
       "kind": "input",
@@ -809,15 +710,6 @@
       "summary": "Weighted impairment and dated recovery scenario contributions.",
       "title": "WeightedImpairedEclResult",
       "type_name": "WeightedImpairedEclResult"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/working_capital_consistency.schema.json",
-      "bytes": 2668,
-      "kind": "component",
-      "path": "schemas/statements_analytics/1/working_capital_consistency.schema.json",
-      "summary": "Verifies that the change in working capital on the cash flow statement equals the negative delta of net working capital on the balance sheet.",
-      "title": "WorkingCapitalConsistency",
-      "type_name": "WorkingCapitalConsistency"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/working_capital_nodes.schema.json",

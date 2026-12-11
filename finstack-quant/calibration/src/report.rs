@@ -11,8 +11,7 @@ use std::collections::BTreeMap;
 ///
 /// The wire form is the snake_case variant name (for example
 /// `"sequential_bootstrap"`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SolverMethod {
@@ -57,8 +56,7 @@ impl SolverMethod {
 ///
 /// The wire form is the snake_case variant name (for example
 /// `"pv_per_unit_notional"`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ResidualUnits {
@@ -96,8 +94,7 @@ impl ResidualUnits {
 ///
 /// The wire form is externally tagged by model: `{"sabr": {...}}` or
 /// `{"svi": {...}}`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum FittedSliceParameters {
@@ -115,8 +112,7 @@ pub enum FittedSliceParameters {
 /// then sample those smiles onto the surface's target grid. The gridded
 /// surface keeps only the sampled volatilities, so the fitted parameters are
 /// recorded here, one entry per quoted expiry in increasing expiry order.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FittedSlice {
     /// Expiry of the quotes this slice was fitted to, as an Act/365F year
@@ -143,8 +139,7 @@ pub struct FittedSlice {
 ///
 /// Captures the market quote, the residual left after calibration and a local
 /// sensitivity measure for a single calibration instrument.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuoteQuality {
     /// Human-readable label identifying this quote (e.g., "USD-1Y-SWAP").
@@ -174,8 +169,7 @@ pub struct QuoteQuality {
 /// is set to `true`. They are relatively expensive to compute (requiring Jacobian
 /// analysis) and are intended for calibration debugging, auditing, and quality
 /// monitoring rather than production hot paths.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CalibrationDiagnostics {
     /// Per-quote quality metrics for each calibration instrument.
@@ -356,8 +350,7 @@ fn compute_residual_diagnostics(residuals: &BTreeMap<String, f64>) -> ResidualDi
 /// assert!(report.success);
 /// assert!(report.max_residual <= 1e-12);
 /// ```
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CalibrationReport {
     /// User-facing success flag. True only if both fitting and validation passed.

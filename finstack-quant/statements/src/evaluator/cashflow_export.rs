@@ -19,8 +19,7 @@ use super::{ResultCell, StatementResult};
 ///
 /// Serialized and parsed as `"start"` / `"end"`. There is no default: every
 /// dated export states its anchor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PeriodDateConvention {
     /// The first day of the period.
@@ -53,12 +52,11 @@ impl FromStr for PeriodDateConvention {
 }
 
 /// One period of a dated export: the anchor date, the period and its cell.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DatedCell {
     /// Anchor date selected by the export's [`PeriodDateConvention`].
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub date: Date,
     /// Period the cell belongs to.
     pub period_id: PeriodId,
@@ -70,8 +68,7 @@ pub struct DatedCell {
 /// What a positive amount of a statement node means at the pricing boundary.
 ///
 /// Serialized as `"inflow_positive"` / `"outflow_magnitude"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FlowSign {
     /// The node is a signed economic cash flow: positive is cash received.
@@ -83,8 +80,7 @@ pub enum FlowSign {
 }
 
 /// The monetary flow a pricing caller reads from a statement result.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PricingFlowSelection {
     /// Monetary node to read.

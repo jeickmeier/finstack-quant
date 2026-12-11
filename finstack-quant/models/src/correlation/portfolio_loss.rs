@@ -27,8 +27,7 @@ pub const MAX_PORTFOLIO_LOSS_PATHS: usize = 1_000_000;
 const FACTOR_NORM_REL_TOLERANCE: f64 = 64.0 * f64::EPSILON;
 
 /// One name in a finite credit portfolio.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct CreditExposure {
     /// Stable exposure identifier.
     pub id: String,
@@ -43,8 +42,7 @@ pub struct CreditExposure {
 }
 
 /// Portfolio credit-loss simulation settings.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct PortfolioLossConfig {
     /// Number of simulated paths in `1..=MAX_PORTFOLIO_LOSS_PATHS`.
     pub num_paths: usize,
@@ -78,8 +76,7 @@ pub struct PortfolioLossConfig {
 /// and the aggregates are recomputed, and a payload whose aggregates
 /// disagree with its losses is rejected. The serialized field set is
 /// unchanged.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawPortfolioLossResult")]
 pub struct PortfolioLossResult {
     /// Loss for each path in ascending path-index order.
@@ -100,9 +97,8 @@ pub struct PortfolioLossResult {
 /// Exists solely so `#[serde(try_from = ...)]` can funnel deserialization
 /// through [`PortfolioLossResult::from_losses`]. Field names and types mirror
 /// [`PortfolioLossResult`] exactly, so the JSON representation is identical.
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "PortfolioLossResult"))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "PortfolioLossResult")]
 struct RawPortfolioLossResult {
     /// Loss for each path in ascending path-index order.
     losses: Vec<f64>,
@@ -148,8 +144,7 @@ impl TryFrom<RawPortfolioLossResult> for PortfolioLossResult {
 ///   Derivatives*. Wiley Finance. Chapter 15 ("Modelling Tranches"), which
 ///   defines the tranche loss function
 ///   `min(max(L - A, 0), D - A) / (D - A)` used here. `docs/REFERENCES.md#o-kane-2008`
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct TrancheLossStatistics {
     /// Tranche attachment point as a fraction of pool notional, in `[0, 1)`.
     pub attachment: f64,

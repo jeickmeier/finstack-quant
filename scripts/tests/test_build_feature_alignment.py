@@ -148,22 +148,3 @@ def test_wasm32_build_and_test_match() -> None:
     wasm_test = _features("-p", "finstack-quant-wasm", "--target", "wasm32-unknown-unknown", "-e", "normal,build,dev")
     drift = _shared_drift(wasm_build, wasm_test)
     assert not drift, f"features differ between wasm-build and wasm-test: {drift}"
-
-
-@pytest.mark.parametrize(
-    "package",
-    [
-        "finstack-quant-core",
-        "finstack-quant-models",
-        "finstack-quant-valuations",
-        "finstack-quant-portfolio",
-        "finstack-quant",
-        "finstack-quant-arrow",
-    ],
-)
-def test_no_default_features_excludes_schema_dependencies(package: str) -> None:
-    """`--no-default-features` keeps publishable crates free of schema dependencies."""
-    minimal = _features("-p", package, "--no-default-features", "-e", "normal,build")
-    crate_names = {pkg.split()[0] for pkg in minimal}
-    assert "schemars" not in crate_names, f"{package} --no-default-features pulled schemars"
-    assert "jsonschema" not in crate_names, f"{package} --no-default-features pulled jsonschema"

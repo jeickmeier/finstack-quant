@@ -15,8 +15,7 @@ pub mod tenor_buckets {
 /// serializable value.
 ///
 /// Field names serialize in the spelling of the Rust constants they mirror.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarginConstants {
     /// [`CALENDAR_DAYS_PER_YEAR`]: days per year for ACT/365 Fixed year fractions.
@@ -42,8 +41,7 @@ pub struct MarginConstants {
 }
 
 /// SIMM tenor bucket boundaries in years (the [`tenor_buckets`] constants).
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "SCREAMING_SNAKE_CASE")]
 pub struct TenorBucketYears {
     /// 3 month bucket threshold.

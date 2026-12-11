@@ -474,6 +474,24 @@ export default [
     "const": "percentage_of_node"
   },
   {
+    "path": "#/$defs/d_40b661bd2fee249d9b29",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteF64Wire",
+    "description": "An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,\notherwise one of the strings `\"inf\"`, `\"-inf\"` or `\"nan\"`.\n\nContract types store plain `f64` fields with\n`#[serde(with = \"finstack_quant_core::wire::non_finite_f64\")]` and name this\ntype in `#[schemars(with = ...)]`, so the generated schema describes the\nsentinel strings the serializer actually writes."
+  },
+  {
+    "path": "#/$defs/d_40b661bd2fee249d9b29/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteF64Wire/anyOf/0",
+    "description": "A finite value, written as a JSON number.",
+    "format": "double"
+  },
+  {
+    "path": "#/$defs/d_40b661bd2fee249d9b29/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteF64Wire/anyOf/1",
+    "description": "A non-finite value, written as its sentinel string.",
+    "ref": "#/$defs/NonFiniteSentinel",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteSentinel"
+  },
+  {
     "path": "#/$defs/d_41c015bc9e84634e3d38",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/sensitivity_result.schema.json#/$defs/PeriodId",
     "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`."
@@ -1055,6 +1073,29 @@ export default [
     "description": "A consolidated capital-structure value needs a period-close FX quote\nthat the market does not hold. Native-currency values are unaffected."
   },
   {
+    "path": "#/$defs/d_6c41a2aef9dc591aa89d",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteSentinel",
+    "description": "Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`."
+  },
+  {
+    "path": "#/$defs/d_6c41a2aef9dc591aa89d/oneOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteSentinel/oneOf/0",
+    "const": "inf",
+    "description": "`+∞`, written as `\"inf\"`."
+  },
+  {
+    "path": "#/$defs/d_6c41a2aef9dc591aa89d/oneOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteSentinel/oneOf/1",
+    "const": "-inf",
+    "description": "`-∞`, written as `\"-inf\"`."
+  },
+  {
+    "path": "#/$defs/d_6c41a2aef9dc591aa89d/oneOf/2",
+    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteSentinel/oneOf/2",
+    "const": "nan",
+    "description": "`NaN`, written as `\"nan\"`."
+  },
+  {
     "path": "#/$defs/d_6d88c3cd9765d62eaff0",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NormalizationConfig",
     "description": "An ordered bridge from a reported metric to a separately named adjusted\nmetric (for example reported EBITDA to adjusted EBITDA)."
@@ -1377,8 +1418,8 @@ export default [
     "path": "#/$defs/d_76adf23abc095fd56514/oneOf/1/properties/non_finite_value/properties/value",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/EvalWarning/oneOf/1/properties/non_finite_value/properties/value",
     "description": "The actual non-finite value, encoded as `\"nan\"`, `\"inf\"`, or `\"-inf\"`.",
-    "ref": "#/$defs/ResultNumber",
-    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/ResultNumber"
+    "ref": "#/$defs/NonFiniteF64Wire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/NonFiniteF64Wire"
   },
   {
     "path": "#/$defs/d_76adf23abc095fd56514/oneOf/2",
@@ -3136,23 +3177,6 @@ export default [
     "path": "#/$defs/d_cf7fe59580fa05c329a7/oneOf/1/properties/type",
     "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/BasketSelector/oneOf/1/properties/type",
     "const": "categories"
-  },
-  {
-    "path": "#/$defs/d_d2458ef8e558d1360642",
-    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/ResultNumber"
-  },
-  {
-    "path": "#/$defs/d_d2458ef8e558d1360642/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/ResultNumber/oneOf/0"
-  },
-  {
-    "path": "#/$defs/d_d2458ef8e558d1360642/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/ResultNumber/oneOf/1",
-    "enum": [
-      "nan",
-      "inf",
-      "-inf"
-    ]
   },
   {
     "path": "#/$defs/d_d812cec4e88e45c1b673",

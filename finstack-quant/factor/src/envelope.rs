@@ -5,8 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::FactorModelConfig;
 
 /// Exact schema marker accepted by [`FactorModelConfigEnvelope`].
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum FactorModelConfigSchema {
     /// The sole supported factor-model configuration contract.
     #[serde(rename = "finstack_quant.factor_model_config/1")]
@@ -19,8 +18,7 @@ impl FactorModelConfigSchema {
 }
 
 /// Versioned wrapper used when persisting factor-model configuration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorModelConfigEnvelope {
     /// Exact factor-model configuration contract marker.

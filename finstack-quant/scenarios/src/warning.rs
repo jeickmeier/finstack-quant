@@ -13,8 +13,7 @@ use finstack_quant_valuations::pricer::InstrumentType;
 /// New variants will be added over time; pattern matches on `Warning` should
 /// always include a wildcard arm.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Warning {
     /// A discount curve was resolved heuristically (currency-prefix or single-
@@ -168,8 +167,7 @@ pub enum Warning {
 
 /// Kind of target named by a [`Warning::UnresolvedTarget`].
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum UnresolvedTargetKind {
     /// An equity price id absent from the market.

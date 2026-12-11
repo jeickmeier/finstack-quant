@@ -16,8 +16,7 @@ use finstack_quant_core::dates::Date;
 /// A calculator with a fixed, documented shock of its own (for example an
 /// analytic greek, or a metric whose rustdoc names its shock) does not read
 /// these values.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SensitivityBumps {
     /// Parallel interest-rate bump in basis points (1.0 = 1bp).
@@ -45,8 +44,7 @@ pub struct SensitivityBumps {
 /// market: the model that priced it, the date the caller asked for, the market
 /// data the instrument declares, any scenario adjustment applied to the value,
 /// and the bump sizes behind its sensitivities.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValuationProvenance {
     /// Registered pricing model that produced `value`.
@@ -56,10 +54,7 @@ pub struct ValuationProvenance {
     /// The result's `as_of` is the effective date after the instrument resolved
     /// it (for example to the market's spot date); the two differ only when
     /// the instrument moved it.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub requested_as_of: Date,
     /// Curves, surfaces, scalars, FX pairs and series the instrument declares
     /// it reads. Identifiers refer to the `MarketContext` the result was

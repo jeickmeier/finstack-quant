@@ -52,8 +52,9 @@ use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::Monitoring;
 
 /// Lookback option type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum LookbackType {
     /// Fixed strike lookback: payoff depends on max/min relative to fixed strike
@@ -86,8 +87,8 @@ pub enum LookbackType {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct LookbackOption {
     /// Unique instrument identifier
@@ -101,10 +102,7 @@ pub struct LookbackOption {
     /// Lookback type (fixed or floating strike)
     pub lookback_type: LookbackType,
     /// Option expiry date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Terminal underlying fixing observed at expiry, in the same quote units
     /// as `strike`.

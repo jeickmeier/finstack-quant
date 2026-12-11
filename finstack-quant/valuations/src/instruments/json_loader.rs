@@ -88,8 +88,7 @@ use serde::{Deserialize, Serialize};
 use finstack_quant_valuations_core::instruments::envelope::InstrumentSchema;
 
 /// Versioned envelope for JSON instrument definitions.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InstrumentEnvelope {
     /// Required v1 instrument contract marker.
@@ -301,14 +300,14 @@ macro_rules! define_instrument_json {
                     use super::super::*;
 
                     #[derive(Debug, Clone, Serialize, Deserialize)]
-                    #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+                    #[derive(schemars::JsonSchema)]
                     #[serde(
                         rename_all = "snake_case",
                         tag = "type",
                         content = "spec",
                         deny_unknown_fields
                     )]
-                    #[cfg_attr(feature = "json-schema", schemars(rename = $tag))]
+                    #[schemars(rename = $tag)]
                     pub(crate) enum Wire<'a> {
                         #[serde(rename = $tag)]
                         Instrument(std::borrow::Cow<'a, $ty>),
@@ -319,7 +318,7 @@ macro_rules! define_instrument_json {
 
         /// Canonical tagged union of all supported instrument serde types.
         #[derive(Debug, Clone, Serialize, Deserialize)]
-        #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+        #[derive(schemars::JsonSchema)]
         #[serde(tag = "type", content = "spec", rename_all = "snake_case", deny_unknown_fields)]
         #[non_exhaustive]
         pub enum InstrumentJson {
@@ -394,7 +393,6 @@ macro_rules! define_instrument_json {
                 InstrumentRegistryEntry {
                     tag: $tag,
                     category: $category,
-                    #[cfg(feature = "json-schema")]
                     artifact: finstack_quant_core::schema::SchemaArtifact::new::<
                         SingleInstrumentEnvelope<instrument_variant::$variant::Wire<'static>>,
                     >(
@@ -480,8 +478,7 @@ macro_rules! define_instrument_json {
 
 with_instrument_json_registry!(define_instrument_json);
 
-#[derive(Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SingleInstrumentEnvelope<T> {
     schema: InstrumentSchema,
@@ -495,7 +492,6 @@ pub struct InstrumentRegistryEntry {
     /// Stable asset-class directory below `schemas/instruments/1`.
     pub category: &'static str,
     /// Schema artifact generated from the concrete serde type.
-    #[cfg(feature = "json-schema")]
     pub artifact: finstack_quant_core::schema::SchemaArtifact,
     /// Canonical generated fixture path relative to this crate.
     pub fixture_path: &'static str,
@@ -1611,7 +1607,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "json-schema")]
     #[test]
     fn every_registered_instrument_has_a_distinct_index_summary() {
         let mut seen: std::collections::BTreeMap<&str, &str> = std::collections::BTreeMap::new();

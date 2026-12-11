@@ -4,8 +4,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::market_data::surfaces::SabrParameterData;
 
 /// Parameters of a SABR backbone, with an optional signed rate displacement.
-#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, schemars::JsonSchema)]
 #[serde(from = "SabrParameterData")]
 pub struct SabrParameters {
     /// Positive initial volatility level.

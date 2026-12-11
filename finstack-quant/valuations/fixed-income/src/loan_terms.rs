@@ -99,9 +99,18 @@ pub struct LoanScheduleAdjustments<'a> {
 
 /// Event-driven mandatory prepayment proceeds source category.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProceedsSource {
     /// Net cash proceeds from non-ordinary-course asset sales or disposals.
@@ -126,8 +135,7 @@ pub enum ProceedsSource {
 /// When `de_minimis_threshold` is configured, only the net excess strictly
 /// above the basket is swept:
 /// `sweep = (eligible - threshold).max(0) * sweep_percentage`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProceedsSweepRule {
     /// Triggering proceeds source category (unique per rule list).
@@ -283,15 +291,11 @@ impl ProceedsSweepRule {
 
 /// Dated realization of extraordinary proceeds subject to a
 /// [`ProceedsSweepRule`] on a standalone [`TermLoan`](crate::term_loan::TermLoan).
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProceedsEvent {
     /// Economic date on which net cash proceeds were received.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Proceeds source category matching a configured [`ProceedsSweepRule`].
     pub source: ProceedsSource,
@@ -347,15 +351,11 @@ pub struct PrincipalPosting {
 /// A delayed-draw term loan funds on `date` (inside its availability
 /// window); an asset-backed facility funds on the first payment date on or
 /// after `date`.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DrawEvent {
     /// Date of the draw.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Amount drawn from the available commitment, in the facility currency
     /// (positive).
@@ -367,22 +367,15 @@ pub struct DrawEvent {
 /// Shifts the interest margin by `delta_bp` from `date` onward (effective-from
 /// date). Steps are cumulative. A negative `delta_bp` steps the margin down (a
 /// leverage-grid improvement); term loans accept only non-negative steps.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarginStep {
     /// Effective-from date of the margin change.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Change in margin, in basis points (`100` = 1%); negative steps down.
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub delta_bp: Decimal,
 }
 
@@ -390,8 +383,7 @@ pub struct MarginStep {
 ///
 /// When enabled, EIR amortization schedules are computed for reporting using
 /// the loan's full cashflow schedule (including OID effects).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct OidEirSpec {
     /// Include fee cashflows (upfront, commitment, usage) in the EIR schedule.
@@ -417,16 +409,12 @@ impl Default for OidEirSpec {
 /// A delayed-draw term loan (`DdtlSpec::commitment_steps`) accepts only
 /// non-increasing steps inside its availability window and no reduction fee
 /// (`reduction_fee_bp` must be zero).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CommitmentStep {
     /// Date the new commitment takes effect (strictly after the commitment
     /// date, on or before maturity).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Commitment in force from `date`, in the facility currency (zero ends
     /// availability, as at a term-out). The drawn balance plus outstanding
@@ -436,10 +424,7 @@ pub struct CommitmentStep {
     /// amount (not per annum), paid by the borrower on `date` when the
     /// commitment steps down. Ignored on a step up. Defaults to zero.
     #[serde(default, with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub reduction_fee_bp: Decimal,
 }
 
@@ -448,15 +433,11 @@ pub struct CommitmentStep {
 /// Each delta shifts every tier of the corresponding fee, in basis points per
 /// annum, from `date` forward. A leverage or ratings grid the analyst has
 /// forecast is entered as one step per grid change.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FeeStep {
     /// Date the deltas take effect (strictly inside the facility life).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Change to the commitment fee on the undrawn commitment, in basis
     /// points per annum. Defaults to `0.0`.
@@ -474,16 +455,12 @@ pub struct FeeStep {
 
 /// A dated fixed fee under a facility: amendment, waiver, extension or
 /// consent fees the borrower pays on a known date.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduledFee {
     /// Payment date (strictly after the commitment date, on or before
     /// maturity).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Fee amount in the facility currency (non-negative).
     pub amount: Money,
@@ -494,8 +471,7 @@ pub struct ScheduledFee {
 /// Paid by the borrower to the lender on the issue date. Enters the
 /// present value only while the commitment date lies after the valuation
 /// date, and the effective-interest-rate metrics always.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum UpfrontFee {
     /// Absolute amount in the facility currency.
@@ -525,16 +501,12 @@ impl UpfrontFee {
 }
 
 /// Issuance or expiry of a letter of credit under a facility's LC sublimit.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LcEvent {
     /// Date the letter of credit is issued or expires (strictly after the
     /// simulation anchor, on or before maturity).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Face amount issued or expiring, in the facility currency (positive).
     pub amount: Money,
@@ -550,8 +522,7 @@ pub struct LcEvent {
 /// and are contingent exposure at default. LC usage is deterministic in both
 /// pricing modes; a stochastic utilization process is capped at
 /// `1 − LC(t) / C(t)`.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LetterOfCreditSpec {
     /// Maximum LC face outstanding at any time, in the facility currency.

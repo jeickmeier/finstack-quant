@@ -1,10 +1,9 @@
 finstack-quant-py/finstack_quant/_wire/__init__.pyi
-finstack-quant-py/finstack_quant/_wire/analytics.pyi
+finstack-quant-py/finstack_quant/_wire/_common.pyi
 finstack-quant-py/finstack_quant/_wire/attribution.pyi
 finstack-quant-py/finstack_quant/_wire/calibration.pyi
 finstack-quant-py/finstack_quant/_wire/cashflows.pyi
 finstack-quant-py/finstack_quant/_wire/core.pyi
-finstack-quant-py/finstack_quant/_wire/covenants.pyi
 finstack-quant-py/finstack_quant/_wire/features.pyi
 finstack-quant-py/finstack_quant/_wire/margin.pyi
 finstack-quant-py/finstack_quant/_wire/models.pyi
@@ -599,6 +598,9 @@ finstack-quant-wasm/facade-surface.json
 finstack-quant-wasm/index.d.ts
 finstack-quant-wasm/schemas/host/1/valuation_result.schema.json
 finstack-quant-wasm/tests/facade/schema_parity.golden.json
+finstack-quant-wasm/types/generated/_common.ts
+finstack-quant-wasm/types/generated/_common/part-0.ts
+finstack-quant-wasm/types/generated/_common/part-1.ts
 finstack-quant-wasm/types/generated/analytics/analytics.ts
 finstack-quant-wasm/types/generated/analytics/index.ts
 finstack-quant-wasm/types/generated/attribution/attribution.ts

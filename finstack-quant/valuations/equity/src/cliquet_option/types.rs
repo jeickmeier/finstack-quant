@@ -16,8 +16,8 @@ use time::macros::date;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CliquetOption {
     /// Unique instrument identifier
@@ -25,16 +25,10 @@ pub struct CliquetOption {
     /// Underlying asset ticker symbol
     pub underlying_ticker: String,
     /// Reset dates for periodic return locking
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub reset_dates: Vec<Date>,
     /// Explicit terminal expiry date for the structure.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Local cap on individual period returns
     pub local_cap: f64,
@@ -79,10 +73,7 @@ pub struct CliquetOption {
     /// cap/floor applied) and only the remaining future periods are simulated.
     #[builder(default)]
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
     pub past_fixings: Vec<(Date, f64)>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]

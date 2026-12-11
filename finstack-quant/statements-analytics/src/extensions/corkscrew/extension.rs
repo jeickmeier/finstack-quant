@@ -22,8 +22,7 @@ pub struct CorkscrewExtension {
 }
 
 /// Configuration for corkscrew analysis.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CorkscrewConfig {
     /// List of balance sheet accounts to validate
@@ -50,8 +49,7 @@ impl Default for CorkscrewConfig {
 }
 
 /// Configuration for a single corkscrew account.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CorkscrewAccount {
     /// Node ID for the balance account
@@ -84,8 +82,7 @@ pub struct CorkscrewAccount {
 }
 
 /// Type of balance sheet account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountType {
     /// Asset account
@@ -109,8 +106,7 @@ fn default_tolerance() -> f64 {
 }
 
 /// Status of a corkscrew validation run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CorkscrewStatus {
     /// Validation completed without fatal errors
@@ -123,8 +119,7 @@ pub enum CorkscrewStatus {
 ///
 /// Uses the extension result shape shared by analytical reports: status,
 /// message, structured data, warnings, and errors.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CorkscrewReport {
     /// Overall execution status
     pub status: CorkscrewStatus,

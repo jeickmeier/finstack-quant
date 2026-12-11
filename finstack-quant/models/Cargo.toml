@@ -11,8 +11,8 @@ autobenches = false
 autotests = false
 
 [dependencies]
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600", default-features = false }
+finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
+finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600" }
 smallvec = { version = "1.15", default-features = false, features = ["serde"] }
 serde = { workspace = true }
 indexmap = { workspace = true, features = ["serde"] }
@@ -21,7 +21,7 @@ tracing = { version = "0.1", default-features = false, features = ["attributes"]
 libm = { workspace = true }
 nalgebra = { version = "0.35", default-features = false, features = ["std", "serde-serialize"] }
 time = { workspace = true }
-schemars = { workspace = true, optional = true }
+schemars = { workspace = true }
 thiserror = { workspace = true }
 num-rational = { version = "0.4", features = ["num-bigint"] }
 num-traits = "0.2"
@@ -31,18 +31,6 @@ num-complex = { version = "0.4", default-features = false, features = ["std"] }
 # code paths are cfg-gated to native targets, so the dependency is too.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon = "1.11"
-
-[features]
-default = [
-    "json-schema",
-    "finstack-quant-core/default",
-    "finstack-quant-cashflows/default",
-]
-json-schema = [
-    "dep:schemars",
-    "finstack-quant-core/json-schema",
-    "finstack-quant-cashflows/json-schema",
-]
 
 [dev-dependencies]
 criterion = { workspace = true }

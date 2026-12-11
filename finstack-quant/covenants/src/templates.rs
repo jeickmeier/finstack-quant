@@ -18,8 +18,7 @@ use serde::{Deserialize, Serialize};
 /// fractions (`0.10` is 10%), and capex and liquidity are amounts in the
 /// caller's reporting currency. Every threshold must be finite and
 /// non-negative.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CovenantTemplate {
     /// Sponsor-backed leveraged loan: quarterly maintenance tests for maximum

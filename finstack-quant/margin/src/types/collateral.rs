@@ -21,8 +21,9 @@ use serde::{Deserialize, Serialize};
 ///
 /// BCBS-IOSCO "Margin requirements for non-centrally cleared derivatives" (2020)
 /// Annex A: Standardized haircut schedule `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum CollateralAssetClass {
@@ -148,8 +149,9 @@ impl CollateralAssetClass {
 ///
 /// Some CSAs restrict collateral based on remaining maturity to limit
 /// duration risk in the collateral portfolio.
-#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct MaturityConstraints {
     /// Minimum remaining years to maturity (if any)
@@ -158,7 +160,7 @@ pub struct MaturityConstraints {
         deserialize_with = "serde_validation::min_remaining_years::deserialize",
         serialize_with = "serde_validation::min_remaining_years::serialize"
     )]
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 0.0)))]
+    #[schemars(range(min = 0.0))]
     pub min_remaining_years: Option<f64>,
     /// Maximum remaining years to maturity (if any)
     #[serde(
@@ -166,7 +168,7 @@ pub struct MaturityConstraints {
         deserialize_with = "serde_validation::max_remaining_years::deserialize",
         serialize_with = "serde_validation::max_remaining_years::serialize"
     )]
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 0.0)))]
+    #[schemars(range(min = 0.0))]
     pub max_remaining_years: Option<f64>,
 }
 
@@ -211,8 +213,7 @@ impl MaturityConstraints {
 /// Single collateral eligibility entry.
 ///
 /// Defines eligibility criteria and haircut for a specific type of collateral.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CollateralEligibility {
     /// Asset class
@@ -233,7 +234,7 @@ pub struct CollateralEligibility {
         deserialize_with = "serde_validation::haircut::deserialize",
         serialize_with = "serde_validation::haircut::serialize"
     )]
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 0.0, max = 1.0)))]
+    #[schemars(range(min = 0.0, max = 1.0))]
     pub haircut: f64,
 
     /// Additional FX haircut for currency mismatch (decimal)
@@ -244,7 +245,7 @@ pub struct CollateralEligibility {
         deserialize_with = "serde_validation::fx_haircut_addon::deserialize",
         serialize_with = "serde_validation::fx_haircut_addon::serialize"
     )]
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 0.0, max = 1.0)))]
+    #[schemars(range(min = 0.0, max = 1.0))]
     pub fx_haircut_addon: f64,
 
     /// Concentration limit as fraction of total collateral (optional)
@@ -256,7 +257,7 @@ pub struct CollateralEligibility {
         deserialize_with = "serde_validation::concentration_limit::deserialize",
         serialize_with = "serde_validation::concentration_limit::serialize"
     )]
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 0.0, max = 1.0)))]
+    #[schemars(range(min = 0.0, max = 1.0))]
     pub concentration_limit: Option<f64>,
 }
 
@@ -353,8 +354,7 @@ mod collateral_maturity_tests {
 /// # let _ = schedule;
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EligibleCollateralSchedule {
     /// List of eligible collateral types with haircuts
@@ -369,7 +369,7 @@ pub struct EligibleCollateralSchedule {
         deserialize_with = "serde_validation::default_haircut::deserialize",
         serialize_with = "serde_validation::default_haircut::serialize"
     )]
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 0.0, max = 1.0)))]
+    #[schemars(range(min = 0.0, max = 1.0))]
     pub default_haircut: Option<f64>,
 }
 
@@ -535,8 +535,7 @@ impl EligibleCollateralSchedule {
 }
 
 /// A breach of a collateral concentration limit.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConcentrationBreach {
     /// Asset class that breached

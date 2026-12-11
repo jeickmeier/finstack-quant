@@ -44,8 +44,17 @@ use finstack_quant_valuations_core::impl_instrument_base;
 ///
 /// Always verify the vol convention with your data provider as using
 /// the wrong type will produce materially incorrect prices.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum CapFloorVolType {
@@ -111,8 +120,9 @@ impl std::str::FromStr for CapFloorVolType {
 }
 
 /// Type of interest rate option
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum RateOptionType {
@@ -166,8 +176,17 @@ impl std::str::FromStr for RateOptionType {
 /// ISDA-standard RFR coupons normally compound only the overnight index and add
 /// any spread as simple interest after compounding. `Include` represents the
 /// less common contract where the spread enters every daily compound factor.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum OvernightSpreadCompounding {
     /// Add the spread after compounding the overnight index.
@@ -183,15 +202,14 @@ pub enum OvernightSpreadCompounding {
 /// observation-shift, and rate-cutoff semantics cannot drift from IRS pricing.
 /// Payment and fixing calendars are separate because operational payment
 /// delays need not use the index publication calendar.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OvernightCouponConvention {
     /// Daily overnight compounding convention.
     pub compounding: FloatingLegCompounding,
     /// Payment lag in business days after the accrual end date.
     #[serde(default)]
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 0, max = 31)))]
+    #[schemars(range(min = 0, max = 31))]
     pub payment_lag_days: i32,
     /// Calendar used for overnight observations and fixings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -223,8 +241,8 @@ pub struct OvernightCouponConvention {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CapFloor {
     /// Unique instrument identifier
@@ -235,10 +253,7 @@ pub struct CapFloor {
     pub notional: Money,
     /// Strike (as decimal, e.g., 0.05 for 5%)
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub strike: Decimal,
     /// Contractual margin added to the referenced rate, in basis points (10 = 10bp).
     ///
@@ -248,22 +263,13 @@ pub struct CapFloor {
     #[serde(default, skip_serializing_if = "Decimal::is_zero")]
     #[builder(default)]
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub spread_bp: Decimal,
     /// Start date of underlying period
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// End date of underlying period
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Payment frequency for caps/floors
     pub frequency: Tenor,
@@ -332,10 +338,7 @@ pub struct CapFloor {
     /// match the notional currency.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[builder(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")]
     pub premium: Option<(Date, Money)>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
@@ -371,8 +374,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(CapFloor);
 ///
 /// The constructor fixes the remaining terms: short-front stub, Modified
 /// Following, no holiday calendar and zero index spread.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CapFloorParams {
     /// Unique instrument identifier.
@@ -384,16 +386,10 @@ pub struct CapFloorParams {
     /// Strike as a decimal rate (0.03 = 3%).
     pub strike: f64,
     /// Accrual start of the first period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Final payment date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Payment frequency generating the period schedule. `None` infers a
     /// single period spanning `[start_date, maturity]` (the caplet/floorlet

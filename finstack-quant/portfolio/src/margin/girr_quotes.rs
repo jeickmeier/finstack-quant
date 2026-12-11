@@ -22,8 +22,7 @@ use std::collections::BTreeSet;
 use std::collections::HashSet;
 
 /// The held and rebuilt views of an ordinary GIRR yield curve.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GirrQuoteSource {
     /// An independent discount curve, holding its pricing dependencies fixed.
@@ -46,8 +45,7 @@ pub enum GirrQuoteSource {
 }
 
 /// Source and grouping for one qualified ordinary GIRR delta vertex.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GirrQuoteTarget {
     /// Risk currency used to bucket the factor, independent of PV currency.
@@ -161,8 +159,7 @@ impl GirrQuoteSource {
 }
 
 /// Signed FRTB GIRR contributions for one qualified quote and their position reprices.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GirrQuoteRisk {
     /// Exact regulatory target and source binding for every included reprice.
     pub target: GirrQuoteTarget,
@@ -171,14 +168,10 @@ pub struct GirrQuoteRisk {
 }
 
 /// Exact quote yield-delta input and auditable position evidence.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GirrQuoteDelta {
     /// Valuation date held fixed across all reprices.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Identifier of the trading book whose positions and sign were priced.
     pub portfolio_id: String,

@@ -41,8 +41,7 @@ use super::types::{Exposure, Stage};
 ///
 /// Each variant captures the specific values that triggered the classification,
 /// enabling regulatory reporting and model governance review.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum StagingTrigger {
     /// DPD exceeded Stage 3 threshold.
@@ -143,8 +142,7 @@ impl core::fmt::Display for StagingTrigger {
 }
 
 /// Result of stage classification with audit trail.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct StageResult {
     /// Assigned stage.
     pub stage: Stage,
@@ -163,8 +161,7 @@ pub struct StageResult {
 /// its value from [`StagingConfig::default`] (the embedded default IFRS 9
 /// policy). An explicit `null` `pd_delta_relative` disables the relative
 /// trigger. Unknown keys are rejected.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct StagingConfig {
     /// Absolute PD increase threshold for SICR (e.g., 0.01 = 1 pp).

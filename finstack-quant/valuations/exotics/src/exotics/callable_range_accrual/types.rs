@@ -33,8 +33,8 @@ use finstack_quant_valuations_core::impl_instrument_base;
     Debug,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CallableRangeAccrual {
     /// Unique instrument identifier.

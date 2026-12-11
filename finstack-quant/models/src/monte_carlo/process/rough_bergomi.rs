@@ -95,8 +95,7 @@ use finstack_quant_core::math::fractional::HurstExponent;
 /// Encapsulates all inputs required to define the rough Bergomi dynamics.
 /// Serialization carries the forward variance curve `xi`; it is required on
 /// deserialization.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RoughBergomiParams {
     /// Risk-free rate (annual, continuously compounded).

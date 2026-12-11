@@ -50,8 +50,7 @@ use super::types::{Exposure, PdTermStructure, Stage};
 /// A forward-looking macro scenario with a probability weight.
 ///
 /// Used for probability-weighted ECL calculation per IFRS 9 B5.5.42.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MacroScenario {
     /// Scenario identifier (e.g., "base", "upside", "downside").
@@ -105,8 +104,7 @@ pub struct MacroScenario {
 /// - Frye, J. & Jacobs, M. (2012). "Credit Loss and Systematic Loss Given
 ///   Default." *Journal of Credit Risk*, 8(1), 109-140 (related literature
 ///   only; see [`DownturnLgd`] for the exact formula implemented).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LgdType {
     /// Point-in-time LGD from the exposure (or scenario override). No
@@ -132,8 +130,7 @@ pub enum LgdType {
 /// A field omitted from the wire form takes its value from
 /// [`EclConfig::default`] (the embedded IFRS 9 policy: quarterly buckets,
 /// point-in-time LGD). Unknown keys are rejected.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct EclConfig {
     /// Time bucket width in years for the PD-LGD-EAD integration.
@@ -227,8 +224,7 @@ impl EclConfig {
 }
 
 /// ECL result for a single time bucket.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EclBucket {
     /// Start of the time bucket (years).
     pub t_start: f64,
@@ -250,8 +246,7 @@ pub struct EclBucket {
 }
 
 /// ECL result for a single exposure under a single scenario.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EclResult {
     /// Exposure identifier.
     pub exposure_id: String,
@@ -269,8 +264,7 @@ pub struct EclResult {
 }
 
 /// One admissible macro-scenario row and its measured or missing allowance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EclScenarioOutcome {
     /// Explicit scenario identity in the portfolio policy's declared order.
@@ -301,8 +295,7 @@ impl EclScenarioOutcome {
 }
 
 /// Availability of one scenario allowance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EclScenarioMeasurement {
     /// Weight was exactly zero. No forecast or repricing was run.
@@ -322,8 +315,7 @@ pub enum EclScenarioMeasurement {
 }
 
 /// Probability-weighted allowance and completeness evidence across named scenarios.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WeightedEclResult {
     /// Exposure identifier.

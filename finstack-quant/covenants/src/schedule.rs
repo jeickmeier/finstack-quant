@@ -12,14 +12,9 @@ use serde::{Deserialize, Serialize};
 /// Entries are stored sorted by date ascending. The effective threshold for a
 /// test date is the last entry with date <= test_date. If no entry applies,
 /// [`ThresholdSchedule::threshold_for`] returns `None`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct ThresholdSchedule(
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")
-    )]
-    Vec<(Date, f64)>,
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")] Vec<(Date, f64)>,
 );
 
 impl<'de> Deserialize<'de> for ThresholdSchedule {

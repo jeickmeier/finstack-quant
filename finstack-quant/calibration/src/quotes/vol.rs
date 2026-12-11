@@ -55,8 +55,7 @@ use finstack_quant_valuations_core::market::conventions::ids::SwaptionConvention
 /// ```
 // The externally tagged shape makes each quote payload's concrete kind
 // explicit while keeping every nested field fully typed.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[allow(clippy::large_enum_variant)]
 pub enum VolQuote {
@@ -67,10 +66,7 @@ pub enum VolQuote {
         /// Underlying identifier
         underlying: UnderlyingId,
         /// Option expiry
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         expiry: Date,
         /// Strike
         strike: f64,
@@ -85,16 +81,10 @@ pub enum VolQuote {
         /// Unique identifier for the quote.
         id: QuoteId,
         /// Option expiry
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         expiry: Date,
         /// Underlying swap maturity date
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         maturity: Date,
         /// Strike rate
         strike: f64,
@@ -114,10 +104,7 @@ pub enum VolQuote {
         /// Unique identifier for the quote.
         id: QuoteId,
         /// Cap/floor maturity or caplet expiry.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         expiry: Date,
         /// Strike rate.
         strike: f64,

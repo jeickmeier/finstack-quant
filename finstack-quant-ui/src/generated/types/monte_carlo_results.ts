@@ -52,9 +52,15 @@ export type DCf776B61125046D84B45 =
          */
         period: string;
         /**
-         * The actual non-finite value, encoded as `"nan"`, `"inf"`, or `"-inf"`.
+         * An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,
+         * otherwise one of the strings `"inf"`, `"-inf"` or `"nan"`.
+         *
+         * Contract types store plain `f64` fields with
+         * `#[serde(with = "finstack_quant_core::wire::non_finite_f64")]` and name this
+         * type in `#[schemars(with = ...)]`, so the generated schema describes the
+         * sentinel strings the serializer actually writes.
          */
-        value: number | ("nan" | "inf" | "-inf");
+        value: number | ("inf" | "-inf" | "nan");
         [k: string]: unknown;
       };
     }

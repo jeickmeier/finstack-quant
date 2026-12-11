@@ -522,8 +522,7 @@ pub struct TestContext<'a> {
 }
 
 /// Result of a coverage test calculation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TestResult {
     /// Test identifier.
     pub test_id: String,

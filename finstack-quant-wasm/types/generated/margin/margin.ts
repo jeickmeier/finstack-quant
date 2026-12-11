@@ -1,5 +1,36 @@
 // Generated from the finstack-quant-margin JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type * as valuations from '../valuations/index.js';
+import type * as _common from '../_common.js';
+
+export type {
+  ClearingStatus,
+  CollateralAssetClass,
+  CollateralEligibility,
+  CsaSpec,
+  DrcPosition,
+  DrcSector,
+  DrcSeniority,
+  EligibleCollateralSchedule,
+  FrtbSensitivities,
+  ImCollateralResult,
+  ImMethodology,
+  ImParameters,
+  MarginTenor,
+  MaturityConstraints,
+  NettingSetId,
+  OtcMarginSpec,
+  PositiveF64Wire,
+  ResultsMeta,
+  RoundingContext,
+  RoundingMode,
+  RraoPosition,
+  SimmCreditClassification,
+  SimmCreditSector,
+  SimmCurvatureSensitivity,
+  SimmRiskClass,
+  SimmSensitivitiesJson,
+  ToleranceConfig,
+  VmParameters,
+} from '../_common.js';
 
 /**
  * Built-in [`ScheduleAssetClass`] spellings.
@@ -11,43 +42,6 @@ export type BuiltInScheduleAssetClass = "interest_rate" | "credit" | "equity" | 
 export type CcpMethodology =
   "lch_swap_clear" | "lch_cds_clear" | "cme" | "ice_clear_credit" | "ice_clear_us" | "jscc" | "eurex" | "generic_proxy";
 /**
- * Clearing status for OTC derivatives.
- *
- * Determines whether a trade is cleared through a CCP or remains bilateral
- * under a CSA agreement.
- */
-export type ClearingStatus =
-  | "bilateral"
-  | {
-      cleared: {
-        /**
-         * CCP identifier (e.g., "LCH", "CME", "ICE", "JSCC")
-         */
-        ccp: string;
-        [k: string]: unknown;
-      };
-    };
-/**
- * Collateral asset classes per BCBS-IOSCO standards.
- *
- * Asset classes determine baseline haircuts and eligibility criteria.
- * The BCBS-IOSCO framework specifies minimum haircuts by asset class.
- *
- * # Reference
- *
- * BCBS-IOSCO "Margin requirements for non-centrally cleared derivatives" (2020)
- * Annex A: Standardized haircut schedule `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`
- */
-export type CollateralAssetClass =
-  | "cash"
-  | "government_bonds"
-  | "agency_bonds"
-  | "covered_bonds"
-  | "corporate_bonds"
-  | "equity"
-  | "gold"
-  | "mutual_funds";
-/**
  * FRTB correlation scenario for capital charge aggregation.
  *
  * The final SBA capital charge is max(low, medium, high).
@@ -55,47 +49,6 @@ export type CollateralAssetClass =
  * floored/capped by the scenario-specific Basel formulas.
  */
 export type CorrelationScenario = "low" | "medium" | "high";
-/**
- * Initial margin calculation methodology.
- *
- * Different methodologies are used depending on regulatory requirements,
- * product type, and whether trades are cleared or bilateral.
- *
- * # BCBS-IOSCO Standards
- *
- * For bilateral (uncleared) OTC derivatives, either SIMM or the regulatory
- * schedule approach may be used. SIMM is the industry standard for large
- * dealers due to its risk-sensitivity.
- */
-export type ImMethodology = "haircut" | "simm" | "schedule" | "clearing_house";
-/**
- * Margin call frequency.
- *
- * Determines how often margin calls are made and collateral is exchanged.
- * Industry standard for OTC derivatives is daily under BCBS-IOSCO rules.
- */
-export type MarginTenor = "daily" | "weekly" | "monthly" | "on_demand";
-/**
- * DRC sector classification.
- */
-export type DrcSector = "sovereign" | "corporate" | "local_government";
-/**
- * DRC seniority for LGD assignment.
- */
-export type DrcSeniority = "covered_bond" | "senior_unsecured" | "subordinated" | "equity";
-/**
- * Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
- *
- * There is no default mode: every financial rounding names one explicitly.
- */
-export type RoundingMode = "bankers" | "midpoint_away_from_zero" | "toward_zero" | "floor" | "ceil";
-/**
- * Finite JSON number that is strictly greater than zero.
- *
- * This type is used by serde field adapters so runtime deserialization and
- * generated schemas enforce the same positive-number contract.
- */
-export type PositiveF64Wire = number;
 /**
  * Provenance and basis of all observations in an XVA exposure profile.
  */
@@ -146,7 +99,7 @@ export type ImProjectionBasis =
       /**
        * Legal portfolio scope measured by the supplied calculation.
        */
-      netting_set: NettingSetId;
+      netting_set: _common.NettingSetId;
       /**
        * Permanent identifier of the supplied evidence and methodology.
        */
@@ -161,7 +114,7 @@ export type ImProjectionBasis =
       /**
        * Legal portfolio scope supplying the opening margin.
        */
-      netting_set: NettingSetId;
+      netting_set: _common.NettingSetId;
       /**
        * Fingerprint of the admitted inputs, calculation and projection.
        */
@@ -170,35 +123,6 @@ export type ImProjectionBasis =
        * Selected historical margin parameter version.
        */
       version: "v2_6";
-    };
-/**
- * Identifies a margin netting set.
- *
- * Instruments in the same netting set can offset each other for margin
- * calculation purposes. The netting set is typically defined by the
- * CSA agreement (bilateral) or by CCP membership (cleared) — these two
- * shapes are mutually exclusive, so the type encodes them as enum
- * variants rather than as a struct with two `Option<String>` fields
- * that could in principle both be set or both be unset.
- */
-export type NettingSetId =
-  | {
-      /**
-       * Counterparty identifier
-       */
-      counterparty_id: string;
-      /**
-       * CSA identifier
-       */
-      csa_id: string;
-      kind: "bilateral";
-    }
-  | {
-      /**
-       * CCP identifier (also used as the counterparty id)
-       */
-      ccp_id: string;
-      kind: "cleared";
     };
 /**
  * Deterministic decay applied to today's SIMM IM to approximate `E[IM(t)]`.
@@ -250,13 +174,8 @@ export type MarginFundingSpread =
        * Calendar dates and spread quotes in basis points. The dates must
        * cover the open and close of the admitted IM horizon.
        */
-      knots: [valuations.DateWire, number][];
+      knots: [_common.DateWire, number][];
     };
-/**
- * Risk classes for SIMM categorization.
- */
-export type SimmRiskClass =
-  "interest_rate" | "credit_qualifying" | "credit_non_qualifying" | "equity" | "commodity" | "fx";
 /**
  * Type of margin call.
  *
@@ -272,7 +191,7 @@ export type MarginEnvelope =
       /**
        * OTC margin specification payload.
        */
-      otc_margin_spec: OtcMarginSpec;
+      otc_margin_spec: _common.OtcMarginSpec;
       /**
        * Required contract marker.
        */
@@ -282,7 +201,7 @@ export type MarginEnvelope =
       /**
        * CSA specification payload.
        */
-      csa_spec: CsaSpec;
+      csa_spec: _common.CsaSpec;
       /**
        * Required contract marker.
        */
@@ -298,45 +217,6 @@ export type MarginEnvelope =
        */
       schema: MarginSchema;
     };
-/**
- * Explicit ISDA SIMM credit risk-class and bucket assignment.
- *
- * Corporate, sovereign, and index credit exposures belong to credit
- * qualifying, including high-yield sectors represented by SIMM buckets 7-12.
- * Credit non-qualifying is reserved for securitizations and other exposures
- * governed by the non-qualifying risk class.
- */
-export type SimmCreditClassification =
-  | {
-      risk_class: "qualifying";
-      /**
-       * Sector bucket used for credit-qualifying delta aggregation.
-       */
-      sector: SimmCreditSector;
-    }
-  | {
-      risk_class: "non_qualifying";
-    };
-/**
- * SIMM credit sector for bucket assignment.
- *
- * Maps reference entities to ISDA SIMM credit qualifying buckets.
- * See ISDA SIMM v2.6 Table 2.
- */
-export type SimmCreditSector =
-  | "sovereign"
-  | "financial"
-  | "basic_materials"
-  | "consumer_goods"
-  | "technology_media"
-  | "health_care"
-  | "high_yield_sovereign"
-  | "high_yield_financial"
-  | "high_yield_basic_materials"
-  | "high_yield_consumer_goods"
-  | "high_yield_technology_media"
-  | "high_yield_health_care"
-  | "residual";
 /**
  * Typed value of the required margin schema marker.
  */
@@ -379,66 +259,13 @@ export type ScheduleAssetClass = BuiltInScheduleAssetClass | string;
 export type SimmVersion = "v2_6";
 
 /**
- * Single collateral eligibility entry.
- *
- * Defines eligibility criteria and haircut for a specific type of collateral.
- */
-export interface CollateralEligibility {
-  /**
-   * Asset class
-   */
-  asset_class: CollateralAssetClass;
-  /**
-   * Concentration limit as fraction of total collateral (optional)
-   *
-   * E.g., 0.30 means max 30% of collateral can be this type.
-   */
-  concentration_limit?: number | null;
-  /**
-   * Additional FX haircut for currency mismatch (decimal)
-   *
-   * Applied when collateral currency differs from settlement currency.
-   */
-  fx_haircut_addon?: number;
-  /**
-   * Haircut as decimal (e.g., 0.02 = 2%)
-   */
-  haircut: number;
-  /**
-   * Remaining maturity constraints
-   */
-  maturity_constraints?: MaturityConstraints | null;
-  /**
-   * Minimum credit rating requirement (e.g., "A-", "BBB")
-   *
-   * If None, no rating constraint applies.
-   */
-  min_rating?: string | null;
-}
-/**
- * Maturity constraints for eligible collateral.
- *
- * Some CSAs restrict collateral based on remaining maturity to limit
- * duration risk in the collateral portfolio.
- */
-export interface MaturityConstraints {
-  /**
-   * Maximum remaining years to maturity (if any)
-   */
-  max_remaining_years?: number | null;
-  /**
-   * Minimum remaining years to maturity (if any)
-   */
-  min_remaining_years?: number | null;
-}
-/**
  * A breach of a collateral concentration limit.
  */
 export interface ConcentrationBreach {
   /**
    * Asset class that breached
    */
-  asset_class: CollateralAssetClass;
+  asset_class: _common.CollateralAssetClass;
   /**
    * Excess fraction above limit
    */
@@ -516,223 +343,6 @@ export interface CreditXvaRow {
   time: number;
 }
 /**
- * Credit Support Annex specification (ISDA standard).
- */
-export interface CsaSpec {
-  /**
-   * Base currency for margin calculations.
-   *
-   * All exposures and collateral values are converted to this currency
-   * for netting and comparison with thresholds.
-   */
-  base_currency: valuations.Currency;
-  /**
-   * Contractual business-day calendar for calls and settlements.
-   */
-  calendar_id: string;
-  /**
-   * Discount curve ID for collateral valuation.
-   *
-   * Cash collateral is typically discounted at OIS/RFR rates.
-   * This curve should match the CSA's collateral interest rate.
-   */
-  collateral_curve_id: valuations.Id;
-  /**
-   * Eligible collateral schedule.
-   *
-   * Defines what collateral types are acceptable and associated haircuts.
-   */
-  eligible_collateral: EligibleCollateralSchedule;
-  /**
-   * CSA identifier (e.g., "USD-CSA-STANDARD", "COUNTERPARTY-XYZ-CSA")
-   */
-  id: string;
-  /**
-   * Initial margin parameters (optional).
-   *
-   * If None, no IM is exchanged (either not in scope for regulations
-   * or trade is cleared).
-   */
-  im_params?: ImParameters | null;
-  /**
-   * Variation margin parameters.
-   *
-   * Governs daily mark-to-market collateral exchange.
-   */
-  vm_params: VmParameters;
-}
-/**
- * Eligible collateral schedule with haircuts.
- *
- * Defines the complete set of collateral types accepted under a CSA
- * or margin agreement, along with associated haircuts and constraints.
- */
-export interface EligibleCollateralSchedule {
-  /**
-   * Default haircut for unlisted collateral (if accepted)
-   *
-   * If None, only explicitly listed collateral types are accepted.
-   */
-  default_haircut?: number | null;
-  /**
-   * List of eligible collateral types with haircuts
-   */
-  eligible: CollateralEligibility[];
-}
-/**
- * Initial margin parameters.
- *
- * Initial margin is collateral posted to cover potential future exposure (PFE)
- * during the close-out period following a default. IM is required for
- * non-centrally cleared derivatives under BCBS-IOSCO rules.
- *
- * # Margin Period of Risk (MPOR)
- *
- * The MPOR determines the horizon over which PFE is calculated:
- * - Standard: 10 business days for bilateral derivatives
- * - Reduced: 5 days for certain liquid products
- */
-export interface ImParameters {
-  /**
-   * IM calculation methodology.
-   *
-   * Options include SIMM, regulatory schedule, or CCP methodology.
-   */
-  methodology: ImMethodology;
-  /**
-   * Margin Period of Risk in business days.
-   *
-   * Standard is 10 days under BCBS-IOSCO. CCPs may use shorter periods.
-   */
-  mpor_days: number;
-  /**
-   * Minimum Transfer Amount for IM.
-   *
-   * Combined IM+VM MTA must not exceed €500,000 under BCBS-IOSCO.
-   */
-  mta: valuations.Money;
-  /**
-   * Whether IM must be held in a segregated account.
-   *
-   * Under BCBS-IOSCO, IM must be segregated with a third-party custodian
-   * to protect it in case of the collecting party's insolvency.
-   */
-  segregated: boolean;
-  /**
-   * Group-level IM threshold allocated to this CSA by the caller.
-   *
-   * BCBS-IOSCO permits €50M aggregate threshold at group level.
-   * Many large dealers operate with zero threshold by agreement.
-   */
-  threshold: valuations.Money;
-}
-/**
- * Variation margin parameters.
- *
- * These parameters govern the daily (or periodic) exchange of variation margin
- * under a CSA agreement. VM is exchanged to eliminate mark-to-market exposure.
- *
- * # ISDA CSA Standard Terms
- *
- * The 2016 VM CSA introduced standardized terms for variation margin:
- * - Zero threshold for in-scope entities
- * - Daily exchange with T+1 settlement
- * - Cash or highly liquid securities as collateral
- */
-export interface VmParameters {
-  /**
-   * Margin call frequency.
-   *
-   * Under BCBS-IOSCO, daily margin exchange is required.
-   */
-  frequency: MarginTenor;
-  /**
-   * Independent Amount (IA) / Additional Margin.
-   *
-   * Fixed collateral amount required regardless of exposure.
-   * Often used for credit enhancement or as a buffer.
-   */
-  independent_amount: valuations.Money;
-  /**
-   * Minimum Transfer Amount (MTA).
-   *
-   * Margin calls below MTA are not made. BCBS-IOSCO permits combined
-   * IM+VM MTA up to €500,000 equivalent.
-   */
-  mta: valuations.Money;
-  /**
-   * Rounding increment for margin amounts.
-   *
-   * Margin calls are typically rounded to the nearest multiple of this amount.
-   */
-  rounding: valuations.Money;
-  /**
-   * Settlement lag in business days (T+n).
-   *
-   * Standard is T+1 for VM under 2016 VM CSA.
-   */
-  settlement_lag: number;
-  /**
-   * Threshold amount below which no margin is exchanged.
-   *
-   * Under BCBS-IOSCO rules for covered entities, VM threshold must be zero.
-   * Legacy bilateral CSAs may have non-zero thresholds.
-   */
-  threshold: valuations.Money;
-}
-/**
- * A position subject to the Default Risk Charge.
- *
- * Per MAR22.9, gross JTD for a position is:
- *
- * ```text
- * long:  gross = max(LGD * notional + P&L, 0)
- * short: gross = min(LGD * notional + P&L, 0)
- * ```
- *
- * where the `P&L` term captures any mark-to-market adjustment already
- * reflected in the trading-book valuation (e.g. an underwater long bond
- * has a small negative `P&L` that reduces the exposed JTD). `jtd_amount`
- * represents the signed *notional* (positive = long, negative = short);
- * `FrtbSbaEngine` multiplies by [`DrcSeniority`]
- * LGD and then applies the `pnl_adjustment` and the sign-preserving floor.
- */
-export interface DrcPosition {
-  /**
-   * Issuer identifier.
-   */
-  issuer: string;
-  /**
-   * Signed JTD *notional* (positive = long, negative = short). Does
-   * **not** include the LGD multiplier — `FrtbSbaEngine` applies LGD.
-   */
-  jtd_amount: number;
-  /**
-   * Residual contractual maturity in years; scaled into [0.25, 1.0] for JTD.
-   * Cash equities use the elected three-month or greater-than-one-year horizon.
-   */
-  maturity_years: number;
-  /**
-   * Mark-to-market / P&L adjustment from MAR22.9. Default 0. Add a
-   * negative value for a long position with unrealised loss so the
-   * gross JTD is correctly floored at zero when the mark-down already
-   * exceeds `LGD * notional`.
-   */
-  pnl_adjustment?: number;
-  /**
-   * Credit rating bucket (1-based per FRTB specification).
-   */
-  rating_bucket: number;
-  /**
-   * Sector for DRC bucket assignment.
-   */
-  sector: DrcSector;
-  /**
-   * Seniority for LGD determination.
-   */
-  seniority: DrcSeniority;
-}
-/**
  * SA-CCR Exposure at Default result.
  */
 export interface EadResult {
@@ -764,7 +374,7 @@ export interface EadResult {
    * rounding context, any applied FX policy, and the parallel-execution
    * flag.
    */
-  meta?: ResultsMeta;
+  meta?: _common.ResultsMeta;
   /**
    * PFE multiplier (accounts for over-collateralization).
    */
@@ -780,109 +390,21 @@ export interface EadResult {
   [k: string]: unknown;
 }
 /**
- * Metadata bundle that accompanies valuation outputs.
- *
- * The metadata is intentionally small so it can be attached to reports and
- * downstream data stores for reproducibility and audit trails.
- */
-export interface ResultsMeta {
-  /**
-   * Optional FX policy applied by the computing layer (human-readable key).
-   */
-  fx_policy_applied?: string | null;
-  /**
-   * Numeric engine mode used to produce the results.
-   *
-   * Always [`NUMERIC_MODE_F64`] today; a plain string so result
-   * envelopes stay wire-compatible across host languages.
-   */
-  numeric_mode: string;
-  /**
-   * Whether the producing computation ran in parallel.
-   *
-   * Serial results omit the field entirely so existing payloads and golden
-   * files stay byte-identical.
-   */
-  parallel?: boolean;
-  /**
-   * Rounding context snapshot applied to IO boundaries.
-   */
-  rounding: RoundingContext;
-  /**
-   * Timestamp when result was computed (ISO 8601 format).
-   * Useful for audit trails and reproducibility.
-   */
-  timestamp?: string | null;
-  /**
-   * Finstack Quant library version used to produce the result.
-   */
-  version?: string | null;
-  [k: string]: unknown;
-}
-/**
- * Snapshot of active rounding settings used for result stamping.
- *
- * Instances are produced from a [`FinstackConfig`] via `RoundingContext::from` and persisted
- * alongside valuation results.
- */
-export interface RoundingContext {
-  /**
-   * Validated ingest scale snapshot by currency code, with values in `0..=28`.
-   */
-  ingest_scale_by_currency: {
-    [k: string]: number;
-  };
-  /**
-   * Explicitly selected rounding mode; absent when none was selected.
-   */
-  mode?: RoundingMode | null;
-  /**
-   * Validated output scale snapshot by currency code, with values in `0..=28`.
-   */
-  output_scale_by_currency: {
-    [k: string]: number;
-  };
-  /**
-   * Tolerance settings snapshot for floating-point comparisons.
-   */
-  tolerances?: ToleranceConfig;
-  /**
-   * Schema version for forward compatibility.
-   */
-  version: number;
-  [k: string]: unknown;
-}
-/**
- * Numerical tolerance configuration for floating-point comparisons.
- *
- * Provides the configurable epsilon for generic floating-point zero-checks.
- * The default is chosen to balance numerical stability with practical
- * precision requirements.
- */
-export interface ToleranceConfig {
-  /**
-   * Epsilon for generic floating-point comparisons (default: 1e-10).
-   *
-   * Used for general numerical comparisons where higher tolerance is acceptable.
-   */
-  generic_epsilon?: PositiveF64Wire;
-}
-/**
  * Excess collateral result.
  */
 export interface ExcessCollateral {
   /**
    * Collateral value
    */
-  collateral_value: valuations.Money;
+  collateral_value: _common.Money;
   /**
    * Excess amount (positive) or shortfall (negative)
    */
-  excess: valuations.Money;
+  excess: _common.Money;
   /**
    * Required value
    */
-  required_value: valuations.Money;
+  required_value: _common.Money;
   [k: string]: unknown;
 }
 /**
@@ -912,7 +434,7 @@ export interface ExposureProfile {
   /**
    * Valuation cut and required opening observation date.
    */
-  as_of: valuations.DateWire;
+  as_of: _common.DateWire;
   /**
    * Provenance of the exposure model and the complete observation grid.
    */
@@ -920,11 +442,11 @@ export interface ExposureProfile {
   /**
    * Reporting currency shared by all marks, exposures and adjustments.
    */
-  currency: valuations.Currency;
+  currency: _common.Currency;
   /**
    * Strictly increasing calendar observations starting on the valuation cut.
    */
-  dates: valuations.DateWire[];
+  dates: _common.DateWire[];
   /**
    * Completeness counters for the admitted grid. Failed points or valuations invalidate it.
    */
@@ -977,7 +499,7 @@ export interface FrtbSbaResult {
    * rounding context, any applied FX policy, and the parallel-execution
    * flag.
    */
-  meta?: ResultsMeta;
+  meta?: _common.ResultsMeta;
   /**
    * Residual Risk Add-On.
    */
@@ -1041,61 +563,6 @@ export interface FrtbScenarioCharges {
   };
 }
 /**
- * FRTB sensitivity inputs organized by risk class.
- */
-export interface FrtbSensitivities {
-  base_currency: valuations.Currency;
-  commodity_curvature: [string, number, number, number][];
-  commodity_delta: [string, number, string, string, number][];
-  commodity_vega: [string, number, string, number][];
-  csr_nonsec_curvature: [string, number, number, number][];
-  csr_nonsec_delta: [string, number, string, string, number][];
-  csr_nonsec_vega: [string, number, string, number][];
-  csr_sec_ctp_curvature: [string, number, number, number][];
-  csr_sec_ctp_delta: [string, number, string, string, number][];
-  csr_sec_ctp_vega: [string, number, string, number][];
-  csr_sec_nonctp_curvature: [string, number, number, number][];
-  csr_sec_nonctp_delta: [string, number, string, string, number][];
-  csr_sec_nonctp_vega: [string, number, string, number][];
-  drc_positions: DrcPosition[];
-  equity_curvature: [string, number, number, number][];
-  equity_delta: [string, number, number][];
-  equity_repo_delta: [string, number, number][];
-  equity_vega: [string, number, string, number][];
-  fx_curvature: [valuations.Currency, valuations.Currency, number, number][];
-  fx_delta: [valuations.Currency, valuations.Currency, number][];
-  fx_vega: [valuations.Currency, valuations.Currency, string, number][];
-  girr_curvature: [valuations.Currency, number, number][];
-  girr_delta: [valuations.Currency, valuations.Id, string, number][];
-  girr_inflation_delta: [valuations.Currency, number][];
-  girr_vega: [valuations.Currency, string, string, number][];
-  girr_xccy_basis_delta: [valuations.Currency, number][];
-  rrao_exotic_notionals: RraoPosition[];
-}
-/**
- * A position subject to the Residual Risk Add-On.
- *
- * RRAO applies to exotic instruments whose risks are not adequately
- * captured by the delta/vega/curvature framework -- instruments with
- * gap risk, correlation risk, or behavioral risk.
- */
-export interface RraoPosition {
-  /**
-   * Instrument identifier.
-   */
-  instrument_id: string;
-  /**
-   * Whether the instrument bears exotic underlying risk (1.0% weight)
-   * or other residual risk (0.1% weight).
-   */
-  is_exotic: boolean;
-  /**
-   * Gross notional amount.
-   */
-  notional: number;
-  [k: string]: unknown;
-}
-/**
  * Funding cost/benefit configuration for FVA and MVA calculation.
  */
 export interface FundingConfig {
@@ -1141,7 +608,7 @@ export interface ImProfile {
   /**
    * Reporting date and first observation.
    */
-  as_of: valuations.DateWire;
+  as_of: _common.DateWire;
   /**
    * Legal scope, source and election for the expected IM.
    */
@@ -1149,11 +616,11 @@ export interface ImProfile {
   /**
    * Currency of the opening and every projected amount.
    */
-  currency: valuations.Currency;
+  currency: _common.Currency;
   /**
    * Calendar observations starting with the valuation date and ending at the horizon.
    */
-  dates: valuations.DateWire[];
+  dates: _common.DateWire[];
   /**
    * Expected posted IM in major units of the calculation currency, nonnegative.
    */
@@ -1226,7 +693,7 @@ export interface Haircut01 {
   /**
    * Collateral value
    */
-  collateral_value: valuations.Money;
+  collateral_value: _common.Money;
   /**
    * Current haircut (decimal)
    */
@@ -1234,34 +701,8 @@ export interface Haircut01 {
   /**
    * PV change for +1bp haircut
    */
-  pv_change: valuations.Money;
+  pv_change: _common.Money;
   [k: string]: unknown;
-}
-/**
- * One-way IM collateral account after applying the CSA's allocated threshold.
- */
-export interface ImCollateralResult {
-  /**
-   * Existing nonnegative collateral balance in this one-way IM account.
-   */
-  current_collateral: valuations.Money;
-  /**
-   * Gross model IM after MPOR adjustment, before contractual thresholds.
-   */
-  gross_initial_margin: valuations.Money;
-  /**
-   * Target collateral balance, max(gross IM minus allocated CSA threshold, 0).
-   */
-  required_collateral: valuations.Money;
-  /**
-   * True requires separate custody with no reuse to satisfy VM obligations.
-   */
-  segregated: boolean;
-  /**
-   * Signed transfer: positive posts additional IM, negative returns excess.
-   * Absolute transfers strictly below MTA are zero; equality triggers transfer.
-   */
-  transfer: valuations.Money;
 }
 /**
  * Dated admitted SIMM netting scope and deterministic projection election.
@@ -1270,15 +711,15 @@ export interface ImProjectionSpec {
   /**
    * Day on which opening SIMM and the projected profile are measured.
    */
-  as_of: valuations.DateWire;
+  as_of: _common.DateWire;
   /**
    * Currency for aggregation and all values in the projection.
    */
-  currency: valuations.Currency;
+  currency: _common.Currency;
   /**
    * Dated projection grid, including valuation and horizon and any within-horizon runoff date.
    */
-  dates: valuations.DateWire[];
+  dates: _common.DateWire[];
   /**
    * Explicitly elected deterministic margin runoff approximation.
    */
@@ -1286,7 +727,7 @@ export interface ImProjectionSpec {
   /**
    * Distinct, qualified bilateral netting scope with legal agreement identity.
    */
-  netting_set: NettingSetId;
+  netting_set: _common.NettingSetId;
   /**
    * Identity of the admitted margin run or snapshot.
    */
@@ -1299,7 +740,7 @@ export interface ImResult {
   /**
    * Calculated initial margin amount
    */
-  amount: valuations.Money;
+  amount: _common.Money;
   /**
    * Whether the amount is an approximation rather than
    * an exact computation under the named methodology.
@@ -1328,12 +769,12 @@ export interface ImResult {
    * `interest_rate`). Values are IM amounts for that component.
    */
   breakdown: {
-    [k: string]: valuations.Money;
+    [k: string]: _common.Money;
   };
   /**
    * Methodology used for calculation
    */
-  methodology: ImMethodology;
+  methodology: _common.ImMethodology;
   /**
    * Margin Period of Risk in business days used in calculation
    */
@@ -1412,7 +853,7 @@ export interface SimmComponentDetail {
   /**
    * Risk class whose margin this component adds to.
    */
-  risk_class: SimmRiskClass;
+  risk_class: _common.SimmRiskClass;
 }
 /**
  * One SIMM bucket: its weighted sensitivities and intra-bucket aggregate.
@@ -1496,7 +937,7 @@ export interface MarginCall {
   /**
    * Nonnegative transfer amount; call_type specifies the desk cashflow direction.
    */
-  amount: valuations.Money;
+  amount: _common.Money;
   /**
    * Date the margin call is issued
    */
@@ -1508,15 +949,15 @@ export interface MarginCall {
   /**
    * Specific collateral type requested (if applicable)
    */
-  collateral_type?: CollateralAssetClass | null;
+  collateral_type?: _common.CollateralAssetClass | null;
   /**
    * MTA applied (may have reduced the call amount)
    */
-  mta_applied: valuations.Money;
+  mta_applied: _common.Money;
   /**
    * Mark-to-market value that triggered the call
    */
-  mtm_trigger: valuations.Money;
+  mtm_trigger: _common.Money;
   /**
    * Settlement date for the margin transfer
    */
@@ -1524,7 +965,7 @@ export interface MarginCall {
   /**
    * Threshold in effect at time of call
    */
-  threshold: valuations.Money;
+  threshold: _common.Money;
 }
 /**
  * Margin constants a host needs to interpret inputs and results.
@@ -1569,46 +1010,13 @@ export interface TenorBucketYears {
   BUCKET_3M: number;
 }
 /**
- * OTC derivative margin specification (ISDA CSA compliant).
- *
- * This is the standard margin specification for bilateral and cleared
- * OTC derivatives. It combines CSA terms with clearing-specific parameters.
- *
- * # Usage
- *
- * Attach this to any OTC derivative instrument that requires margining:
- * - Interest Rate Swaps (IRS)
- * - Credit Default Swaps (CDS)
- * - CDS Indices
- * - Total Return Swaps (TRS)
- */
-export interface OtcMarginSpec {
-  /**
-   * Clearing status: bilateral or cleared through CCP
-   */
-  clearing_status: ClearingStatus;
-  /**
-   * Full CSA specification (for bilateral trades)
-   *
-   * For cleared trades, this represents the terms with the CCP.
-   */
-  csa: CsaSpec;
-  /**
-   * Explicit SIMM credit classification for credit-sensitive instruments.
-   *
-   * Required when a credit product uses `ImMethodology::Simm`; leave `None`
-   * for non-credit instruments and non-SIMM margin methodologies.
-   */
-  simm_credit_classification?: SimmCreditClassification | null;
-}
-/**
  * Margin funding cost result.
  */
 export interface MarginFundingCost {
   /**
    * Net funding cost (annualized)
    */
-  annual_cost: valuations.Money;
+  annual_cost: _common.Money;
   /**
    * Collateral return rate (e.g., Fed Funds)
    */
@@ -1620,15 +1028,15 @@ export interface MarginFundingCost {
   /**
    * Posted margin amount
    */
-  margin_posted: valuations.Money;
+  margin_posted: _common.Money;
   [k: string]: unknown;
 }
 /**
  * Margin utilization result.
  */
 export interface MarginUtilization {
-  posted: valuations.Money;
-  required: valuations.Money;
+  posted: _common.Money;
+  required: _common.Money;
 }
 /**
  * Replayable interval on the merged IM and funding-spread grid.
@@ -1662,7 +1070,7 @@ export interface MvaPoint {
   /**
    * Calendar date at which each curve is sampled on its own clock.
    */
-  date: valuations.DateWire;
+  date: _common.DateWire;
   /**
    * Risk-free discount factor relative to the valuation date.
    */
@@ -1708,7 +1116,7 @@ export interface SaCcrNettingSetConfig {
   /**
    * Valuation date used for forward-start and remaining-maturity calculations.
    */
-  as_of: valuations.DateWire;
+  as_of: _common.DateWire;
   /**
    * Net variation margin held, excluding NICA (positive = bank holds
    * collateral). Total recognized adjusted collateral `C` is
@@ -1731,7 +1139,7 @@ export interface SaCcrNettingSetConfig {
   /**
    * Netting set identifier.
    */
-  netting_set_id: NettingSetId;
+  netting_set_id: _common.NettingSetId;
   /**
    * Net independent collateral amount (NICA), held separately from
    * `collateral` and added to it when forming `C`.
@@ -1757,7 +1165,7 @@ export interface SaCcrTrade {
   /**
    * Underlying end date used for supervisory duration; linear trade maturity.
    */
-  end_date: valuations.DateWire;
+  end_date: _common.DateWire;
   /**
    * Hedging set identifier within the asset class.
    * Trades with the same hedging set can partially offset.
@@ -1780,7 +1188,7 @@ export interface SaCcrTrade {
    * Option expiry for maturity-factor calculation, distinct from the
    * underlying start/end dates used for supervisory duration.
    */
-  option_maturity_date?: valuations.DateWire | null;
+  option_maturity_date?: _common.DateWire | null;
   /**
    * Option exercise type if applicable.
    */
@@ -1788,7 +1196,7 @@ export interface SaCcrTrade {
   /**
    * Underlying start date used for IR/credit supervisory duration.
    */
-  start_date: valuations.DateWire;
+  start_date: _common.DateWire;
   /**
    * Explicit supervisory category; required outside IR and FX.
    */
@@ -1809,106 +1217,6 @@ export interface SaCcrTrade {
   underlier: string;
 }
 /**
- * One volatility-weighted vega input before SIMM curvature scaling.
- *
- * The amount is `sigma * dPV/dsigma` in the sensitivity container's base
- * currency, before HVR, vega risk weights or concentration. For equity, FX
- * and commodity, `sigma` is the paragraph 10(b) prescribed volatility proxy;
- * for rates and credit it is the matching quoted ATM volatility. Preserve
- * separate expiries until `SF(t) = 0.5 * min(1, 14/t_days)` has been applied.
- */
-export interface SimmCurvatureSensitivity {
-  /**
-   * Currency code for IR, credit sector for qualifying credit, numeric
-   * commodity bucket, `fx` for FX, or `residual` for equity/non-qualifying credit.
-   */
-  bucket: string;
-  /**
-   * Option-expiry tenor from [`SIMM_TENORS`]. Two weeks means 14 calendar
-   * days; months use 365/12 days and years use 365 days.
-   */
-  expiry_tenor: string;
-  /**
-   * IR subcurve name, credit issuer, equity underlier, commodity name,
-   * or an FX currency pair such as `EUR/USD`; must be nonempty.
-   */
-  factor: string;
-  /**
-   * SIMM risk class selecting the prescribed bucket and correlation rules.
-   */
-  risk_class: SimmRiskClass;
-  /**
-   * IR or credit risk-factor tenor. Required for IR and credit; absent for
-   * equity, commodity and FX. This is distinct from the option expiry.
-   */
-  risk_tenor?: string | null;
-  /**
-   * Signed base-currency `sigma * dPV/dsigma` before SF, HVR, VRW or concentration.
-   */
-  volatility_weighted_vega: number;
-}
-/**
- * JSON-friendly representation of `SimmSensitivities`.
- */
-export interface SimmSensitivitiesJson {
-  /**
-   * Base currency for the sensitivities.
-   */
-  base_currency: valuations.Currency;
-  /**
-   * Commodity delta buckets as `(bucket, amount)`.
-   */
-  commodity_delta?: [string, number][];
-  /**
-   * Commodity vega buckets as `(bucket, amount)`.
-   */
-  commodity_vega?: [string, number][];
-  /**
-   * Credit non-qualifying delta buckets as `(name, tenor, amount)`.
-   */
-  credit_non_qualifying_delta?: [string, string, number][];
-  /**
-   * Credit non-qualifying vega buckets as `(name, tenor, amount)`.
-   */
-  credit_non_qualifying_vega?: [string, string, number][];
-  /**
-   * Credit qualifying deltas as `(sector, name, tenor, amount)`.
-   */
-  credit_qualifying_delta?: [SimmCreditSector, string, string, number][];
-  /**
-   * Credit qualifying vegas as `(sector, name, tenor, amount)`.
-   */
-  credit_qualifying_vega?: [SimmCreditSector, string, string, number][];
-  /**
-   * Expiry-resolved volatility-weighted vega inputs before curvature scaling.
-   */
-  curvature?: SimmCurvatureSensitivity[];
-  /**
-   * Equity delta buckets as `(underlier, amount)`.
-   */
-  equity_delta?: [string, number][];
-  /**
-   * Equity vega buckets as `(underlier, amount)`.
-   */
-  equity_vega?: [string, number][];
-  /**
-   * FX delta buckets as `(currency, amount)`.
-   */
-  fx_delta?: [valuations.Currency, number][];
-  /**
-   * FX vega buckets as `(ccy1, ccy2, amount)`.
-   */
-  fx_vega?: [valuations.Currency, valuations.Currency, number][];
-  /**
-   * Interest-rate delta buckets as `(currency, tenor, amount)`.
-   */
-  ir_delta?: [valuations.Currency, string, number][];
-  /**
-   * Interest-rate vega buckets as `(currency, tenor, amount)`.
-   */
-  ir_vega?: [valuations.Currency, string, number][];
-}
-/**
  * Variation margin calculation result.
  */
 export interface VmResult {
@@ -1917,11 +1225,11 @@ export interface VmResult {
    * passed to the calculator: positive when the desk holds collateral,
    * negative when the desk has posted it.
    */
-  collateral_balance: valuations.Money;
+  collateral_balance: _common.Money;
   /**
    * Amount to collect from the counterparty, including returned collateral
    */
-  collect_amount: valuations.Money;
+  collect_amount: _common.Money;
   /**
    * Call date: the requested valuation date rolled to the next business
    * day of the CSA calendar (Following) when it is not one.
@@ -1930,26 +1238,26 @@ export interface VmResult {
   /**
    * Gross mark-to-market exposure
    */
-  gross_exposure: valuations.Money;
+  gross_exposure: _common.Money;
   /**
    * CSA independent amount added to the threshold-adjusted exposure to
    * give `net_exposure`, in the CSA base currency.
    */
-  independent_amount: valuations.Money;
+  independent_amount: _common.Money;
   /**
    * CSA minimum transfer amount in the CSA base currency. When
    * `|unrounded_call| < mta`, no transfer is made and both `post_amount`
    * and `collect_amount` are zero.
    */
-  mta: valuations.Money;
+  mta: _common.Money;
   /**
    * Net exposure after applying threshold and independent amount
    */
-  net_exposure: valuations.Money;
+  net_exposure: _common.Money;
   /**
    * Amount to post to the counterparty, including returned collateral
    */
-  post_amount: valuations.Money;
+  post_amount: _common.Money;
   /**
    * CSA rounding increment in the CSA base currency. A transfer that
    * passes the MTA test has its magnitude rounded to a multiple of this
@@ -1957,7 +1265,7 @@ export interface VmResult {
    * `net_exposure` (a delivery), down otherwise (a return). Zero disables
    * rounding.
    */
-  rounding_increment: valuations.Money;
+  rounding_increment: _common.Money;
   /**
    * Settlement date for the margin transfer
    */
@@ -1966,13 +1274,13 @@ export interface VmResult {
    * CSA threshold applied symmetrically to `|gross_exposure|`, in the CSA
    * base currency (non-negative).
    */
-  threshold: valuations.Money;
+  threshold: _common.Money;
   /**
    * Signed credit support amount before the minimum-transfer test and
    * rounding: `net_exposure − collateral_balance`. Positive means collect
    * from the counterparty, negative means the desk pays (post or return).
    */
-  unrounded_call: valuations.Money;
+  unrounded_call: _common.Money;
 }
 /**
  * Result of XVA calculations.
@@ -2074,7 +1382,7 @@ export interface XvaResult {
    * rounding context, any applied FX policy, and the parallel-execution
    * flag.
    */
-  meta?: ResultsMeta;
+  meta?: _common.ResultsMeta;
   /**
    * MVA (Margin Valuation Adjustment): funding cost of posted initial margin.
    *

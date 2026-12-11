@@ -12,8 +12,9 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::InstrumentType;
 
 /// Broad property classification for reporting / tagging.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RealEstatePropertyType {
     /// Office (CBD/suburban, single-tenant or multi-tenant).
@@ -33,8 +34,9 @@ pub enum RealEstatePropertyType {
 }
 
 /// Valuation method for a real estate asset.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RealEstateValuationMethod {
     /// Discounted cashflow using an explicit NOI schedule and discount rate.
@@ -53,8 +55,8 @@ pub enum RealEstateValuationMethod {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct RealEstateAsset {
     /// Unique instrument identifier.
@@ -73,19 +75,13 @@ pub struct RealEstateAsset {
     /// rate to a single schedule entry, so a monthly or quarterly schedule
     /// would understate those values by 12x/4x. Flows dated exactly on the
     /// valuation `as_of` are included in PV undiscounted (t = 0).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
     pub noi_schedule: Vec<(Date, f64)>,
     /// Capital expenditure schedule (date, amount). Values are treated as **positive outflows**.
     ///
     /// When present, cashflows are valued as `NOI - CapEx` (unlevered net cash flow).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<Vec<(finstack_quant_core::wire::DateWire, f64)>>")
-    )]
+    #[schemars(with = "Option<Vec<(finstack_quant_core::wire::DateWire, f64)>>")]
     pub capex_schedule: Option<Vec<(Date, f64)>>,
     /// Discount rate for DCF (annualized).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,10 +110,7 @@ pub struct RealEstateAsset {
     /// When set, DCF only values unlevered flows up to and including `sale_date`.
     /// Terminal proceeds (if configured) are realized on `sale_date`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub sale_date: Option<Date>,
     /// Optional explicit gross sale price (terminal proceeds), before disposition costs.
     ///

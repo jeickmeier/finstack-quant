@@ -7,8 +7,19 @@ use serde::{Deserialize, Serialize};
 /// This label is intended for discovery and filtering rather than for pricing
 /// logic. Registries and UIs can use it to group historical events by the
 /// magnitude of the modeled dislocation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum TemplateSeverity {
     /// Mild stress with limited market dislocation.
@@ -23,8 +34,19 @@ pub enum TemplateSeverity {
 ///
 /// These values describe the primary risk buckets touched by a historical
 /// scenario so registries can expose coarse filtering and search.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetClass {
     /// Interest rates and fixed income.
@@ -48,8 +70,7 @@ pub enum AssetClass {
 /// fields are intentionally discovery-oriented: they identify the historical
 /// event, the affected asset classes, and any component templates that can be
 /// built separately from the composite scenario.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TemplateMetadata {
     /// Stable identifier for the template.
@@ -62,10 +83,7 @@ pub struct TemplateMetadata {
     ///
     /// This is typically the date of the market dislocation rather than the
     /// valuation date used when the template is later executed.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub event_date: finstack_quant_core::dates::Date,
     /// Asset classes materially affected by the scenario.
     pub asset_classes: Vec<AssetClass>,

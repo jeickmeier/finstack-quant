@@ -18,8 +18,17 @@ use finstack_quant_core::wire::serde_parse;
 ///
 /// Recovery rates vary significantly by position in the capital structure.
 /// These classes align with rating agency (Moody's, S&P) reporting categories.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SeniorityClass {
     /// First-lien secured debt with explicit collateral priority.
@@ -55,8 +64,7 @@ pub enum SeniorityClass {
 /// - Altman, E. I., Resti, A., & Sironi, A. (2005). "Recovery Risk." Risk Books. `docs/REFERENCES.md#altman-et-al-2005-recovery`
 /// - Schuermann, T. (2004). "What Do We Know About Loss Given Default?"
 ///   Wharton Financial Institutions Center Working Paper 04-01. `docs/REFERENCES.md#schuermann-2004-lgd`
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "BetaRecoveryWire")]
 pub struct BetaRecovery {
     /// Mean recovery rate in (0, 1).
@@ -69,8 +77,7 @@ pub struct BetaRecovery {
     beta_param: f64,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct BetaRecoveryWire {
     mean: f64,
@@ -258,8 +265,7 @@ impl BetaRecovery {
 /// Provides Beta distribution parameters derived from long-run empirical
 /// recovery studies. Users can construct custom calibrations or use the
 /// built-in Moody's and S&P historical defaults.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct SeniorityCalibration {
     /// Source label (e.g., "Moody's 1982-2023").
     pub source: String,

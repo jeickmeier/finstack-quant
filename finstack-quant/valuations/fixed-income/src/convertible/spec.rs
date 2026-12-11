@@ -6,8 +6,7 @@ use finstack_quant_core::dates::Date;
 /// Share-price trigger of a convertible bond: the last sale price must be at
 /// least `threshold_pct` of the conversion price on `required_days_above` of
 /// `observation_days` consecutive trading days.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct PriceTrigger {
     /// Trigger level as a percent of the conversion price (`130.0` = 130%);
@@ -102,33 +101,20 @@ impl<'de> serde::Deserialize<'de> for PriceTrigger {
 }
 
 /// Defines how and when conversion can occur.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ConversionPolicy {
     /// Holder may convert at any time (subject to window, if any).
     Voluntary,
     /// Bond will mandatorily convert on the specified date.
-    MandatoryOn(
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
-        Date,
-    ),
+    MandatoryOn(#[schemars(with = "finstack_quant_core::wire::DateWire")] Date),
     /// Holder may convert within a window.
     Window {
         /// Start.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         start: Date,
         /// End.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         end: Date,
     },
     /// Conversion tied to an external event or condition.
@@ -136,10 +122,7 @@ pub enum ConversionPolicy {
     /// Mandatory conversion with variable delivery ratio (PERCS / DECS / ACES).
     MandatoryVariable {
         /// Date of mandatory conversion.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         conversion_date: Date,
         /// Upper conversion price (above this, holder receives min shares).
         upper_conversion_price: f64,
@@ -149,8 +132,7 @@ pub enum ConversionPolicy {
 }
 
 /// Events that may trigger conversion.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConversionEvent {
     /// Qualified Ipo variant.
@@ -163,8 +145,7 @@ pub enum ConversionEvent {
 }
 
 /// Anti-dilution protection applied to conversion terms.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AntiDilutionPolicy {
     /// No anti-dilution protection.
@@ -196,8 +177,7 @@ pub enum AntiDilutionPolicy {
 /// };
 /// assert!(conversion.dividend_adjustment.is_protected());
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DividendAdjustment {
     /// No dividend adjustment.
@@ -216,15 +196,11 @@ impl DividendAdjustment {
 }
 
 /// A dilutive event that triggers anti-dilution adjustment.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DilutionEvent {
     /// Date of the dilutive event.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// New issue price per share (for below-market issuances).
     pub new_issue_price: f64,
@@ -235,8 +211,7 @@ pub struct DilutionEvent {
 }
 
 /// Conversion specification for the instrument.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct ConversionSpec {
     /// Conversion ratio (shares per bond). If not provided, derive from price.

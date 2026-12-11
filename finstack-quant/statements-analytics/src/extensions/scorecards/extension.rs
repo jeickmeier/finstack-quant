@@ -29,8 +29,7 @@ pub struct CreditScorecardExtension {
 }
 
 /// Configuration for credit scorecard analysis.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScorecardConfig {
     /// Id of the scale in the supplied registry; lookup ignores outer
@@ -148,8 +147,7 @@ impl ScorecardConfig {
 }
 
 /// Definition of a scorecard metric.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScorecardMetric {
     /// Metric name
@@ -176,8 +174,7 @@ fn default_weight() -> f64 {
 }
 
 /// Status of a scorecard run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ScorecardStatus {
     /// Scorecard executed successfully
@@ -187,8 +184,7 @@ pub enum ScorecardStatus {
 }
 
 /// Report produced by [`CreditScorecardExtension::execute`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ScorecardReport {
     /// Overall execution status
     pub status: ScorecardStatus,

@@ -18,8 +18,7 @@ fn default_true() -> bool {
 /// Project finance structures commonly pair a lower target DSCR during
 /// contracted off-take phases (e.g., 1.25x) with a higher target DSCR during
 /// merchant phases (e.g., 1.40x).
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TargetDscrSpec {
     /// Constant target DSCR across every debt-service period (must be finite and > 0).
@@ -34,10 +33,7 @@ pub enum TargetDscrSpec {
     /// must be finite and strictly positive.
     Stepped {
         /// Ordered `(effective_date, target_dscr)` step pairs.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")
-        )]
+        #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
         schedule: Vec<(Date, f64)>,
     },
 }
@@ -111,9 +107,17 @@ impl TargetDscrSpec {
 
 /// How caller-supplied CFADS observations align to coupon / debt-service periods.
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum CfadsAlignment {
     /// Require one CFADS entry matching each coupon accrual end date (1-to-1).
@@ -125,17 +129,13 @@ pub enum CfadsAlignment {
 }
 
 /// Additional sizing and amortization constraints on DSCR debt sculpting.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SculptingConstraints {
     /// Optional interest-only grace end date; periods with `accrual_end <= grace_end`
     /// have zero scheduled principal repayment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub grace_end: Option<Date>,
     /// Optional target residual balloon principal at maturity (defaults to zero).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -173,29 +173,19 @@ impl Default for SculptingConstraints {
 }
 
 /// Complete input specification for [`super::sculpt_debt`].
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SculptingRequest {
     /// Loan origination / issue date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
     /// Loan maturity date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Currency of CFADS, debt principal, and emitted cashflows.
     pub currency: Currency,
     /// Forecast Cash Flow Available for Debt Service (`(date, amount)` pairs) in `currency`.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
     pub cfads: Vec<(Date, Money)>,
     /// How `cfads` dates map onto debt-service coupon boundaries. Defaults to [`CfadsAlignment::Exact`].
     #[serde(default)]
@@ -208,26 +198,29 @@ pub struct SculptingRequest {
     pub schedule: ScheduleParams,
     /// Optional recurring drawn-balance fee in annual basis points (`100` = 1% p.a.).
     #[serde(default, with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub periodic_fee_bp: Decimal,
     /// Optional grace period, balloon, max-debt cap, LLCR cap, and non-negative principal policy.
     #[serde(default)]
     pub constraints: SculptingConstraints,
     /// Optional valuation cutoff date separating historical fixings from projected forwards.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub as_of: Option<Date>,
 }
 
 /// Which sizing constraint determined [`SculptedDebtResult::sized_principal`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SculptingBindingConstraint {
     /// Pure DSCR sculpting determined the debt capacity.
@@ -239,27 +232,17 @@ pub enum SculptingBindingConstraint {
 }
 
 /// Per-period cashflow and coverage breakdown of a sculpted debt schedule.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SculptedPeriod {
     /// Period accrual start date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub accrual_start: Date,
     /// Period accrual end date (economic balance date).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub accrual_end: Date,
     /// Adjusted cash payment date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub payment_date: Date,
     /// Period CFADS aligned to this debt-service period.
     pub cfads: Money,
@@ -290,8 +273,7 @@ pub struct SculptedPeriod {
 /// Carries the sized debt capacity, binding constraint, materialized
 /// [`CashFlowSchedule`], plug-and-play [`AmortizationSpec`] (`CustomPrincipal`),
 /// and period-by-period DSCR diagnostics.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SculptedDebtResult {
     /// Final sized initial principal respecting all active constraints.

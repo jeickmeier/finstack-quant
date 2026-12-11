@@ -7,8 +7,7 @@
 use std::collections::BTreeMap;
 
 /// A point on the volatility surface where an arbitrage condition is violated.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ViolationLocation {
     /// Strike, log-moneyness, or the secondary-axis coordinate of a volatility bound violation.
@@ -21,9 +20,18 @@ pub struct ViolationLocation {
 
 /// Classification of the arbitrage condition that was violated.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ArbitrageType {
     /// Call prices not convex in strike: C(K-d) - 2C(K) + C(K+d) < 0.
@@ -44,8 +52,9 @@ pub enum ArbitrageType {
 }
 
 /// Verdict for a selected check or for a whole surface.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ArbitrageStatus {
     /// A selected pricing or density criterion breached.
@@ -57,8 +66,7 @@ pub enum ArbitrageStatus {
 }
 
 /// Coverage and financial verdict for one selected family of probes.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckCoverage {
     /// Selected family, such as call_price_spreads or calendar_spread.
@@ -98,8 +106,7 @@ impl CheckCoverage {
 }
 
 /// A single arbitrage violation detected on a volatility surface.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArbitrageViolation {
     /// What type of arbitrage condition was violated.
@@ -118,8 +125,7 @@ pub struct ArbitrageViolation {
 }
 
 /// Aggregated arbitrage report for a volatility surface.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawArbitrageReport")]
 pub struct ArbitrageReport {
     /// Identifier of the volatility surface checked; anonymous SABR smiles use `sabr-smile`.
@@ -136,8 +142,7 @@ pub struct ArbitrageReport {
     pub counts_by_type: BTreeMap<ArbitrageType, usize>,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawArbitrageReport {
     vol_surface_id: String,

@@ -15,8 +15,7 @@ use finstack_quant_factor::FactorId;
 use finstack_quant_factor::risk::{FactorContribution, RiskDecomposition};
 
 /// Base/after delta for a single factor contribution.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct FactorContributionDelta {
     /// Factor identifier whose contribution changed.
     pub factor_id: FactorId,
@@ -27,8 +26,7 @@ pub struct FactorContributionDelta {
 }
 
 /// Result of a position what-if scenario.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct WhatIfResult {
     /// Baseline decomposition used as the comparison point.
     pub before: RiskDecomposition,
@@ -43,8 +41,7 @@ pub struct WhatIfResult {
 /// This is the stressed-minus-base present-value path without a risk
 /// decomposition on the shocked market. Call [`FactorModel::factor_stress`]
 /// when the stressed decomposition is required.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct StressPnl {
     /// Total portfolio P&L under the stressed market.
     pub total_pnl: f64,
@@ -53,8 +50,7 @@ pub struct StressPnl {
 }
 
 /// Result of a factor-stress scenario.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct StressResult {
     /// Total and per-position P&L under the stressed market; its fields
     /// (`total_pnl`, `position_pnl`) are flattened into this object on the wire.
@@ -70,8 +66,7 @@ pub struct StressResult {
 /// "position_id": ...}`, `{"kind": "resize", "position_id": ...,
 /// "new_quantity": ...}`.
 /// This is the wire shape every host binding accepts for what-if requests.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PositionChange {
     /// Remove an existing position by identifier.

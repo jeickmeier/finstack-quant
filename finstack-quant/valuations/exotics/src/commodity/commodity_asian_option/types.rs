@@ -56,9 +56,9 @@ use finstack_quant_valuations_core::impl_instrument_base;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[schemars(deny_unknown_fields)]
 #[serde(remote = "Self")]
 pub struct CommodityAsianOption {
     /// Unique instrument identifier.
@@ -71,10 +71,7 @@ pub struct CommodityAsianOption {
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub strike: f64,
     /// Option type (call or put).
     pub option_type: OptionType,
@@ -83,34 +80,22 @@ pub struct CommodityAsianOption {
     /// Dates on which the commodity price is observed for averaging.
     ///
     /// **Note**: These dates should be pre-adjusted for business day conventions.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub fixing_dates: Vec<Date>,
     /// Already observed fixings for seasoned options (ex-date, price pairs).
     #[builder(default)]
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
     pub past_fixings: Vec<(Date, f64)>,
     /// Contract quantity in commodity units.
     #[serde(
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub quantity: f64,
     /// Option expiry/settlement date for the payoff.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Forward/futures price curve ID.
     pub forward_curve_id: CurveId,
@@ -154,7 +139,7 @@ pub struct CommodityAsianOption {
     /// Rejects unknown JSON fields (restores `deny_unknown_fields` despite the
     /// `#[serde(flatten)]` on `underlying`).
     #[serde(flatten)]
-    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    #[schemars(skip)]
     #[builder(default)]
     pub(crate) unknown_fields: finstack_quant_core::serde_guard::UnknownFieldGuard,
 }

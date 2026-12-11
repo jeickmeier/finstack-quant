@@ -17,7 +17,6 @@ mod host_bridges;
 mod multi_asset_config;
 #[path = "risk_tables.rs"]
 mod risk_tables;
-#[cfg(feature = "json-schema")]
 #[path = "schema_contract.rs"]
 mod schema_contract;
 #[path = "strictness.rs"]

@@ -11,8 +11,7 @@ use serde::{Deserialize, Serialize};
 /// For interest rate swaps: Pay = pay fixed/receive floating, Receive = receive fixed/pay floating
 /// For credit default swaps: Pay = buy protection (pay premium), Receive = sell protection (receive premium)
 /// For variance swaps: Pay = short variance, Receive = long variance
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PayReceive {
     /// Pay the primary leg (fixed rate in IRS, protection premium in CDS, short variance)
@@ -53,8 +52,7 @@ impl std::str::FromStr for PayReceive {
 }
 
 /// Specification for TRS financing legs
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FinancingLegSpec {
     /// Discount curve identifier for present value calculations
@@ -63,10 +61,7 @@ pub struct FinancingLegSpec {
     pub forward_curve_id: CurveId,
     /// Spread in basis points over the floating rate (e.g., 50 = 50bp = 0.5%)
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub spread_bp: Decimal,
     /// Day count convention for accrual calculations
     pub day_count: DayCount,

@@ -91,7 +91,6 @@ mod traits;
 
 pub mod accrual;
 mod json;
-#[cfg(feature = "json-schema")]
 pub mod schema;
 
 pub use json::{

@@ -999,7 +999,7 @@
                   "type": "string"
                 },
                 "value": {
-                  "$ref": "#/$defs/ResultNumber",
+                  "$ref": "#/$defs/NonFiniteF64Wire",
                   "description": "The actual non-finite value, encoded as `\"nan\"`, `\"inf\"`, or `\"-inf\"`."
                 }
               },
@@ -1357,20 +1357,6 @@
     "PeriodId": {
       "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
       "type": "string"
-    },
-    "ResultNumber": {
-      "oneOf": [
-        {
-          "type": "number"
-        },
-        {
-          "enum": [
-            "nan",
-            "inf",
-            "-inf"
-          ]
-        }
-      ]
     },
     "RunProvenance": {
       "additionalProperties": false,

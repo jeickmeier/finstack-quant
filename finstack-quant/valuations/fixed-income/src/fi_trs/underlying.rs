@@ -5,8 +5,7 @@ use finstack_quant_core::types::{IndexId, PriceId};
 use serde::{Deserialize, Serialize};
 
 /// Index underlying parameters for total return swaps and index-linked instruments.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IndexUnderlyingParams {
     /// Index identifier (e.g., "CDX.IG", "HY.BOND.INDEX")

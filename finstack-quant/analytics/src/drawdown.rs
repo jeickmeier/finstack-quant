@@ -5,28 +5,18 @@ use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::{Error, Result};
 
 /// An observed drawdown episode measured from the most recent local peak.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, try_from = "EpisodeWire")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct DrawdownEpisode {
     /// Actual valuation date of the peak immediately preceding the decline.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
     /// First actual observation attaining the deepest loss in the episode.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub valley: Date,
     /// First observed recovery to zero drawdown; absent for an open episode.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub end: Option<Date>,
     /// Calendar days from peak to recovery, or last observation when open.
     pub duration_days: i64,

@@ -19,8 +19,9 @@ use serde::{Deserialize, Serialize};
 ///
 /// The default is [`SpreadVolatilityKind::Relative`] to match the original
 /// Bangia convention.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SpreadVolatilityKind {
     /// Standard deviation of the relative (fractional) bid-ask spread
@@ -47,9 +48,8 @@ pub enum SpreadVolatilityKind {
 /// # References
 ///
 /// - Bid-ask spread conventions: `docs/REFERENCES.md#hasbrouck-2007`
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[derive(Clone, Debug, PartialEq, Serialize, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct LiquidityProfile {
     /// Instrument identifier (must match `Position::instrument_id`).
     pub instrument_id: String,
@@ -233,8 +233,19 @@ impl LiquidityProfile {
 /// # References
 ///
 /// - AIFMD liquidity bucketing: `docs/REFERENCES.md#aifmd-liquidity-management`
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum LiquidityTier {
     /// Tier 1: < 1 day to liquidate (highly liquid).

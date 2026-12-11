@@ -55,8 +55,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 /// Parallel interest-rate curve shift applied inside a [`ScenarioDefinition`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarketRateShock {
     /// Curve identifier in the supplied [`MarketContext`] (e.g., `"USD-SOFR-3M"`).
@@ -82,8 +81,7 @@ pub struct MarketRateShock {
 ///   "market_shocks": [{ "curve_id": "USD-SOFR-3M", "curve_kind": "forward", "shift_bp": 200.0 }]
 /// }
 /// ```
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioDefinition {
     /// Optional parent scenario to inherit overrides from.
@@ -139,8 +137,7 @@ pub struct ScenarioDefinition {
 /// The `scenarios` map preserves insertion order and is the primary serialized
 /// surface. Overrides preserve scalar/monetary units while broadcasting across
 /// forecast periods.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioSet {
     /// Map of scenario name → definition.
@@ -148,8 +145,7 @@ pub struct ScenarioSet {
 }
 
 /// Evaluated results for all scenarios in a [`ScenarioSet`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(transparent)]
 pub struct ScenarioResults {
     /// Map of scenario name → evaluated [`StatementResult`] for that scenario.
@@ -160,8 +156,7 @@ pub struct ScenarioResults {
 ///
 /// This is a thin wrapper around [`VarianceReport`] that keeps track of the
 /// baseline and comparison scenario names.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ScenarioDiff {
     /// Baseline scenario name.
     pub baseline: String,

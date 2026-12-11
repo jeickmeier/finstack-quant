@@ -15,8 +15,7 @@ use serde::{Deserialize, Serialize};
 /// corresponding check when the node is `None`. Unknown JSON keys are
 /// rejected, so a misspelled optional key fails instead of silently
 /// disabling its check.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ThreeStatementMapping {
     /// Total-assets nodes (balance sheet).
@@ -145,8 +144,7 @@ impl ThreeStatementMapping {
 /// Used by [`super::suites::credit_underwriting_checks`] to build leverage,
 /// coverage, cash-flow, and trend checks. Unknown JSON keys are rejected, so
 /// a misspelled optional key fails instead of silently disabling its check.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditMapping {
     /// Total debt node.

@@ -11,8 +11,7 @@ use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSu
 /// [`Default`] value, so `{"forward_prices": [100.0]}` runs all three checks
 /// at [`DEFAULT_ARBITRAGE_TOLERANCE`] and reports every breach. Unknown
 /// fields are rejected.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ArbitrageCheckConfig {
     /// Run butterfly (strike convexity) check.

@@ -13,9 +13,17 @@ use crate::analysis::units::{finite_ratio, require_currency};
 
 /// Ratio measured on the selected borrowing and verified statement period.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum CreditMeasure {
     /// Cash flow available for debt service divided by scheduled cash interest and principal due.
@@ -33,17 +41,13 @@ pub enum CreditMeasure {
 }
 
 /// Identified collateral or enterprise value matched to a particular closing date and debt scope.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditReferenceValue {
     /// Basis supported by the evidence. Use LoanToValue for collateral and DebtToEnterpriseValue for enterprise value.
     pub measure: CreditMeasure,
     /// Reported calendar close matched to an exact model period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: finstack_quant_core::dates::Date,
     /// Positive value of the specified collateral or enterprise in reporting currency.
     pub amount: finstack_quant_core::money::Money,
@@ -52,8 +56,7 @@ pub struct CreditReferenceValue {
 }
 
 /// Identified statement-run input and borrower measures.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditContextSpec {
     /// Exact borrowing identifier carried by the verified capital result.
@@ -79,8 +82,7 @@ pub struct CreditContextSpec {
 }
 
 /// Typed result for one measure and period, retaining reasons for missing or zero debt service.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CreditMeasureValue {
     /// Complete monetary operands and calculated ratio.
@@ -102,17 +104,13 @@ pub enum CreditMeasureValue {
 }
 
 /// Per-period calculation evidence for one of the elected credit measures.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditMeasureRow {
     /// Elected reporting period.
     pub period: PeriodId,
     /// Contractual reporting date that closes the period.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: finstack_quant_core::dates::Date,
     /// Elected measure for this row.
     pub measure: CreditMeasure,
@@ -123,20 +121,19 @@ pub struct CreditMeasureRow {
 }
 
 /// Coverage summary for one elected measure.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditMeasureCoverage {
     /// Elected measure summarized.
     pub measure: CreditMeasure,
     /// Number of measured periods.
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub measured: usize,
     /// Number of verified periods where the measure had zero debt service.
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub inapplicable: usize,
     /// Number of requested periods where applicable coverage could not be verified.
-    #[cfg_attr(feature = "json-schema", schemars(with = "u32"))]
+    #[schemars(with = "u32")]
     pub unavailable: usize,
     /// Minimum among the available observed periods.
     pub observed_minimum: Option<f64>,
@@ -145,8 +142,7 @@ pub struct CreditMeasureCoverage {
 }
 
 /// Dated credit measurements and coverage for an identified borrowing.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditContextReport {
     /// Borrowing whose obligations and balance were measured.

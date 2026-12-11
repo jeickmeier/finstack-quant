@@ -10,8 +10,17 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 
 /// Cliquet payoff aggregation type.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum CliquetPayoffType {
     /// Additive: Sum of period returns

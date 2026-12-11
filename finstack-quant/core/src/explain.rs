@@ -42,8 +42,9 @@ use serde::{Deserialize, Serialize};
 ///
 /// Controls whether detailed execution traces are captured during computation.
 /// When disabled, there is zero runtime overhead.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(default, deny_unknown_fields)]
 pub struct ExplainOpts {
     /// Whether explanation tracing is enabled
@@ -75,8 +76,7 @@ impl ExplainOpts {
 /// Mutation is intentionally single-threaded through `&mut self`. If multiple
 /// workers need to append to one trace, wrap it in external synchronization and
 /// keep ordering semantics explicit at the call site.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ExplanationTrace {
     /// Type of trace (e.g., "calibration", "pricing", "waterfall")
     #[serde(rename = "type")]
@@ -127,15 +127,14 @@ impl ExplanationTrace {
 /// - Calibration: solver steps as generic computation steps
 /// - Pricing: cashflow-level PV breakdowns
 /// - Waterfall: step-by-step payment allocations
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TraceEntry {
     /// Cashflow present value breakdown
     #[serde(rename = "cashflow_pv")]
     CashflowPV {
         /// Cashflow payment date (ISO8601)
-        #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+        #[schemars(with = "crate::wire::DateWire")]
         date: Date,
         /// Cashflow amount (stored as f64 for JSON simplicity)
         cashflow_amount: f64,

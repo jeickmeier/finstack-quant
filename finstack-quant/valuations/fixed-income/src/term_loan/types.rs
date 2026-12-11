@@ -111,8 +111,8 @@ fn default_settlement_days() -> u32 {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct TermLoan {
     /// Unique instrument identifier
@@ -125,17 +125,11 @@ pub struct TermLoan {
     pub notional_limit: Money,
 
     /// Issue (effective) date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
 
     /// Maturity date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
 
     /// Rate specification (fixed or floating)

@@ -6,8 +6,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 /// Method used for position-level VaR/ES decomposition.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DecompositionMethod {
     /// Covariance-based using normal distribution assumption.
@@ -30,8 +29,7 @@ pub enum DecompositionMethod {
 ///
 /// All monetary fields are in the same units as the portfolio VaR
 /// (typically the portfolio's base currency).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionVarContribution {
     /// Position identifier.
@@ -81,8 +79,7 @@ pub struct PositionVarContribution {
 }
 
 /// Expected Shortfall decomposition result for a single portfolio position.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionEsContribution {
     /// Position identifier.
@@ -134,8 +131,7 @@ pub struct PositionEsContribution {
 /// - Tasche (2008): Capital allocation with Euler's method. `docs/REFERENCES.md#tasche-2008-capital-allocation`
 /// - Meucci (2005): Risk and Asset Allocation. `docs/REFERENCES.md#meucci-risk-and-asset-allocation`
 /// - Litterman (1996): Hot Spots and Hedges. `docs/REFERENCES.md#litterman-1996-hotspots`
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionRiskDecomposition {
     /// Total portfolio VaR.

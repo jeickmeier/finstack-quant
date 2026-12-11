@@ -11,8 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Availability and contractual applicability of an individual test.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CovenantAssessmentState {
     /// The selected test is outside the effective window or was made inactive.
@@ -28,8 +27,7 @@ pub enum CovenantAssessmentState {
 }
 
 /// Evidence for an explicitly selected covenant on one observation date.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantAssessment {
     /// Stable covenant instance key.
@@ -51,8 +49,7 @@ pub struct CovenantAssessment {
 /// Only `specs` is required on the wire: `breach_history`, `windows` and
 /// `waivers` default to empty, so `{"specs": [...]}` is a complete engine
 /// document.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantEngine {
     /// Active covenant specifications
@@ -69,7 +66,7 @@ pub struct CovenantEngine {
     /// Configuration in force for evaluation, echoed on every report's `meta`.
     /// Not part of the wire form; set with [`Self::with_config`].
     #[serde(skip)]
-    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    #[schemars(skip)]
     config: finstack_quant_core::config::FinstackConfig,
 }
 

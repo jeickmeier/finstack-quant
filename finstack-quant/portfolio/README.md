@@ -15,9 +15,8 @@ Top of the Rust stack. It depends on `finstack-quant-core`,
 depends on it; only the `finstack-quant` umbrella crate and the Python/WASM
 binding crates do.
 
-Cargo features: `json-schema` (default; `schemars` derives, the schema
-registry and the `gen_portfolio_schemas` binary). Rayon parallelism is
-unconditional — there is no feature flag for it.
+The crate has no Cargo features: `schemars` derives, the schema registry, the
+`gen_portfolio_schemas` binary and Rayon parallelism are unconditional.
 
 ## Public surface
 

@@ -76,8 +76,7 @@ where
 }
 
 /// Named child or root entry preserving authored sequence order at a hierarchy level.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HierarchyNodeEntry {
     /// Exact node segment name at this hierarchy level.
@@ -90,8 +89,7 @@ pub struct HierarchyNodeEntry {
 ///
 /// Nodes can contain tags (key-value pairs for filtering), ordered child entries,
 /// and typed [`MarketDataTarget`] associations.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HierarchyNode {
     /// Metadata tags for tag-filter selection.
@@ -148,8 +146,7 @@ impl HierarchyNode {
 /// `"Credit"`, `"FX"`, `"Equity"`, or `"Volatility"`). Roots and child levels
 /// use explicit name/node entry arrays so numeric-looking names retain their
 /// authored sequence across Rust, Python, and JavaScript.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarketDataHierarchy {
     /// Top-level ordered `(name, node)` entries.

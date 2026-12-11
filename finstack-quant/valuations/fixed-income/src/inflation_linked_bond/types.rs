@@ -17,8 +17,9 @@ use rust_decimal::prelude::ToPrimitive;
 use finstack_quant_valuations_core::impl_instrument_base;
 
 /// Indexation method for inflation adjustment
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum IndexationMethod {
     /// Canadian model (real yield, indexed principal and coupons)
@@ -88,8 +89,9 @@ impl IndexationMethod {
 }
 
 /// Deflation protection type
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum DeflationProtection {
     /// No deflation protection
@@ -131,8 +133,8 @@ impl std::str::FromStr for DeflationProtection {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct InflationLinkedBond {
     /// Unique instrument identifier
@@ -141,34 +143,22 @@ pub struct InflationLinkedBond {
     pub notional: Money,
     /// Real coupon rate (as decimal)
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub real_coupon: Decimal,
     /// Coupon frequency
     pub frequency: Tenor,
     /// Day count convention
     pub day_count: DayCount,
     /// Issue date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
     /// Maturity date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Base CPI/index value at issue
     pub base_cpi: f64,
     /// Base date for index (may differ from issue date)
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
     /// Indexation method
     pub indexation_method: IndexationMethod,

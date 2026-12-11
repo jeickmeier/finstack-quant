@@ -40,8 +40,7 @@ use indexmap::IndexMap;
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(transparent)]
 pub struct PeriodAggregation(pub(super) IndexMap<PeriodId, IndexMap<Currency, Money>>);
 
@@ -408,8 +407,7 @@ pub fn aggregate_cashflows_checked(
 }
 
 /// Calendar-year non-principal / principal / PV totals for one reporting year.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CalendarYearLadderRow {
     /// Calendar year of the grouped cashflows (Gregorian, as on `Date::year`).

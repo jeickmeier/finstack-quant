@@ -40,8 +40,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// - Hybrid scheme: `docs/REFERENCES.md#bennedsen-lunde-pakkanen-2017`
 /// - Rough Bergomi: `docs/REFERENCES.md#bayer-friz-gatheral-2016`
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FbmSpec {
     /// Riemann-Liouville Volterra increments from the Bennedsen-Lunde-Pakkanen

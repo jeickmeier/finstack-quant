@@ -12,8 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Primitive execution delta produced by initialization or rebalance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompositeTrade {
     /// Primitive instrument identifier.
@@ -29,14 +28,13 @@ pub struct CompositeTrade {
 /// On the wire, `instrument` is the canonical `finstack_quant.instrument/1`
 /// envelope, so it can be passed straight back to any composite or pricing
 /// entry point that takes an instrument envelope.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompositeRebalanceResult {
     /// Newly resolved, immutable, priceable composite, serialized as its
     /// canonical instrument envelope.
     #[serde(with = "composite_envelope")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "InstrumentEnvelope"))]
+    #[schemars(with = "InstrumentEnvelope")]
     pub instrument: CompositeInstrument,
     /// Net primitive execution deltas required to reach the new state.
     pub trades: Vec<CompositeTrade>,

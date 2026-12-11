@@ -484,6 +484,20 @@
         }
       ]
     },
+    "d_40b661bd2fee249d9b29": {
+      "anyOf": [
+        {
+          "description": "A finite value, written as a JSON number.",
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/d_6c41a2aef9dc591aa89d",
+          "description": "A non-finite value, written as its sentinel string."
+        }
+      ],
+      "description": "An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,\notherwise one of the strings `\"inf\"`, `\"-inf\"` or `\"nan\"`.\n\nContract types store plain `f64` fields with\n`#[serde(with = \"finstack_quant_core::wire::non_finite_f64\")]` and name this\ntype in `#[schemars(with = ...)]`, so the generated schema describes the\nsentinel strings the serializer actually writes."
+    },
     "d_41c015bc9e84634e3d38": {
       "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
       "type": "string"
@@ -950,6 +964,26 @@
         }
       ]
     },
+    "d_6c41a2aef9dc591aa89d": {
+      "description": "Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.",
+      "oneOf": [
+        {
+          "const": "inf",
+          "description": "`+∞`, written as `\"inf\"`.",
+          "type": "string"
+        },
+        {
+          "const": "-inf",
+          "description": "`-∞`, written as `\"-inf\"`.",
+          "type": "string"
+        },
+        {
+          "const": "nan",
+          "description": "`NaN`, written as `\"nan\"`.",
+          "type": "string"
+        }
+      ]
+    },
     "d_6d88c3cd9765d62eaff0": {
       "additionalProperties": false,
       "description": "An ordered bridge from a reported metric to a separately named adjusted\nmetric (for example reported EBITDA to adjusted EBITDA).",
@@ -1314,7 +1348,7 @@
                   "type": "string"
                 },
                 "value": {
-                  "$ref": "#/$defs/d_d2458ef8e558d1360642",
+                  "$ref": "#/$defs/d_40b661bd2fee249d9b29",
                   "description": "The actual non-finite value, encoded as `\"nan\"`, `\"inf\"`, or `\"-inf\"`."
                 }
               },
@@ -2905,20 +2939,6 @@
             "categories"
           ],
           "type": "object"
-        }
-      ]
-    },
-    "d_d2458ef8e558d1360642": {
-      "oneOf": [
-        {
-          "type": "number"
-        },
-        {
-          "enum": [
-            "nan",
-            "inf",
-            "-inf"
-          ]
         }
       ]
     },

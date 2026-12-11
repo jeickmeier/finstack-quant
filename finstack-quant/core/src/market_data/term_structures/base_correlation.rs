@@ -157,8 +157,7 @@ impl core::fmt::Display for CorrelationShapeViolation {
 ///     .knots([(3.0, 0.25), (7.0, 0.45)]).build().unwrap();
 /// curve.correlations[0] = 0.40;
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawBaseCorrelationCurve", into = "RawBaseCorrelationCurve")]
 pub struct BaseCorrelationCurve {
     /// Curve identifier (typically index name + maturity)
@@ -171,8 +170,7 @@ pub struct BaseCorrelationCurve {
     interp: Option<Interp>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawBaseCorrelationCurve {
     id: CurveId,

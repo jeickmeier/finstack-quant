@@ -14,8 +14,7 @@ use super::super::npl::LiquidationSpec;
 ///
 /// Monetary fields use the asset's native currency. Rates are annual decimal
 /// rates unless a field explicitly says basis points.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PoolAsset {
     /// Stable identifier used to match the asset to diagnostics and scenarios.
@@ -44,10 +43,7 @@ pub struct PoolAsset {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_lag_days: Option<i32>,
     /// Contractual maturity date of the asset.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Optional agency credit rating of the obligor or asset; drives WARF,
     /// the CCC bucket and `CoverageRules.rating_haircuts`.
@@ -63,29 +59,20 @@ pub struct PoolAsset {
     pub recovery_amount: Option<Money>,
     /// Economic default date for the outstanding recovery claim; required for defaulted assets.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub default_date: Option<Date>,
     /// Acquisition price in the asset currency, used for trading gain/loss.
     pub purchase_price: Option<Money>,
     /// Date on which the pool acquired the asset, if known.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub acquisition_date: Option<Date>,
     /// Origination date of the loan or receivable, if known: the anchor for
     /// the seasoning-dependent prepayment/default curves (PSA, SDA, ABS,
     /// vector) and the amortization schedule. Falls back to
     /// `acquisition_date`, then to the deal closing date (new collateral).
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub origination_date: Option<Date>,
     /// Day-count convention used for coupon and accrual calculations.
     pub day_count: DayCount,

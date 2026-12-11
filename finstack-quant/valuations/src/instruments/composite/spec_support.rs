@@ -27,8 +27,7 @@ pub const MAX_COMPOSITE_LEGS: usize = 64;
 pub(super) const MIN_ABS_INPUT: f64 = 1.0e-12;
 
 /// One self-contained leg in a composite specification.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompositeLegSpec {
     /// Stable identifier of the embedded instrument; must equal `instrument.id()`.
@@ -71,8 +70,7 @@ impl CompositeLegSpec {
 }
 
 /// Rule controlling when dynamic quantities may be explicitly recalculated.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RebalanceRule {
     /// Rebalance only when the caller explicitly invokes `rebalance`.
@@ -80,26 +78,17 @@ pub enum RebalanceRule {
     /// Rebalance on the supplied adjusted dates.
     Dates {
         /// Strictly increasing dates on which the new state becomes eligible.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
         dates: Vec<Date>,
     },
     /// Generate dates from a calendar-aware cadence.
     Calendar {
         /// Unadjusted schedule start.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         start: Date,
         /// Optional final unadjusted schedule date.
         #[serde(default)]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
         end: Option<Date>,
         /// Rebalance cadence as a tenor (for example `1D`, `1W`, `1M`, `3M`).
         frequency: Tenor,
@@ -278,8 +267,7 @@ fn cadence_dates(
 ///
 /// - DV01-neutral and duration-weighted curve trades:
 ///   `docs/REFERENCES.md#tuckman-serrat-fixed-income`
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WeightingMethod {
     /// Use each leg's signed `score` directly as its resolved quantity.
@@ -437,15 +425,11 @@ impl WeightingMethod {
 }
 
 /// Immutable holdings state used by pricing, risk, scenarios, and history.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompositeState {
     /// Date from which the resolved quantities are effective.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub effective_date: Date,
     /// Resolved top-level quantities in specification order.
     pub resolved_legs: Vec<ResolvedCompositeLeg>,
@@ -454,15 +438,11 @@ pub struct CompositeState {
 }
 
 /// One dated, complete market snapshot used by dynamic weighting and history.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompositeMarketObservation {
     /// Observation date; must be strictly increasing within a supplied history.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Complete materialized market state for the observation date.
     pub state: MarketContextState,

@@ -15,8 +15,7 @@ use rust_decimal::prelude::ToPrimitive;
 /// - Facility: annual fee on total commitment
 ///
 /// Flat fees can be represented as single-tier vectors.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct RevolvingCreditFees {
     /// One-time upfront (arrangement or OID) fee paid by the borrower to the

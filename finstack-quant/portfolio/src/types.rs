@@ -5,13 +5,11 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Marker type for portfolio entity identifiers.
-#[derive(Debug, Clone, Copy, Default)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Default, schemars::JsonSchema)]
 pub struct EntityTag;
 
 /// Marker type for portfolio position identifiers.
-#[derive(Debug, Clone, Copy, Default)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Default, schemars::JsonSchema)]
 pub struct PositionTag;
 
 /// Entity identifier (company, fund, etc.); serialized as a bare string.
@@ -31,8 +29,7 @@ pub const DUMMY_ENTITY_ID: &str = "_standalone";
 /// Entities represent companies, funds, or other legal entities that
 /// own instruments. For standalone instruments (derivatives, FX), use
 /// the dummy entity.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Entity {
     /// Unique identifier for the entity
@@ -165,8 +162,7 @@ impl Entity {
 /// optimization constraints.  Text values represent categorical data
 /// (rating, sector), while numeric values represent continuous data
 /// (credit score, ESG score) usable in metric expressions.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum AttributeValue {
     /// Categorical / string attribute (e.g., rating = "CCC", sector = "Energy").
@@ -218,8 +214,7 @@ impl From<f64> for AttributeValue {
 /// [`ComparisonOp::Ne`] are meaningful; ordering comparisons on text return
 /// `false`.  For [`AttributeValue::Number`] attributes, all six operators
 /// apply.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ComparisonOp {
     /// Equal.
@@ -285,8 +280,7 @@ impl fmt::Display for ComparisonOp {
 ///
 /// Reusable building block for [`crate::optimization::PositionFilter::ByAttribute`]
 /// and [`crate::optimization::PerPositionMetric::AttributeIndicator`].
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttributeTest {
     /// Attribute key to test.

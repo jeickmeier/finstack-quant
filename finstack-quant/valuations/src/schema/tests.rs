@@ -1,16 +1,10 @@
-#[cfg(feature = "jsonschema-validate")]
 use super::validate::validator_cache;
 use super::*;
-#[cfg(feature = "jsonschema-validate")]
 use finstack_quant_core::schema::diagnostics::Failure;
-#[cfg(feature = "json-schema")]
 use finstack_quant_core::schema::{JSON_SCHEMA_DIALECT, SchemaArtifact, find_schema_artifact};
-#[cfg(feature = "json-schema")]
 use serde_json::Value;
-#[cfg(feature = "jsonschema-validate")]
 use std::sync::OnceLock;
 
-#[cfg(feature = "json-schema")]
 fn first_schema_example(schema: &Value) -> Value {
     schema
         .get("examples")
@@ -20,12 +14,10 @@ fn first_schema_example(schema: &Value) -> Value {
         .expect("schema should have at least one example")
 }
 
-#[cfg(feature = "json-schema")]
 fn schema_artifact(selector: &str) -> finstack_quant_core::Result<&'static SchemaArtifact> {
     find_schema_artifact(artifacts_slice(), selector)
 }
 
-#[cfg(feature = "json-schema")]
 fn instrument_artifact(
     instrument_type: &str,
 ) -> finstack_quant_core::Result<&'static SchemaArtifact> {
@@ -33,7 +25,6 @@ fn instrument_artifact(
 }
 
 /// Compile a throwaway validator to check the cached result.
-#[cfg(feature = "jsonschema-validate")]
 fn validate_uncached(
     selector: &str,
     instance: &Value,
@@ -44,7 +35,6 @@ fn validate_uncached(
     Ok(cache.collect_failures(&validator, &schema, instance))
 }
 
-#[cfg(feature = "jsonschema-validate")]
 fn cached_instrument_validator(
     instrument_type: &str,
 ) -> finstack_quant_core::Result<&'static jsonschema::Validator> {
@@ -57,13 +47,11 @@ fn cached_instrument_validator(
     })
 }
 
-#[cfg(feature = "json-schema")]
 fn bond_example() -> Value {
     let bond = instrument_artifact("bond").expect("bond artifact");
     first_schema_example(&bond.generate().expect("bond schema"))
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_cached_validator_matches_uncached_verdicts() {
     let valid = bond_example();
@@ -109,7 +97,6 @@ fn test_cached_validator_matches_uncached_verdicts() {
 
 /// Validates `instance` through the cached envelope path twice and checks
 /// the verdict and its stability across calls.
-#[cfg(feature = "jsonschema-validate")]
 fn assert_envelope_verdict_is_stable(label: &str, instance: &Value, expect_ok: bool) {
     let first = validate("instrument.schema.json", instance).expect("envelope report");
     assert_eq!(first.is_empty(), expect_ok, "{label}: unexpected verdict");
@@ -120,13 +107,11 @@ fn assert_envelope_verdict_is_stable(label: &str, instance: &Value, expect_ok: b
     );
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_cached_envelope_validation_keeps_its_verdict_for_a_valid_example() {
     assert_envelope_verdict_is_stable("valid", &bond_example(), true);
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_cached_envelope_validation_keeps_its_verdict_for_an_unknown_field() {
     let mut unknown_field = bond_example();
@@ -134,7 +119,6 @@ fn test_cached_envelope_validation_keeps_its_verdict_for_an_unknown_field() {
     assert_envelope_verdict_is_stable("unknown field", &unknown_field, false);
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_cached_envelope_validation_keeps_its_verdict_for_a_malformed_scalar() {
     let mut malformed_scalar = bond_example();
@@ -143,7 +127,6 @@ fn test_cached_envelope_validation_keeps_its_verdict_for_a_malformed_scalar() {
     assert_envelope_verdict_is_stable("malformed scalar", &malformed_scalar, false);
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_cached_validators_are_not_shared_across_instrument_types() {
     let bond = cached_instrument_validator("bond").expect("bond validator");
@@ -161,7 +144,6 @@ fn test_cached_validators_are_not_shared_across_instrument_types() {
     );
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_cached_validator_is_shared_across_threads() {
     let instance = bond_example();
@@ -188,7 +170,6 @@ fn test_cached_validator_is_shared_across_threads() {
     });
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_cached_compilation_failure_is_reported_on_every_call() {
     // A schema that cannot compile must keep failing with the same error
@@ -222,7 +203,6 @@ fn test_cached_compilation_failure_is_reported_on_every_call() {
 /// Timing harness for the validator cache; run with
 /// `cargo nextest run -p finstack-quant-valuations --release
 /// --run-ignored all -E 'test(bench_validator_cache)' --no-capture`.
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 #[ignore = "timing harness, not a correctness assertion"]
 fn bench_validator_cache() {
@@ -265,7 +245,6 @@ fn bench_validator_cache() {
     );
 }
 
-#[cfg(feature = "json-schema")]
 #[test]
 fn test_registry_renders_valuation_contracts() {
     let bond = instrument_artifact("bond")
@@ -308,7 +287,6 @@ fn test_instrument_types_lists_supported_tags() {
     assert!(types.contains(&"cms_swap"));
 }
 
-#[cfg(feature = "json-schema")]
 #[test]
 fn test_all_envelope_types_have_dedicated_schemas() {
     for ty in instrument_types() {
@@ -326,7 +304,6 @@ fn test_all_envelope_types_have_dedicated_schemas() {
     }
 }
 
-#[cfg(feature = "json-schema")]
 #[test]
 fn test_instrument_schema_rejects_unknown_discriminator() {
     let Err(err) = instrument_artifact("not_a_supported_instrument_type") else {
@@ -340,13 +317,11 @@ fn test_instrument_schema_rejects_unknown_discriminator() {
     );
 }
 
-#[cfg(feature = "json-schema")]
 #[test]
 fn test_instrument_schema_lookup_rejects_noncanonical_alias() {
     assert!(instrument_artifact("interest_rate_option").is_err());
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_envelope_schema_accepts_valid_instrument() {
     let valid = bond_example();
@@ -358,7 +333,6 @@ fn test_envelope_schema_accepts_valid_instrument() {
     );
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_envelope_schema_rejects_empty_typed_spec() {
     let invalid = serde_json::json!({
@@ -378,7 +352,6 @@ fn test_envelope_schema_rejects_empty_typed_spec() {
     );
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_envelope_schema_requires_version() {
     let invalid = serde_json::json!({
@@ -394,7 +367,6 @@ fn test_envelope_schema_requires_version() {
     );
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn near_miss_instrument_error_names_the_missing_field() {
     // Single-instrument schemas used to wrap their payload in a one-branch
@@ -419,7 +391,6 @@ fn near_miss_instrument_error_names_the_missing_field() {
     );
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_envelope_schema_rejects_unknown_type() {
     let invalid = serde_json::json!({
@@ -431,7 +402,6 @@ fn test_envelope_schema_rejects_unknown_type() {
     assert_eq!(failures[0].pointer, "/instrument/type");
 }
 
-#[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_instrument_schemas_reject_malformed_dates() {
     let mut payload = bond_example();

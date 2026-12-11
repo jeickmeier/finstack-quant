@@ -11,27 +11,14 @@ autobenches = false
 autotests = false
 
 [dependencies]
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-analytics = { path = "../analytics", version = "0.11.0-dev.202610210600", default-features = false }
+finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
+finstack-quant-analytics = { path = "../analytics", version = "0.11.0-dev.202610210600" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { version = "0.1", default-features = false }
-time = { workspace = true, optional = true }
-schemars = { workspace = true, optional = true }
+time = { workspace = true }
+schemars = { workspace = true }
 thiserror = { workspace = true }
-
-[features]
-default = [
-    "json-schema",
-    "finstack-quant-core/default",
-    "finstack-quant-analytics/default",
-]
-json-schema = [
-    "dep:schemars",
-    "dep:time",
-    "finstack-quant-core/json-schema",
-    "finstack-quant-analytics/json-schema",
-]
 
 [dev-dependencies]
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }

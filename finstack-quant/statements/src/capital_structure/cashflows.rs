@@ -12,8 +12,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// One FX conversion applied to consolidate capital-structure totals.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FxConversionRecord {
     /// Native currency converted from.
@@ -23,10 +22,7 @@ pub struct FxConversionRecord {
     /// Units of `to` per unit of `from` (1.20 converts EUR 1 to USD 1.20).
     pub rate: f64,
     /// Inclusive period-close date the rate was read on.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: finstack_quant_core::dates::Date,
     /// How the rate was obtained: `direct` for a quoted pair, `triangulated`
     /// when it was built through the FX matrix's pivot currency.
@@ -115,31 +111,21 @@ pub struct FxConversionRecord {
 ///
 /// assert_eq!(cs.get_component("interest_expense", "total", &period).unwrap(), 12_500.0);
 /// ```
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CapitalStructureCashflows {
     /// Map of instrument_id → (period_id → cashflow_type → amount)
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "IndexMap<String, IndexMap<String, CashflowBreakdown>>")
-    )]
+    #[schemars(with = "IndexMap<String, IndexMap<String, CashflowBreakdown>>")]
     pub by_instrument: IndexMap<String, IndexMap<PeriodId, CashflowBreakdown>>,
 
     /// Total cashflows across all instruments in the reporting currency (if available)
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "IndexMap<String, CashflowBreakdown>")
-    )]
+    #[schemars(with = "IndexMap<String, CashflowBreakdown>")]
     pub totals: IndexMap<PeriodId, CashflowBreakdown>,
 
     /// Totals bucketed by native instrument currency
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "IndexMap<String, IndexMap<String, CashflowBreakdown>>")
-    )]
+    #[schemars(with = "IndexMap<String, IndexMap<String, CashflowBreakdown>>")]
     pub totals_by_currency: IndexMap<Currency, IndexMap<PeriodId, CashflowBreakdown>>,
 
     /// Reporting currency used for `totals` (if populated)
@@ -151,10 +137,7 @@ pub struct CapitalStructureCashflows {
     /// it was obtained. Empty when every instrument is in the reporting
     /// currency.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "IndexMap<String, Vec<FxConversionRecord>>")
-    )]
+    #[schemars(with = "IndexMap<String, Vec<FxConversionRecord>>")]
     pub fx_conversions: IndexMap<PeriodId, Vec<FxConversionRecord>>,
 
     /// Why a period has no consolidated `totals`, when consolidation was
@@ -162,7 +145,7 @@ pub struct CapitalStructureCashflows {
     /// Per-instrument and native-currency values of the period are
     /// unaffected.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, String>"))]
+    #[schemars(with = "IndexMap<String, String>")]
     pub consolidation_unavailable: IndexMap<PeriodId, String>,
 
     /// Residual cash distributed to equity per period: the cash left after
@@ -174,7 +157,7 @@ pub struct CapitalStructureCashflows {
     /// `fees + cash interest + principal + equity + retained == available cash`
     /// exactly.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
+    #[schemars(with = "IndexMap<String, Money>")]
     pub equity_distribution: IndexMap<PeriodId, Money>,
 
     /// What each configured prepayment requested, paid and left unpaid in
@@ -184,10 +167,7 @@ pub struct CapitalStructureCashflows {
     /// priority ran. An unpaid amount is not carried forward: a prepayment
     /// request is not a dated contractual obligation.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "IndexMap<String, Vec<PrepaymentOutcome>>")
-    )]
+    #[schemars(with = "IndexMap<String, Vec<PrepaymentOutcome>>")]
     pub prepayments: IndexMap<PeriodId, Vec<PrepaymentOutcome>>,
 
     /// Residual cash the company retains per period: the cash left after the
@@ -195,7 +175,7 @@ pub struct CapitalStructureCashflows {
     ///
     /// Only populated for periods in which a waterfall ran.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
+    #[schemars(with = "IndexMap<String, Money>")]
     pub retained_cash: IndexMap<PeriodId, Money>,
 
     /// Cash the waterfall had to allocate in each period: the value of
@@ -208,7 +188,7 @@ pub struct CapitalStructureCashflows {
     /// Reconciles the period's uses:
     /// `fees + cash interest + principal + equity_distribution + retained_cash == available_cash`.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
+    #[schemars(with = "IndexMap<String, Money>")]
     pub available_cash: IndexMap<PeriodId, Money>,
 
     /// Distress cash by period: recoveries, accrual paid on default and
@@ -219,10 +199,7 @@ pub struct CapitalStructureCashflows {
     /// breakdown, total or waterfall claim, and they change no principal.
     /// Only periods with a distress row have an entry.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "IndexMap<String, Vec<DistressCashflow>>")
-    )]
+    #[schemars(with = "IndexMap<String, Vec<DistressCashflow>>")]
     pub distress_cash: IndexMap<PeriodId, Vec<DistressCashflow>>,
 
     /// Total dynamic revolving-credit liquidity draws funded by the waterfall
@@ -231,37 +208,31 @@ pub struct CapitalStructureCashflows {
     /// Populated only for periods in which a waterfall with
     /// `revolver_liquidity` ran; zero when no draw was needed.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
+    #[schemars(with = "IndexMap<String, Money>")]
     pub revolver_draws: IndexMap<PeriodId, Money>,
 
     /// Closing reserve account balances by reserve id and period (for example
     /// `"dsra"`). Populated only when `WaterfallSpec::reserves` is non-empty.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "IndexMap<String, IndexMap<String, Money>>")
-    )]
+    #[schemars(with = "IndexMap<String, IndexMap<String, Money>>")]
     pub reserve_balances: IndexMap<String, IndexMap<PeriodId, Money>>,
 
     /// Total cash deposited into reserve accounts (replenishment plus trapped
     /// cash retained in reserves) in each period, in the waterfall currency.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
+    #[schemars(with = "IndexMap<String, Money>")]
     pub reserve_funding: IndexMap<PeriodId, Money>,
 
     /// Total cash released from reserve accounts (debt-service draws plus
     /// excess releases) in each period, in the waterfall currency.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "IndexMap<String, Money>"))]
+    #[schemars(with = "IndexMap<String, Money>")]
     pub reserve_release: IndexMap<PeriodId, Money>,
 
     /// Covenant breach snapshots recorded at the close of each evaluated period
     /// when `CapitalStructureSpec::covenants` is configured.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "IndexMap<String, Vec<finstack_quant_covenants::CovenantBreach>>")
-    )]
+    #[schemars(with = "IndexMap<String, Vec<finstack_quant_covenants::CovenantBreach>>")]
     pub covenant_breaches: IndexMap<PeriodId, Vec<finstack_quant_covenants::CovenantBreach>>,
 }
 
@@ -269,17 +240,13 @@ pub struct CapitalStructureCashflows {
 ///
 /// Distress cash is a recovery, an accrual paid on default or a protection
 /// payment. It is reported separately from scheduled debt service.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DistressCashflow {
     /// Capital-structure identifier of the instrument.
     pub instrument_id: String,
     /// Actual payment date of the cash.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub payment_date: finstack_quant_core::dates::Date,
     /// The cashflow kind: `recovery`, `accrued_on_default` or
     /// `protection_payment`.
@@ -306,8 +273,7 @@ pub struct DistressCashflow {
 /// waterfall allocates cash against expense claims, so folding a receipt into
 /// `interest_expense_cash` as a negative claim would corrupt pro-rata
 /// allocation. See [`Self::net_interest_expense_cash`] for the combined view.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CashflowBreakdown {
     /// Cash interest payments (coupons, floating resets)
@@ -491,8 +457,7 @@ pub struct CashflowBreakdown {
 }
 
 /// What one prepayment priority requested and paid in a period.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrepaymentOutcome {
     /// The prepayment priority: mandatory prepayment, voluntary prepayment

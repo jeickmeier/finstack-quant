@@ -28,8 +28,17 @@ use time::Month;
 ///
 /// Use `GnmaI` or `GnmaII` to select the appropriate convention. Their
 /// persisted values are exactly `gnma_i` and `gnma_ii`, respectively.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum AgencyProgram {
     /// Fannie Mae (Federal National Mortgage Association)
@@ -143,9 +152,17 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AgencyMbsPassthrough {
 /// informational metadata carried with the instrument: pricing, prepayment
 /// and metrics treat both variants identically.
 #[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum PoolType {
     /// Generic pool (TBA-eligible, standard assumptions)
@@ -215,8 +232,8 @@ pub enum PoolType {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct AgencyMbsPassthrough {
     /// Unique instrument identifier.
@@ -256,10 +273,7 @@ pub struct AgencyMbsPassthrough {
     /// seasoning ramps is derived separately from `issue_date`.
     pub wam_months: u32,
     /// Issue date of the pool.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
     /// End date of the latest accrual period whose delayed P&I payment has
     /// settled and is already reflected in `current_face`.
@@ -267,16 +281,10 @@ pub struct AgencyMbsPassthrough {
     /// When omitted, pricing infers the latest paid period from the agency
     /// payment-delay rule and `as_of`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub last_paid_accrual_end: Option<Date>,
     /// Legal maturity date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Optional custom stated payment delay in days (overrides the agency
     /// rule). A delay `D` pays on day `D − 30k` of the month `k = (D − 1)/30`

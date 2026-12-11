@@ -73,7 +73,6 @@ pub(crate) mod forward;
 pub(crate) mod metric;
 pub(crate) mod report;
 pub(crate) mod schedule;
-#[cfg(feature = "json-schema")]
 pub mod schema;
 pub(crate) mod series;
 pub mod templates;

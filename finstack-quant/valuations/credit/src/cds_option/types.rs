@@ -58,8 +58,17 @@ pub(crate) const MAX_IMPLIED_VOL: f64 = 5.0;
 pub(crate) const FACTOR_TOLERANCE: f64 = 1e-6;
 
 /// Accrual-start convention for the synthetic underlying CDS used by CDSO.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    PartialEq,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ProtectionStartConvention {
     /// Spot-protection CDS: standard prior CDS roll relative to valuation date.
@@ -89,8 +98,8 @@ pub enum ProtectionStartConvention {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CdsOption {
     /// Unique instrument identifier
@@ -101,16 +110,10 @@ pub struct CdsOption {
     /// Option type (Call = right to buy protection, Put = right to sell protection)
     pub option_type: OptionType,
     /// Option expiry date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Underlying CDS maturity date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub underlying_maturity: Date,
     /// Notional amount
     pub notional: Money,
@@ -120,10 +123,7 @@ pub struct CdsOption {
     /// Must be on or after expiry and before CDS maturity. Discounting uses
     /// this date; spread variance ends at legal expiry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     #[builder(default)]
     pub exercise_settlement_date: Option<Date>,
     /// Underlying CDS accrual-effective date used for forward spread and risky
@@ -131,10 +131,7 @@ pub struct CdsOption {
     /// option expiry; in that case premium accrues from this date while
     /// protection starts at expiry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     #[builder(default)]
     pub underlying_start_date: Option<Date>,
     /// Convention used to select the synthetic underlying CDS accrual start
@@ -245,10 +242,7 @@ pub struct CdsOption {
     #[serde(default)]
     #[builder(default)]
     #[serde(with = "finstack_quant_core::wire::optional_decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DecimalWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DecimalWire>")]
     pub coupon_bp: Option<Decimal>,
 }
 

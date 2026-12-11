@@ -12,8 +12,7 @@ use super::super::types::{ImMethodology, SimmRiskClass};
 ///
 /// Contains the calculated IM amount along with methodology details
 /// and breakdown information.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImResult {
     /// Calculated initial margin amount
@@ -23,7 +22,7 @@ pub struct ImResult {
     pub methodology: ImMethodology,
 
     /// Calculation date
-    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
+    #[schemars(with = "String")]
     pub as_of: Date,
 
     /// Margin Period of Risk in business days used in calculation
@@ -92,8 +91,7 @@ impl ImResult {
 ///
 /// where `Kᵢ` are the `risk_class_margins` and `ψ` is the SIMM
 /// inter-risk-class correlation matrix of the calculator's parameters.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimmDetail {
     /// One entry per key of [`ImResult::breakdown`], in calculation order.
@@ -111,8 +109,7 @@ pub struct SimmDetail {
 }
 
 /// Bucket-level detail of one SIMM breakdown component.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimmComponentDetail {
     /// Component label; equals the matching [`ImResult::breakdown`] key (for
@@ -142,8 +139,7 @@ pub struct SimmComponentDetail {
 /// a credit sector for credit qualifying, `residual` for credit
 /// non-qualifying, one name for equity, `fx` for FX, and the commodity
 /// bucket number for commodity.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimmBucketDetail {
     /// Bucket label (see the type documentation).
@@ -170,8 +166,7 @@ pub struct SimmBucketDetail {
 /// curvature components `sensitivity` is the factor's curvature risk
 /// exposure after the expiry scaling factor and netting, and the weight and
 /// concentration factor are `1`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimmWeightedSensitivity {
     /// Risk factor label: currency, issuer or name, currency pair

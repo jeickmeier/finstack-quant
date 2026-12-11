@@ -32,8 +32,7 @@ use super::engine::MacroScenario;
 use super::types::{Exposure, PdTermStructure};
 
 /// How the PD curve reverts from forecast to historical after the R&S period.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ReversionMethod {
     /// Immediate: PD jumps to historical at the R&S boundary.
@@ -53,8 +52,7 @@ pub enum ReversionMethod {
 /// maturity loss-rate method. (A `Vintage` variant existed through 0.6.x but
 /// was removed before it was ever implemented — no cohort data model exists
 /// to support it honestly.)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CeclMethodology {
     /// PD-LGD-EAD approach (same formula as IFRS 9, always lifetime).
@@ -84,8 +82,7 @@ pub enum CeclMethodology {
 /// A field omitted from the wire form takes its value from
 /// [`CeclConfig::default`] (the embedded CECL policy). Unknown keys are
 /// rejected.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct CeclConfig {
     /// Time bucket width in years (same as IFRS 9). Default: 0.25.
@@ -220,8 +217,7 @@ impl CeclConfig {
 }
 
 /// CECL result for a single exposure.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CeclResult {
     /// Exposure identifier.
     pub exposure_id: String,

@@ -4,8 +4,9 @@ use super::generation::BuilderInternal;
 use super::*;
 use crate::dates::{BusinessDayConvention, Date, Tenor};
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "ScheduleSpecWire")]
 /// Complete, validated specification of a schedule (record
 /// CORE-CONVENTIONS-008 #2).
@@ -41,10 +42,10 @@ use crate::dates::{BusinessDayConvention, Date, Tenor};
 /// ```
 pub struct ScheduleSpec {
     /// First unadjusted grid date; must precede `end`.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub start: Date,
     /// Last unadjusted grid date (maturity).
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub end: Date,
     /// Regular period length.
     pub frequency: Tenor,
@@ -66,13 +67,12 @@ pub struct ScheduleSpec {
     pub fixing_lag_business_days: Option<i32>,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ScheduleSpecWire {
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     start: Date,
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     end: Date,
     frequency: Tenor,
     stub: StubKind,

@@ -88,8 +88,7 @@ pub struct Portfolio {
 /// This struct allows portfolios to be serialized and deserialized by storing
 /// positions as `PositionSpec` rather than `Position` (which contains non-serializable
 /// `Arc<dyn Instrument>`).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioSpec {
     /// Portfolio identifier
@@ -99,10 +98,7 @@ pub struct PortfolioSpec {
     /// Base currency for aggregation
     pub base_currency: Currency,
     /// Valuation date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Entities that own positions
     pub entities: IndexMap<EntityId, Entity>,

@@ -139,7 +139,6 @@ pub(crate) mod parallel;
 pub(crate) mod pnl_support;
 mod result;
 pub(crate) mod return_contribution;
-#[cfg(feature = "json-schema")]
 pub mod schema;
 pub(crate) mod spec;
 mod tables;

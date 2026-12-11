@@ -18,9 +18,9 @@ macro_rules! bounded_f64_wire {
     ) => {
         $(#[$doc])*
         #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-        #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+        #[derive(schemars::JsonSchema)]
         #[serde(transparent)]
-        #[cfg_attr(feature = "json-schema", schemars(transparent))]
+        #[schemars(transparent)]
         pub struct $name(#[$field_attr] f64);
 
         impl $name {
@@ -62,7 +62,7 @@ bounded_f64_wire! {
     /// This type is used by serde field adapters so runtime deserialization and
     /// generated schemas enforce the same positive-number contract.
     PositiveF64Wire,
-    field: #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum" = 0.0)))],
+    field: #[schemars(extend("exclusiveMinimum" = 0.0))],
     valid: |value| value > 0.0,
     message: "expected a finite number greater than zero",
 }
@@ -70,7 +70,7 @@ bounded_f64_wire! {
 bounded_f64_wire! {
     /// Finite JSON number greater than or equal to zero.
     NonNegativeF64Wire,
-    field: #[cfg_attr(feature = "json-schema", schemars(range(min = 0.0)))],
+    field: #[schemars(range(min = 0.0))],
     valid: |value| value >= 0.0,
     message: "expected a finite non-negative number",
 }
@@ -78,7 +78,7 @@ bounded_f64_wire! {
 bounded_f64_wire! {
     /// Finite JSON number in the closed interval `[0, 1]`.
     ClosedUnitIntervalF64Wire,
-    field: #[cfg_attr(feature = "json-schema", schemars(range(min = 0.0, max = 1.0)))],
+    field: #[schemars(range(min = 0.0, max = 1.0))],
     valid: |value| (0.0..=1.0).contains(&value),
     message: "expected a finite number in [0, 1]",
 }
@@ -86,10 +86,7 @@ bounded_f64_wire! {
 bounded_f64_wire! {
     /// Finite JSON number in the open interval `(0, 1)`.
     OpenUnitIntervalF64Wire,
-    field: #[cfg_attr(
-        feature = "json-schema",
-        schemars(extend("exclusiveMinimum" = 0.0, "exclusiveMaximum" = 1.0))
-    )],
+    field: #[schemars(extend("exclusiveMinimum" = 0.0, "exclusiveMaximum" = 1.0))],
     valid: |value| value > 0.0 && value < 1.0,
     message: "expected a finite number strictly between zero and one",
 }
@@ -97,7 +94,7 @@ bounded_f64_wire! {
 bounded_f64_wire! {
     /// Finite correlation coefficient in the closed interval `[-1, 1]`.
     CorrelationWire,
-    field: #[cfg_attr(feature = "json-schema", schemars(range(min = -1.0, max = 1.0)))],
+    field: #[schemars(range(min = -1.0, max = 1.0))],
     valid: |value| (-1.0..=1.0).contains(&value),
     message: "expected a finite correlation in [-1, 1]",
 }
@@ -105,7 +102,7 @@ bounded_f64_wire! {
 bounded_f64_wire! {
     /// Finite percentage-position quantity in the closed interval `[-100, 100]`.
     PercentageQuantityWire,
-    field: #[cfg_attr(feature = "json-schema", schemars(range(min = -100.0, max = 100.0)))],
+    field: #[schemars(range(min = -100.0, max = 100.0))],
     valid: |value| (-100.0..=100.0).contains(&value),
     message: "expected a finite percentage quantity in [-100, 100]",
 }

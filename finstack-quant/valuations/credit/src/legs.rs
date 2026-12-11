@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// The regime owns how the premium grid, its stub and its endpoints are
 /// derived; no regime is inferred and none is a default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CdsDateRegime {
     /// Standard quarterly CDS roll dates (20 March, June, September and
@@ -48,24 +47,17 @@ impl std::str::FromStr for CdsDateRegime {
 }
 
 /// Specification for CDS premium legs.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PremiumLegSpec {
     /// Contractual date regime of the premium schedule: `standard` CDS roll
     /// dates or a `bespoke` schedule from `frequency` and `stub`.
     pub date_regime: CdsDateRegime,
     /// Start date of protection.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
     /// End date of protection.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end: Date,
     /// Payment frequency.
     pub frequency: Tenor,
@@ -83,18 +75,14 @@ pub struct PremiumLegSpec {
     /// Contractual running coupon in basis points (e.g., `100` = 1% per
     /// annum, the standard CDX.NA.IG coupon; `500` for high yield).
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub coupon_bp: Decimal,
     /// Discount curve identifier.
     pub discount_curve_id: CurveId,
 }
 
 /// Specification for CDS protection legs.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProtectionLegSpec {
     /// Hazard curve identifier for default probabilities.
@@ -143,8 +131,7 @@ impl ProtectionLegSpec {
 }
 
 /// Issuer/reference entity credit parameters.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditParams {
     /// Reference entity (issuer being protected).

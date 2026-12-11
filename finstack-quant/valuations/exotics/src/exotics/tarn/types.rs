@@ -41,18 +41,15 @@ use rust_decimal::Decimal;
     Debug,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct Tarn {
     /// Unique instrument identifier.
     pub id: InstrumentId,
     /// Fixed coupon rate (the "strike" rate) as a decimal annual rate (0.05 = 5%).
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub fixed_rate: Decimal,
     /// Floor on each period's coupon (typically 0.0).
     pub coupon_floor: f64,
@@ -65,18 +62,12 @@ pub struct Tarn {
     pub notional: Money,
     /// Accrual start of the first coupon period; also the first in-advance
     /// fixing date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// Coupon payment dates, one per period, strictly ascending and after
     /// `start_date`. Period `i` accrues from the previous payment date (or
     /// `start_date`) to `payment_dates[i]` and fixes in advance at its start.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub payment_dates: Vec<Date>,
     /// Contractual tenor of the observed floating index (e.g. 3M, 6M); must match the forward curve tenor.
     pub index_tenor: Tenor,

@@ -25,8 +25,7 @@ use serde::{Deserialize, Serialize};
 /// let overnight = RateIndexKind::OvernightRfr;
 /// let term = RateIndexKind::Term;
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RateIndexKind {
     /// Overnight Risk-Free Rate index (e.g., SOFR, SONIA, ESTR).
@@ -55,8 +54,7 @@ pub enum RateIndexKind {
 /// // In practice, conventions are loaded from the registry
 /// // let conv = registry.require_rate_index(&IndexId::new("USD-SOFR-OIS"))?;
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RateIndexConventions {
     /// Operating currency of the index.
@@ -100,8 +98,7 @@ pub struct RateIndexConventions {
 /// Exact documentation clauses stay on the instrument or quote. This enum
 /// identifies the regional schedule family used to resolve calendars,
 /// day-count, frequency, stub, and settlement from the convention registry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[derive(Default)]
 pub enum CdsConvention {
@@ -183,8 +180,7 @@ impl std::str::FromStr for CdsConvention {
 ///
 /// Exact documentation clauses remain on the instrument or quote. `family`
 /// is the regional schedule family used to select these settings.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CdsConventionSpec {
     /// Regional schedule family represented by this registry row.
@@ -208,8 +204,7 @@ pub struct CdsConventionSpec {
 /// Defines market-standard parameters for swaption instruments, including exercise calendars,
 /// business day conventions, fixed leg conventions, and floating leg index references. Used
 /// by swaption builders to construct instruments with correct market conventions.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SwaptionConventions {
     /// Calendar for exercise and settlement.
@@ -231,8 +226,7 @@ pub struct SwaptionConventions {
 /// Defines market-standard parameters for inflation swap instruments, including payment
 /// calendars, business day conventions, day count conventions, and inflation lag periods.
 /// Used by inflation swap builders to construct instruments with correct market conventions.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InflationSwapConventions {
     /// Calendar for payment/fixing.
@@ -250,8 +244,7 @@ pub struct InflationSwapConventions {
 }
 
 /// Conventions for cross-currency basis swaps.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct XccyConventions {
     /// Base (foreign) currency of the pair.
@@ -286,8 +279,7 @@ pub struct XccyConventions {
 }
 
 /// Rule for deriving an interest-rate future's reference period from its expiry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum IrFutureReferencePeriod {
     /// The quoted expiry precedes the term-rate period; the period starts after the
@@ -309,8 +301,7 @@ pub enum IrFutureReferencePeriod {
 /// Defines market-standard parameters for interest rate future contracts, including contract
 /// specifications, reference-period construction, settlement lags, and optional convexity
 /// adjustments.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IrFutureConventions {
     /// Underlying rate index identifier.
@@ -346,9 +337,17 @@ pub struct IrFutureConventions {
 /// overrides is intentionally not supported — the variants here are the only
 /// conventions traded in practice.
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum CdsValuationConvention {
     /// ISDA-style dirty model PV.

@@ -31,8 +31,7 @@ finstack-quant-factor = { path = "../finstack-quant/factor", version = "0.11.0-d
 finstack-quant-scenarios = { path = "../finstack-quant/scenarios", version = "0.11.0-dev.202610210600" }
 finstack-quant-portfolio = { path = "../finstack-quant/portfolio", version = "0.11.0-dev.202610210600" }
 # The umbrella crate owns the whole-workspace schema registry and the JSON Schema
-# validator behind every `*.schema` namespace. Its `default` feature includes
-# `jsonschema-validate` and forwards `default` to each domain crate above.
+# validator behind every `*.schema` namespace.
 finstack-quant = { path = "../finstack-quant", version = "0.11.0-dev.202610210600" }
 wasm-bindgen = "0.2.130"
 finstack-quant-wasm-macros = { path = "macros" }

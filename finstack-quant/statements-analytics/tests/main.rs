@@ -22,7 +22,6 @@ mod analysis_monte_carlo;
 mod analysis_orchestrator;
 #[path = "analysis_scenario_set.rs"]
 mod analysis_scenario_set;
-#[cfg(feature = "json-schema")]
 #[path = "analysis_schema_contract.rs"]
 mod analysis_schema_contract;
 #[path = "analysis_sensitivity.rs"]

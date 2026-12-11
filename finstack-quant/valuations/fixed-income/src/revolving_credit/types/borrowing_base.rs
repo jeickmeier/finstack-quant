@@ -26,8 +26,7 @@ use rust_decimal::Decimal;
 /// One collateral bucket contributing to a corporate ABL borrowing base
 /// (for example eligible accounts receivable at an 85% advance rate or
 /// eligible inventory at a 50% advance rate with a sublimit).
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AblCollateralCategory {
     /// Unique identifier for the collateral category (for example `"accounts_receivable"`).
@@ -51,8 +50,7 @@ pub struct AblCollateralCategory {
 
 /// Availability or dilution reserve deducted from the gross ABL borrowing base
 /// (for example landlord rent reserve, dilution reserve, or bank-product reserve).
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AblReserve {
     /// Human-readable reserve name (for example `"dilution_reserve"`).
@@ -64,16 +62,12 @@ pub struct AblReserve {
 
 /// Dated borrowing-base certificate update revising collateral balances and/or
 /// availability reserves from `date` onward (piecewise constant).
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AblBalanceUpdate {
     /// Effective date of the borrowing-base certificate (strictly after
     /// `issue_date` and on or before `maturity`).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Updated eligible balances keyed by [`AblCollateralCategory::name`].
     /// Categories omitted from the map retain their prior balance.
@@ -87,8 +81,7 @@ pub struct AblBalanceUpdate {
 
 /// Corporate ABL borrowing-base specification capping drawable availability on a
 /// [`RevolvingCredit`](super::RevolvingCredit).
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CorporateBorrowingBaseSpec {
     /// Piecewise-constant dated borrowing-base cap schedule `(date, cap)`.
@@ -99,10 +92,7 @@ pub enum CorporateBorrowingBaseSpec {
     Schedule {
         /// Ordered `(effective_date, borrowing_base_cap)` pairs with strictly
         /// increasing dates and non-negative amounts in the facility currency.
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-        )]
+        #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
         caps: Vec<(Date, Money)>,
     },
     /// Collateral-bucket borrowing base with per-category advance rates,
@@ -457,9 +447,17 @@ fn validate_reserves(
 /// letter-of-credit issuance causes `drawn + lc_outstanding` to exceed the
 /// facility's effective limit `min(commitment, borrowing_base)`.
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OveradvancePolicy {
     /// Reject any commitment step-down or borrowing-base contraction that
@@ -485,16 +483,12 @@ pub enum OveradvancePolicy {
 ///   the post-conversion amortizing leg.
 /// - Remaining drawn balance amortizes from `conversion_date` to `maturity`
 ///   under [`amortization`](Self::amortization) through `CashFlowBuilder`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RevolverTermOutSpec {
     /// Date the revolving period ends and the drawn balance converts to an
     /// amortizing term loan (strictly inside `(issue_date, maturity)`).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub conversion_date: Date,
     /// Amortization schedule applied to the converted balance over
     /// `[conversion_date, maturity]`.
@@ -502,18 +496,12 @@ pub struct RevolverTermOutSpec {
     /// One-off term-out conversion fee in basis points of the converted drawn
     /// balance (non-negative; `50` = 0.50%). Defaults to zero.
     #[serde(default, with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub term_out_fee_bp: Decimal,
     /// Cumulative margin step in basis points applied from `conversion_date`
     /// onward (`100` = +1.00%). Defaults to zero.
     #[serde(default, with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub term_out_margin_step_bp: Decimal,
 }
 

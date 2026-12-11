@@ -35,8 +35,7 @@ fn default_revolver_ccf() -> f64 {
 /// # References
 ///
 /// IFRS 9 Financial Instruments, Section 5.5 -- Impairment. `docs/REFERENCES.md#ifrs-9-impairment`
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
     /// Performing -- 12-month ECL. No significant increase in credit risk
@@ -74,8 +73,7 @@ impl std::fmt::Display for Stage {
 /// off and an omitted list is empty, so `{}` (the [`Default`]) carries no
 /// flags. Unknown keys are rejected, so a misspelt flag is an error rather
 /// than a silently dropped trigger.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct QualitativeFlags {
     /// On internal watchlist.
@@ -174,8 +172,7 @@ pub const MAX_REMAINING_MATURITY_YEARS: f64 = 100.0;
 /// Represents one instrument or facility at a reporting date. All monetary
 /// amounts are in the exposure's base currency (currency conversion is the
 /// caller's responsibility).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Exposure {
     /// Unique identifier for the exposure (instrument ID, facility ID, etc.).
@@ -446,8 +443,7 @@ impl Exposure {
 ///
 /// - `cumulative_pd` returns values in \[0, 1\], monotonically non-decreasing in `t`.
 /// - `marginal_pd` returns values in \[0, 1\].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum PdTermStructure {
     /// Single rating-labelled cumulative PD curve.
@@ -551,8 +547,7 @@ fn marginal_pd_from_cumulative(pd1: f64, pd2: f64) -> Result<f64> {
 /// checks as [`RawPdCurve::new`] (first knot at `(0.0, 0.0)`, strictly
 /// increasing times, monotone PDs in `[0, 1]`) and unknown fields are
 /// rejected.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawPdCurveData")]
 pub struct RawPdCurve {
     /// Rating label this curve applies to.
@@ -561,14 +556,13 @@ pub struct RawPdCurve {
     pub(super) knots: Vec<(f64, f64)>,
     /// Pre-validated flat-extrapolated linear interpolator over `knots`.
     #[serde(skip)]
-    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    #[schemars(skip)]
     interp: Interpolator<LinearStrategy>,
 }
 
 /// Serde shadow type that routes `RawPdCurve` deserialization through
 /// [`RawPdCurve::new`] so JSON inputs cannot bypass the curve invariants.
-#[derive(Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawPdCurveData {
     rating: String,

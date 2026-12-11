@@ -33,8 +33,7 @@ use serde::{Deserialize, Serialize};
 /// };
 /// assert!(balloon.validate().is_ok());
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BalloonSpec {
     /// Share of the balloon balance that fails to refinance and is extended,
@@ -112,15 +111,11 @@ impl BalloonSpec {
 
 /// One step of a step-down prepayment penalty: `pct` applies to
 /// prepayments on or before `through`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PenaltyStep {
     /// Last date this step applies.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub through: Date,
     /// Premium in percent of the prepaid balance (`3.0` = 3%).
     pub pct: f64,
@@ -131,8 +126,7 @@ pub struct PenaltyStep {
 /// The premium a prepayment owes is collected by the trust as interest
 /// (nothing is charged after `through`); a lockout blocks voluntary
 /// prepayment outright.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PrepaymentPenalty {
     /// No voluntary prepayment on or before `through` (`None` locks the
@@ -141,10 +135,7 @@ pub enum PrepaymentPenalty {
     Lockout {
         /// Last date of the lockout; `None` locks out to maturity.
         #[serde(default)]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
         through: Option<Date>,
     },
     /// A fixed percent of the prepaid balance.
@@ -153,10 +144,7 @@ pub enum PrepaymentPenalty {
         pct: f64,
         /// Last date the penalty applies; `None` applies it to maturity.
         #[serde(default)]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
         through: Option<Date>,
     },
     /// A declining schedule of percents (5-4-3-2-1): the first step whose
@@ -188,10 +176,7 @@ pub enum PrepaymentPenalty {
         floor_pct: Option<f64>,
         /// Last date the penalty applies; `None` applies it to maturity.
         #[serde(default)]
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-        )]
+        #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
         through: Option<Date>,
     },
 }
@@ -390,8 +375,7 @@ impl PrepaymentPenalty {
 /// and the shortfall falls on the most junior classes first through the
 /// sequential interest waterfall. The special servicing fee accrues only on
 /// specially serviced balances.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpecialServicingSpec {
     /// Appraisal reduction in percent of the loan balance (`40.0` = 40%).

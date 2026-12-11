@@ -183,7 +183,7 @@ def test_symmetric_bounded_adapter_multiline_and_stacked_attributes_stay_silent(
         '        serialize_with = "crate::wire::serialize_positive_f64",\n'
         '        deserialize_with = "crate::wire::deserialize_positive_f64"\n'
         "    )]\n"
-        '    #[cfg_attr(feature = "json-schema", schemars(with = "f64"))]\n'
+        '    #[schemars(with = "f64")]\n'
         "    pub strike: f64,\n"
         "}\n"
     )

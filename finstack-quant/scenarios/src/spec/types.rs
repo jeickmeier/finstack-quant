@@ -23,8 +23,7 @@ use serde::{Deserialize, Serialize};
 /// let kind = CurveKind::Discount;
 /// assert_eq!(format!("{:?}", kind), "Discount");
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CurveKind {
     /// Discount factor curve.
@@ -66,8 +65,9 @@ pub enum CurveKind {
 /// let mode = TenorMatchMode::Interpolate;
 /// assert_eq!(format!("{:?}", mode), "Interpolate");
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum TenorMatchMode {
     /// Match exact pillar only (errors if not found).
@@ -105,8 +105,9 @@ pub enum TenorMatchMode {
 /// [`TimeRollMode::BusinessDays`] or [`TimeRollMode::CalendarDays`], which
 /// both resolve the target date via [`finstack_quant_core::dates::Tenor`] and are
 /// additive modulo the chosen business-day convention.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum TimeRollMode {
     /// Business-day-adjusted roll (ModifiedFollowing).
@@ -158,8 +159,7 @@ pub enum TimeRollMode {
 ///     day_count: None, // Use curve's day count
 /// };
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RateBindingSpec {
     /// Statement node ID to receive the rate.

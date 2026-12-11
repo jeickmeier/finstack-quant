@@ -17,8 +17,7 @@ use finstack_quant_core::{Error, InputError, Result};
 use serde::{Deserialize, Serialize};
 
 /// Map from leverage to hazard rate.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LeverageHazardMap {
     /// `lambda(t) = lambda_0 * (L(t) / L_0)^beta`
@@ -47,8 +46,7 @@ pub enum LeverageHazardMap {
 /// notional (and hence leverage), which drives the hazard rate higher.
 /// Deserialization validates the parameters and rejects incomplete or
 /// inconsistent tabular calibrations before they can be evaluated.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 // Deserialization runs the validating constructors (see `RawEndogenousHazardSpec`),
 // so a spec loaded from JSON satisfies the same invariants as one built in
 // Rust.
@@ -67,9 +65,8 @@ pub struct EndogenousHazardSpec {
 /// Exists solely so `#[serde(try_from = ...)]` can funnel deserialization
 /// through the validating constructors. Field names and types mirror
 /// [`EndogenousHazardSpec`] exactly, so the JSON representation is identical.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "EndogenousHazardSpec"))]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "EndogenousHazardSpec")]
 #[serde(deny_unknown_fields)]
 struct RawEndogenousHazardSpec {
     /// Base (reference) hazard rate `lambda_0`.

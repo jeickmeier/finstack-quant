@@ -176,8 +176,7 @@ impl LatentFactorKind {
 }
 
 /// Factor model specification for configuration and serialization.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(
     tag = "type",
     rename_all = "snake_case",
@@ -215,61 +214,39 @@ pub enum LatentFactorSpec {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum RawLatentFactorSpec {
     #[serde(rename = "single_factor")]
     Single {
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")]
         /// Finite non-negative decimal factor volatility.
         volatility: f64,
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")]
         /// Finite non-negative mean-reversion speed per year.
         mean_reversion: f64,
     },
     #[serde(rename = "two_factor")]
     Two {
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")]
         /// Finite non-negative decimal prepayment-factor volatility.
         prepay_vol: f64,
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")]
         /// Finite non-negative decimal credit-factor volatility.
         credit_vol: f64,
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::CorrelationWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::CorrelationWire")]
         /// Gaussian correlation in [-1, 1], including endpoints.
         correlation: f64,
     },
     #[serde(rename = "multi_factor")]
     Multi {
-        #[cfg_attr(feature = "json-schema", schemars(range(min = 1)))]
+        #[schemars(range(min = 1))]
         /// Positive number of factors.
         num_factors: usize,
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<finstack_quant_core::wire::NonNegativeF64Wire>")
-        )]
+        #[schemars(with = "Vec<finstack_quant_core::wire::NonNegativeF64Wire>")]
         /// One finite non-negative decimal volatility per factor.
         volatilities: Vec<f64>,
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "Vec<finstack_quant_core::wire::CorrelationWire>")
-        )]
+        #[schemars(with = "Vec<finstack_quant_core::wire::CorrelationWire>")]
         /// Row-major square Gaussian correlation matrix with entries in [-1, 1].
         correlations: Vec<f64>,
     },

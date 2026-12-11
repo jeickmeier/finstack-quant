@@ -23,8 +23,7 @@ pub const DEFAULT_UTILIZATION_THRESHOLD: f64 = 1.20;
 /// VaR (it consumes risk) and negative utilization when it offsets portfolio
 /// risk (a diversifier / hedge). Diversifiers can never breach the budget and
 /// never contribute to [`Self::total_overbudget`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RiskBudgetResult {
     /// Per-position budget comparison.
@@ -38,8 +37,7 @@ pub struct RiskBudgetResult {
 }
 
 /// Budget comparison for a single position.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionBudgetEntry {
     /// Position identifier.
@@ -62,10 +60,7 @@ pub struct PositionBudgetEntry {
     /// VaR offsets portfolio risk — a diversifier can never breach.
     /// `±inf` marks a non-zero component against a zero target.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub utilization: f64,
 
     /// Over/under-budget amount on the consuming side: consuming component

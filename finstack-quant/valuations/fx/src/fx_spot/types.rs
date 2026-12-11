@@ -96,8 +96,8 @@ use finstack_quant_valuations_core::impl_instrument_base;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct FxSpot {
     /// Unique identifier for the FX pair
@@ -109,10 +109,7 @@ pub struct FxSpot {
     /// Actual settlement (value) date, used as given; when set,
     /// `settlement_days` is ignored.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub settlement_date: Option<Date>,
     /// Contractual spot lag in business days on the joint calendar, required
     /// when `settlement_date` is not provided.

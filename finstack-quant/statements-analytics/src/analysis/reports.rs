@@ -378,8 +378,7 @@ pub(crate) fn trailing_sum_at(
 }
 
 /// Explicit node mapping for [`credit_assessment`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditAssessmentConfig {
     /// Statement node holding period-end gross debt (e.g., `"total_debt"`).
@@ -582,8 +581,7 @@ fn infer_assessment_currency(
 /// One period's structured credit metrics. Each metric is `None` when it
 /// cannot be computed for that period (e.g. an incomplete TTM window, mixed
 /// scalar/monetary representations, or different input currencies).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreditAssessmentPoint {
     /// Period identifier rendered as a string (e.g. `"2025Q4"`).
     pub period: String,
@@ -721,8 +719,7 @@ fn credit_assessment_period_index(
 /// assert!(credit_assessment(&results, PeriodId::annual(2025).expect("valid annual period"), &cfg).is_err());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreditAssessment {
     /// Assessment period rendered as a string (e.g. `"2025Q4"`).
     pub period: String,

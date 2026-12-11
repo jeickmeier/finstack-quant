@@ -9,8 +9,9 @@ use finstack_quant_models::credit::pool::PoolGranularity;
 ///
 /// Selected by `instrument_pricing_overrides.model_config.tree_model`; when the
 /// field is absent the bond tree uses Hull-White.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ShortRateTreeModel {
     /// Hull-White one-factor (normal short rate) with `(κ, σ)` from
@@ -34,8 +35,17 @@ pub enum ShortRateTreeModel {
 ///
 /// - **Error**: Conservative approach for production systems; forces explicit handling.
 /// - **Clamp**: Simple flat extrapolation; common for quick prototyping.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum VolSurfaceExtrapolation {
@@ -65,8 +75,7 @@ fn validate_oas_quote_compounding(compounding: Compounding) -> finstack_quant_co
 }
 
 /// Model selection and tree pricing parameters.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModelConfig {
     /// Required absolute premium and relative time-value tolerances on the rough Heston Fourier route.

@@ -162,8 +162,7 @@ use serde::{Deserialize, Serialize};
 /// Weights are fractions of the whole side and must sum to `1.0` (within
 /// `WEIGHT_TOLERANCE`) across all positions on that side. Returns are
 /// decimals (`0.02` = 2 %).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GridPosition {
     /// Duration-cell label, such as `"5.0-5.5"` for a duration bucket.
@@ -178,8 +177,7 @@ pub struct GridPosition {
 }
 
 /// Per-cell curve (duration-cell positioning) effect.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GridCellEffect {
     /// Duration-cell label.
@@ -196,8 +194,7 @@ pub struct GridCellEffect {
 }
 
 /// Allocation and selection effects for one (cell, sector).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GridSectorEffect {
     /// Duration-cell label.
@@ -216,8 +213,7 @@ pub struct GridSectorEffect {
 /// It therefore denies unknown fields, like the other inbound types in this
 /// module, so a misspelled or stale key fails closed instead of being
 /// silently dropped.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GridAttributionResult {
     /// Portfolio total return `r^P = Σ_t x_t^P r_t^P`.
@@ -516,8 +512,7 @@ pub fn grid_attribution(
 /// per-sector effects — is a mechanical extension if ever needed: it would
 /// only require validating consistent cell/sector ordering across periods,
 /// mirroring [`crate::brinson::carino_link`].
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GridCarinoLinkedResult {
     /// Per-period single-period grid attribution results, in chronological
     /// order.

@@ -63,9 +63,9 @@ use finstack_quant_valuations_core::instruments::PayReceive;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[schemars(deny_unknown_fields)]
 #[serde(remote = "Self")]
 pub struct CommoditySwap {
     /// Unique instrument identifier.
@@ -78,10 +78,7 @@ pub struct CommoditySwap {
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub quantity: f64,
     /// Fixed price per commodity unit, in the notional currency (finite).
     pub fixed_price: f64,
@@ -92,16 +89,10 @@ pub struct CommoditySwap {
     #[serde(default = "default_pay_receive")]
     pub side: PayReceive,
     /// Start date of the swap.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
     /// End date of the swap.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Payment frequency as a Tenor.
     pub frequency: Tenor,
@@ -131,10 +122,7 @@ pub struct CommoditySwap {
     /// after the valuation date project from the price curve.
     #[builder(default)]
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
     pub past_fixings: Vec<(Date, f64)>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
@@ -166,7 +154,7 @@ pub struct CommoditySwap {
     pub attributes: Attributes,
     /// Rejects unknown JSON fields despite the flattened underlying.
     #[serde(flatten)]
-    #[cfg_attr(feature = "json-schema", schemars(skip))]
+    #[schemars(skip)]
     #[builder(default)]
     pub(crate) unknown_fields: finstack_quant_core::serde_guard::UnknownFieldGuard,
 }

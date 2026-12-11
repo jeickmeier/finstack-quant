@@ -4,8 +4,7 @@ use finstack_quant_core::FxHashMap;
 
 mod metric_id {
     /// Marker for [`CovenantMetricId`].
-    #[derive(Debug, Clone, Copy, Default)]
-    #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+    #[derive(Debug, Clone, Copy, Default, schemars::JsonSchema)]
     pub struct CovenantMetricTag;
 
     /// String-backed identifier for a covenant operating metric.

@@ -58,34 +58,30 @@ pub fn package_schema(schema: &mut Value) -> Result<()> {
 }
 
 use crate::{
-    analysis::BridgeChart, analysis::CapexReconciliation, analysis::CapitalStructureSummary,
+    analysis::BridgeChart, analysis::CapitalStructureSummary,
     analysis::CapitalStructureSummaryConfig, analysis::CeclConfig, analysis::CeclResult,
     analysis::CorporateAnalysis, analysis::CorporateAnalysisOptions, analysis::CorporateDcfRequest,
-    analysis::CovenantCushionBinding, analysis::CovenantCushionRow, analysis::CoverageFloorCheck,
-    analysis::CreditAssessment, analysis::CreditAssessmentConfig, analysis::CreditContextReport,
-    analysis::CreditContextSpec, analysis::CreditScoringModel, analysis::DcfDistributionResult,
-    analysis::DcfInputs, analysis::DcfOptions, analysis::DcfProjection,
-    analysis::DcfSensitivityGridResult, analysis::DcfSensitivityGridSpec,
-    analysis::DcfSensitivityShocks, analysis::DcfShockReport, analysis::DependencyTree,
-    analysis::DepreciationReconciliation, analysis::DividendReconciliation, analysis::EclConfig,
-    analysis::EclScenario, analysis::EclScenarioOutcome, analysis::EffectiveTaxRateCheck,
-    analysis::Explanation, analysis::Exposure, analysis::FcfSignCheck, analysis::ForecastMetrics,
-    analysis::GoalSeekResult, analysis::GoalSeekSpec, analysis::GrowthRateConsistency,
+    analysis::CovenantCushionBinding, analysis::CovenantCushionRow, analysis::CreditAssessment,
+    analysis::CreditAssessmentConfig, analysis::CreditContextReport, analysis::CreditContextSpec,
+    analysis::CreditScoringModel, analysis::DcfDistributionResult, analysis::DcfInputs,
+    analysis::DcfOptions, analysis::DcfProjection, analysis::DcfSensitivityGridResult,
+    analysis::DcfSensitivityGridSpec, analysis::DcfSensitivityShocks, analysis::DcfShockReport,
+    analysis::DependencyTree, analysis::EclConfig, analysis::EclScenario,
+    analysis::EclScenarioOutcome, analysis::Explanation, analysis::Exposure,
+    analysis::ForecastMetrics, analysis::GoalSeekResult, analysis::GoalSeekSpec,
     analysis::ImpairedEclResult, analysis::ImpairedEclScenario, analysis::ImpairedExposure,
-    analysis::InterestExpenseReconciliation, analysis::LboDebtFunding, analysis::LboEarnings,
-    analysis::LboExitBridge, analysis::LboFunding, analysis::LboFundingResult,
-    analysis::LboRequest, analysis::LboResult, analysis::LeverageRangeCheck,
-    analysis::LiquidityRunwayCheck, analysis::PeerFilter, analysis::PeerSet, analysis::PeerStats,
-    analysis::RecoveryEvidence, analysis::RecoveryWaterfallReport, analysis::RecoveryWaterfallSpec,
-    analysis::RegressionResult, analysis::RelativeValueReport, analysis::RelativeValueReportConfig,
+    analysis::LboDebtFunding, analysis::LboEarnings, analysis::LboExitBridge, analysis::LboFunding,
+    analysis::LboFundingResult, analysis::LboRequest, analysis::LboResult, analysis::PeerFilter,
+    analysis::PeerSet, analysis::PeerStats, analysis::RecoveryEvidence,
+    analysis::RecoveryWaterfallReport, analysis::RecoveryWaterfallSpec, analysis::RegressionResult,
+    analysis::RelativeValueReport, analysis::RelativeValueReportConfig,
     analysis::RelativeValueResult, analysis::ScenarioDiff, analysis::ScenarioResults,
     analysis::ScenarioSet, analysis::ScoringDimension, analysis::SensitivityResult,
     analysis::StageResult, analysis::StagingConfig, analysis::StatementCovenantAssessment,
     analysis::StatementCovenantForecast, analysis::StatementCovenantSpec,
     analysis::StatementScoringMapping, analysis::StatementValuationCut,
-    analysis::TerminalFcffBasis, analysis::TornadoEntry, analysis::TrendCheck,
-    analysis::VarianceConfig, analysis::WaccInputs, analysis::WeightedEclResult,
-    analysis::WeightedImpairedEclResult, analysis::WorkingCapitalConsistency,
+    analysis::TerminalFcffBasis, analysis::TornadoEntry, analysis::VarianceConfig,
+    analysis::WaccInputs, analysis::WeightedEclResult, analysis::WeightedImpairedEclResult,
     extensions::CorkscrewConfig, extensions::CorkscrewReport, extensions::ScorecardConfig,
     extensions::ScorecardReport, templates::cash_tax::LeveragedTaxNodes,
     templates::cash_tax::LeveragedTaxSpec, templates::real_estate::LeaseSpec,
@@ -102,14 +98,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "bridge_chart",
         Component,
         "Bridge chart for a single target metric and period."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        CapexReconciliation,
-        "statements_analytics",
-        "capex_reconciliation",
-        Component,
-        "Verifies that cash-flow-statement capex equals the sum of PP&E additions and intangible additions."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
@@ -174,14 +162,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "corporate_analysis_options",
         Input,
         "Optional dated DCF, borrowing-scoped credit requests, and financial checks for one statement run."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        CoverageFloorCheck,
-        "statements_analytics",
-        "coverage_floor_check",
-        Component,
-        "Flags periods where a coverage ratio (e.g."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
@@ -385,35 +365,11 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
-        DepreciationReconciliation,
-        "statements_analytics",
-        "depreciation_reconciliation",
-        Component,
-        "Verifies PP&E(t) = PP&E(t−1) + Capex(t) − D&A(t) − Disposals(t)."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        DividendReconciliation,
-        "statements_analytics",
-        "dividend_reconciliation",
-        Component,
-        "Verifies that dividends on the cash flow statement equal the dividends charged against equity."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
         EclConfig,
         "statements_analytics",
         "ecl_config",
         Input,
         "Configuration for ECL calculation."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        EffectiveTaxRateCheck,
-        "statements_analytics",
-        "effective_tax_rate_check",
-        Component,
-        "Verifies that the effective tax rate (tax expense / pretax income) falls within an expected range."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
@@ -430,14 +386,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "exposure",
         Component,
         "A single credit exposure for ECL computation."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        FcfSignCheck,
-        "statements_analytics",
-        "fcf_sign_check",
-        Component,
-        "Tracks consecutive periods of negative free cash flow and flags at configurable thresholds."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
@@ -462,22 +410,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "goal_seek_spec",
         Input,
         "Driver (single cell, forecast path, or parallel rate curve shift), target (cell or horizon min/max), tolerances, and search bounds of a `goal_seek` solve."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        GrowthRateConsistency,
-        "statements_analytics",
-        "growth_rate_consistency",
-        Component,
-        "Flags line items whose period-over-period growth exceeds configurable upper / lower bounds."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        InterestExpenseReconciliation,
-        "statements_analytics",
-        "interest_expense_reconciliation",
-        Component,
-        "Reconciles interest expense against debt balances or the capital-structure interest schedule."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
@@ -582,22 +514,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "lease_spec",
         Input,
         "Richer lease spec for rent roll generation: - rent steps (explicit bumps) - arbitrary free-rent windows - optional renewal with downtime + probability"
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        LeverageRangeCheck,
-        "statements_analytics",
-        "leverage_range_check",
-        Component,
-        "Flags periods where Debt / TTM EBITDA falls outside configurable warning and error ranges."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        LiquidityRunwayCheck,
-        "statements_analytics",
-        "liquidity_runway_check",
-        Component,
-        "Estimates the liquidity runway in months and flags periods that fall below configurable warning and error thresholds."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
@@ -753,14 +669,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
-        TrendCheck,
-        "statements_analytics",
-        "trend_check",
-        Component,
-        "Flags a metric that has been deteriorating for `lookback_periods` consecutive periods."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
         VarianceConfig,
         "statements_analytics",
         "variance_config",
@@ -798,14 +706,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "weighted_ecl_result",
         Output,
         "Probability-weighted ECL across macro scenarios with the per-scenario audit trail."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        WorkingCapitalConsistency,
-        "statements_analytics",
-        "working_capital_consistency",
-        Component,
-        "Verifies that the change in working capital on the cash flow statement equals the negative delta of net working capital on the balance sheet."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(

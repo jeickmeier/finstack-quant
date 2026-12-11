@@ -61,8 +61,7 @@
 /// let vol = params.implied_vol(0.0, 1.0).expect("valid checked inputs"); // ATM implied vol at T=1
 /// assert!(vol > 0.0);
 /// ```
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawSviParams")]
 pub struct SviParams {
     /// Overall variance level.
@@ -82,8 +81,7 @@ pub struct SviParams {
 /// Mirrors the serialized field layout exactly so the wire format is
 /// unchanged; conversion runs [`SviParams::validate`] (no-arbitrage and range
 /// checks) and rejects unknown fields.
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawSviParams {
     /// Overall variance level.

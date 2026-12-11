@@ -278,8 +278,9 @@ pub trait Copula: Send + Sync {
 ///
 /// Allows copula selection without constructing the full model,
 /// enabling deferred construction with market data.
-#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 // Deserialization runs `CopulaSpec::validate` via `RawCopulaSpec`.
 #[serde(tag = "type", rename_all = "snake_case", try_from = "RawCopulaSpec")]
 pub enum CopulaSpec {
@@ -325,9 +326,8 @@ pub enum CopulaSpec {
 ///
 /// Allows copula selection without constructing the full model,
 /// enabling deferred construction with market data.
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "CopulaSpec"))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "CopulaSpec")]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum RawCopulaSpec {
     /// One-factor Gaussian copula (market standard default).
@@ -347,7 +347,7 @@ enum RawCopulaSpec {
     /// construction and [`CopulaSpec::build`] both reject invalid values.
     StudentT {
         /// Degrees of freedom (must lie in `(2, 1e8]`)
-        #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum"=2.0, "maximum"=100000000.0)))]
+        #[schemars(extend("exclusiveMinimum"=2.0, "maximum"=100000000.0))]
         degrees_of_freedom: f64,
     },
     /// Random Factor Loading copula (stochastic correlation).

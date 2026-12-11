@@ -120,11 +120,9 @@ use finstack_quant_valuations_core::instruments::PayReceive;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
-// Note: JsonSchema derive requires finstack-quant-core types to implement JsonSchema
-// #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CreditDefaultSwap {
     /// Whether scheduled premium and actual upfront payable on the valuation date
     /// are still due. A booked trade must explicitly elect this boundary.
@@ -178,10 +176,7 @@ pub struct CreditDefaultSwap {
     /// - If positive: Buyer pays Seller.
     /// - If negative: Seller pays Buyer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")]
     pub upfront: Option<(Date, Money)>,
     /// ISDA documentation clause for restructuring credit events.
     ///
@@ -210,10 +205,7 @@ pub struct CreditDefaultSwap {
     ///
     /// When `None`, protection starts on the premium leg start date (standard CDS).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub protection_effective_date: Option<Date>,
     /// Optional OTC margin specification for VM/IM.
     ///
@@ -263,8 +255,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(CreditDefaultSwap);
 /// };
 /// assert_eq!(params.recovery_rate, 0.40);
 /// ```
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CdsTradeParams {
     /// Whether scheduled premium and actual upfront dated as of valuation are still due.
@@ -276,16 +267,10 @@ pub struct CdsTradeParams {
     /// Protection direction: `pay` buys protection (pays premium), `receive` sells it.
     pub side: PayReceive,
     /// Premium accrual start (effective) date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
     /// Scheduled maturity date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end: Date,
     /// Assumed recovery as a decimal fraction of par in `[0, 1]` (0.40 = 40%).
     pub recovery_rate: f64,

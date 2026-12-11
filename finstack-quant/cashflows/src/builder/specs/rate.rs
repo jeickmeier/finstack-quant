@@ -18,8 +18,7 @@ use finstack_quant_core::types::Rate;
 /// let fixed = RateSpec::Fixed { rate: 0.06 }; // 6% all-in
 /// assert!(matches!(fixed, RateSpec::Fixed { .. }));
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[allow(clippy::large_enum_variant)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum RateSpec {

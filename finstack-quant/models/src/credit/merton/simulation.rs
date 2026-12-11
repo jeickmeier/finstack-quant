@@ -4,8 +4,7 @@ use finstack_quant_core::{Error, Result};
 use super::{AssetDynamics, MertonModel};
 
 /// Results from Monte Carlo path simulation.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawSimulatedPaths")]
 pub struct SimulatedPaths {
     /// Time grid from 0 to T.
@@ -18,8 +17,7 @@ pub struct SimulatedPaths {
     pub num_steps: usize,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawSimulatedPaths {
     times: Vec<f64>,

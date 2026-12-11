@@ -31,8 +31,7 @@ use crate::AttributionFactor;
 /// processes a single instrument. Therefore `LevelPnl.by_bucket` will contain
 /// at most one entry per call (the issuer's bucket at that level).
 /// Portfolio-level multi-bucket aggregation is provided at the portfolio layer.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreditFactorAttribution {
     /// Deterministic traceability ID for the calibrated model. Format:
     /// `format!("{}/{:016x}", model.as_of, fnv1a64(serde_json::to_string(model)))`.
@@ -69,10 +68,7 @@ pub struct CreditFactorAttribution {
     /// Optional per-issuer adder breakdown (gated by
     /// `CreditFactorDetailOptions.include_per_issuer_adder`, default off).
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<BTreeMap<String, Money>>")
-    )]
+    #[schemars(with = "Option<BTreeMap<String, Money>>")]
     pub adder_pnl_by_issuer: Option<BTreeMap<IssuerId, Money>>,
     /// Diagnostic: absolute magnitude of the per-issuer adder step P&L
     /// (`|adder_pnl_total|`). Surfaced so downstream consumers can detect
@@ -85,8 +81,7 @@ pub struct CreditFactorAttribution {
 }
 
 /// P&L contribution from a single hierarchy level.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LevelPnl {
     /// Human-readable level name (e.g. `"rating"`, `"region"`, `"sector"`,
     /// or a custom dimension key).
@@ -101,8 +96,7 @@ pub struct LevelPnl {
 }
 
 /// Detailed attribution for cross-factor interaction terms.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CrossFactorDetail {
     /// Total cross-factor P&L across all populated pairs.
     pub total: Money,
@@ -119,8 +113,7 @@ pub struct CrossFactorDetail {
 /// `credit_part` are both `None` and `total` carries the canonical scalar
 /// value. When a model is supplied, the two parts sum to `total` at
 /// 1e-8 absolute tolerance.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SourceLine {
     /// Total signed amount for this line (always populated).
@@ -183,8 +176,7 @@ impl SourceLine {
 ///
 /// Bloomberg PORT decomposes carry into Carry (coupon/funding), Curve Roll-Down,
 /// and Shift as distinct P&L components. `docs/REFERENCES.md#campisi-2000`
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CarryDetail {
     /// Gross carry P&L. Equals `CarryTotal + FundingCost` on the metrics-based
     /// path, or the repricing-based time drift plus coupons paid on the
@@ -249,8 +241,7 @@ pub struct CarryDetail {
 /// on any path whose `carry_detail.coupon_income` is populated when a
 /// `CreditFactorModel` is supplied — the decomposition logic is
 /// method-agnostic.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreditCarryDecomposition {
     /// Deterministic traceability id of the model used (matches
     /// `CreditFactorAttribution.model_id`).
@@ -264,8 +255,7 @@ pub struct CreditCarryDecomposition {
 }
 
 /// Per-factor breakdown of credit carry.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreditCarryByLevel {
     /// Generic (PC) factor contribution to credit carry.
     pub generic: Money,
@@ -276,16 +266,12 @@ pub struct CreditCarryByLevel {
     /// Optional per-issuer adder breakdown (gated by
     /// `CreditFactorDetailOptions.include_per_issuer_adder`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<BTreeMap<String, Money>>")
-    )]
+    #[schemars(with = "Option<BTreeMap<String, Money>>")]
     pub adder_by_issuer: Option<BTreeMap<IssuerId, Money>>,
 }
 
 /// Carry contribution from a single hierarchy level.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LevelCarry {
     /// Human-readable level name (e.g. `"rating"`, `"region"`).
     pub level_name: String,
@@ -315,8 +301,7 @@ pub struct LevelCarry {
 /// credit step with a hierarchy cascade, the cascade is one
 /// [`AttributionFactor::CreditCurves`] row spanning all of its sub-steps; the
 /// per-level amounts are in `credit_factor_detail`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WaterfallStep {
     /// Zero-based position of this step in the applied factor order.
     pub step_index: usize,
@@ -332,8 +317,7 @@ pub struct WaterfallStep {
 
 /// Unit of a [`SensitivityStep`] market move; the sensitivity is a currency
 /// amount per one such unit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MoveUnit {
     /// One basis point (0.01%) of rate, spread or yield.
@@ -363,8 +347,7 @@ impl MoveUnit {
 ///
 /// The bucket's first-order P&L is `sensitivity × market_move`; the bucket
 /// products of one step sum to that step's `explained_pnl`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SensitivityBucket {
     /// Bucket tenor in years from the T₀ curve base date.
     pub tenor_years: f64,
@@ -426,8 +409,7 @@ pub struct SensitivityBucket {
 /// A label without a curve id (`Rates`, `Credit`) is the aggregate fallback:
 /// one parallel sensitivity times the average move across the instrument's
 /// curves.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SensitivityStep {
     /// Factor label, including its market-data id where one applies
     /// (`"Rates:USD-OIS"`, `"Credit:ACME-HZD"`, `"Vol:SPX"`, `"Fx"`,

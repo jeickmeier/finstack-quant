@@ -59,10 +59,9 @@ fn validate_components(
 ///
 /// Produced by [`YieldPca::truncated`]; this is the wire form the language
 /// bindings hand out.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawYieldPcaView")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from))]
+#[schemars(!try_from)]
 pub struct YieldPcaView {
     /// Row-major loadings `loadings[tenor][k]` for the leading components.
     pub loadings: Vec<Vec<f64>>,
@@ -190,18 +189,17 @@ impl YieldPcaView {
 /// PCA decomposition of yield curve changes.
 ///
 /// See module-level documentation for details.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawYieldPca")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from))]
+#[schemars(!try_from)]
 pub struct YieldPca {
     /// Eigenvalues in descending order (one per tenor, including zero-variance components).
     eigenvalues: Vec<f64>,
     /// Loadings matrix: N tenors x K components (columns are eigenvectors).
-    #[cfg_attr(feature = "json-schema", schemars(with = "(Vec<f64>, usize, usize)"))]
+    #[schemars(with = "(Vec<f64>, usize, usize)")]
     loadings: DMatrix<f64>,
     /// Scores matrix: (T-1) dates x K components.
-    #[cfg_attr(feature = "json-schema", schemars(with = "(Vec<f64>, usize, usize)"))]
+    #[schemars(with = "(Vec<f64>, usize, usize)")]
     scores: DMatrix<f64>,
     /// Tenor grid (length N).
     tenors: Vec<f64>,
@@ -210,7 +208,7 @@ pub struct YieldPca {
     /// Cumulative fraction of variance explained.
     cumulative_variance: Vec<f64>,
     /// Mean yield change vector (length N), subtracted before PCA.
-    #[cfg_attr(feature = "json-schema", schemars(with = "(Vec<f64>, usize, ())"))]
+    #[schemars(with = "(Vec<f64>, usize, ())")]
     mean_change: DVector<f64>,
 }
 

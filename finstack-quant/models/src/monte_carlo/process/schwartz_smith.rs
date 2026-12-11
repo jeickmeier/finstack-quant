@@ -31,8 +31,7 @@ use super::super::traits::{StateKey, StochasticProcess};
 use crate::monte_carlo::traits::ProcessMetadata;
 
 /// Schwartz-Smith process parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SchwartzSmithParams {
     /// Mean reversion speed for short-term deviation (κ_X)

@@ -65,8 +65,8 @@ use finstack_quant_valuations_core::impl_instrument_base;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct DollarRoll {
     /// Unique instrument identifier.
@@ -94,19 +94,13 @@ pub struct DollarRoll {
     ///
     /// When set, bypasses the SIFMA calendar lookup for the front leg.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub front_settlement_date: Option<Date>,
     /// Explicit back-month settlement date override.
     ///
     /// When set, bypasses the SIFMA calendar lookup for the back leg.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub back_settlement_date: Option<Date>,
     /// Front-month price (sell price).
     pub front_price: f64,
@@ -114,10 +108,7 @@ pub struct DollarRoll {
     pub back_price: f64,
     /// Trade date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub trade_date: Option<Date>,
     /// Prepayment model of the generic pool both legs deliver.
     ///

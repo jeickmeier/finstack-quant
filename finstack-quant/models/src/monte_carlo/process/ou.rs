@@ -37,8 +37,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
 
 /// Validated Hull-White one-factor process parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawHullWhite1FParams")]
 pub struct HullWhite1FParams {
     /// Canonical mean reversion and volatility schedule.
@@ -50,8 +49,7 @@ pub struct HullWhite1FParams {
     theta_times: Vec<f64>,
 }
 
-#[derive(serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 struct RawHullWhite1FParams {
     #[serde(flatten)]
     model: HullWhiteParams,

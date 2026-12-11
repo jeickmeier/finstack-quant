@@ -9,8 +9,7 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use super::CashflowSpec;
 
 /// Bond settlement and ex-coupon conventions.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BondSettlementConvention {
     /// Number of settlement days after trade date (e.g., 2 for T+2).
@@ -48,25 +47,24 @@ pub struct BondSettlementConvention {
 /// [`finstack_quant_valuations_core::instruments::Instrument::value`] is the **dirty NPV at `as_of`**,
 /// not the market dirty quote at settlement. Quoted YTM, z-spread, and DM
 /// remain settlement-anchored.
-#[derive(Clone, Debug, finstack_quant_valuations_macros::FinancialBuilder, serde::Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[derive(
+    Clone,
+    Debug,
+    finstack_quant_valuations_macros::FinancialBuilder,
+    serde::Serialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
 pub struct Bond {
     /// Unique identifier for the bond.
     pub id: InstrumentId,
     /// Principal amount of the bond.
     pub notional: Money,
     /// Issue date of the bond.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
     /// Maturity date of the bond.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Cashflow specification (fixed, floating, or amortizing).
     pub cashflow_spec: CashflowSpec,
@@ -258,23 +256,16 @@ impl<'de> serde::Deserialize<'de> for Bond {
 ///     make_whole: None,
 /// };
 /// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CallPut {
     /// First date when the option can be exercised.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
     /// Last date when the option can be exercised, inclusive.
     ///
     /// Use the same value as `start` for one-day/discrete exercise.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end: Date,
     /// Clean redemption price as percentage of par amount (100 means par).
     /// Accrued coupon interest at exercise is added to determine the cash payment.
@@ -305,8 +296,7 @@ pub struct CallPut {
 /// - Investment-grade corporates: typically Treasury + 25-50 bp
 /// - High-yield: typically Treasury + 50-100 bp
 /// - Convertibles: typically Treasury + 50 bp
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MakeWholeSpec {
     /// Reference curve identifier (e.g., "USD-TREASURY").
@@ -335,8 +325,7 @@ pub struct MakeWholeSpec {
 ///     make_whole: None,
 /// });
 /// ```
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CallPutSchedule {
     /// Call options (issuer can redeem early).

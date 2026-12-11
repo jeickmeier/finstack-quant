@@ -79,8 +79,9 @@ const HESTON_EXPONENT_REAL_LIMIT: f64 = 700.0;
 /// ).expect("checked Heston price");
 /// assert!(call > 0.0 && call < 100.0);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(try_from = "RawHestonParams")]
 pub struct HestonParams {
     /// Initial variance (v₀ ≥ 0).
@@ -111,8 +112,7 @@ impl Default for HestonParams {
 ///
 /// Mirrors the current serialized field layout; conversion runs
 /// [`HestonParams::new`] validation and rejects unknown fields.
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawHestonParams {
     /// Initial variance.

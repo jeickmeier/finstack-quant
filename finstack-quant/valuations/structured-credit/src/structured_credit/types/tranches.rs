@@ -17,8 +17,7 @@ use finstack_quant_core::types::CreditRating;
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 
 /// Coverage-test trigger specification for a tranche or deal.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CoverageTrigger {
     /// Breach threshold, expressed as a coverage ratio (1.20 means 120%).
@@ -27,10 +26,7 @@ pub struct CoverageTrigger {
     pub cure_level: Option<f64>,
     /// Date on which the breach was recorded, if one has occurred.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub breach_date: Option<Date>,
     /// Consequence applied while the trigger is breached.
     pub consequence: TriggerConsequence,
@@ -90,8 +86,7 @@ impl CoverageTrigger {
 }
 
 /// Structured credit tranche with attachment/detachment points
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct Tranche {
     /// Unique tranche identifier
@@ -153,10 +148,7 @@ pub struct Tranche {
     pub non_deferrable: Option<bool>,
 
     /// Legal final maturity date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
 
     /// Payment priority (1 = most senior, paid first).
@@ -675,9 +667,8 @@ impl TrancheBuilder {
 }
 
 /// Collection of tranches forming the capital structure
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(deny_unknown_fields))]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct TrancheStructure {
     /// Ordered tranches (typically sorted by payment priority)
     pub tranches: Vec<Tranche>,

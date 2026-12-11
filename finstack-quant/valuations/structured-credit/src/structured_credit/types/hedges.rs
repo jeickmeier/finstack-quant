@@ -18,8 +18,7 @@ use finstack_quant_valuations_rates::irs::InterestRateSwap;
 use serde::{Deserialize, Serialize};
 
 /// Notional a hedge swap's flows are scaled to each period.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SwapNotional {
     /// The swap's own contractual notional; flows are used as scheduled.
@@ -33,8 +32,7 @@ pub enum SwapNotional {
 }
 
 /// Where a hedge swap's net payments rank in the waterfall.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SwapPriority {
     /// With the senior fees, ahead of every note (the usual hedge ranking).
@@ -44,8 +42,7 @@ pub enum SwapPriority {
 }
 
 /// An interest rate swap the deal pays and receives through its waterfall.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HedgeSwap {
     /// The swap; its `side` is the deal's side (`Pay` pays fixed and

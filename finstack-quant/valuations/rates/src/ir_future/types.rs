@@ -76,8 +76,8 @@ pub(crate) struct RateFutureProjection {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 #[builder(validate = InterestRateFuture::validate)]
 pub struct InterestRateFuture {
@@ -89,28 +89,19 @@ pub struct InterestRateFuture {
     ///
     /// Defaults to `terms.last_trading_date` when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub fixing_date: Option<Date>,
     /// Rate period start date.
     ///
     /// Defaults to 2 calendar days after fixing date when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub period_start: Option<Date>,
     /// Rate period end date.
     ///
     /// Defaults to `period_start + contract_specs.delivery_months` months when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub period_end: Option<Date>,
     /// Day count convention
     pub day_count: DayCount,
@@ -177,8 +168,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(InterestRateFuture);
 ///
 /// Encapsulates exchange-defined contract parameters and optional convexity
 /// adjustment for pricing.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FutureContractSpecs {
     /// Face value of one contract in currency units (e.g., $1,000,000 for

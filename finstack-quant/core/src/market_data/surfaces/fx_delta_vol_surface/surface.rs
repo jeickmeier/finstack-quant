@@ -174,10 +174,9 @@ impl FxDeltaVolSurfaceBuilder {
 /// assert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "FxDeltaVolSurfaceWire")]
-#[cfg_attr(feature = "json-schema", schemars(try_from = "FxDeltaVolSurfaceWire"))]
+#[schemars(try_from = "FxDeltaVolSurfaceWire")]
 pub struct FxDeltaVolSurface {
     id: CurveId,
     /// Currency pair (`base/quote`) matching quoted FX forward orientation.
@@ -199,8 +198,7 @@ pub struct FxDeltaVolSurface {
 }
 
 /// Raw deserialization state of [`FxDeltaVolSurface`].
-#[derive(Debug, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct FxDeltaVolSurfaceWire {
     /// Surface identifier.

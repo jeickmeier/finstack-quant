@@ -25,8 +25,8 @@ use finstack_quant_valuations_core::impl_instrument_base;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct CdsTranche {
     /// Unique instrument identifier
@@ -45,10 +45,7 @@ pub struct CdsTranche {
     /// Notional amount of the tranche
     pub notional: Money,
     /// Maturity date of the tranche
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Running coupon in basis points (e.g., 100 = 1.00%)
     pub coupon_bp: f64,
@@ -71,10 +68,7 @@ pub struct CdsTranche {
     pub side: PayReceive,
     /// Optional effective date for schedule anchoring (if None, uses as_of date)
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub start_date: Option<Date>,
     /// Original-pool loss and recovery increments by recognition date. An empty history is pristine.
     pub credit_events: Vec<super::TrancheCreditEvent>,
@@ -92,10 +86,7 @@ pub struct CdsTranche {
     pub stub: StubKind,
     /// Optional upfront payment (date, amount). Positive means paid by protection buyer.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")]
     pub upfront: Option<(Date, Money)>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]

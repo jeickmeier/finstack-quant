@@ -10,8 +10,7 @@ use std::fmt;
 use std::str::FromStr;
 
 /// Opaque company identifier within a peer set.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CompanyId(pub String);
 
 impl CompanyId {
@@ -33,8 +32,7 @@ impl fmt::Display for CompanyId {
 }
 
 /// Time basis for computing a valuation multiple.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PeriodBasis {
     /// Last twelve months (trailing).
@@ -50,8 +48,7 @@ pub enum PeriodBasis {
 /// Enterprise value multiples use EV as the numerator. Equity multiples
 /// use market capitalization or share price. Credit multiples use spread
 /// or yield as the numerator and a fundamental metric as denominator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Multiple {
     /// EV / EBITDA
@@ -137,8 +134,7 @@ impl FromStr for Multiple {
 /// The serde document rejects unknown keys: a metric outside the named fields
 /// belongs in `custom`, so a misspelt named metric is an error rather than a
 /// silently missing value.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompanyMetrics {
     /// Company identifier.

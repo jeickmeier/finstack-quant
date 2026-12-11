@@ -6,15 +6,11 @@ use finstack_quant_core::dates::Date;
 ///
 /// Allows the issuer to terminate the note on specified call dates
 /// at a specified call price (typically par).
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct BermudanCallProvision {
     /// Dates on which the issuer can call (must be sorted ascending).
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub call_dates: Vec<Date>,
     /// Redemption price in percent of par (`100.0` = par). The pricer pays
     /// `notional * price_pct_of_par / 100` at exercise.
@@ -22,10 +18,7 @@ pub struct BermudanCallProvision {
     /// End of the no-call (lockout) period. Call dates on or before this
     /// date are dropped (exclusive bound); `None` means no lockout.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub lockout_end: Option<Date>,
 }
 

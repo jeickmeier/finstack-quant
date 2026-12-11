@@ -14,8 +14,7 @@ use finstack_quant_valuations_core::metrics::{MetricContext, MetricSeed};
 use serde::{Deserialize, Serialize};
 
 /// An independently held note priced through its originating deal's waterfall.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StructuredCreditTranche {
     id: InstrumentId,

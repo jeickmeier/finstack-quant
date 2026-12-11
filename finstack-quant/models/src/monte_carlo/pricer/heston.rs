@@ -47,8 +47,16 @@ use finstack_quant_core::math::time_grid::TimeGrid;
 /// `HestonMcSettings::default()` reproduces the host defaults. The serde form
 /// is the host-facing `settings` object of `price_heston`; every key may be
 /// omitted.
-#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(default, deny_unknown_fields)]
 pub struct HestonMcSettings {
     /// Independent path estimators in `2..=10_000_000`; each antithetic pair

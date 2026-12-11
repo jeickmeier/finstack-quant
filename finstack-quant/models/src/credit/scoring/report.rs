@@ -17,8 +17,7 @@ use crate::credit::pd::{MasterScale, MasterScaleResult};
 ///
 /// The `model` tag names the scoring function; `input` carries that model's
 /// input struct. `altman_em_score` takes the Z''-Score ratios.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(
     tag = "model",
     content = "input",
@@ -41,8 +40,7 @@ pub enum CreditScoreRequest {
 }
 
 /// The result of one [`credit_score_report`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditScoreReport {
     /// The scoring model's result.

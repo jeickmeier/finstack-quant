@@ -32,18 +32,14 @@ use finstack_quant_statements::{Error, Result};
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ForecastMetrics {
     /// Mean Absolute Error: average of |actual - forecast|
     ///
     /// Interpretation: Average magnitude of errors in the same units as the data.
     /// Lower is better. Not sensitive to outliers.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub mae: f64,
 
     /// Mean Absolute Percentage Error: average of |actual - forecast| / |actual| × 100
@@ -79,10 +75,7 @@ pub struct ForecastMetrics {
     /// Same units as the data. Always >= MAE.
     /// Lower is better.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub rmse: f64,
 
     /// Number of data points used in the calculation

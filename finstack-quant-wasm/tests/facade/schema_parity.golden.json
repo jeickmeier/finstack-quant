@@ -2580,7 +2580,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json",
             "type_name": "MonteCarloResults",
             "kind": "output",
-            "bytes": 55044
+            "bytes": 54837
           },
           {
             "path": "schemas/statements/1/normalization_config.schema.json",
@@ -2615,7 +2615,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 125726
+            "bytes": 126843
           }
         ]
       },
@@ -4183,7 +4183,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/standard_deal_family.schema.json",
             "type_name": "StandardDealFamily",
             "kind": "output",
-            "bytes": 5325
+            "bytes": 301650
           },
           {
             "path": "schemas/results/1/tranche_cashflows.schema.json",
@@ -5835,7 +5835,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json",
             "type_name": "MonteCarloResults",
             "kind": "output",
-            "bytes": 55044
+            "bytes": 54837
           },
           {
             "domain": "statements",
@@ -5875,7 +5875,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 125726
+            "bytes": 126843
           },
           {
             "domain": "statements_analytics",
@@ -5884,14 +5884,6 @@
             "type_name": "BridgeChart",
             "kind": "component",
             "bytes": 2562
-          },
-          {
-            "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/capex_reconciliation.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/capex_reconciliation.schema.json",
-            "type_name": "CapexReconciliation",
-            "kind": "component",
-            "bytes": 4643
           },
           {
             "domain": "statements_analytics",
@@ -5980,14 +5972,6 @@
             "type_name": "CovenantCushionRow",
             "kind": "output",
             "bytes": 24552
-          },
-          {
-            "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/coverage_floor_check.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/coverage_floor_check.schema.json",
-            "type_name": "CoverageFloorCheck",
-            "kind": "component",
-            "bytes": 2375
           },
           {
             "domain": "statements_analytics",
@@ -6103,22 +6087,6 @@
           },
           {
             "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/depreciation_reconciliation.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/depreciation_reconciliation.schema.json",
-            "type_name": "DepreciationReconciliation",
-            "kind": "component",
-            "bytes": 4678
-          },
-          {
-            "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/dividend_reconciliation.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dividend_reconciliation.schema.json",
-            "type_name": "DividendReconciliation",
-            "kind": "component",
-            "bytes": 4331
-          },
-          {
-            "domain": "statements_analytics",
             "path": "schemas/statements_analytics/1/ecl_config.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_config.schema.json",
             "type_name": "EclConfig",
@@ -6143,14 +6111,6 @@
           },
           {
             "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/effective_tax_rate_check.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/effective_tax_rate_check.schema.json",
-            "type_name": "EffectiveTaxRateCheck",
-            "kind": "component",
-            "bytes": 2439
-          },
-          {
-            "domain": "statements_analytics",
             "path": "schemas/statements_analytics/1/explanation.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/explanation.schema.json",
             "type_name": "Explanation",
@@ -6164,14 +6124,6 @@
             "type_name": "Exposure",
             "kind": "component",
             "bytes": 9021
-          },
-          {
-            "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/fcf_sign_check.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/fcf_sign_check.schema.json",
-            "type_name": "FcfSignCheck",
-            "kind": "component",
-            "bytes": 2319
           },
           {
             "domain": "statements_analytics",
@@ -6199,14 +6151,6 @@
           },
           {
             "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/growth_rate_consistency.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/growth_rate_consistency.schema.json",
-            "type_name": "GrowthRateConsistency",
-            "kind": "component",
-            "bytes": 3036
-          },
-          {
-            "domain": "statements_analytics",
             "path": "schemas/statements_analytics/1/impaired_ecl_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/impaired_ecl_result.schema.json",
             "type_name": "ImpairedEclResult",
@@ -6228,14 +6172,6 @@
             "type_name": "ImpairedExposure",
             "kind": "input",
             "bytes": 39173
-          },
-          {
-            "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/interest_expense_reconciliation.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/interest_expense_reconciliation.schema.json",
-            "type_name": "InterestExpenseReconciliation",
-            "kind": "component",
-            "bytes": 2939
           },
           {
             "domain": "statements_analytics",
@@ -6303,14 +6239,6 @@
           },
           {
             "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/leverage_range_check.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/leverage_range_check.schema.json",
-            "type_name": "LeverageRangeCheck",
-            "kind": "component",
-            "bytes": 2741
-          },
-          {
-            "domain": "statements_analytics",
             "path": "schemas/statements_analytics/1/leveraged_tax_nodes.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/leveraged_tax_nodes.schema.json",
             "type_name": "LeveragedTaxNodes",
@@ -6324,14 +6252,6 @@
             "type_name": "LeveragedTaxSpec",
             "kind": "input",
             "bytes": 24684
-          },
-          {
-            "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/liquidity_runway_check.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/liquidity_runway_check.schema.json",
-            "type_name": "LiquidityRunwayCheck",
-            "kind": "component",
-            "bytes": 2410
           },
           {
             "domain": "statements_analytics",
@@ -6559,14 +6479,6 @@
           },
           {
             "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/trend_check.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/trend_check.schema.json",
-            "type_name": "TrendCheck",
-            "kind": "component",
-            "bytes": 3578
-          },
-          {
-            "domain": "statements_analytics",
             "path": "schemas/statements_analytics/1/variance_config.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/variance_config.schema.json",
             "type_name": "VarianceConfig",
@@ -6596,14 +6508,6 @@
             "type_name": "WeightedImpairedEclResult",
             "kind": "output",
             "bytes": 44763
-          },
-          {
-            "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/working_capital_consistency.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/working_capital_consistency.schema.json",
-            "type_name": "WorkingCapitalConsistency",
-            "kind": "component",
-            "bytes": 2668
           },
           {
             "domain": "statements_analytics",
@@ -7835,7 +7739,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/standard_deal_family.schema.json",
             "type_name": "StandardDealFamily",
             "kind": "output",
-            "bytes": 5325
+            "bytes": 301650
           },
           {
             "domain": "valuations",

@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 /// `factor_ids` defines the row/column ordering; `data[i][j]` is
 /// `ρ_{factor_ids[i], factor_ids[j]}`. The matrix must be square, symmetric,
 /// and have unit diagonal.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorCorrelationMatrix {
     /// Factor IDs in row/column order.

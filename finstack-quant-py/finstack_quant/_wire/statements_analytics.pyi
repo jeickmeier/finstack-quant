@@ -6,30 +6,6 @@ Names listed in ``__all__`` are Rust type names.
 
 from __future__ import annotations
 
-from decimal import Decimal
-from finstack_quant.core.config import RoundingMode as _host_RoundingMode
-from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
-from finstack_quant.core.currency import Currency as _host_Currency
-from finstack_quant.core.dates import DayCount as _host_DayCount
-from finstack_quant.core.dates import Tenor as _host_Tenor
-from finstack_quant.core.dates import TenorUnit as _host_TenorUnit
-from finstack_quant.core.money import Money as _host_Money
-from finstack_quant.core.types import Attributes as _host_Attributes
-from finstack_quant.covenants import Covenant as _host_Covenant
-from finstack_quant.covenants import CovenantConsequence as _host_CovenantConsequence
-from finstack_quant.covenants import CovenantReport as _host_CovenantReport
-from finstack_quant.covenants import CovenantSpec as _host_CovenantSpec
-from finstack_quant.covenants import CovenantType as _host_CovenantType
-from finstack_quant.covenants import SpringingCondition as _host_SpringingCondition
-from finstack_quant.covenants import ThresholdSchedule as _host_ThresholdSchedule
-from finstack_quant.models.credit.lgd import DownturnLgd as _host_DownturnLgd
-from finstack_quant.statements import CheckConfig as _host_CheckConfig
-from finstack_quant.statements import CheckFinding as _host_CheckFinding
-from finstack_quant.statements import CheckReport as _host_CheckReport
-from finstack_quant.statements import CheckSuiteSpec as _host_CheckSuiteSpec
-from finstack_quant.statements import ForecastSpec as _host_ForecastSpec
-from finstack_quant.statements import FormulaCheckSpec as _host_FormulaCheckSpec
-from finstack_quant.statements import NodeType as _host_NodeType
 from finstack_quant.statements_analytics import AccountType as _host_AccountType
 from finstack_quant.statements_analytics import CapitalStructureTranche as _host_CapitalStructureTranche
 from finstack_quant.statements_analytics import CeclConfig as _host_CeclConfig
@@ -56,7 +32,6 @@ from finstack_quant.statements_analytics import DcfShockReport as _host_DcfShock
 from finstack_quant.statements_analytics import DependencyTree as _host_DependencyTree
 from finstack_quant.statements_analytics import EclConfig as _host_EclConfig
 from finstack_quant.statements_analytics import EclScenario as _host_EclScenario
-from finstack_quant.statements_analytics import EquityBridge as _host_EquityBridge
 from finstack_quant.statements_analytics import Explanation as _host_Explanation
 from finstack_quant.statements_analytics import Exposure as _host_Exposure
 from finstack_quant.statements_analytics import ForecastMetrics as _host_ForecastMetrics
@@ -107,16 +82,97 @@ from finstack_quant.statements_analytics import StatementCovenantSpec as _host_S
 from finstack_quant.statements_analytics import StatementScoringMapping as _host_StatementScoringMapping
 from finstack_quant.statements_analytics import StatementValuationCut as _host_StatementValuationCut
 from finstack_quant.statements_analytics import TerminalFcffBasis as _host_TerminalFcffBasis
-from finstack_quant.statements_analytics import TerminalValueSpec as _host_TerminalValueSpec
 from finstack_quant.statements_analytics import ThreeStatementMapping as _host_ThreeStatementMapping
 from finstack_quant.statements_analytics import TornadoEntry as _host_TornadoEntry
-from finstack_quant.statements_analytics import ValuationDiscounts as _host_ValuationDiscounts
 from finstack_quant.statements_analytics import WaccInputs as _host_WaccInputs
 from finstack_quant.statements_analytics import WeightedEclResult as _host_WeightedEclResult
 from finstack_quant.statements_analytics import WeightedImpairedEclResult as _host_WeightedImpairedEclResult
 from finstack_quant.statements_analytics import WorkingCapitalNodes as _host_WorkingCapitalNodes
 from typing import TypeAlias
-import datetime
+
+from finstack_quant._wire._common import (
+    AllNodes as AllNodes,
+    AmountOrScalar as AmountOrScalar,
+    Attributes as Attributes,
+    BalanceSheetArticulation as BalanceSheetArticulation,
+    BootstrapParams as BootstrapParams,
+    BoundsParams as BoundsParams,
+    BuiltinCheckSpec as BuiltinCheckSpec,
+    CashReconciliation as CashReconciliation,
+    CellSource as CellSource,
+    CheckCategory as CheckCategory,
+    CheckComparison as CheckComparison,
+    CheckConfig as CheckConfig,
+    CheckFinding as CheckFinding,
+    CheckOutcome as CheckOutcome,
+    CheckReport as CheckReport,
+    CheckResult as CheckResult,
+    CheckSeverity as CheckSeverity,
+    CheckSuiteSpec as CheckSuiteSpec,
+    CheckSummary as CheckSummary,
+    Covenant as Covenant,
+    CovenantConsequence as CovenantConsequence,
+    CovenantObservationBinding as CovenantObservationBinding,
+    CovenantReport as CovenantReport,
+    CovenantScope as CovenantScope,
+    CovenantSpec as CovenantSpec,
+    CovenantStatementUnit as CovenantStatementUnit,
+    CovenantType as CovenantType,
+    Currency as Currency,
+    CurvePctParams as CurvePctParams,
+    DateWire as DateWire,
+    DatedOpening as DatedOpening,
+    DayCount as DayCount,
+    DecimalWire as DecimalWire,
+    DistributionParams as DistributionParams,
+    DownturnLgd as DownturnLgd,
+    DownturnMethod as DownturnMethod,
+    EquityBridge as EquityBridge,
+    FadeToTargetParams as FadeToTargetParams,
+    ForecastBootstrapMode as ForecastBootstrapMode,
+    ForecastFadeShape as ForecastFadeShape,
+    ForecastSpec as ForecastSpec,
+    ForecastStream as ForecastStream,
+    ForecastTrendMethod as ForecastTrendMethod,
+    FormulaCheckMode as FormulaCheckMode,
+    FormulaCheckSpec as FormulaCheckSpec,
+    FutureBreach as FutureBreach,
+    FxConversionRecord as FxConversionRecord,
+    GrowthPctParams as GrowthPctParams,
+    Id as Id,
+    Materiality as Materiality,
+    MeanRevertingParams as MeanRevertingParams,
+    MissingValueCheck as MissingValueCheck,
+    Money as Money,
+    NodeSelection as NodeSelection,
+    NodeType as NodeType,
+    NonFiniteCheck as NonFiniteCheck,
+    NonFiniteF64Wire as NonFiniteF64Wire,
+    NonFiniteSentinel as NonFiniteSentinel,
+    ObservationCutoff as ObservationCutoff,
+    OverrideParams as OverrideParams,
+    PeriodId as PeriodId,
+    PeriodScope as PeriodScope,
+    PositiveF64Wire as PositiveF64Wire,
+    ResultsMeta as ResultsMeta,
+    RetainedEarningsReconciliation as RetainedEarningsReconciliation,
+    RoundingContext as RoundingContext,
+    RoundingMode as RoundingMode,
+    RunProvenance as RunProvenance,
+    SeasonalMode as SeasonalMode,
+    SeasonalParams as SeasonalParams,
+    SignConventionCheck as SignConventionCheck,
+    SignConventionPolicy as SignConventionPolicy,
+    SpringingCondition as SpringingCondition,
+    Tenor as Tenor,
+    TenorUnit as TenorUnit,
+    TerminalValueSpec as TerminalValueSpec,
+    ThresholdSchedule as ThresholdSchedule,
+    ThresholdTest as ThresholdTest,
+    TimeSeriesParams as TimeSeriesParams,
+    ToleranceConfig as ToleranceConfig,
+    ValuationDiscounts as ValuationDiscounts,
+)
 
 from typing import Any, Literal, NotRequired, TypedDict
 
@@ -126,59 +182,6 @@ AccountType: TypeAlias = _host_AccountType | Literal["asset", "liability", "equi
 """
 Type of balance sheet account.
 """
-
-AllNodes: TypeAlias = Literal["all"]
-"""
-The explicit selection of every modeled node (`"all"`).
-"""
-
-class AttributesDict(TypedDict):
-    """
-    User-defined tags and key-value metadata for instrument classification.
-
-    Tags are a sorted set of labels. Metadata is a sorted string-to-string map.
-    Both fields are public so callers can insert, remove, and iterate entries
-    directly. [`Attributes::add_tag`] and [`Attributes::set_meta`] are the
-    in-place writers; [`Attributes::with_tag`] and [`Attributes::with_meta`]
-    return the bag for construction chains.
-
-    [`Attributes::matches_selector`] accepts three forms:
-
-    - `"*"` matches every attribute set
-    - `"tag:<name>"` matches when that tag is present
-    - `"meta:<key>=<value>"` matches an exact metadata entry
-
-    Any other selector text returns `false`.
-    """
-
-    meta: NotRequired[dict[str, str]]
-    """
-    Structured metadata associated with the instrument.
-    """
-    tags: NotRequired[list[str]]
-    """
-    User-defined tags for categorization.
-    """
-
-class BoundsParams(TypedDict):
-    """
-    Parameters of a method with only the cross-cutting bounds.
-    """
-
-    max: NotRequired[float | None]
-    """
-    Upper bound clamped onto generated values, in the line's base units.
-    """
-    min: NotRequired[float | None]
-    """
-    Lower bound clamped onto generated values, in the line's base units.
-    """
-    start: NotRequired[float | None]
-    """
-    Level at the opening of the forecast suffix, in the series' own units.
-    When omitted, the value of the slot immediately before the suffix is
-    the base.
-    """
 
 class BridgeStep(TypedDict):
     """
@@ -226,75 +229,6 @@ class CeclResultDict(TypedDict):
     methodology: CeclMethodology
     """
     Methodology used.
-    """
-
-CellSource: TypeAlias = Literal["value", "forecast", "formula"]
-"""
-Which value source produced a statement cell (one node in one period).
-
-The evaluator resolves every unmasked cell by the precedence
-`Value > Forecast > Formula`. The selected source is recorded on the cell,
-including when that source's result is unavailable.
-"""
-
-CheckCategory: TypeAlias = Literal[
-    "accounting_identity",
-    "cross_statement_reconciliation",
-    "internal_consistency",
-    "credit_reasonableness",
-    "data_quality",
-]
-"""
-Category that groups related checks together.
-"""
-
-CheckOutcome: TypeAlias = Literal["pass", "fail", "incomplete", "unevaluated"]
-"""
-Verdict of a check, or of a whole report, decided from every outcome
-before any reporting filter is applied.
-"""
-
-CheckSeverity: TypeAlias = Literal["info", "warning", "error"]
-"""
-Severity level for a check finding, ordered from least to most severe.
-"""
-
-class CheckSummary(TypedDict):
-    """
-    Aggregate counts for a completed check run.
-    """
-
-    errors: int
-    """
-    Total number of error-severity findings across all checks.
-    """
-    failed: int
-    """
-    Number of checks whose outcome is `fail` (an error-severity finding).
-    """
-    incomplete: int
-    """
-    Number of checks whose outcome is `incomplete` (a coverage finding).
-    """
-    infos: int
-    """
-    Total number of info-severity findings across all checks.
-    """
-    passed: int
-    """
-    Number of checks whose outcome is `pass`.
-    """
-    total_checks: int
-    """
-    Total number of checks executed.
-    """
-    unevaluated: int
-    """
-    Number of checks whose outcome is `unevaluated` (nothing examined).
-    """
-    warnings: int
-    """
-    Total number of warning-severity findings across all checks.
     """
 
 CompanyId: TypeAlias = str
@@ -471,67 +405,6 @@ CovenantAssessmentState: TypeAlias = Literal["inactive", "waived", "untriggered"
 Availability and contractual applicability of an individual test.
 """
 
-class RateIncrease(TypedDict):
-    bp_increase: float
-    """
-    Increase in basis points
-    """
-
-class CovenantConsequenceRateIncrease(TypedDict):
-    """
-    Interest rate margin increase
-    """
-
-    rate_increase: RateIncrease
-
-class CashSweep(TypedDict):
-    sweep_percentage: float
-    """
-    Percentage of cash flow to sweep
-    """
-
-class CovenantConsequenceCashSweep(TypedDict):
-    """
-    Mandatory cash sweep of excess cash flow
-    """
-
-    cash_sweep: CashSweep
-
-class RequireCollateral(TypedDict):
-    description: str
-    """
-    Description of collateral requirement
-    """
-
-class CovenantConsequenceRequireCollateral(TypedDict):
-    """
-    Require additional collateral.
-
-    Record-only: applying it records the consequence (and its
-    `description`) on the period's applied consequences, but the
-    capital-structure runtime makes no mechanical change — no collateral
-    balance, haircut or cash movement is modelled.
-    """
-
-    require_collateral: RequireCollateral
-
-class CashTrap(TypedDict):
-    reserve_id: NotRequired[str | None]
-    """
-    Optional reserve account id in a waterfall; falls back to retained cash when omitted.
-    """
-    trap_percentage: NotRequired[float]
-    """
-    Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
-    """
-
-class CovenantConsequenceCashTrap(TypedDict):
-    """
-    Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.
-    """
-
-    cash_trap: CashTrap
-
 class CovenantCushionBinding(TypedDict):
     """
     Statement node identifiers supplying a covenant's numerator and denominator for cushion and cure sizing.
@@ -552,217 +425,59 @@ class CovenantCushionBinding(TypedDict):
     max-leverage tests, or LTM EBITDA for min-coverage/DSCR tests).
     """
 
-CovenantScope: TypeAlias = Literal["maintenance", "incurrence"]
-"""
-Whether a covenant is tested periodically or only upon an action.
-"""
-
-class CovenantStatementUnitRatio(TypedDict):
+class CovenantCushionRowDict(TypedDict):
     """
-    Scalar ratio in turns or decimal fraction (for example `4.2` for 4.2x
-    leverage or `0.65` for 65% LTV).
+    Per-period covenant headroom, EBITDA cushion, equity cure required, and debt paydown required.
     """
 
-    kind: Literal["ratio"]
-
-class MaxDebtToEbitda(TypedDict):
-    threshold: float
+    actual_value: NotRequired[float | None]
     """
-    Maximum allowed ratio
+    Observed covenant metric value (`None` if unassessed).
     """
-
-class CovenantTypeMaxDebtToEbitda(TypedDict):
+    covenant_id: str
     """
-    Maximum debt-to-EBITDA ratio
+    Covenant instance identifier.
     """
-
-    max_debt_to_ebitda: MaxDebtToEbitda
-
-class MinInterestCoverage(TypedDict):
-    threshold: float
+    date: DateWire
     """
-    Minimum required ratio
+    Inclusive period-end observation date.
     """
-
-class CovenantTypeMinInterestCoverage(TypedDict):
+    debt_paydown_required: NotRequired[Money | None]
     """
-    Minimum interest coverage ratio (EBIT/Interest)
+    Non-negative monetary debt paydown required to satisfy a max-leverage
+    test (`0` when passing; `debt - threshold * ebitda` when breaching;
+    `None` for non-leverage covenants or when debt/EBITDA bindings are absent).
     """
-
-    min_interest_coverage: MinInterestCoverage
-
-class MinFixedChargeCoverage(TypedDict):
-    threshold: float
+    denominator_cushion_amount: NotRequired[Money | None]
     """
-    Minimum required coverage
+    Signed monetary EBITDA cushion before breach (negative when in breach),
+    derived from the bound component nodes in their currency.
     """
-
-class CovenantTypeMinFixedChargeCoverage(TypedDict):
+    ebitda_cushion_pct: NotRequired[float | None]
     """
-    Minimum fixed charge coverage ratio
+    Percentage drop in EBITDA before breaching as a decimal (`0.25` means
+    EBITDA can fall 25% before breach; negative means EBITDA must rise to
+    cure). Computed as `1 - actual / threshold` for max-leverage tests and
+    `1 - threshold / actual` for min-coverage/DSCR tests.
     """
-
-    min_fixed_charge_coverage: MinFixedChargeCoverage
-
-class MaxTotalLeverage(TypedDict):
-    threshold: float
+    equity_cure_required: NotRequired[Money | None]
     """
-    Maximum allowed leverage
+    Non-negative monetary EBITDA equity cure required to satisfy the test
+    (`0` when passing; `debt / threshold - ebitda` for max-leverage breaches
+    and `threshold * service - ebitda` for min-coverage breaches).
     """
-
-class CovenantTypeMaxTotalLeverage(TypedDict):
+    passed: NotRequired[bool | None]
     """
-    Maximum total leverage ratio
+    Whether the covenant passed (`None` if unassessed/waived/inactive).
     """
-
-    max_total_leverage: MaxTotalLeverage
-
-class MaxSeniorLeverage(TypedDict):
-    threshold: float
+    period: PeriodId
     """
-    Maximum allowed senior leverage
+    Assessment period identifier.
     """
-
-class CovenantTypeMaxSeniorLeverage(TypedDict):
+    threshold: NotRequired[float | None]
     """
-    Maximum senior leverage ratio
+    Effective covenant threshold after schedules and waivers (`None` if unassessed).
     """
-
-    max_senior_leverage: MaxSeniorLeverage
-
-class MinAssetCoverage(TypedDict):
-    threshold: float
-    """
-    Minimum required coverage
-    """
-
-class CovenantTypeMinAssetCoverage(TypedDict):
-    """
-    Minimum asset coverage ratio
-    """
-
-    min_asset_coverage: MinAssetCoverage
-
-class Negative(TypedDict):
-    restriction: str
-    """
-    Description of restriction
-    """
-
-class CovenantTypeNegative(TypedDict):
-    """
-    Negative covenant (prohibition)
-    """
-
-    negative: Negative
-
-class Affirmative(TypedDict):
-    requirement: str
-    """
-    Description of requirement
-    """
-
-class CovenantTypeAffirmative(TypedDict):
-    """
-    Affirmative covenant (requirement)
-    """
-
-    affirmative: Affirmative
-
-class Basket(TypedDict):
-    limit: float
-    """
-    Maximum allowed utilization of the basket
-    """
-    name: str
-    """
-    Basket identifier/metric name
-    """
-
-class CovenantTypeBasket(TypedDict):
-    """
-    Basket tracking covenant (e.g., available debt baskets)
-    """
-
-    basket: Basket
-
-class MinDscr(TypedDict):
-    threshold: float
-    """
-    Minimum required coverage
-    """
-
-class CovenantTypeMinDscr(TypedDict):
-    """
-    Minimum debt service coverage ratio (EBITDA / Debt Service)
-    """
-
-    min_dscr: MinDscr
-
-class MaxNetDebtToEbitda(TypedDict):
-    threshold: float
-    """
-    Maximum allowed ratio
-    """
-
-class CovenantTypeMaxNetDebtToEbitda(TypedDict):
-    """
-    Maximum net debt to EBITDA ratio (net of cash)
-    """
-
-    max_net_debt_to_ebitda: MaxNetDebtToEbitda
-
-class MaxCapex(TypedDict):
-    threshold: float
-    """
-    Maximum allowed capex amount
-    """
-
-class CovenantTypeMaxCapex(TypedDict):
-    """
-    Maximum capital expenditure
-    """
-
-    max_capex: MaxCapex
-
-class MinLiquidity(TypedDict):
-    threshold: float
-    """
-    Minimum required liquidity
-    """
-
-class CovenantTypeMinLiquidity(TypedDict):
-    """
-    Minimum liquidity (cash + available revolver)
-    """
-
-    min_liquidity: MinLiquidity
-
-class MaxLtv(TypedDict):
-    threshold: float
-    """
-    Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)
-    """
-
-class CovenantTypeMaxLtv(TypedDict):
-    """
-    Maximum loan-to-value ratio (debt / asset value, as a decimal e.g. 0.65)
-    """
-
-    max_ltv: MaxLtv
-
-class MinDebtYield(TypedDict):
-    threshold: float
-    """
-    Minimum required debt yield (decimal, e.g. `0.09` for 9%)
-    """
-
-class CovenantTypeMinDebtYield(TypedDict):
-    """
-    Minimum debt yield ratio (NOI / debt, as a decimal e.g. 0.09)
-    """
-
-    min_debt_yield: MinDebtYield
 
 class CreditAssessmentConfig(TypedDict):
     """
@@ -848,6 +563,53 @@ class CreditAssessmentPointDict(TypedDict):
     Total liquidity (cash plus undrawn revolver availability) at this period.
     """
 
+class CreditMappingDict(TypedDict):
+    """
+    Maps node IDs for credit underwriting analysis.
+
+    Used by [`super::suites::credit_underwriting_checks`] to build leverage,
+    coverage, cash-flow, and trend checks. Unknown JSON keys are rejected, so
+    a misspelled optional key fails instead of silently disabling its check.
+    """
+
+    cash_burn_node: NotRequired[Id | None]
+    """
+    Monthly cash burn node (for liquidity runway).
+    """
+    cash_node: NotRequired[Id | None]
+    """
+    Cash / liquidity node.
+    """
+    config: NotRequired[CheckConfig]
+    """
+    Comparison and reporting policy of the suite. Identities are compared
+    exactly unless a tolerance is stated here.
+    """
+    coverage_min_warn: NotRequired[float | None]
+    """
+    Minimum coverage ratio that triggers a warning; defaults to `1.5`.
+    """
+    debt_node: Id
+    """
+    Total debt node.
+    """
+    ebitda_node: Id
+    """
+    EBITDA node.
+    """
+    fcf_node: NotRequired[Id | None]
+    """
+    Free cash flow node.
+    """
+    interest_expense_node: Id
+    """
+    Interest expense node.
+    """
+    leverage_warn: NotRequired[tuple[float, float] | list[float] | None]
+    """
+    `(min, max)` leverage warning range; defaults to `(0.0, 6.0)`.
+    """
+
 CreditMeasure: TypeAlias = Literal[
     "cash_dscr",
     "cash_and_pik_dscr",
@@ -890,6 +652,25 @@ class CreditMeasureCoverage(TypedDict):
     Number of requested periods where applicable coverage could not be verified.
     """
 
+class CreditMeasureValueMeasured(TypedDict):
+    """
+    Complete monetary operands and calculated ratio.
+    """
+
+    denominator: Money
+    """
+    Positive denominator in reporting currency.
+    """
+    numerator: Money
+    """
+    Signed numerator in reporting currency.
+    """
+    ratio: float
+    """
+    Unitless ratio, where 1.5 represents 1.5x or 150%.
+    """
+    status: Literal["measured"]
+
 class CreditMeasureValueInapplicable(TypedDict):
     """
     The specifically measured denominator was exactly zero.
@@ -907,6 +688,50 @@ class CreditMeasureValueUnavailable(TypedDict):
     Specific input or exposure admission evidence that is missing.
     """
     status: Literal["unavailable"]
+
+CreditMeasureValue: TypeAlias = (
+    CreditMeasureValueMeasured | CreditMeasureValueInapplicable | CreditMeasureValueUnavailable
+)
+"""
+Typed result for one measure and period, retaining reasons for missing or zero debt service.
+"""
+
+class CreditReferenceValue(TypedDict):
+    """
+    Identified collateral or enterprise value matched to a particular closing date and debt scope.
+    """
+
+    amount: Money
+    """
+    Positive value of the specified collateral or enterprise in reporting currency.
+    """
+    date: DateWire
+    """
+    Reported calendar close matched to an exact model period.
+    """
+    measure: CreditMeasure
+    """
+    Basis supported by the evidence. Use LoanToValue for collateral and DebtToEnterpriseValue for enterprise value.
+    """
+    source_id: str
+    """
+    Identifier of the underlying valuation and its direct scope evidence.
+    """
+
+class CreditScoringModelAltmanZ(TypedDict):
+    """
+    Original Altman Z-score for public manufacturing companies.
+    """
+
+    as_of: DateWire
+    """
+    Date of market capitalization, matching the selected financial close.
+    """
+    market_equity: Money
+    """
+    Dated equity market capitalization in the statement currency.
+    """
+    model: Literal["altman_z"]
 
 class CreditScoringModelAltmanZPrime(TypedDict):
     """
@@ -936,346 +761,231 @@ class CreditScoringModelZmijewski(TypedDict):
 
     model: Literal["zmijewski"]
 
-Currency: TypeAlias = (
-    _host_Currency
-    | Literal[
-        "AED",
-        "AFN",
-        "ALL",
-        "AMD",
-        "ANG",
-        "AOA",
-        "ARS",
-        "AUD",
-        "AWG",
-        "AZN",
-        "BAM",
-        "BBD",
-        "BDT",
-        "BGN",
-        "BHD",
-        "BIF",
-        "BMD",
-        "BND",
-        "BOB",
-        "BRL",
-        "BSD",
-        "BTN",
-        "BWP",
-        "BYN",
-        "BZD",
-        "CAD",
-        "CDF",
-        "CHF",
-        "CLF",
-        "CLP",
-        "CNY",
-        "COP",
-        "CRC",
-        "CUC",
-        "CUP",
-        "CVE",
-        "CZK",
-        "DJF",
-        "DKK",
-        "DOP",
-        "DZD",
-        "EGP",
-        "ERN",
-        "ETB",
-        "EUR",
-        "FJD",
-        "FKP",
-        "GBP",
-        "GEL",
-        "GHS",
-        "GIP",
-        "GMD",
-        "GNF",
-        "GTQ",
-        "GYD",
-        "HKD",
-        "HNL",
-        "HRK",
-        "HTG",
-        "HUF",
-        "IDR",
-        "ILS",
-        "INR",
-        "IQD",
-        "IRR",
-        "ISK",
-        "JMD",
-        "JOD",
-        "JPY",
-        "KES",
-        "KGS",
-        "KHR",
-        "KMF",
-        "KPW",
-        "KRW",
-        "KWD",
-        "KYD",
-        "KZT",
-        "LAK",
-        "LBP",
-        "LKR",
-        "LRD",
-        "LSL",
-        "LYD",
-        "MAD",
-        "MDL",
-        "MGA",
-        "MKD",
-        "MMK",
-        "MNT",
-        "MOP",
-        "MRU",
-        "MUR",
-        "MVR",
-        "MWK",
-        "MXN",
-        "MYR",
-        "MZN",
-        "NAD",
-        "NGN",
-        "NIO",
-        "NOK",
-        "NPR",
-        "NZD",
-        "OMR",
-        "PAB",
-        "PEN",
-        "PGK",
-        "PHP",
-        "PKR",
-        "PLN",
-        "PYG",
-        "QAR",
-        "RON",
-        "RSD",
-        "RUB",
-        "RWF",
-        "SAR",
-        "SBD",
-        "SCR",
-        "SDG",
-        "SEK",
-        "SGD",
-        "SHP",
-        "SLE",
-        "SLL",
-        "SOS",
-        "SRD",
-        "SSP",
-        "STN",
-        "SYP",
-        "SZL",
-        "THB",
-        "TJS",
-        "TMT",
-        "TND",
-        "TOP",
-        "TRY",
-        "TTD",
-        "TWD",
-        "TZS",
-        "UAH",
-        "UGX",
-        "USD",
-        "UYU",
-        "UZS",
-        "VED",
-        "VES",
-        "VND",
-        "VUV",
-        "WST",
-        "XAF",
-        "XCD",
-        "XCG",
-        "XOF",
-        "XPF",
-        "YER",
-        "ZAR",
-        "ZMW",
-        "ZWG",
-        "ZWL",
-    ]
+CreditScoringModel: TypeAlias = (
+    _host_CreditScoringModel
+    | CreditScoringModelAltmanZ
+    | CreditScoringModelAltmanZPrime
+    | CreditScoringModelAltmanZDoublePrime
+    | CreditScoringModelAltmanEm
+    | CreditScoringModelZmijewski
 )
 """
-ISO 4217 currency enumeration
+Elected statistical credit model and any matching market-equity observation.
 """
 
-class CurvePctParams(TypedDict):
+class DcfInputsDict(TypedDict):
     """
-    Parameters of [`ForecastSpec::CurvePct`].
+    Headline DCF assumptions of [`evaluate_dcf`](crate::analysis::evaluate_dcf): discount rate, terminal value,
+    cash-flow node and optional net-debt override.
+
+    The serde form is the host input of `evaluate_dcf`: `wacc` and
+    `terminal_value` are required, `ufcf_node` defaults to
+    [`DEFAULT_UFCF_NODE`] and `net_debt_override` to `None`; an unknown field
+    is rejected. For example
+    `{"wacc": 0.10, "terminal_value": {"type": "gordon_growth", "stable_growth_rate": 0.02}}`.
     """
 
-    curve: list[float]
+    net_debt_override: NotRequired[float | None]
     """
-    Growth rate per forecast period as decimals, one per period in order.
+    Flat net-debt amount in model currency used instead of the
+    model-derived equity bridge; `None` (the default) derives net debt
+    from the model's debt and cash.
     """
-    max: NotRequired[float | None]
+    terminal_value: TerminalValueSpec
     """
-    Upper bound clamped onto generated values, in the line's base units.
+    Terminal-value convention applied after the explicit forecast period.
     """
-    min: NotRequired[float | None]
+    ufcf_node: NotRequired[str]
     """
-    Lower bound clamped onto generated values, in the line's base units.
+    Node id containing monetary unlevered free cash flow for forecast
+    periods (default [`DEFAULT_UFCF_NODE`], `"ufcf"`).
     """
-    start: NotRequired[float | None]
+    wacc: float
     """
-    Level at the opening of the forecast suffix, in the series' own units.
-    When omitted, the value of the slot immediately before the suffix is
-    the base.
+    Weighted average cost of capital as a decimal (`0.10` means `10%`).
     """
 
-DateWire: TypeAlias = datetime.date | str
+class DcfMultipleShocksAbsolute(TypedDict):
+    """
+    Apply positive differences measured in multiple turns.
+    """
+
+    high: DecimalWire
+    """
+    Difference from baseline to the higher multiple in turns.
+    """
+    kind: Literal["absolute"]
+    low: DecimalWire
+    """
+    Difference from baseline to the lower multiple in turns.
+    """
+
+class DcfMultipleShocksRelative(TypedDict):
+    """
+    Apply positive fractions of the nonzero baseline multiple.
+    """
+
+    high: DecimalWire
+    """
+    Proportion of baseline added to it.
+    """
+    kind: Literal["relative"]
+    low: DecimalWire
+    """
+    Proportion of baseline subtracted from it.
+    """
+
+DcfMultipleShocks: TypeAlias = DcfMultipleShocksAbsolute | DcfMultipleShocksRelative
 """
-ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
+Explicit low and high directions for an enterprise exit multiple.
 """
 
-DayCount: TypeAlias = (
-    _host_DayCount
-    | Literal[
-        "one_one",
-        "act_360",
-        "act_365f",
-        "act_365l",
-        "30_360",
-        "30_360_isda",
-        "30e_360",
-        "30e_360_isda",
-        "30_360_it",
-        "nl_365",
-        "act_act",
-        "act_act_isma",
-        "act_act_afb",
-        "bus_252",
-    ]
-)
-"""
-Supported day-count conventions with industry-standard definitions.
+class DcfOptionsDict(TypedDict):
+    """
+    Optional configuration for DCF valuation beyond the core WACC/terminal parameters.
 
-Each variant implements a specific day count convention as defined by
-ISDA, ICMA, or local market conventions. The conventions determine how
-interest accrues between payment dates.
+    Percentage-style inputs use decimal form, so `0.10` means `10%`.
+    Every field is optional. Missing fields take their defaults and unknown
+    fields are rejected. Elect a stable-growth ceiling in [`DcfProjection`].
+    """
 
-The variant docs are deliberately short: they are published verbatim as the
-`description` of each wire value in the `common/1/day_count` JSON Schema,
-which every instrument contract inlines. Each one carries the convention
-name, its defining rule and its standards citation. Formulas, market usage
-and worked examples live in the sections below.
+    equity_bridge: NotRequired[EquityBridge | None]
+    """
+    Structured equity bridge; when `Some` it is used as-is and the model's
+    debt/cash (and any net-debt override) are not consulted.
+    """
+    exit_multiple_metric_node: NotRequired[str | None]
+    """
+    Statement flow node whose complete trailing calendar year supplies the
+    [`TerminalValueSpec::ExitMultiple`] metric (default: `None`).
 
-# Standards References
+    When `Some`, sum contiguous actual and forecast periods over the year ending
+    at the last forecast boundary. Values must be finite and monetary. Missing
+    history or a partial boundary requires an explicit annual metric. When `None`, the
+    spec's explicit `terminal_metric` is used. Ignored for Gordon
+    Growth and H-Model terminals.
+    """
+    mid_year_convention: NotRequired[bool]
+    """
+    Enable mid-year discounting convention (default: false).
+    """
+    shares_outstanding: NotRequired[float | None]
+    """
+    Basic shares outstanding for per-share value.
+    """
+    valuation_discounts: NotRequired[ValuationDiscounts | None]
+    """
+    Private company valuation discounts (DLOM, DLOC).
 
-Implementations follow:
-- **ISDA**: 2006 ISDA Definitions, Section 4.16.
-  `docs/REFERENCES.md#isda-2006-definitions`
-- **ICMA**: ICMA Rule Book, Rule 251. `docs/REFERENCES.md#icma-rule-book`
-- **ISMA** (1999). "Recommendations for Accrued Interest Calculations."
-- **SIA/PSA**: Standard Securities Calculation Methods (SIA Standard Formulas)
-- **ISO**: ISO 20022 Day Count Fraction Codes
+    Discounts apply after the DCF EV-to-equity bridge. The reported DCF
+    enterprise value remains pre-discount and will not reconcile to
+    discounted equity value plus net debt when discounts are present.
+    """
 
-# Formulas
+class DcfPathQuantile(TypedDict):
+    """
+    Same-currency values at an elected Monte Carlo quantile.
+    """
 
-The 30/360 family shares one day-count formula and differs only in how the
-day-of-month values are adjusted:
+    enterprise_value: Money
+    """
+    R-7 enterprise-value sample quantile.
+    """
+    equity_value: Money
+    """
+    R-7 common-equity sample quantile.
+    """
+    probability: float
+    """
+    Requested probability as a fraction between zero and one.
+    """
 
-```text
-Days = 360(Y₂ - Y₁) + 30(M₂ - M₁) + (D₂' - D₁')
-year_fraction = Days / 360
+class DcfPathValue(TypedDict):
+    """
+    One sampled company valuation, with the original Monte Carlo path identity.
+    """
 
-Thirty360 (fixed US 30U/360 EOM):
-  D₁' = 30   if D₁ is 31 or last day of February
-  D₂' = 30   if D₂ is 31 and D₁' = 30
-  D₂' = 30   if D₂ is last day of Feb and D₁ is last day of Feb
+    enterprise_value: Money
+    """
+    Enterprise value in reporting currency.
+    """
+    equity_value: Money
+    """
+    Common equity value after bridge and discounts.
+    """
+    path_id: int
+    """
+    Zero-based path identity shared by all sampled cash flows.
+    """
 
-Thirty360Isda (ISDA bond basis, §4.16(f)):
-  D₁' = min(D₁, 30)
-  D₂' = 30   if D₂ is 31 and D₁' = 30
+class DcfPeriodRow(TypedDict):
+    """
+    One explicit forecast period of a DCF: the flow and how it was discounted.
 
-ThirtyE360 (ISDA §4.16(g)):
-  D₁' = min(D₁, 30)
-  D₂' = min(D₂, 30)
+    Amounts are unrounded `f64` values in the model currency of the owning
+    [`CorporateValuationResult`].
+    """
 
-ThirtyE360Isda (ISDA §4.16(h)):
-  D₁' = 30   if D₁ is the last day of its month (incl. end of February)
-  D₂' = 30   if D₂ is 31, or if D₂ is the last day of February and the
-             period does not end on the termination (maturity) date
+    date: DateWire
+    """
+    Date the flow is discounted from: the last day of the period.
+    """
+    discount_factor: float
+    """
+    Discount factor `(1 + wacc)^-discount_years` (unitless).
+    """
+    discount_years: float
+    """
+    Discounting tenor in years: ACT/365.25 from the valuation date to
+    `date`, less half the average flow spacing (floored at zero) under the
+    mid-year convention.
+    """
+    free_cash_flow: float
+    """
+    Unlevered free cash flow of the period, in the model currency.
+    """
+    period_id: PeriodId
+    """
+    Statement period the flow was read from.
+    """
+    present_value: float
+    """
+    Present value `free_cash_flow / (1 + wacc)^discount_years`, in the
+    model currency.
+    """
 
-Thirty360It (QuantLib `Thirty360::Italian`):
-  D₁' = 30   if D₁ is 31 or (month is February and D₁ > 27)
-  D₂' = 30   if D₂ is 31 or (month is February and D₂ > 27)
-```
+class DcfRateShocks(TypedDict):
+    """
+    Decimal-rate distances in the low and high directions from an admitted rate.
+    """
 
-- **`Thirty360` versus `Thirty360Isda`**: `Thirty360` is the fixed US
-  30U/360 EOM algorithm with its paired February month-end rule (QuantLib
-  `Thirty360::USA`); it is not `30/360 PSA`, which lacks the paired end
-  adjustment. `Thirty360Isda` is ISDA 2006 §4.16(f) bond basis without any
-  February rule (QuantLib `Thirty360::BondBasis`). They differ for periods
-  that start or end on the last day of February.
-- **`ThirtyE360Isda` termination-date exception**: ISDA §4.16(h) keeps D₂
-  unadjusted when the period ends on the termination date and that date is
-  the last day of February. [`DayCountContext::end_is_termination_date`]
-  must be explicit for this convention: `Some(true)` when the
-  chronologically later endpoint is the contractual termination date,
-  `Some(false)` otherwise. QuantLib's `Thirty360::ISDA` is this convention.
-- **`Thirty360It`** is distinct from US 30U/360 EOM (February EOM only when both
-  ends are February EOM) and from 30E/360 (no February-after-27 rule).
+    high: DecimalWire
+    """
+    Positive difference from the baseline to the requested higher rate.
+    """
+    low: DecimalWire
+    """
+    Positive difference from the baseline to the requested lower rate.
+    """
 
-The actual-day conventions:
+class DcfSensitivityEndpointPriced(TypedDict):
+    """
+    Requested endpoint that can be priced on the baseline statement run.
+    """
 
-- **`Act365L`** (ISDA, A009): requires the enclosing calculation period
-  `coupon_period` in [`DayCountContext`]; no frequency is needed. The
-  denominator is 366 if that period's end date is in a leap year, else
-  365, for every coupon frequency. Partial accrual keeps the enclosing
-  coupon's denominator.
-  Accrual dates outside that coupon are rejected; sum separate coupon
-  slices for calculations spanning multiple coupon periods. This is **not**
-  ACT/ACT AFB, which uses a sub-period splitting algorithm; use
-  [`DayCount::ActActAfb`] for AFB / Actual/Actual Euro.
-- **`Nl365`**: counts the actual calendar days in `(start, end]` and removes
-  every February 29 that falls in the period, so a full leap year still
-  yields exactly 1.0.
-- **`ActAct`** (ISDA): split the period at calendar-year boundaries, take
-  (days in segment) / (days in that year) for each segment, and sum.
-- **`ActActIsma`** (ICMA): single-period contained ICMA fraction
-  `actual_days(start, end) / (coupons_per_year * actual_days(coupon_period))`.
-  Requires both `frequency` (`1M`, `2M`, `3M`, `4M`, `6M`, `12M` or `1Y`)
-  and the enclosing unadjusted nominal `coupon_period` in
-  [`DayCountContext`]; spans crossing nominal coupon boundaries must be
-  sliced by the schedule builder before calling `year_fraction`.
-- **`ActActAfb`** (QuantLib `ActualActual::AFB`): walk whole years
-  **backwards from `end`** until the candidate is before `start`; each
-  accepted year-step adds `1.0`. A year-step that lands on 28 February of a
-  leap year is bumped to 29 February. The residual fraction is
-  `days(start, residual_end) / den`, where `den` is 366 if 29 February lies
-  in `[start, residual_end)`, else 365. No [`DayCountContext`] is required.
-- **`Bus252`**: requires `calendar` in [`DayCountContext`] and counts its
-  business days in `[start, end)` through
-  [`HolidayCalendar::count_business_days`](crate::dates::HolidayCalendar::count_business_days).
-  Built-in calendars answer from a cached per-year prefix count; custom
-  calendars scan each calendar day unless they override the count. A count
-  outside `0..=elapsed days` is an error.
-- **`OneOne`**: inflation fixed legs compound across annual periods using
-  this convention. Empty intervals return zero and reversed intervals are
-  rejected, as for all day counts in this API.
-
-# Usage
-
-| Convention | Standard for |
-| --- | --- |
-| `Act360` | USD and EUR money markets, short-term rate derivatives (SOFR, €STR), FX swaps and forwards |
-| `Act365F` | GBP money markets (SONIA), cable (GBP/USD) FX, some Commonwealth bond markets |
-| `Act365L` | GBP floating-rate notes, some European bond markets |
-| `Thirty360` | US corporate bonds, US municipal bonds, US agency debt |
-| `ThirtyE360` | Eurobonds, international bonds, some interest rate swaps |
-| `Nl365` | Some Canadian money-market and mortgage instruments, legacy systems that ignore leap days |
-| `ActAct` | US Treasury bonds, USD and EUR swap fixed legs, government bonds in many markets |
-| `ActActIsma` | International bonds with regular coupons, Eurobonds, ICMA-governed securities |
-| `Bus252` | BRL-denominated instruments (ANBIMA), some equity derivatives and variance swaps |
-"""
+    change: Money
+    """
+    Signed difference from baseline enterprise value in the same currency.
+    """
+    enterprise_value: Money
+    """
+    Repriced enterprise value in the baseline model currency.
+    """
+    level: float
+    """
+    Requested parameter level, in decimal rates or multiple turns.
+    """
+    status: Literal["priced"]
 
 class DcfSensitivityEndpointUnavailable(TypedDict):
     """
@@ -1292,6 +1002,13 @@ class DcfSensitivityEndpointUnavailable(TypedDict):
     """
     status: Literal["unavailable"]
 
+DcfSensitivityEndpoint: TypeAlias = (
+    _host_DcfSensitivityEndpoint | DcfSensitivityEndpointPriced | DcfSensitivityEndpointUnavailable
+)
+"""
+An explicitly requested corporate DCF sensitivity endpoint.
+"""
+
 class DcfSensitivityGridSpecDict(TypedDict):
     """
     Explicit axes for an enterprise-value sensitivity grid.
@@ -1305,6 +1022,60 @@ class DcfSensitivityGridSpecDict(TypedDict):
     """
     Annual effective WACC decimal rates, in row order.
     """
+
+class DcfSensitivityPairDict(TypedDict):
+    """
+    The two independent directions for a named corporate DCF parameter.
+    """
+
+    high: DcfSensitivityEndpoint
+    """
+    Endpoint at the requested higher parameter level.
+    """
+    low: DcfSensitivityEndpoint
+    """
+    Endpoint at the requested lower parameter level.
+    """
+    parameter_id: str
+    """
+    Canonical name of the parameter changed by this pair.
+    """
+
+class DcfShockReportDict(TypedDict):
+    """
+    Ranked DCF sensitivity pairs preserving unavailable endpoints.
+    """
+
+    baseline_enterprise_value: Money
+    """
+    Enterprise value at the original WACC and terminal assumptions.
+    """
+    pairs: list[DcfSensitivityPair]
+    """
+    Complete pairs ranked by absolute swing, then identifier.
+    Pairs with an unavailable endpoint follow complete pairs.
+    """
+
+class DcfTerminalShocksStableGrowth(TypedDict):
+    """
+    Shock stable growth while holding high growth and half-life fixed.
+    """
+
+    parameter: Literal["stable_growth"]
+    shocks: DcfRateShocks
+
+class DcfTerminalShocksExitMultiple(TypedDict):
+    """
+    Shock the exit multiple while holding the same enterprise metric fixed.
+    """
+
+    parameter: Literal["exit_multiple"]
+    shocks: DcfMultipleShocks
+
+DcfTerminalShocks: TypeAlias = DcfTerminalShocksStableGrowth | DcfTerminalShocksExitMultiple
+"""
+Terminal dimension selected for fixed-statement DCF sensitivity.
+"""
 
 DebtInstrumentKind: TypeAlias = Literal[
     "bond",
@@ -1325,16 +1096,29 @@ DebtRateKind: TypeAlias = Literal["fixed", "floating"]
 Rate structure classification of a debt tranche.
 """
 
-DecimalWire: TypeAlias = Decimal | str
-"""
-Exact decimal encoded only as a JSON string.
+class DebtRateMix(TypedDict):
+    """
+    Fixed, floating, and interest-rate-hedged composition of the debt stack.
+    """
 
-Restoration routes through [`crate::decimal::parse_decimal`], the single
-exact text-admission rule: JSON numbers, malformed text and inexact values
-are rejected rather than rounded. Serialization writes canonical
-fixed-point text with trailing zeros removed and signed zero normalized
-(`"1.5"`, `"0"`), never scientific notation.
-"""
+    fixed_and_hedged_share: NotRequired[float | None]
+    """
+    `(fixed_debt + min(floating_debt, hedged_notional)) / total_debt` as a
+    decimal in `[0, 1]`; `None` when `total_debt` is not positive.
+    """
+    fixed_debt: Money
+    """
+    Total reporting-currency balance of fixed-rate debt tranches.
+    """
+    floating_debt: Money
+    """
+    Total reporting-currency balance of floating-rate debt tranches.
+    """
+    hedged_notional: Money
+    """
+    Active pay-fixed swap and interest-rate cap notional in the reporting
+    currency as of the reporting period close.
+    """
 
 class DependencyTreeDict(TypedDict):
     """
@@ -1404,108 +1188,6 @@ class DimensionScore(TypedDict):
     Z-score of the subject's Y relative to the peer distribution
     (raw, before the direction convention is applied).
     """
-
-class DistributionParams(TypedDict):
-    """
-    Parameters of [`ForecastSpec::Normal`] and [`ForecastSpec::LogNormal`].
-    """
-
-    correlation: NotRequired[float | None]
-    """
-    Correlation with `correlation_with`, in [-1, 1]; Monte Carlo evaluation only.
-    """
-    correlation_with: NotRequired[str | None]
-    """
-    Node whose shocks this one correlates with; Monte Carlo evaluation only.
-    """
-    max: NotRequired[float | None]
-    """
-    Upper bound clamped onto generated values, in the line's base units.
-    """
-    mean: float
-    """
-    Mean shock per period, as the method applies it.
-    """
-    min: NotRequired[float | None]
-    """
-    Lower bound clamped onto generated values, in the line's base units.
-    """
-    seed: str
-    """
-    Random seed; the same seed reproduces the same path.
-    """
-    start: NotRequired[float | None]
-    """
-    Level at the opening of the forecast suffix, in the series' own units.
-    When omitted, the value of the slot immediately before the suffix is
-    the base.
-    """
-    std_dev: float
-    """
-    Standard deviation of the shock per period; non-negative.
-    """
-
-class StressedApproximation(TypedDict):
-    asset_correlation: float
-    """
-    Asset correlation (rho). Typical: 0.10-0.24 per Basel.
-    """
-    lgd_sensitivity: float
-    """
-    LGD sensitivity to systematic factor. Typical: 0.3-0.5.
-    """
-    stress_quantile: float
-    """
-    Stress quantile for downturn scenario. Typical: 0.999 (99.9th percentile).
-    """
-
-class DownturnMethodStressedApproximation(TypedDict):
-    """
-    Proprietary stressed-LGD approximation (mean plus a multiple of the
-    Bernoulli standard deviation).
-
-    ```text
-    LGD_downturn = LGD_base + sensitivity * sqrt(asset_correlation)
-                 * Phi_inv(stress_quantile) * sqrt(LGD_base * (1 - LGD_base))
-      ```
-
-    `sqrt(LGD_base * (1 - LGD_base))` is the standard deviation of a
-    Bernoulli loss indicator with mean `LGD_base`. The adjustment captures
-    the systematic component heuristically: in downturns, recoveries fall
-    because the same macro factor driving defaults also depresses asset
-    values.
-
-    This is *not* the Frye-Jacobs (2012) model (whose LGD function is
-    `cLGD = Φ(Φ⁻¹(cDR) − k) / cDR`); Frye & Jacobs (2012) is related
-    literature only. See the module-level Methodology Note.
-    """
-
-    stressed_approximation: StressedApproximation
-
-class RegulatoryFloor(TypedDict):
-    add_on: float
-    """
-    Flat add-on over base LGD. Typical: 0.05-0.10 (5-10pp).
-    """
-    floor: float
-    """
-    Absolute LGD floor. Typical: 0.10 for secured, 0.25 for unsecured.
-    """
-
-class DownturnMethodRegulatoryFloor(TypedDict):
-    """
-    Regulatory floor: LGD_downturn = max(LGD_base + add_on, floor).
-
-    Basel III mandates that downturn LGD cannot fall below certain floors.
-    The add-on is a flat increment over the base LGD.
-    """
-
-    regulatory_floor: RegulatoryFloor
-
-DownturnMethod: TypeAlias = DownturnMethodStressedApproximation | DownturnMethodRegulatoryFloor
-"""
-Method for computing downturn LGD from base (through-the-cycle) LGD.
-"""
 
 class EclBucket(TypedDict):
     """
@@ -1586,44 +1268,27 @@ class EclScenarioMeasurementUnavailable(TypedDict):
     """
     status: Literal["unavailable"]
 
-class EquityBridgeDict(TypedDict):
+class ExplanationStep(TypedDict):
     """
-    Structured equity bridge for converting Enterprise Value to Equity Value.
-
-    Standard professional bridge:
-    ```text
-    Equity = EV - Total Debt + Cash - Preferred Equity - Minority Interest
-             + Non-Operating Assets + Σ(other adjustments)
-    ```
-
-    Every [`DiscountedCashFlow`] carries one; a flat net-debt deduction is
-    written as `EquityBridge { total_debt, cash, ..Default::default() }`.
+    Step in a calculation breakdown.
     """
 
-    cash: NotRequired[float]
+    component: str
     """
-    Cash and cash equivalents.
+    Component identifier (e.g., "revenue")
     """
-    minority_interest: NotRequired[float]
+    operation: NotRequired[str | None]
     """
-    Non-controlling (minority) interests.
+    Sign with which the component enters the formula: `"+"` or `"-"`.
+
+    Set only when the formula is a pure sum/difference of references, in
+    which case the signed step values sum to the explained value; unset
+    for any other formula.
     """
-    non_operating_assets: NotRequired[float]
+    value: NonFiniteF64Wire
     """
-    Non-operating assets (excess cash, investments, real estate, etc.).
-    """
-    other_adjustments: NotRequired[list[tuple[str, float] | list[str | float]]]
-    """
-    Named adjustments (e.g., unfunded pension, contingent liabilities).
-    Positive values increase equity; negative values decrease it.
-    """
-    preferred_equity: NotRequired[float]
-    """
-    Preferred stock at liquidation preference.
-    """
-    total_debt: NotRequired[float]
-    """
-    Total interest-bearing debt.
+    Value of the component; non-finite values serialize as `"nan"`,
+    `"inf"` or `"-inf"`.
     """
 
 ExtremeKind: TypeAlias = Literal["min", "max"]
@@ -1631,137 +1296,141 @@ ExtremeKind: TypeAlias = Literal["min", "max"]
 Direction of an extreme over a multi-period horizon target.
 """
 
-ForecastBootstrapMode: TypeAlias = Literal["growth", "diff"]
-"""
-What a bootstrap resamples from its historical series.
-"""
-
-ForecastFadeShape: TypeAlias = Literal["linear", "geometric", "exponential"]
-"""
-Path of a fade to target.
-"""
-
-class ForecastSpecForwardFill(TypedDict):
+class ForecastMetricsDict(TypedDict):
     """
-    Carry the last value forward.
+    Forecast accuracy metrics.
     """
 
-    method: Literal["forward_fill"]
-    params: NotRequired[BoundsParams]
+    mae: NonFiniteF64Wire
+    """
+    Mean Absolute Error: average of |actual - forecast|
 
-class ForecastSpecCurvePct(TypedDict):
+    Interpretation: Average magnitude of errors in the same units as the data.
+    Lower is better. Not sensitive to outliers.
     """
-    Compound a different growth rate each period.
+    mape: NotRequired[float | None]
     """
+    Mean Absolute Percentage Error: average of |actual - forecast| / |actual| × 100
 
-    method: Literal["curve_pct"]
-    params: CurvePctParams
+    Interpretation: Average error as a percentage. Scale-independent.
+    Be cautious when actual values are near zero (can produce extreme values).
+    The implementation treats `|actual| < ZERO_TOLERANCE` as a zero-weight
+    term and excludes that sample from both the numerator and the count;
+    [`ForecastMetrics::mape_effective_n`] records how many samples were
+    used so callers can tell a low MAPE from a MAPE that was computed on
+    very few points. Very small non-zero actuals can still dominate the
+    metric. If `mape_effective_n == 0`, `mape` is `None`; prefer
+    [`ForecastMetrics::smape`] in that case.
+    Lower is better.
+    """
+    mape_effective_n: int
+    """
+    Number of samples that actually contributed to MAPE (i.e. had
+    `|actual| >= ZERO_TOLERANCE`). Always `<= n`.
+    """
+    n: int
+    """
+    Number of data points used in the calculation
+    """
+    rmse: NonFiniteF64Wire
+    """
+    Root Mean Squared Error: sqrt(average((actual - forecast)²))
 
-class ForecastSpecNormal(TypedDict):
+    Interpretation: Penalizes larger errors more heavily than MAE.
+    Same units as the data. Always >= MAE.
+    Lower is better.
     """
-    Sample an additive random walk.
+    smape: NotRequired[float | None]
     """
+    Symmetric Mean Absolute Percentage Error:
+    `mean( |a - f| / ((|a| + |f|) / 2) ) × 100`.
 
-    method: Literal["normal"]
-    params: DistributionParams
-
-class ForecastSpecLogNormal(TypedDict):
-    """
-    Sample a multiplicative random walk for positive values.
-    """
-
-    method: Literal["log_normal"]
-    params: DistributionParams
-
-class ForecastStream(TypedDict):
-    """
-    Replay provenance of one stochastic forecast node in a single run.
-
-    The generator is the shared PCG64 started at `state` on stream `stream`
-    (`Pcg64Rng::new_with_stream(state, stream)`). Both are derived from the
-    versioned key: the key version, the configured seed, the node and the
-    single-run mode. Unsigned 64-bit values are decimal strings in JSON.
-    """
-
-    node_id: str
-    """
-    The stochastic forecast node.
-    """
-    seed: str
-    """
-    The forecast method's exact configured seed.
-    """
-    state: str
-    """
-    Effective PCG64 starting state.
-    """
-    stream: str
-    """
-    Effective PCG64 stream selector.
-    """
-    stream_version: int
-    """
-    Version of the mapping from the key to the stream.
+    Bounded in `[0, 200]` for available observations. Preferred over MAPE
+    when the actual series contains zeros or near-zeros. Terms whose
+    denominator is below `ZERO_TOLERANCE` are skipped. Returns `None` when
+    every denominator is below that threshold.
     """
 
-ForecastTrendMethod: TypeAlias = Literal["linear", "exponential", "moving_average"]
-"""
-Trend model of a time-series forecast.
-"""
-
-FormulaCheckMode: TypeAlias = Literal["predicate", "residual"]
-"""
-How a formula check judges its formula.
-"""
-
-class FutureBreach(TypedDict):
+class FreeRentWindowSpecDict(TypedDict):
     """
-    A projected covenant breach.
+    Free rent (concession) window that zeros out rent for `periods` starting at `start`.
     """
 
-    breach_date: DateWire
+    periods: int
     """
-    Date of the breach
+    Number of model periods of free rent.
     """
-    breach_probability: float
+    start: PeriodId
     """
-    Probability of breach (if stochastic)
-    """
-    covenant_description: str
-    """
-    Human-readable covenant description.
-    """
-    covenant_id: str
-    """
-    Stable covenant instance identifier.
-    """
-    headroom: NotRequired[float | None]
-    """
-    Headroom (negative means breach), if meaningful and finite.
-    """
-    headroom_raw: NotRequired[float | None]
-    """
-    Signed cushion in the metric's own units when numerically meaningful.
-    """
-    projected_value: NotRequired[float | None]
-    """
-    Projected value, if finite.
-    """
-    threshold: float
-    """
-    Threshold value
+    Period (inclusive) when free rent starts.
     """
 
-FxConversionRecord = TypedDict(
-    "FxConversionRecord",
-    {
-        "date": DateWire,
-        "from": Currency,
-        "rate": float,
-        "source": str,
-        "to": Currency,
-    },
-)
+class GoalSeekDriverCell(TypedDict):
+    """
+    Single explicit editable assumption cell in a forecast period.
+    """
+
+    kind: Literal["cell"]
+    node: str
+    """
+    Exact node identifier in the prepared financial statement.
+    """
+    period: PeriodId
+    """
+    Existing forecast period identifier.
+    """
+
+class GoalSeekResult(TypedDict):
+    """
+    Outcome of a `goal_seek` solve.
+    """
+
+    achieved_value: AmountOrScalar
+    """
+    Target observed in a fresh run at the returned driver.
+    """
+    driver_tolerance: float
+    """
+    Root tolerance in driver units.
+    """
+    evaluations: int
+    """
+    Total statement evaluations, including original admission and fresh verification.
+    """
+    market_hash: str
+    """
+    Fingerprint of the market snapshot at the verified solution.
+    """
+    model: NotRequired[FinancialModelSpec | None]
+    """
+    Verified runnable copy when requested.
+    """
+    original_run: RunProvenance
+    """
+    Provenance for the input statement run.
+    """
+    residual: AmountOrScalar
+    """
+    Achieved target less requested target, in target units.
+    """
+    solved_run: RunProvenance
+    """
+    Provenance for the fresh run at the reported typed driver.
+    """
+    solved_value: AmountOrScalar
+    """
+    Exact reported driver in its native units (node units for `Cell` and
+    `Absolute`/`Additive` paths; scalar percentage for `MultiplicativePct`;
+    scalar basis points for `CurveParallelBp`).
+    """
+    target_tolerance: AmountOrScalar
+    """
+    Elected absolute tolerance in target units.
+    """
+    target_value: AmountOrScalar
+    """
+    Requested amount or scalar in target units.
+    """
 
 class GoalSeekSearchBracket(TypedDict):
     """
@@ -1810,53 +1479,44 @@ GoalSeekSearch: TypeAlias = GoalSeekSearchBracket | GoalSeekSearchBounded
 Caller-elected policy for finding the root bracket in driver units.
 """
 
-class GrowthPctParams(TypedDict):
+class GoalSeekTargetCell(TypedDict):
     """
-    Parameters of [`ForecastSpec::GrowthPct`].
-    """
-
-    max: NotRequired[float | None]
-    """
-    Upper bound clamped onto generated values, in the line's base units.
-    """
-    min: NotRequired[float | None]
-    """
-    Lower bound clamped onto generated values, in the line's base units.
-    """
-    rate: float
-    """
-    Growth per period as a decimal: 0.03 = 3%.
-    """
-    start: NotRequired[float | None]
-    """
-    Level at the opening of the forecast suffix, in the series' own units.
-    When omitted, the value of the slot immediately before the suffix is
-    the base.
+    Single cell at `(node, period)`.
     """
 
-Id: TypeAlias = str
+    kind: Literal["cell"]
+    node: str
+    """
+    Exact target node identifier.
+    """
+    period: PeriodId
+    """
+    Target period identifier.
+    """
+
+class GoalSeekTargetHorizonExtreme(TypedDict):
+    """
+    Minimum or maximum of `node` across an explicit non-empty horizon of
+    periods (e.g., minimum cash or minimum DSCR across `2025Q2..2027Q4`).
+    """
+
+    extreme: ExtremeKind
+    """
+    Whether to target the horizon minimum or maximum.
+    """
+    kind: Literal["horizon_extreme"]
+    node: str
+    """
+    Exact target node identifier.
+    """
+    periods: list[PeriodId]
+    """
+    Distinct model periods defining the monitoring horizon.
+    """
+
+GoalSeekTarget: TypeAlias = GoalSeekTargetCell | GoalSeekTargetHorizonExtreme
 """
-A phantom-typed identifier that prevents mixing different kinds of IDs.
-
-This type wraps a string identifier with a phantom type parameter to ensure
-type safety at compile time. Different `Id<T>` types with different `T`
-cannot be compared or mixed accidentally, preventing entire classes of bugs.
-
-# Type Parameters
-
-* `T` - Phantom type tag that distinguishes this ID from IDs with different tags
-
-# Invariants
-
-- Storage uses `Arc<str>` for efficient cloning
-- The phantom marker has zero size and runtime cost
-- Two `Id<T>` values are equal if their string values are equal
-- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared
-
-# Thread Safety
-
-`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can
-safely share and clone IDs with minimal synchronization overhead.
+Target metric matched by [`goal_seek`].
 """
 
 class ImpairedEclOutcomeUnavailable(TypedDict):
@@ -1893,26 +1553,34 @@ class ImpairedEclOutcomeZeroWeight(TypedDict):
     """
     status: Literal["zero_weight"]
 
-class InterestExpenseReconciliation(TypedDict):
+class ImpairedExposureDict(TypedDict):
     """
-    Reconciles interest expense against debt balances or the capital-structure interest schedule.
+    Same-currency carrying exposure and annual effective interest policy at the reporting cut.
     """
 
-    cs_interest_node: NotRequired[Id | None]
+    carrying_amount: Money
     """
-    Optional capital-structure interest node for direct comparison.
+    Nonnegative carrying value in reporting currency.
     """
-    debt_balance_nodes: list[tuple[Id, Id | None] | list[Id | Id | None]]
+    carrying_amount_source: str
     """
-    Debt-balance / rate pairs: `(balance_node, optional_rate_node)`.
+    Approved source observation or subledger position.
     """
-    interest_expense_node: Id
+    effective_interest_rate: DecimalWire
     """
-    Interest expense node (income statement).
+    Elected annual effective original EIR as an exact decimal rate, above -100%.
     """
-    tolerance_pct: NotRequired[float | None]
+    exposure_id: str
     """
-    Tolerance expressed as a fraction (default 0.05 = 5 %).
+    Exposure identity from the approved reporting population.
+    """
+    recovery_day_count: DayCount
+    """
+    Year-fraction convention used to discount dated recovery cash.
+    """
+    reporting_date: DateWire
+    """
+    Effective reporting date for the carrying amount and discounting.
     """
 
 class LboAcquisitionCashFreeDebtFree(TypedDict):
@@ -1922,10 +1590,213 @@ class LboAcquisitionCashFreeDebtFree(TypedDict):
 
     kind: Literal["cash_free_debt_free"]
 
+class LboAcquisitionSellerAndRefinancing(TypedDict):
+    """
+    The seller is paid separately from the refinancing and closing reserves.
+    """
+
+    closing_reserves: Money
+    """
+    Cash contributed to transaction reserves at close.
+    """
+    kind: Literal["seller_and_refinancing"]
+    refinancing: Money
+    """
+    Cash required at close to refinance resolved obligations.
+    """
+    seller_consideration: Money
+    """
+    Agreed nonnegative purchase consideration paid to the seller.
+    """
+
+LboAcquisition: TypeAlias = LboAcquisitionCashFreeDebtFree | LboAcquisitionSellerAndRefinancing
+"""
+Economic form of the seller consideration at close.
+"""
+
+class LboCheckSuiteSpec(TypedDict):
+    """
+    An explicit suite of built-in and formula checks.
+    """
+
+    kind: Literal["spec"]
+    spec: CheckSuiteSpec
+    """
+    Built-in and formula checks to resolve and run.
+    """
+
+class LboDebtFundingDict(TypedDict):
+    """
+    Actual closing proceeds and contractual opening face.
+    """
+
+    cash_proceeds: Money
+    """
+    Actual cash proceeds credited at closing, in transaction currency.
+    """
+    name: str
+    """
+    Unique identity matching the source debt instrument.
+    """
+    opening_face: Money
+    """
+    Contractual face outstanding immediately after closing.
+    """
+
 LboEarningsBasis: TypeAlias = Literal["as_observed", "trailing_additive"]
 """
 How a matched earnings observation is read.
 """
+
+class LboExitBridge(TypedDict):
+    """
+    Signed exit equity and available sized and funded returns.
+    """
+
+    common_equity_residual: Money
+    """
+    Enterprise value less debt and claims, before the equity option floor.
+    """
+    enterprise_value: Money
+    """
+    Enterprise value at the elected exit date.
+    """
+    funded_irr: NotRequired[float | None]
+    """
+    Annualized ACT/365F sponsor XIRR on actual funded sponsor cash when the
+    commitment reconciles transaction uses (`funding_gap == 0`), or `None`
+    otherwise.
+    """
+    funded_moic: NotRequired[float | None]
+    """
+    Proceeds (including any elected interim distributions) over actual cash
+    only when the commitment reconciles the uses.
+    """
+    net_debt: Money
+    """
+    Debt less admitted cash at exit, which may be negative.
+    """
+    other_claims: Money
+    """
+    Other signed claims deducted ahead of common equity.
+    """
+    sized_irr: NotRequired[float | None]
+    """
+    Annualized ACT/365F sponsor XIRR on implied required sponsor cash
+    (including dated interim distributions and exit proceeds), or `None` on
+    nonpositive required cash, total wipeout with no inflows, or undated bridges.
+    """
+    sized_moic: NotRequired[float | None]
+    """
+    Proceeds (including any elected interim distributions) over implied
+    required cash, when required cash is positive.
+    """
+    sponsor_proceeds: Money
+    """
+    Common equity distribution floored at zero.
+    """
+
+class LboFundingDict(TypedDict):
+    """
+    Dated closing cash sources and uses.
+    """
+
+    acquisition: LboAcquisition
+    """
+    Purchase consideration and refinancing election.
+    """
+    closing_credits: Money
+    """
+    Separate nonnegative credit against otherwise required closing uses.
+    """
+    date: DateWire
+    """
+    Effective investment and refinancing date.
+    """
+    debt: list[LboDebtFunding]
+    """
+    Admitted cash debt sources and their separately identified opening face.
+    """
+    sponsor_commitment: NotRequired[Money | None]
+    """
+    Actual sponsor cash committed at entry, or absent for a sizing case.
+    """
+    transaction_fees: Money
+    """
+    Nonnegative adviser, financing, and transaction expenses paid at close.
+    """
+
+class LboFundingResult(TypedDict):
+    """
+    Reconciled funding gap and identified debt proportions.
+    """
+
+    cash_uses: Money
+    """
+    Total transaction cash uses after separately authored credits.
+    """
+    committed_cash_sources: NotRequired[Money | None]
+    """
+    Total explicitly committed cash sources when a sponsor commitment is supplied.
+    """
+    debt_cash_proceeds: Money
+    """
+    Cash proceeds from all admitted debt sources.
+    """
+    funding_gap: NotRequired[Money | None]
+    """
+    Uses less committed cash sources. A positive amount is a shortage.
+    """
+    opening_debt_face: Money
+    """
+    Contractual face outstanding at entry, separate from proceeds.
+    """
+    required_sponsor_cash: Money
+    """
+    Uses less debt cash proceeds, before applying sponsor cash.
+    """
+
+class LboResult(TypedDict):
+    """
+    Reconciled sources and uses and qualified sponsor returns.
+    """
+
+    checks: NotRequired[CheckReport | None]
+    """
+    Verdict and evidence from the elected statement checks.
+    """
+    entry_date: DateWire
+    """
+    Effective closing date used for the initial funding bridge.
+    """
+    entry_earnings: Money
+    """
+    Resolved reported entry earnings in the transaction currency.
+    """
+    entry_enterprise_value: Money
+    """
+    Entry enterprise value from the elected purchase multiple.
+    """
+    exit: LboExitBridge
+    """
+    Signed exit residual and applicable sponsor returns.
+    """
+    exit_earnings: Money
+    """
+    Projected earnings in the same currency.
+    """
+    exit_valuation_date: DateWire
+    """
+    Projected exit date used for the common-equity bridge.
+    """
+    funding: LboFundingResult
+    """
+    Reconciled initial uses, cash proceeds, opening face and funding gap.
+    """
+    run: RunProvenance
+    """
+    Accepted statement run for all financial inputs and checks.
+    """
 
 LeaseGrowthConvention: TypeAlias = _host_LeaseGrowthConvention | Literal["per_period", "annual_escalator"]
 """
@@ -1940,28 +1811,6 @@ Convention that determines how `growth_rate` compounds in a lease.
 - `PerPeriod`: `growth_rate` is applied every model period. Must be set
   explicitly; omitted / defaulted values are never per-period.
 """
-
-class LeverageRangeCheck(TypedDict):
-    """
-    Flags periods where Debt / TTM EBITDA falls outside configurable warning and error ranges.
-    """
-
-    debt_node: Id
-    """
-    Total debt node.
-    """
-    ebitda_node: Id
-    """
-    EBITDA node.
-    """
-    error_range: tuple[float, float] | list[float]
-    """
-    `(min, max)` range that triggers an error when exceeded.
-    """
-    warn_range: tuple[float, float] | list[float]
-    """
-    `(min, max)` range that triggers a warning when exceeded.
-    """
 
 class LeveragedTaxNodes(TypedDict):
     """
@@ -2022,6 +1871,58 @@ class LeveragedTaxNodes(TypedDict):
     Final positive taxable income after NOL utilization.
     """
 
+class LeveragedTaxSpec(TypedDict):
+    """
+    IRC 163(j) interest-limitation and NOL carryforward cash-tax schedule configuration.
+    """
+
+    ati_node: str
+    """
+    Statement node ID holding Adjusted Taxable Income (ATI) used as the base
+    for the §163(j) interest deductibility cap (e.g., `"ebitda"` or `"ebit"`).
+    """
+    ebit_node: str
+    """
+    Statement node ID holding operating income (EBIT) before interest expense.
+    """
+    interest_expense_node: str
+    """
+    Statement node ID holding total tax-relevant interest expense (positive outflow).
+    """
+    interest_limit_pct: NotRequired[float]
+    """
+    Maximum deductible interest as a decimal share of positive ATI
+    (e.g., `0.30` for 30% under US IRC §163(j); must lie in `[0.0, 1.0]`).
+    """
+    nol_utilization_cap_pct: NotRequired[float]
+    """
+    Maximum decimal share of positive pre-NOL taxable income offsettable by
+    NOL carryforwards (e.g., `0.80` for 80% under post-TCJA US IRC §172;
+    must lie in `[0.0, 1.0]`).
+    """
+    opening_disallowed_interest: NotRequired[AmountOrScalar | None]
+    """
+    Optional opening disallowed-interest carryforward entering the first
+    model period, in the same currency or scalar unit as `interest_expense_node`.
+    Defaults to zero when `None`.
+    """
+    opening_nol: NotRequired[AmountOrScalar | None]
+    """
+    Optional opening NOL carryforward entering the first model period, in
+    the same currency or scalar unit as `ebit_node`. Defaults to zero when `None`.
+    """
+    prefix: NotRequired[str | None]
+    """
+    Optional node-ID prefix for multi-entity schedules. When `None`,
+    standard unprefixed IDs (`cash_taxes`, `taxable_income`, `nol_end`, ...)
+    are generated.
+    """
+    statutory_tax_rate: float
+    """
+    Statutory cash income tax rate in decimal form (e.g., `0.21` for 21%;
+    must lie in `[0.0, 1.0]`).
+    """
+
 LgdType: TypeAlias = Literal["point_in_time", "through_the_cycle", "downturn"]
 """
 LGD methodology selection.
@@ -2065,28 +1966,6 @@ misconfigured methodology cannot be silently stamped into results.
   only; see [`DownturnLgd`] for the exact formula implemented).
 """
 
-class LiquidityRunwayCheck(TypedDict):
-    """
-    Estimates the liquidity runway in months and flags periods that fall below configurable warning and error thresholds.
-    """
-
-    cash_burn_node: Id
-    """
-    Cash burn rate node (positive = burning cash).
-    """
-    cash_node: Id
-    """
-    Cash balance node.
-    """
-    min_months_error: float
-    """
-    Minimum runway (in months) before an error.
-    """
-    min_months_warning: float
-    """
-    Minimum runway (in months) before a warning.
-    """
-
 ManagementFeeBase: TypeAlias = _host_ManagementFeeBase | Literal["egi", "effective_rent"]
 """
 Basis for management fee calculation.
@@ -2106,72 +1985,23 @@ class ManagementFeeSpecDict(TypedDict):
     Management fee rate as a decimal fraction (e.g., 0.03 for 3%).
     """
 
-class Materiality(TypedDict):
+class MaturityWallBucketDict(TypedDict):
     """
-    Materiality context attached to a finding, describing its quantitative
-    significance.
-    """
-
-    absolute: float
-    """
-    Absolute amount of the discrepancy.
-    """
-    reference_label: str
-    """
-    Human-readable label for the reference (e.g. "total_assets").
-    """
-    reference_value: float
-    """
-    The reference (denominator) value used when computing `relative`.
-    """
-    relative: NotRequired[float | None]
-    """
-    Discrepancy as a decimal fraction of the reference value (0.025 is 2.5%);
-    `None` when the fraction is undefined (a zero reference) or does not apply.
+    Outstanding or scheduled principal falling due in one calendar year.
     """
 
-class MeanRevertingParams(TypedDict):
+    amount: Money
     """
-    Parameters of [`ForecastSpec::MeanReverting`].
+    Reporting-currency principal amount falling due in `year`.
     """
-
-    correlation: NotRequired[float | None]
+    share_of_debt: NotRequired[float | None]
     """
-    Correlation with `correlation_with`, in [-1, 1]; Monte Carlo evaluation only.
+    `amount` over total debt as a decimal; `None` when total debt is not
+    positive.
     """
-    correlation_with: NotRequired[str | None]
+    year: int
     """
-    Node whose shocks this one correlates with; Monte Carlo evaluation only.
-    """
-    long_run_mean: float
-    """
-    Long-run level the process reverts to, in the line's base units.
-    """
-    max: NotRequired[float | None]
-    """
-    Upper bound clamped onto generated values, in the line's base units.
-    """
-    min: NotRequired[float | None]
-    """
-    Lower bound clamped onto generated values, in the line's base units.
-    """
-    reversion_speed: float
-    """
-    Fraction of the gap closed each period, a decimal in (0, 1].
-    """
-    seed: str
-    """
-    Random seed; the same seed reproduces the same path.
-    """
-    start: NotRequired[float | None]
-    """
-    Level at the opening of the forecast suffix, in the series' own units.
-    When omitted, the value of the slot immediately before the suffix is
-    the base.
-    """
-    std_dev: float
-    """
-    Standard deviation of the shock per period; non-negative.
+    Calendar year of the principal due in this bucket.
     """
 
 class MetricExtractorNamed(TypedDict):
@@ -2187,28 +2017,6 @@ class MetricExtractorCustom(TypedDict):
     """
 
     custom: str
-
-class MoneyDict(TypedDict):
-    """
-    Currency-tagged monetary amount with safe arithmetic.
-
-    Values retain decimal precision independently of ISO 4217 display precision.
-
-    When you need configurable rounding during ingestion, use
-    [`Money::new_with_config`].
-    """
-
-    amount: DecimalWire
-    """
-    Monetary amount, carried on the wire as an exact decimal string rather
-    than a JSON number so no precision is lost in transit. Construction with
-    configuration applies the selected ingest scale; raw construction does not.
-    """
-    currency: Currency
-    """
-    ISO 4217 currency of `amount`. Arithmetic between two `Money` values
-    requires this to match; there is no implicit conversion.
-    """
 
 Multiple: TypeAlias = Literal[
     "ev_ebitda",
@@ -2230,83 +2038,6 @@ Enterprise value multiples use EV as the numerator. Equity multiples
 use market capitalization or share price. Credit multiples use spread
 or yield as the numerator and a fundamental metric as denominator.
 """
-
-NodeSelection: TypeAlias = AllNodes | list[Id]
-"""
-The nodes a validity check covers: every modeled node, selected
-explicitly, or a named list.
-
-The JSON form is the string `"all"` or an array of node identifiers.
-"""
-
-NodeType: TypeAlias = _host_NodeType | Literal["value", "calculated", "mixed"]
-"""
-Node computation type.
-
-Determines how a node's value is computed:
-- **Value**: Only explicit values (actuals, assumptions)
-- **Calculated**: Only formula-derived
-- **Mixed**: Value OR Forecast OR Formula (precedence: Value > Forecast > Formula)
-"""
-
-class NonFiniteCheck(TypedDict):
-    """
-    Detects values that are not valid numbers: a NaN or an infinity.
-
-    **Gating**: findings are `Severity::Error`, so one invalid value fails
-    the check, whether or not any other check requires the cell. A typed
-    zero is valid, and a cell that is missing, masked or unavailable for a
-    stated reason is not a value and is not examined: coverage belongs to
-    [`MissingValueCheck`](super::MissingValueCheck).
-
-    The covered nodes are selected explicitly: all modeled nodes, or a named
-    list in which an unknown or repeated identifier is a configuration
-    error. A cell in a period the model's plan does not have, and a node
-    whose result units contradict the model's, are errors.
-    """
-
-    nodes: NodeSelection
-    """
-    The nodes to check: `"all"` or a list of node identifiers.
-    """
-
-NonFiniteSentinel: TypeAlias = Literal["inf", "-inf", "nan"]
-"""
-Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.
-"""
-
-class ObservationCutoffThrough(TypedDict):
-    """
-    Read an observation only when its availability date is on or before
-    this date, inclusive through the end of the day.
-    """
-
-    through: DateWire
-
-ObservationCutoff: TypeAlias = Literal["full_snapshot"] | ObservationCutoffThrough
-"""
-Which explicit observations an evaluation may read.
-
-On the wire: `"full_snapshot"`, or `{"through": "2025-04-25"}`.
-"""
-
-class OverrideParams(TypedDict):
-    """
-    Parameters of [`ForecastSpec::Override`].
-    """
-
-    max: NotRequired[float | None]
-    """
-    Upper bound clamped onto generated values, in the line's base units.
-    """
-    min: NotRequired[float | None]
-    """
-    Lower bound clamped onto generated values, in the line's base units.
-    """
-    overrides: dict[str, float]
-    """
-    Exact levels by period id, in the line's base units; other periods carry forward.
-    """
 
 PathShockMode: TypeAlias = Literal["absolute", "additive", "multiplicative_pct"]
 """
@@ -2407,25 +2138,6 @@ class PeriodBasisCustom(TypedDict):
 PeriodBasis: TypeAlias = Literal["ltm"] | Literal["ntm"] | PeriodBasisCustom
 """
 Time basis for computing a valuation multiple.
-"""
-
-PeriodId: TypeAlias = str
-"""
-Identifier for a Gregorian period like `2025Q1` or a fiscal period like
-`FY2025W53`.
-"""
-
-PeriodScope: TypeAlias = Literal["all_periods", "actuals_only", "forecast_only"]
-"""
-Scope that determines which periods a check applies to.
-"""
-
-PositiveF64Wire: TypeAlias = float
-"""
-Finite JSON number that is strictly greater than zero.
-
-This type is used by serde field adapters so runtime deserialization and
-generated schemas enforce the same positive-number contract.
 """
 
 class QualitativeFlagsDict(TypedDict):
@@ -2814,61 +2526,6 @@ RevolverDefaultDrawPolicy: TypeAlias = Literal["drawn_only", "full_draw_cash_ret
 How undrawn revolving-credit availability is treated in default claim sizing.
 """
 
-RoundingMode: TypeAlias = (
-    _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
-)
-"""
-Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
-
-There is no default mode: every financial rounding names one explicitly.
-"""
-
-class RunProvenance(TypedDict):
-    """
-    What a result was evaluated from.
-
-    A consumer that is handed a result checks this against the model, period
-    plan and run it expects before trusting the cells.
-    """
-
-    forecast_streams: NotRequired[list[ForecastStream]]
-    """
-    The random stream of every stochastic forecast node in a single run,
-    in model node order: enough to replay its draws.
-    """
-    market_content_hash: NotRequired[str | None]
-    """
-    Canonical snapshot hash of the market held for an explicitly priced run.
-    Absent if the supplied provider cannot furnish a coherent capture.
-    """
-    model_content_hash: str
-    """
-    Canonical content hash of the evaluated model
-    ([`FinancialModelSpec::content_hash`](crate::types::FinancialModelSpec::content_hash)).
-    """
-    model_id: str
-    """
-    Identifier of the evaluated model.
-    """
-    observation_cutoff: ObservationCutoff
-    """
-    Observations the run was allowed to read.
-    """
-    run_id: str
-    """
-    Identity of this evaluation run: the canonical content hash of the
-    fields above, including the market snapshot identity when it was supplied.
-    """
-    source_snapshot: NotRequired[str | None]
-    """
-    Identity of the source snapshot the model's observations came from.
-    """
-    valuation_date: NotRequired[DateWire | None]
-    """
-    Valuation date the capital structure was priced at, when the run used
-    a market.
-    """
-
 ScenarioResults: TypeAlias = _host_ScenarioResults | dict[str, StatementResult]
 """
 Evaluated results for all scenarios in a `ScenarioSet`.
@@ -2920,41 +2577,6 @@ ScorecardStatus: TypeAlias = Literal["success", "failed"]
 """
 Status of a scorecard run.
 """
-
-SeasonalMode: TypeAlias = Literal["additive", "multiplicative"]
-"""
-Seasonal decomposition mode.
-"""
-
-class SeasonalParams(TypedDict):
-    """
-    Parameters of [`ForecastSpec::Seasonal`].
-    """
-
-    growth: NotRequired[float | None]
-    """
-    Trend growth per period as a decimal: 0.03 = 3%; defaults to none.
-    """
-    historical: list[float]
-    """
-    Observations in the line's base units, oldest first; at least two full cycles.
-    """
-    max: NotRequired[float | None]
-    """
-    Upper bound clamped onto generated values, in the line's base units.
-    """
-    min: NotRequired[float | None]
-    """
-    Lower bound clamped onto generated values, in the line's base units.
-    """
-    mode: SeasonalMode
-    """
-    How the seasonal pattern combines with the trend.
-    """
-    season_length: int
-    """
-    Periods per seasonal cycle.
-    """
 
 SensitivityMode: TypeAlias = Literal["diagonal", "full_grid", "tornado"]
 """
@@ -3026,55 +2648,6 @@ class SensitivityTargetCurveParallelBp(TypedDict):
 SensitivityTarget: TypeAlias = SensitivityTargetCell | SensitivityTargetForecastPath | SensitivityTargetCurveParallelBp
 """
 Target varied by one [`ParameterSpec`] in sensitivity analysis.
-"""
-
-class SignConventionCheck(TypedDict):
-    """
-    Flags finite values with an unexpected sign (revenue below zero, an
-    expense above zero).
-
-    **Advisory only**: every finding is `Severity::Warning`, so the check
-    never fails. Zero is valid in either group, and a cell without a value is
-    not examined: mandatory sign rules belong to the operation that owns
-    them (the retained-earnings dividend convention, for example).
-
-    A node the model does not know, a node listed twice, or a node in both
-    groups is a configuration error.
-    """
-
-    negative_nodes: NotRequired[list[Id]]
-    """
-    Nodes expected to be non-positive.
-    """
-    positive_nodes: NotRequired[list[Id]]
-    """
-    Nodes expected to be non-negative.
-    """
-
-SignConventionPolicy: TypeAlias = Literal["magnitude_positive", "inflow_positive"]
-"""
-Declared sign convention for a flow / magnitude input to a reconciliation
-check.
-
-Each reconciliation declares its input expectation so callers can
-validate data at construction time rather than at P&L
-reconciliation. Previously each reconciliation embedded its sign
-assumptions implicitly (e.g. `CapexReconciliation` expected
-`capex_cf` to be a positive magnitude while INVARIANTS.md §3
-documented the CFS convention as negative), which produced silent
-cross-check failures on any model that used the other convention.
-
-# Variants
-
-* [`Self::MagnitudePositive`] — the value is a non-negative magnitude;
-  direction (inflow vs outflow) is encoded in the reconciliation's
-  formula via `+` / `-` operators. Used by capex, depreciation,
-  dividends, and disposal magnitudes across the cross-statement
-  reconciliations.
-* [`Self::InflowPositive`] — the value is a signed flow where positive
-  means "inflow" / "addition" and negative means "outflow" /
-  "reduction". Used by `total_cash_flow` in `CashReconciliation` and
-  `net_income` in `RetainedEarningsReconciliation`.
 """
 
 Stage: TypeAlias = _host_Stage | Literal["stage1", "stage2", "stage3"]
@@ -3311,6 +2884,32 @@ Each variant captures the specific values that triggered the classification,
 enabling regulatory reporting and model governance review.
 """
 
+class StatementCovenantSpecDict(TypedDict):
+    """
+    Named covenants, result periods, publication cutoff and units.
+    """
+
+    bindings: dict[str, CovenantObservationBinding]
+    """
+    Named metric aliases and their admitted native units.
+    """
+    covenant_ids: list[str]
+    """
+    Existing covenant instance IDs, unique and in presentation order.
+    """
+    observed_through: DateWire
+    """
+    Inclusive publication cutoff agreed with the evaluated statement run.
+    """
+    periods: list[PeriodId]
+    """
+    Existing period IDs, unique and in model timeline order.
+    """
+    scope: CovenantScope
+    """
+    Analysis scope applied to all selected contracts.
+    """
+
 class StatementScoringMappingDict(TypedDict):
     """
     Monetary statement stock and LTM flow sources for a canonical credit score.
@@ -3375,11 +2974,6 @@ class StatementValuationCutDict(TypedDict):
     Latest publication date eligible for the statement run, inclusive.
     """
 
-TenorUnit: TypeAlias = _host_TenorUnit | Literal["days", "weeks", "months", "years"]
-"""
-Unit of a tenor period.
-"""
-
 class TerminalFcffBasisAuthored(TypedDict):
     """
     Same-currency annualized FCFF authored directly for the terminal date.
@@ -3403,152 +2997,138 @@ TerminalFcffBasis: TypeAlias = _host_TerminalFcffBasis | TerminalFcffBasisAuthor
 Explicit source of normalized annual FCFF for a perpetual-growth terminal.
 """
 
-class TerminalValueSpecGordonGrowth(TypedDict):
+class ThreeStatementMappingDict(TypedDict):
     """
-    Gordon Growth Model: TV = FCF_terminal × (1 + g) / (WACC - g)
+    Maps node IDs for a three-statement financial model (income statement,
+    balance sheet, cash flow statement).
+
+    Required nodes must always be populated. Optional nodes (`Option<NodeId>`)
+    enable additional checks when present; the suite factory will skip the
+    corresponding check when the node is `None`. Unknown JSON keys are
+    rejected, so a misspelled optional key fails instead of silently
+    disabling its check.
     """
 
-    stable_growth_rate: float
+    assets_nodes: list[Id]
     """
-    Perpetual stable growth rate as an annual decimal (e.g., 0.02 for
-    2%). Must be < WACC.
+    Total-assets nodes (balance sheet).
     """
-    type: Literal["gordon_growth"]
-
-class TerminalValueSpecExitMultiple(TypedDict):
+    capex_node: NotRequired[Id | None]
     """
-    Exit Multiple: TV = Terminal_Metric × Multiple
+    Capital expenditures node (cash flow statement).
     """
-
-    multiple: float
+    cash_node: Id
     """
-    Multiple to apply (e.g., 10.0 for 10x EBITDA)
+    Cash / cash-equivalents node (balance sheet).
     """
-    terminal_metric: NotRequired[float | None]
+    cff_node: NotRequired[Id | None]
     """
-    Terminal metric in major currency units (for example, EBITDA).
-    Required for standalone pricing. A statement DCF can resolve it from a metric node.
+    Cash from financing node (cash flow statement).
     """
-    type: Literal["exit_multiple"]
-
-class TerminalValueSpecHModel(TypedDict):
+    cfi_node: NotRequired[Id | None]
     """
-    H-Model: linear fade from high growth to stable growth (Damodaran).
-
-    ```text
-    TV = FCF_T × (1+g_s)/(WACC-g_s) + FCF_T × H × (g_h-g_s)/(WACC-g_s)
-    ```
-
-    where `H` is the half-life in years of the high-growth fade period.
-    The first term is the standard Gordon Growth stable-state value;
-    the second term captures the present value of excess growth that
-    linearly decays from `high_growth_rate` to `stable_growth_rate`
-    over `2 × half_life_years`.
+    Cash from investing node (cash flow statement).
     """
-
-    half_life_years: float
+    cfo_node: NotRequired[Id | None]
     """
-    Half-life of the growth fade in years (e.g., 5.0).
+    Cash from operations node (cash flow statement).
     """
-    high_growth_rate: float
+    config: NotRequired[CheckConfig]
     """
-    Initial high growth rate (e.g., 0.15 for 15%).
+    Comparison and reporting policy of the suite. Identities are compared
+    exactly unless a tolerance is stated here.
     """
-    stable_growth_rate: float
+    cs_interest_node: NotRequired[Id | None]
     """
-    Long-run stable growth rate (e.g., 0.03 for 3%). Must be < WACC.
+    Capital-structure interest node; when present the interest
+    reconciliation compares against it directly instead of testing an
+    implied rate.
     """
-    type: Literal["h_model"]
-
-TerminalValueSpec: TypeAlias = (
-    _host_TerminalValueSpec | TerminalValueSpecGordonGrowth | TerminalValueSpecExitMultiple | TerminalValueSpecHModel
-)
-"""
-Terminal value calculation method for DCF.
-"""
-
-ThresholdSchedule: TypeAlias = _host_ThresholdSchedule | list[tuple[DateWire, float] | list[DateWire | float]]
-"""
-Piecewise-constant threshold schedule for covenants.
-
-Entries are stored sorted by date ascending. The effective threshold for a
-test date is the last entry with date <= test_date. If no entry applies,
-[`ThresholdSchedule::threshold_for`] returns `None`.
-"""
-
-class ThresholdTestMaximum(TypedDict):
+    current_assets_nodes: NotRequired[list[Id]]
     """
-    Maximum allowed value
+    Current-asset nodes summed into net working capital.
     """
-
-    maximum: float
-
-class ThresholdTestMinimum(TypedDict):
+    current_liabilities_nodes: NotRequired[list[Id]]
     """
-    Minimum required value
+    Current-liability nodes summed into net working capital.
     """
-
-    minimum: float
-
-ThresholdTest: TypeAlias = ThresholdTestMaximum | ThresholdTestMinimum
-"""
-Threshold test type (maximum or minimum bound)
-"""
-
-class TimeSeriesParams(TypedDict):
+    debt_balance_nodes: NotRequired[list[tuple[Id, Id | None] | list[Id | Id | None]]]
     """
-    Parameters of [`ForecastSpec::TimeSeries`].
+    Debt-balance / optional-rate pairs used to test the implied interest
+    rate against `interest_expense_node`.
     """
-
-    alpha: NotRequired[float | None]
+    depreciation_node: NotRequired[Id | None]
     """
-    Level smoothing in (0, 1); required for the exponential method.
+    Depreciation / amortization expense node (income statement).
     """
-    beta: NotRequired[float | None]
+    dividends_equity_node: NotRequired[Id | None]
     """
-    Trend smoothing in (0, 1); required for the exponential method.
+    Dividends charged against equity (balance sheet / equity roll-forward);
+    enables the dividend reconciliation together with `dividends_node`.
     """
-    historical: list[float]
+    dividends_node: NotRequired[Id | None]
     """
-    At least two observations in the line's base units, oldest first,
-    from consecutive reporting slots of the model's frequency; the last
-    one is the slot that ends where the forecast opens.
+    Dividends paid node (cash flow statement / financing).
     """
-    max: NotRequired[float | None]
+    equity_nodes: list[Id]
     """
-    Upper bound clamped onto generated values, in the line's base units.
+    Total-equity nodes (balance sheet).
     """
-    method: ForecastTrendMethod
+    intangible_additions_node: NotRequired[Id | None]
     """
-    Trend model; required.
+    Intangible-asset additions node; enables the capex reconciliation
+    together with `capex_node`.
     """
-    min: NotRequired[float | None]
+    interest_expense_node: NotRequired[Id | None]
     """
-    Lower bound clamped onto generated values, in the line's base units.
+    Interest expense node (income statement).
     """
-    phi: NotRequired[float | None]
+    liabilities_nodes: list[Id]
     """
-    Trend damping in (0, 1]; legal only with the exponential method.
+    Total-liabilities nodes (balance sheet).
     """
-    window: NotRequired[int | None]
+    net_income_node: Id
     """
-    Averaging window in periods; required for the moving-average method.
+    Net income node (income statement).
     """
-
-class ToleranceConfigDict(TypedDict):
+    opening_cash: NotRequired[DatedOpening | None]
     """
-    Numerical tolerance configuration for floating-point comparisons.
-
-    Provides the configurable epsilon for generic floating-point zero-checks.
-    The default is chosen to balance numerical stability with practical
-    precision requirements.
+    Opening cash at the start of the model's first period. The cash
+    roll-forward runs only when it and `total_cf_node` are both given.
     """
-
-    generic_epsilon: NotRequired[PositiveF64Wire]
+    opening_retained_earnings: NotRequired[DatedOpening | None]
     """
-    Epsilon for generic floating-point comparisons (default: 1e-10).
-
-    Used for general numerical comparisons where higher tolerance is acceptable.
+    Opening retained earnings at the start of the model's first period.
+    The retained-earnings reconciliation runs only when it is given.
+    """
+    ppe_additions_node: NotRequired[Id | None]
+    """
+    PP&E additions node; enables the capex reconciliation together with
+    `capex_node`.
+    """
+    ppe_node: NotRequired[Id | None]
+    """
+    PP&E balance node (balance sheet).
+    """
+    pretax_income_node: NotRequired[Id | None]
+    """
+    Pre-tax income node (income statement).
+    """
+    retained_earnings_node: Id
+    """
+    Retained earnings node (balance sheet).
+    """
+    tax_expense_node: NotRequired[Id | None]
+    """
+    Income tax expense node (income statement).
+    """
+    total_cf_node: NotRequired[Id | None]
+    """
+    Total cash flow node (cash flow statement).
+    """
+    wc_change_cf_node: NotRequired[Id | None]
+    """
+    Change-in-working-capital node (cash flow statement, operating).
     """
 
 class TornadoEntryDict(TypedDict):
@@ -3626,38 +3206,6 @@ class TrancheRecovery(TypedDict):
     shortfall: Money
     """
     Unrecovered deficiency (`claim - recovered`).
-    """
-
-TrendDirection: TypeAlias = Literal["increasing_is_good", "decreasing_is_good"]
-"""
-Direction in which a metric should ideally move.
-"""
-
-class ValuationDiscountsDict(TypedDict):
-    """
-    Valuation discounts for private company equity.
-
-    Applied multiplicatively after the equity bridge:
-    ```text
-    FMV = Equity Value × (1 - DLOC) × (1 - DLOM) × (1 - other_discount)
-    ```
-
-    The enterprise value reported by a DCF remains pre-discount. When discounts
-    are present, `enterprise_value - net_debt` reconciles to pre-discount
-    equity value, not to the discounted fair-market equity value.
-    """
-
-    dloc: NotRequired[float | None]
-    """
-    Discount for Lack of Control (0.0–1.0, e.g., 0.20 for 20%).
-    """
-    dlom: NotRequired[float | None]
-    """
-    Discount for Lack of Marketability (0.0–1.0, e.g., 0.25 for 25%).
-    """
-    other_discount: NotRequired[float | None]
-    """
-    Additional discount (0.0–1.0).
     """
 
 class ValuationInputEnterpriseValue(TypedDict):
@@ -3779,29 +3327,6 @@ class WaccInputsDict(TypedDict):
     means `25%`).
     """
 
-class WorkingCapitalConsistency(TypedDict):
-    """
-    Verifies that the change in working capital on the cash flow statement equals the negative delta of net working capital on the balance sheet.
-    """
-
-    current_assets_nodes: list[Id]
-    """
-    Current-asset nodes from the balance sheet.
-    """
-    current_liabilities_nodes: list[Id]
-    """
-    Current-liability nodes from the balance sheet.
-    """
-    tolerance: NotRequired[float | None]
-    """
-    Tolerance override; falls back to
-    [`finstack_quant_statements::checks::CheckConfig::default_tolerance`].
-    """
-    wc_change_cf_node: Id
-    """
-    Working-capital change node from the cash flow statement.
-    """
-
 class WorkingCapitalNodesDict(TypedDict):
     """
     Generated node identifiers for a working-capital schedule.
@@ -3828,81 +3353,62 @@ class WorkingCapitalNodesDict(TypedDict):
     Period-end Net Working Capital node ID (`AR + Inventory - AP`).
     """
 
-AmountOrScalar: TypeAlias = Money | float
-"""
-Value that can be currency-aware or unitless.
-
-Used for node values that can represent:
-- **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)
-- **Scalar**: Unitless values (e.g., ratios, percentages, counts)
-"""
-
-class BalanceSheetArticulation(TypedDict):
+class WorkingCapitalSpec(TypedDict):
     """
-    Verifies that Assets = Liabilities + Equity at every model period close.
-
-    Each group names known nodes, with no identifier repeated within a group
-    or shared between groups: the caller includes each account once, through
-    its subtotal or its components. All operands have compatible units and
-    one currency; the check performs no FX conversion. Signed balances and
-    typed zeros are used as they are.
-
-    Monetary balances are summed exactly and scalar balances with compensated
-    sums. The signed difference is `assets - (liabilities + equity)`; the
-    relative reference of the tolerance is `|assets|`. A period with a
-    missing balance is incomplete and names the nodes without a value; the
-    check passes only when every period is complete and within tolerance.
+    DSO, DIO, and DPO driver configuration for generating a working-capital and delta-NWC schedule.
     """
 
-    assets_nodes: list[Id]
+    ap_node: NotRequired[str]
     """
-    Node IDs whose values represent total assets.
+    Output node ID for period-end Accounts Payable.
     """
-    equity_nodes: list[Id]
+    ar_node: NotRequired[str]
     """
-    Node IDs whose values represent total equity.
+    Output node ID for period-end Accounts Receivable.
     """
-    liabilities_nodes: list[Id]
+    change_in_nwc_node: NotRequired[str]
     """
-    Node IDs whose values represent total liabilities.
+    Output node ID for per-period change in Net Working Capital
+    (`NWC - prior NWC`; positive denotes a cash outflow / NWC build).
     """
-    tolerance: NotRequired[float | None]
+    cogs_node: str
     """
-    Absolute tolerance override in the balances' units; replaces both
-    terms of the suite's
-    [`CheckConfig`](crate::checks::CheckConfig) allowance.
+    Statement node ID holding per-period cost of goods sold (positive flow).
     """
-
-class BootstrapParams(TypedDict):
+    days_basis: NotRequired[float]
     """
-    Parameters of [`ForecastSpec::Bootstrap`].
+    Annual day-count basis used to scale annualized flows into balances
+    (must be finite and positive; defaults to `365.0`).
     """
-
-    historical: list[float]
+    dio_node: str
     """
-    At least 2 observations in the line's base units, oldest first.
+    Statement node ID holding Days Inventory Outstanding (DIO), in days.
     """
-    max: NotRequired[float | None]
+    dpo_node: str
     """
-    Upper bound clamped onto generated values, in the line's base units.
+    Statement node ID holding Days Payable Outstanding (DPO), in days.
     """
-    min: NotRequired[float | None]
+    dso_node: str
     """
-    Lower bound clamped onto generated values, in the line's base units.
+    Statement node ID holding Days Sales Outstanding (DSO), in days.
     """
-    mode: ForecastBootstrapMode
+    inventory_node: NotRequired[str]
     """
-    What to resample; defaults to growth rates.
+    Output node ID for period-end Inventory.
     """
-    seed: str
+    nwc_node: NotRequired[str]
     """
-    Random seed; the same seed reproduces the same path.
+    Output node ID for period-end Net Working Capital (`AR + Inventory - AP`).
     """
-    start: NotRequired[float | None]
+    opening_nwc: NotRequired[AmountOrScalar | None]
     """
-    Level at the opening of the forecast suffix, in the series' own units.
-    When omitted, the value of the slot immediately before the suffix is
-    the base.
+    Optional opening Net Working Capital immediately prior to the first model
+    period, in the same currency or scalar unit as `revenue_node` and `cogs_node`.
+    When `None`, the opening balance defaults to zero.
+    """
+    revenue_node: str
+    """
+    Statement node ID holding per-period revenue (positive flow).
     """
 
 class BridgeChart(TypedDict):
@@ -3947,101 +3453,6 @@ class BridgeChart(TypedDict):
     sensitivities of the target metric, so they generally do not sum
     to the target variance; this term makes the gap explicit instead
     of leaving the bridge silently unbalanced.
-    """
-
-class BuiltinCheckSpec1(TypedDict):
-    """
-    Balance sheet articulation: Assets = Liabilities + Equity.
-    """
-
-    assets_nodes: list[Id]
-    """
-    Node IDs whose values represent total assets.
-    """
-    equity_nodes: list[Id]
-    """
-    Node IDs whose values represent total equity.
-    """
-    liabilities_nodes: list[Id]
-    """
-    Node IDs whose values represent total liabilities.
-    """
-    tolerance: NotRequired[float | None]
-    """
-    Absolute tolerance override in the balances' units; replaces both
-    terms of the suite's
-    [`CheckConfig`](crate::checks::CheckConfig) allowance.
-    """
-    type: Literal["balance_sheet_articulation"]
-
-class BuiltinCheckSpec4(TypedDict):
-    """
-    Flags required nodes that lack values in applicable periods.
-    """
-
-    required_nodes: list[Id]
-    """
-    Nodes that must have a value in every in-scope period.
-    """
-    scope: PeriodScope
-    """
-    Which periods are in scope: all, actuals only or forecasts only.
-    """
-    type: Literal["missing_value"]
-
-class BuiltinCheckSpec5(TypedDict):
-    """
-    Flags values with unexpected signs.
-    """
-
-    negative_nodes: NotRequired[list[Id]]
-    """
-    Nodes expected to be non-positive.
-    """
-    positive_nodes: NotRequired[list[Id]]
-    """
-    Nodes expected to be non-negative.
-    """
-    type: Literal["sign_convention"]
-
-class BuiltinCheckSpec6(TypedDict):
-    """
-    Detects NaN or infinite values.
-    """
-
-    nodes: NodeSelection
-    """
-    The nodes to check: `"all"` or a list of node identifiers.
-    """
-    type: Literal["non_finite"]
-
-class CapexReconciliation(TypedDict):
-    """
-    Verifies that cash-flow-statement capex equals the sum of PP&E additions and intangible additions.
-    """
-
-    capex_cf_node: Id
-    """
-    Capex from the cash flow statement (investing section).
-    """
-    intangible_additions_node: NotRequired[Id | None]
-    """
-    Optional intangible-asset additions node.
-    """
-    ppe_additions_node: NotRequired[Id | None]
-    """
-    Optional PP&E additions node.
-    """
-    sign_convention: NotRequired[SignConventionPolicy]
-    """
-    Sign convention applied to `capex_cf_node`, `ppe_additions_node`,
-    and `intangible_additions_node`. Defaults to
-    [`SignConventionPolicy::MagnitudePositive`].
-    """
-    tolerance: NotRequired[float | None]
-    """
-    Tolerance override; falls back to
-    [`finstack_quant_statements::checks::CheckConfig::default_tolerance`].
     """
 
 class CapitalStructureAdjustment(TypedDict):
@@ -4304,181 +3715,6 @@ class CeclConfigDict(TypedDict):
     Required when `methodology == CeclMethodology::Warm`; rejected otherwise.
     """
 
-class CheckComparison(TypedDict):
-    """
-    The two values a check compared, their difference and the tolerance it
-    allowed.
-
-    Recorded for every numeric comparison a check performs, whether it passed
-    or failed, so the verdict can be reconstructed from exported data: the
-    comparison fails exactly when `|difference| > tolerance`.
-
-    Every value is typed in the units of the compared nodes: exact money in
-    their currency, or a scalar. `difference` is the one exact residual the
-    check computed (an exact sum for money), not a difference of the two
-    recorded sides; `tolerance` is an absolute amount in the same units.
-    """
-
-    actual: AmountOrScalar
-    """
-    Observed (left-hand) value, in the compared nodes' units.
-    """
-    difference: AmountOrScalar
-    """
-    Signed residual `actual - expected`, in the same units.
-    """
-    expected: AmountOrScalar
-    """
-    Value the identity requires (right-hand side), in the same units.
-    """
-    identity: str
-    """
-    Stable snake_case name of the identity that was tested (for example
-    `"balance_sheet_articulation"` or `"cash_flow_components"`); a check
-    that tests several identities per period uses a distinct label for each.
-    """
-    period: NotRequired[str | None]
-    """
-    Period the comparison was evaluated for, if it is period-specific.
-    """
-    tolerance: AmountOrScalar
-    """
-    Absolute tolerance applied to `|difference|`, in the same units. This
-    is the effective tolerance: the per-check override when one is
-    configured, otherwise
-    `max(default_tolerance, default_relative_tolerance * |reference|)`.
-    """
-
-class CheckConfigDict(TypedDict):
-    """
-    Configuration parameters that govern check execution.
-
-    The identity tolerance is zero unless one is stated: an identity then
-    holds only when its two sides are equal. An explicit tolerance allows
-    `|difference| <= max(default_tolerance, default_relative_tolerance *
-    |reference|)`, where the reference is the identity owner's (total assets
-    for the balance sheet, for example); a difference equal to the allowance
-    is within tolerance. A per-check absolute override replaces both terms.
-
-    `materiality_threshold` and `min_severity` are reporting filters for
-    advisory findings. They never change a verdict, and they never remove an
-    error-severity finding, a coverage finding or a recorded comparison.
-    """
-
-    default_relative_tolerance: NotRequired[float]
-    """
-    **Relative** tolerance as a fraction of the identity's reference
-    value (1e-9 allows 10 on a reference of 1e10). Zero, the default,
-    disables the relative term.
-    """
-    default_tolerance: NotRequired[float]
-    """
-    **Absolute** tolerance for equality comparisons, in the units of the
-    compared values (0.01 is one cent when nodes are in whole dollars).
-    Zero, the default, requires exact equality.
-    """
-    materiality_threshold: NotRequired[float]
-    """
-    Advisory findings whose absolute materiality is below this threshold
-    are left out of the report. Error-severity and coverage findings are
-    always reported.
-    """
-    min_severity: NotRequired[CheckSeverity]
-    """
-    Minimum severity an advisory finding must have to appear in the
-    report. Coverage findings are always reported.
-    """
-
-class CheckFindingDict(TypedDict):
-    """
-    A single finding produced by a check for a specific period or node.
-    """
-
-    check_id: str
-    """
-    Identifier of the check that produced this finding.
-    """
-    comparison: NotRequired[CheckComparison | None]
-    """
-    The failed numeric comparison behind this finding (actual, expected and
-    tolerance). `None` for findings that do not compare two numbers:
-    skipped periods, missing or non-finite inputs, sign-convention
-    warnings, and formula checks without a tolerance (a formula check
-    with a tolerance compares its value against zero).
-    """
-    coverage: NotRequired[bool]
-    """
-    True for a coverage finding: required data was missing or unavailable,
-    so the check could not evaluate the period or cell it names. A
-    coverage finding makes its check incomplete and is never removed by
-    the reporting filters.
-    """
-    materiality: NotRequired[Materiality | None]
-    """
-    Materiality context, if applicable.
-    """
-    message: str
-    """
-    Human-readable description of the issue.
-    """
-    nodes: NotRequired[list[Id]]
-    """
-    Node identifiers involved in the finding.
-    """
-    period: NotRequired[str | None]
-    """
-    Period the finding relates to, if applicable.
-    """
-    severity: CheckSeverity
-    """
-    Severity of the finding.
-    """
-
-class CheckResult(TypedDict):
-    """
-    Outcome of a single check execution.
-    """
-
-    category: CheckCategory
-    """
-    Category this check belongs to.
-    """
-    check_id: str
-    """
-    Identifier of the check.
-    """
-    check_name: str
-    """
-    Human-readable name of the check.
-    """
-    comparisons: NotRequired[list[CheckComparison]]
-    """
-    Every numeric comparison the check evaluated, passing and failing
-    alike, in evaluation order. A passing check therefore still reports
-    the actual value, expected value and tolerance it was judged on.
-    Unlike `findings`, this list is not reduced by the suite's
-    `min_severity` / `materiality_threshold` reporting filters. Empty for
-    checks that do not compare two numbers, for periods a check skipped,
-    and for reports serialized before this field existed.
-    """
-    evaluated: int
-    """
-    Number of periods or cells the check examined.
-    """
-    findings: list[CheckFinding]
-    """
-    Findings produced by the check. The suite's `min_severity` and
-    `materiality_threshold` filters remove advisory findings only: an
-    error-severity or coverage finding is always retained.
-    """
-    outcome: CheckOutcome
-    """
-    Verdict of the check, decided from all of its findings before the
-    suite's reporting filters: `fail` on an error-severity finding, else
-    `incomplete` on a coverage finding, else `unevaluated` when
-    `evaluated` is zero, else `pass`.
-    """
-
 class CorkscrewReportDict(TypedDict):
     """
     Report produced by `CorkscrewExtension::execute`.
@@ -4505,164 +3741,175 @@ class CorkscrewReportDict(TypedDict):
     Warnings (non-fatal)
     """
 
-class AccelerateMaturity(TypedDict):
-    new_maturity: DateWire
+class CorporateCreditRequest(TypedDict):
     """
-    New accelerated maturity date
-    """
-
-class CovenantConsequenceAccelerateMaturity(TypedDict):
-    """
-    Accelerate loan maturity date
+    One borrowing's elected periods, credit measures and source evidence.
     """
 
-    accelerate_maturity: AccelerateMaturity
+    borrowing_id: str
+    """
+    Identifier of the borrowing in the model's capital structure.
+    """
+    cash_fees_node: NotRequired[str | None]
+    """
+    Borrowing-scoped cash fees for the fee-inclusive DSCR.
+    """
+    cfads_node: NotRequired[str | None]
+    """
+    Same-currency CFADS numerator required by each requested DSCR.
+    """
+    earnings_node: NotRequired[str | None]
+    """
+    Same-currency earnings numerator required for interest coverage.
+    """
+    measures: list[CreditMeasure]
+    """
+    Unique verified credit measures in report order.
+    """
+    periods: list[PeriodId]
+    """
+    Unique reporting periods in the statement run, in display order.
+    """
+    recognized_interest_node: NotRequired[str | None]
+    """
+    Borrowing-scoped recognized interest including PIK for interest coverage.
+    """
+    reference_values: NotRequired[list[CreditReferenceValue]]
+    """
+    Dated, borrowing-scoped valuations for the elected collateral or enterprise basis.
+    """
 
-CovenantConsequence: TypeAlias = (
-    _host_CovenantConsequence
-    | Literal["default"]
-    | CovenantConsequenceRateIncrease
-    | CovenantConsequenceCashSweep
-    | Literal["block_distributions"]
-    | CovenantConsequenceRequireCollateral
-    | CovenantConsequenceAccelerateMaturity
-    | Literal["draw_stop"]
-    | CovenantConsequenceCashTrap
-)
-"""
-Consequence of covenant breach
-"""
-
-class CovenantCushionRowDict(TypedDict):
+class CorporateValuationResultDict(TypedDict):
     """
-    Per-period covenant headroom, EBITDA cushion, equity cure required, and debt paydown required.
+    Corporate valuation result containing DCF outputs.
+
+    Monetary outputs are returned in the model currency inferred from
+    `FinancialModelSpec::meta["currency"]`. Ratios such as
+    `equity_value_per_share` are plain scalars.
     """
 
-    actual_value: NotRequired[float | None]
+    diluted_shares: NotRequired[float | None]
     """
-    Observed covenant metric value (`None` if unassessed).
+    Diluted share count (if shares_outstanding was provided)
     """
+    enterprise_value: Money
+    """
+    Enterprise value (PV of all cash flows + terminal value)
+    """
+    equity_bridge: NotRequired[EquityBridge | None]
+    """
+    Gross debt, cash, preferred equity, minority interest, non-operating
+    assets and named adjustments, in model currency.
+    An authored flat net debt amount is recorded as debt with zero cash.
+    """
+    equity_value: Money
+    """
+    Equity value (EV - Net Debt, after discounts)
+    """
+    equity_value_per_share: NotRequired[float | None]
+    """
+    Equity value per diluted share (if shares_outstanding was provided)
+    """
+    net_debt: Money
+    """
+    Interest-bearing debt less cash in model currency.
+    """
+    other_equity_claims: Money
+    """
+    Net non-debt claims to deduct from enterprise value in model currency.
+    A negative balance increases common equity.
+    """
+    periods: NotRequired[list[DcfPeriodRow]]
+    """
+    One row per explicit forecast period that was discounted, in date
+    order: the free cash flow, its discounting tenor and factor, and its
+    present value.
+
+    The `present_value` column sums to [`pv_explicit`](Self::pv_explicit),
+    and that sum plus [`terminal_value_pv`](Self::terminal_value_pv) is
+    [`enterprise_value`](Self::enterprise_value). Rows carry unrounded
+    `f64` amounts while the `Money` totals are rounded to the currency's
+    minor unit, so the reconciliation holds to within one minor unit.
+    Empty only for a result deserialized from JSON written before this
+    field existed.
+    """
+    pv_explicit: NotRequired[Money | None]
+    """
+    Present value of the explicit forecast flows: the sum of
+    `periods[i].present_value`.
+
+    `None` only for a result deserialized from JSON written before this
+    field existed.
+    """
+    terminal_discount_years: NotRequired[float | None]
+    """
+    Discounting tenor of the terminal value in years (ACT/365.25 from the
+    valuation date to the last explicit flow date).
+
+    An exit-multiple terminal value always uses the full tenor; a
+    growth-perpetuity terminal value uses the mid-year-adjusted tenor when
+    `DcfOptions::mid_year_convention` is set. `None` only for a result
+    deserialized from JSON written before this field existed.
+    """
+    terminal_value: NotRequired[Money | None]
+    """
+    Terminal value at the horizon date, before discounting to the
+    valuation date.
+
+    `terminal_value / (1 + wacc)^terminal_discount_years` is
+    [`terminal_value_pv`](Self::terminal_value_pv). `None` only for a
+    result deserialized from JSON written before this field existed.
+    """
+    terminal_value_pv: Money
+    """
+    Terminal value (present value)
+    """
+    valuation_discount: Money
+    """
+    Total valuation discount (DLOM, DLOC, other) deducted after the
+    EV-to-equity bridge; zero when `DcfOptions::valuation_discounts` is unset.
+
+    `enterprise_value - net_debt - other_equity_claims - valuation_discount` equals
+    `equity_value`, so a bridge built from these three steps reconciles to
+    the reported equity value.
+    """
+    wacc: NotRequired[float | None]
+    """
+    Discount rate (WACC) applied to every explicit flow and to the
+    terminal value, as an annually compounded decimal (`0.10` = 10%).
+
+    `None` only for a result deserialized from JSON written before this
+    field existed.
+    """
+
+class CovenantAssessment(TypedDict):
+    """
+    Evidence for an explicitly selected covenant on one observation date.
+    """
+
     covenant_id: str
     """
-    Covenant instance identifier.
+    Stable covenant instance key.
     """
-    date: DateWire
+    effective_threshold: NotRequired[float | None]
     """
-    Inclusive period-end observation date.
+    Threshold after the active schedule and lender amendments, when applicable.
     """
-    debt_paydown_required: NotRequired[Money | None]
+    missing_metric: NotRequired[str | None]
     """
-    Non-negative monetary debt paydown required to satisfy a max-leverage
-    test (`0` when passing; `debt - threshold * ebitda` when breaching;
-    `None` for non-leverage covenants or when debt/EBITDA bindings are absent).
+    Missing metric identifier when the assessment could not complete.
     """
-    denominator_cushion_amount: NotRequired[Money | None]
+    report: NotRequired[CovenantReport | None]
     """
-    Signed monetary EBITDA cushion before breach (negative when in breach),
-    derived from the bound component nodes in their currency.
+    Report produced by the engine for an assessed test.
     """
-    ebitda_cushion_pct: NotRequired[float | None]
+    state: CovenantAssessmentState
     """
-    Percentage drop in EBITDA before breaching as a decimal (`0.25` means
-    EBITDA can fall 25% before breach; negative means EBITDA must rise to
-    cure). Computed as `1 - actual / threshold` for max-leverage tests and
-    `1 - threshold / actual` for min-coverage/DSCR tests.
+    Applicability and evidence state of the test.
     """
-    equity_cure_required: NotRequired[Money | None]
+    terms: NotRequired[CovenantSpec | None]
     """
-    Non-negative monetary EBITDA equity cure required to satisfy the test
-    (`0` when passing; `debt / threshold - ebitda` for max-leverage breaches
-    and `threshold * service - ebitda` for min-coverage breaches).
-    """
-    passed: NotRequired[bool | None]
-    """
-    Whether the covenant passed (`None` if unassessed/waived/inactive).
-    """
-    period: PeriodId
-    """
-    Assessment period identifier.
-    """
-    threshold: NotRequired[float | None]
-    """
-    Effective covenant threshold after schedules and waivers (`None` if unassessed).
-    """
-
-class CovenantStatementUnitMoney(TypedDict):
-    """
-    Monetary amount whose denomination must match the covenant terms.
-    """
-
-    currency: Currency
-    """
-    Expected consistent ISO reporting currency.
-    """
-    kind: Literal["money"]
-
-CovenantStatementUnit: TypeAlias = CovenantStatementUnitRatio | CovenantStatementUnitMoney
-"""
-Comparable units of an elected statement observation bound to a covenant metric.
-"""
-
-class Custom(TypedDict):
-    metric: str
-    """
-    Name of metric to test
-    """
-    test: ThresholdTest
-    """
-    Threshold test (min or max)
-    """
-
-class CovenantTypeCustom(TypedDict):
-    """
-    Custom covenant with metric and threshold test
-    """
-
-    custom: Custom
-
-CovenantType: TypeAlias = (
-    _host_CovenantType
-    | CovenantTypeMaxDebtToEbitda
-    | CovenantTypeMinInterestCoverage
-    | CovenantTypeMinFixedChargeCoverage
-    | CovenantTypeMaxTotalLeverage
-    | CovenantTypeMaxSeniorLeverage
-    | CovenantTypeMinAssetCoverage
-    | CovenantTypeNegative
-    | CovenantTypeAffirmative
-    | CovenantTypeCustom
-    | CovenantTypeBasket
-    | CovenantTypeMinDscr
-    | CovenantTypeMaxNetDebtToEbitda
-    | CovenantTypeMaxCapex
-    | CovenantTypeMinLiquidity
-    | CovenantTypeMaxLtv
-    | CovenantTypeMinDebtYield
-)
-"""
-Type of financial or operational covenant
-"""
-
-class CoverageFloorCheck(TypedDict):
-    """
-    Flags periods where a coverage ratio (e.g.
-    """
-
-    denominator_node: Id
-    """
-    Denominator node (e.g. interest expense, total debt service).
-    """
-    min_error: float
-    """
-    Minimum ratio before an error is issued.
-    """
-    min_warning: float
-    """
-    Minimum ratio before a warning is issued.
-    """
-    numerator_node: Id
-    """
-    Numerator node (e.g. EBITDA, cash flow available for debt service).
+    Effective terms selected on the observation date when applicable.
     """
 
 class CreditAssessmentDict(TypedDict):
@@ -4715,323 +3962,94 @@ class CreditAssessmentDict(TypedDict):
     Total liquidity at `period`.
     """
 
-class CreditMappingDict(TypedDict):
+class CreditContextSpecDict(TypedDict):
     """
-    Maps node IDs for credit underwriting analysis.
-
-    Used by [`super::suites::credit_underwriting_checks`] to build leverage,
-    coverage, cash-flow, and trend checks. Unknown JSON keys are rejected, so
-    a misspelled optional key fails instead of silently disabling its check.
+    Explicit same-run borrowing, ratio selections and reference valuations.
     """
 
-    cash_burn_node: NotRequired[Id | None]
+    borrowing_id: str
     """
-    Monthly cash burn node (for liquidity runway).
+    Exact borrowing identifier carried by the verified capital result.
     """
-    cash_node: NotRequired[Id | None]
+    cash_fees_node: NotRequired[str | None]
     """
-    Cash / liquidity node.
+    Named cash-fee amount required by the fee-inclusive measure.
     """
-    config: NotRequired[CheckConfig]
+    cfads_node: NotRequired[str | None]
     """
-    Comparison and reporting policy of the suite. Identities are compared
-    exactly unless a tolerance is stated here.
+    Same-currency cash-flow numerator for every requested DSCR.
     """
-    coverage_min_warn: NotRequired[float | None]
+    currency: Currency
     """
-    Minimum coverage ratio that triggers a warning; defaults to `1.5`.
+    Reporting currency for all financial operands.
     """
-    debt_node: Id
+    earnings_node: NotRequired[str | None]
     """
-    Total debt node.
+    Same-currency earnings numerator used for interest coverage.
     """
-    ebitda_node: Id
+    measures: list[CreditMeasure]
     """
-    EBITDA node.
+    Explicit nonempty list of distinct measures in reporting order.
     """
-    fcf_node: NotRequired[Id | None]
+    periods: list[PeriodId]
     """
-    Free cash flow node.
+    Explicit unique reporting periods from that statement run.
     """
-    interest_expense_node: Id
+    recognized_interest_node: NotRequired[str | None]
     """
-    Interest expense node.
+    Verified recognized interest including PIK on the same borrowing and period basis.
     """
-    leverage_warn: NotRequired[tuple[float, float] | list[float] | None]
+    reference_values: list[CreditReferenceValue]
     """
-    `(min, max)` leverage warning range; defaults to `(0.0, 6.0)`.
+    Explicit borrowing-scoped valuations, at most one date for each elected reference basis.
     """
-
-class CreditMeasureValueMeasured(TypedDict):
+    run_id: str
     """
-    Complete monetary operands and calculated ratio.
+    Expected statement and capital run identity.
     """
 
-    denominator: Money
+class CreditMeasureRow(TypedDict):
     """
-    Positive denominator in reporting currency.
-    """
-    numerator: Money
-    """
-    Signed numerator in reporting currency.
-    """
-    ratio: float
-    """
-    Unitless ratio, where 1.5 represents 1.5x or 150%.
-    """
-    status: Literal["measured"]
-
-CreditMeasureValue: TypeAlias = (
-    CreditMeasureValueMeasured | CreditMeasureValueInapplicable | CreditMeasureValueUnavailable
-)
-"""
-Typed result for one measure and period, retaining reasons for missing or zero debt service.
-"""
-
-class CreditReferenceValue(TypedDict):
-    """
-    Identified collateral or enterprise value matched to a particular closing date and debt scope.
+    Per-period calculation evidence for one of the elected credit measures.
     """
 
-    amount: Money
-    """
-    Positive value of the specified collateral or enterprise in reporting currency.
-    """
     date: DateWire
     """
-    Reported calendar close matched to an exact model period.
+    Contractual reporting date that closes the period.
     """
     measure: CreditMeasure
     """
-    Basis supported by the evidence. Use LoanToValue for collateral and DebtToEnterpriseValue for enterprise value.
+    Elected measure for this row.
     """
-    source_id: str
+    period: PeriodId
     """
-    Identifier of the underlying valuation and its direct scope evidence.
+    Elected reporting period.
     """
-
-class CreditScoringModelAltmanZ(TypedDict):
+    reference_source_id: NotRequired[str | None]
     """
-    Original Altman Z-score for public manufacturing companies.
+    Source valuation identifier for a collateral or enterprise denominator.
     """
-
-    as_of: DateWire
+    value: CreditMeasureValue
     """
-    Date of market capitalization, matching the selected financial close.
-    """
-    market_equity: Money
-    """
-    Dated equity market capitalization in the statement currency.
-    """
-    model: Literal["altman_z"]
-
-CreditScoringModel: TypeAlias = (
-    _host_CreditScoringModel
-    | CreditScoringModelAltmanZ
-    | CreditScoringModelAltmanZPrime
-    | CreditScoringModelAltmanZDoublePrime
-    | CreditScoringModelAltmanEm
-    | CreditScoringModelZmijewski
-)
-"""
-Elected statistical credit model and any matching market-equity observation.
-"""
-
-class DatedOpening(TypedDict):
-    """
-    An explicit opening balance at the first period boundary of a
-    roll-forward identity.
+    Ratio, absence or explicit inapplicability.
     """
 
-    date: DateWire
+class DcfDistributionResult(TypedDict):
     """
-    Date of the balance: the start of the model's first period.
-    """
-    value: AmountOrScalar
-    """
-    The balance on that date, in the units and currency of the
-    reconciled balance node. A known zero is a typed zero.
+    Coherent repriced Monte Carlo enterprise and equity values by path and quantile.
     """
 
-class DcfInputsDict(TypedDict):
+    paths: list[DcfPathValue]
     """
-    Headline DCF assumptions of [`evaluate_dcf`](crate::analysis::evaluate_dcf): discount rate, terminal value,
-    cash-flow node and optional net-debt override.
-
-    The serde form is the host input of `evaluate_dcf`: `wacc` and
-    `terminal_value` are required, `ufcf_node` defaults to
-    [`DEFAULT_UFCF_NODE`] and `net_debt_override` to `None`; an unknown field
-    is rejected. For example
-    `{"wacc": 0.10, "terminal_value": {"type": "gordon_growth", "stable_growth_rate": 0.02}}`.
+    One enterprise and equity result per retained path.
     """
-
-    net_debt_override: NotRequired[float | None]
+    provenance: RunProvenance
     """
-    Flat net-debt amount in model currency used instead of the
-    model-derived equity bridge; `None` (the default) derives net debt
-    from the model's debt and cash.
+    Unchanged model and statement information cutoff shared by the samples.
     """
-    terminal_value: TerminalValueSpec
+    quantiles: list[DcfPathQuantile]
     """
-    Terminal-value convention applied after the explicit forecast period.
-    """
-    ufcf_node: NotRequired[str]
-    """
-    Node id containing monetary unlevered free cash flow for forecast
-    periods (default [`DEFAULT_UFCF_NODE`], `"ufcf"`).
-    """
-    wacc: float
-    """
-    Weighted average cost of capital as a decimal (`0.10` means `10%`).
-    """
-
-class DcfMultipleShocksAbsolute(TypedDict):
-    """
-    Apply positive differences measured in multiple turns.
-    """
-
-    high: DecimalWire
-    """
-    Difference from baseline to the higher multiple in turns.
-    """
-    kind: Literal["absolute"]
-    low: DecimalWire
-    """
-    Difference from baseline to the lower multiple in turns.
-    """
-
-class DcfMultipleShocksRelative(TypedDict):
-    """
-    Apply positive fractions of the nonzero baseline multiple.
-    """
-
-    high: DecimalWire
-    """
-    Proportion of baseline added to it.
-    """
-    kind: Literal["relative"]
-    low: DecimalWire
-    """
-    Proportion of baseline subtracted from it.
-    """
-
-DcfMultipleShocks: TypeAlias = DcfMultipleShocksAbsolute | DcfMultipleShocksRelative
-"""
-Explicit low and high directions for an enterprise exit multiple.
-"""
-
-class DcfOptionsDict(TypedDict):
-    """
-    Optional configuration for DCF valuation beyond the core WACC/terminal parameters.
-
-    Percentage-style inputs use decimal form, so `0.10` means `10%`.
-    Every field is optional. Missing fields take their defaults and unknown
-    fields are rejected. Elect a stable-growth ceiling in [`DcfProjection`].
-    """
-
-    equity_bridge: NotRequired[EquityBridge | None]
-    """
-    Structured equity bridge; when `Some` it is used as-is and the model's
-    debt/cash (and any net-debt override) are not consulted.
-    """
-    exit_multiple_metric_node: NotRequired[str | None]
-    """
-    Statement flow node whose complete trailing calendar year supplies the
-    [`TerminalValueSpec::ExitMultiple`] metric (default: `None`).
-
-    When `Some`, sum contiguous actual and forecast periods over the year ending
-    at the last forecast boundary. Values must be finite and monetary. Missing
-    history or a partial boundary requires an explicit annual metric. When `None`, the
-    spec's explicit `terminal_metric` is used. Ignored for Gordon
-    Growth and H-Model terminals.
-    """
-    mid_year_convention: NotRequired[bool]
-    """
-    Enable mid-year discounting convention (default: false).
-    """
-    shares_outstanding: NotRequired[float | None]
-    """
-    Basic shares outstanding for per-share value.
-    """
-    valuation_discounts: NotRequired[ValuationDiscounts | None]
-    """
-    Private company valuation discounts (DLOM, DLOC).
-
-    Discounts apply after the DCF EV-to-equity bridge. The reported DCF
-    enterprise value remains pre-discount and will not reconcile to
-    discounted equity value plus net debt when discounts are present.
-    """
-
-class DcfPathQuantile(TypedDict):
-    """
-    Same-currency values at an elected Monte Carlo quantile.
-    """
-
-    enterprise_value: Money
-    """
-    R-7 enterprise-value sample quantile.
-    """
-    equity_value: Money
-    """
-    R-7 common-equity sample quantile.
-    """
-    probability: float
-    """
-    Requested probability as a fraction between zero and one.
-    """
-
-class DcfPathValue(TypedDict):
-    """
-    One sampled company valuation, with the original Monte Carlo path identity.
-    """
-
-    enterprise_value: Money
-    """
-    Enterprise value in reporting currency.
-    """
-    equity_value: Money
-    """
-    Common equity value after bridge and discounts.
-    """
-    path_id: int
-    """
-    Zero-based path identity shared by all sampled cash flows.
-    """
-
-class DcfPeriodRow(TypedDict):
-    """
-    One explicit forecast period of a DCF: the flow and how it was discounted.
-
-    Amounts are unrounded `f64` values in the model currency of the owning
-    [`CorporateValuationResult`].
-    """
-
-    date: DateWire
-    """
-    Date the flow is discounted from: the last day of the period.
-    """
-    discount_factor: float
-    """
-    Discount factor `(1 + wacc)^-discount_years` (unitless).
-    """
-    discount_years: float
-    """
-    Discounting tenor in years: ACT/365.25 from the valuation date to
-    `date`, less half the average flow spacing (floored at zero) under the
-    mid-year convention.
-    """
-    free_cash_flow: float
-    """
-    Unlevered free cash flow of the period, in the model currency.
-    """
-    period_id: PeriodId
-    """
-    Statement period the flow was read from.
-    """
-    present_value: float
-    """
-    Present value `free_cash_flow / (1 + wacc)^discount_years`, in the
-    model currency.
+    Derived valuation quantiles in the simulation's requested probability order.
     """
 
 class DcfProjectionDict(TypedDict):
@@ -5057,46 +4075,6 @@ class DcfProjectionDict(TypedDict):
     Terminal value is discounted to the same cut on its own ACT/365.25 tenor.
     """
 
-class DcfRateShocks(TypedDict):
-    """
-    Decimal-rate distances in the low and high directions from an admitted rate.
-    """
-
-    high: DecimalWire
-    """
-    Positive difference from the baseline to the requested higher rate.
-    """
-    low: DecimalWire
-    """
-    Positive difference from the baseline to the requested lower rate.
-    """
-
-class DcfSensitivityEndpointPriced(TypedDict):
-    """
-    Requested endpoint that can be priced on the baseline statement run.
-    """
-
-    change: Money
-    """
-    Signed difference from baseline enterprise value in the same currency.
-    """
-    enterprise_value: Money
-    """
-    Repriced enterprise value in the baseline model currency.
-    """
-    level: float
-    """
-    Requested parameter level, in decimal rates or multiple turns.
-    """
-    status: Literal["priced"]
-
-DcfSensitivityEndpoint: TypeAlias = (
-    _host_DcfSensitivityEndpoint | DcfSensitivityEndpointPriced | DcfSensitivityEndpointUnavailable
-)
-"""
-An explicitly requested corporate DCF sensitivity endpoint.
-"""
-
 class DcfSensitivityGridResult(TypedDict):
     """
     Rectangular enterprise-value results and unavailable endpoints.
@@ -5115,152 +4093,18 @@ class DcfSensitivityGridResult(TypedDict):
     Rows indexed by WACC and columns indexed by the terminal parameter.
     """
 
-class DcfSensitivityPairDict(TypedDict):
+class DcfSensitivityShocks(TypedDict):
     """
-    The two independent directions for a named corporate DCF parameter.
-    """
-
-    high: DcfSensitivityEndpoint
-    """
-    Endpoint at the requested higher parameter level.
-    """
-    low: DcfSensitivityEndpoint
-    """
-    Endpoint at the requested lower parameter level.
-    """
-    parameter_id: str
-    """
-    Canonical name of the parameter changed by this pair.
+    Independent WACC and terminal value assumption shocks.
     """
 
-class DcfShockReportDict(TypedDict):
+    terminal: DcfTerminalShocks
     """
-    Ranked DCF sensitivity pairs preserving unavailable endpoints.
+    Low and high terminal shocks in the compatible terminal dimension.
     """
-
-    baseline_enterprise_value: Money
+    wacc: DcfRateShocks
     """
-    Enterprise value at the original WACC and terminal assumptions.
-    """
-    pairs: list[DcfSensitivityPair]
-    """
-    Complete pairs ranked by absolute swing, then identifier.
-    Pairs with an unavailable endpoint follow complete pairs.
-    """
-
-class DcfTerminalShocksStableGrowth(TypedDict):
-    """
-    Shock stable growth while holding high growth and half-life fixed.
-    """
-
-    parameter: Literal["stable_growth"]
-    shocks: DcfRateShocks
-
-class DcfTerminalShocksExitMultiple(TypedDict):
-    """
-    Shock the exit multiple while holding the same enterprise metric fixed.
-    """
-
-    parameter: Literal["exit_multiple"]
-    shocks: DcfMultipleShocks
-
-DcfTerminalShocks: TypeAlias = DcfTerminalShocksStableGrowth | DcfTerminalShocksExitMultiple
-"""
-Terminal dimension selected for fixed-statement DCF sensitivity.
-"""
-
-class DebtRateMix(TypedDict):
-    """
-    Fixed, floating, and interest-rate-hedged composition of the debt stack.
-    """
-
-    fixed_and_hedged_share: NotRequired[float | None]
-    """
-    `(fixed_debt + min(floating_debt, hedged_notional)) / total_debt` as a
-    decimal in `[0, 1]`; `None` when `total_debt` is not positive.
-    """
-    fixed_debt: Money
-    """
-    Total reporting-currency balance of fixed-rate debt tranches.
-    """
-    floating_debt: Money
-    """
-    Total reporting-currency balance of floating-rate debt tranches.
-    """
-    hedged_notional: Money
-    """
-    Active pay-fixed swap and interest-rate cap notional in the reporting
-    currency as of the reporting period close.
-    """
-
-class DepreciationReconciliation(TypedDict):
-    """
-    Verifies PP&E(t) = PP&E(t−1) + Capex(t) − D&A(t) − Disposals(t).
-    """
-
-    capex_node: Id
-    """
-    Capital expenditures node (cash flow statement / investing).
-    """
-    depreciation_expense_node: Id
-    """
-    D&A expense node (income statement).
-    """
-    disposals_node: NotRequired[Id | None]
-    """
-    Optional asset disposals node.
-    """
-    ppe_node: Id
-    """
-    PP&E balance node (balance sheet).
-    """
-    sign_convention: NotRequired[SignConventionPolicy]
-    """
-    Sign convention applied to `capex_node`,
-    `depreciation_expense_node`, and `disposals_node`. Defaults to
-    [`SignConventionPolicy::MagnitudePositive`].
-    """
-    tolerance: NotRequired[float | None]
-    """
-    Tolerance override; falls back to
-    [`finstack_quant_statements::checks::CheckConfig::default_tolerance`].
-    """
-
-class DividendReconciliation(TypedDict):
-    """
-    Verifies that dividends on the cash flow statement equal the dividends charged against equity.
-    """
-
-    dividends_cf_node: Id
-    """
-    Dividends paid node (cash flow statement, financing).
-    """
-    dividends_equity_node: Id
-    """
-    Dividends node (equity / retained earnings schedule).
-    """
-    sign_convention: NotRequired[SignConventionPolicy]
-    """
-    Sign convention applied to both dividend inputs. Defaults to
-    [`SignConventionPolicy::MagnitudePositive`].
-    """
-    tolerance: NotRequired[float | None]
-    """
-    Tolerance override; falls back to
-    [`finstack_quant_statements::checks::CheckConfig::default_tolerance`].
-    """
-
-class DownturnLgdDict(TypedDict):
-    """
-    Downturn LGD adjuster.
-
-    Wraps a base LGD estimate and applies a downturn adjustment method
-    to produce a stressed LGD for capital calculations.
-    """
-
-    method: DownturnMethod
-    """
-    Downturn adjustment method.
+    Positive low and high WACC distances in decimal rate units.
     """
 
 class EclConfigDict(TypedDict):
@@ -5288,22 +4132,137 @@ class EclConfigDict(TypedDict):
     Cycle-average LGD used when `lgd_type == `[`LgdType::ThroughTheCycle`].
     """
 
-class EffectiveTaxRateCheck(TypedDict):
+class EclResult(TypedDict):
     """
-    Verifies that the effective tax rate (tax expense / pretax income) falls within an expected range.
+    ECL result for a single exposure under a single scenario.
     """
 
-    expected_range: tuple[float, float] | list[float]
+    buckets: list[EclBucket]
     """
-    Expected (min, max) for the effective tax rate (decimals, e.g. 0.15..0.40).
+    Per-bucket breakdown.
     """
-    pretax_income_node: Id
+    ecl: float
     """
-    Pretax income node.
+    Total ECL for this exposure under this scenario.
     """
-    tax_expense_node: Id
+    exposure_id: str
     """
-    Tax expense node.
+    Exposure identifier.
+    """
+    horizon: float
+    """
+    ECL horizon in years.
+    """
+    meta: NotRequired[ResultsMeta]
+    """
+    Audit stamp: numeric mode, rounding context, and FX policy in force.
+    """
+    stage: Stage
+    """
+    Assigned IFRS 9 stage.
+    """
+
+class EclScenarioMeasurementMeasured(TypedDict):
+    """
+    Positive-weight scenario with measured allowance and bucket detail.
+    """
+
+    result: EclResult
+    """
+    Complete same-basis allowance from the admitted PD and LGD.
+    """
+    status: Literal["measured"]
+    weighted_allowance: float
+    """
+    Weighted contribution to the total on the same basis.
+    """
+
+EclScenarioMeasurement: TypeAlias = (
+    EclScenarioMeasurementZeroWeight | EclScenarioMeasurementMeasured | EclScenarioMeasurementUnavailable
+)
+"""
+Availability of one scenario allowance.
+"""
+
+class EclScenarioOutcome(TypedDict):
+    """
+    A scenario weight and its measured or unavailable allowance.
+    """
+
+    id: str
+    """
+    Explicit scenario identity in the portfolio policy's declared order.
+    """
+    lgd_override: NotRequired[float | None]
+    """
+    Elected scenario LGD override as a decimal fraction.
+    """
+    measurement: EclScenarioMeasurement
+    """
+    Underlying reserve calculation and status.
+    """
+    weight: DecimalWire
+    """
+    Exact scenario probability as supplied, including any zero-weight rows.
+    """
+
+class ExplanationDict(TypedDict):
+    """
+    Detailed explanation of a node's calculation.
+    """
+
+    breakdown: list[ExplanationStep]
+    """
+    Components of the formula with the values they resolved to in this
+    period, including `cs.<component>.<instrument_or_total>`
+    capital-structure references.
+
+    Populated only when the formula produced the value (`source` is
+    `formula`, or unknown). Empty when `source` is `value` or
+    `forecast`: the formula was not evaluated, and `source` /
+    `forecast` describe where the value came from. When the formula is a
+    pure sum/difference of references there is one step per term, in
+    formula order, each with `operation` `"+"` or `"-"`, and the signed
+    values sum to `final_value`. For any other formula each referenced
+    component is listed once with `operation` unset.
+    """
+    final_value: NonFiniteF64Wire
+    """
+    Final calculated value; non-finite values serialize as `"nan"`,
+    `"inf"` or `"-inf"`.
+    """
+    forecast: NotRequired[ForecastSpec | None]
+    """
+    The node's forecast specification (method and parameters) when
+    `source` is `forecast`; `None` for every other source.
+    """
+    formula_text: NotRequired[str | None]
+    """
+    Formula text (if calculated). Present whenever the node has a
+    formula, including when `source` shows that an explicit value or a
+    forecast took precedence over it.
+    """
+    node_id: str
+    """
+    Node identifier
+    """
+    node_type: NodeType
+    """
+    Type of node (Value, Calculated, etc.)
+    """
+    period_id: PeriodId
+    """
+    Period being explained
+    """
+    source: NotRequired[CellSource | None]
+    """
+    Value source selected for the cell under the
+    `Value > Forecast > Formula` precedence: `value` (the explicit value
+    stored on the node), `forecast` or `formula`.
+
+    Read from the result cell; `None` when no source was selected (a
+    masked or missing cell, or one left unavailable before a source was
+    chosen) and for hand-built results.
     """
 
 class ExposureDict(TypedDict):
@@ -5396,228 +4355,6 @@ class ExposureDict(TypedDict):
     `drawn + undrawn × ccf` via core `EadCalculator`.
     """
 
-class FadeToTargetParams(TypedDict):
-    """
-    Parameters of [`ForecastSpec::FadeToTarget`].
-    """
-
-    half_life: NotRequired[float | None]
-    """
-    Periods to close half the gap; required for, and legal only with, the exponential shape.
-    """
-    max: NotRequired[float | None]
-    """
-    Upper bound clamped onto generated values, in the line's base units.
-    """
-    min: NotRequired[float | None]
-    """
-    Lower bound clamped onto generated values, in the line's base units.
-    """
-    shape: ForecastFadeShape
-    """
-    Path to the target; defaults to linear.
-    """
-    start: NotRequired[float | None]
-    """
-    Level at the opening of the forecast suffix, in the series' own units.
-    When omitted, the value of the slot immediately before the suffix is
-    the base.
-    """
-    target: float
-    """
-    Terminal level, in the line's base units.
-    """
-
-class FcfSignCheck(TypedDict):
-    """
-    Tracks consecutive periods of negative free cash flow and flags at configurable thresholds.
-    """
-
-    consecutive_negative_error: int
-    """
-    Number of consecutive negative periods before an error.
-    """
-    consecutive_negative_warning: int
-    """
-    Number of consecutive negative periods before a warning.
-    """
-    fcf_node: Id
-    """
-    Free cash flow node.
-    """
-
-class ForecastSpecGrowthPct(TypedDict):
-    """
-    Compound one growth rate per period.
-    """
-
-    method: Literal["growth_pct"]
-    params: GrowthPctParams
-
-class ForecastSpecOverride(TypedDict):
-    """
-    Set exact values for chosen periods, carrying forward between them.
-    """
-
-    method: Literal["override"]
-    params: OverrideParams
-
-class ForecastSpecTimeSeries(TypedDict):
-    """
-    Project from a historical series.
-    """
-
-    method: Literal["time_series"]
-    params: TimeSeriesParams
-
-class ForecastSpecSeasonal(TypedDict):
-    """
-    Project a repeating pattern from a historical series.
-    """
-
-    method: Literal["seasonal"]
-    params: SeasonalParams
-
-class ForecastSpecMeanReverting(TypedDict):
-    """
-    Sample a mean-reverting AR(1) process.
-    """
-
-    method: Literal["mean_reverting"]
-    params: MeanRevertingParams
-
-class ForecastSpecBootstrap(TypedDict):
-    """
-    Resample changes from a historical series.
-    """
-
-    method: Literal["bootstrap"]
-    params: BootstrapParams
-
-class ForecastSpecFadeToTarget(TypedDict):
-    """
-    Glide toward a target level over the forecast horizon.
-    """
-
-    method: Literal["fade_to_target"]
-    params: FadeToTargetParams
-
-ForecastSpec: TypeAlias = (
-    _host_ForecastSpec
-    | ForecastSpecForwardFill
-    | ForecastSpecGrowthPct
-    | ForecastSpecCurvePct
-    | ForecastSpecNormal
-    | ForecastSpecLogNormal
-    | ForecastSpecOverride
-    | ForecastSpecTimeSeries
-    | ForecastSpecSeasonal
-    | ForecastSpecMeanReverting
-    | ForecastSpecBootstrap
-    | ForecastSpecFadeToTarget
-)
-"""
-A forecast method with its typed parameters.
-
-Serializes as `{ "method": ..., "params": { ... } }`. `params` may be
-omitted when the method needs none.
-"""
-
-class FormulaCheckSpecDict(TypedDict):
-    """
-    Serializable, runnable user-defined formula-check specification.
-
-    Full suite definitions (built-in + formula) can be stored as a single JSON
-    document and resolved directly with [`CheckSuiteSpec::resolve`].
-
-    The mode and the period scope are stated explicitly. In each in-scope
-    period the check ends in one of three ways: pass, breach (a finding with
-    the configured `severity`), or incomplete. The formula is evaluated on
-    the typed cells of the verified run and consumes observations only on the
-    paths it takes: an untaken branch may read a missing cell, and an
-    explicit `coalesce` supplies a fallback. A period is incomplete (a
-    coverage finding) when a needed observation, or the eligibility
-    condition, is missing or unavailable. A division by zero, a domain error
-    or an overflow is an execution error, for an advisory check too.
-    """
-
-    category: CheckCategory
-    """
-    Category grouping.
-    """
-    eligibility: NotRequired[str | None]
-    """
-    Optional Boolean formula; a period in which it is false is out of
-    scope, and one in which it has no value is incomplete.
-    """
-    formula: str
-    """
-    Statements DSL expression to evaluate: Boolean in predicate mode
-    (`"revenue > 0"`), a scalar or monetary amount in residual mode
-    (`"assets - liabilities - equity"`).
-
-    Formula checks use the same evaluator as calculated statement nodes,
-    including time-series functions and `cs.*` capital-structure references.
-    """
-    id: str
-    """
-    Unique identifier for this check instance.
-    """
-    message_template: str
-    """
-    Template for the breach message (`{period}` is replaced at runtime).
-    """
-    mode: FormulaCheckMode
-    """
-    Whether the formula is a Boolean predicate or a residual.
-    """
-    name: str
-    """
-    Human-readable name shown in reports.
-    """
-    scope: PeriodScope
-    """
-    Which periods the check covers: all, actuals only or forecasts only.
-    """
-    severity: CheckSeverity
-    """
-    Severity assigned to a breach.
-    """
-    tolerance: NotRequired[float | None]
-    """
-    Residual mode only: finite, non-negative absolute bound in the
-    residual's units. Omitted means zero, an exact comparison.
-    """
-
-class FreeRentWindowSpecDict(TypedDict):
-    """
-    Free rent (concession) window that zeros out rent for `periods` starting at `start`.
-    """
-
-    periods: int
-    """
-    Number of model periods of free rent.
-    """
-    start: PeriodId
-    """
-    Period (inclusive) when free rent starts.
-    """
-
-class GoalSeekDriverCell(TypedDict):
-    """
-    Single explicit editable assumption cell in a forecast period.
-    """
-
-    kind: Literal["cell"]
-    node: str
-    """
-    Exact node identifier in the prepared financial statement.
-    """
-    period: PeriodId
-    """
-    Existing forecast period identifier.
-    """
-
 class GoalSeekDriverForecastPath(TypedDict):
     """
     Uniform shock applied across every forecast period of `node` relative
@@ -5656,118 +4393,85 @@ GoalSeekDriver: TypeAlias = GoalSeekDriverCell | GoalSeekDriverForecastPath | Go
 Editable driver solved by [`goal_seek`].
 """
 
-class GoalSeekResult(TypedDict):
+class GoalSeekSpecDict(TypedDict):
     """
-    Outcome of a `goal_seek` solve.
+    Driver (single cell, forecast path, or parallel rate curve shift), target (cell or horizon min/max), tolerances, and search bounds of a `goal_seek` solve.
     """
 
-    achieved_value: AmountOrScalar
+    as_of: DateWire
     """
-    Target observed in a fresh run at the returned driver.
+    Market pricing day for all trial and final statement evaluations.
+    """
+    driver: GoalSeekDriver
+    """
+    Driver varied by the solver (forecast cell, full forecast path, or
+    parallel interest-rate curve shock in basis points).
     """
     driver_tolerance: float
     """
-    Root tolerance in driver units.
+    Finite positive root tolerance in the driver's units.
     """
-    evaluations: int
+    max_iterations: int
     """
-    Total statement evaluations, including original admission and fresh verification.
+    Budget for the Brent iterations following the bracket check or search.
     """
-    market_hash: str
+    observed_through: DateWire
     """
-    Fingerprint of the market snapshot at the verified solution.
+    Inclusive publication cutoff held fixed throughout the solve.
     """
-    model: NotRequired[FinancialModelSpec | None]
+    search: GoalSeekSearch
     """
-    Verified runnable copy when requested.
+    Selected range or bounded search in the driver dimension.
     """
-    original_run: RunProvenance
+    target: GoalSeekTarget
     """
-    Provenance for the input statement run.
-    """
-    residual: AmountOrScalar
-    """
-    Achieved target less requested target, in target units.
-    """
-    solved_run: RunProvenance
-    """
-    Provenance for the fresh run at the reported typed driver.
-    """
-    solved_value: AmountOrScalar
-    """
-    Exact reported driver in its native units (node units for `Cell` and
-    `Absolute`/`Additive` paths; scalar percentage for `MultiplicativePct`;
-    scalar basis points for `CurveParallelBp`).
+    Target cell or horizon extreme (`Min` / `Max`) matched to `target_value`.
     """
     target_tolerance: AmountOrScalar
     """
-    Elected absolute tolerance in target units.
+    Absolute residual tolerance in the exact type and units of the target.
     """
     target_value: AmountOrScalar
     """
-    Requested amount or scalar in target units.
+    Desired amount or scalar, in the target's native units.
+    """
+    update_model: bool
+    """
+    Return the validated trial model with the verified driver installed.
     """
 
-class GoalSeekTargetCell(TypedDict):
+class ImpairedEclResultDict(TypedDict):
     """
-    Single cell at `(node, period)`.
-    """
-
-    kind: Literal["cell"]
-    node: str
-    """
-    Exact target node identifier.
-    """
-    period: PeriodId
-    """
-    Target period identifier.
+    Signed recovery shortfall and nonnegative credit-impaired allowance.
     """
 
-class GoalSeekTargetHorizonExtreme(TypedDict):
+    allowance: Money
     """
-    Minimum or maximum of `node` across an explicit non-empty horizon of
-    periods (e.g., minimum cash or minimum DSCR across `2025Q2..2027Q4`).
+    Nonnegative reported allowance on the same currency basis.
     """
-
-    extreme: ExtremeKind
+    discount_factor: float
     """
-    Whether to target the horizon minimum or maximum.
+    Present value discount factor at the annual effective original EIR.
     """
-    kind: Literal["horizon_extreme"]
-    node: str
+    exposure: ImpairedExposure
     """
-    Exact target node identifier.
+    Admitted carrying value, date, rate and source.
     """
-    periods: list[PeriodId]
+    present_value_recovery: Money
     """
-    Distinct model periods defining the monitoring horizon.
+    Dated recovery cash discounted once to the reporting date.
     """
-
-GoalSeekTarget: TypeAlias = GoalSeekTargetCell | GoalSeekTargetHorizonExtreme
-"""
-Target metric matched by [`goal_seek`].
-"""
-
-class GrowthRateConsistency(TypedDict):
+    recovery: RecoveryEvidence
     """
-    Flags line items whose period-over-period growth exceeds configurable upper / lower bounds.
+    Approved estimated cash recovery and its receipt date.
     """
-
-    max_decline_pct: float
+    signed_shortfall: Money
     """
-    Maximum negative growth rate as a decimal (e.g. −0.30 = −30 %).
+    Carrying amount less discounted recovery before the nonnegative allowance floor.
     """
-    max_period_growth_pct: float
+    time_to_recovery_years: float
     """
-    Maximum positive growth rate as a decimal (e.g. 0.50 = 50 %).
-    """
-    nodes: list[Id]
-    """
-    Nodes to monitor for growth-rate plausibility.
-    """
-    scope: PeriodScope
-    """
-    Which periods to check.
+    Year fraction between the reporting and recovery dates on the elected clock.
     """
 
 class ImpairedEclScenarioDict(TypedDict):
@@ -5788,77 +4492,41 @@ class ImpairedEclScenarioDict(TypedDict):
     Exact probability in [0, 1].
     """
 
-class ImpairedExposureDict(TypedDict):
+class LboCheckMappingsDict(TypedDict):
     """
-    Same-currency carrying exposure and annual effective interest policy at the reporting cut.
+    Node-id mappings from which the LBO model check suite is built.
+
+    The suite runs against the same evaluated statement results used for the
+    transaction arithmetic, so the report and the returns describe one
+    evaluation.
     """
 
-    carrying_amount: Money
+    credit: CreditMapping
     """
-    Nonnegative carrying value in reporting currency.
+    Credit node mapping used for the leverage and coverage checks.
     """
-    carrying_amount_source: str
+    three_statement: ThreeStatementMapping
     """
-    Approved source observation or subledger position.
-    """
-    effective_interest_rate: DecimalWire
-    """
-    Elected annual effective original EIR as an exact decimal rate, above -100%.
-    """
-    exposure_id: str
-    """
-    Exposure identity from the approved reporting population.
-    """
-    recovery_day_count: DayCount
-    """
-    Year-fraction convention used to discount dated recovery cash.
-    """
-    reporting_date: DateWire
-    """
-    Effective reporting date for the carrying amount and discounting.
+    Three-statement node mapping (balance sheet, income statement, cash flow).
     """
 
-class LboAcquisitionSellerAndRefinancing(TypedDict):
+class LboCheckSuiteLbo(TypedDict):
     """
-    The seller is paid separately from the refinancing and closing reserves.
-    """
-
-    closing_reserves: Money
-    """
-    Cash contributed to transaction reserves at close.
-    """
-    kind: Literal["seller_and_refinancing"]
-    refinancing: Money
-    """
-    Cash required at close to refinance resolved obligations.
-    """
-    seller_consideration: Money
-    """
-    Agreed nonnegative purchase consideration paid to the seller.
+    The LBO model suite: the three-statement and credit-underwriting
+    checks merged by [`lbo_model_checks`], which replaces the credit
+    mapping's leverage warning range with 0 to 8.
     """
 
-LboAcquisition: TypeAlias = LboAcquisitionCashFreeDebtFree | LboAcquisitionSellerAndRefinancing
+    kind: Literal["lbo"]
+    mappings: LboCheckMappings
+    """
+    Node mappings the two merged suites read.
+    """
+
+LboCheckSuite: TypeAlias = LboCheckSuiteSpec | LboCheckSuiteLbo
 """
-Economic form of the seller consideration at close.
+The check suite a dated LBO runs on its own statement result.
 """
-
-class LboDebtFundingDict(TypedDict):
-    """
-    Actual closing proceeds and contractual opening face.
-    """
-
-    cash_proceeds: Money
-    """
-    Actual cash proceeds credited at closing, in transaction currency.
-    """
-    name: str
-    """
-    Unique identity matching the source debt instrument.
-    """
-    opening_face: Money
-    """
-    Contractual face outstanding immediately after closing.
-    """
 
 class LboEarningsDict(TypedDict):
     """
@@ -5882,112 +4550,72 @@ class LboEarningsDict(TypedDict):
     Existing statement period containing the closing observation.
     """
 
-class LboExitBridge(TypedDict):
+class LboQualification(TypedDict):
     """
-    Signed exit equity and available sized and funded returns.
-    """
-
-    common_equity_residual: Money
-    """
-    Enterprise value less debt and claims, before the equity option floor.
-    """
-    enterprise_value: Money
-    """
-    Enterprise value at the elected exit date.
-    """
-    funded_irr: NotRequired[float | None]
-    """
-    Annualized ACT/365F sponsor XIRR on actual funded sponsor cash when the
-    commitment reconciles transaction uses (`funding_gap == 0`), or `None`
-    otherwise.
-    """
-    funded_moic: NotRequired[float | None]
-    """
-    Proceeds (including any elected interim distributions) over actual cash
-    only when the commitment reconciles the uses.
-    """
-    net_debt: Money
-    """
-    Debt less admitted cash at exit, which may be negative.
-    """
-    other_claims: Money
-    """
-    Other signed claims deducted ahead of common equity.
-    """
-    sized_irr: NotRequired[float | None]
-    """
-    Annualized ACT/365F sponsor XIRR on implied required sponsor cash
-    (including dated interim distributions and exit proceeds), or `None` on
-    nonpositive required cash, total wipeout with no inflows, or undated bridges.
-    """
-    sized_moic: NotRequired[float | None]
-    """
-    Proceeds (including any elected interim distributions) over implied
-    required cash, when required cash is positive.
-    """
-    sponsor_proceeds: Money
-    """
-    Common equity distribution floored at zero.
+    Optional statement check suite and its effect on the LBO qualification.
     """
 
-class LboFundingDict(TypedDict):
+    required: bool
     """
-    Dated closing cash sources and uses.
+    Require a passing suite before publishing a funded return.
     """
-
-    acquisition: LboAcquisition
+    suite: LboCheckSuite
     """
-    Purchase consideration and refinancing election.
-    """
-    closing_credits: Money
-    """
-    Separate nonnegative credit against otherwise required closing uses.
-    """
-    date: DateWire
-    """
-    Effective investment and refinancing date.
-    """
-    debt: list[LboDebtFunding]
-    """
-    Admitted cash debt sources and their separately identified opening face.
-    """
-    sponsor_commitment: NotRequired[Money | None]
-    """
-    Actual sponsor cash committed at entry, or absent for a sizing case.
-    """
-    transaction_fees: Money
-    """
-    Nonnegative adviser, financing, and transaction expenses paid at close.
+    Checks run on the same statement result used for the transaction.
     """
 
-class LboFundingResult(TypedDict):
+class LboRequestDict(TypedDict):
     """
-    Reconciled funding gap and identified debt proportions.
+    Acquisition and exit dates, recognized funding and projected exit assumptions.
     """
 
-    cash_uses: Money
+    checks: NotRequired[LboQualification | None]
     """
-    Total transaction cash uses after separately authored credits.
+    Optional report and decision policy for statement checks.
     """
-    committed_cash_sources: NotRequired[Money | None]
+    cut: StatementValuationCut
     """
-    Total explicitly committed cash sources when a sponsor commitment is supplied.
+    Valuation date, reporting currency and entry observation cut.
     """
-    debt_cash_proceeds: Money
+    entry: LboEarnings
     """
-    Cash proceeds from all admitted debt sources.
+    Earnings basis and matching purchase multiple on the entry date.
     """
-    funding_gap: NotRequired[Money | None]
+    exit: LboEarnings
     """
-    Uses less committed cash sources. A positive amount is a shortage.
+    Projected earnings basis and exit multiple at the elected exit date.
     """
-    opening_debt_face: Money
+    exit_cash_node: str
     """
-    Contractual face outstanding at entry, separate from proceeds.
+    Exact projected cash node eligible in the exit equity bridge.
     """
-    required_sponsor_cash: Money
+    exit_claims_node: NotRequired[str | None]
     """
-    Uses less debt cash proceeds, before applying sponsor cash.
+    Exact projected non-debt claims or selling costs payable ahead of equity.
+    """
+    exit_debt_node: str
+    """
+    Exact projected closing debt node, measured as financing face.
+    """
+    exit_valuation_date: DateWire
+    """
+    Exit date in the verified projected statement.
+    """
+    funding: LboFunding
+    """
+    Date, actual closing uses and named admissible cash sources.
+    """
+    include_waterfall_equity_distributions: NotRequired[bool]
+    """
+    When `true`, read dated interim sponsor equity distributions from the
+    evaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).
+    Mutually exclusive with `interim_distributions_node`.
+    """
+    interim_distributions_node: NotRequired[str | None]
+    """
+    Optional statement node holding dated interim sponsor equity distributions
+    (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
+    Mutually exclusive with `include_waterfall_equity_distributions`.
     """
 
 class LeaseSpecDict(TypedDict):
@@ -6046,58 +4674,6 @@ class LeaseSpecDict(TypedDict):
     First period (inclusive) when the lease is active.
     """
 
-class LeveragedTaxSpec(TypedDict):
-    """
-    IRC 163(j) interest-limitation and NOL carryforward cash-tax schedule configuration.
-    """
-
-    ati_node: str
-    """
-    Statement node ID holding Adjusted Taxable Income (ATI) used as the base
-    for the §163(j) interest deductibility cap (e.g., `"ebitda"` or `"ebit"`).
-    """
-    ebit_node: str
-    """
-    Statement node ID holding operating income (EBIT) before interest expense.
-    """
-    interest_expense_node: str
-    """
-    Statement node ID holding total tax-relevant interest expense (positive outflow).
-    """
-    interest_limit_pct: NotRequired[float]
-    """
-    Maximum deductible interest as a decimal share of positive ATI
-    (e.g., `0.30` for 30% under US IRC §163(j); must lie in `[0.0, 1.0]`).
-    """
-    nol_utilization_cap_pct: NotRequired[float]
-    """
-    Maximum decimal share of positive pre-NOL taxable income offsettable by
-    NOL carryforwards (e.g., `0.80` for 80% under post-TCJA US IRC §172;
-    must lie in `[0.0, 1.0]`).
-    """
-    opening_disallowed_interest: NotRequired[AmountOrScalar | None]
-    """
-    Optional opening disallowed-interest carryforward entering the first
-    model period, in the same currency or scalar unit as `interest_expense_node`.
-    Defaults to zero when `None`.
-    """
-    opening_nol: NotRequired[AmountOrScalar | None]
-    """
-    Optional opening NOL carryforward entering the first model period, in
-    the same currency or scalar unit as `ebit_node`. Defaults to zero when `None`.
-    """
-    prefix: NotRequired[str | None]
-    """
-    Optional node-ID prefix for multi-entity schedules. When `None`,
-    standard unprefixed IDs (`cash_taxes`, `taxable_income`, `nol_end`, ...)
-    are generated.
-    """
-    statutory_tax_rate: float
-    """
-    Statutory cash income tax rate in decimal form (e.g., `0.21` for 21%;
-    must lie in `[0.0, 1.0]`).
-    """
-
 class MarketRateShock(TypedDict):
     """
     Parallel interest-rate curve shift applied inside a [`ScenarioDefinition`].
@@ -6116,25 +4692,6 @@ class MarketRateShock(TypedDict):
     Parallel shift in basis points (`100.0` = +100 bp = +1.00%).
     """
 
-class MaturityWallBucketDict(TypedDict):
-    """
-    Outstanding or scheduled principal falling due in one calendar year.
-    """
-
-    amount: Money
-    """
-    Reporting-currency principal amount falling due in `year`.
-    """
-    share_of_debt: NotRequired[float | None]
-    """
-    `amount` over total debt as a decimal; `None` when total debt is not
-    positive.
-    """
-    year: int
-    """
-    Calendar year of the principal due in this bucket.
-    """
-
 class MetricExtractorMultiple(TypedDict):
     """
     A valuation multiple.
@@ -6145,43 +4702,6 @@ class MetricExtractorMultiple(TypedDict):
 MetricExtractor: TypeAlias = MetricExtractorNamed | MetricExtractorMultiple | MetricExtractorCustom
 """
 Identifies which metric to extract from CompanyMetrics.
-"""
-
-class MissingValueCheck(TypedDict):
-    """
-    Checks that every required node has a value in every period of the
-    selected scope.
-
-    The required nodes and the period scope (actuals, forecasts or both) are
-    stated explicitly. An observation that is missing, or unavailable for a
-    stated reason, makes the covered scope incomplete: it is a coverage
-    finding, and the check's outcome is `incomplete`. A typed zero is a valid
-    observation. A scope with no required node or no period in it examines
-    nothing and is `unevaluated`. `evaluated` counts the required cells
-    examined; the findings list the missing and unavailable ones.
-
-    A required node the model does not know, or one listed twice, is a
-    configuration error.
-    """
-
-    required_nodes: list[Id]
-    """
-    Nodes that must have a value in every in-scope period.
-    """
-    scope: PeriodScope
-    """
-    Which periods are in scope: all, actuals only or forecasts only.
-    """
-
-NonFiniteF64Wire: TypeAlias = float | NonFiniteSentinel
-"""
-An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,
-otherwise one of the strings `"inf"`, `"-inf"` or `"nan"`.
-
-Contract types store plain `f64` fields with
-`#[serde(with = "finstack_quant_core::wire::non_finite_f64")]` and name this
-type in `#[schemars(with = ...)]`, so the generated schema describes the
-sentinel strings the serializer actually writes.
 """
 
 class ParameterSpecDict(TypedDict):
@@ -6523,97 +5043,6 @@ class RelativeValueReportDict(TypedDict):
     Subject company identifier.
     """
 
-class RetainedEarningsReconciliation(TypedDict):
-    """
-    Reconciles retained earnings in every model period:
-    `closing = opening + net income + dividend effect + direct adjustments`.
-
-    The first opening is the explicit `opening_balance` at the first period
-    boundary; each later opening is the close of the immediately adjacent
-    prior period. All inputs share one ownership scope, compatible units and
-    one currency; the check performs no FX conversion.
-
-    # Sign convention
-
-    * `net_income_node` is signed: a profit increases retained earnings and
-      a loss decreases it.
-    * `dividends_node` is, by default
-      ([`SignConventionPolicy::MagnitudePositive`]), a non-negative magnitude
-      that the identity subtracts; a negative magnitude is rejected. Under
-      [`SignConventionPolicy::InflowPositive`] it is a signed amount the
-      identity adds.
-    * `other_adjustments` are signed entries recorded directly in retained
-      earnings, each a distinct node included once. A restatement appears
-      once: in an already-restated opening balance or as one such entry.
-
-    Omit a dividend or adjustment series only when it does not apply; a
-    configured series without a value makes the period coverage_finding, and a
-    known zero is a typed zero. Monetary comparisons are exact and scalar
-    ones compensated. The relative reference of the tolerance is
-    `|opening retained earnings|`, with no floor. The check passes only when
-    every period is complete and within tolerance.
-    """
-
-    dividends_node: NotRequired[Id | None]
-    """
-    Node for dividends recognized in retained earnings in each period.
-    """
-    dividends_sign_convention: NotRequired[SignConventionPolicy]
-    """
-    Sign convention of `dividends_node`. Defaults to
-    [`SignConventionPolicy::MagnitudePositive`].
-    """
-    net_income_node: Id
-    """
-    Node for net income of each period, signed.
-    """
-    opening_balance: DatedOpening
-    """
-    Opening retained earnings at the start of the model's first period.
-    """
-    other_adjustments: NotRequired[list[Id]]
-    """
-    Signed direct retained-earnings entries, each a distinct node.
-    """
-    retained_earnings_node: Id
-    """
-    Node for the closing retained-earnings balance of each period.
-    """
-    tolerance: NotRequired[float | None]
-    """
-    Absolute tolerance override in the balance units; replaces both terms
-    of the suite's [`CheckConfig`](crate::checks::CheckConfig) allowance.
-    """
-
-class RoundingContext(TypedDict):
-    """
-    Snapshot of active rounding settings used for result stamping.
-
-    Instances are produced from a [`FinstackConfig`] via `RoundingContext::from` and persisted
-    alongside valuation results.
-    """
-
-    ingest_scale_by_currency: dict[str, int]
-    """
-    Validated ingest scale snapshot by currency code, with values in `0..=28`.
-    """
-    mode: NotRequired[RoundingMode | None]
-    """
-    Explicitly selected rounding mode; absent when none was selected.
-    """
-    output_scale_by_currency: dict[str, int]
-    """
-    Validated output scale snapshot by currency code, with values in `0..=28`.
-    """
-    tolerances: NotRequired[ToleranceConfig]
-    """
-    Tolerance settings snapshot for floating-point comparisons.
-    """
-    version: int
-    """
-    Schema version for forward compatibility.
-    """
-
 class ScenarioDefinition(TypedDict):
     """
     Definition for a single named scenario.
@@ -6812,21 +5241,6 @@ class SensitivityResult(TypedDict):
     All scenario results
     """
 
-class SpringingConditionDict(TypedDict):
-    """
-    Optional activation condition for springing covenants.
-    """
-
-    metric_id: Id
-    """
-    Metric that controls activation (e.g., revolver utilization), named by
-    its statements node ID.
-    """
-    test: ThresholdTest
-    """
-    Threshold test applied to the metric.
-    """
-
 class StageResultDict(TypedDict):
     """
     IFRS 9 stage classification with its ordered trigger audit trail.
@@ -6845,184 +5259,30 @@ class StageResultDict(TypedDict):
     Which trigger(s) caused the classification.
     """
 
-class TenorDict(TypedDict):
+class StatementCovenantPeriod(TypedDict):
     """
-    A parsed tenor representing a time period.
-
-    Tenors are commonly used in financial markets to specify maturities,
-    payment frequencies, and rate fixing periods.
+    Covenant results over one verified statement reporting interval.
     """
 
-    count: int
+    assessments: list[CovenantAssessment]
     """
-    Number of `unit` periods in the tenor. Must be at least 1; `0` is
-    rejected because a zero-length period makes schedule generation loop.
+    Individual effective terms, status and reports from the covenant owner.
     """
-    unit: TenorUnit
+    date: DateWire
     """
-    Calendar unit the count is expressed in, such as days, weeks, months,
-    or years.
+    Last included day of the stored fiscal or calendar interval.
     """
-
-class ThreeStatementMappingDict(TypedDict):
+    is_actual: bool
     """
-    Maps node IDs for a three-statement financial model (income statement,
-    balance sheet, cash flow statement).
-
-    Required nodes must always be populated. Optional nodes (`Option<NodeId>`)
-    enable additional checks when present; the suite factory will skip the
-    corresponding check when the node is `None`. Unknown JSON keys are
-    rejected, so a misspelled optional key fails instead of silently
-    disabling its check.
+    Whether observations in this period are historical actuals.
     """
-
-    assets_nodes: list[Id]
+    observations: dict[str, AmountOrScalar]
     """
-    Total-assets nodes (balance sheet).
+    Available typed observations by contractual metric identity.
     """
-    capex_node: NotRequired[Id | None]
+    period: PeriodId
     """
-    Capital expenditures node (cash flow statement).
-    """
-    cash_node: Id
-    """
-    Cash / cash-equivalents node (balance sheet).
-    """
-    cff_node: NotRequired[Id | None]
-    """
-    Cash from financing node (cash flow statement).
-    """
-    cfi_node: NotRequired[Id | None]
-    """
-    Cash from investing node (cash flow statement).
-    """
-    cfo_node: NotRequired[Id | None]
-    """
-    Cash from operations node (cash flow statement).
-    """
-    config: NotRequired[CheckConfig]
-    """
-    Comparison and reporting policy of the suite. Identities are compared
-    exactly unless a tolerance is stated here.
-    """
-    cs_interest_node: NotRequired[Id | None]
-    """
-    Capital-structure interest node; when present the interest
-    reconciliation compares against it directly instead of testing an
-    implied rate.
-    """
-    current_assets_nodes: NotRequired[list[Id]]
-    """
-    Current-asset nodes summed into net working capital.
-    """
-    current_liabilities_nodes: NotRequired[list[Id]]
-    """
-    Current-liability nodes summed into net working capital.
-    """
-    debt_balance_nodes: NotRequired[list[tuple[Id, Id | None] | list[Id | Id | None]]]
-    """
-    Debt-balance / optional-rate pairs used to test the implied interest
-    rate against `interest_expense_node`.
-    """
-    depreciation_node: NotRequired[Id | None]
-    """
-    Depreciation / amortization expense node (income statement).
-    """
-    dividends_equity_node: NotRequired[Id | None]
-    """
-    Dividends charged against equity (balance sheet / equity roll-forward);
-    enables the dividend reconciliation together with `dividends_node`.
-    """
-    dividends_node: NotRequired[Id | None]
-    """
-    Dividends paid node (cash flow statement / financing).
-    """
-    equity_nodes: list[Id]
-    """
-    Total-equity nodes (balance sheet).
-    """
-    intangible_additions_node: NotRequired[Id | None]
-    """
-    Intangible-asset additions node; enables the capex reconciliation
-    together with `capex_node`.
-    """
-    interest_expense_node: NotRequired[Id | None]
-    """
-    Interest expense node (income statement).
-    """
-    liabilities_nodes: list[Id]
-    """
-    Total-liabilities nodes (balance sheet).
-    """
-    net_income_node: Id
-    """
-    Net income node (income statement).
-    """
-    opening_cash: NotRequired[DatedOpening | None]
-    """
-    Opening cash at the start of the model's first period. The cash
-    roll-forward runs only when it and `total_cf_node` are both given.
-    """
-    opening_retained_earnings: NotRequired[DatedOpening | None]
-    """
-    Opening retained earnings at the start of the model's first period.
-    The retained-earnings reconciliation runs only when it is given.
-    """
-    ppe_additions_node: NotRequired[Id | None]
-    """
-    PP&E additions node; enables the capex reconciliation together with
-    `capex_node`.
-    """
-    ppe_node: NotRequired[Id | None]
-    """
-    PP&E balance node (balance sheet).
-    """
-    pretax_income_node: NotRequired[Id | None]
-    """
-    Pre-tax income node (income statement).
-    """
-    retained_earnings_node: Id
-    """
-    Retained earnings node (balance sheet).
-    """
-    tax_expense_node: NotRequired[Id | None]
-    """
-    Income tax expense node (income statement).
-    """
-    total_cf_node: NotRequired[Id | None]
-    """
-    Total cash flow node (cash flow statement).
-    """
-    wc_change_cf_node: NotRequired[Id | None]
-    """
-    Change-in-working-capital node (cash flow statement, operating).
-    """
-
-class TrendCheck(TypedDict):
-    """
-    Flags a metric that has been deteriorating for `lookback_periods` consecutive periods.
-    """
-
-    direction: TrendDirection
-    """
-    Which direction is "good".
-    """
-    id: str
-    """
-    Identifier of this check, unique within its suite (a suite may watch
-    several nodes, one trend check each).
-    """
-    lookback_periods: int
-    """
-    Number of consecutive deteriorating periods before flagging.
-    """
-    node: Id
-    """
-    Node to monitor.
-    """
-    severity: CheckSeverity
-    """
-    Severity to assign to the finding.
+    Stored reporting period selected by the caller.
     """
 
 class VarianceReport(TypedDict):
@@ -7043,157 +5303,31 @@ class VarianceReport(TypedDict):
     Per-metric, per-period variance rows.
     """
 
-class WorkingCapitalSpec(TypedDict):
+class WeightedEclResultDict(TypedDict):
     """
-    DSO, DIO, and DPO driver configuration for generating a working-capital and delta-NWC schedule.
-    """
-
-    ap_node: NotRequired[str]
-    """
-    Output node ID for period-end Accounts Payable.
-    """
-    ar_node: NotRequired[str]
-    """
-    Output node ID for period-end Accounts Receivable.
-    """
-    change_in_nwc_node: NotRequired[str]
-    """
-    Output node ID for per-period change in Net Working Capital
-    (`NWC - prior NWC`; positive denotes a cash outflow / NWC build).
-    """
-    cogs_node: str
-    """
-    Statement node ID holding per-period cost of goods sold (positive flow).
-    """
-    days_basis: NotRequired[float]
-    """
-    Annual day-count basis used to scale annualized flows into balances
-    (must be finite and positive; defaults to `365.0`).
-    """
-    dio_node: str
-    """
-    Statement node ID holding Days Inventory Outstanding (DIO), in days.
-    """
-    dpo_node: str
-    """
-    Statement node ID holding Days Payable Outstanding (DPO), in days.
-    """
-    dso_node: str
-    """
-    Statement node ID holding Days Sales Outstanding (DSO), in days.
-    """
-    inventory_node: NotRequired[str]
-    """
-    Output node ID for period-end Inventory.
-    """
-    nwc_node: NotRequired[str]
-    """
-    Output node ID for period-end Net Working Capital (`AR + Inventory - AP`).
-    """
-    opening_nwc: NotRequired[AmountOrScalar | None]
-    """
-    Optional opening Net Working Capital immediately prior to the first model
-    period, in the same currency or scalar unit as `revenue_node` and `cogs_node`.
-    When `None`, the opening balance defaults to zero.
-    """
-    revenue_node: str
-    """
-    Statement node ID holding per-period revenue (positive flow).
+    Probability-weighted ECL across macro scenarios with the per-scenario audit trail.
     """
 
-class BuiltinCheckSpec2(TypedDict):
+    ecl: NotRequired[float | None]
     """
-    Retained earnings reconciliation across periods.
+    Aggregate allowance, absent when any positive-probability scenario is missing.
     """
-
-    dividends_node: NotRequired[Id | None]
+    exposure_id: str
     """
-    Node for dividends recognized in retained earnings in each period.
+    Exposure identifier.
     """
-    dividends_sign_convention: NotRequired[SignConventionPolicy]
+    meta: NotRequired[ResultsMeta]
     """
-    Sign convention of `dividends_node`. Defaults to
-    [`SignConventionPolicy::MagnitudePositive`].
+    Numeric and reporting provenance of the complete or partial calculation.
     """
-    net_income_node: Id
+    scenario_breakdown: list[EclScenarioOutcome]
     """
-    Node for net income of each period, signed.
+    Elected scenarios in caller order, including zero-weight entries.
     """
-    opening_balance: DatedOpening
+    stage: Stage
     """
-    Opening retained earnings at the start of the model's first period.
+    Assigned impairment stage.
     """
-    other_adjustments: NotRequired[list[Id]]
-    """
-    Signed direct retained-earnings entries, each a distinct node.
-    """
-    retained_earnings_node: Id
-    """
-    Node for the closing retained-earnings balance of each period.
-    """
-    tolerance: NotRequired[float | None]
-    """
-    Absolute tolerance override in the balance units; replaces both terms
-    of the suite's [`CheckConfig`](crate::checks::CheckConfig) allowance.
-    """
-    type: Literal["retained_earnings_reconciliation"]
-
-class BuiltinCheckSpec3(TypedDict):
-    """
-    Cash balance reconciliation: Cash(t) = Cash(t-1) + TotalCF(t).
-    """
-
-    adjustment_nodes: NotRequired[list[Id]]
-    """
-    Signed FX and cash-scope adjustment nodes, each included once.
-    """
-    cash_balance_node: Id
-    """
-    Node for the closing cash balance of each period.
-    """
-    cff_node: NotRequired[Id | None]
-    """
-    Node for cash from financing.
-    """
-    cfi_node: NotRequired[Id | None]
-    """
-    Node for cash from investing.
-    """
-    cfo_node: NotRequired[Id | None]
-    """
-    Node for cash from operations; configure all three components or
-    none.
-    """
-    opening_balance: DatedOpening
-    """
-    Opening cash at the start of the model's first period.
-    """
-    tolerance: NotRequired[float | None]
-    """
-    Absolute tolerance override in the cash units; replaces both terms of
-    the suite's [`CheckConfig`](crate::checks::CheckConfig) allowance.
-    """
-    total_cash_flow_node: Id
-    """
-    Node for total classified cash flow of each period, inflows positive.
-    """
-    type: Literal["cash_reconciliation"]
-
-BuiltinCheckSpec: TypeAlias = (
-    BuiltinCheckSpec1
-    | BuiltinCheckSpec2
-    | BuiltinCheckSpec3
-    | BuiltinCheckSpec4
-    | BuiltinCheckSpec5
-    | BuiltinCheckSpec6
-)
-"""
-Tagged enum describing any built-in check in a serializable form.
-
-Each variant wraps its check struct, so the struct is the single schema;
-the JSON shape is the struct's fields plus a `type` tag. Convert into a
-boxed [`Check`] via [`BuiltinCheckSpec::to_check`].
-"""
 
 class CapitalStructureSummary(TypedDict):
     """
@@ -7333,154 +5467,6 @@ class CapitalStructureSummary(TypedDict):
     when no dated positive-balance debt exists.
     """
 
-class CashReconciliation(TypedDict):
-    """
-    Reconciles closing cash to opening cash plus classified cash flows and
-    separately identified adjustments, and independently reconciles total
-    classified cash flows to CFO + CFI + CFF.
-
-    The roll-forward is evaluated for every model period:
-    `closing = opening + total cash flow + adjustments`. The first opening is
-    the explicit `opening_balance` at the first period boundary; each later
-    opening is the close of the immediately adjacent prior period. Cash
-    inflows are positive and outflows negative. All inputs share one cash
-    scope, compatible units and one currency; the check performs no FX
-    conversion.
-
-    The component identity `total cash flow = CFO + CFI + CFF` runs for every
-    period when all three component nodes are configured, and not at all when
-    none is; configuring only some of them is an error.
-
-    Monetary comparisons are exact and scalar ones compensated. The relative
-    reference of the tolerance is `|opening cash|` for the roll-forward and
-    `|total cash flow|` for the components, with no floor. A comparison with
-    a missing input is incomplete; the check passes only when every enabled
-    comparison is complete and within tolerance.
-    """
-
-    adjustment_nodes: NotRequired[list[Id]]
-    """
-    Signed FX and cash-scope adjustment nodes, each included once.
-    """
-    cash_balance_node: Id
-    """
-    Node for the closing cash balance of each period.
-    """
-    cff_node: NotRequired[Id | None]
-    """
-    Node for cash from financing.
-    """
-    cfi_node: NotRequired[Id | None]
-    """
-    Node for cash from investing.
-    """
-    cfo_node: NotRequired[Id | None]
-    """
-    Node for cash from operations; configure all three components or
-    none.
-    """
-    opening_balance: DatedOpening
-    """
-    Opening cash at the start of the model's first period.
-    """
-    tolerance: NotRequired[float | None]
-    """
-    Absolute tolerance override in the cash units; replaces both terms of
-    the suite's [`CheckConfig`](crate::checks::CheckConfig) allowance.
-    """
-    total_cash_flow_node: Id
-    """
-    Node for total classified cash flow of each period, inflows positive.
-    """
-
-class CheckReportDict(TypedDict):
-    """
-    Full report aggregating all [`CheckResult`]s from a check run.
-    """
-
-    outcome: CheckOutcome
-    """
-    Verdict of the suite from the unfiltered check outcomes: `fail` when
-    any check failed, else `incomplete` when any check is incomplete,
-    else `pass` when at least one check passed, else `unevaluated` (an
-    empty suite, or one with no applicable check).
-    """
-    results: list[CheckResult]
-    """
-    Individual results for each check, in declared order.
-    """
-    summary: CheckSummary
-    """
-    Aggregate summary.
-    """
-
-class CheckSuiteSpecDict(TypedDict):
-    """
-    Serializable descriptor for a [`CheckSuite`] that can be saved/loaded as
-    JSON for team-wide check policies.
-
-    Both built-in and formula checks are resolved by [`CheckSuiteSpec::resolve`].
-    """
-
-    builtin_checks: NotRequired[list[BuiltinCheckSpec]]
-    """
-    Built-in checks to include.
-    """
-    config: NotRequired[CheckConfig]
-    """
-    Suite configuration.
-    """
-    description: NotRequired[str | None]
-    """
-    Suite description.
-    """
-    formula_checks: NotRequired[list[FormulaCheckSpec]]
-    """
-    User-defined formula checks.
-    """
-    name: str
-    """
-    Suite name.
-    """
-
-class CorporateCreditRequest(TypedDict):
-    """
-    One borrowing's elected periods, credit measures and source evidence.
-    """
-
-    borrowing_id: str
-    """
-    Identifier of the borrowing in the model's capital structure.
-    """
-    cash_fees_node: NotRequired[str | None]
-    """
-    Borrowing-scoped cash fees for the fee-inclusive DSCR.
-    """
-    cfads_node: NotRequired[str | None]
-    """
-    Same-currency CFADS numerator required by each requested DSCR.
-    """
-    earnings_node: NotRequired[str | None]
-    """
-    Same-currency earnings numerator required for interest coverage.
-    """
-    measures: list[CreditMeasure]
-    """
-    Unique verified credit measures in report order.
-    """
-    periods: list[PeriodId]
-    """
-    Unique reporting periods in the statement run, in display order.
-    """
-    recognized_interest_node: NotRequired[str | None]
-    """
-    Borrowing-scoped recognized interest including PIK for interest coverage.
-    """
-    reference_values: NotRequired[list[CreditReferenceValue]]
-    """
-    Dated, borrowing-scoped valuations for the elected collateral or enterprise basis.
-    """
-
 class CorporateDcfRequestDict(TypedDict):
     """
     A complete point-in-time corporate valuation request.
@@ -7501,798 +5487,6 @@ class CorporateDcfRequestDict(TypedDict):
     projection: DcfProjection
     """
     Projection selection and normalized annual terminal basis.
-    """
-
-class CorporateValuationResultDict(TypedDict):
-    """
-    Corporate valuation result containing DCF outputs.
-
-    Monetary outputs are returned in the model currency inferred from
-    `FinancialModelSpec::meta["currency"]`. Ratios such as
-    `equity_value_per_share` are plain scalars.
-    """
-
-    diluted_shares: NotRequired[float | None]
-    """
-    Diluted share count (if shares_outstanding was provided)
-    """
-    enterprise_value: Money
-    """
-    Enterprise value (PV of all cash flows + terminal value)
-    """
-    equity_bridge: NotRequired[EquityBridge | None]
-    """
-    Gross debt, cash, preferred equity, minority interest, non-operating
-    assets and named adjustments, in model currency.
-    An authored flat net debt amount is recorded as debt with zero cash.
-    """
-    equity_value: Money
-    """
-    Equity value (EV - Net Debt, after discounts)
-    """
-    equity_value_per_share: NotRequired[float | None]
-    """
-    Equity value per diluted share (if shares_outstanding was provided)
-    """
-    net_debt: Money
-    """
-    Interest-bearing debt less cash in model currency.
-    """
-    other_equity_claims: Money
-    """
-    Net non-debt claims to deduct from enterprise value in model currency.
-    A negative balance increases common equity.
-    """
-    periods: NotRequired[list[DcfPeriodRow]]
-    """
-    One row per explicit forecast period that was discounted, in date
-    order: the free cash flow, its discounting tenor and factor, and its
-    present value.
-
-    The `present_value` column sums to [`pv_explicit`](Self::pv_explicit),
-    and that sum plus [`terminal_value_pv`](Self::terminal_value_pv) is
-    [`enterprise_value`](Self::enterprise_value). Rows carry unrounded
-    `f64` amounts while the `Money` totals are rounded to the currency's
-    minor unit, so the reconciliation holds to within one minor unit.
-    Empty only for a result deserialized from JSON written before this
-    field existed.
-    """
-    pv_explicit: NotRequired[Money | None]
-    """
-    Present value of the explicit forecast flows: the sum of
-    `periods[i].present_value`.
-
-    `None` only for a result deserialized from JSON written before this
-    field existed.
-    """
-    terminal_discount_years: NotRequired[float | None]
-    """
-    Discounting tenor of the terminal value in years (ACT/365.25 from the
-    valuation date to the last explicit flow date).
-
-    An exit-multiple terminal value always uses the full tenor; a
-    growth-perpetuity terminal value uses the mid-year-adjusted tenor when
-    `DcfOptions::mid_year_convention` is set. `None` only for a result
-    deserialized from JSON written before this field existed.
-    """
-    terminal_value: NotRequired[Money | None]
-    """
-    Terminal value at the horizon date, before discounting to the
-    valuation date.
-
-    `terminal_value / (1 + wacc)^terminal_discount_years` is
-    [`terminal_value_pv`](Self::terminal_value_pv). `None` only for a
-    result deserialized from JSON written before this field existed.
-    """
-    terminal_value_pv: Money
-    """
-    Terminal value (present value)
-    """
-    valuation_discount: Money
-    """
-    Total valuation discount (DLOM, DLOC, other) deducted after the
-    EV-to-equity bridge; zero when `DcfOptions::valuation_discounts` is unset.
-
-    `enterprise_value - net_debt - other_equity_claims - valuation_discount` equals
-    `equity_value`, so a bridge built from these three steps reconciles to
-    the reported equity value.
-    """
-    wacc: NotRequired[float | None]
-    """
-    Discount rate (WACC) applied to every explicit flow and to the
-    terminal value, as an annually compounded decimal (`0.10` = 10%).
-
-    `None` only for a result deserialized from JSON written before this
-    field existed.
-    """
-
-class CovenantDict(TypedDict):
-    """
-    Financial covenant specification with test frequency and consequences.
-    """
-
-    consequences: list[CovenantConsequence]
-    """
-    Actions taken if covenant is breached
-    """
-    covenant_type: CovenantType
-    """
-    Type of covenant (leverage, coverage, etc.)
-    """
-    cure_period_days: NotRequired[int | None]
-    """
-    Optional cure period in days before default
-    """
-    is_active: bool
-    """
-    Whether the covenant is currently active
-    """
-    label: str
-    """
-    Required instance label disambiguating covenants of the same type.
-
-    [`CovenantType::covenant_id`] is discriminant-only, so two covenants of
-    the same type (e.g. a senior and a total leverage test, or two baskets)
-    would collide in compliance reports and breach tracking without a
-    distinct label. Waivers and breaches key off it.
-    """
-    scope: CovenantScope
-    """
-    Whether the covenant is maintenance or incurrence.
-    """
-    springing_condition: NotRequired[SpringingCondition | None]
-    """
-    Optional activation condition for springing covenants.
-    """
-    test_frequency: NotRequired[Tenor | None]
-    """
-    Nominal test frequency, when the agreement records one.
-
-    Descriptive metadata only: the engine does **not** enforce this
-    schedule. Callers control test dates by choosing when to invoke
-    [`super::CovenantEngine::evaluate`].
-    """
-
-class CovenantObservationBinding(TypedDict):
-    """
-    Bind one contractual covenant metric, denominator, or springing trigger to a named statement node.
-    """
-
-    node: str
-    """
-    Exact statement node identifier, with no name fallback.
-    """
-    unit: CovenantStatementUnit
-    """
-    Expected monetary or ratio units.
-    """
-
-class CovenantSpecDict(TypedDict):
-    """
-    Covenant evaluation specification.
-    """
-
-    covenant: Covenant
-    """
-    The covenant to evaluate
-    """
-    denominator_metric_id: NotRequired[Id | None]
-    """
-    Earnings denominator used to validate a leverage ratio. Required for net
-    debt/EBITDA, where a negative ratio can mean net cash or negative earnings.
-    Values must be finite and in the same reporting-period convention as the
-    ratio. A non-positive denominator makes the test a breach with no headroom.
-    """
-    metric_id: NotRequired[Id | None]
-    """
-    Metric ID to use for evaluation (for financial covenants), conventionally
-    a statements node ID such as `debt_to_ebitda`, `ebitda`,
-    `interest_coverage`, or `dscr`.
-    """
-    threshold_schedule: NotRequired[ThresholdSchedule | None]
-    """
-    Time-varying threshold schedule that overrides the static threshold in
-    [`CovenantType`] when present. Enables leverage step-down schedules.
-    """
-
-class CreditContextSpecDict(TypedDict):
-    """
-    Explicit same-run borrowing, ratio selections and reference valuations.
-    """
-
-    borrowing_id: str
-    """
-    Exact borrowing identifier carried by the verified capital result.
-    """
-    cash_fees_node: NotRequired[str | None]
-    """
-    Named cash-fee amount required by the fee-inclusive measure.
-    """
-    cfads_node: NotRequired[str | None]
-    """
-    Same-currency cash-flow numerator for every requested DSCR.
-    """
-    currency: Currency
-    """
-    Reporting currency for all financial operands.
-    """
-    earnings_node: NotRequired[str | None]
-    """
-    Same-currency earnings numerator used for interest coverage.
-    """
-    measures: list[CreditMeasure]
-    """
-    Explicit nonempty list of distinct measures in reporting order.
-    """
-    periods: list[PeriodId]
-    """
-    Explicit unique reporting periods from that statement run.
-    """
-    recognized_interest_node: NotRequired[str | None]
-    """
-    Verified recognized interest including PIK on the same borrowing and period basis.
-    """
-    reference_values: list[CreditReferenceValue]
-    """
-    Explicit borrowing-scoped valuations, at most one date for each elected reference basis.
-    """
-    run_id: str
-    """
-    Expected statement and capital run identity.
-    """
-
-class CreditMeasureRow(TypedDict):
-    """
-    Per-period calculation evidence for one of the elected credit measures.
-    """
-
-    date: DateWire
-    """
-    Contractual reporting date that closes the period.
-    """
-    measure: CreditMeasure
-    """
-    Elected measure for this row.
-    """
-    period: PeriodId
-    """
-    Elected reporting period.
-    """
-    reference_source_id: NotRequired[str | None]
-    """
-    Source valuation identifier for a collateral or enterprise denominator.
-    """
-    value: CreditMeasureValue
-    """
-    Ratio, absence or explicit inapplicability.
-    """
-
-class DcfDistributionResult(TypedDict):
-    """
-    Coherent repriced Monte Carlo enterprise and equity values by path and quantile.
-    """
-
-    paths: list[DcfPathValue]
-    """
-    One enterprise and equity result per retained path.
-    """
-    provenance: RunProvenance
-    """
-    Unchanged model and statement information cutoff shared by the samples.
-    """
-    quantiles: list[DcfPathQuantile]
-    """
-    Derived valuation quantiles in the simulation's requested probability order.
-    """
-
-class DcfSensitivityShocks(TypedDict):
-    """
-    Independent WACC and terminal value assumption shocks.
-    """
-
-    terminal: DcfTerminalShocks
-    """
-    Low and high terminal shocks in the compatible terminal dimension.
-    """
-    wacc: DcfRateShocks
-    """
-    Positive low and high WACC distances in decimal rate units.
-    """
-
-class ExplanationStep(TypedDict):
-    """
-    Step in a calculation breakdown.
-    """
-
-    component: str
-    """
-    Component identifier (e.g., "revenue")
-    """
-    operation: NotRequired[str | None]
-    """
-    Sign with which the component enters the formula: `"+"` or `"-"`.
-
-    Set only when the formula is a pure sum/difference of references, in
-    which case the signed step values sum to the explained value; unset
-    for any other formula.
-    """
-    value: NonFiniteF64Wire
-    """
-    Value of the component; non-finite values serialize as `"nan"`,
-    `"inf"` or `"-inf"`.
-    """
-
-class ForecastMetricsDict(TypedDict):
-    """
-    Forecast accuracy metrics.
-    """
-
-    mae: NonFiniteF64Wire
-    """
-    Mean Absolute Error: average of |actual - forecast|
-
-    Interpretation: Average magnitude of errors in the same units as the data.
-    Lower is better. Not sensitive to outliers.
-    """
-    mape: NotRequired[float | None]
-    """
-    Mean Absolute Percentage Error: average of |actual - forecast| / |actual| × 100
-
-    Interpretation: Average error as a percentage. Scale-independent.
-    Be cautious when actual values are near zero (can produce extreme values).
-    The implementation treats `|actual| < ZERO_TOLERANCE` as a zero-weight
-    term and excludes that sample from both the numerator and the count;
-    [`ForecastMetrics::mape_effective_n`] records how many samples were
-    used so callers can tell a low MAPE from a MAPE that was computed on
-    very few points. Very small non-zero actuals can still dominate the
-    metric. If `mape_effective_n == 0`, `mape` is `None`; prefer
-    [`ForecastMetrics::smape`] in that case.
-    Lower is better.
-    """
-    mape_effective_n: int
-    """
-    Number of samples that actually contributed to MAPE (i.e. had
-    `|actual| >= ZERO_TOLERANCE`). Always `<= n`.
-    """
-    n: int
-    """
-    Number of data points used in the calculation
-    """
-    rmse: NonFiniteF64Wire
-    """
-    Root Mean Squared Error: sqrt(average((actual - forecast)²))
-
-    Interpretation: Penalizes larger errors more heavily than MAE.
-    Same units as the data. Always >= MAE.
-    Lower is better.
-    """
-    smape: NotRequired[float | None]
-    """
-    Symmetric Mean Absolute Percentage Error:
-    `mean( |a - f| / ((|a| + |f|) / 2) ) × 100`.
-
-    Bounded in `[0, 200]` for available observations. Preferred over MAPE
-    when the actual series contains zeros or near-zeros. Terms whose
-    denominator is below `ZERO_TOLERANCE` are skipped. Returns `None` when
-    every denominator is below that threshold.
-    """
-
-class GoalSeekSpecDict(TypedDict):
-    """
-    Driver (single cell, forecast path, or parallel rate curve shift), target (cell or horizon min/max), tolerances, and search bounds of a `goal_seek` solve.
-    """
-
-    as_of: DateWire
-    """
-    Market pricing day for all trial and final statement evaluations.
-    """
-    driver: GoalSeekDriver
-    """
-    Driver varied by the solver (forecast cell, full forecast path, or
-    parallel interest-rate curve shock in basis points).
-    """
-    driver_tolerance: float
-    """
-    Finite positive root tolerance in the driver's units.
-    """
-    max_iterations: int
-    """
-    Budget for the Brent iterations following the bracket check or search.
-    """
-    observed_through: DateWire
-    """
-    Inclusive publication cutoff held fixed throughout the solve.
-    """
-    search: GoalSeekSearch
-    """
-    Selected range or bounded search in the driver dimension.
-    """
-    target: GoalSeekTarget
-    """
-    Target cell or horizon extreme (`Min` / `Max`) matched to `target_value`.
-    """
-    target_tolerance: AmountOrScalar
-    """
-    Absolute residual tolerance in the exact type and units of the target.
-    """
-    target_value: AmountOrScalar
-    """
-    Desired amount or scalar, in the target's native units.
-    """
-    update_model: bool
-    """
-    Return the validated trial model with the verified driver installed.
-    """
-
-class ImpairedEclResultDict(TypedDict):
-    """
-    Signed recovery shortfall and nonnegative credit-impaired allowance.
-    """
-
-    allowance: Money
-    """
-    Nonnegative reported allowance on the same currency basis.
-    """
-    discount_factor: float
-    """
-    Present value discount factor at the annual effective original EIR.
-    """
-    exposure: ImpairedExposure
-    """
-    Admitted carrying value, date, rate and source.
-    """
-    present_value_recovery: Money
-    """
-    Dated recovery cash discounted once to the reporting date.
-    """
-    recovery: RecoveryEvidence
-    """
-    Approved estimated cash recovery and its receipt date.
-    """
-    signed_shortfall: Money
-    """
-    Carrying amount less discounted recovery before the nonnegative allowance floor.
-    """
-    time_to_recovery_years: float
-    """
-    Year fraction between the reporting and recovery dates on the elected clock.
-    """
-
-class LboCheckMappingsDict(TypedDict):
-    """
-    Node-id mappings from which the LBO model check suite is built.
-
-    The suite runs against the same evaluated statement results used for the
-    transaction arithmetic, so the report and the returns describe one
-    evaluation.
-    """
-
-    credit: CreditMapping
-    """
-    Credit node mapping used for the leverage and coverage checks.
-    """
-    three_statement: ThreeStatementMapping
-    """
-    Three-statement node mapping (balance sheet, income statement, cash flow).
-    """
-
-class LboCheckSuiteSpec(TypedDict):
-    """
-    An explicit suite of built-in and formula checks.
-    """
-
-    kind: Literal["spec"]
-    spec: CheckSuiteSpec
-    """
-    Built-in and formula checks to resolve and run.
-    """
-
-class LboCheckSuiteLbo(TypedDict):
-    """
-    The LBO model suite: the three-statement and credit-underwriting
-    checks merged by [`lbo_model_checks`], which replaces the credit
-    mapping's leverage warning range with 0 to 8.
-    """
-
-    kind: Literal["lbo"]
-    mappings: LboCheckMappings
-    """
-    Node mappings the two merged suites read.
-    """
-
-LboCheckSuite: TypeAlias = LboCheckSuiteSpec | LboCheckSuiteLbo
-"""
-The check suite a dated LBO runs on its own statement result.
-"""
-
-class LboQualification(TypedDict):
-    """
-    Optional statement check suite and its effect on the LBO qualification.
-    """
-
-    required: bool
-    """
-    Require a passing suite before publishing a funded return.
-    """
-    suite: LboCheckSuite
-    """
-    Checks run on the same statement result used for the transaction.
-    """
-
-class LboRequestDict(TypedDict):
-    """
-    Acquisition and exit dates, recognized funding and projected exit assumptions.
-    """
-
-    checks: NotRequired[LboQualification | None]
-    """
-    Optional report and decision policy for statement checks.
-    """
-    cut: StatementValuationCut
-    """
-    Valuation date, reporting currency and entry observation cut.
-    """
-    entry: LboEarnings
-    """
-    Earnings basis and matching purchase multiple on the entry date.
-    """
-    exit: LboEarnings
-    """
-    Projected earnings basis and exit multiple at the elected exit date.
-    """
-    exit_cash_node: str
-    """
-    Exact projected cash node eligible in the exit equity bridge.
-    """
-    exit_claims_node: NotRequired[str | None]
-    """
-    Exact projected non-debt claims or selling costs payable ahead of equity.
-    """
-    exit_debt_node: str
-    """
-    Exact projected closing debt node, measured as financing face.
-    """
-    exit_valuation_date: DateWire
-    """
-    Exit date in the verified projected statement.
-    """
-    funding: LboFunding
-    """
-    Date, actual closing uses and named admissible cash sources.
-    """
-    include_waterfall_equity_distributions: NotRequired[bool]
-    """
-    When `true`, read dated interim sponsor equity distributions from the
-    evaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).
-    Mutually exclusive with `interim_distributions_node`.
-    """
-    interim_distributions_node: NotRequired[str | None]
-    """
-    Optional statement node holding dated interim sponsor equity distributions
-    (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
-    Mutually exclusive with `include_waterfall_equity_distributions`.
-    """
-
-class LboResult(TypedDict):
-    """
-    Reconciled sources and uses and qualified sponsor returns.
-    """
-
-    checks: NotRequired[CheckReport | None]
-    """
-    Verdict and evidence from the elected statement checks.
-    """
-    entry_date: DateWire
-    """
-    Effective closing date used for the initial funding bridge.
-    """
-    entry_earnings: Money
-    """
-    Resolved reported entry earnings in the transaction currency.
-    """
-    entry_enterprise_value: Money
-    """
-    Entry enterprise value from the elected purchase multiple.
-    """
-    exit: LboExitBridge
-    """
-    Signed exit residual and applicable sponsor returns.
-    """
-    exit_earnings: Money
-    """
-    Projected earnings in the same currency.
-    """
-    exit_valuation_date: DateWire
-    """
-    Projected exit date used for the common-equity bridge.
-    """
-    funding: LboFundingResult
-    """
-    Reconciled initial uses, cash proceeds, opening face and funding gap.
-    """
-    run: RunProvenance
-    """
-    Accepted statement run for all financial inputs and checks.
-    """
-
-class RelativeValueReportConfig(TypedDict):
-    """
-    Peer filter, period basis, scoring dimensions and multiple columns for a relative value report.
-    """
-
-    dimensions: list[ScoringDimension]
-    """
-    Scoring dimensions, in the order the report returns them. May be empty
-    when `multiples` is not.
-    """
-    filter: NotRequired[PeerFilter]
-    """
-    Screen applied to the universe. Omitted, every other company is a peer.
-    Any [`PeerFilter`] field may be omitted, meaning no constraint on it; an
-    unknown field is rejected.
-    """
-    multiples: list[Multiple]
-    """
-    Columns of the comps table, in the order the report returns them. May be
-    empty when `dimensions` is not.
-    """
-    period_basis: PeriodBasis
-    """
-    Period basis the supplied metrics are stated on. It labels the report;
-    the metrics are used as given.
-    """
-
-class ResultsMeta(TypedDict):
-    """
-    Metadata bundle that accompanies valuation outputs.
-
-    The metadata is intentionally small so it can be attached to reports and
-    downstream data stores for reproducibility and audit trails.
-    """
-
-    fx_policy_applied: NotRequired[str | None]
-    """
-    Optional FX policy applied by the computing layer (human-readable key).
-    """
-    numeric_mode: str
-    """
-    Numeric engine mode used to produce the results.
-
-    Always [`NUMERIC_MODE_F64`] today; a plain string so result
-    envelopes stay wire-compatible across host languages.
-    """
-    parallel: NotRequired[bool]
-    """
-    Whether the producing computation ran in parallel.
-
-    Serial results omit the field entirely so existing payloads and golden
-    files stay byte-identical.
-    """
-    rounding: RoundingContext
-    """
-    Rounding context snapshot applied to IO boundaries.
-    """
-    timestamp: NotRequired[str | None]
-    """
-    Timestamp when result was computed (ISO 8601 format).
-    Useful for audit trails and reproducibility.
-    """
-    version: NotRequired[str | None]
-    """
-    Finstack Quant library version used to produce the result.
-    """
-
-class ScenarioDiff(TypedDict):
-    """
-    Variance-style diff between two evaluated scenarios.
-    """
-
-    baseline: str
-    """
-    Baseline scenario name.
-    """
-    comparison: str
-    """
-    Comparison scenario name.
-    """
-    variance: VarianceReport
-    """
-    Underlying variance report.
-    """
-
-class StatementCovenantSpecDict(TypedDict):
-    """
-    Named covenants, result periods, publication cutoff and units.
-    """
-
-    bindings: dict[str, CovenantObservationBinding]
-    """
-    Named metric aliases and their admitted native units.
-    """
-    covenant_ids: list[str]
-    """
-    Existing covenant instance IDs, unique and in presentation order.
-    """
-    observed_through: DateWire
-    """
-    Inclusive publication cutoff agreed with the evaluated statement run.
-    """
-    periods: list[PeriodId]
-    """
-    Existing period IDs, unique and in model timeline order.
-    """
-    scope: CovenantScope
-    """
-    Analysis scope applied to all selected contracts.
-    """
-
-class CorporateAnalysisOptions(TypedDict):
-    """
-    Optional dated DCF, borrowing-scoped credit requests, and financial checks for one statement run.
-    """
-
-    check_suite: NotRequired[CheckSuiteSpec | None]
-    """
-    Checks used by the statement evaluator. DCF, credit, and capital-structure
-    evaluation require a suite including the built-in non-finite check.
-    """
-    credit: NotRequired[list[CorporateCreditRequest]]
-    """
-    Explicit borrowing-scoped credit requests. Empty omits credit analysis.
-    """
-    cut: NotRequired[StatementValuationCut | None]
-    """
-    Optional explicit cut for statement and credit analysis. If a DCF is also
-    supplied, this cut must equal the DCF request's cut.
-    """
-    dcf: NotRequired[CorporateDcfRequest | None]
-    """
-    Optional dated equity valuation request. Its cut applies to the entire run.
-    """
-
-class CovenantReportDict(TypedDict):
-    """
-    Covenant check result.
-    """
-
-    actual_value: NotRequired[float | None]
-    """
-    Actual value of the metric
-    """
-    covenant_id: NotRequired[str | None]
-    """
-    Stable machine-readable covenant instance identifier.
-    """
-    covenant_type: str
-    """
-    Type of covenant being checked
-    """
-    details: NotRequired[str | None]
-    """
-    Details or explanation
-    """
-    headroom: NotRequired[float | None]
-    """
-    Cushion relative to threshold (positive => passing buffer)
-    """
-    headroom_raw: NotRequired[float | None]
-    """
-    Signed cushion in the covenant metric's own units when numerically meaningful.
-    """
-    meta: NotRequired[ResultsMeta]
-    """
-    Audit stamp: numeric mode and rounding context of the configuration in
-    force. Engine reports echo the engine's
-    [`CovenantEngine::with_config`](crate::CovenantEngine::with_config)
-    configuration; hand-built reports carry the default configuration.
-    """
-    passed: bool
-    """
-    Whether the covenant passed
-    """
-    threshold: NotRequired[float | None]
-    """
-    Required threshold
     """
 
 class CreditContextReport(TypedDict):
@@ -8319,139 +5513,6 @@ class CreditContextReport(TypedDict):
     run: RunProvenance
     """
     Verified statement run that produced both cash flows and period metadata.
-    """
-
-class EclResult(TypedDict):
-    """
-    ECL result for a single exposure under a single scenario.
-    """
-
-    buckets: list[EclBucket]
-    """
-    Per-bucket breakdown.
-    """
-    ecl: float
-    """
-    Total ECL for this exposure under this scenario.
-    """
-    exposure_id: str
-    """
-    Exposure identifier.
-    """
-    horizon: float
-    """
-    ECL horizon in years.
-    """
-    meta: NotRequired[ResultsMeta]
-    """
-    Audit stamp: numeric mode, rounding context, and FX policy in force.
-    """
-    stage: Stage
-    """
-    Assigned IFRS 9 stage.
-    """
-
-class EclScenarioMeasurementMeasured(TypedDict):
-    """
-    Positive-weight scenario with measured allowance and bucket detail.
-    """
-
-    result: EclResult
-    """
-    Complete same-basis allowance from the admitted PD and LGD.
-    """
-    status: Literal["measured"]
-    weighted_allowance: float
-    """
-    Weighted contribution to the total on the same basis.
-    """
-
-EclScenarioMeasurement: TypeAlias = (
-    EclScenarioMeasurementZeroWeight | EclScenarioMeasurementMeasured | EclScenarioMeasurementUnavailable
-)
-"""
-Availability of one scenario allowance.
-"""
-
-class EclScenarioOutcome(TypedDict):
-    """
-    A scenario weight and its measured or unavailable allowance.
-    """
-
-    id: str
-    """
-    Explicit scenario identity in the portfolio policy's declared order.
-    """
-    lgd_override: NotRequired[float | None]
-    """
-    Elected scenario LGD override as a decimal fraction.
-    """
-    measurement: EclScenarioMeasurement
-    """
-    Underlying reserve calculation and status.
-    """
-    weight: DecimalWire
-    """
-    Exact scenario probability as supplied, including any zero-weight rows.
-    """
-
-class ExplanationDict(TypedDict):
-    """
-    Detailed explanation of a node's calculation.
-    """
-
-    breakdown: list[ExplanationStep]
-    """
-    Components of the formula with the values they resolved to in this
-    period, including `cs.<component>.<instrument_or_total>`
-    capital-structure references.
-
-    Populated only when the formula produced the value (`source` is
-    `formula`, or unknown). Empty when `source` is `value` or
-    `forecast`: the formula was not evaluated, and `source` /
-    `forecast` describe where the value came from. When the formula is a
-    pure sum/difference of references there is one step per term, in
-    formula order, each with `operation` `"+"` or `"-"`, and the signed
-    values sum to `final_value`. For any other formula each referenced
-    component is listed once with `operation` unset.
-    """
-    final_value: NonFiniteF64Wire
-    """
-    Final calculated value; non-finite values serialize as `"nan"`,
-    `"inf"` or `"-inf"`.
-    """
-    forecast: NotRequired[ForecastSpec | None]
-    """
-    The node's forecast specification (method and parameters) when
-    `source` is `forecast`; `None` for every other source.
-    """
-    formula_text: NotRequired[str | None]
-    """
-    Formula text (if calculated). Present whenever the node has a
-    formula, including when `source` shows that an explicit value or a
-    forecast took precedence over it.
-    """
-    node_id: str
-    """
-    Node identifier
-    """
-    node_type: NodeType
-    """
-    Type of node (Value, Calculated, etc.)
-    """
-    period_id: PeriodId
-    """
-    Period being explained
-    """
-    source: NotRequired[CellSource | None]
-    """
-    Value source selected for the cell under the
-    `Value > Forecast > Formula` precedence: `value` (the explicit value
-    stored on the node), `forecast` or `formula`.
-
-    Read from the result cell; `None` when no source was selected (a
-    masked or missing cell, or one left unavailable before a source was
-    chosen) and for hand-built results.
     """
 
 class ImpairedEclOutcomeMeasured(TypedDict):
@@ -8484,122 +5545,49 @@ ImpairedEclOutcome: TypeAlias = (
 Dated credit-impaired measurement for one elected scenario.
 """
 
-class WeightedEclResultDict(TypedDict):
+class RelativeValueReportConfig(TypedDict):
     """
-    Probability-weighted ECL across macro scenarios with the per-scenario audit trail.
-    """
-
-    ecl: NotRequired[float | None]
-    """
-    Aggregate allowance, absent when any positive-probability scenario is missing.
-    """
-    exposure_id: str
-    """
-    Exposure identifier.
-    """
-    meta: NotRequired[ResultsMeta]
-    """
-    Numeric and reporting provenance of the complete or partial calculation.
-    """
-    scenario_breakdown: list[EclScenarioOutcome]
-    """
-    Elected scenarios in caller order, including zero-weight entries.
-    """
-    stage: Stage
-    """
-    Assigned impairment stage.
+    Peer filter, period basis, scoring dimensions and multiple columns for a relative value report.
     """
 
-class WeightedImpairedEclResultDict(TypedDict):
+    dimensions: list[ScoringDimension]
     """
-    Weighted impairment and dated recovery scenario contributions.
+    Scoring dimensions, in the order the report returns them. May be empty
+    when `multiples` is not.
     """
-
-    allowance: NotRequired[Money | None]
+    filter: NotRequired[PeerFilter]
     """
-    Sum of measured scenario contributions, or None for missing positive-weight evidence.
+    Screen applied to the universe. Omitted, every other company is a peer.
+    Any [`PeerFilter`] field may be omitted, meaning no constraint on it; an
+    unknown field is rejected.
     """
-    exposure: ImpairedExposure
+    multiples: list[Multiple]
     """
-    Common carrying exposure, date, currency and original effective interest policy.
+    Columns of the comps table, in the order the report returns them. May be
+    empty when `dimensions` is not.
     """
-    outcomes: list[ImpairedEclOutcome]
+    period_basis: PeriodBasis
     """
-    Measures and coverage in exact scenario input order.
-    """
-
-class CorporateAnalysis(TypedDict):
-    """
-    Unified analysis result combining statement, equity, and credit perspectives.
-    """
-
-    credit: dict[str, CreditContextReport]
-    """
-    Verified credit reports in requested borrowing order.
-    """
-    equity: NotRequired[CorporateValuationResult | None]
-    """
-    Equity valuation when requested.
-    """
-    statement: StatementResult
-    """
-    Statement evaluation used by every reported result.
+    Period basis the supplied metrics are stated on. It labels the report;
+    the metrics are used as given.
     """
 
-class CovenantAssessment(TypedDict):
+class ScenarioDiff(TypedDict):
     """
-    Evidence for an explicitly selected covenant on one observation date.
-    """
-
-    covenant_id: str
-    """
-    Stable covenant instance key.
-    """
-    effective_threshold: NotRequired[float | None]
-    """
-    Threshold after the active schedule and lender amendments, when applicable.
-    """
-    missing_metric: NotRequired[str | None]
-    """
-    Missing metric identifier when the assessment could not complete.
-    """
-    report: NotRequired[CovenantReport | None]
-    """
-    Report produced by the engine for an assessed test.
-    """
-    state: CovenantAssessmentState
-    """
-    Applicability and evidence state of the test.
-    """
-    terms: NotRequired[CovenantSpec | None]
-    """
-    Effective terms selected on the observation date when applicable.
+    Variance-style diff between two evaluated scenarios.
     """
 
-class StatementCovenantPeriod(TypedDict):
+    baseline: str
     """
-    Covenant results over one verified statement reporting interval.
+    Baseline scenario name.
     """
-
-    assessments: list[CovenantAssessment]
+    comparison: str
     """
-    Individual effective terms, status and reports from the covenant owner.
+    Comparison scenario name.
     """
-    date: DateWire
+    variance: VarianceReport
     """
-    Last included day of the stored fiscal or calendar interval.
-    """
-    is_actual: bool
-    """
-    Whether observations in this period are historical actuals.
-    """
-    observations: dict[str, AmountOrScalar]
-    """
-    Available typed observations by contractual metric identity.
-    """
-    period: PeriodId
-    """
-    Stored reporting period selected by the caller.
+    Underlying variance report.
     """
 
 class StatementCovenantAssessment(TypedDict):
@@ -8638,21 +5626,71 @@ class StatementCovenantForecast(TypedDict):
     Elected stochastic reference date.
     """
 
-Attributes: TypeAlias = _host_Attributes | AttributesDict
+class WeightedImpairedEclResultDict(TypedDict):
+    """
+    Weighted impairment and dated recovery scenario contributions.
+    """
+
+    allowance: NotRequired[Money | None]
+    """
+    Sum of measured scenario contributions, or None for missing positive-weight evidence.
+    """
+    exposure: ImpairedExposure
+    """
+    Common carrying exposure, date, currency and original effective interest policy.
+    """
+    outcomes: list[ImpairedEclOutcome]
+    """
+    Measures and coverage in exact scenario input order.
+    """
+
+class CorporateAnalysis(TypedDict):
+    """
+    Unified analysis result combining statement, equity, and credit perspectives.
+    """
+
+    credit: dict[str, CreditContextReport]
+    """
+    Verified credit reports in requested borrowing order.
+    """
+    equity: NotRequired[CorporateValuationResult | None]
+    """
+    Equity valuation when requested.
+    """
+    statement: StatementResult
+    """
+    Statement evaluation used by every reported result.
+    """
+
+class CorporateAnalysisOptions(TypedDict):
+    """
+    Optional dated DCF, borrowing-scoped credit requests, and financial checks for one statement run.
+    """
+
+    check_suite: NotRequired[CheckSuiteSpec | None]
+    """
+    Checks used by the statement evaluator. DCF, credit, and capital-structure
+    evaluation require a suite including the built-in non-finite check.
+    """
+    credit: NotRequired[list[CorporateCreditRequest]]
+    """
+    Explicit borrowing-scoped credit requests. Empty omits credit analysis.
+    """
+    cut: NotRequired[StatementValuationCut | None]
+    """
+    Optional explicit cut for statement and credit analysis. If a DCF is also
+    supplied, this cut must equal the DCF request's cut.
+    """
+    dcf: NotRequired[CorporateDcfRequest | None]
+    """
+    Optional dated equity valuation request. Its cut applies to the entire run.
+    """
 
 CapitalStructureTranche: TypeAlias = _host_CapitalStructureTranche | CapitalStructureTrancheDict
 
 CeclConfig: TypeAlias = _host_CeclConfig | CeclConfigDict
 
 CeclResult: TypeAlias = _host_CeclResult | CeclResultDict
-
-CheckConfig: TypeAlias = _host_CheckConfig | CheckConfigDict
-
-CheckFinding: TypeAlias = _host_CheckFinding | CheckFindingDict
-
-CheckReport: TypeAlias = _host_CheckReport | CheckReportDict
-
-CheckSuiteSpec: TypeAlias = _host_CheckSuiteSpec | CheckSuiteSpecDict
 
 CompanyMetrics: TypeAlias = _host_CompanyMetrics | CompanyMetricsDict
 
@@ -8666,13 +5704,7 @@ CorporateDcfRequest: TypeAlias = _host_CorporateDcfRequest | CorporateDcfRequest
 
 CorporateValuationResult: TypeAlias = _host_CorporateValuationResult | CorporateValuationResultDict
 
-Covenant: TypeAlias = _host_Covenant | CovenantDict
-
 CovenantCushionRow: TypeAlias = _host_CovenantCushionRow | CovenantCushionRowDict
-
-CovenantReport: TypeAlias = _host_CovenantReport | CovenantReportDict
-
-CovenantSpec: TypeAlias = _host_CovenantSpec | CovenantSpecDict
 
 CreditAssessment: TypeAlias = _host_CreditAssessment | CreditAssessmentDict
 
@@ -8696,21 +5728,15 @@ DcfShockReport: TypeAlias = _host_DcfShockReport | DcfShockReportDict
 
 DependencyTree: TypeAlias = _host_DependencyTree | DependencyTreeDict
 
-DownturnLgd: TypeAlias = _host_DownturnLgd | DownturnLgdDict
-
 EclConfig: TypeAlias = _host_EclConfig | EclConfigDict
 
 EclScenario: TypeAlias = _host_EclScenario | EclScenarioDict
-
-EquityBridge: TypeAlias = _host_EquityBridge | EquityBridgeDict
 
 Explanation: TypeAlias = _host_Explanation | ExplanationDict
 
 Exposure: TypeAlias = _host_Exposure | ExposureDict
 
 ForecastMetrics: TypeAlias = _host_ForecastMetrics | ForecastMetricsDict
-
-FormulaCheckSpec: TypeAlias = _host_FormulaCheckSpec | FormulaCheckSpecDict
 
 FreeRentWindowSpec: TypeAlias = _host_FreeRentWindowSpec | FreeRentWindowSpecDict
 
@@ -8737,8 +5763,6 @@ LeaseSpec: TypeAlias = _host_LeaseSpec | LeaseSpecDict
 ManagementFeeSpec: TypeAlias = _host_ManagementFeeSpec | ManagementFeeSpecDict
 
 MaturityWallBucket: TypeAlias = _host_MaturityWallBucket | MaturityWallBucketDict
-
-Money: TypeAlias = _host_Money | MoneyDict
 
 ParameterSpec: TypeAlias = _host_ParameterSpec | ParameterSpecDict
 
@@ -8788,8 +5812,6 @@ ScoringDimension: TypeAlias = _host_ScoringDimension | ScoringDimensionDict
 
 SensitivityConfig: TypeAlias = _host_SensitivityConfig | SensitivityConfigDict
 
-SpringingCondition: TypeAlias = _host_SpringingCondition | SpringingConditionDict
-
 StageResult: TypeAlias = _host_StageResult | StageResultDict
 
 StagingConfig: TypeAlias = _host_StagingConfig | StagingConfigDict
@@ -8800,15 +5822,9 @@ StatementScoringMapping: TypeAlias = _host_StatementScoringMapping | StatementSc
 
 StatementValuationCut: TypeAlias = _host_StatementValuationCut | StatementValuationCutDict
 
-Tenor: TypeAlias = _host_Tenor | TenorDict
-
 ThreeStatementMapping: TypeAlias = _host_ThreeStatementMapping | ThreeStatementMappingDict
 
-ToleranceConfig: TypeAlias = _host_ToleranceConfig | ToleranceConfigDict
-
 TornadoEntry: TypeAlias = _host_TornadoEntry | TornadoEntryDict
-
-ValuationDiscounts: TypeAlias = _host_ValuationDiscounts | ValuationDiscountsDict
 
 WaccInputs: TypeAlias = _host_WaccInputs | WaccInputsDict
 
@@ -8829,7 +5845,6 @@ __all__ = [
     "BridgeChart",
     "BridgeStep",
     "BuiltinCheckSpec",
-    "CapexReconciliation",
     "CapitalStructureAdjustment",
     "CapitalStructureSummary",
     "CapitalStructureSummaryConfig",
@@ -8873,7 +5888,6 @@ __all__ = [
     "CovenantSpec",
     "CovenantStatementUnit",
     "CovenantType",
-    "CoverageFloorCheck",
     "CreditAssessment",
     "CreditAssessmentConfig",
     "CreditAssessmentPoint",
@@ -8912,11 +5926,9 @@ __all__ = [
     "DebtRateMix",
     "DecimalWire",
     "DependencyTree",
-    "DepreciationReconciliation",
     "DimensionExclusion",
     "DimensionScore",
     "DistributionParams",
-    "DividendReconciliation",
     "DownturnLgd",
     "DownturnMethod",
     "EclBucket",
@@ -8925,14 +5937,12 @@ __all__ = [
     "EclScenario",
     "EclScenarioMeasurement",
     "EclScenarioOutcome",
-    "EffectiveTaxRateCheck",
     "EquityBridge",
     "Explanation",
     "ExplanationStep",
     "Exposure",
     "ExtremeKind",
     "FadeToTargetParams",
-    "FcfSignCheck",
     "ForecastBootstrapMode",
     "ForecastFadeShape",
     "ForecastMetrics",
@@ -8950,13 +5960,11 @@ __all__ = [
     "GoalSeekSpec",
     "GoalSeekTarget",
     "GrowthPctParams",
-    "GrowthRateConsistency",
     "Id",
     "ImpairedEclOutcome",
     "ImpairedEclResult",
     "ImpairedEclScenario",
     "ImpairedExposure",
-    "InterestExpenseReconciliation",
     "LboAcquisition",
     "LboCheckMappings",
     "LboCheckSuite",
@@ -8971,11 +5979,9 @@ __all__ = [
     "LboResult",
     "LeaseGrowthConvention",
     "LeaseSpec",
-    "LeverageRangeCheck",
     "LeveragedTaxNodes",
     "LeveragedTaxSpec",
     "LgdType",
-    "LiquidityRunwayCheck",
     "ManagementFeeBase",
     "ManagementFeeSpec",
     "MarketRateShock",
@@ -9070,8 +6076,6 @@ __all__ = [
     "ToleranceConfig",
     "TornadoEntry",
     "TrancheRecovery",
-    "TrendCheck",
-    "TrendDirection",
     "ValuationDiscounts",
     "ValuationInput",
     "VarianceConfig",
@@ -9080,7 +6084,6 @@ __all__ = [
     "WaccInputs",
     "WeightedEclResult",
     "WeightedImpairedEclResult",
-    "WorkingCapitalConsistency",
     "WorkingCapitalNodes",
     "WorkingCapitalSpec",
 ]

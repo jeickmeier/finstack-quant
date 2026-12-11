@@ -11,15 +11,15 @@ autobenches = false
 
 autotests = false
 [dependencies]
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-covenants = { path = "../covenants", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-valuations = { path = "../valuations", version = "0.11.0-dev.202610210600", default-features = false }
+finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
+finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600" }
+finstack-quant-covenants = { path = "../covenants", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations = { path = "../valuations", version = "0.11.0-dev.202610210600" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_path_to_error = "0.1"
 indexmap = { workspace = true, features = ["serde"] }
-schemars = { workspace = true, optional = true }
+schemars = { workspace = true }
 thiserror = { workspace = true }
 nom = "8.0"
 tracing = { version = "0.1", default-features = false }
@@ -31,22 +31,6 @@ rust_decimal = { workspace = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon = "1.11"
 
-[features]
-default = [
-    "json-schema",
-    "finstack-quant-core/default",
-    "finstack-quant-cashflows/default",
-    "finstack-quant-covenants/default",
-    "finstack-quant-valuations/default",
-]
-json-schema = [
-    "dep:schemars",
-    "finstack-quant-core/json-schema",
-    "finstack-quant-cashflows/json-schema",
-    "finstack-quant-covenants/json-schema",
-    "finstack-quant-valuations/json-schema",
-]
-
 [dev-dependencies]
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
 time = { workspace = true, features = ["macros"] }
@@ -57,7 +41,6 @@ jsonschema = { version = "0.28", default-features = false }
 [[bin]]
 name = "gen_statement_schemas"
 path = "src/bin/gen_schemas.rs"
-required-features = ["json-schema"]
 test = false
 
 [[bench]]

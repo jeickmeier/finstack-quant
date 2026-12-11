@@ -12,8 +12,7 @@ use serde::{Deserialize, Serialize};
 /// every query names its policy. Period averages are not point queries; an
 /// owner that needs one computes the oriented aggregate itself.
 ///
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum FxConversionPolicy {
@@ -96,11 +95,8 @@ impl FxQuery {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields, try_from = "CurrencyPairFields")]
-#[cfg_attr(
-    feature = "json-schema",
-    derive(schemars::JsonSchema),
-    schemars(!try_from, deny_unknown_fields)
-)]
+#[derive(schemars::JsonSchema)]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct CurrencyPair {
     /// Base (from) currency: one unit of it is worth `rate` quote units.
     pub base: Currency,
@@ -174,8 +170,7 @@ impl std::str::FromStr for CurrencyPair {
 /// Attach [`FxPolicyMeta`] to valuation results so auditors can understand how
 /// FX conversions were sourced.
 ///
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FxPolicyMeta {
     /// Strategy the provider actually applied or was instructed to apply.
@@ -223,12 +218,10 @@ where
 /// assert_eq!(direct.pivot_currency, None);
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(
-    feature = "json-schema",
-    schemars(extend("required" = ["pivot_currency"]))
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
+#[schemars(extend("required" = ["pivot_currency"]))]
 #[serde(deny_unknown_fields)]
 pub struct FxConfig {
     /// Single pivot for `from -> pivot -> to` cross routing, or `None` for
@@ -303,8 +296,7 @@ impl TryFrom<FxRateResultRepr> for FxRateResult {
 /// Serialization fails with an ordinary serializer error if any captured
 /// explicit or provider rate is non-finite or non-positive, including rates
 /// that overflow after a mutable underlying provider changes under a shock.
-#[derive(Clone, Debug, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FxMatrixState {
     /// Matrix configuration, including pivot and cache capacity.
@@ -319,19 +311,13 @@ pub struct FxMatrixState {
     /// Captured date/policy-scoped provider quotes. These override captured
     /// pair-global provider quotes for their scope while remaining below
     /// explicit matrix quotes in either direction. Required even when empty.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(Currency, Currency, String, FxConversionPolicy, f64)>")
-    )]
+    #[schemars(with = "Vec<(Currency, Currency, String, FxConversionPolicy, f64)>")]
     pub provider_pinned_quotes: Vec<(Currency, Currency, Date, FxConversionPolicy, f64)>,
     /// Pinned, date/policy-scoped quotes as `(from, to, on, policy, rate)`.
     ///
     /// Required: a snapshot that omits it would silently re-derive those
     /// dates from the provider instead of restoring the pinned fixings.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(Currency, Currency, String, FxConversionPolicy, f64)>")
-    )]
+    #[schemars(with = "Vec<(Currency, Currency, String, FxConversionPolicy, f64)>")]
     pub pinned_quotes: Vec<(Currency, Currency, Date, FxConversionPolicy, f64)>,
 }
 

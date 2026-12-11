@@ -25,8 +25,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 
 /// Nelson-Siegel model variant selector.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NsVariant {
     /// Four-parameter Nelson-Siegel model.
@@ -36,9 +35,8 @@ pub enum NsVariant {
 }
 
 /// Wire representation of [`NelsonSiegelModel`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(rename = "NelsonSiegelModel"))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "NelsonSiegelModel")]
 #[serde(tag = "variant", rename_all = "snake_case", deny_unknown_fields)]
 enum RawNelsonSiegelModel {
     /// Four-parameter Nelson-Siegel.
@@ -60,9 +58,8 @@ enum RawNelsonSiegelModel {
 }
 
 /// Validated Nelson-Siegel or Nelson-Siegel-Svensson model parameters.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "json-schema", schemars(with = "RawNelsonSiegelModel"))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(with = "RawNelsonSiegelModel")]
 #[serde(try_from = "RawNelsonSiegelModel", into = "RawNelsonSiegelModel")]
 pub struct NelsonSiegelModel(RawNelsonSiegelModel);
 
@@ -694,8 +691,7 @@ fn eval_source_kernel(model: &NelsonSiegelModel, t: f64) -> crate::Result<(f64, 
 ///
 /// Retains original model parameters, source clock, and optional accumulated
 /// continuous-zero adjustments cleanly through conditioning and shocks.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawParametricCurve", into = "RawParametricCurve")]
 pub struct ParametricCurve {
     id: CurveId,
@@ -709,14 +705,13 @@ pub struct ParametricCurve {
 }
 
 /// Raw serializable state of ParametricCurve.
-#[derive(Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawParametricCurve {
     /// Curve identifier.
     id: String,
     /// Base date.
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::wire::DateWire"))]
+    #[schemars(with = "crate::wire::DateWire")]
     base_date: Date,
     /// Day count convention.
     day_count: DayCount,
@@ -727,10 +722,7 @@ struct RawParametricCurve {
     model: NelsonSiegelModel,
     /// Original anchor date when the curve has been conditioned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<crate::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<crate::wire::DateWire>")]
     source_base_date: Option<Date>,
     /// Accumulated continuous-zero shock adjustment on the source clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]

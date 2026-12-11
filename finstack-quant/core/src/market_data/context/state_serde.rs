@@ -40,7 +40,7 @@ macro_rules! define_curve_state {
         ///
         /// Produced when persisting market data snapshots through serde.
         #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(schemars::JsonSchema)]
         #[serde(tag = "type", rename_all = "snake_case")]
         pub enum CurveState {
             $(
@@ -92,8 +92,7 @@ super::for_each_context_curve!(define_curve_state);
 ///
 /// Instead of serializing `Arc<Curve>` directly, we store curve IDs that
 /// reference curves present in the `MarketContextState`.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditIndexState {
     /// Unique identifier for this credit index
@@ -148,15 +147,14 @@ where
 ///
 /// Provides a stable, versioned snapshot of all market data that can be
 /// persisted to JSON and reconstructed deterministically.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 // Collections without an omission policy are mandatory. `hierarchy` is listed here rather than
-// carrying `#[cfg_attr(feature = "json-schema", schemars(required))]` because that attribute also strips the
+// carrying `#[schemars(required)]` because that attribute also strips the
 // field's `null` branch, which would make the schema reject payloads serde
 // accepts. `market_context_state_schema_permits_explicit_null_hierarchy` keeps
 // this list in step with the field set.
-#[cfg_attr(feature = "json-schema", schemars(extend("required" = [
+#[schemars(extend("required" = [
     "schema_version",
     "curves",
     "surfaces",
@@ -168,14 +166,11 @@ where
     "fx_delta_vol_surfaces",
     "vol_cubes",
     "hierarchy",
-])))]
+]))]
 pub struct MarketContextState {
     /// Exact benchmark IDs whose scheduled publication was available on the recorded date.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "std::collections::BTreeMap<String, crate::wire::DateWire>")
-    )]
+    #[schemars(with = "std::collections::BTreeMap<String, crate::wire::DateWire>")]
     pub published_fixings: std::collections::BTreeMap<String, crate::dates::Date>,
     /// Required schema version. Only version `1` is accepted.
     pub schema_version: SchemaVersion,

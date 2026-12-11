@@ -9,10 +9,10 @@ authors.workspace = true
 description = "Pricing framework of Finstack Quant valuations: the Instrument trait, pricer and metric registries, market conventions and result envelopes shared by every instrument family"
 
 [dependencies]
-finstack-quant-core = { path = "../../core", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-cashflows = { path = "../../cashflows", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-margin = { path = "../../margin", version = "0.11.0-dev.202610210600", default-features = false }
-finstack-quant-models = { path = "../../models", version = "0.11.0-dev.202610210600", default-features = false }
+finstack-quant-core = { path = "../../core", version = "0.11.0-dev.202610210600" }
+finstack-quant-cashflows = { path = "../../cashflows", version = "0.11.0-dev.202610210600" }
+finstack-quant-margin = { path = "../../margin", version = "0.11.0-dev.202610210600" }
+finstack-quant-models = { path = "../../models", version = "0.11.0-dev.202610210600" }
 finstack-quant-valuations-macros = { path = "../macros", version = "0.11.0-dev.202610210600" }
 indexmap = { workspace = true, features = ["serde"] }
 smallvec = { version = "1.15", default-features = false, features = ["serde"] }
@@ -20,28 +20,12 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true, features = ["macros"] }
 rust_decimal = { workspace = true }
-schemars = { workspace = true, optional = true }
+schemars = { workspace = true }
 tracing = { version = "0.1", default-features = false, features = ["attributes"] }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 finstack-quant-test-utils = { path = "../../test-utils", version = "0.11.0-dev.202610210600" }
-
-[features]
-default = [
-    "json-schema",
-    "finstack-quant-core/default",
-    "finstack-quant-cashflows/default",
-    "finstack-quant-margin/default",
-    "finstack-quant-models/default",
-]
-json-schema = [
-    "dep:schemars",
-    "finstack-quant-core/json-schema",
-    "finstack-quant-cashflows/json-schema",
-    "finstack-quant-margin/json-schema",
-    "finstack-quant-models/json-schema",
-]
 
 [lints]
 workspace = true

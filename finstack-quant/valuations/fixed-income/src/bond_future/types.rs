@@ -50,8 +50,7 @@ mod deliverable_basket_wire {
 /// delivery month. For CME/CBOT contracts, callers can use
 /// [`super::BondFuturePricer::calculate_conversion_factor`] to calculate a
 /// factor and store the result here.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeliverableBond {
     /// Identifier of the deliverable bond
@@ -61,10 +60,7 @@ pub struct DeliverableBond {
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::PositiveF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub conversion_factor: f64,
 }
 
@@ -124,8 +120,8 @@ pub struct DeliverableBond {
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct BondFuture {
     /// Unique identifier for the contract
@@ -138,10 +134,7 @@ pub struct BondFuture {
     pub terms: ListedFutureTerms,
 
     /// First delivery date
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub delivery_start: Date,
 
     /// Contract specifications (standard coupon, standard maturity, repo day count)
@@ -149,8 +142,8 @@ pub struct BondFuture {
 
     /// Basket of deliverable bonds with conversion factors
     #[serde(with = "deliverable_basket_wire")]
-    #[cfg_attr(feature = "json-schema", schemars(with = "Vec<DeliverableBond>"))]
-    #[cfg_attr(feature = "json-schema", schemars(length(min = 1)))]
+    #[schemars(with = "Vec<DeliverableBond>")]
+    #[schemars(length(min = 1))]
     pub deliverable_basket: Vec<DeliverableBond>,
 
     /// Selected cheapest-to-deliver (CTD) bond identifier.

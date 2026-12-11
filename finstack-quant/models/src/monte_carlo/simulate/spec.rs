@@ -27,8 +27,7 @@ pub(crate) const MAX_STORED_VALUES: usize = 64_000_000;
 /// Serialized as an internally tagged object: `{"type": "gbm", "r": 0.03, ...}`.
 /// Parameters are re-validated when [`simulate_paths`](super::simulate_paths) runs, so a spec read
 /// from JSON cannot bypass the range checks of the Rust constructors.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProcessSpec {
     /// Geometric Brownian motion `dS = (r - q) S dt + σ S dW`.
@@ -190,8 +189,9 @@ impl ProcessSpec {
 }
 
 /// Time-discretization scheme used to advance the process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SchemeSpec {
     /// The process's canonical scheme: its exact transition where one exists,
@@ -212,8 +212,7 @@ pub enum SchemeSpec {
 }
 
 /// Simulation dates, as year fractions from the simulation start.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TimeGridSpec {
     /// Equally spaced steps on `[0, expiry]`.
@@ -248,8 +247,7 @@ impl TimeGridSpec {
 }
 
 /// Complete, serializable description of one path simulation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PathSimulationSpec {
     /// Process and parameters.
@@ -281,8 +279,7 @@ pub struct PathSimulationSpec {
 }
 
 /// Simulated paths on a shared time grid.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PathSummary {
     /// Number of independent random streams requested.
     pub num_paths: usize,

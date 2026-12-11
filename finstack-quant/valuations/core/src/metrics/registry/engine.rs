@@ -57,7 +57,7 @@ pub(crate) fn validate_measure(
 /// Linear measure basis declared by the instrument's metric owner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(schemars::JsonSchema)]
 pub enum MetricAggregation {
     /// Monetary value or P&L in the producing instrument's value currency.
     NativeMoney,
@@ -70,8 +70,17 @@ pub enum MetricAggregation {
 }
 
 /// Financial experiment underlying a sensitivity in its published unit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ShockBasis {
     /// The metric key and unit already identify the experiment.
@@ -102,8 +111,17 @@ pub enum ShockBasis {
 
 /// Unit and shock declaration for one emitted metric key. The key carries
 /// the factor coordinates, and theta's companion supplies its horizon.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct MetricBasis {
     /// How signed holding size and reporting FX apply to this output.

@@ -16,8 +16,7 @@ use super::pool::{AssetPool, PoolAsset};
 /// variant (`"first_lien_loan"`, `"new_auto_loan"`, ...) or `"*"` for every
 /// class without a more specific entry; collateral with no matching entry is
 /// ineligible.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdvanceRate {
     /// Collateral class the rate applies to (`AssetType` wire name or `"*"`).
@@ -30,8 +29,7 @@ pub struct AdvanceRate {
 }
 
 /// Eligibility criteria for collateral under an advance rate.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EligibilityRule {
     /// Defaulted collateral is ineligible (the default).
@@ -39,10 +37,7 @@ pub struct EligibilityRule {
     pub exclude_defaulted: bool,
     /// Collateral maturing after this date is ineligible.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub max_maturity: Option<Date>,
     /// Delinquent balance more than this many days past due is ineligible
     /// (delinquency buckets are 30 days each, so `60` keeps the 30- and
@@ -82,8 +77,7 @@ impl Default for EligibilityRule {
 }
 
 /// Dimension a concentration limit is measured on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ConcentrationScope {
     /// Per `PoolAsset::obligor_id`.
@@ -96,8 +90,7 @@ pub enum ConcentrationScope {
 
 /// Cap on the eligible collateral any one obligor, industry or asset class
 /// may contribute; balance above the cap is excluded from the borrowing base.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConcentrationLimit {
     /// Dimension the cap is measured on.
@@ -148,8 +141,7 @@ impl ConcentrationLimit {
 }
 
 /// Advance rates and concentration limits that define a borrowing base.
-#[derive(Debug, Clone, PartialEq, Default, Serialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BorrowingBaseRules {
     /// Advance rate per collateral class (first match wins, `"*"` last).
@@ -161,8 +153,7 @@ pub struct BorrowingBaseRules {
 }
 
 /// Borrowing base of a collateral pool at one point in time.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BorrowingBaseReport {
     /// Collateral balance that meets the eligibility criteria, before

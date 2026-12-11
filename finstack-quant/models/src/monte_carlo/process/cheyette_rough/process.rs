@@ -12,10 +12,9 @@ use finstack_quant_core::math::fractional::HurstExponent;
 /// rough vol driver. Serialization preserves both the base-volatility curve
 /// and initial-forward curve; deserialization validates the complete model
 /// through the same constructor used for market inputs.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawCheyetteRoughVolParams")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from))]
+#[schemars(!try_from)]
 pub struct CheyetteRoughVolParams {
     /// Mean reversion of the short rate (κ > 0).
     pub kappa: f64,

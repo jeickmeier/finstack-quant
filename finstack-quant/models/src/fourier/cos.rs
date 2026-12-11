@@ -10,19 +10,18 @@ use std::f64::consts::PI;
 const MAX_TERMS: usize = 65_536;
 
 /// Starting search resolution and required absolute error per underlying unit.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "CosControls")]
-#[cfg_attr(feature = "json-schema", schemars(!try_from, deny_unknown_fields))]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct CosConfig {
     /// Initial number of cosine terms, from 2 through 65,536.
-    #[cfg_attr(feature = "json-schema", schemars(range(min = 2, max = 65536)))]
+    #[schemars(range(min = 2, max = 65536))]
     initial_terms: usize,
     /// Positive initial multiplier on the cumulant width.
-    #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum"=0.0)))]
+    #[schemars(extend("exclusiveMinimum"=0.0))]
     initial_l: f64,
     /// Positive absolute tolerance in discounted premium units per underlying.
-    #[cfg_attr(feature = "json-schema", schemars(extend("exclusiveMinimum"=0.0)))]
+    #[schemars(extend("exclusiveMinimum"=0.0))]
     price_abs_tol: f64,
 }
 

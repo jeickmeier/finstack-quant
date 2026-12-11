@@ -108,8 +108,7 @@ const COMPLETENESS_TOLERANCE: f64 = 1e-7;
 ///
 /// Weights may be negative (short positions); each side's weights must sum
 /// to `1.0` within `WEIGHT_TOLERANCE`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorBrinsonInput {
     /// Asset identifiers, length `n_assets`.
@@ -128,8 +127,7 @@ pub struct FactorBrinsonInput {
 }
 
 /// One factor's contribution to the factor (allocation) effect.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorBrinsonContribution {
     /// Factor name (mirrors [`FactorBrinsonInput::factor_names`]).
@@ -143,8 +141,7 @@ pub struct FactorBrinsonContribution {
 }
 
 /// One asset's contribution to the specific (selection) effect.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AssetSpecificContribution {
     /// Asset identifier (mirrors [`FactorBrinsonInput::asset_ids`]).
@@ -159,8 +156,7 @@ pub struct AssetSpecificContribution {
 }
 
 /// Factor-Brinson unified attribution result.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorBrinsonResult {
     /// Portfolio total return, `h_p'r`.

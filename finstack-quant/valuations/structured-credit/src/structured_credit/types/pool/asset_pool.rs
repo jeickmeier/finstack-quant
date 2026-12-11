@@ -12,8 +12,7 @@ use super::super::enums::DealType;
 use super::super::tranches::TrancheStructure;
 
 /// Main asset pool structure
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AssetPool {
     /// AssetPool identifier

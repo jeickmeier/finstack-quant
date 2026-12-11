@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 /// Type of fund event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FundEventKind {
     /// Capital contribution from LP
@@ -22,15 +21,11 @@ pub enum FundEventKind {
 }
 
 /// Single fund cash flow event.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FundEvent {
     /// Date of the event
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Amount (positive for all event types, sign determined by kind)
     pub amount: Money,
@@ -80,15 +75,11 @@ impl FundEvent {
 }
 
 /// Single row in the allocation ledger.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AllocationRow {
     /// Date of allocation
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Deal ID for American-style waterfalls
     pub deal_id: Option<Arc<str>>,
@@ -109,8 +100,7 @@ pub struct AllocationRow {
 }
 
 /// Complete allocation ledger with metadata.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AllocationLedger {
     /// Allocation rows
@@ -119,10 +109,7 @@ pub struct AllocationLedger {
     pub meta: ResultsMeta,
     /// LP contribution events stored as negative flows for cashflow reconstruction
     #[serde(default)]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")
-    )]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
     pub(super) contributions: Vec<(Date, Money)>,
 }
 

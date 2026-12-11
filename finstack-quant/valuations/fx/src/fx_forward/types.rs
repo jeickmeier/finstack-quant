@@ -65,8 +65,8 @@ use time::macros::date;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct FxForward {
     /// Basis of the selected spot quote, held fixed across reprices.
@@ -78,10 +78,7 @@ pub struct FxForward {
     /// Quote currency (domestic currency, denominator of the pair, PV currency).
     pub quote_currency: Currency,
     /// Maturity/settlement date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Notional amount in base currency.
     pub notional: Money,
@@ -138,8 +135,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(FxForward);
 /// Every date convention is explicit (record CORE-CONVENTIONS-011 #6, #7):
 /// the spot lag, both calendars, the business-day convention and
 /// business-EOM preservation.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FxForwardTradeDateParams {
     /// Unique instrument identifier.
@@ -149,10 +145,7 @@ pub struct FxForwardTradeDateParams {
     /// Quote (domestic) currency: the denominator of the quote and the PV currency.
     pub quote_currency: Currency,
     /// Trade date from which the spot date is rolled.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub trade_date: Date,
     /// Calendar tenor from spot to maturity, e.g. `3M`.
     pub tenor: Tenor,

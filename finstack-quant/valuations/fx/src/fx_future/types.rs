@@ -32,8 +32,8 @@ use finstack_quant_valuations_core::instruments::ListedFutureTerms;
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
 )]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, remote = "Self")]
 #[builder(validate = FxFuture::validate)]
 pub struct FxFuture {

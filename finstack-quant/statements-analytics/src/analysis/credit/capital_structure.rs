@@ -21,8 +21,7 @@ use finstack_quant_valuations::instruments::rates::cap_floor::RateOptionType;
 use serde::{Deserialize, Serialize};
 
 /// Rate structure classification of a debt tranche.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DebtRateKind {
     /// Fixed coupon or step-up fixed schedule.
@@ -43,8 +42,7 @@ impl DebtRateKind {
 }
 
 /// Fixed, floating, and interest-rate-hedged composition of the debt stack.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DebtRateMix {
     /// Total reporting-currency balance of fixed-rate debt tranches.
@@ -62,8 +60,7 @@ pub struct DebtRateMix {
 /// Off-instrument debt-like, lease, or preferred claim sourced from statement
 /// nodes and included alongside modeled debt instruments in
 /// [`capital_structure_summary`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CapitalStructureAdjustment {
     /// Unique identifier for this claim in the capital structure table.
@@ -86,10 +83,7 @@ pub struct CapitalStructureAdjustment {
     /// Optional final contractual maturity date (`None` for perpetual preferred
     /// or unscheduled obligations).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub maturity: Option<Date>,
     /// Optional interest-rate classification (`fixed` or `floating`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,8 +91,7 @@ pub struct CapitalStructureAdjustment {
 }
 
 /// Request for [`capital_structure_summary`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CapitalStructureSummaryConfig {
     /// Reporting period: balances are read at it and the LTM window ends at it.
@@ -148,8 +141,7 @@ impl CapitalStructureSummaryConfig {
 }
 
 /// Instrument or claim type of a tranche in the debt stack.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DebtInstrumentKind {
     /// Corporate or government bond.
@@ -202,8 +194,7 @@ impl DebtInstrumentKind {
 /// Tranches in one payment class are pari passu, so the figures "through this
 /// class" are the same on every tranche of the class: they count the whole
 /// class and every class senior to it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CapitalStructureTranche {
     /// Instrument or claim identifier in the capital structure.
@@ -228,10 +219,7 @@ pub struct CapitalStructureTranche {
     /// Final contractual maturity of the instrument (`None` for perpetual
     /// preferred equity or unscheduled claims).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub maturity: Option<Date>,
     /// Total reporting-currency balance of this payment class and every class
     /// senior to it.
@@ -292,8 +280,7 @@ pub struct CapitalStructureTranche {
 }
 
 /// Outstanding or scheduled principal falling due in one calendar year.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MaturityWallBucket {
     /// Calendar year of the principal due in this bucket.
@@ -307,8 +294,7 @@ pub struct MaturityWallBucket {
 
 /// Debt stack by seniority at one period. Returned by
 /// [`capital_structure_summary`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CapitalStructureSummary {
     /// Reporting period.

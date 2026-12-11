@@ -22,15 +22,11 @@ use crate::metric::{CovenantMetricSource, HashMapMetricSource};
 use crate::report::{CovenantReport, CovenantReportColumns};
 
 /// Covenant metric values observed (or projected) on one date.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DatedMetrics {
     /// Covenant test date the metric values belong to.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Metric values keyed by covenant metric identifier (for example
     /// `debt_to_ebitda`), in the units the covenant tests expect: ratios in
@@ -39,15 +35,11 @@ pub struct DatedMetrics {
 }
 
 /// Covenant reports produced for one test date of a series evaluation.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DatedCovenantReports {
     /// Test date the covenants were evaluated on.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Reports keyed by stable covenant instance key, in engine order.
     pub reports: IndexMap<String, CovenantReport>,

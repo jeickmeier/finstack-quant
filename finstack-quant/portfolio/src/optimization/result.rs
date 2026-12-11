@@ -12,8 +12,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// Status of an optimization run.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OptimizationStatus {
     /// Found optimal solution.
@@ -47,8 +46,7 @@ impl OptimizationStatus {
 }
 
 /// Direction of a trade.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TradeDirection {
     /// Increase the signed instrument quantity, including covering a short.
@@ -60,8 +58,7 @@ pub enum TradeDirection {
 }
 
 /// Whether a trade is for an existing position or a new candidate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TradeType {
     /// Adjusting an existing portfolio position.
@@ -73,8 +70,7 @@ pub enum TradeType {
 }
 
 /// Trade specification for a single position.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TradeSpec {
     /// Position identifier in the optimized portfolio.
@@ -102,8 +98,7 @@ pub struct TradeSpec {
 /// Built by [`super::optimize`]: the trade list, turnover and binding
 /// constraint names are computed from the solve when the result is built, so
 /// the result needs no echo of the problem and round-trips through serde.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioOptimizationResult {
     /// Configuration and numerical provenance from the solve.
@@ -117,10 +112,7 @@ pub struct PortfolioOptimizationResult {
     /// `NaN` when the solve is not feasible; non-finite values travel as the
     /// string sentinels `"nan"`, `"inf"` and `"-inf"` so the result round-trips.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub objective_value: f64,
     /// Gross turnover (sum of absolute weight changes).
     ///
@@ -128,10 +120,7 @@ pub struct PortfolioOptimizationResult {
     /// turnover" would be indistinguishable from "already optimal"; encoded
     /// like `objective_value`.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub turnover: f64,
     /// Optimal weights per position (for positions in the universe).
     /// Non‑universe positions implicitly keep weight = current_weight.
@@ -168,10 +157,7 @@ pub struct PortfolioOptimizationResult {
     /// `metric_bound[<index>]` (its index in the problem's constraint list),
     /// the budget as `budget` and an unlabeled turnover cap as `turnover`.
     #[serde(with = "slack_values")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "IndexMap<String, finstack_quant_core::wire::NonFiniteF64Wire>")
-    )]
+    #[schemars(with = "IndexMap<String, finstack_quant_core::wire::NonFiniteF64Wire>")]
     pub constraint_slacks: IndexMap<String, f64>,
     /// Names of the approximately binding constraints (slack ≈ 0), in slack
     /// order; empty for an infeasible solve.

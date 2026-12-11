@@ -804,13 +804,6 @@
   ],
   "CapFloorQuote": ["is_cap", "is_normal_vol", "maturity", "strike", "volatility"],
   "CapFloorVolType": [],
-  "CapexReconciliation": [
-    "capex_cf_node",
-    "intangible_additions_node",
-    "ppe_additions_node",
-    "sign_convention",
-    "tolerance"
-  ],
   "CapitalFxPolicy": [],
   "CapitalStructureAdjustment": [
     "balance_node",
@@ -1888,7 +1881,6 @@
     "expiry_date"
   ],
   "CovenantWindow": ["covenants", "end", "start"],
-  "CoverageFloorCheck": ["denominator_node", "min_error", "min_warning", "numerator_node"],
   "CoveragePlacement": ["kind"],
   "CoverageRules": [
     "borrowing_base",
@@ -2274,14 +2266,6 @@
     "scenario_pricing_overrides",
     "start_date"
   ],
-  "DepreciationReconciliation": [
-    "capex_node",
-    "depreciation_expense_node",
-    "disposals_node",
-    "ppe_node",
-    "sign_convention",
-    "tolerance"
-  ],
   "Diagnostic": [
     "actual_version",
     "artifact_hash",
@@ -2381,12 +2365,6 @@
   "Dividend": [],
   "DividendAdjustment": [],
   "DividendEvent": ["amount", "event_id", "ex_date", "pay_date"],
-  "DividendReconciliation": [
-    "dividends_cf_node",
-    "dividends_equity_node",
-    "sign_convention",
-    "tolerance"
-  ],
   "DividendSchedule": ["currency", "events", "id", "share_basis", "underlying"],
   "DollarRoll": [
     "agency",
@@ -2463,7 +2441,6 @@
   "EclScenario": ["id", "lgd_override", "pd_schedule", "weight"],
   "EclScenarioMeasurement": ["status"],
   "EclScenarioOutcome": ["id", "lgd_override", "measurement", "weight"],
-  "EffectiveTaxRateCheck": ["expected_range", "pretax_income_node", "tax_expense_node"],
   "EligibilityRule": [
     "exclude_defaulted",
     "exclude_non_performing",
@@ -2771,7 +2748,6 @@
   "FactorType": [],
   "FadeToTargetParams": ["half_life", "max", "min", "shape", "start", "target"],
   "FbmSpec": ["type"],
-  "FcfSignCheck": ["consecutive_negative_error", "consecutive_negative_warning", "fcf_node"],
   "FeatureParams": [],
   "FeatureValue": [],
   "FeeAccrualBasis": [],
@@ -3514,7 +3490,6 @@
   "GridSectorEffect": ["allocation_effect", "cell", "sector", "selection_effect"],
   "GroupContribution": ["contribution", "key"],
   "GrowthPctParams": ["max", "min", "rate", "start"],
-  "GrowthRateConsistency": ["max_decline_pct", "max_period_growth_pct", "nodes", "scope"],
   "Haircut01": ["collateral_value", "current_haircut", "pv_change"],
   "HazardCalibrationInput": ["pillar_date", "pillar_time", "quote"],
   "HazardCalibrationRecipe": [
@@ -3813,12 +3788,6 @@
   "InstrumentPricingOverrides": ["market_quotes", "model_config"],
   "InstrumentSchema": [],
   "InstrumentType": [],
-  "InterestExpenseReconciliation": [
-    "cs_interest_node",
-    "debt_balance_nodes",
-    "interest_expense_node",
-    "tolerance_pct"
-  ],
   "InterestRateFuture": [
     "attributes",
     "compounding",
@@ -3992,7 +3961,6 @@
     "pre_leverage",
     "pre_total_debt"
   ],
-  "LeverageRangeCheck": ["debt_node", "ebitda_node", "error_range", "warn_range"],
   "LeveragedTaxNodes": [
     "cash_taxes",
     "deductible_interest",
@@ -4047,7 +4015,6 @@
     "spread_volatility",
     "spread_volatility_kind"
   ],
-  "LiquidityRunwayCheck": ["cash_burn_node", "cash_node", "min_months_error", "min_months_warning"],
   "LiquidityTier": [],
   "ListedAssetClass": [],
   "ListedCoverageStatus": [],
@@ -5750,7 +5717,6 @@
   "ResolutionMode": [],
   "ResolvedCompositeLeg": ["instrument_id", "quantity"],
   "ResultCell": ["reason", "source", "status", "value"],
-  "ResultNumber": [],
   "ResultsMeta": [
     "fx_policy_applied",
     "numeric_mode",
@@ -6773,8 +6739,6 @@
   "TrancheSolveFieldUnits": ["breakeven_cdr", "discount_margin", "oas"],
   "TrancheStructure": ["tranches"],
   "TransitionMatrix": ["data", "horizon", "scale"],
-  "TrendCheck": ["direction", "id", "lookback_periods", "node", "severity"],
-  "TrendDirection": [],
   "TriggerConsequence": [],
   "TrsDividendSettlement": [],
   "TrsScheduleSpec": ["end", "params", "start"],
@@ -7077,12 +7041,6 @@
   "WeightingScheme": [],
   "WhatIfResult": ["after", "before", "delta"],
   "WithFields": [],
-  "WorkingCapitalConsistency": [
-    "current_assets_nodes",
-    "current_liabilities_nodes",
-    "tolerance",
-    "wc_change_cf_node"
-  ],
   "WorkingCapitalNodes": ["ap_node", "ar_node", "change_in_nwc_node", "inventory_node", "nwc_node"],
   "WorkingCapitalSpec": [
     "ap_node",

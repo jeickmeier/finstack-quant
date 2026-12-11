@@ -70,12 +70,6 @@
 //! - [`table`]: Serializable columnar table envelope for host-language bindings
 //! - [`validation`]: Generic invariant-checking helpers
 //!
-//! # Cargo features
-//!
-//! - `json-schema` (default): `schemars` derives and the `schema` generation module.
-//!
-//! Serde is always enabled. WASM builds this crate with `default-features = false`.
-//!
 //! # Minimum Supported Rust Version (MSRV)
 //! This crate targets **Rust 1.97.1**. It is tested in CI and follows the
 //! standard *cargo-semver* guideline: MSRV may only bump in a **minor** release.
@@ -123,7 +117,6 @@ pub mod parallel;
 /// Shared credit rating-scale registry.
 pub mod rating_scales;
 /// Deterministic JSON Schema assembly helpers.
-#[cfg(feature = "json-schema")]
 pub mod schema;
 /// `deny_unknown_fields` enforcement for structs that use `#[serde(flatten)]`.
 pub mod serde_guard;

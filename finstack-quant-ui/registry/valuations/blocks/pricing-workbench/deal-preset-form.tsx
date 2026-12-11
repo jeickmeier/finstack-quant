@@ -76,7 +76,7 @@ export default function DealPresetForm({
       <SchemaForm
         key={selected.deal_type}
         module={standardDealParamsModule}
-        defaultValues={selected.example as Record<string, unknown>}
+        defaultValues={selected.example}
         layout="full"
         submitLabel="Build deal"
         submitVariant="outline"

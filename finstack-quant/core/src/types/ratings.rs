@@ -71,8 +71,7 @@ use serde::{Deserialize, Serialize};
 /// assert!(CreditRating::C < CreditRating::D);
 /// assert_eq!(CreditRating::C.partial_cmp(&CreditRating::NR), None);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum CreditRating {
     /// AAA / Aaa — Highest quality, minimal credit risk
     #[serde(rename = "AAA")]

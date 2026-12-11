@@ -60,8 +60,7 @@ pub fn classify_stage(
 }
 
 /// Exact scenario weight, cumulative marginal evidence and scenario-specific LGD.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EclScenario {
     /// Nonempty scenario identifier, distinct within one scenario set.

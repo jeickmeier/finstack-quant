@@ -3,8 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 /// Principal exchange schedule options for cross-currency swaps.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum NotionalExchange {
     /// No principal exchange.
@@ -45,8 +46,9 @@ impl std::fmt::Display for NotionalExchange {
 /// Identifies which leg of an XCCY swap has its notional reset under
 /// MtM-resetting. `Leg1` and `Leg2` refer to `XccySwap::leg1` and `XccySwap::leg2`
 /// respectively.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ResettingSide {
     /// The first leg (`XccySwap::leg1`) has its notional reset each period.

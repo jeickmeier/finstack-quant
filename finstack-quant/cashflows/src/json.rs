@@ -15,23 +15,16 @@ use finstack_quant_core::{Error, Result};
 use rust_decimal::Decimal;
 
 /// Specification for building a [`CashFlowSchedule`] from JSON.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CashflowScheduleBuildSpec {
     /// Principal amount and amortization behavior.
     pub notional: Notional,
     /// Contract issue date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
     /// Contract maturity date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Coupon instructions, applied in order through the canonical builder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -63,16 +56,12 @@ pub struct CashflowScheduleBuildSpec {
     pub prepayment_application_order: PrepaymentApplicationOrder,
     /// Optional valuation cutoff date separating realized fixings from forward projections.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "Option<finstack_quant_core::wire::DateWire>")
-    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub as_of: Option<Date>,
 }
 
 /// One canonical coupon-program instruction.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CouponLegSpec {
     /// Full-horizon fixed coupon leg.
@@ -92,16 +81,10 @@ pub enum CouponLegSpec {
     },
     /// Fixed coupon over an explicit half-open date window.
     FixedWindow {
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         /// Inclusive window start.
         start: Date,
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         /// Exclusive window end.
         end: Date,
         /// Fixed coupon specification for the window.
@@ -109,16 +92,10 @@ pub enum CouponLegSpec {
     },
     /// Floating coupon over an explicit half-open date window.
     FloatingWindow {
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         /// Inclusive window start.
         start: Date,
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         /// Exclusive window end.
         end: Date,
         /// Floating coupon specification for the window.
@@ -126,10 +103,7 @@ pub enum CouponLegSpec {
     },
     /// Fixed coupons followed by floating coupons at `switch`.
     FixedToFloat {
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         /// Date on which the floating leg begins.
         switch: Date,
         /// Fixed coupon rate, settlement type, and schedule before the switch.
@@ -149,44 +123,30 @@ pub enum CouponLegSpec {
 }
 
 /// A dated floating-margin step, effective from its date.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarginStepSpec {
     /// Effective-from date: the new spread applies to coupon periods from
     /// this date until the next step.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Floating margin over the index from `date`, in basis points
     /// (`250` = 2.50%); replaces the base `spread_bp`.
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub spread_bp: Decimal,
 }
 
 /// One canonical payment-split instruction.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PaymentProgramSpec {
     /// Apply a split over one explicit half-open date window.
     Window {
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         /// Inclusive window start.
         start: Date,
-        #[cfg_attr(
-            feature = "json-schema",
-            schemars(with = "finstack_quant_core::wire::DateWire")
-        )]
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
         /// Exclusive window end.
         end: Date,
         /// Settlement behavior active in the window.
@@ -200,30 +160,22 @@ pub enum PaymentProgramSpec {
 }
 
 /// A dated payment-split step.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PaymentStepSpec {
     /// Boundary date for the payment split.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Settlement behavior active for the step.
     pub split: CouponType,
 }
 
 /// JSON-friendly dated flow item.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DatedFlowJson {
     /// Flow date.
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Dated amount.
     pub amount: Money,

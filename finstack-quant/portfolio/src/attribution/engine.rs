@@ -70,8 +70,7 @@ use std::sync::Arc;
 /// The portfolio-level aggregates are reported in portfolio base currency,
 /// while `by_position` remains in each instrument's native currency so callers
 /// can inspect raw instrument attribution before FX translation.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioAttribution {
     /// Total portfolio P&L in base currency.
@@ -173,8 +172,7 @@ pub struct PortfolioAttribution {
 /// buckets plus FX translation against `total_pnl`) and by
 /// [`crate::fi_attribution::FiAttributionResult::reconciliation_check`] (the
 /// five Campisi effect totals against the active return).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ReconciliationReport {
     /// Total minus the sum of its effect buckets: `total_pnl - (factor buckets
     /// + fx_translation_pnl)` for P&L attribution, `active_return - (allocation
@@ -184,10 +182,7 @@ pub struct ReconciliationReport {
     /// non-finite values travel as the string sentinels `"nan"`, `"inf"` and
     /// `"-inf"` so the report round-trips.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub total_residual: f64,
     /// Whether the reconciliation passes within tolerance.
     pub is_reconciled: bool,

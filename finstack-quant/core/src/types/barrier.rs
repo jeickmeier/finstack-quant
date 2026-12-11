@@ -11,8 +11,7 @@ use serde::{Deserialize, Serialize};
 /// In/out describes whether a qualifying hit deactivates or activates the
 /// option. It does not describe payment entitlement or the option's current
 /// state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BarrierType {
     /// Up-and-out: knocked out by an eligible observation at or above the barrier.
@@ -57,8 +56,7 @@ impl BarrierType {
 /// units), `Up` is hit when `x >= H` and `Down` when `x <= H`. Equality is a
 /// hit. The direction does not assert where the barrier sits relative to
 /// current spot: an observation already at or beyond the barrier is a hit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BarrierDirection {
     /// Hit when an eligible observation is at or above the barrier.
@@ -74,8 +72,7 @@ pub enum BarrierDirection {
 /// validates which timings its payoff supports. For example, a no-hit
 /// (knock-in) rebate is only determined at expiry, so products reject
 /// `AtHit` for it rather than silently replacing the selection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PayoutTiming {
     /// Paid at the first qualifying recognized hit.

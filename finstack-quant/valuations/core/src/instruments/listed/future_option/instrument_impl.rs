@@ -272,8 +272,7 @@ macro_rules! impl_future_option_instrument {
 /// function named by `register_metrics` that registers delta, gamma, vega and
 /// theta for `instrument_type`. Doc comments and attributes written before
 /// `pub struct` are applied to the struct. The expanding crate must depend on
-/// `finstack-quant-valuations-macros`, `serde` and (behind its `json-schema`
-/// feature) `schemars`.
+/// `finstack-quant-valuations-macros`, `serde` and `schemars`.
 ///
 /// # Arguments
 ///
@@ -337,7 +336,7 @@ macro_rules! define_future_option {
             serde::Serialize,
             serde::Deserialize,
         )]
-        #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+        #[derive(schemars::JsonSchema)]
         #[serde(deny_unknown_fields, remote = "Self")]
         pub struct $name {
             /// Unique instrument identifier.

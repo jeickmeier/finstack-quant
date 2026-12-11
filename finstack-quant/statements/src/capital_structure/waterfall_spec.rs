@@ -24,8 +24,7 @@ use std::collections::HashSet;
 /// - **Prepayment penalties, call premiums, and original issue discount (OID)
 ///   are unsupported.** Prepayments (sweep, mandatory, voluntary) are applied
 ///   at par with no penalty or premium, and no OID accretion is modeled.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WaterfallSpec {
     /// Priority order of payments (default: Fees > Interest > Amortization > Equity).
@@ -115,8 +114,7 @@ pub struct WaterfallSpec {
 }
 
 /// A seniority class for intra-category waterfall allocation.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PaymentClassSpec {
     /// Class identifier (e.g. `"1L"`).
@@ -536,8 +534,7 @@ pub(crate) fn reject_pool_output_dependence(
 }
 
 /// Payment priority levels in the waterfall.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PaymentPriority {
     /// Fees (commitment fees, facility fees, etc.)
@@ -562,8 +559,7 @@ pub enum PaymentPriority {
 ///
 /// Eligibility is elected, never implied: either every eligible facility of
 /// the structure (its term loans and revolvers), or the named ones.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FacilitySelection {
     /// Every term loan and revolver of the capital structure.
@@ -611,8 +607,7 @@ impl FacilitySelection {
 }
 
 /// An at-par mandatory or voluntary prepayment.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrepaymentSpec {
     /// Formula or node for the amount requested in the period, in the
@@ -636,8 +631,7 @@ impl PrepaymentSpec {
 }
 
 /// One elected deduction from, or credit to, the excess-cash-flow measure.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EcfTerm {
     /// A model amount: a node or formula in the waterfall currency, signed
@@ -662,8 +656,7 @@ pub enum EcfTerm {
 }
 
 /// One threshold rung of an excess-cash-flow step-down schedule.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EcfSweepTier {
     /// Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x
@@ -679,8 +672,7 @@ pub struct EcfSweepTier {
 /// Evaluated inline at the `Sweep` rung from each selected facility's remaining
 /// economic principal prior to the sweep divided by `denominator`, avoiding
 /// same-period circularity in the statement graph.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PreSweepLeverageSpec {
     /// Node reference or formula for the denominator (for example `"ebitda"` or
@@ -716,8 +708,7 @@ impl PreSweepLeverageSpec {
 /// first tier satisfying `metric <= tier.max_threshold` supplies the effective
 /// sweep percentage; values strictly above the highest tier use
 /// [`EcfSweepSpec::sweep_percentage`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EcfStepDownSpec {
     /// Node reference or formula (for example `"lag(first_lien_net_leverage, 1)"`).
@@ -731,7 +722,7 @@ pub struct EcfStepDownSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pre_sweep_leverage: Option<PreSweepLeverageSpec>,
     /// Non-empty tiers ordered strictly ascending by `max_threshold`.
-    #[cfg_attr(feature = "json-schema", schemars(length(min = 1)))]
+    #[schemars(length(min = 1))]
     pub tiers: Vec<EcfSweepTier>,
 }
 
@@ -817,8 +808,7 @@ fn default_one() -> f64 {
 }
 
 /// Target balance rule for a waterfall reserve account (such as a DSRA).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ReserveTargetSpec {
     /// Fixed target reserve balance in the waterfall currency.
@@ -841,8 +831,7 @@ pub enum ReserveTargetSpec {
 }
 
 /// Trigger condition for an inline reserve cash trap.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CashTrapTrigger {
     /// Trap cash whenever `eval(cash_measure) / paid_debt_service < threshold`
@@ -861,8 +850,7 @@ pub enum CashTrapTrigger {
 }
 
 /// Cash-trap trigger attached to a waterfall reserve account.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CashTrapSpec {
     /// Trigger condition that activates cash trapping.
@@ -919,8 +907,7 @@ impl CashTrapSpec {
 }
 
 /// Multi-period waterfall reserve account (for example a DSRA or cash-trap account).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReserveSpec {
     /// Unique non-empty reserve account identifier (for example `"dsra"`).
@@ -1009,8 +996,7 @@ impl ReserveSpec {
 /// When `true`, residual cash flows to `Equity`; when `false`, distributions
 /// are blocked and residual cash is either swept to `trap_sweep_facilities`
 /// (if set) or retained on the balance sheet in `retained_cash`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DistributionGateSpec {
     /// Strict Boolean DSL expression (e.g., `"lag(dscr, 1) >= 1.25"`).
@@ -1054,12 +1040,11 @@ fn default_true() -> bool {
 /// above `minimum_cash_node` automatically repays drawn balances on listed
 /// revolvers ahead of other prepayments when `auto_repay` is enabled. Actual
 /// periods are never modified.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RevolverLiquiditySpec {
     /// Non-empty, unique list of revolving-credit facility IDs in draw order.
-    #[cfg_attr(feature = "json-schema", schemars(length(min = 1)))]
+    #[schemars(length(min = 1))]
     pub facility_ids: Vec<String>,
     /// Automatically draw available commitment to cover operating shortfalls,
     /// scheduled debt service, and `minimum_cash_node`. Defaults to `true`.
@@ -1120,8 +1105,7 @@ impl RevolverLiquiditySpec {
 /// # References
 ///
 /// - Fixed-income and leverage context: `docs/REFERENCES.md#tuckman-serrat-fixed-income`
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EcfSweepSpec {
     /// Formula or node for the agreement's cash measure before deductions
@@ -1340,8 +1324,7 @@ impl WaterfallSpec {
 /// When `rule.reinvestment_window_days` is set, un-reinvested proceeds become
 /// dated obligations due `close + window_days`, paid in the period containing
 /// their due date with unpaid arrears carried forward.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatementProceedsSweepSpec {
     /// Contractual proceeds sweep rule (source, sweep percentage, optional
@@ -1401,8 +1384,7 @@ impl StatementProceedsSweepSpec {
 /// loan itself (`covenants.pik_toggles`).
 ///
 /// The threshold is in the units of `liquidity_metric`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PikToggleSpec {
     /// Node reference or formula for the liquidity metric (for example
@@ -1415,13 +1397,12 @@ pub struct PikToggleSpec {
     pub threshold: f64,
 
     /// The loans authorized to elect PIK, one entry each. Must not be empty.
-    #[cfg_attr(feature = "json-schema", schemars(length(min = 1)))]
+    #[schemars(length(min = 1))]
     pub elections: Vec<PikElectionSpec>,
 }
 
 /// One loan's PIK authorization under a [`PikToggleSpec`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PikElectionSpec {
     /// Term loan authorized to elect PIK.
@@ -1430,10 +1411,7 @@ pub struct PikElectionSpec {
     /// Share of each elected coupon that capitalizes, a decimal in `(0, 1]`
     /// (`0.4` capitalizes 40% and pays 60% in cash; `1` is full PIK).
     #[serde(with = "finstack_quant_core::wire::decimal")]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub pik_fraction: rust_decimal::Decimal,
 
     /// Days of notice an election needs: it takes effect at the first coupon
@@ -1457,10 +1435,7 @@ pub struct PikElectionSpec {
         skip_serializing_if = "rust_decimal::Decimal::is_zero",
         with = "finstack_quant_core::wire::decimal"
     )]
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DecimalWire")
-    )]
+    #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub pik_margin_step_bp: rust_decimal::Decimal,
 }
 

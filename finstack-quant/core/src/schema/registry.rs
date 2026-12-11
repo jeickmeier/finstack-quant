@@ -1,6 +1,5 @@
 //! Schema artifact registry and rendering: [`SchemaArtifact`], [`generated_schema`]
 //! and the shared common-definition table.
-#[cfg(feature = "json-schema")]
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
