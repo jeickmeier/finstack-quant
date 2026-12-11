@@ -128,9 +128,13 @@ pub enum LgdType {
 /// [`classify_stage`](crate::analysis::classify_stage). Probability-weighted
 /// scenarios are supplied once, alongside their PD schedules, to
 /// [`compute_ecl_weighted`](crate::analysis::compute_ecl_weighted).
+///
+/// A field omitted from the wire form takes its value from
+/// [`EclConfig::default`] (the embedded IFRS 9 policy: quarterly buckets,
+/// point-in-time LGD). Unknown keys are rejected.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct EclConfig {
     /// Time bucket width in years for the PD-LGD-EAD integration.
     /// Must be finite and at least 0.0001 years, limiting a 100-year

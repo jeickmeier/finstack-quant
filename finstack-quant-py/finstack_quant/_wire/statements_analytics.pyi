@@ -32,6 +32,8 @@ from finstack_quant.statements import FormulaCheckSpec as _host_FormulaCheckSpec
 from finstack_quant.statements import NodeType as _host_NodeType
 from finstack_quant.statements_analytics import AccountType as _host_AccountType
 from finstack_quant.statements_analytics import CapitalStructureTranche as _host_CapitalStructureTranche
+from finstack_quant.statements_analytics import CeclConfig as _host_CeclConfig
+from finstack_quant.statements_analytics import CeclResult as _host_CeclResult
 from finstack_quant.statements_analytics import CompanyMetrics as _host_CompanyMetrics
 from finstack_quant.statements_analytics import CorkscrewAccount as _host_CorkscrewAccount
 from finstack_quant.statements_analytics import CorkscrewConfig as _host_CorkscrewConfig
@@ -52,6 +54,7 @@ from finstack_quant.statements_analytics import DcfSensitivityGridSpec as _host_
 from finstack_quant.statements_analytics import DcfSensitivityPair as _host_DcfSensitivityPair
 from finstack_quant.statements_analytics import DcfShockReport as _host_DcfShockReport
 from finstack_quant.statements_analytics import DependencyTree as _host_DependencyTree
+from finstack_quant.statements_analytics import EclConfig as _host_EclConfig
 from finstack_quant.statements_analytics import EclScenario as _host_EclScenario
 from finstack_quant.statements_analytics import EquityBridge as _host_EquityBridge
 from finstack_quant.statements_analytics import Explanation as _host_Explanation
@@ -203,7 +206,7 @@ was removed before it was ever implemented — no cohort data model exists
 to support it honestly.)
 """
 
-class CeclResult(TypedDict):
+class CeclResultDict(TypedDict):
     """
     CECL result for a single exposure.
     """
@@ -4244,12 +4247,12 @@ class CapitalStructureTrancheDict(TypedDict):
     not positive.
     """
 
-class CeclConfig(TypedDict):
+class CeclConfigDict(TypedDict):
     """
     Configuration for CECL (US GAAP ASC 326) calculation.
     """
 
-    bucket_width_years: float
+    bucket_width_years: NotRequired[float]
     """
     Time bucket width in years (same as IFRS 9). Default: 0.25.
     Must be finite and at least 0.0001 years (at most one million buckets
@@ -4260,13 +4263,13 @@ class CeclConfig(TypedDict):
     Whether expected losses are discounted at the exposure EIR. Default:
     true for continuity with the existing PD-LGD-EAD implementation.
     """
-    forecast_horizon_years: float
+    forecast_horizon_years: NotRequired[float]
     """
     Reasonable and supportable (R&S) forecast period in years.
     Beyond this horizon, PD reverts to historical average.
     Typical range: 1-3 years.
     """
-    historical_annual_pd: float
+    historical_annual_pd: NotRequired[float]
     """
     Historical long-run annual PD used after the R&S period.
     """
@@ -4287,11 +4290,11 @@ class CeclConfig(TypedDict):
     `(1 - LGD) * EAD`, discounted to this horizon when discounting is enabled.
     Default: 1.0.
     """
-    methodology: CeclMethodology
+    methodology: NotRequired[CeclMethodology]
     """
     CECL methodology selection.
     """
-    reversion_method: ReversionMethod
+    reversion_method: NotRequired[ReversionMethod]
     """
     Reversion method: how PD transitions from R&S to historical.
     """
@@ -5260,12 +5263,12 @@ class DownturnLgdDict(TypedDict):
     Downturn adjustment method.
     """
 
-class EclConfig(TypedDict):
+class EclConfigDict(TypedDict):
     """
     Configuration for ECL calculation.
     """
 
-    bucket_width_years: float
+    bucket_width_years: NotRequired[float]
     """
     Time bucket width in years for the PD-LGD-EAD integration.
     Must be finite and at least 0.0001 years, limiting a 100-year
@@ -5275,7 +5278,7 @@ class EclConfig(TypedDict):
     """
     Downturn LGD adjuster applied when `lgd_type == `[`LgdType::Downturn`].
     """
-    lgd_type: LgdType
+    lgd_type: NotRequired[LgdType]
     """
     LGD methodology label; see [`LgdType`] for the formulas each variant
     applies and the companion field it requires.
@@ -8637,6 +8640,10 @@ Attributes: TypeAlias = _host_Attributes | AttributesDict
 
 CapitalStructureTranche: TypeAlias = _host_CapitalStructureTranche | CapitalStructureTrancheDict
 
+CeclConfig: TypeAlias = _host_CeclConfig | CeclConfigDict
+
+CeclResult: TypeAlias = _host_CeclResult | CeclResultDict
+
 CheckConfig: TypeAlias = _host_CheckConfig | CheckConfigDict
 
 CheckFinding: TypeAlias = _host_CheckFinding | CheckFindingDict
@@ -8688,6 +8695,8 @@ DcfShockReport: TypeAlias = _host_DcfShockReport | DcfShockReportDict
 DependencyTree: TypeAlias = _host_DependencyTree | DependencyTreeDict
 
 DownturnLgd: TypeAlias = _host_DownturnLgd | DownturnLgdDict
+
+EclConfig: TypeAlias = _host_EclConfig | EclConfigDict
 
 EclScenario: TypeAlias = _host_EclScenario | EclScenarioDict
 

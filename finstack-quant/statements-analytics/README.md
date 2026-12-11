@@ -138,7 +138,7 @@ a submodule.
 | Variance | `run_variance`, `variance_bridge`, `VarianceConfig`, `VarianceReport`, `VarianceRow`, `BridgeChart`, `BridgeStep` |
 | Credit | `capital_structure_summary`, `CapitalStructureSummary`, `CapitalStructureSummaryConfig`, `CapitalStructureTranche`, `DebtInstrumentKind`, `MaturityWallBucket`, `evaluate_credit_context`, `CreditContextReport`, `assess_statement_covenants`, `forecast_statement_covenants` |
 | Checks | `three_statement_checks`, `credit_underwriting_checks`, `lbo_model_checks`, `ThreeStatementMapping`, `CreditMapping`, `FormulaCheckSpec`, `render_check_report_text`, `render_check_report_html`, plus reconciliation / consistency / credit check types |
-| ECL | `EclConfig`, `CeclEngine`, `CeclConfig`, `classify_stage`, `compute_ecl`, `compute_ecl_weighted`, `compute_ecl_from_curve`, `StagingConfig`, `PdTermStructure` |
+| ECL | `EclConfig`, `CeclEngine`, `CeclConfig`, `classify_stage`, `compute_ecl`, `compute_ecl_weighted`, `compute_cecl`, `compute_ecl_from_curve`, `StagingConfig`, `PdTermStructure` |
 | Comps | `PeerSet`, `PeerFilter`, `PeerStats`, `compute_multiple`, `regression_fair_value`, `score_relative_value`, `percentile_rank`, `z_score`, `relative_value_report`, `RelativeValueReport`, `RelativeValueReportConfig`, `RelativeValueCompany`, `RelativeValueMultiple`, `RelativeValueDimension`, `RelativeValuePoint`, `DimensionExclusion`, `CompositeExclusion` |
 | Goal seek | `goal_seek` |
 | Backtesting | `backtest_forecast`, `ForecastMetrics` |
@@ -208,8 +208,8 @@ chart of accounts: `three_statement_checks(ThreeStatementMapping)`,
 `finstack_quant_statements::checks::CheckSuite`, ready for
 `Evaluator::with_checks`.
 
-**ECL.** IFRS 9 staging (`classify_stage` from current and origination lifetime PDs, `StagingConfig`, `StagingTrigger`), measurement (`compute_ecl` / `compute_ecl_weighted` from cumulative-PD schedules, `compute_ecl_from_curve` with an `EclConfig`)
-and CECL (`CeclEngine`, `CeclMethodology`), with single-exposure and weighted
+**ECL.** IFRS 9 staging (`classify_stage` from current and origination lifetime PDs, `StagingConfig`, `StagingTrigger`), measurement (`compute_ecl` / `compute_ecl_weighted` from cumulative-PD schedules under an `EclConfig` bucket width and LGD methodology, `compute_ecl_from_curve` over a PD term structure)
+and CECL (`compute_cecl` from cumulative-PD schedules over `CeclEngine`, `CeclMethodology`), with single-exposure and weighted
 paths. Stage 2/3 DPD
 backstops fire at `days_past_due >= 30` / `>= 90` (bank / CECL alignment);
 the display contract is `dpd_stage2 (dpd=30 >= 30)` /
@@ -286,7 +286,7 @@ are in [INVARIANTS.md](../../INVARIANTS.md).
   `evaluateLbo`, `runCorporateAnalysis`, `wacc`, `scenarioDiff`,
   `varianceBridge`, `explainFormula`, the `DependencyTracer`,
   `CorkscrewExtension` and `CreditScorecardExtension` classes, the ECL entry
-  points (`classifyStage`, `computeEcl`, `computeEclWeighted`), the `add*`
+  points (`classifyStage`, `computeEcl`, `computeEclWeighted`, `computeCecl`), the `add*`
   model templates, the report renderers, the check runners, and the comps
   helpers.
 

@@ -13,7 +13,7 @@
 //!
 //! ```
 //! use finstack_quant_statements_analytics::analysis::{
-//!     EclScenario, Exposure, QualitativeFlags, Stage, StagingConfig, classify_stage,
+//!     EclConfig, EclScenario, Exposure, QualitativeFlags, Stage, StagingConfig, classify_stage,
 //!     compute_ecl_weighted,
 //! };
 //!
@@ -44,7 +44,7 @@
 //!     pd_schedule: Some(vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.10)]),
 //!     lgd_override: None,
 //! };
-//! let ecl = compute_ecl_weighted(&exposure, staging.stage, &[scenario], Some(0.25))?;
+//! let ecl = compute_ecl_weighted(&exposure, staging.stage, &[scenario], &EclConfig::default())?;
 //!
 //! assert_eq!(staging.stage, Stage::Stage1);
 //! // The total is absent if a positive-weight scenario could not be measured.

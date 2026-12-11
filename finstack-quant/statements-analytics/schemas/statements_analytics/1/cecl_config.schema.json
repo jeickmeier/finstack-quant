@@ -55,6 +55,7 @@
   "description": "Configuration for CECL (US GAAP ASC 326) calculation.",
   "properties": {
     "bucket_width_years": {
+      "default": 0.25,
       "description": "Time bucket width in years (same as IFRS 9). Default: 0.25.\nMust be finite and at least 0.0001 years (at most one million buckets\nfor the maximum supported 100-year maturity).",
       "format": "double",
       "type": "number"
@@ -65,11 +66,13 @@
       "type": "boolean"
     },
     "forecast_horizon_years": {
+      "default": 2.0,
       "description": "Reasonable and supportable (R&S) forecast period in years.\nBeyond this horizon, PD reverts to historical average.\nTypical range: 1-3 years.",
       "format": "double",
       "type": "number"
     },
     "historical_annual_pd": {
+      "default": 0.02,
       "description": "Historical long-run annual PD used after the R&S period.",
       "format": "double",
       "type": "number"
@@ -94,10 +97,12 @@
     },
     "methodology": {
       "$ref": "#/$defs/CeclMethodology",
+      "default": "pd_lgd_ead",
       "description": "CECL methodology selection."
     },
     "reversion_method": {
       "$ref": "#/$defs/ReversionMethod",
+      "default": "immediate",
       "description": "Reversion method: how PD transitions from R&S to historical."
     },
     "warm_annual_loss_rate": {
@@ -109,13 +114,6 @@
       ]
     }
   },
-  "required": [
-    "bucket_width_years",
-    "forecast_horizon_years",
-    "reversion_method",
-    "historical_annual_pd",
-    "methodology"
-  ],
   "title": "CeclConfig",
   "type": "object"
 }

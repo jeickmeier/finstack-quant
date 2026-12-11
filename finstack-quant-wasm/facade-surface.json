@@ -1957,6 +1957,9 @@
       "collateralAssetClassFxAddon",
       "collateralAssetClassStandardHaircut",
       "computeBilateralXva",
+      "computeCva",
+      "computeDva",
+      "computeFva",
       "computeMva",
       "constants",
       "csaSpecApplyImTerms",
@@ -2025,6 +2028,15 @@
     "kind": "function"
   },
   "margin.computeBilateralXva": {
+    "kind": "function"
+  },
+  "margin.computeCva": {
+    "kind": "function"
+  },
+  "margin.computeDva": {
+    "kind": "function"
+  },
+  "margin.computeFva": {
     "kind": "function"
   },
   "margin.FrtbSbaEngine": {
@@ -3474,6 +3486,7 @@
       "Portfolio",
       "PortfolioBuilder",
       "Position",
+      "aggregateByBook",
       "aggregateFullCashflows",
       "aggregateMetrics",
       "allocateWeights",
@@ -3663,6 +3676,9 @@
     "kind": "function"
   },
   "portfolio.portfolioMetricsSeries": {
+    "kind": "function"
+  },
+  "portfolio.aggregateByBook": {
     "kind": "function"
   },
   "portfolio.valuePortfolio": {
@@ -4279,6 +4295,7 @@
       "capitalStructureSummaryTable",
       "classifyStage",
       "companyMetricsGet",
+      "computeCecl",
       "computeCovenantCushions",
       "computeEcl",
       "computeEclWeighted",
@@ -4529,6 +4546,9 @@
     "kind": "function"
   },
   "statements_analytics.impairedEclResultTable": {
+    "kind": "function"
+  },
+  "statements_analytics.computeCecl": {
     "kind": "function"
   },
   "statements_analytics.computeEcl": {

@@ -2428,3 +2428,216 @@ def compute_bilateral_xva(
     True
     """
     ...
+
+def compute_cva(
+    exposure_profile: ExposureProfile,
+    counterparty_hazard_curve: HazardCurve,
+    discount_curve: DiscountCurve,
+    recovery_rate: float,
+) -> XvaResult:
+    """
+    Compute unilateral Credit Valuation Adjustment (CVA).
+
+    The unilateral form assumes the institution itself does not default, so
+    expected loss is not weighted by own survival; it is therefore not the
+    ``cva`` leg of :func:`compute_bilateral_xva`, which applies
+    first-to-default weighting::
+
+        CVA = (1 - R) * sum_i EPE_mid(t_i) * [S_c(t_{i-1}) - S_c(t_i)] * DF_mid(t_i)
+
+    Parameters
+    ----------
+    exposure_profile : ExposureProfile
+        EPE/ENE profile from exposure simulation; only EPE is read.
+    counterparty_hazard_curve : HazardCurve
+        Hazard curve for the counterparty's credit, sampled at the profile dates.
+    discount_curve : DiscountCurve
+        Risk-free discount curve for present-valuing.
+    recovery_rate : float
+        Recovery rate on counterparty default, as a decimal in ``[0, 1]``.
+
+    Returns
+    -------
+    XvaResult
+        ``cva`` with its per-interval rows and the exposure metrics
+        (``effective_epe``, ``max_epe``); ``dva``, ``fva`` and ``mva`` are
+        ``None`` and ``total_xva`` equals ``cva``.
+
+    Raises
+    ------
+    ValueError
+        If the exposure profile is empty or inconsistent, ``recovery_rate`` is
+        outside ``[0, 1]``, or a curve evaluation at a profile date fails or
+        is non-finite.
+
+    Examples
+    --------
+    >>> import datetime as dt
+    >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve
+    >>> from finstack_quant.margin import ExposureDiagnostics, ExposureProfile
+    >>> profile = ExposureProfile(
+    ...     as_of="2025-01-01",
+    ...     currency="USD",
+    ...     basis={"kind": "external", "source_id": "audited-grid", "policy_id": "unsecured"},
+    ...     dates=["2025-01-01", "2026-01-01", "2027-01-01"],
+    ...     times=[0.0, 1.0, 2.0],
+    ...     mtm_values=[1e6] * 3,
+    ...     epe=[1e6] * 3,
+    ...     ene=[5e5] * 3,
+    ...     diagnostics=ExposureDiagnostics(total_time_points=3),
+    ... )
+    >>> df = DiscountCurve(
+    ...     "USD-OIS",
+    ...     dt.date(2025, 1, 1),
+    ...     [(0.0, 1.0), (5.0, 1.0)],
+    ...     interp="log_linear",
+    ...     extrapolation="extend",
+    ...     day_count="act_365f",
+    ... )
+    >>> hz = HazardCurve("CPTY", dt.date(2025, 1, 1), [(30.0, 0.02)], recovery_rate=0.40, day_count="act_365f")
+    >>> round(compute_cva(profile, hz, df, 0.40).cva, 6)
+    23526.336509
+    """
+    ...
+
+def compute_dva(
+    exposure_profile: ExposureProfile,
+    own_hazard_curve: HazardCurve,
+    discount_curve: DiscountCurve,
+    own_recovery_rate: float,
+) -> float:
+    """
+    Compute unilateral Debit Valuation Adjustment (DVA).
+
+    The unilateral form assumes the counterparty does not default, so the
+    expected own-default gain on ENE is not weighted by counterparty
+    survival; :func:`compute_bilateral_xva` applies first-to-default
+    weighting::
+
+        DVA = (1 - R_own) * sum_i ENE_mid(t_i) * [S_own(t_{i-1}) - S_own(t_i)] * DF_mid(t_i)
+
+    Parameters
+    ----------
+    exposure_profile : ExposureProfile
+        EPE/ENE profile from exposure simulation; only the non-negative ENE
+        is read.
+    own_hazard_curve : HazardCurve
+        Hazard curve for the institution's own credit.
+    discount_curve : DiscountCurve
+        Risk-free discount curve for present-valuing.
+    own_recovery_rate : float
+        Recovery rate on own default, as a decimal in ``[0, 1]``.
+
+    Returns
+    -------
+    float
+        DVA in the profile currency (positive = benefit to the desk).
+
+    Raises
+    ------
+    ValueError
+        If the exposure profile is empty or inconsistent,
+        ``own_recovery_rate`` is outside ``[0, 1]``, or a curve evaluation at
+        a profile date fails or is non-finite.
+
+    Examples
+    --------
+    >>> import datetime as dt
+    >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve
+    >>> from finstack_quant.margin import ExposureDiagnostics, ExposureProfile
+    >>> profile = ExposureProfile(
+    ...     as_of="2025-01-01",
+    ...     currency="USD",
+    ...     basis={"kind": "external", "source_id": "audited-grid", "policy_id": "unsecured"},
+    ...     dates=["2025-01-01", "2026-01-01", "2027-01-01"],
+    ...     times=[0.0, 1.0, 2.0],
+    ...     mtm_values=[1e6] * 3,
+    ...     epe=[1e6] * 3,
+    ...     ene=[5e5] * 3,
+    ...     diagnostics=ExposureDiagnostics(total_time_points=3),
+    ... )
+    >>> df = DiscountCurve(
+    ...     "USD-OIS",
+    ...     dt.date(2025, 1, 1),
+    ...     [(0.0, 1.0), (5.0, 1.0)],
+    ...     interp="log_linear",
+    ...     extrapolation="extend",
+    ...     day_count="act_365f",
+    ... )
+    >>> hz = HazardCurve("CPTY", dt.date(2025, 1, 1), [(30.0, 0.02)], recovery_rate=0.40, day_count="act_365f")
+    >>> round(compute_dva(profile, hz, df, 0.40), 6)
+    11763.168254
+    """
+    ...
+
+def compute_fva(
+    exposure_profile: ExposureProfile,
+    discount_curve: DiscountCurve,
+    funding_spread_bp: float,
+    funding_benefit_bp: float,
+) -> float:
+    """
+    Compute Funding Valuation Adjustment (FVA) without default weighting.
+
+    Positive exposure is funded at ``funding_spread_bp`` over the risk-free
+    rate and negative exposure invested at ``funding_benefit_bp``::
+
+        FVA = sum_i [EPE_mid(t_i) * s_f+ - ENE_mid(t_i) * s_f-] * DF_mid(t_i) * dt_i
+
+    with both spreads converted from basis points to decimals. Unlike the
+    FVA leg of :func:`compute_bilateral_xva`, no survival weighting applies.
+
+    Parameters
+    ----------
+    exposure_profile : ExposureProfile
+        EPE/ENE profile from exposure simulation.
+    discount_curve : DiscountCurve
+        Risk-free discount curve for present-valuing.
+    funding_spread_bp : float
+        Funding cost spread in basis points (``50.0`` = 0.50%) applied to EPE;
+        finite and non-negative.
+    funding_benefit_bp : float
+        Funding benefit spread in basis points applied to ENE; finite,
+        non-negative and at most ``funding_spread_bp``.
+
+    Returns
+    -------
+    float
+        FVA in the profile currency (positive = net funding cost, negative =
+        net benefit).
+
+    Raises
+    ------
+    ValueError
+        If either spread is negative or non-finite, the benefit spread
+        exceeds the cost spread, the exposure profile is empty or
+        inconsistent, or a discount evaluation fails.
+
+    Examples
+    --------
+    >>> import datetime as dt
+    >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve
+    >>> from finstack_quant.margin import ExposureDiagnostics, ExposureProfile
+    >>> profile = ExposureProfile(
+    ...     as_of="2025-01-01",
+    ...     currency="USD",
+    ...     basis={"kind": "external", "source_id": "audited-grid", "policy_id": "unsecured"},
+    ...     dates=["2025-01-01", "2026-01-01", "2027-01-01"],
+    ...     times=[0.0, 1.0, 2.0],
+    ...     mtm_values=[1e6] * 3,
+    ...     epe=[1e6] * 3,
+    ...     ene=[5e5] * 3,
+    ...     diagnostics=ExposureDiagnostics(total_time_points=3),
+    ... )
+    >>> df = DiscountCurve(
+    ...     "USD-OIS",
+    ...     dt.date(2025, 1, 1),
+    ...     [(0.0, 1.0), (5.0, 1.0)],
+    ...     interp="log_linear",
+    ...     extrapolation="extend",
+    ...     day_count="act_365f",
+    ... )
+    >>> round(compute_fva(profile, df, 50.0, 25.0), 6)
+    7500.0
+    """
+    ...

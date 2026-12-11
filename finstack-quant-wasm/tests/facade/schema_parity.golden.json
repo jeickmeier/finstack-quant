@@ -5926,7 +5926,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/cecl_config.schema.json",
             "type_name": "CeclConfig",
             "kind": "input",
-            "bytes": 5497
+            "bytes": 5479
           },
           {
             "domain": "statements_analytics",
@@ -6134,7 +6134,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_config.schema.json",
             "type_name": "EclConfig",
             "kind": "input",
-            "bytes": 7766
+            "bytes": 7761
           },
           {
             "domain": "statements_analytics",

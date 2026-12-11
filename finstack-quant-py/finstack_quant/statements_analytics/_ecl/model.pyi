@@ -13,6 +13,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant.statements_analytics._ecl.impaired import compute_impaired_ecl
 from finstack_quant.statements_analytics._ecl.staging import QualitativeFlags, Stage, StagingConfig, classify_stage
+from finstack_quant.models.credit.lgd import DownturnLgd
 
 class Exposure:
     """
@@ -1278,11 +1279,169 @@ class WeightedEclResult(_FactoryOnly):
         """
         ...
 
+class EclConfig:
+    """
+    IFRS 9 ECL measurement policy: integration bucket width and LGD methodology.
+
+    Every parameter is keyword-only: Rust reads the keywords as the
+    ``EclConfig`` serde struct, and an omitted keyword takes the Rust
+    ``EclConfig::default()`` value (quarterly buckets, point-in-time LGD), so
+    ``EclConfig()`` is the canonical policy that ``compute_ecl`` and
+    ``compute_ecl_weighted`` use when ``config`` is ``None``.
+
+    The ``lgd_type`` selects the effective LGD in every bucket:
+
+    - ``"point_in_time"``: the exposure ``lgd``, or a scenario ``lgd_override``.
+    - ``"through_the_cycle"``: ``ttc_lgd`` pins the LGD for every scenario.
+      Combining it with a scenario ``lgd_override`` raises ``ValueError``.
+    - ``"downturn"``: ``downturn_lgd.adjust(base)`` stresses the exposure or
+      scenario LGD.
+
+    Raises
+    ------
+    ValueError
+        If a keyword is unknown, a value does not have its wire form, the
+        bucket width is non-finite or below ``0.0001`` years, ``lgd_type`` is
+        unknown, the companion field of ``lgd_type`` is missing or out of
+        range, or a companion field is given for another ``lgd_type``.
+    TypeError
+        If a positional argument is passed.
+
+    Parameters
+    ----------
+    bucket_width_years : float
+        Integration bucket width in years (``0.25`` = quarterly, the default).
+        Must be finite and at least ``0.0001``.
+    lgd_type : str
+        ``"point_in_time"`` (default), ``"through_the_cycle"`` or ``"downturn"``.
+    ttc_lgd : float | None
+        Cycle-average LGD as a decimal in ``[0, 1]``; required with, and only
+        valid for, ``"through_the_cycle"``. Default ``None``.
+    downturn_lgd : DownturnLgd | None
+        Downturn adjuster (``DownturnLgd.stressed`` or
+        ``DownturnLgd.regulatory_floor``); required with, and only valid for,
+        ``"downturn"``. Default ``None``.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements_analytics import EclConfig
+    >>> EclConfig(lgd_type="through_the_cycle", ttc_lgd=0.45).ttc_lgd
+    0.45
+    """
+    def __init__(
+        self,
+        *,
+        bucket_width_years: float = 0.25,
+        lgd_type: Literal["point_in_time", "through_the_cycle", "downturn"] = "point_in_time",
+        ttc_lgd: float | None = None,
+        downturn_lgd: DownturnLgd | None = None,
+    ) -> None: ...
+    @property
+    def bucket_width_years(self) -> float:
+        """
+        Integration bucket width in years.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float
+            Integration bucket width in years.
+        """
+    @property
+    def lgd_type(self) -> str:
+        """
+        LGD methodology label.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            ``"point_in_time"``, ``"through_the_cycle"`` or ``"downturn"``.
+        """
+    @property
+    def ttc_lgd(self) -> float | None:
+        """
+        Cycle-average LGD used by the through-the-cycle methodology.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            Decimal LGD in ``[0, 1]``, or ``None`` for another methodology.
+        """
+    @property
+    def downturn_lgd(self) -> DownturnLgd | None:
+        """
+        Downturn adjuster used by the downturn methodology.
+
+        This property does not raise.
+
+        Returns
+        -------
+        DownturnLgd | None
+            The adjuster, or ``None`` for another methodology.
+        """
+    def to_json(self) -> str:
+        """
+        Serialize to canonical JSON.
+
+        Returns
+        -------
+        str
+            Canonical JSON encoding of this value, accepted by
+            :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the configuration is invalid or cannot be serialized to JSON.
+        """
+    @staticmethod
+    def from_json(json: str) -> EclConfig:
+        """
+        Deserialize from canonical JSON (unknown fields are rejected).
+
+        Parameters
+        ----------
+        json : str
+            JSON document produced by :meth:`to_json`, in this type's
+            canonical wire schema. Omitted fields take the policy defaults.
+
+        Returns
+        -------
+        EclConfig
+            The validated configuration.
+
+        Raises
+        ------
+        ValueError
+            If ``json`` is malformed or the configuration is invalid.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import EclConfig
+        >>> EclConfig.from_json('{"bucket_width_years": 0.5}').bucket_width_years
+        0.5
+        """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 def compute_ecl(
     exposure: Exposure,
     pd_schedule: list[tuple[float, float]],
     stage: Stage | str,
-    bucket_width_years: float | None = None,
+    config: EclConfig | None = None,
 ) -> WeightedEclResult:
     """Compute single-scenario ECL for one exposure.
 
@@ -1300,9 +1459,10 @@ def compute_ecl(
     stage : Stage | str
         Measurement stage (``Stage`` or serde name ``"stage1"`` or ``"stage2"``). Required: classify first with ``classify_stage`` under
         the desk's ``StagingConfig`` and pass ``result.stage``. For Stage 3 use ``compute_impaired_ecl``.
-    bucket_width_years : float | None
-        Finite integration width of at least 0.0001 years (``0.25`` = quarterly); ``None`` uses
-        the canonical policy default.
+    config : EclConfig | None
+        Integration bucket width and LGD methodology (point-in-time,
+        through-the-cycle or downturn). ``None`` uses ``EclConfig()``, the
+        canonical policy: quarterly buckets and the exposure's own LGD.
 
     Returns
     -------
@@ -1315,6 +1475,8 @@ def compute_ecl(
     ValueError
         If ``stage`` is unknown, the PD or EAD schedule is invalid, or an
         exposure input is outside its accepted range.
+    TypeError
+        If ``config`` is not an ``EclConfig``.
 
     Examples
     --------
@@ -1329,13 +1491,19 @@ def compute_ecl(
     >>> stage = classify_stage(exp, 0.02, 0.015).stage
     >>> compute_ecl(exp, [(1.0, 0.02), (3.0, 0.06)], stage).ecl > 0
     True
+    >>> from finstack_quant.statements_analytics import EclConfig
+    >>> pinned = EclConfig(lgd_type="through_the_cycle", ttc_lgd=0.9)
+    >>> compute_ecl(exp, [(1.0, 0.02), (3.0, 0.06)], stage, pinned).ecl > compute_ecl(
+    ...     exp, [(1.0, 0.02), (3.0, 0.06)], stage
+    ... ).ecl
+    True
     """
 
 def compute_ecl_weighted(
     exposure: Exposure,
     scenarios: list[EclScenario],
     stage: Stage | str,
-    bucket_width_years: float | None = None,
+    config: EclConfig | None = None,
 ) -> WeightedEclResult:
     """Compute probability-weighted ECL across macro scenarios.
 
@@ -1350,8 +1518,11 @@ def compute_ecl_weighted(
     stage : Stage | str
         Measurement stage (required); classify first with ``classify_stage``
         under the desk's ``StagingConfig`` and pass ``result.stage``. For Stage 3 use ``compute_impaired_ecl``.
-    bucket_width_years : float | None
-        Finite integration width of at least 0.0001 years; ``None`` uses the canonical default.
+    config : EclConfig | None
+        Integration bucket width and LGD methodology. ``None`` uses
+        ``EclConfig()``. A ``"through_the_cycle"`` config pins every scenario
+        to ``ttc_lgd``; a ``"downturn"`` config stresses each scenario's base
+        LGD (its ``lgd_override`` or the exposure ``lgd``).
 
     Returns
     -------
@@ -1363,7 +1534,10 @@ def compute_ecl_weighted(
     ------
     ValueError
         If ``scenarios`` is empty, weights do not sum to ``1.0``, ``stage`` is
-        unknown, a schedule is invalid, or an exposure input is out of range.
+        unknown, a schedule is invalid, an exposure input is out of range, or
+        a ``"through_the_cycle"`` config meets a scenario ``lgd_override``.
+    TypeError
+        If ``config`` is not an ``EclConfig``.
 
     Examples
     --------

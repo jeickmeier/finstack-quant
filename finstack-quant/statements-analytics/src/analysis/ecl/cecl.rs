@@ -79,9 +79,13 @@ pub enum CeclMethodology {
 }
 
 /// Configuration for CECL (US GAAP ASC 326) calculation.
+///
+/// A field omitted from the wire form takes its value from
+/// [`CeclConfig::default`] (the embedded CECL policy). Unknown keys are
+/// rejected.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct CeclConfig {
     /// Time bucket width in years (same as IFRS 9). Default: 0.25.
     /// Must be finite and at least 0.0001 years (at most one million buckets

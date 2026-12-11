@@ -150,7 +150,9 @@ pub use ecl::recovery::{
     ImpairedExposure, RecoveryEvidence, WeightedImpairedEclResult, compute_impaired_ecl,
     compute_impaired_ecl_weighted,
 };
-pub use ecl::request::{EclScenario, classify_stage, compute_ecl, compute_ecl_weighted};
+pub use ecl::request::{
+    EclScenario, classify_stage, compute_cecl, compute_ecl, compute_ecl_weighted,
+};
 pub use ecl::staging::{StageResult, StagingConfig, StagingTrigger};
 pub use ecl::types::{
     DEFAULT_REVOLVER_CCF, Exposure, PdTermStructure, QualitativeFlags, RawPdCurve, Stage,

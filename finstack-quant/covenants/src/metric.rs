@@ -42,6 +42,13 @@ pub struct HashMapMetricSource {
 
 impl HashMapMetricSource {
     /// Create a metric source from string-keyed metrics.
+    ///
+    /// # Arguments
+    ///
+    /// * `metrics` - `(metric_id, value)` pairs; each id converts into a
+    ///   [`CovenantMetricId`] (for example `"debt_to_ebitda"`) and each value
+    ///   is the metric in the units the covenant tests read. A repeated id
+    ///   keeps the last value.
     pub fn from_pairs<I, K>(metrics: I) -> Self
     where
         I: IntoIterator<Item = (K, f64)>,

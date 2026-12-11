@@ -2474,7 +2474,7 @@ export interface CeclConfig {
    * Must be finite and at least 0.0001 years (at most one million buckets
    * for the maximum supported 100-year maturity).
    */
-  bucket_width_years: number;
+  bucket_width_years?: number;
   /**
    * Whether expected losses are discounted at the exposure EIR. Default:
    * true for continuity with the existing PD-LGD-EAD implementation.
@@ -2485,11 +2485,11 @@ export interface CeclConfig {
    * Beyond this horizon, PD reverts to historical average.
    * Typical range: 1-3 years.
    */
-  forecast_horizon_years: number;
+  forecast_horizon_years?: number;
   /**
    * Historical long-run annual PD used after the R&S period.
    */
-  historical_annual_pd: number;
+  historical_annual_pd?: number;
   /**
    * DPD threshold at or above which an exposure is treated as
    * credit-impaired under CECL. Default: 90.
@@ -2510,11 +2510,11 @@ export interface CeclConfig {
   /**
    * CECL methodology selection.
    */
-  methodology: CeclMethodology;
+  methodology?: CeclMethodology;
   /**
    * Reversion method: how PD transitions from R&S to historical.
    */
-  reversion_method: ReversionMethod;
+  reversion_method?: ReversionMethod;
   /**
    * Average annual net charge-off rate (decimal) for the WARM method.
    * Required when `methodology == CeclMethodology::Warm`; rejected otherwise.
@@ -4631,7 +4631,7 @@ export interface EclConfig {
    * Must be finite and at least 0.0001 years, limiting a 100-year
    * exposure to one million buckets. Default: quarterly (0.25).
    */
-  bucket_width_years: number;
+  bucket_width_years?: number;
   /**
    * Downturn LGD adjuster applied when `lgd_type == `[`LgdType::Downturn`].
    */
@@ -4640,7 +4640,7 @@ export interface EclConfig {
    * LGD methodology label; see [`LgdType`] for the formulas each variant
    * applies and the companion field it requires.
    */
-  lgd_type: LgdType;
+  lgd_type?: LgdType;
   /**
    * Cycle-average LGD used when `lgd_type == `[`LgdType::ThroughTheCycle`].
    */

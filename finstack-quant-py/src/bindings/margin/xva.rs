@@ -762,6 +762,74 @@ fn compute_bilateral_xva(
     Ok(PyXvaResult { inner })
 }
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "compute_cva")]
+#[pyfunction]
+#[pyo3(signature = (exposure_profile, counterparty_hazard_curve, discount_curve, recovery_rate))]
+fn compute_cva(
+    exposure_profile: PyRef<'_, PyExposureProfile>,
+    counterparty_hazard_curve: &PyHazardCurve,
+    discount_curve: &PyDiscountCurve,
+    recovery_rate: f64,
+) -> PyResult<PyXvaResult> {
+    let py = exposure_profile.py();
+    let exposure_profile = &exposure_profile.inner;
+    let inner = py
+        .detach(|| {
+            cva::compute_cva(
+                exposure_profile,
+                counterparty_hazard_curve.inner.as_ref(),
+                &discount_curve.inner,
+                recovery_rate,
+            )
+        })
+        .map_err(core_to_py)?;
+    Ok(PyXvaResult { inner })
+}
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "compute_dva")]
+#[pyfunction]
+#[pyo3(signature = (exposure_profile, own_hazard_curve, discount_curve, own_recovery_rate))]
+fn compute_dva(
+    exposure_profile: PyRef<'_, PyExposureProfile>,
+    own_hazard_curve: &PyHazardCurve,
+    discount_curve: &PyDiscountCurve,
+    own_recovery_rate: f64,
+) -> PyResult<f64> {
+    let py = exposure_profile.py();
+    let exposure_profile = &exposure_profile.inner;
+    py.detach(|| {
+        cva::compute_dva(
+            exposure_profile,
+            own_hazard_curve.inner.as_ref(),
+            &discount_curve.inner,
+            own_recovery_rate,
+        )
+    })
+    .map_err(core_to_py)
+}
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "compute_fva")]
+#[pyfunction]
+#[pyo3(signature = (exposure_profile, discount_curve, funding_spread_bp, funding_benefit_bp))]
+fn compute_fva(
+    exposure_profile: PyRef<'_, PyExposureProfile>,
+    discount_curve: &PyDiscountCurve,
+    funding_spread_bp: f64,
+    funding_benefit_bp: f64,
+) -> PyResult<f64> {
+    let py = exposure_profile.py();
+    let exposure_profile = &exposure_profile.inner;
+    py.detach(|| {
+        cva::compute_fva(
+            exposure_profile,
+            &discount_curve.inner,
+            funding_spread_bp,
+            funding_benefit_bp,
+        )
+    })
+    .map_err(core_to_py)
+}
+
 /// Register XVA classes.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyFundingConfig>()?;
@@ -776,5 +844,8 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(im_profile_from_simm, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(compute_mva, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(compute_bilateral_xva, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(compute_cva, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(compute_dva, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(compute_fva, m)?)?;
     Ok(())
 }

@@ -71,6 +71,7 @@ export const portfolio = {
   aggregateMetrics: wasm.aggregateMetrics,
   portfolioResultNew: wasm.portfolioResultNew,
   portfolioMetricsSeries: wasm.portfolioMetricsSeries,
+  aggregateByBook: wasm.aggregateByBook,
   valuePortfolio: wasm.valuePortfolio,
   valuePortfolioWithMetrics: wasm.valuePortfolioWithMetrics,
   aggregateFullCashflows: wasm.aggregateFullCashflows,

@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/cecl_config.schema.json",
-      "bytes": 5497,
+      "bytes": 5479,
       "kind": "input",
       "path": "schemas/statements_analytics/1/cecl_config.schema.json",
       "summary": "Configuration for CECL (US GAAP ASC 326) calculation.",
@@ -272,7 +272,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_config.schema.json",
-      "bytes": 7766,
+      "bytes": 7761,
       "kind": "input",
       "path": "schemas/statements_analytics/1/ecl_config.schema.json",
       "summary": "Configuration for ECL calculation.",

@@ -258,3 +258,107 @@ pub fn compute_mva_with_survival(
         Some(survival_curve),
     )
 }
+
+/// Compute unilateral Credit Valuation Adjustment (CVA).
+///
+/// Twin of Python and Rust `compute_cva`. The unilateral form assumes the
+/// institution itself does not default, so it is not the `cva` leg of
+/// `computeBilateralXva` (which applies first-to-default weighting):
+/// `CVA = (1 - R) * sum EPE_mid * [S_c(t_{i-1}) - S_c(t_i)] * DF_mid`.
+/// @param exposureProfile - Strict `ExposureProfile` (object or JSON); only EPE is read.
+/// @param counterpartyHazardCurve - Hazard curve for the counterparty's credit, sampled at the profile dates.
+/// @param discountCurve - Risk-free discount curve for present-valuing.
+/// @param recoveryRate - Recovery on counterparty default, as a decimal in `[0, 1]`.
+/// @returns `XvaResult` with `cva`, its per-interval rows and the exposure metrics; `dva`, `fva` and `mva` are absent and `total_xva` equals `cva`.
+/// @throws Error if the profile is malformed, empty or inconsistent, `recoveryRate` is not a number in `[0, 1]`, or a curve evaluation fails.
+#[wasm_bindgen(js_name = computeCva, unchecked_return_type = "XvaResult")]
+pub fn compute_cva(
+    #[wasm_bindgen(
+        js_name = "exposureProfile",
+        unchecked_param_type = "generated.margin.ExposureProfile | string"
+    )]
+    exposure_profile: JsValue,
+    #[wasm_bindgen(js_name = "counterpartyHazardCurve")] counterparty_hazard_curve: &JsHazardCurve,
+    #[wasm_bindgen(js_name = "discountCurve")] discount_curve: &JsDiscountCurve,
+    #[wasm_bindgen(js_name = "recoveryRate", unchecked_param_type = "number")]
+    recovery_rate: JsValue,
+) -> Result<JsValue, JsValue> {
+    let exposure: xva::ExposureProfile = from_js_json(&exposure_profile, "exposureProfile")?;
+    let result = finstack_quant_margin::xva::cva::compute_cva(
+        &exposure,
+        &counterparty_hazard_curve.inner,
+        &discount_curve.inner,
+        js_f64(&recovery_rate, "recoveryRate")?,
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&result)
+}
+
+/// Compute unilateral Debit Valuation Adjustment (DVA).
+///
+/// Twin of Python and Rust `compute_dva`. The unilateral form assumes the
+/// counterparty does not default, so the own-default gain on ENE is not
+/// weighted by counterparty survival:
+/// `DVA = (1 - R_own) * sum ENE_mid * [S_own(t_{i-1}) - S_own(t_i)] * DF_mid`.
+/// @param exposureProfile - Strict `ExposureProfile` (object or JSON); only the non-negative ENE is read.
+/// @param ownHazardCurve - Hazard curve for the institution's own credit.
+/// @param discountCurve - Risk-free discount curve for present-valuing.
+/// @param ownRecoveryRate - Recovery on own default, as a decimal in `[0, 1]`.
+/// @returns DVA in the profile currency (positive = benefit to the desk).
+/// @throws Error if the profile is malformed, empty or inconsistent, `ownRecoveryRate` is not a number in `[0, 1]`, or a curve evaluation fails.
+#[wasm_bindgen(js_name = computeDva)]
+pub fn compute_dva(
+    #[wasm_bindgen(
+        js_name = "exposureProfile",
+        unchecked_param_type = "generated.margin.ExposureProfile | string"
+    )]
+    exposure_profile: JsValue,
+    #[wasm_bindgen(js_name = "ownHazardCurve")] own_hazard_curve: &JsHazardCurve,
+    #[wasm_bindgen(js_name = "discountCurve")] discount_curve: &JsDiscountCurve,
+    #[wasm_bindgen(js_name = "ownRecoveryRate", unchecked_param_type = "number")]
+    own_recovery_rate: JsValue,
+) -> Result<f64, JsValue> {
+    let exposure: xva::ExposureProfile = from_js_json(&exposure_profile, "exposureProfile")?;
+    finstack_quant_margin::xva::cva::compute_dva(
+        &exposure,
+        &own_hazard_curve.inner,
+        &discount_curve.inner,
+        js_f64(&own_recovery_rate, "ownRecoveryRate")?,
+    )
+    .map_err(to_js_err)
+}
+
+/// Compute Funding Valuation Adjustment (FVA) without default weighting.
+///
+/// Twin of Python and Rust `compute_fva`:
+/// `FVA = sum [EPE_mid * s+ - ENE_mid * s-] * DF_mid * dt`, with both spreads
+/// converted from basis points to decimals. Unlike the FVA leg of
+/// `computeBilateralXva`, no survival weighting applies.
+/// @param exposureProfile - Strict `ExposureProfile` (object or JSON).
+/// @param discountCurve - Risk-free discount curve for present-valuing.
+/// @param fundingSpreadBp - Funding cost spread in basis points (`50` = 0.50%) applied to EPE; finite and non-negative.
+/// @param fundingBenefitBp - Funding benefit spread in basis points applied to ENE; finite, non-negative and at most `fundingSpreadBp`.
+/// @returns FVA in the profile currency (positive = net funding cost, negative = net benefit).
+/// @throws Error if the profile is malformed, empty or inconsistent, a spread is not a finite non-negative number, the benefit spread exceeds the cost spread, or a discount evaluation fails.
+#[wasm_bindgen(js_name = computeFva)]
+pub fn compute_fva(
+    #[wasm_bindgen(
+        js_name = "exposureProfile",
+        unchecked_param_type = "generated.margin.ExposureProfile | string"
+    )]
+    exposure_profile: JsValue,
+    #[wasm_bindgen(js_name = "discountCurve")] discount_curve: &JsDiscountCurve,
+    #[wasm_bindgen(js_name = "fundingSpreadBp", unchecked_param_type = "number")]
+    funding_spread_bp: JsValue,
+    #[wasm_bindgen(js_name = "fundingBenefitBp", unchecked_param_type = "number")]
+    funding_benefit_bp: JsValue,
+) -> Result<f64, JsValue> {
+    let exposure: xva::ExposureProfile = from_js_json(&exposure_profile, "exposureProfile")?;
+    finstack_quant_margin::xva::cva::compute_fva(
+        &exposure,
+        &discount_curve.inner,
+        js_f64(&funding_spread_bp, "fundingSpreadBp")?,
+        js_f64(&funding_benefit_bp, "fundingBenefitBp")?,
+    )
+    .map_err(to_js_err)
+}
