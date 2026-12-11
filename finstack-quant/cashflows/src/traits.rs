@@ -218,10 +218,10 @@ pub fn schedule_from_dated_flows(
              explicit principal_delta and principal_date; use schedule_from_classified_flows"
         )));
     }
-    let classified = flows
-        .into_iter()
-        .map(|(date, amount)| CashFlowParams::new(date, None, amount, kind, 0.0, None).build())
-        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+    let mut classified = Vec::with_capacity(flows.len());
+    for (date, amount) in flows {
+        classified.push(CashFlowParams::new(date, None, amount, kind, 0.0, None).build()?);
+    }
     schedule_from_classified_flows(classified, day_count, opts)
 }
 

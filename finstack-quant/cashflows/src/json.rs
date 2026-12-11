@@ -267,16 +267,18 @@ impl CashflowScheduleBuildSpec {
         as_of: Option<Date>,
     ) -> Result<CashFlowSchedule> {
         let cutoff = as_of.or(self.as_of);
-        let has_floating_leg = self.coupon_program.iter().any(|leg| {
-            matches!(
-                leg,
-                CouponLegSpec::Floating { .. }
-                    | CouponLegSpec::FloatingWindow { .. }
-                    | CouponLegSpec::FixedToFloat { .. }
-                    | CouponLegSpec::FloatingMarginProgram { .. }
-            )
-        });
-        if cutoff.is_some() && market.is_none() && has_floating_leg {
+        if cutoff.is_some()
+            && market.is_none()
+            && self.coupon_program.iter().any(|leg| {
+                matches!(
+                    leg,
+                    CouponLegSpec::Floating { .. }
+                        | CouponLegSpec::FloatingWindow { .. }
+                        | CouponLegSpec::FixedToFloat { .. }
+                        | CouponLegSpec::FloatingMarginProgram { .. }
+                )
+            })
+        {
             return Err(Error::Validation(
                 "as_of cutoff requires a MarketContext when building a floating-rate schedule"
                     .into(),
@@ -286,8 +288,10 @@ impl CashflowScheduleBuildSpec {
         let _ = builder
             .principal(self.notional.initial, self.issue_date, self.maturity)
             .principal_exchange(self.principal_exchange)
-            .amortization(self.notional.amort.clone())
             .prepayment_application_order(self.prepayment_application_order);
+        if !matches!(self.notional.amort, crate::builder::AmortizationSpec::None) {
+            let _ = builder.amortization(self.notional.amort.clone());
+        }
 
         for instruction in &self.coupon_program {
             match instruction {
@@ -314,11 +318,21 @@ impl CashflowScheduleBuildSpec {
                     let _ = builder.fixed_to_float(*switch, fixed.clone(), floating.clone());
                 }
                 CouponLegSpec::FloatingMarginProgram { steps, base } => {
-                    let steps: Vec<_> = steps
-                        .iter()
-                        .map(|step| (step.date, step.spread_bp))
-                        .collect();
-                    let _ = builder.float_margin_steps(&steps, base.clone());
+                    if steps.is_empty() {
+                        let _ = builder.floating_cf(base.clone());
+                    } else if steps.len() <= 16 {
+                        let mut buf = [(self.issue_date, Decimal::ZERO); 16];
+                        for (dst, step) in buf.iter_mut().zip(steps.iter()) {
+                            *dst = (step.date, step.spread_bp);
+                        }
+                        let _ = builder.float_margin_steps(&buf[..steps.len()], base.clone());
+                    } else {
+                        let steps: Vec<_> = steps
+                            .iter()
+                            .map(|step| (step.date, step.spread_bp))
+                            .collect();
+                        let _ = builder.float_margin_steps(&steps, base.clone());
+                    }
                 }
             }
         }
@@ -328,8 +342,20 @@ impl CashflowScheduleBuildSpec {
                     let _ = builder.add_payment_window(*start, *end, *split);
                 }
                 PaymentProgramSpec::Program { steps } => {
-                    let steps: Vec<_> = steps.iter().map(|step| (step.date, step.split)).collect();
-                    let _ = builder.payment_split_program(&steps);
+                    if steps.is_empty() {
+                        continue;
+                    }
+                    if steps.len() <= 16 {
+                        let mut buf = [(self.issue_date, CouponType::Cash); 16];
+                        for (dst, step) in buf.iter_mut().zip(steps.iter()) {
+                            *dst = (step.date, step.split);
+                        }
+                        let _ = builder.payment_split_program(&buf[..steps.len()]);
+                    } else {
+                        let steps: Vec<_> =
+                            steps.iter().map(|step| (step.date, step.split)).collect();
+                        let _ = builder.payment_split_program(&steps);
+                    }
                 }
             }
         }
