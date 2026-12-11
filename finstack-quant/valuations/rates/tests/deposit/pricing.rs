@@ -61,7 +61,7 @@ fn test_par_rate_gives_zero_pv() {
         &dep,
         &ctx,
         base,
-        finstack_quant_valuations_core::metrics::MetricId::DepositParRate,
+        finstack_quant_valuations_core::metrics::MetricId::ParRate,
     );
 
     // Execute - price with par rate

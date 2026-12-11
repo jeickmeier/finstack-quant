@@ -7,7 +7,7 @@
 //!
 //! Optionally includes second-order (gamma/convexity) terms:
 //!
-//!   + ½ Σ Gammaᵢ × Δrateᵢ² + ½ CsGamma × Δspread² + ½ Volga × Δvol²
+//!   + ½ Σ Gammaᵢ × Δrateᵢ² + ½ SpreadGamma × Δspread² + ½ Volga × Δvol²
 //!
 //! The FX-exposure factor is the exception: rather than a sensitivity × move
 //! product it is isolated by repricing with the T₀ FX matrix restored (the same

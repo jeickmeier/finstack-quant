@@ -792,7 +792,7 @@
       "sha256": "b54dd3e4d46ea2c2aed51e86d62d785317e4985ec6892ca8408e8f696b1c4156"
     },
     {
-      "path": "finstack-quant/valuations/credit/src/cds/metrics/cs_gamma.rs",
+      "path": "finstack-quant/valuations/credit/src/cds/metrics/spread_gamma.rs",
       "classification": "algorithm",
       "records": [
         "MODELS-AND-VALUATIONS-CREDIT-13"

@@ -37,17 +37,17 @@ fn test_fixed_leg_pv_metric() {
         .price_with_metrics(
             &ctx,
             as_of,
-            &[MetricId::custom("fixed_leg_pv")],
+            &[MetricId::custom("pv_fixed")],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
 
-    let fixed_leg_pv = *result.measures.get("fixed_leg_pv").unwrap();
+    let pv_fixed = *result.measures.get("pv_fixed").unwrap();
 
     // Fixed leg PV should be positive and reasonable
-    assert!(fixed_leg_pv > 0.0, "Fixed leg PV should be positive");
+    assert!(pv_fixed > 0.0, "Fixed leg PV should be positive");
     assert!(
-        fixed_leg_pv < standard_notional().amount() * 0.5,
+        pv_fixed < standard_notional().amount() * 0.5,
         "Fixed leg PV should be reasonable"
     );
 }
@@ -79,20 +79,17 @@ fn test_inflation_leg_pv_metric() {
         .price_with_metrics(
             &ctx,
             as_of,
-            &[MetricId::custom("inflation_leg_pv")],
+            &[MetricId::custom("pv_inflation")],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
 
-    let inflation_leg_pv = *result.measures.get("inflation_leg_pv").unwrap();
+    let pv_inflation = *result.measures.get("pv_inflation").unwrap();
 
     // Inflation leg PV should be positive and reasonable
+    assert!(pv_inflation > 0.0, "Inflation leg PV should be positive");
     assert!(
-        inflation_leg_pv > 0.0,
-        "Inflation leg PV should be positive"
-    );
-    assert!(
-        inflation_leg_pv < standard_notional().amount() * 0.5,
+        pv_inflation < standard_notional().amount() * 0.5,
         "Inflation leg PV should be reasonable"
     );
 }
@@ -125,19 +122,19 @@ fn test_leg_pvs_sum_to_npv() {
             &ctx,
             as_of,
             &[
-                MetricId::custom("fixed_leg_pv"),
-                MetricId::custom("inflation_leg_pv"),
+                MetricId::custom("pv_fixed"),
+                MetricId::custom("pv_inflation"),
             ],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
 
-    let fixed_leg_pv = *result.measures.get("fixed_leg_pv").unwrap();
-    let inflation_leg_pv = *result.measures.get("inflation_leg_pv").unwrap();
+    let pv_fixed = *result.measures.get("pv_fixed").unwrap();
+    let pv_inflation = *result.measures.get("pv_inflation").unwrap();
     let npv = result.value.amount();
 
     // Pay: NPV = inflation_leg - fixed_leg
-    let expected_npv = inflation_leg_pv - fixed_leg_pv;
+    let expected_npv = pv_inflation - pv_fixed;
 
     assert!(
         (npv - expected_npv).abs() < 1e-6,
@@ -191,8 +188,8 @@ fn test_leg_pvs_scale_with_notional() {
             &ctx,
             as_of,
             &[
-                MetricId::custom("fixed_leg_pv"),
-                MetricId::custom("inflation_leg_pv"),
+                MetricId::custom("pv_fixed"),
+                MetricId::custom("pv_inflation"),
             ],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
@@ -203,17 +200,17 @@ fn test_leg_pvs_scale_with_notional() {
             &ctx,
             as_of,
             &[
-                MetricId::custom("fixed_leg_pv"),
-                MetricId::custom("inflation_leg_pv"),
+                MetricId::custom("pv_fixed"),
+                MetricId::custom("pv_inflation"),
             ],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
 
-    let fixed1 = *result1.measures.get("fixed_leg_pv").unwrap();
-    let fixed2 = *result2.measures.get("fixed_leg_pv").unwrap();
-    let infl1 = *result1.measures.get("inflation_leg_pv").unwrap();
-    let infl2 = *result2.measures.get("inflation_leg_pv").unwrap();
+    let fixed1 = *result1.measures.get("pv_fixed").unwrap();
+    let fixed2 = *result2.measures.get("pv_fixed").unwrap();
+    let infl1 = *result1.measures.get("pv_inflation").unwrap();
+    let infl2 = *result2.measures.get("pv_inflation").unwrap();
 
     let expected_ratio = large_notional().amount() / standard_notional().amount();
 

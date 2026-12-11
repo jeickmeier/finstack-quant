@@ -371,7 +371,7 @@ pub(crate) fn attribute_request(request: &crate::AttributionRequest<'_>) -> Resu
 const QUOTE_SPACE_CREDIT_METRICS: [MetricId; 6] = [
     MetricId::Cs01,
     MetricId::BucketedCs01,
-    MetricId::CsGamma,
+    MetricId::SpreadGamma,
     MetricId::CrossGammaRatesCredit,
     MetricId::CrossGammaSpotCredit,
     MetricId::CrossGammaCreditVol,

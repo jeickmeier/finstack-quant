@@ -248,7 +248,7 @@ fn validate_pricing_body(fixture: &GoldenFixture) -> Result<(), String> {
 
     // A metric base is a standard metric, or a custom one the standard
     // registry registers for this instrument type (e.g. an inflation swap's
-    // `fixed_leg_pv`).
+    // `pv_fixed`).
     let registry = STANDARD.metrics();
     for metric in requested_metrics(fixture) {
         let instrument_type = instrument.as_instrument().key();

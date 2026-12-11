@@ -133,7 +133,7 @@ Deposits are two-date simple-interest lending cashflows. Contractual fixed rate,
 
 1. Require positive notional and raw maturity after start. Adjust both endpoints only if a calendar ID is supplied, using ModifiedFollowing by default; without a calendar leave both dates unchanged. Require adjusted maturity after adjusted start.
 2. Compute alpha with the instrument day count on adjusted dates. Generate `-N` at start, `+N` principal and `N*r*alpha` interest at maturity. Rates are decimal. Discounting and valuation-date filtering are delegated to shared schedule-PV helpers.
-3. DfStart/DfEnd use the instrument's first declared discount dependency and `D(as_of,effective_date)`. DepositParRate is `(DfStart/DfEnd-1)/alpha`, rejecting `abs(alpha)<1e-6` or nonpositive terminal DF.
+3. DfStart/DfEnd use the instrument's first declared discount dependency and `D(as_of,effective_date)`. ParRate is `(DfStart/DfEnd-1)/alpha`, rejecting `abs(alpha)<1e-6` or nonpositive terminal DF.
 4. DfEndFromQuote is `DfStart/(1+r*alpha)`, rejecting a nonpositive denominator. QuoteRate returns the contractual quote, not a market-implied number. YearFraction repeats the adjusted-date calculation. Generic combined DV01 and triangular bucketed DV01 bump the discount curve rather than changing the contractual quote.
 
 ### Selection, limitations and failures

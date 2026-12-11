@@ -66,7 +66,7 @@
 //! | Convexity           | per-100 (street)| Street convexity: (∂²P/∂y²) / P / 100 (Bloomberg YAS)     |
 //! | IrConvexity         | $ / decimal²    | Raw dollar second derivative ∂²PV/∂r² (swaps)             |
 //! | CS01                | $ / bp          | Dollar change per 1bp spread shift                        |
-//! | CsGamma             | $ / decimal²    | Dollar second derivative ∂²V/∂s² (spread in decimal)      |
+//! | SpreadGamma             | $ / decimal²    | Dollar second derivative ∂²V/∂s² (spread in decimal)      |
 //! | Vega                | $ / vol point   | Dollar change per 1% absolute vol shift                   |
 //! | Volga               | $ / vol point²  | Dollar second derivative per vol point²                   |
 //! | Theta               | $ / period      | Total-return carry over `theta_period_days`               |
@@ -81,7 +81,7 @@
 //! `ΔP_convexity = ½ × IrConvexity × (Δr_decimal)²` with no P₀ factor (a
 //! near-par swap has PV ≈ 0 but real gamma).
 //!
-//! `InflationConvexity` uses the `CsGamma`-style $/decimal² convention (no P₀
+//! `InflationConvexity` uses the `SpreadGamma`-style $/decimal² convention (no P₀
 //! multiplier): `ΔP_inflation_convexity = ½ × InflationConvexity × (Δi_decimal)²`.
 //! A pricer emitting `InflationConvexity` in the dimensionless-percentage
 //! convention used by `Convexity` would mis-attribute by a factor of P₀

@@ -342,7 +342,7 @@ mod tests {
             "dv01",
             "cs01",
             "bucketed_cs01",
-            "cs_gamma",
+            "spread_gamma",
             "dependency_replay",
             "deal_quote_override",
             "recovery01",

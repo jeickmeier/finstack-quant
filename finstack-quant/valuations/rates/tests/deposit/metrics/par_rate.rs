@@ -11,7 +11,7 @@ fn test_par_rate_makes_pv_zero() {
     let dep = DepositBuilder::new(base).maturity(date(2025, 7, 1)).build();
 
     // Execute - compute par rate
-    let par_rate = compute_metric(&dep, &ctx, base, MetricId::DepositParRate);
+    let par_rate = compute_metric(&dep, &ctx, base, MetricId::ParRate);
 
     // Execute - price with par rate
     let dep_par = DepositBuilder::new(base)
@@ -60,14 +60,14 @@ fn test_par_rate_formula_consistency() {
             MetricId::DfStart,
             MetricId::DfEnd,
             MetricId::Yf,
-            MetricId::DepositParRate,
+            MetricId::ParRate,
         ],
     );
 
     let df_s = metrics[&MetricId::DfStart];
     let df_e = metrics[&MetricId::DfEnd];
     let yf = metrics[&MetricId::Yf];
-    let par = metrics[&MetricId::DepositParRate];
+    let par = metrics[&MetricId::ParRate];
 
     // Validate - par = (DF(start) / DF(end) - 1) / yf
     let expected = (df_s / df_e - 1.0) / yf;
@@ -82,7 +82,7 @@ fn test_par_rate_positive_for_normal_curve() {
     let dep = DepositBuilder::new(base).maturity(date(2025, 7, 1)).build();
 
     // Execute
-    let par = compute_metric(&dep, &ctx, base, MetricId::DepositParRate);
+    let par = compute_metric(&dep, &ctx, base, MetricId::ParRate);
 
     // Validate - par rate should be positive for upward sloping curve
     assert!(par > 0.0);
@@ -99,8 +99,8 @@ fn test_par_rate_increases_with_maturity() {
     let dep_long = DepositBuilder::new(base).maturity(date(2026, 1, 1)).build();
 
     // Execute
-    let par_short = compute_metric(&dep_short, &ctx, base, MetricId::DepositParRate);
-    let par_long = compute_metric(&dep_long, &ctx, base, MetricId::DepositParRate);
+    let par_short = compute_metric(&dep_short, &ctx, base, MetricId::ParRate);
+    let par_long = compute_metric(&dep_long, &ctx, base, MetricId::ParRate);
 
     // Validate - for normal curve, longer maturity has higher par rate
     assert!(par_long > par_short);
@@ -116,8 +116,8 @@ fn test_par_rate_sensitivity_to_curve_steepness() {
     let dep = DepositBuilder::new(base).maturity(date(2026, 1, 1)).build();
 
     // Execute
-    let par_flat = compute_metric(&dep, &ctx_flat, base, MetricId::DepositParRate);
-    let par_steep = compute_metric(&dep, &ctx_steep, base, MetricId::DepositParRate);
+    let par_flat = compute_metric(&dep, &ctx_flat, base, MetricId::ParRate);
+    let par_steep = compute_metric(&dep, &ctx_steep, base, MetricId::ParRate);
 
     // Validate - steeper curve should give higher par rate
     assert!(par_steep > par_flat);
@@ -167,8 +167,8 @@ fn test_par_rate_different_day_counts() {
         .build();
 
     // Execute
-    let par_360 = compute_metric(&dep_360, &ctx, base, MetricId::DepositParRate);
-    let par_365 = compute_metric(&dep_365, &ctx, base, MetricId::DepositParRate);
+    let par_360 = compute_metric(&dep_360, &ctx, base, MetricId::ParRate);
+    let par_365 = compute_metric(&dep_365, &ctx, base, MetricId::ParRate);
 
     // Validate - different day counts give different par rates
     assert_ne!(par_360, par_365);

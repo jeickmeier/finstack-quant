@@ -31,6 +31,13 @@ impl MetricId {
     /// Units: currency.
     pub const PvFixed: Self = Self(Cow::Borrowed("pv_fixed"));
 
+    /// Present value of the inflation leg.
+    ///
+    /// Discounted sum of the projected inflation-linked cashflows of an
+    /// inflation swap, unsigned by pay or receive direction.
+    /// Units: currency.
+    pub const PvInflation: Self = Self(Cow::Borrowed("pv_inflation"));
+
     /// Present value of floating leg.
     ///
     /// Discounted sum of all floating-leg cashflows (projected forward rates).
@@ -66,14 +73,6 @@ impl MetricId {
     /// Used in: deposit valuation, curve calibration.
     pub const DfEnd: Self = Self(Cow::Borrowed("df_end"));
 
-    /// Deposit par rate (implied from curve).
-    ///
-    /// The rate that makes the deposit have zero present value given the
-    /// current curve. Units: decimal (0.05 = 5% per annum).
-    ///
-    /// Distinct from `QuoteRate` which is the market-observed rate.
-    pub const DepositParRate: Self = Self(Cow::Borrowed("deposit_par_rate"));
-
     /// Discount factor implied by the market quote.
     ///
     /// DF(start, end) = 1 / (1 + rate * yf) for simple compounding.
@@ -87,8 +86,8 @@ impl MetricId {
     /// The rate observed in the market, used as input to curve calibration.
     /// Units: decimal (0.05 = 5% per annum).
     ///
-    /// **Relation to DepositParRate**: `QuoteRate` is the market input;
-    /// `DepositParRate` is the rate implied by the calibrated curve.
+    /// **Relation to ParRate**: `QuoteRate` is the market input;
+    /// `ParRate` is the rate implied by the calibrated curve.
     /// After successful calibration, these should match within tolerance.
     pub const QuoteRate: Self = Self(Cow::Borrowed("quote_rate"));
 

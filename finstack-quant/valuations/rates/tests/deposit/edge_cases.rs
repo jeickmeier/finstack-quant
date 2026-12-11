@@ -314,7 +314,7 @@ fn test_rate_exactly_equal_to_par() {
     let dep = DepositBuilder::new(base).maturity(date(2025, 7, 1)).build();
 
     // Execute - get par rate and use it
-    let par = compute_metric(&dep, &ctx, base, MetricId::DepositParRate);
+    let par = compute_metric(&dep, &ctx, base, MetricId::ParRate);
 
     let dep_at_par = DepositBuilder::new(base)
         .maturity(date(2025, 7, 1))

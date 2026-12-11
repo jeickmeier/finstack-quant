@@ -278,7 +278,7 @@ impl AttributionMethod {
     ///
     /// For `MetricsBased`, returns first-order sensitivities (Theta, aggregate
     /// and bucketed DV01/CS01, Hazard01, Vega, Delta, FX01, Inflation01) plus
-    /// second-order terms (Gamma, Convexity, IrConvexity, Volga, CsGamma,
+    /// second-order terms (Gamma, Convexity, IrConvexity, Volga, SpreadGamma,
     /// InflationConvexity, cross gammas) needed by the metrics-based
     /// attribution algorithm. Every listed metric is consumed: `Hazard01`
     /// attributes credit on curves without a par-spread recipe (when no CS01 is
@@ -317,7 +317,7 @@ impl AttributionMethod {
                 MetricId::CrossGammaFxVol,
                 MetricId::CrossGammaFxRates,
                 MetricId::CrossGammaCreditVol,
-                MetricId::CsGamma,
+                MetricId::SpreadGamma,
                 MetricId::InflationConvexity,
             ],
             _ => vec![],

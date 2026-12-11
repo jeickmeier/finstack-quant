@@ -244,13 +244,13 @@ fn deal_quote_override_is_shared_by_cs01_and_cs_gamma() {
             .price_with_metrics(
                 &market,
                 as_of,
-                &[MetricId::Cs01, MetricId::CsGamma],
+                &[MetricId::Cs01, MetricId::SpreadGamma],
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .expect("deal-quote spread risk should compute");
         (
             result.measures[MetricId::Cs01.as_str()],
-            result.measures[MetricId::CsGamma.as_str()],
+            result.measures[MetricId::SpreadGamma.as_str()],
         )
     };
 
@@ -410,11 +410,11 @@ fn deal_quote_cs_gamma_is_centered_on_override_quote_set() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::CsGamma],
+            &[MetricId::SpreadGamma],
             crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("deal-quote CS-Gamma should compute");
-    let actual_gamma = result.measures[MetricId::CsGamma.as_str()];
+    let actual_gamma = result.measures[MetricId::SpreadGamma.as_str()];
     let tolerance = 1e-6 * expected_gamma.abs().max(1.0);
 
     assert!(
@@ -1676,7 +1676,7 @@ const RECALIBRATED_METRICS: [MetricId; 5] = [
     MetricId::BucketedCs01,
     MetricId::Dv01,
     MetricId::Recovery01,
-    MetricId::CsGamma,
+    MetricId::SpreadGamma,
 ];
 
 #[test]

@@ -31,14 +31,12 @@ pub(crate) fn register_inflation_swap_metrics(
         instrument: InstrumentType::InflationSwap,
         metrics: [
             (ParRate, ParRateCalculator),
+            (PvFixed, FixedLegPvCalculator, NativeMoney),
+            (PvInflation, InflationLegPvCalculator, NativeMoney),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
             (Inflation01, Inflation01Calculator::<InflationSwap>::new(), NativeMoney),
             (InflationConvexity, InflationGammaCalculator::<InflationSwap>::new(), NativeMoney),
-        ],
-        custom: [
-            ("fixed_leg_pv", FixedLegPvCalculator),
-            ("inflation_leg_pv", InflationLegPvCalculator),
         ]
     }
 

@@ -1087,7 +1087,7 @@ fn accrued_interest_is_pro_rata_within_the_current_period() {
     // accrued is zero there; move settlement 30 days in.
     facility.settlement_days = 0;
     let market = flat_consistent_market();
-    let at_start = quote_metric(&facility, &market, MetricId::custom("accrued_interest"));
+    let at_start = quote_metric(&facility, &market, MetricId::Accrued);
     assert!(
         at_start.abs() < 1e-9,
         "settlement on an accrual start accrues nothing: {at_start}"
@@ -1097,7 +1097,7 @@ fn accrued_interest_is_pro_rata_within_the_current_period() {
     later.settlement_days = 21; // 21 weekdays ≈ 29 calendar days after 2025-01-15
     let settlement = later.settlement_date(AS_OF).expect("settlement");
     let days = (settlement - date!(2025 - 01 - 15)).whole_days() as f64;
-    let accrued = quote_metric(&later, &market, MetricId::custom("accrued_interest"));
+    let accrued = quote_metric(&later, &market, MetricId::Accrued);
     let expected = 5_000_000.0 * 0.06 * days / 360.0;
     assert!(
         (accrued - expected).abs() < 1e-6,

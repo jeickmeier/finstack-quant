@@ -729,12 +729,12 @@ fn inflation_attribution_rejects_index_only_substitute_for_inflation01() {
 fn test_metric_id_new_variants() {
     // Test that new MetricId variants exist and serialize correctly
     assert_eq!(MetricId::IrConvexity.as_str(), "ir_convexity");
-    assert_eq!(MetricId::CsGamma.as_str(), "cs_gamma");
+    assert_eq!(MetricId::SpreadGamma.as_str(), "spread_gamma");
     assert_eq!(MetricId::InflationConvexity.as_str(), "inflation_convexity");
 
     // Test that they're distinct from existing metrics
     assert_ne!(MetricId::IrConvexity.as_str(), MetricId::Convexity.as_str());
-    assert_ne!(MetricId::CsGamma.as_str(), MetricId::Gamma.as_str());
+    assert_ne!(MetricId::SpreadGamma.as_str(), MetricId::Gamma.as_str());
 }
 
 #[test]

@@ -118,7 +118,6 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "asw_market"
         | "discount_margin"
         | "par_rate"
-        | "deposit_par_rate"
         | "quote_rate"
         | "implied_forward"
         | "convexity_adjustment"

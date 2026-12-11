@@ -24,27 +24,22 @@ pub(crate) fn register_fx_swap_metrics(
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate()), NativeMoney),
         ],
         custom: [
-            ("carry_pv", CarryPv),
+            ("base_leg_pv", BaseLegPv, NativeMoney),
             ("forward_points", ForwardPoints),
         ]
     }
     Ok(())
 }
 
-/// Carry PV calculator for FX swaps.
+/// Base-leg PV calculator for FX swaps.
 ///
-/// Carry PV represents the PV contribution from the interest rate differential
-/// between the two currencies. It is computed as the difference between:
-/// - Near leg value at model spot (receive base, convert to quote)
-/// - Far leg value at model forward (pay base, convert to quote)
-///
-/// Computes the present value contribution from holding the foreign leg
-/// (converted to the domestic currency) using model-implied spot/forward
-/// rates. This approximates the "carry" earned from the interest differential
-/// between currencies when maintaining the swap position.
-pub(crate) struct CarryPv;
+/// The signed PV of the outstanding base-currency cash (receive base at the
+/// near date, pay base at the far date, each discounted on the foreign curve),
+/// translated to the quote currency at the model spot rate. A settled near
+/// leg drops out, and the metric is zero once the far date has passed.
+pub(crate) struct BaseLegPv;
 
-impl MetricCalculator for CarryPv {
+impl MetricCalculator for BaseLegPv {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let fx_swap: &FxSwap = context.instrument_as()?;
         if crate::market_inputs::event_has_occurred(fx_swap.far_date, context.as_of) {
@@ -57,8 +52,8 @@ impl MetricCalculator for CarryPv {
         let ctx = FxSwapPricingContext::build(fx_swap, &curves, as_of)?;
 
         // Since model_forward * df_dom_far == model_spot * df_for_far,
-        // Carry PV = model_spot * (notional * df_for_near - notional * df_for_far)
-        //          = pv_foreign_leg_base * model_spot.
+        // base-leg PV = model_spot * notional * (df_for_near - df_for_far)
+        //             = pv_foreign_leg_base * model_spot.
         Ok(ctx.pv_foreign_leg_base() * ctx.model_spot)
     }
 }

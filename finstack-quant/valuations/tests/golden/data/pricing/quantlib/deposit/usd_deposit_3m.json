@@ -1,6 +1,6 @@
 {
   "expected": {
-    "deposit_par_rate": 0.03985001083863061,
+    "par_rate": 0.03985001083863061,
     "dv01": -249.38681957870722,
     "npv": 10002877.927119438
   },
@@ -106,7 +106,7 @@
   "model": "discounting",
   "schema": "finstack_quant.golden/1",
   "tolerances": {
-    "deposit_par_rate": {
+    "par_rate": {
       "abs": 1e-12,
       "tolerance_reason": "QuantLib Actual/365F time, Actual/360 accrual, and LogLinearInterpolation on the committed synthetic discount-curve pillars."
     },

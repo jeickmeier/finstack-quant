@@ -98,12 +98,12 @@ def build_deposit() -> dict[str, Any]:
         },
         "expected": {
             "npv": holder_value(0.0),
-            "deposit_par_rate": (1.0 / maturity_discount - 1.0) / accrual,
+            "par_rate": (1.0 / maturity_discount - 1.0) / accrual,
             "dv01": (holder_value(BUMP_BP) - holder_value(-BUMP_BP)) / 2.0,
         },
         "tolerances": {
             "npv": tolerance(1e-6, f"{formula_reason} NPV excludes the valuation-date initial flow."),
-            "deposit_par_rate": tolerance(1e-12, formula_reason),
+            "par_rate": tolerance(1e-12, formula_reason),
             "dv01": tolerance(1e-6, f"{formula_reason} Central 1bp continuous-rate bump."),
         },
     }

@@ -201,7 +201,7 @@ impl<'a> MetricsContext<'a> {
             || !credit_keyrates.is_empty()
             || val_t0
                 .measures
-                .contains_key(finstack_quant_valuations::metrics::MetricId::CsGamma.as_str())
+                .contains_key(finstack_quant_valuations::metrics::MetricId::SpreadGamma.as_str())
             || val_t0.measures.contains_key(
                 finstack_quant_valuations::metrics::MetricId::CrossGammaRatesCredit.as_str(),
             )

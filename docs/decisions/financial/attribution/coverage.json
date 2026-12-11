@@ -195,7 +195,7 @@
       "records": [
         "ATTRIBUTION-009"
       ],
-      "reason": "Bucket/aggregate CS01 P&L, scalar CsGamma and twist/large-spread diagnostic rules.",
+      "reason": "Bucket/aggregate CS01 P&L, scalar SpreadGamma and twist/large-spread diagnostic rules.",
       "sha256": "5107904b4a7f8d416c734aaa91e2e6b500e2fd997f55220b52e7c18328204c82"
     },
     {

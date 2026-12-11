@@ -465,7 +465,7 @@ mod tests {
                 &market,
                 as_of,
                 &[
-                    MetricId::custom("carry_pv"),
+                    MetricId::custom("base_leg_pv"),
                     MetricId::custom("forward_points"),
                     MetricId::Dv01Domestic,
                     MetricId::Dv01Foreign,

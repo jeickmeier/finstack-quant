@@ -62,7 +62,7 @@ impl MetricGroup {
     /// Display name listing a registered metric that belongs to no group.
     ///
     /// Such a metric is registered under its own id for specific instrument
-    /// types (`utilization_rate`, `carry_pv`), so no [`MetricGroup`] holds it.
+    /// types (`utilization_rate`, `base_leg_pv`), so no [`MetricGroup`] holds it.
     /// [`MetricGroup::ALL`] never produces this name.
     pub const INSTRUMENT_SPECIFIC_DISPLAY_NAME: &'static str = "Instrument Specific";
 
@@ -175,7 +175,7 @@ impl MetricGroup {
                 MetricId::IrConvexity,
                 MetricId::IrCrossGamma,
                 MetricId::InflationConvexity,
-                MetricId::CsGamma,
+                MetricId::SpreadGamma,
                 MetricId::CrossGammaRatesCredit,
                 MetricId::CrossGammaRatesVol,
                 MetricId::CrossGammaSpotVol,
@@ -209,6 +209,7 @@ impl MetricGroup {
                 MetricId::ParRate,
                 MetricId::PvFixed,
                 MetricId::PvFloat,
+                MetricId::PvInflation,
                 MetricId::PvPrimary,
                 MetricId::PvReference,
                 MetricId::AnnuityPrimary,
@@ -220,7 +221,6 @@ impl MetricGroup {
                 MetricId::Yf,
                 MetricId::DfStart,
                 MetricId::DfEnd,
-                MetricId::DepositParRate,
                 MetricId::DfEndFromQuote,
                 MetricId::QuoteRate,
                 MetricId::ImpliedForward,

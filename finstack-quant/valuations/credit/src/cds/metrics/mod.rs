@@ -15,11 +15,11 @@
 //! - Jump to default (includes accrued premium)
 //! - Jump to default LGD only (excludes accrued premium)
 
-mod cs_gamma;
 pub(crate) mod dv01;
 mod jump_to_default;
 pub(crate) mod recovery01;
 mod register;
+mod spread_gamma;
 #[cfg(test)]
 mod tests;
 

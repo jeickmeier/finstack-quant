@@ -270,17 +270,17 @@ pub(super) fn apply(
 
     // 3b. Credit curves gamma (second-order).
     //
-    // UNIT CONTRACT: CsGamma is ∂²V/∂s² in $ per decimal² of *par spread*.
-    //   ΔP_gamma = ½ × CsGamma × (Δs_decimal)², Δs = mean par-spread move.
+    // UNIT CONTRACT: SpreadGamma is ∂²V/∂s² in $ per decimal² of *par spread*.
+    //   ΔP_gamma = ½ × SpreadGamma × (Δs_decimal)², Δs = mean par-spread move.
     //
     // TWIST GUARD: like rates convexity, the scalar `½·γ·avg²` term collapses
     // when the credit curve is twisted (signed mean ≈ 0). Emit a note so the
     // consumer knows the gamma number is not a real upper bound. Average over
     // the same credit curves the metrics-based attribution consumed.
     if credit_has_data && let Some(avg_shift) = credit_convexity_avg_shift_bp {
-        if let Some(cs_gamma) = inputs.val_t0.measures.get(MetricId::CsGamma.as_str()) {
+        if let Some(spread_gamma) = inputs.val_t0.measures.get(MetricId::SpreadGamma.as_str()) {
             let shift_decimal = avg_shift / 10_000.0;
-            let gamma_pnl = 0.5 * cs_gamma * shift_decimal * shift_decimal;
+            let gamma_pnl = 0.5 * spread_gamma * shift_decimal * shift_decimal;
             push_second_order_step(
                 attribution,
                 "CreditGamma",

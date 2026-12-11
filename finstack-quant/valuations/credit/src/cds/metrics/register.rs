@@ -79,7 +79,7 @@ pub(crate) fn register_cds_metrics(
             (BucketedCs01, crate::cs01::CreditBucketedCs01::<
                 crate::cds::CreditDefaultSwap,
             >::default(), NativeMoney),
-            (CsGamma, super::cs_gamma::CsGammaCalculator, NativeMoney),
+            (SpreadGamma, super::spread_gamma::SpreadGammaCalculator, NativeMoney),
             (ProtectionLegPv, ProtectionLegPvCalculator),
             (PremiumLegPv, PremiumLegPvCalculator),
             (ExpectedLoss, ExpectedLossCalculator),

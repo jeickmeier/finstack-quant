@@ -1740,7 +1740,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/valuations/loan-yield/cases.json",
-      "sha256": "4b1ba243c04f9907b69bb74e19ef7bb8bf9b878dbf6f8e76444c9d8c2425613e"
+      "sha256": "9774448953aac46c1f447fe51427dc76c42a93f8911627d0039045ce3b4acf29"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/bond-credit/cases.json",

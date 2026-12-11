@@ -4,7 +4,6 @@
     "bond": [],
     "convertible_bond": [],
     "revolving_credit": [
-      "accrued_interest",
       "available_capacity",
       "draw_option_cost",
       "exposure_at_default",

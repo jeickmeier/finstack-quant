@@ -30,7 +30,7 @@ fn test_standard_usd_3m_deposit() {
     // Execute - trade NPV (pricing view via `npv_raw`, includes the T+0
     // initial exchange); holder-view `value` excludes it and is ≈ +notional.
     let npv = dep.npv_raw(&ctx, base).unwrap();
-    let par = compute_metric(&dep, &ctx, base, MetricId::DepositParRate);
+    let par = compute_metric(&dep, &ctx, base, MetricId::ParRate);
 
     // Validate - at market rate, trade NPV should be near zero
     // For a $10mm deposit at par rate, trade NPV should be < $1000 (< 10bp of notional).
@@ -133,14 +133,14 @@ fn test_par_rate_relationship_to_discount_factors() {
             MetricId::DfStart,
             MetricId::DfEnd,
             MetricId::Yf,
-            MetricId::DepositParRate,
+            MetricId::ParRate,
         ],
     );
 
     let df_s = metrics[&MetricId::DfStart];
     let df_e = metrics[&MetricId::DfEnd];
     let yf = metrics[&MetricId::Yf];
-    let par = metrics[&MetricId::DepositParRate];
+    let par = metrics[&MetricId::ParRate];
 
     // Validate - par = (DF(s)/DF(e) - 1) / yf
     let expected_par = (df_s / df_e - 1.0) / yf;
@@ -245,7 +245,7 @@ fn test_rate_quote_vs_price_quote() {
         .build();
 
     // Deposit at par rate
-    let par = compute_metric(&dep_rate, &ctx, base, MetricId::DepositParRate);
+    let par = compute_metric(&dep_rate, &ctx, base, MetricId::ParRate);
     let dep_par = DepositBuilder::new(base)
         .maturity(date(2025, 7, 1))
         .fixed_rate(par)
@@ -324,13 +324,13 @@ fn test_usd_deposit_friday_trade_with_nyse_calendar() {
             MetricId::DfStart,
             MetricId::DfEnd,
             MetricId::Yf,
-            MetricId::DepositParRate,
+            MetricId::ParRate,
         ],
     );
     let df_s = metrics[&MetricId::DfStart];
     let df_e = metrics[&MetricId::DfEnd];
     let yf = metrics[&MetricId::Yf];
-    let par = metrics[&MetricId::DepositParRate];
+    let par = metrics[&MetricId::ParRate];
 
     // Validate - at market rate, PV should be near zero
     assert!(

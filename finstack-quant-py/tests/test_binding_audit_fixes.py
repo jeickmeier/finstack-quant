@@ -108,7 +108,7 @@ def test_value_portfolio_accepts_every_listed_standard_metric() -> None:
     listed = list_standard_metrics()
     # A registry-only id (not a standard ``MetricId``) used to be rejected here
     # while ``price_instrument`` accepted it.
-    assert "accrued_interest" in listed
+    assert "available_capacity" in listed
     for name in listed:
         value_portfolio(portfolio, _market(), strict_risk=False, metrics=[name])
 

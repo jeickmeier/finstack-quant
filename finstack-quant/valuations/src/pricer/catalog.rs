@@ -379,7 +379,7 @@ mod tests {
                 .unwrap_or_default()
         };
         assert!(ungrouped("revolving_credit").contains(&"utilization_rate".to_string()));
-        assert!(ungrouped("fx_swap").contains(&"carry_pv".to_string()));
+        assert!(ungrouped("fx_swap").contains(&"base_leg_pv".to_string()));
 
         let metadata =
             metric_metadata(&["utilization_rate".to_string(), "no_such_metric".to_string()])

@@ -487,8 +487,8 @@ fn test_theta_calculation() {
 }
 
 #[test]
-fn test_carry_pv_calculation() {
-    // Carry PV: PV contribution from interest rate differential
+fn test_base_leg_pv_calculation() {
+    // Base-leg PV: translated PV of the outstanding base cash
     let dates = TestDates::standard();
     let market = setup_standard_market(dates.as_of);
 
@@ -498,15 +498,15 @@ fn test_carry_pv_calculation() {
         .price_with_metrics(
             &market,
             dates.as_of,
-            &[MetricId::custom("carry_pv")],
+            &[MetricId::custom("base_leg_pv")],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
 
-    let carry_pv = *result.measures.get("carry_pv").unwrap();
+    let base_leg_pv = *result.measures.get("base_leg_pv").unwrap();
 
-    // Carry PV should be finite and reasonable
-    assert!(carry_pv.is_finite(), "Carry PV should be finite");
+    // Base-leg PV should be finite and reasonable
+    assert!(base_leg_pv.is_finite(), "Base-leg PV should be finite");
 }
 
 #[test]

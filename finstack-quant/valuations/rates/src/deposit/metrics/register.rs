@@ -22,7 +22,7 @@ pub(crate) fn register_deposit_metrics(
             (Yf, YearFractionCalculator),
             (DfStart, super::df::DfCalculator::START),
             (DfEnd, super::df::DfCalculator::END),
-            (DepositParRate, DepositParRateCalculator),
+            (ParRate, DepositParRateCalculator),
             (DfEndFromQuote, DfEndFromQuoteCalculator),
             (QuoteRate, QuoteRateCalculator),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()), NativeMoney),

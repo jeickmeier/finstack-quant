@@ -65,9 +65,9 @@ use finstack_quant_valuations_core::recalibration::{
 ///
 /// CS-Gamma is the second derivative of PV w.r.t. a parallel par-spread shift,
 /// consistent with CS01 = first derivative. Both use par-spread re-bootstrapping.
-pub(crate) struct CsGammaCalculator;
+pub(crate) struct SpreadGammaCalculator;
 
-impl MetricCalculator for CsGammaCalculator {
+impl MetricCalculator for SpreadGammaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let as_of = context.as_of;
 
@@ -104,7 +104,7 @@ impl MetricCalculator for CsGammaCalculator {
                             deal_quote_override: prepared.deal_quote_override,
                             action,
                         },
-                        "cs_gamma",
+                        "spread_gamma",
                     )
                 };
                 let bumped_hazard_up = rebuild(HazardRecalibrationAction::SpreadBump(
@@ -130,8 +130,8 @@ impl MetricCalculator for CsGammaCalculator {
                 // CS-Gamma = (PV(s+Δ) + PV(s-Δ) - 2·PV(s)) / Δ²
                 // where Δ is in decimal (1bp = 0.0001).
                 let bump_decimal = bump_bp / BASIS_POINTS_PER_UNIT;
-                let cs_gamma = (pv_up + pv_dn - 2.0 * pv_0) / (bump_decimal * bump_decimal);
-                Ok(cs_gamma)
+                let spread_gamma = (pv_up + pv_dn - 2.0 * pv_0) / (bump_decimal * bump_decimal);
+                Ok(spread_gamma)
             },
         )
     }

@@ -32,7 +32,7 @@ fn test_full_metrics_suite() {
                 MetricId::Fx01,
                 MetricId::Dv01Domestic,
                 MetricId::Dv01Foreign,
-                MetricId::custom("carry_pv"),
+                MetricId::custom("base_leg_pv"),
                 MetricId::Dv01,
                 MetricId::Theta,
                 MetricId::BucketedDv01,

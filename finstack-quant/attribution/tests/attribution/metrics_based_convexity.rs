@@ -206,7 +206,7 @@ fn test_second_order_metrics_available() {
     let expected_names: [(&MetricId, &str); 7] = [
         (&MetricId::Convexity, "convexity"),
         (&MetricId::IrConvexity, "ir_convexity"),
-        (&MetricId::CsGamma, "cs_gamma"),
+        (&MetricId::SpreadGamma, "spread_gamma"),
         (&MetricId::Gamma, "gamma"),
         (&MetricId::Volga, "volga"),
         (&MetricId::Vanna, "vanna"),
@@ -238,7 +238,7 @@ fn test_valuation_result_supports_all_second_order_metrics() {
     // Add all second-order metrics
     measures.insert(MetricId::Convexity, 5000.0);
     measures.insert(MetricId::IrConvexity, 4800.0);
-    measures.insert(MetricId::CsGamma, 50.0);
+    measures.insert(MetricId::SpreadGamma, 50.0);
     measures.insert(MetricId::Gamma, 0.05);
     measures.insert(MetricId::Volga, 2.0);
     measures.insert(MetricId::Vanna, 1.5);
@@ -252,7 +252,7 @@ fn test_valuation_result_supports_all_second_order_metrics() {
     assert_eq!(val.measures.len(), 7);
     assert!(val.measures.contains_key(&MetricId::Convexity));
     assert!(val.measures.contains_key(&MetricId::IrConvexity));
-    assert!(val.measures.contains_key(&MetricId::CsGamma));
+    assert!(val.measures.contains_key(&MetricId::SpreadGamma));
     assert!(val.measures.contains_key(&MetricId::Gamma));
     assert!(val.measures.contains_key(&MetricId::Volga));
     assert!(val.measures.contains_key(&MetricId::Vanna));

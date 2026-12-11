@@ -4,6 +4,8 @@
 
 **Decision date:** 2026-11-04
 
+**Amended:** 2026-12-10, adding the canonical identifier table.
+
 **Category:** Financial conventions
 
 ## Decision
@@ -32,6 +34,21 @@ attribute a valid number to the wrong financial source.
 | `cs01::BOND_A` | Bond z-spread CS01 attributed to instrument `BOND_A`. |
 | Replace `cs01::BOND_A` with `cs01::z_spread` | Violates the decision because instrument identity is lost. |
 | Display "10-year USD OIS DV01" while retaining the underlying key | Allowed presentation change. |
+
+## Canonical identifiers
+
+Equivalent economic measures share one key across instrument types. A
+product-specific spelling of a shared measure is not registered beside the
+canonical key, and no alias resolves the retired spelling.
+
+| Measure | Canonical key | Retired spelling |
+|---|---|---|
+| Curve-implied par rate, including deposits | `par_rate` | `deposit_par_rate` |
+| Accrued income at settlement, including revolvers | `accrued` | `accrued_interest` |
+| Fixed-leg present value, including inflation swaps | `pv_fixed` | `fixed_leg_pv` |
+| Inflation-leg present value | `pv_inflation` | `inflation_leg_pv` |
+| Monetary credit curvature per squared decimal spread | `spread_gamma` | `cs_gamma` |
+| FX swap translated PV of outstanding base cash | `base_leg_pv` | `carry_pv` |
 
 ## Enforcement
 

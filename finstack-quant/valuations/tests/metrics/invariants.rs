@@ -766,7 +766,7 @@ mod cs_gamma_consistency {
             .expect("insert market curve")
             .insert(hazard_no_par)
             .expect("insert market curve");
-        let error = compute_metric_error(&cds, &market, as_of, MetricId::CsGamma);
+        let error = compute_metric_error(&cds, &market, as_of, MetricId::SpreadGamma);
         assert!(error.contains("calibration recipe"));
     }
 }

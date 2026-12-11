@@ -44451,7 +44451,6 @@
             "recovery01"
           ],
           "Instrument Specific": [
-            "accrued_interest",
             "available_capacity",
             "draw_option_cost",
             "exposure_at_default",
@@ -44460,6 +44459,7 @@
             "weighted_average_cost"
           ],
           "Pricing": [
+            "accrued",
             "all_in_rate",
             "discount_margin",
             "oid_eir_amortization",
