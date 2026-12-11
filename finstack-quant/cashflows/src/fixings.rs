@@ -1,14 +1,18 @@
 //! Materialize crossed index observations from canonical coupon projections.
 
-use crate::builder::CashFlowSchedule;
-use finstack_quant_core::dates::Date;
+use crate::builder::{CashFlowSchedule, RATE_INDEX_CONVENTIONS_JSON};
+use finstack_quant_core::FxHashMap;
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DateExt, HolidayCalendar, adjust, calendar_by_id_strict,
+};
+use finstack_quant_core::embedded_registry::EmbeddedJsonRegistry;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::fixings::FIXING_PREFIX;
 use finstack_quant_core::market_data::scalars::{
     ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
 };
 use finstack_quant_core::{Error, Result};
-use std::collections::BTreeMap;
+use time::Month;
 
 /// One raw index observation needed by a projected floating coupon.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -42,6 +46,228 @@ where
         ));
     }
     serde::Serialize::serialize(value, serializer)
+}
+
+#[derive(serde::Deserialize)]
+struct ConventionRegistry {
+    entries: Vec<ConventionEntry>,
+}
+
+#[derive(serde::Deserialize)]
+struct ConventionEntry {
+    ids: Vec<String>,
+    record: ConventionRecord,
+}
+
+#[derive(serde::Deserialize)]
+struct ConventionRecord {
+    tenor: Option<String>,
+    market_calendar_id: String,
+    #[serde(default)]
+    publication_lag_days: i32,
+    publication_calendar_id: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+struct FixingConvention {
+    is_term: bool,
+    publication_lag_days: i32,
+    publication_calendar: &'static dyn HolidayCalendar,
+    /// Inclusive value-date range where `d.add_business_days(lag, cal)` stays
+    /// within the calendar's single contiguous supported period and cache range.
+    safe_value_range: Option<(Date, Date)>,
+}
+
+#[derive(Clone, Copy)]
+enum PublicationWindow {
+    Empty,
+    Range { val_min: Date, val_max: Date },
+    ExactFallback,
+}
+
+#[derive(Clone, Copy)]
+enum CrossedSlot {
+    SkippedExisting,
+    Pending(Option<f64>),
+}
+
+struct SeriesState<'a, 'm> {
+    series_id: &'a str,
+    raw_suffix: &'a str,
+    convention: Option<&'static FixingConvention>,
+    published_old: bool,
+    published_new: bool,
+    window: PublicationWindow,
+    existing: Option<&'m ScalarTimeSeries>,
+    existing_bounds: Option<(Date, Date)>,
+    crossed: FxHashMap<Date, CrossedSlot>,
+}
+
+fn compute_safe_value_range(cal: &dyn HolidayCalendar, lag: i32) -> Option<(Date, Date)> {
+    if lag <= 0 {
+        return None;
+    }
+    let periods = cal.supported_periods();
+    if periods.len() != 1 {
+        return None;
+    }
+    let (from, through) = periods[0];
+    let lo_cap = Date::from_calendar_date(1970, Month::January, 1).ok()?;
+    let hi_cap = Date::from_calendar_date(2149, Month::December, 31).ok()?;
+    let lo = from.map_or(lo_cap, |f| f.max(lo_cap));
+    let margin = time::Duration::days(i64::from(lag).saturating_mul(30));
+    let hi = through.map_or(hi_cap, |t| t.min(hi_cap)) - margin;
+    (lo <= hi).then_some((lo, hi))
+}
+
+fn fixing_convention(id: &str) -> Result<Option<&'static FixingConvention>> {
+    static DATA: EmbeddedJsonRegistry<FxHashMap<String, FixingConvention>, ConventionRegistry> =
+        EmbeddedJsonRegistry::new(RATE_INDEX_CONVENTIONS_JSON, "rate index");
+    Ok(DATA
+        .load(|registry| {
+            let mut out = FxHashMap::default();
+            for entry in registry.entries {
+                let record = entry.record;
+                let pub_cal_id = record
+                    .publication_calendar_id
+                    .unwrap_or(record.market_calendar_id);
+                let publication_calendar = calendar_by_id_strict(&pub_cal_id)?;
+                let safe_value_range =
+                    compute_safe_value_range(publication_calendar, record.publication_lag_days);
+                let resolved = FixingConvention {
+                    is_term: record.tenor.is_some(),
+                    publication_lag_days: record.publication_lag_days,
+                    publication_calendar,
+                    safe_value_range,
+                };
+                for alias in entry.ids {
+                    if out.insert(alias.clone(), resolved).is_some() {
+                        return Err(Error::Validation(format!("duplicate rate index {alias}")));
+                    }
+                }
+            }
+            Ok(out)
+        })?
+        .get(id))
+}
+
+fn compute_publication_window(
+    convention: Option<&'static FixingConvention>,
+    old_date: Date,
+    new_date: Date,
+    published_old: bool,
+    published_new: bool,
+) -> PublicationWindow {
+    let Some(pub_min) = (if published_old {
+        old_date.next_day()
+    } else {
+        Some(old_date)
+    }) else {
+        return PublicationWindow::Empty;
+    };
+    let Some(pub_max) = (if published_new {
+        Some(new_date)
+    } else {
+        new_date.previous_day()
+    }) else {
+        return PublicationWindow::Empty;
+    };
+    if pub_min > pub_max {
+        return PublicationWindow::Empty;
+    }
+    let Some(conv) = convention else {
+        return PublicationWindow::Range {
+            val_min: pub_min,
+            val_max: pub_max,
+        };
+    };
+    if conv.publication_lag_days == 0 {
+        return PublicationWindow::Range {
+            val_min: pub_min,
+            val_max: pub_max,
+        };
+    }
+    if conv.publication_lag_days < 0 {
+        return PublicationWindow::ExactFallback;
+    }
+    let lag = conv.publication_lag_days;
+    let cal = conv.publication_calendar;
+    let Ok(b_first) = adjust(pub_min, BusinessDayConvention::Following, cal) else {
+        return PublicationWindow::ExactFallback;
+    };
+    let Ok(b_last) = adjust(pub_max, BusinessDayConvention::Preceding, cal) else {
+        return PublicationWindow::ExactFallback;
+    };
+    if b_first > b_last {
+        return PublicationWindow::Empty;
+    }
+    let Ok(val_min) = b_first.add_business_days(-lag, cal) else {
+        return PublicationWindow::ExactFallback;
+    };
+    let Ok(upper_bday) = b_last.add_business_days(-(lag - 1), cal) else {
+        return PublicationWindow::ExactFallback;
+    };
+    let Some(val_max) = upper_bday.previous_day() else {
+        return PublicationWindow::ExactFallback;
+    };
+    PublicationWindow::Range { val_min, val_max }
+}
+
+fn is_crossed_exact(
+    state: &SeriesState<'_, '_>,
+    date: Date,
+    old_date: Date,
+    new_date: Date,
+) -> Result<bool> {
+    let publication = match state.convention {
+        Some(conv) if conv.publication_lag_days != 0 => {
+            date.add_business_days(conv.publication_lag_days, conv.publication_calendar)?
+        }
+        _ => date,
+    };
+    let already_published =
+        publication < old_date || (publication == old_date && state.published_old);
+    let released = publication < new_date || (publication == new_date && state.published_new);
+    Ok(!already_published && released)
+}
+
+fn merge_sorted_observations(
+    mut existing: Vec<(Date, f64)>,
+    additions: Vec<(Date, f64)>,
+) -> Vec<(Date, f64)> {
+    if existing.is_empty() {
+        return additions;
+    }
+    if additions.is_empty() {
+        return existing;
+    }
+    if existing[existing.len() - 1].0 < additions[0].0 {
+        existing.extend_from_slice(&additions);
+        return existing;
+    }
+    let mut merged = Vec::with_capacity(existing.len() + additions.len());
+    let mut i = 0;
+    let mut j = 0;
+    while i < existing.len() && j < additions.len() {
+        match existing[i].0.cmp(&additions[j].0) {
+            std::cmp::Ordering::Less => {
+                merged.push(existing[i]);
+                i += 1;
+            }
+            std::cmp::Ordering::Greater => {
+                merged.push(additions[j]);
+                j += 1;
+            }
+            std::cmp::Ordering::Equal => {
+                merged.push(additions[j]);
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    merged.extend_from_slice(&existing[i..]);
+    merged.extend_from_slice(&additions[j..]);
+    merged
 }
 
 /// Materialize reset observations crossed by a realized-forward market roll.
@@ -146,43 +372,119 @@ fn fill_crossed_fixings<'a>(
         return Ok(market.clone());
     }
     let mut projected = market.roll_fixing_publications(old_date, new_date);
-    let mut crossed: BTreeMap<(String, Date), Option<f64>> = BTreeMap::new();
+    let mut states: Vec<SeriesState<'a, '_>> = Vec::new();
+    let mut index_by_id: FxHashMap<&'a str, usize> = FxHashMap::default();
+    let mut last: Option<(&'a str, usize)> = None;
+
     for fixing in observations {
-        let Some(raw_suffix) = fixing.series_id.strip_prefix(FIXING_PREFIX) else {
-            return Err(Error::Validation(format!(
-                "invalid projected fixing series '{}'",
-                fixing.series_id
-            )));
+        let sid = fixing.series_id.as_str();
+        let state_idx = if let Some((last_id, idx)) = last
+            && last_id == sid
+        {
+            idx
+        } else if let Some(&idx) = index_by_id.get(sid) {
+            last = Some((sid, idx));
+            idx
+        } else {
+            let Some(raw_suffix) = sid.strip_prefix(FIXING_PREFIX) else {
+                return Err(Error::Validation(format!(
+                    "invalid projected fixing series '{sid}'"
+                )));
+            };
+            if raw_suffix.trim().is_empty()
+                || raw_suffix.trim() != raw_suffix
+                || raw_suffix.starts_with(FIXING_PREFIX)
+            {
+                return Err(Error::Validation(format!(
+                    "invalid projected fixing series '{sid}'"
+                )));
+            }
+            let convention = fixing_convention(raw_suffix)?;
+            let published_old = market.get_fixing_published(raw_suffix, old_date);
+            let published_new = projected.get_fixing_published(raw_suffix, new_date);
+            let window = compute_publication_window(
+                convention,
+                old_date,
+                new_date,
+                published_old,
+                published_new,
+            );
+            let existing = market.get_series(sid).ok();
+            let existing_bounds =
+                existing.and_then(|series| Some((series.first_date()?, series.last_date()?)));
+            let idx = states.len();
+            states.push(SeriesState {
+                series_id: sid,
+                raw_suffix,
+                convention,
+                published_old,
+                published_new,
+                window,
+                existing,
+                existing_bounds,
+                crossed: FxHashMap::default(),
+            });
+            index_by_id.insert(sid, idx);
+            last = Some((sid, idx));
+            idx
         };
-        if raw_suffix.trim().is_empty()
-            || raw_suffix.trim() != raw_suffix
-            || raw_suffix.starts_with(FIXING_PREFIX)
-        {
-            return Err(Error::Validation(format!(
-                "invalid projected fixing series '{}'",
-                fixing.series_id
-            )));
-        }
-        let publication = crate::builder::rate_publication_date(raw_suffix, fixing.date)?;
-        let already_published = publication < old_date
-            || (publication == old_date && market.get_fixing_published(raw_suffix, old_date));
-        let released = publication < new_date
-            || (publication == new_date && projected.get_fixing_published(raw_suffix, new_date));
-        if already_published || !released {
+
+        let state = &mut states[state_idx];
+        let in_fast_range = match state.convention {
+            None => true,
+            Some(conv) if conv.publication_lag_days == 0 => true,
+            Some(conv) => conv
+                .safe_value_range
+                .is_some_and(|(lo, hi)| fixing.date >= lo && fixing.date <= hi),
+        };
+        let crossed_window = if in_fast_range {
+            match state.window {
+                PublicationWindow::Empty => false,
+                PublicationWindow::Range { val_min, val_max } => {
+                    fixing.date >= val_min && fixing.date <= val_max
+                }
+                PublicationWindow::ExactFallback => {
+                    is_crossed_exact(state, fixing.date, old_date, new_date)?
+                }
+            }
+        } else {
+            is_crossed_exact(state, fixing.date, old_date, new_date)?
+        };
+        if !crossed_window {
             continue;
         }
-        crate::builder::validate_term_fixing_key(raw_suffix, fixing.date)?;
-        if use_existing_observations
-            && market
-                .get_series(&fixing.series_id)
-                .ok()
-                .is_some_and(|series| series.get_value_exact(fixing.date).is_ok())
-        {
-            continue;
-        }
-        let entry = crossed
-            .entry((fixing.series_id.clone(), fixing.date))
-            .or_default();
+
+        let entry = if let Some(slot) = state.crossed.get_mut(&fixing.date) {
+            match slot {
+                CrossedSlot::SkippedExisting => continue,
+                CrossedSlot::Pending(existing_val) => existing_val,
+            }
+        } else {
+            if state.convention.is_some_and(|c| c.is_term) {
+                crate::builder::validate_term_fixing_key(state.raw_suffix, fixing.date)?;
+            }
+            if use_existing_observations
+                && let Some(series) = state.existing
+                && state
+                    .existing_bounds
+                    .is_some_and(|(lo, hi)| fixing.date >= lo && fixing.date <= hi)
+                && series.get_value_exact(fixing.date).is_ok()
+            {
+                state
+                    .crossed
+                    .insert(fixing.date, CrossedSlot::SkippedExisting);
+                continue;
+            }
+            match state
+                .crossed
+                .entry(fixing.date)
+                .or_insert(CrossedSlot::Pending(None))
+            {
+                CrossedSlot::Pending(val) => val,
+                CrossedSlot::SkippedExisting => continue,
+            }
+        };
+
         if let Some(value) = fixing.value {
             if !value.is_finite() {
                 return Err(Error::Validation(format!(
@@ -201,30 +503,52 @@ fn fill_crossed_fixings<'a>(
             *entry = Some(value);
         }
     }
-    let mut by_series: BTreeMap<String, Vec<(Date, f64)>> = BTreeMap::new();
-    for ((id, date), value) in crossed {
-        let value = value.ok_or_else(|| Error::Validation(format!(
-            "missing pre-roll projection for '{id}' on {date}; supply its projection curve or an exact-date fixing"
-        )))?;
-        by_series.entry(id).or_default().push((date, value));
+
+    if states.len() > 1 {
+        states.sort_unstable_by(|a, b| a.series_id.cmp(b.series_id));
     }
-    let mut replacements = Vec::with_capacity(by_series.len());
-    for (id, additions) in by_series {
-        let existing = market.get_series(&id).ok();
-        let mut observations: BTreeMap<Date, f64> = existing.map_or_else(BTreeMap::new, |series| {
-            series.observations().into_iter().collect()
-        });
-        for (date, value) in additions {
-            observations.insert(date, value);
+    let mut replacements = Vec::with_capacity(states.len());
+    for state in states {
+        if state.crossed.is_empty() {
+            continue;
         }
-        let currency = existing.and_then(ScalarTimeSeries::currency);
-        let interpolation =
-            existing.map_or(SeriesInterpolation::Step, ScalarTimeSeries::interpolation);
-        let extrapolation =
-            existing.map_or(SeriesExtrapolation::Error, ScalarTimeSeries::extrapolation);
+        let mut pending: Vec<(Date, Option<f64>)> = state
+            .crossed
+            .into_iter()
+            .filter_map(|(date, slot)| match slot {
+                CrossedSlot::Pending(val) => Some((date, val)),
+                CrossedSlot::SkippedExisting => None,
+            })
+            .collect();
+        if pending.is_empty() {
+            continue;
+        }
+        pending.sort_unstable_by_key(|(date, _)| *date);
+        let mut additions = Vec::with_capacity(pending.len());
+        for (date, value) in pending {
+            let value = value.ok_or_else(|| {
+                Error::Validation(format!(
+                    "missing pre-roll projection for '{}' on {date}; supply its projection curve or an exact-date fixing",
+                    state.series_id
+                ))
+            })?;
+            additions.push((date, value));
+        }
+        let merged = match state.existing {
+            None => additions,
+            Some(_) if state.existing_bounds.is_none() => additions,
+            Some(series) => merge_sorted_observations(series.observations(), additions),
+        };
+        let currency = state.existing.and_then(ScalarTimeSeries::currency);
+        let interpolation = state
+            .existing
+            .map_or(SeriesInterpolation::Step, ScalarTimeSeries::interpolation);
+        let extrapolation = state
+            .existing
+            .map_or(SeriesExtrapolation::Error, ScalarTimeSeries::extrapolation);
         replacements.push(ScalarTimeSeries::new(
-            id,
-            observations.into_iter().collect(),
+            state.series_id,
+            merged,
             currency,
             interpolation,
             extrapolation,
@@ -237,6 +561,13 @@ fn fill_crossed_fixings<'a>(
 }
 
 pub(crate) fn normalize_projected_fixings(fixings: &mut Vec<ProjectedFixing>) {
+    if fixings.len() <= 1
+        || fixings
+            .windows(2)
+            .all(|w| (&w[0].series_id, w[0].date) < (&w[1].series_id, w[1].date))
+    {
+        return;
+    }
     fixings.sort_by(|left, right| {
         (&left.series_id, left.date)
             .cmp(&(&right.series_id, right.date))

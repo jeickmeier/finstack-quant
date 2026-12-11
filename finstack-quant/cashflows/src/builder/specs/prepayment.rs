@@ -107,10 +107,9 @@ impl PrepaymentModelSpec {
             } => {
                 // Zero prepayment during lockout, then constant CPR
                 if seasoning_months <= *lockout_months {
-                    0.0
-                } else {
-                    *post_lockout_cpr
+                    return Ok(0.0);
                 }
+                *post_lockout_cpr
             }
             PrepaymentModelSpec::Abs { speed } => {
                 return crate::builder::credit_rates::abs_to_smm(*speed, seasoning_months);
@@ -133,20 +132,56 @@ impl PrepaymentModelSpec {
     /// an ABS speed outside `[0, 1]`, or a vector curve that is empty or holds a
     /// value outside `[0, 1]`. Post-lockout CPR is checked even during lockout.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        if let Self::Constant { cpr }
-        | Self::CmbsLockout {
-            post_lockout_cpr: cpr,
-            ..
-        } = self
-        {
-            crate::builder::credit_rates::annual_to_monthly(*cpr)?;
+        match self {
+            Self::Constant { cpr }
+            | Self::CmbsLockout {
+                post_lockout_cpr: cpr,
+                ..
+            } => {
+                if !(0.0..=1.0).contains(cpr) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "annual must be a decimal in [0,1]; got {cpr}"
+                    )));
+                }
+            }
+            Self::Psa { speed_multiplier } => {
+                if !speed_multiplier.is_finite() || *speed_multiplier < 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "PSA speed_multiplier ({speed_multiplier}) must be finite and non-negative"
+                    )));
+                }
+            }
+            Self::Abs { speed } => {
+                if !(0.0..=1.0).contains(speed) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "abs speed must be a decimal in [0,1]; got {speed}"
+                    )));
+                }
+            }
+            Self::Vector { monthly_cpr } => {
+                if monthly_cpr.is_empty() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "monthly_cpr must hold at least one value".to_string(),
+                    ));
+                }
+                let mut ok = true;
+                let chunks = monthly_cpr.chunks_exact(4);
+                let rem = chunks.remainder();
+                for chunk in chunks {
+                    let b0 = (0.0..=1.0).contains(&chunk[0]);
+                    let b1 = (0.0..=1.0).contains(&chunk[1]);
+                    let b2 = (0.0..=1.0).contains(&chunk[2]);
+                    let b3 = (0.0..=1.0).contains(&chunk[3]);
+                    ok &= b0 & b1 & b2 & b3;
+                }
+                for value in rem {
+                    ok &= (0.0..=1.0).contains(value);
+                }
+                if !ok {
+                    return super::check_unit_vector(monthly_cpr, "monthly_cpr");
+                }
+            }
         }
-        if let PrepaymentModelSpec::Vector { monthly_cpr } = self {
-            super::check_unit_vector(monthly_cpr, "monthly_cpr")?;
-        }
-        // Month 1 and the PSA/SDA peak cover every branch of the piecewise curves.
-        self.smm(1)?;
-        self.smm(30)?;
         Ok(())
     }
 

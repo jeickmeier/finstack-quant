@@ -1,7 +1,5 @@
 //! Recovery model specifications for credit instruments.
 
-use super::vector_at;
-
 /// Recovery model specification.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -96,6 +94,7 @@ impl RecoveryModelSpec {
     ///
     /// Returns `Error::Validation` if `self` fails [`Self::validate`] or if
     /// `seasoning_months == 0`.
+    #[inline]
     pub fn recovery_rate(&self, seasoning_months: u32) -> finstack_quant_core::Result<f64> {
         self.validate()?;
         if seasoning_months == 0 {
@@ -105,7 +104,8 @@ impl RecoveryModelSpec {
         }
         match &self.severity_vector {
             Some(severities) => {
-                Ok(1.0 - vector_at(severities, seasoning_months, "severity_vector")?)
+                let index = ((seasoning_months - 1) as usize).min(severities.len() - 1);
+                Ok(1.0 - severities[index])
             }
             None => Ok(self.rate),
         }
@@ -120,8 +120,9 @@ impl RecoveryModelSpec {
     /// - `rate` is NaN or infinite
     /// - `severity_vector` is present but empty or holds a value outside
     ///   `[0.0, 1.0]`
+    #[inline]
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        if !self.rate.is_finite() || !(0.0..=1.0).contains(&self.rate) {
+        if !(0.0..=1.0).contains(&self.rate) {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "RecoveryModelSpec rate ({}) must be in [0.0, 1.0] and finite",
                 self.rate
@@ -133,8 +134,29 @@ impl RecoveryModelSpec {
                     "RecoveryModelSpec severity_vector must not be empty".to_string(),
                 ));
             }
-            super::check_unit_vector(severities, "RecoveryModelSpec severity_vector")?;
+            validate_unit_slice(severities, "RecoveryModelSpec severity_vector")?;
         }
         Ok(())
     }
+}
+
+#[inline(never)]
+fn validate_unit_slice(values: &[f64], name: &str) -> finstack_quant_core::Result<()> {
+    let mut ok = true;
+    let chunks = values.chunks_exact(4);
+    let rem = chunks.remainder();
+    for chunk in chunks {
+        let b0 = (0.0..=1.0).contains(&chunk[0]);
+        let b1 = (0.0..=1.0).contains(&chunk[1]);
+        let b2 = (0.0..=1.0).contains(&chunk[2]);
+        let b3 = (0.0..=1.0).contains(&chunk[3]);
+        ok &= b0 & b1 & b2 & b3;
+    }
+    for value in rem {
+        ok &= (0.0..=1.0).contains(value);
+    }
+    if !ok {
+        return super::check_unit_vector(values, name);
+    }
+    Ok(())
 }
