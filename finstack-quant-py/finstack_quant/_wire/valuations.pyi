@@ -5075,8 +5075,9 @@ PoolType: TypeAlias = Literal["generic", "specified"]
 """
 Pool type classification.
 
-Distinguishes between generic (TBA-eligible) pools and specified pools
-with known characteristics.
+Labels a pool as generic (TBA-eligible) or specified. The label is
+informational metadata carried with the instrument: pricing, prepayment
+and metrics treat both variants identically.
 """
 
 Position: TypeAlias = Literal["long", "short"]
@@ -16576,7 +16577,8 @@ class AgencyMbsPassthroughDict(TypedDict):
     """
     pool_type: NotRequired[PoolType]
     """
-    Pool type (generic or specified).
+    Pool type label (generic or specified). Informational only: no
+    pricing, prepayment or metric calculation reads it.
     """
     prepayment_spec: PrepaymentModelSpec
     """

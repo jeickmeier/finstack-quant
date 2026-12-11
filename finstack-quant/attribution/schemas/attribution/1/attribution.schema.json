@@ -407,7 +407,7 @@
         "pool_type": {
           "$ref": "#/$defs/PoolType",
           "default": "generic",
-          "description": "Pool type (generic or specified)."
+          "description": "Pool type label (generic or specified). Informational only: no\npricing, prepayment or metric calculation reads it."
         },
         "prepayment_spec": {
           "$ref": "#/$defs/PrepaymentModelSpec",
@@ -15789,11 +15789,6 @@
       ],
       "type": "object"
     },
-    "FxAtmConvention": {
-      "const": "delta_neutral_straddle",
-      "description": "At-the-money strike convention on [`FxDeltaVolSurface`].",
-      "type": "string"
-    },
     "FxBarrierOption": {
       "additionalProperties": false,
       "description": "FX barrier option instrument.",
@@ -15945,11 +15940,6 @@
       ],
       "type": "object"
     },
-    "FxButterflyConvention": {
-      "const": "smile",
-      "description": "Butterfly quote convention on [`FxDeltaVolSurface`].",
-      "type": "string"
-    },
     "FxConfig": {
       "additionalProperties": false,
       "description": "Configuration for [`FxMatrix`](crate::money::fx::FxMatrix) behaviour\n(record CORE-CONVENTIONS-013 #5, resolution O9).\n\nThe routing choice is explicit: there is no default pivot and no default\nconfiguration. `cache_capacity` may be omitted on the wire and then takes\nthe operational default.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::fx::FxConfig;\n\nassert_eq!(FxConfig::new(Some(Currency::USD)).pivot_currency, Some(Currency::USD));\nassert!(serde_json::from_str::<FxConfig>(\"{}\").is_err());\nlet direct: FxConfig = serde_json::from_str(r#\"{\"pivot_currency\": null}\"#)?;\nassert_eq!(direct.pivot_currency, None);\n# Ok::<(), serde_json::Error>(())\n```",
@@ -16009,12 +15999,8 @@
     },
     "FxDeltaVolSurface": {
       "additionalProperties": false,
-      "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nexplicit currency pair, quote profile conventions, and optional [`VolatilityClock`].\nModels-layer functions perform delta conversion and volatility evaluation.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::{\n    FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,\n};\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::builder(\"EURUSD-DELTA-VOL\", pair)\n    .delta_convention(FxDeltaConvention::ForwardUnadjusted)\n    .atm_convention(FxAtmConvention::DeltaNeutralStraddle)\n    .butterfly_convention(FxButterflyConvention::Smile)\n    .expiries(&[0.25, 0.5, 1.0])\n    .atm_vols(&[0.08, 0.085, 0.09])\n    .rr_25d(&[0.01, 0.012, 0.015])\n    .bf_25d(&[0.005, 0.006, 0.007])\n    .build()?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
+      "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nan explicit currency pair and optional [`VolatilityClock`]. Models-layer\nfunctions perform delta conversion and volatility evaluation.\n\nThe quote profile is fixed: wing deltas are premium-unadjusted forward\ndeltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral\nstraddle, and butterflies are arithmetic smile butterflies\n(`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another\nconvention must be converted before construction.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::builder(\"EURUSD-DELTA-VOL\", pair)\n    .expiries(&[0.25, 0.5, 1.0])\n    .atm_vols(&[0.08, 0.085, 0.09])\n    .rr_25d(&[0.01, 0.012, 0.015])\n    .bf_25d(&[0.005, 0.006, 0.007])\n    .build()?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
       "properties": {
-        "atm_convention": {
-          "$ref": "#/$defs/FxAtmConvention",
-          "description": "At-the-money strike convention."
-        },
         "atm_vols": {
           "description": "ATM delta-neutral straddle vols per expiry.",
           "items": {
@@ -16041,14 +16027,6 @@
             "type": "number"
           },
           "type": "array"
-        },
-        "butterfly_convention": {
-          "$ref": "#/$defs/FxButterflyConvention",
-          "description": "Butterfly quote convention."
-        },
-        "delta_convention": {
-          "$ref": "#/$defs/FxSurfaceDeltaConvention",
-          "description": "Delta convention governing wing delta-to-strike conversion."
         },
         "expiries": {
           "description": "Expiry times in years.",
@@ -16101,9 +16079,6 @@
       "required": [
         "id",
         "pair",
-        "delta_convention",
-        "atm_convention",
-        "butterfly_convention",
         "expiries",
         "atm_vols",
         "rr_25d",
@@ -16842,11 +16817,6 @@
           "type": "object"
         }
       ]
-    },
-    "FxSurfaceDeltaConvention": {
-      "const": "forward_unadjusted",
-      "description": "Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.",
-      "type": "string"
     },
     "FxSwap": {
       "additionalProperties": false,
@@ -24448,7 +24418,7 @@
       ]
     },
     "PoolType": {
-      "description": "Pool type classification.\n\nDistinguishes between generic (TBA-eligible) pools and specified pools\nwith known characteristics.",
+      "description": "Pool type classification.\n\nLabels a pool as generic (TBA-eligible) or specified. The label is\ninformational metadata carried with the instrument: pricing, prepayment\nand metrics treat both variants identically.",
       "oneOf": [
         {
           "const": "generic",
@@ -31550,16 +31520,11 @@
         },
         {
           "additionalProperties": false,
-          "description": "RiskMetrics exponentially weighted moving-average estimate.\n\nPersists both the smoothing parameter and the calibrated annualized\nvariance. `lambda` is retained as calibration provenance: no consumer\nreads it back today (the martingale forecast in\n`FactorCovarianceForecast` matches on the `Ewma { variance, .. }`\nshape and ignores λ, since horizon scaling doesn't depend on it), but\nkeeping it on the wire preserves the option for a future\nterm-structure-aware forecaster to recompute or extend the estimate\nwithout re-reading the calibration config.\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
+          "description": "RiskMetrics exponentially weighted moving-average estimate.\n\nPersists the calibrated annualized variance; the smoothing parameter λ\nis recorded once, in the calibration config\n(`VolModelChoice::Ewma { lambda }`).\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
           "properties": {
             "ewma": {
               "additionalProperties": false,
               "properties": {
-                "lambda": {
-                  "description": "Smoothing parameter λ ∈ (0, 1) used at calibration time.",
-                  "format": "double",
-                  "type": "number"
-                },
                 "variance": {
                   "description": "Annualized one-step-ahead variance forecast.",
                   "format": "double",
@@ -31567,7 +31532,6 @@
                 }
               },
               "required": [
-                "lambda",
                 "variance"
               ],
               "type": "object"

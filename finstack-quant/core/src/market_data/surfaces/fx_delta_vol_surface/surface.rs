@@ -1,7 +1,6 @@
 //! FX delta volatility surface, builder, and wire representation.
 
 use super::super::VolQuoteType;
-use super::conventions::{FxAtmConvention, FxButterflyConvention, FxDeltaConvention};
 use super::delta_math::recover_fx_wing_vols;
 use crate::{dates::VolatilityClock, error::InputError, money::fx::CurrencyPair, types::CurveId};
 
@@ -12,12 +11,6 @@ pub struct FxDeltaVolSurfaceParams {
     pub id: CurveId,
     /// Currency pair (`base/quote`) whose forward is expressed in quote units per base unit.
     pub pair: CurrencyPair,
-    /// Forward delta convention governing delta-to-strike inversion.
-    pub delta_convention: FxDeltaConvention,
-    /// At-the-money strike convention (`DeltaNeutralStraddle`).
-    pub atm_convention: FxAtmConvention,
-    /// Butterfly quote convention (`Smile`: wing average minus ATM).
-    pub butterfly_convention: FxButterflyConvention,
     /// Strictly increasing positive expiry times in years.
     pub expiries: Vec<f64>,
     /// Positive ATM delta-neutral-straddle volatilities per expiry (decimal).
@@ -39,9 +32,6 @@ pub struct FxDeltaVolSurfaceParams {
 pub struct FxDeltaVolSurfaceBuilder {
     id: CurveId,
     pair: CurrencyPair,
-    delta_convention: Option<FxDeltaConvention>,
-    atm_convention: Option<FxAtmConvention>,
-    butterfly_convention: Option<FxButterflyConvention>,
     expiries: Option<Vec<f64>>,
     atm_vols: Option<Vec<f64>>,
     rr_25d: Option<Vec<f64>>,
@@ -52,39 +42,6 @@ pub struct FxDeltaVolSurfaceBuilder {
 }
 
 impl FxDeltaVolSurfaceBuilder {
-    /// Set the forward delta convention (`FxDeltaConvention::ForwardUnadjusted`).
-    ///
-    /// # Arguments
-    ///
-    /// * `convention` - Forward delta convention governing wing strikes.
-    #[must_use]
-    pub fn delta_convention(mut self, convention: FxDeltaConvention) -> Self {
-        self.delta_convention = Some(convention);
-        self
-    }
-
-    /// Set the at-the-money convention (`FxAtmConvention::DeltaNeutralStraddle`).
-    ///
-    /// # Arguments
-    ///
-    /// * `convention` - ATM strike definition.
-    #[must_use]
-    pub fn atm_convention(mut self, convention: FxAtmConvention) -> Self {
-        self.atm_convention = Some(convention);
-        self
-    }
-
-    /// Set the butterfly convention (`FxButterflyConvention::Smile`).
-    ///
-    /// # Arguments
-    ///
-    /// * `convention` - Arithmetic smile butterfly quote definition.
-    #[must_use]
-    pub fn butterfly_convention(mut self, convention: FxButterflyConvention) -> Self {
-        self.butterfly_convention = Some(convention);
-        self
-    }
-
     /// Set the strictly increasing positive expiry times in years.
     ///
     /// # Arguments
@@ -162,7 +119,7 @@ impl FxDeltaVolSurfaceBuilder {
         self
     }
 
-    /// Validate all required conventions, arrays, and implied wing volatilities and build [`FxDeltaVolSurface`].
+    /// Validate all required arrays and implied wing volatilities and build [`FxDeltaVolSurface`].
     ///
     /// # Errors
     ///
@@ -174,15 +131,6 @@ impl FxDeltaVolSurfaceBuilder {
         FxDeltaVolSurface::from_params(FxDeltaVolSurfaceParams {
             id: self.id,
             pair: self.pair,
-            delta_convention: self
-                .delta_convention
-                .ok_or_else(|| missing("delta_convention"))?,
-            atm_convention: self
-                .atm_convention
-                .ok_or_else(|| missing("atm_convention"))?,
-            butterfly_convention: self
-                .butterfly_convention
-                .ok_or_else(|| missing("butterfly_convention"))?,
             expiries: self.expiries.ok_or_else(|| missing("expiries"))?,
             atm_vols: self.atm_vols.ok_or_else(|| missing("atm_vols"))?,
             rr_25d: self.rr_25d.ok_or_else(|| missing("rr_25d"))?,
@@ -198,23 +146,24 @@ impl FxDeltaVolSurfaceBuilder {
 ///
 /// Stores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,
 /// 25-delta arithmetic smile butterfly, optional 10-delta wings) together with
-/// explicit currency pair, quote profile conventions, and optional [`VolatilityClock`].
-/// Models-layer functions perform delta conversion and volatility evaluation.
+/// an explicit currency pair and optional [`VolatilityClock`]. Models-layer
+/// functions perform delta conversion and volatility evaluation.
+///
+/// The quote profile is fixed: wing deltas are premium-unadjusted forward
+/// deltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral
+/// straddle, and butterflies are arithmetic smile butterflies
+/// (`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another
+/// convention must be converted before construction.
 ///
 /// # Examples
 ///
 /// ```rust
 /// use finstack_quant_core::currency::Currency;
-/// use finstack_quant_core::market_data::surfaces::{
-///     FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-/// };
+/// use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
 /// use finstack_quant_core::money::fx::CurrencyPair;
 ///
 /// let pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;
 /// let surface = FxDeltaVolSurface::builder("EURUSD-DELTA-VOL", pair)
-///     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-///     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-///     .butterfly_convention(FxButterflyConvention::Smile)
 ///     .expiries(&[0.25, 0.5, 1.0])
 ///     .atm_vols(&[0.08, 0.085, 0.09])
 ///     .rr_25d(&[0.01, 0.012, 0.015])
@@ -233,12 +182,6 @@ pub struct FxDeltaVolSurface {
     id: CurveId,
     /// Currency pair (`base/quote`) matching quoted FX forward orientation.
     pair: CurrencyPair,
-    /// Delta convention governing wing delta-to-strike conversion.
-    delta_convention: FxDeltaConvention,
-    /// At-the-money strike convention.
-    atm_convention: FxAtmConvention,
-    /// Butterfly quote convention.
-    butterfly_convention: FxButterflyConvention,
     /// Expiry times in years (strictly increasing, all positive).
     expiries: Vec<f64>,
     /// ATM delta-neutral straddle vols per expiry.
@@ -264,12 +207,6 @@ struct FxDeltaVolSurfaceWire {
     id: CurveId,
     /// Currency pair (`base/quote`) matching quoted FX forward orientation.
     pair: CurrencyPair,
-    /// Delta convention governing wing delta-to-strike conversion.
-    delta_convention: FxDeltaConvention,
-    /// At-the-money strike convention.
-    atm_convention: FxAtmConvention,
-    /// Butterfly quote convention.
-    butterfly_convention: FxButterflyConvention,
     /// Expiry times in years.
     expiries: Vec<f64>,
     /// ATM delta-neutral straddle vols per expiry.
@@ -294,9 +231,6 @@ impl TryFrom<FxDeltaVolSurfaceWire> for FxDeltaVolSurface {
         Self::from_params(FxDeltaVolSurfaceParams {
             id: raw.id,
             pair: raw.pair,
-            delta_convention: raw.delta_convention,
-            atm_convention: raw.atm_convention,
-            butterfly_convention: raw.butterfly_convention,
             expiries: raw.expiries,
             atm_vols: raw.atm_vols,
             rr_25d: raw.rr_25d,
@@ -320,9 +254,6 @@ impl FxDeltaVolSurface {
         FxDeltaVolSurfaceBuilder {
             id: id.into(),
             pair,
-            delta_convention: None,
-            atm_convention: None,
-            butterfly_convention: None,
             expiries: None,
             atm_vols: None,
             rr_25d: None,
@@ -337,7 +268,7 @@ impl FxDeltaVolSurface {
     ///
     /// # Arguments
     ///
-    /// * `params` - Complete FX delta quote profile, expiry/quote vectors, and optional clock.
+    /// * `params` - Identifier, pair, expiry/quote vectors, and optional clock.
     ///
     /// # Errors
     ///
@@ -363,9 +294,6 @@ impl FxDeltaVolSurface {
         Ok(Self {
             id: params.id,
             pair,
-            delta_convention: params.delta_convention,
-            atm_convention: params.atm_convention,
-            butterfly_convention: params.butterfly_convention,
             expiries: params.expiries,
             atm_vols: params.atm_vols,
             rr_25d: params.rr_25d,
@@ -423,24 +351,6 @@ impl FxDeltaVolSurface {
     #[inline]
     pub fn quote_type(&self) -> VolQuoteType {
         VolQuoteType::BlackLognormal
-    }
-
-    /// Delta convention governing delta-to-strike inversion (`forward_unadjusted`).
-    #[inline]
-    pub const fn delta_convention(&self) -> FxDeltaConvention {
-        self.delta_convention
-    }
-
-    /// At-the-money strike convention (`delta_neutral_straddle`).
-    #[inline]
-    pub const fn atm_convention(&self) -> FxAtmConvention {
-        self.atm_convention
-    }
-
-    /// Butterfly quote convention (`smile`: wing average minus ATM).
-    #[inline]
-    pub const fn butterfly_convention(&self) -> FxButterflyConvention {
-        self.butterfly_convention
     }
 
     /// Optional volatility clock recording the date-to-expiry basis.

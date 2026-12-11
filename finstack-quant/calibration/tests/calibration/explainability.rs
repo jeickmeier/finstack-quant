@@ -3,6 +3,7 @@
 //! canonical captures explainability traces at the per-step report level.
 
 use crate::calibration::calibration_support as cal_utils;
+use finstack_quant_calibration::CalibrationConfig;
 use finstack_quant_calibration::api::engine;
 use finstack_quant_calibration::api::schema::{
     CalibrationEnvelope, CalibrationPlan, CalibrationStep, ForwardCurveParams, StepParams,
@@ -10,7 +11,6 @@ use finstack_quant_calibration::api::schema::{
 use finstack_quant_calibration::quotes::MarketQuote;
 use finstack_quant_calibration::quotes::RateQuote;
 use finstack_quant_calibration::quotes::{Pillar, QuoteId};
-use finstack_quant_calibration::{CalibrationConfig, CalibrationMethod};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::create_date;
@@ -85,9 +85,6 @@ fn explanation_not_computed_by_default() {
                 base_date,
                 index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
                 discount_curve_id: CurveId::from("USD-OIS"),
-                method: CalibrationMethod::GlobalSolve {
-                    use_analytical_jacobian: false,
-                },
                 interpolation: Default::default(),
                 extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
                 conventions: Default::default(),
@@ -145,9 +142,6 @@ fn explanation_is_present_when_enabled() {
                 base_date,
                 index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
                 discount_curve_id: CurveId::from("USD-OIS"),
-                method: CalibrationMethod::GlobalSolve {
-                    use_analytical_jacobian: false,
-                },
                 interpolation: Default::default(),
                 extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
                 conventions: Default::default(),

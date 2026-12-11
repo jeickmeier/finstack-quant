@@ -4116,11 +4116,6 @@ Maps reference entities to ISDA SIMM credit qualifying buckets.
 See ISDA SIMM v2.6 Table 2.
 """
 
-StatementNumericMode: TypeAlias = Literal["float64"]
-"""
-Numeric mode used for evaluation.
-"""
-
 class StatementProceedsSweepSpec(TypedDict):
     """
     Statement-level event-driven mandatory proceeds sweep specification.
@@ -7766,10 +7761,6 @@ class StatementEvalStats(TypedDict):
     num_periods: int
     """
     Number of periods evaluated
-    """
-    numeric_mode: NotRequired[StatementNumericMode]
-    """
-    Numeric mode used for evaluation
     """
     parallel: NotRequired[bool]
     """
@@ -11607,7 +11598,6 @@ __all__ = [
     "SimmCreditSector",
     "SpringingCondition",
     "StatementEvalStats",
-    "StatementNumericMode",
     "StatementProceedsSweepSpec",
     "StatementResult",
     "StepUpCouponSpec",

@@ -15,10 +15,7 @@ from finstack_quant.statements._capital_structure import CapitalStructureCashflo
 from finstack_quant.statements._checks import CheckReport, CheckSuiteSpec
 from finstack_quant.statements._monte_carlo import MonteCarloConfig, MonteCarloResults
 from finstack_quant.statements._rollup import RollupSpec
-from finstack_quant.statements._types.model import (
-    FinancialModelSpec,
-    NumericMode,
-)
+from finstack_quant.statements._types.model import FinancialModelSpec
 from finstack_quant._wire.statements import PricingFlowSelection
 
 class StatementResult(_FactoryOnly):
@@ -714,23 +711,6 @@ class StatementResult(_FactoryOnly):
         -------
         list[dict[str, Any]]
             One dict per recorded warning.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def numeric_mode(self) -> NumericMode:
-        """
-        Numeric mode stamped into the result envelope (policy visibility).
-
-        Returns
-        -------
-        NumericMode
-            Always ``NumericMode.FLOAT64`` today; the reserved decimal mode
-            exists only so persisted payloads can evolve.
 
         Notes
         -----

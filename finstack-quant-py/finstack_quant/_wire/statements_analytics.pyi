@@ -5383,8 +5383,10 @@ class ExposureDict(TypedDict):
     """
     segments: NotRequired[list[str]]
     """
-    Segment keys for portfolio aggregation (product type, geography, rating
-    bucket, etc.). Empty vec means "unclassified". Default empty.
+    Caller tagging metadata (product type, geography, rating bucket,
+    etc.), passed through unchanged. No staging or ECL calculation reads
+    it, and nothing aggregates by it. Empty vec means "unclassified".
+    Default empty.
     """
     undrawn: NotRequired[float]
     """

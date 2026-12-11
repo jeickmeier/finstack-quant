@@ -225,7 +225,6 @@ impl Evaluator {
                 eval_time_ms: None,
                 num_nodes: model.nodes.len(),
                 num_periods: model.periods.len(),
-                numeric_mode: crate::evaluator::NumericMode::Float64,
                 parallel: false,
                 warnings: all_warnings,
             },

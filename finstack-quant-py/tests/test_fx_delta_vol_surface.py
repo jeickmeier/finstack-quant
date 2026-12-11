@@ -33,9 +33,6 @@ def _example_surface(*, with_10d: bool = False) -> FxDeltaVolSurface:
             atm,
             rr_25d,
             bf_25d,
-            delta_convention="forward_unadjusted",
-            atm_convention="delta_neutral_straddle",
-            butterfly_convention="smile",
             rr_10d=[0.018, 0.020, 0.024],
             bf_10d=[0.010, 0.011, 0.013],
         )
@@ -46,31 +43,19 @@ def _example_surface(*, with_10d: bool = False) -> FxDeltaVolSurface:
         atm,
         rr_25d,
         bf_25d,
-        delta_convention="forward_unadjusted",
-        atm_convention="delta_neutral_straddle",
-        butterfly_convention="smile",
     )
 
 
-@pytest.mark.parametrize("missing", ["delta_convention", "atm_convention", "butterfly_convention"])
-def test_constructor_requires_each_fx_quote_convention(missing: str) -> None:
-    conventions = {
-        "delta_convention": "forward_unadjusted",
-        "atm_convention": "delta_neutral_straddle",
-        "butterfly_convention": "smile",
-    }
-    del conventions[missing]
-    with pytest.raises(TypeError, match=missing):
-        FxDeltaVolSurface("FX", "EUR/USD", [1.0], [0.10], [0.01], [0.002], **conventions)  # type: ignore[arg-type]
+@pytest.mark.parametrize("field", ["delta_convention", "atm_convention", "butterfly_convention"])
+def test_constructor_rejects_removed_convention_keywords(field: str) -> None:
+    with pytest.raises(TypeError, match=field):
+        FxDeltaVolSurface("FX", "EUR/USD", [1.0], [0.10], [0.01], [0.002], **{field: "x"})  # type: ignore[arg-type]
 
 
 def test_construction_and_accessors() -> None:
     surface = _example_surface()
     assert surface.id == "EURUSD-DELTA-VOL"
     assert surface.pair == "EUR/USD"
-    assert surface.delta_convention == "forward_unadjusted"
-    assert surface.atm_convention == "delta_neutral_straddle"
-    assert surface.butterfly_convention == "smile"
     assert surface.quote_type == "black_lognormal"
     assert surface.expiry_clock is None
     assert surface.expiries == [0.25, 0.5, 1.0]
@@ -90,9 +75,6 @@ def test_construction_and_accessors() -> None:
         [0.09],
         [0.01],
         [0.002],
-        delta_convention="forward_unadjusted",
-        atm_convention="delta_neutral_straddle",
-        butterfly_convention="smile",
         expiry_clock=VolatilityClock(dt.date(2025, 1, 15), DayCount.ACT_365F, DayCountContext()),
     )
     assert pair_surface.pair == "EUR/USD"
@@ -116,9 +98,6 @@ def test_rr_bf_10d_consistency_required() -> None:
             [0.08, 0.085],
             [0.01, 0.012],
             [0.005, 0.006],
-            delta_convention="forward_unadjusted",
-            atm_convention="delta_neutral_straddle",
-            butterfly_convention="smile",
             rr_10d=[0.018, 0.020],
         )
 
@@ -132,9 +111,6 @@ def test_rejects_unknown_kwarg() -> None:
             [0.08],
             [0.01],
             [0.005],
-            delta_convention="forward_unadjusted",
-            atm_convention="delta_neutral_straddle",
-            butterfly_convention="smile",
             unknown_option=123,  # type: ignore[call-arg]
         )
 

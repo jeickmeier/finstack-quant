@@ -363,20 +363,6 @@ impl Default for ForwardCurveSolveConfig {
     }
 }
 
-/// Selected side of the market snapshot.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum MarketQuoteSide {
-    /// Mid-market observations.
-    #[default]
-    Mid,
-    /// Executable bid-side observations.
-    Bid,
-    /// Executable ask-side observations.
-    Ask,
-}
-
 /// Audit metadata and freshness policy for calibration inputs.
 ///
 /// The snapshot age is `as_of_timestamp - snapshot_timestamp`. Both instants
@@ -394,8 +380,6 @@ pub struct MarketFreshnessPolicy {
     /// clock when it submits the envelope). Required with `snapshot_timestamp`
     /// and `max_age_seconds`.
     pub as_of_timestamp: Option<String>,
-    /// Market side represented by quote values in the envelope.
-    pub quote_side: MarketQuoteSide,
 }
 
 fn parse_rfc3339(
@@ -459,7 +443,6 @@ fn market_freshness_is_default(policy: &MarketFreshnessPolicy) -> bool {
     policy.snapshot_timestamp.is_none()
         && policy.max_age_seconds.is_none()
         && policy.as_of_timestamp.is_none()
-        && policy.quote_side == MarketQuoteSide::Mid
 }
 
 /// Global configuration for the calibration subsystem.
@@ -926,7 +909,6 @@ mod tests {
             snapshot_timestamp: Some("2020-01-01T00:00:00Z".to_string()),
             max_age_seconds: Some(3600),
             as_of_timestamp: as_of.map(str::to_string),
-            quote_side: MarketQuoteSide::Mid,
         };
 
         let fresh = policy(Some("2020-01-01T01:00:00Z"));

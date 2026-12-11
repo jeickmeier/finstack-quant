@@ -332,7 +332,7 @@ export default [
     "path": "#/$defs/d_24b4bd8fabf71247af0b/properties/pool_type",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/agency_mbs_passthrough.schema.json#/$defs/AgencyMbsPassthrough/properties/pool_type",
     "default": "generic",
-    "description": "Pool type (generic or specified).",
+    "description": "Pool type label (generic or specified). Informational only: no\npricing, prepayment or metric calculation reads it.",
     "ref": "#/$defs/PoolType",
     "resolvedRef": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/agency_mbs_passthrough.schema.json#/$defs/PoolType"
   },
@@ -3256,7 +3256,7 @@ export default [
   {
     "path": "#/$defs/d_ea5d5772cdbfb257081b",
     "source": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/agency_mbs_passthrough.schema.json#/$defs/PoolType",
-    "description": "Pool type classification.\n\nDistinguishes between generic (TBA-eligible) pools and specified pools\nwith known characteristics."
+    "description": "Pool type classification.\n\nLabels a pool as generic (TBA-eligible) or specified. The label is\ninformational metadata carried with the instrument: pricing, prepayment\nand metrics treat both variants identically."
   },
   {
     "path": "#/$defs/d_ea5d5772cdbfb257081b/oneOf/0",

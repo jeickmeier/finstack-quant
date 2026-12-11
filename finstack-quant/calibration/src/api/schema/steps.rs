@@ -242,6 +242,11 @@ pub struct DiscountCurveParams {
 }
 
 /// Parameters for forward curve calibration step.
+///
+/// Forward curves are always fitted by a simultaneous global solve with a
+/// finite-difference Jacobian: contractual off-grid reset intervals couple
+/// adjacent rates through projection discount factors, so a sequential
+/// bootstrap cannot preserve their quote meaning.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -263,14 +268,6 @@ pub struct ForwardCurveParams {
     pub index_tenor: Option<Tenor>,
     /// Identifier for the discount curve to use.
     pub discount_curve_id: CurveId,
-    /// Calibration method to use.
-    ///
-    /// Forward curves require [`CalibrationMethod::GlobalSolve`], which is the
-    /// default (finite-difference Jacobian). Sequential bootstrap is rejected
-    /// because contractual off-grid reset intervals couple adjacent rates
-    /// through projection discount factors.
-    #[serde(default = "default_forward_method")]
-    pub method: CalibrationMethod,
     /// Interpolation style for the constructed forward curve's projection factors.
     ///
     /// Defaults to log-linear factor interpolation (`log_linear`). All five
@@ -390,12 +387,6 @@ pub struct InflationCurveParams {
     pub interpolation: InterpStyle,
     /// Explicit scalar CPI tail policy, applied without lag or normalization.
     pub extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy,
-}
-
-pub(super) fn default_forward_method() -> CalibrationMethod {
-    CalibrationMethod::GlobalSolve {
-        use_analytical_jacobian: false,
-    }
 }
 
 pub(super) fn default_interp_log_linear() -> InterpStyle {

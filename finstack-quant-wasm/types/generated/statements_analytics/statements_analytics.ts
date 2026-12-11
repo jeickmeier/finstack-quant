@@ -5082,8 +5082,10 @@ export interface Exposure {
    */
   remaining_maturity_years: number;
   /**
-   * Segment keys for portfolio aggregation (product type, geography, rating
-   * bucket, etc.). Empty vec means "unclassified". Default empty.
+   * Caller tagging metadata (product type, geography, rating bucket,
+   * etc.), passed through unchanged. No staging or ECL calculation reads
+   * it, and nothing aggregates by it. Empty vec means "unclassified".
+   * Default empty.
    */
   segments?: string[];
   /**

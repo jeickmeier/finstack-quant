@@ -4,7 +4,6 @@ use crate::CalibrationReport;
 use crate::api::schema::ForwardCurveParams;
 use crate::build::prepared::PreparedQuote;
 use crate::config::CalibrationConfig;
-use crate::config::CalibrationMethod;
 use crate::quotes::MarketQuote;
 use crate::quotes::RateQuote;
 use crate::solver::global;
@@ -147,29 +146,10 @@ impl ForwardCurveTarget {
 
         let success_tolerance = config.forward_curve.validation_tolerance;
 
-        if matches!(params.method, CalibrationMethod::Bootstrap) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Forward curve {} requires CalibrationMethod::GlobalSolve because \
-                 DF-chained reset intervals are solved simultaneously; Bootstrap \
-                 is sequential and cannot preserve off-grid reset-date quote meaning",
-                params.curve_id
-            )));
-        }
-
         // Fit piecewise segment continuous forwards parameterizing positive
         // normalized projection factors simultaneously over all quote pillars.
-        let (curve, mut report) = global::optimize(
-            &target,
-            &prepared_quotes,
-            &config,
-            success_tolerance,
-            matches!(
-                params.method,
-                CalibrationMethod::GlobalSolve {
-                    use_analytical_jacobian: true
-                }
-            ),
-        )?;
+        let (curve, mut report) =
+            global::optimize(&target, &prepared_quotes, &config, success_tolerance, false)?;
         let observations = target.projected_benchmark_rates(&curve, &prepared_quotes)?;
         report = crate::validation::attach_validation_result(
             report,
@@ -589,24 +569,19 @@ mod tests {
         }
     }
 
-    /// A forward step that omits `method` must default to the only method the
-    /// forward target accepts, not to a bootstrap it rejects at solve time.
+    /// Forward steps are always global solves; a `method` key is rejected.
     #[test]
-    fn forward_params_default_to_global_solve() {
-        let params: ForwardCurveParams = serde_json::from_value(serde_json::json!({
+    fn forward_params_reject_a_method_key() {
+        let err = serde_json::from_value::<ForwardCurveParams>(serde_json::json!({
             "curve_id": "USD-SOFR-3M",
             "currency": "USD",
             "base_date": "2025-01-15",
             "index_tenor": {"count": 3, "unit": "months"},
             "discount_curve_id": "USD-OIS",
+            "method": "bootstrap",
         }))
-        .expect("forward params without method parse");
-        assert_eq!(
-            params.method,
-            CalibrationMethod::GlobalSolve {
-                use_analytical_jacobian: false
-            }
-        );
+        .expect_err("method is not a forward step field");
+        assert!(err.to_string().contains("method"), "{err}");
     }
 
     #[test]
@@ -931,9 +906,6 @@ mod tests {
             base_date,
             index_tenor: Some(Tenor::quarterly()),
             discount_curve_id: CurveId::new("USD-OIS"),
-            method: CalibrationMethod::GlobalSolve {
-                use_analytical_jacobian: false,
-            },
             interpolation: InterpStyle::Linear,
             extrapolation: ExtrapolationPolicy::Extend,
             conventions: crate::RatesStepConventions {
@@ -1012,9 +984,6 @@ mod tests {
                 base_date,
                 index_tenor: Some(Tenor::quarterly()),
                 discount_curve_id: CurveId::new("USD-OIS"),
-                method: CalibrationMethod::GlobalSolve {
-                    use_analytical_jacobian: false,
-                },
                 interpolation: InterpStyle::Linear,
                 extrapolation: ExtrapolationPolicy::Extend,
                 conventions: crate::RatesStepConventions {
@@ -1105,9 +1074,6 @@ mod tests {
                     base_date,
                     index_tenor: (contract == "CME:ED").then(Tenor::quarterly),
                     discount_curve_id: CurveId::new("USD-OIS"),
-                    method: CalibrationMethod::GlobalSolve {
-                        use_analytical_jacobian: false,
-                    },
                     interpolation: InterpStyle::Linear,
                     extrapolation: ExtrapolationPolicy::Extend,
                     conventions: crate::RatesStepConventions {

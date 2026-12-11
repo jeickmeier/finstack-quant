@@ -455,9 +455,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -552,7 +550,7 @@
   },
   {
     "source": "finstack-quant/calibration/examples/market_bootstrap/02_usd_3m_forward_curve.json",
-    "sha256": "7c5c8a6111121d879a1ba43c4df4cebcd1ab17ad8c315ae1bd32f3c90a8ceb60",
+    "sha256": "eccc90fd59ea928583b580f933e8ab96893866df96a0bcb3da406aed272938dd",
     "input": {
       "$schema": "../../schemas/calibration/1/calibration.schema.json",
       "schema": "finstack_quant.calibration/1",
@@ -609,11 +607,6 @@
               "unit": "months"
             },
             "discount_curve_id": "USD-OIS",
-            "method": {
-              "global_solve": {
-                "use_analytical_jacobian": false
-              }
-            },
             "interpolation": "cubic_hermite",
             "extrapolation": "extend",
             "conventions": {
@@ -1128,12 +1121,7 @@
                       "unit": "months"
                     },
                     "interpolation": "cubic_hermite",
-                    "kind": "forward",
-                    "method": {
-                      "global_solve": {
-                        "use_analytical_jacobian": false
-                      }
-                    }
+                    "kind": "forward"
                   },
                   "calibration_config": {
                     "compute_diagnostics": false,
@@ -1319,9 +1307,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -2351,9 +2337,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -3372,9 +3356,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -4592,9 +4574,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -5810,9 +5790,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -6049,7 +6027,7 @@
   },
   {
     "source": "finstack-quant/calibration/examples/market_bootstrap/07_swaption_vol_surface.json",
-    "sha256": "0e0dcf7f1e82e4caad66a8062cc91a12b02b44dda7d4e6add9fcee476ee575f2",
+    "sha256": "21f6d2590b8b9e7b6a37c4545466537969ad297d097303d0f511fcf5cc5ed13b",
     "input": {
       "$schema": "../../schemas/calibration/1/calibration.schema.json",
       "schema": "finstack_quant.calibration/1",
@@ -6135,11 +6113,6 @@
               "unit": "months"
             },
             "discount_curve_id": "USD-OIS",
-            "method": {
-              "global_solve": {
-                "use_analytical_jacobian": false
-              }
-            },
             "interpolation": "linear",
             "extrapolation": "extend",
             "conventions": {
@@ -6998,12 +6971,7 @@
                       "unit": "months"
                     },
                     "interpolation": "linear",
-                    "kind": "forward",
-                    "method": {
-                      "global_solve": {
-                        "use_analytical_jacobian": false
-                      }
-                    }
+                    "kind": "forward"
                   },
                   "calibration_config": {
                     "compute_diagnostics": false,
@@ -7295,9 +7263,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -8236,9 +8202,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -8570,9 +8534,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -8769,9 +8731,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -9042,9 +9002,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -10210,9 +10168,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"
@@ -10852,9 +10808,7 @@
           "validation_passed": true,
           "convergence_reason": "Plan execution completed",
           "metadata": {
-            "bid_ask_validation": "not_applicable_single_side_quote_schema",
             "market_freshness_status": "unverified",
-            "market_quote_side": "mid",
             "raw_residuals": "retained_in_step_reports",
             "solver_tolerance": "1.00e-12",
             "type": "plan_execution"

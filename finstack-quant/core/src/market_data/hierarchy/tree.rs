@@ -1,7 +1,5 @@
 //! Core [`MarketDataHierarchy`] tree types and path validation.
 
-use super::HierarchyBuilder;
-
 use crate::contract::{LoadLimits, deserialize_json_value, parse_json_value};
 use crate::market_data::bumps::MarketDataTarget;
 use crate::{FxHashMap, FxHashSet};
@@ -33,26 +31,6 @@ pub(crate) fn validate_tag_key(key: &str) -> crate::Result<()> {
         ));
     }
     Ok(())
-}
-
-/// Parse a `/`-separated hierarchy path into its non-blank segments.
-pub(crate) fn parse_path(path: &str) -> crate::Result<Vec<String>> {
-    if path.is_empty() {
-        return Err(crate::Error::Validation(
-            "Hierarchy paths must not be empty".to_string(),
-        ));
-    }
-
-    let segments: Vec<String> = path.split('/').map(String::from).collect();
-    for segment in &segments {
-        validate_segment(segment).map_err(|_| {
-            crate::Error::Validation(format!(
-                "Hierarchy path '{path}' must not contain empty or whitespace-only segments"
-            ))
-        })?;
-    }
-
-    Ok(segments)
 }
 
 /// Parse a strict UTF-8 contract JSON document with duplicate-key and container-depth checks.
@@ -132,11 +110,6 @@ pub struct HierarchyNode {
 }
 
 impl HierarchyNode {
-    /// Create an empty node.
-    fn new() -> Self {
-        Self::default()
-    }
-
     /// Tags attached to this node (key-value metadata).
     #[must_use]
     pub fn tags(&self) -> &IndexMap<String, String> {
@@ -166,37 +139,6 @@ impl HierarchyNode {
     #[must_use]
     pub fn targets(&self) -> &[MarketDataTarget] {
         &self.targets
-    }
-
-    /// Mutable lookup of a direct child node by exact segment name.
-    fn child_mut(&mut self, name: &str) -> Option<&mut HierarchyNode> {
-        self.children
-            .iter_mut()
-            .find(|entry| entry.name == name)
-            .map(|entry| &mut entry.node)
-    }
-
-    /// Set a tag on this node.
-    pub(crate) fn set_tag(&mut self, key: impl Into<String>, value: impl Into<String>) {
-        self.tags.insert(key.into(), value.into());
-    }
-
-    /// Get or create a child node by exact name, preserving insertion order.
-    pub(crate) fn get_or_create_child(&mut self, name: &str) -> &mut HierarchyNode {
-        if let Some(pos) = self.children.iter().position(|entry| entry.name == name) {
-            return &mut self.children[pos].node;
-        }
-        self.children.push(HierarchyNodeEntry {
-            name: name.to_string(),
-            node: HierarchyNode::new(),
-        });
-        let last = self.children.len() - 1;
-        &mut self.children[last].node
-    }
-
-    /// Append a typed market-data target to this node.
-    pub(crate) fn add_target(&mut self, target: MarketDataTarget) {
-        self.targets.push(target);
     }
 }
 
@@ -230,12 +172,6 @@ impl<'de> Deserialize<'de> for MarketDataHierarchy {
 }
 
 impl MarketDataHierarchy {
-    /// Start building a hierarchy with the fluent builder API.
-    #[must_use]
-    pub fn builder() -> HierarchyBuilder {
-        HierarchyBuilder::new()
-    }
-
     /// Ordered root entries at the top level of the hierarchy.
     #[must_use]
     pub fn roots(&self) -> &[HierarchyNodeEntry] {
@@ -262,63 +198,7 @@ impl MarketDataHierarchy {
         Some(current)
     }
 
-    /// Mutable lookup or creation helper for root entries.
-    pub(crate) fn get_or_create_root_mut(&mut self, name: &str) -> &mut HierarchyNode {
-        if let Some(pos) = self.roots.iter().position(|entry| entry.name == name) {
-            return &mut self.roots[pos].node;
-        }
-        self.roots.push(HierarchyNodeEntry {
-            name: name.to_string(),
-            node: HierarchyNode::new(),
-        });
-        let last = self.roots.len() - 1;
-        &mut self.roots[last].node
-    }
-
-    /// Mutable lookup by exact segment path.
-    pub(crate) fn get_node_mut(&mut self, path: &[String]) -> Option<&mut HierarchyNode> {
-        let mut path_iter = path.iter();
-        let root_name = path_iter.next()?;
-        let mut current = self
-            .roots
-            .iter_mut()
-            .find(|entry| entry.name == *root_name)
-            .map(|entry| &mut entry.node)?;
-        for segment in path_iter {
-            current = current.child_mut(segment)?;
-        }
-        Some(current)
-    }
-
-    /// Deserialize a hierarchy from UTF-8 JSON with duplicate-key, nesting-depth,
-    /// and structural validation.
-    ///
-    /// # Arguments
-    ///
-    /// * `json` - Canonical JSON representation of a [`MarketDataHierarchy`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::Error::Validation`] if the JSON contains duplicate object
-    /// or tag keys, exceeds contract resource/depth limits, has unknown fields,
-    /// or violates hierarchy structural invariants.
-    pub fn from_json(json: &str) -> crate::Result<Self> {
-        parse_contract_json(json)
-    }
-
-    /// Serialize the hierarchy to pretty JSON.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::Error::Validation`] if JSON serialization fails.
-    pub fn to_json(&self) -> crate::Result<String> {
-        serde_json::to_string_pretty(self).map_err(|err| {
-            crate::Error::Validation(format!("Failed to serialize hierarchy: {err}"))
-        })
-    }
-
-    /// Validate structural hierarchy invariants; run by deserialization and by
-    /// [`HierarchyBuilder::build`].
+    /// Validate structural hierarchy invariants; run by deserialization.
     ///
     /// A valid hierarchy has non-blank node names without `'/'`, unique sibling
     /// names at every level, non-blank tag keys, valid [`MarketDataTarget`]

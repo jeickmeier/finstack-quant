@@ -359,7 +359,12 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxBar
                     request.bumps,
                 )?
             }
-            finstack_quant_valuations_core::instruments::OptionGreekKind::Theta => {}
+            finstack_quant_valuations_core::instruments::OptionGreekKind::Theta => {
+                return Err(crate::market_inputs::theta_not_an_option_greek(
+                    "FxBarrierOption",
+                    self.id.as_str(),
+                ));
+            }
         }
         Ok(greeks)
     }

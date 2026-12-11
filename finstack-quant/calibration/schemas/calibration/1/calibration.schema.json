@@ -421,15 +421,6 @@
             "kind": {
               "const": "forward",
               "type": "string"
-            },
-            "method": {
-              "$ref": "#/$defs/CalibrationMethod",
-              "default": {
-                "global_solve": {
-                  "use_analytical_jacobian": false
-                }
-              },
-              "description": "Calibration method to use.\n\nForward curves require [`CalibrationMethod::GlobalSolve`], which is the\ndefault (finite-difference Jacobian). Sequential bootstrap is rejected\nbecause contractual off-grid reset intervals couple adjacent rates\nthrough projection discount factors."
             }
           },
           "required": [
@@ -2074,16 +2065,6 @@
       ],
       "type": "object"
     },
-    "FxAtmConvention": {
-      "const": "delta_neutral_straddle",
-      "description": "At-the-money strike convention on [`FxDeltaVolSurface`].",
-      "type": "string"
-    },
-    "FxButterflyConvention": {
-      "const": "smile",
-      "description": "Butterfly quote convention on [`FxDeltaVolSurface`].",
-      "type": "string"
-    },
     "FxConfig": {
       "additionalProperties": false,
       "description": "Configuration for [`FxMatrix`](crate::money::fx::FxMatrix) behaviour\n(record CORE-CONVENTIONS-013 #5, resolution O9).\n\nThe routing choice is explicit: there is no default pivot and no default\nconfiguration. `cache_capacity` may be omitted on the wire and then takes\nthe operational default.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::fx::FxConfig;\n\nassert_eq!(FxConfig::new(Some(Currency::USD)).pivot_currency, Some(Currency::USD));\nassert!(serde_json::from_str::<FxConfig>(\"{}\").is_err());\nlet direct: FxConfig = serde_json::from_str(r#\"{\"pivot_currency\": null}\"#)?;\nassert_eq!(direct.pivot_currency, None);\n# Ok::<(), serde_json::Error>(())\n```",
@@ -2111,11 +2092,6 @@
         "pivot_currency"
       ],
       "type": "object"
-    },
-    "FxSurfaceDeltaConvention": {
-      "const": "forward_unadjusted",
-      "description": "Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.",
-      "type": "string"
     },
     "HazardCalibrationInput": {
       "additionalProperties": false,
@@ -3664,10 +3640,6 @@
           "additionalProperties": false,
           "description": "FX delta-vol surface.",
           "properties": {
-            "atm_convention": {
-              "$ref": "#/$defs/FxAtmConvention",
-              "description": "At-the-money strike convention."
-            },
             "atm_vols": {
               "description": "ATM delta-neutral straddle vols per expiry.",
               "items": {
@@ -3694,14 +3666,6 @@
                 "type": "number"
               },
               "type": "array"
-            },
-            "butterfly_convention": {
-              "$ref": "#/$defs/FxButterflyConvention",
-              "description": "Butterfly quote convention."
-            },
-            "delta_convention": {
-              "$ref": "#/$defs/FxSurfaceDeltaConvention",
-              "description": "Delta convention governing wing delta-to-strike conversion."
             },
             "expiries": {
               "description": "Expiry times in years.",
@@ -3759,9 +3723,6 @@
             "kind",
             "id",
             "pair",
-            "delta_convention",
-            "atm_convention",
-            "butterfly_convention",
             "expiries",
             "atm_vols",
             "rr_25d",
@@ -3862,11 +3823,6 @@
             "null"
           ]
         },
-        "quote_side": {
-          "$ref": "#/$defs/MarketQuoteSide",
-          "default": "mid",
-          "description": "Market side represented by quote values in the envelope."
-        },
         "snapshot_timestamp": {
           "default": null,
           "description": "RFC3339 timestamp at which the quote snapshot was captured.",
@@ -3877,26 +3833,6 @@
         }
       },
       "type": "object"
-    },
-    "MarketQuoteSide": {
-      "description": "Selected side of the market snapshot.",
-      "oneOf": [
-        {
-          "const": "mid",
-          "description": "Mid-market observations.",
-          "type": "string"
-        },
-        {
-          "const": "bid",
-          "description": "Executable bid-side observations.",
-          "type": "string"
-        },
-        {
-          "const": "ask",
-          "description": "Executable ask-side observations.",
-          "type": "string"
-        }
-      ]
     },
     "MarketScalar": {
       "description": "Single market observable that doesn't require a full curve.\n\nRepresents point-in-time market data like spot prices, spreads, or unitless\nparameters. Stored in [`MarketContext`](crate::market_data::context::MarketContext)\nalongside curves for simple lookups.\n\n# Use Cases\n\n- **Spot prices**: Equity spots, commodity prices, FX spots\n- **Recovery rates**: Credit recovery assumptions (unitless)\n- **Correlation parameters**: Equity-FX correlation, basis correlations\n- **Spreads**: Credit spreads, basis spreads (unitless or monetary)\n- **Multipliers**: Beta, vega notionals, adjustment factors\n\n# Examples\n\n```rust\nuse finstack_quant_core::market_data::scalars::MarketScalar;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n# fn main() -> finstack_quant_core::Result<()> {\n\n// Equity beta (unitless)\nlet beta = MarketScalar::unitless(1.2)?;\n\n// Spot price (with currency)\nlet spot = MarketScalar::price(Money::new(152.75, Currency::USD).expect(\"valid money fixture\"));\n\nassert!(beta.is_unitless());\nif let Some(m) = spot.get_price() {\n    assert_eq!(m.currency(), Currency::USD);\n}\n# Ok(())\n# }\n```",

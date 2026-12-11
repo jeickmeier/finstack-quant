@@ -2,7 +2,6 @@
 //!
 #![allow(clippy::expect_used, clippy::panic)]
 
-use super::TreePricerConfig;
 use super::bond_valuator::BondValuator;
 use super::tree_pricer::TreePricer;
 use crate::bond::types::{Bond, CallPut, CallPutSchedule};
@@ -226,7 +225,13 @@ fn test_windowed_call_lowers_pv_vs_endpoint_only_exercise() {
     // so the windowed callable PV must be <= the single-endpoint callable PV.
     let market_context = create_test_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
-    let pricer = TreePricer::with_config(TreePricerConfig::default());
+    let pricer = TreePricer::with_config(super::TreePricerConfig {
+        tree_steps: 200,
+        tree_model: super::TreeModelChoice::HoLee { sigma: 0.01 },
+        tree_discount_curve_id: None,
+        oas_quote_compounding: finstack_quant_core::math::Compounding::Continuous,
+        tree_compounding: finstack_quant_core::math::Compounding::Continuous,
+    });
 
     let mut single = create_test_bond();
     let mut call_put = CallPutSchedule::default();
@@ -529,7 +534,9 @@ fn direct_tree_price(bond: &Bond, tree_model: super::TreeModelChoice) -> f64 {
     super::TreePricer::with_config(super::TreePricerConfig {
         tree_steps: 100,
         tree_model,
-        ..super::TreePricerConfig::default()
+        tree_discount_curve_id: None,
+        oas_quote_compounding: finstack_quant_core::math::Compounding::Continuous,
+        tree_compounding: finstack_quant_core::math::Compounding::Continuous,
     })
     .price_at_oas(bond, &market, as_of, 0.0)
     .expect("direct tree price")
@@ -664,7 +671,8 @@ fn bond_bdt_tree_reads_bdt_sigma() {
         tree_steps: 100,
         tree_model: super::TreeModelChoice::BlackDermanToy { sigma: 0.20 },
         tree_compounding: finstack_quant_core::math::Compounding::Simple,
-        ..super::TreePricerConfig::default()
+        tree_discount_curve_id: None,
+        oas_quote_compounding: finstack_quant_core::math::Compounding::Continuous,
     })
     .price_at_oas(&bond, &market, as_of, 0.0)
     .expect("direct BDT price");

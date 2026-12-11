@@ -302,7 +302,7 @@ pub(super) fn build_vol_state(
 ) -> VolState {
     let make_model = |variance: f64| match vol_model {
         VolModelChoice::Sample => VolModel::Sample { variance },
-        VolModelChoice::Ewma { lambda } => VolModel::Ewma { lambda, variance },
+        VolModelChoice::Ewma { .. } => VolModel::Ewma { variance },
     };
     let factors = factor_variances
         .iter()

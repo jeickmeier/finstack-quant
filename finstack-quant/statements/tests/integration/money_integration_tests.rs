@@ -12,7 +12,6 @@ use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::evaluator::Evaluator;
-use finstack_quant_statements::evaluator::NumericMode;
 use finstack_quant_statements::types::NodeValueType;
 use finstack_quant_statements::types::{AmountOrScalar, ForecastSpec, NodeType};
 
@@ -389,7 +388,7 @@ fn test_lognormal_forecast_determinism() {
 // Results Metadata Tests
 
 #[test]
-fn test_results_metadata_includes_numeric_mode() {
+fn test_results_metadata_records_run_shape() {
     let model = {
         let mut model_builder = ModelBuilder::new("test");
         model_builder.periods("2025Q1..Q1", None).unwrap();
@@ -406,7 +405,6 @@ fn test_results_metadata_includes_numeric_mode() {
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
-    assert_eq!(results.meta.numeric_mode, NumericMode::Float64);
     assert!(!results.meta.parallel);
     assert!(results.meta.num_nodes > 0);
     assert!(results.meta.num_periods > 0);
@@ -706,15 +704,6 @@ fn test_node_value_type_serialization() {
     let json = serde_json::to_string(&scalar).unwrap();
     let deserialized: NodeValueType = serde_json::from_str(&json).unwrap();
     assert_eq!(scalar, deserialized);
-}
-
-// NumericMode Tests
-
-#[test]
-fn test_numeric_mode_serialization() {
-    let mode = NumericMode::Float64;
-    let json = serde_json::to_string(&mode).unwrap();
-    assert_eq!(json, r#""float64""#);
 }
 
 // Builder API Tests

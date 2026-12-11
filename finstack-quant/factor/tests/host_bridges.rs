@@ -13,7 +13,6 @@ use finstack_quant_factor::{FactorCovarianceMatrix, FactorId};
 fn vol_horizon_descriptor_round_trips_through_parse() {
     for horizon in [
         VolHorizon::OneStep,
-        VolHorizon::Unconditional,
         VolHorizon::NSteps(5),
         VolHorizon::years(0.25).expect("valid years"),
     ] {
@@ -24,7 +23,7 @@ fn vol_horizon_descriptor_round_trips_through_parse() {
     }
     assert_eq!(VolHorizon::NSteps(5).kind(), "n_steps");
     assert_eq!(VolHorizon::OneStep.kind(), "one_step");
-    assert_eq!(VolHorizon::Unconditional.kind(), "unconditional");
+    assert!(VolHorizon::parse("unconditional").is_err());
     assert_eq!(VolHorizon::Years(1.0).kind(), "years");
     assert!(VolHorizon::years(-1.0).is_err());
     assert!(VolHorizon::years(f64::NAN).is_err());

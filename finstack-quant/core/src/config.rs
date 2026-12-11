@@ -28,11 +28,9 @@
 //!
 //! ## Numeric mode
 //!
-//! The engine currently operates in a single numeric mode: `"f64"`.
-//! To make this explicit and avoid unnecessary function calls, the active mode
-//! is exposed as a constant: `NUMERIC_MODE_F64`. Future releases may introduce
-//! additional modes (e.g., alternative numeric strategies) or feature-gated switching; in that case
-//! the constant will remain stable and reflect the compile-time choice.
+//! The engine operates in one numeric mode, `"f64"`, exposed as the constant
+//! `NUMERIC_MODE_F64` and stamped into every [`ResultsMeta`] as an audit record
+//! that non-monetary arithmetic is `f64`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;

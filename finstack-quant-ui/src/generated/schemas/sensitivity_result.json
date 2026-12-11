@@ -131,11 +131,6 @@
       ],
       "type": "object"
     },
-    "d_07ccd5501efef381b26a": {
-      "const": "float64",
-      "description": "Numeric mode used for evaluation.",
-      "type": "string"
-    },
     "d_0a5999cddcebb0071355": {
       "description": "Severity level for a check finding, ordered from least to most severe.",
       "oneOf": [
@@ -2952,11 +2947,6 @@
           "minimum": 0,
           "type": "integer"
         },
-        "numeric_mode": {
-          "$ref": "#/$defs/d_07ccd5501efef381b26a",
-          "default": "float64",
-          "description": "Numeric mode used for evaluation"
-        },
         "parallel": {
           "default": false,
           "description": "Whether parallel evaluation was used",
@@ -3139,7 +3129,6 @@
           "meta": {
             "num_nodes": 1,
             "num_periods": 2,
-            "numeric_mode": "float64",
             "parallel": false
           },
           "node_value_types": {

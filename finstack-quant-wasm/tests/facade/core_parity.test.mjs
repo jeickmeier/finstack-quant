@@ -873,11 +873,7 @@ test('MarketContext keeps volatility registries namespace-local, rejects cross-f
   assert.equal(context.getDiscount('SHARED').id, 'SHARED');
   assert.equal(context.getSeries('SHARED').id, 'SHARED');
   context.insert(
-    new core.FxDeltaVolSurface('SHARED', 'EUR/USD', [1.0], [0.12], [0.01], [0.002], {
-      deltaConvention: 'forward_unadjusted',
-      atmConvention: 'delta_neutral_straddle',
-      butterflyConvention: 'smile',
-    })
+    new core.FxDeltaVolSurface('SHARED', 'EUR/USD', [1.0], [0.12], [0.01], [0.002], {})
   );
   assert.equal(context.getFxDeltaVolSurface('SHARED').id, 'SHARED');
   assert.throws(

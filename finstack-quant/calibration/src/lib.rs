@@ -152,8 +152,8 @@ mod test_support;
 /// Configuration types for calibration.
 pub use config::{
     CalibrationConfig, CalibrationMethod, DiscountCurveSolveConfig, ForwardCurveSolveConfig,
-    HazardCurveSolveConfig, InflationCurveSolveConfig, MarketFreshnessPolicy, MarketQuoteSide,
-    RatesStepConventions, ResidualWeightingScheme, VolSurfaceSolveConfig,
+    HazardCurveSolveConfig, InflationCurveSolveConfig, MarketFreshnessPolicy, RatesStepConventions,
+    ResidualWeightingScheme, VolSurfaceSolveConfig,
 };
 
 /// Solver configuration (Brent/Newton).

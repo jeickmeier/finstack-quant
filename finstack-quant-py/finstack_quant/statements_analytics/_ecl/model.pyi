@@ -67,7 +67,8 @@ class Exposure:
     ead_schedule : list[tuple[float, float]] | None
         Optional EAD amortisation profile as ``(time_years, ead)`` knots.
     segments : list[str]
-        Portfolio segment keys. Default ``[]``.
+        Caller tagging metadata, passed through unchanged; no staging or ECL
+        calculation reads it. Default ``[]``.
 
     Raises
     ------
@@ -282,14 +283,14 @@ class Exposure:
     @property
     def segments(self) -> list[str]:
         """
-        Portfolio segment keys.
+        Caller tagging metadata, passed through unchanged.
 
         This property does not raise.
 
         Returns
         -------
         list[str]
-            Portfolio segment keys.
+            Segment tags as supplied; no calculation reads them.
         """
     def to_arrow(self) -> ArrowTable:
         """

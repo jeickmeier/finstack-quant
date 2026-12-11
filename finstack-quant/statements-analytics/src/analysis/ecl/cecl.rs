@@ -17,7 +17,8 @@
 //! grouping exposures into pools with shared parameters (PD/LGD segments,
 //! pooled loss rates) is the **caller's responsibility** — e.g. by mapping
 //! each pool to a representative exposure or by aggregating per-exposure
-//! results along `Exposure::segments`.
+//! results host-side. `Exposure::segments` is pass-through tagging metadata
+//! for that grouping; the engine does not read it.
 //!
 //! # References
 //!

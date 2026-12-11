@@ -649,10 +649,6 @@ export type VolModel =
   | {
       ewma: {
         /**
-         * Smoothing parameter λ ∈ (0, 1) used at calibration time.
-         */
-        lambda: number;
-        /**
          * Annualized one-step-ahead variance forecast.
          */
         variance: number;

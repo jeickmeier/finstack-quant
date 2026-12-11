@@ -222,20 +222,6 @@ impl HierarchyTarget {
         Ok(canonical)
     }
 
-    /// Construct and validate an unfiltered [`HierarchyTarget`] from path segments.
-    ///
-    /// # Arguments
-    ///
-    /// * `path` - Non-empty list of valid segment names (non-blank, no `'/'`).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::Error::Validation`] if `path` is empty or any segment is
-    /// blank or contains `'/'`.
-    pub fn unfiltered(path: Vec<String>) -> crate::Result<Self> {
-        Self::new(path, None)
-    }
-
     /// Return the effective non-empty tag filter, treating an empty filter identically to `None`.
     #[must_use]
     pub fn effective_tag_filter(&self) -> Option<&TagFilter> {

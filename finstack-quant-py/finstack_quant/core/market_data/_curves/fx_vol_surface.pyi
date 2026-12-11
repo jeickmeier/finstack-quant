@@ -14,9 +14,10 @@ class FxDeltaVolSurface:
     """
     Delta-quoted FX volatility surface (ATM, 25-delta RR/BF, optional 10-delta wings).
 
-    Uses explicit currency pair ordering (``"BASE/QUOTE"``), explicit quoting
-    conventions (``forward_unadjusted`` delta, ``delta_neutral_straddle`` ATM,
-    arithmetic ``smile`` butterfly), and an optional :class:`VolatilityClock`.
+    Uses explicit currency pair ordering (``"BASE/QUOTE"``) and an optional
+    :class:`VolatilityClock`. The quote profile is fixed: premium-unadjusted
+    forward deltas, a forward delta-neutral-straddle ATM and arithmetic smile
+    butterflies; quotes in another convention must be converted first.
     Quotes are decimal vols (``0.08`` is 8%); risk reversals are call vol minus
     put vol and butterflies are wing average ``0.5 * (call + put) - ATM``.
 
@@ -39,9 +40,6 @@ class FxDeltaVolSurface:
     ...     [0.08, 0.09],
     ...     [0.01, 0.015],
     ...     [0.005, 0.007],
-    ...     delta_convention="forward_unadjusted",
-    ...     atm_convention="delta_neutral_straddle",
-    ...     butterfly_convention="smile",
     ... )
     >>> (surface.pair, len(surface.expiries), surface.rr_10d)
     ('EUR/USD', 2, None)
@@ -57,9 +55,6 @@ class FxDeltaVolSurface:
         rr_25d: Sequence[float],
         bf_25d: Sequence[float],
         *,
-        delta_convention: Literal["forward_unadjusted"],
-        atm_convention: Literal["delta_neutral_straddle"],
-        butterfly_convention: Literal["smile"],
         rr_10d: Optional[Sequence[float]] = None,
         bf_10d: Optional[Sequence[float]] = None,
         expiry_clock: Optional[VolatilityClock] = None,
@@ -86,12 +81,6 @@ class FxDeltaVolSurface:
             10-delta risk reversal per expiry; requires ``bf_10d``.
         bf_10d : Sequence[float], optional
             10-delta smile butterfly per expiry; requires ``rr_10d``.
-        delta_convention : str
-            Delta quoting convention (``"forward_unadjusted"``).
-        atm_convention : str
-            ATM quoting convention (``"delta_neutral_straddle"``).
-        butterfly_convention : str
-            Butterfly quoting convention (``"smile"``).
         expiry_clock : VolatilityClock, optional
             Calendar and day-count clock defining how option expiry dates map to
             year fractions when resolving market valuations.
@@ -100,14 +89,14 @@ class FxDeltaVolSurface:
         ------
         ValueError
             If ``pair`` is invalid or has identical base and quote currencies,
-            any convention string is unrecognized, only one of ``rr_10d`` /
+            only one of ``rr_10d`` /
             ``bf_10d`` is given, any vector is empty or mismatched in length,
             expiries are not strictly increasing and positive, or a quote is
             non-finite.
         TypeError
-            If ``pair`` is not a string or 2-element currency pair, or an
-            unexpected keyword argument is passed, or a required convention is
-            missing, or a vector contains a boolean or another nonnumeric value.
+            If ``pair`` is not a string or 2-element currency pair, an
+            unexpected keyword argument is passed, or a vector contains a
+            boolean or another nonnumeric value.
 
         Examples
         --------
@@ -119,9 +108,6 @@ class FxDeltaVolSurface:
         ...     [0.09],
         ...     [0.015],
         ...     [0.007],
-        ...     delta_convention="forward_unadjusted",
-        ...     atm_convention="delta_neutral_straddle",
-        ...     butterfly_convention="smile",
         ... ).atm_vols
         [0.09]
 
@@ -157,9 +143,6 @@ class FxDeltaVolSurface:
         ...     [0.09],
         ...     [0.015],
         ...     [0.007],
-        ...     delta_convention="forward_unadjusted",
-        ...     atm_convention="delta_neutral_straddle",
-        ...     butterfly_convention="smile",
         ... )
         >>> FxDeltaVolSurface.from_json(surface.to_json()) == surface
         True
@@ -374,54 +357,6 @@ class FxDeltaVolSurface:
         -------
         str
             Base and quote currencies formatted as ``"BASE/QUOTE"``.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def delta_convention(self) -> str:
-        """
-        FX option delta quoting convention.
-
-        Returns
-        -------
-        str
-            Delta convention label (``"forward_unadjusted"``).
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def atm_convention(self) -> str:
-        """
-        FX option ATM quoting convention.
-
-        Returns
-        -------
-        str
-            ATM convention label (``"delta_neutral_straddle"``).
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def butterfly_convention(self) -> str:
-        """
-        FX option butterfly quoting convention.
-
-        Returns
-        -------
-        str
-            Butterfly convention label (``"smile"``).
 
         Notes
         -----

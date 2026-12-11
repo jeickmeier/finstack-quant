@@ -45,11 +45,6 @@ fn embedded_registry_loads_successfully() {
         "v2_6 SIMM params should be present"
     );
 
-    assert!(!registry.ccp.is_empty(), "ccp should have entries");
-    assert!(
-        registry.ccp_default_params.mpor_days > 0,
-        "ccp default params should be resolved"
-    );
     assert!(
         registry.defaults.im.simm.mpor_days > 0,
         "simm mpor_days should be positive"
@@ -406,25 +401,9 @@ fn v26_overlay_missing_cq_bucket_weights_is_rejected() {
 
 #[test]
 fn generated_compile_time_defaults_match_embedded_json_registry() {
-    use crate::calculators::im::CcpMethodology;
     use crate::types::CollateralAssetClass;
 
     let reg = embedded_registry().expect("embedded margin registry should load");
-    for (methodology, key) in [
-        (CcpMethodology::LchSwapClear, "lch_swapclear"),
-        (CcpMethodology::LchCdsClear, "lch_cdsclear"),
-        (CcpMethodology::Cme, "cme"),
-        (CcpMethodology::IceClearCredit, "ice_clear_credit"),
-        (CcpMethodology::IceClearUs, "ice_clear_us"),
-        (CcpMethodology::Jscc, "jscc"),
-        (CcpMethodology::Eurex, "eurex"),
-        (CcpMethodology::GenericProxy, "generic_proxy"),
-    ] {
-        let generated = default_ccp_params(&methodology);
-        let parsed = reg.ccp.get(key).unwrap_or(&reg.ccp_default_params);
-        assert_eq!(generated.mpor_days, parsed.mpor_days);
-        assert_eq!(generated.conservative_rate, parsed.conservative_rate);
-    }
     for asset_class in [
         CollateralAssetClass::Cash,
         CollateralAssetClass::GovernmentBonds,
@@ -441,4 +420,11 @@ fn generated_compile_time_defaults_match_embedded_json_registry() {
         assert_eq!(generated.fx_addon, parsed.fx_addon);
         assert_eq!(generated.concentration_limit, parsed.concentration_limit);
     }
+}
+
+#[test]
+fn overlay_ccp_section_is_rejected() {
+    let overlay = serde_json::json!({ "ccp": { "entries": [] } });
+    let err = build_registry(Some(&overlay)).expect_err("ccp overlay must be rejected");
+    assert!(err.to_string().contains("'ccp' is not supported"), "{err}");
 }

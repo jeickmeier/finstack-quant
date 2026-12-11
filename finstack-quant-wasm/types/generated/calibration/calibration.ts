@@ -85,10 +85,6 @@ export type MarketDataTarget =
       [k: string]: unknown;
     };
 /**
- * Selected side of the market snapshot.
- */
-export type MarketQuoteSide = "mid" | "bid" | "ask";
-/**
  * How `CalibrationConfig` obtains rate bounds.
  *
  * Market-standard bounds depend on currency/market regime. `AutoCurrency` makes this choice
@@ -662,10 +658,6 @@ export type MarketDatum =
     }
   | {
       /**
-       * At-the-money strike convention.
-       */
-      atm_convention: FxAtmConvention;
-      /**
        * ATM delta-neutral straddle vols per expiry.
        */
       atm_vols: number[];
@@ -677,14 +669,6 @@ export type MarketDatum =
        * 25-delta arithmetic smile butterfly per expiry.
        */
       bf_25d: number[];
-      /**
-       * Butterfly quote convention.
-       */
-      butterfly_convention: FxButterflyConvention;
-      /**
-       * Delta convention governing wing delta-to-strike conversion.
-       */
-      delta_convention: FxSurfaceDeltaConvention;
       /**
        * Expiry times in years.
        */
@@ -855,18 +839,6 @@ export type SeriesExtrapolation = "flat" | "error";
  */
 export type SeriesInterpolation = "step" | "linear";
 /**
- * At-the-money strike convention on [`FxDeltaVolSurface`].
- */
-export type FxAtmConvention = "delta_neutral_straddle";
-/**
- * Butterfly quote convention on [`FxDeltaVolSurface`].
- */
-export type FxButterflyConvention = "smile";
-/**
- * Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.
- */
-export type FxSurfaceDeltaConvention = "forward_unadjusted";
-/**
  * Interpolation contract for vol surfaces.
  */
 export type VolInterpolationMode = "vol" | "total_variance";
@@ -975,15 +947,6 @@ export type CalibrationStep =
        */
       interpolation?: InterpStyle;
       kind: "forward";
-      /**
-       * Calibration method to use.
-       *
-       * Forward curves require [`CalibrationMethod::GlobalSolve`], which is the
-       * default (finite-difference Jacobian). Sequential bootstrap is rejected
-       * because contractual off-grid reset intervals couple adjacent rates
-       * through projection discount factors.
-       */
-      method?: CalibrationMethod;
     }
   | {
       /**
@@ -3800,15 +3763,6 @@ export type StepParams =
        */
       interpolation?: InterpStyle;
       kind: "forward";
-      /**
-       * Calibration method to use.
-       *
-       * Forward curves require [`CalibrationMethod::GlobalSolve`], which is the
-       * default (finite-difference Jacobian). Sequential bootstrap is rejected
-       * because contractual off-grid reset intervals couple adjacent rates
-       * through projection discount factors.
-       */
-      method?: CalibrationMethod;
     }
   | {
       /**
@@ -4891,10 +4845,6 @@ export interface MarketFreshnessPolicy {
    * Maximum permitted snapshot age in seconds, measured at `as_of_timestamp`.
    */
   max_age_seconds?: number | null;
-  /**
-   * Market side represented by quote values in the envelope.
-   */
-  quote_side?: MarketQuoteSide;
   /**
    * RFC3339 timestamp at which the quote snapshot was captured.
    */
@@ -6253,14 +6203,16 @@ export interface FxMatrixState {
  *
  * Stores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,
  * 25-delta arithmetic smile butterfly, optional 10-delta wings) together with
- * explicit currency pair, quote profile conventions, and optional [`VolatilityClock`].
- * Models-layer functions perform delta conversion and volatility evaluation.
+ * an explicit currency pair and optional [`VolatilityClock`]. Models-layer
+ * functions perform delta conversion and volatility evaluation.
+ *
+ * The quote profile is fixed: wing deltas are premium-unadjusted forward
+ * deltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral
+ * straddle, and butterflies are arithmetic smile butterflies
+ * (`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another
+ * convention must be converted before construction.
  */
 export interface FxDeltaVolSurface {
-  /**
-   * At-the-money strike convention.
-   */
-  atm_convention: FxAtmConvention;
   /**
    * ATM delta-neutral straddle vols per expiry.
    */
@@ -6273,14 +6225,6 @@ export interface FxDeltaVolSurface {
    * 25-delta arithmetic smile butterfly per expiry.
    */
   bf_25d: number[];
-  /**
-   * Butterfly quote convention.
-   */
-  butterfly_convention: FxButterflyConvention;
-  /**
-   * Delta convention governing wing delta-to-strike conversion.
-   */
-  delta_convention: FxSurfaceDeltaConvention;
   /**
    * Expiry times in years.
    */

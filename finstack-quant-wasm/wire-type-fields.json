@@ -3025,8 +3025,7 @@
     "discount_curve_id",
     "extrapolation",
     "index_tenor",
-    "interpolation",
-    "method"
+    "interpolation"
   ],
   "ForwardCurveSolveConfig": ["validation_tolerance", "weighting_scheme"],
   "ForwardCurveTransform": ["adjustment", "source_base_date", "source_points"],
@@ -3163,7 +3162,6 @@
     "underlying",
     "underlying_price_change_per_bp"
   ],
-  "FxAtmConvention": [],
   "FxBarrierOption": [
     "attributes",
     "barrier",
@@ -3189,19 +3187,15 @@
     "strike",
     "vol_surface_id"
   ],
-  "FxButterflyConvention": [],
   "FxConfig": ["cache_capacity", "pivot_currency"],
   "FxConstructor": ["prototype"],
   "FxConversionPolicy": [],
   "FxConversionRecord": ["date", "from", "rate", "source", "to"],
   "FxDeltaConvention": ["premium_currency"],
   "FxDeltaVolSurface": [
-    "atm_convention",
     "atm_vols",
     "bf_10d",
     "bf_25d",
-    "butterfly_convention",
-    "delta_convention",
     "expiries",
     "expiry_clock",
     "id",
@@ -3209,14 +3203,7 @@
     "rr_10d",
     "rr_25d"
   ],
-  "FxDeltaVolSurfaceOptions": [
-    "atmConvention",
-    "bf10d",
-    "butterflyConvention",
-    "deltaConvention",
-    "expiryClock",
-    "rr10d"
-  ],
+  "FxDeltaVolSurfaceOptions": ["bf10d", "expiryClock", "rr10d"],
   "FxDigitalOption": [
     "attributes",
     "base_currency",
@@ -3352,7 +3339,6 @@
   ],
   "FxSpotBasis": ["type"],
   "FxSpotDatum": ["from", "id", "rate", "to"],
-  "FxSurfaceDeltaConvention": [],
   "FxSwap": [
     "attributes",
     "base_calendar_id",
@@ -4182,12 +4168,10 @@
   "MarginConstants": [
     "BCBS_IOSCO_SCHEDULE_ID",
     "CALENDAR_DAYS_PER_YEAR",
-    "DURATION_APPROXIMATION_FACTOR",
     "HAIRCUT_MPOR_DAYS",
     "ONE_BP",
     "SIMM_COMMODITY_BUCKET_COUNT",
     "SIMM_TENORS",
-    "STANDARD_CDS_MATURITY_YEARS",
     "tenor_buckets"
   ],
   "MarginEnvelope": ["schema"],
@@ -4239,12 +4223,7 @@
   ],
   "MarketDependency": [],
   "MarketFactorKey": [],
-  "MarketFreshnessPolicy": [
-    "as_of_timestamp",
-    "max_age_seconds",
-    "quote_side",
-    "snapshot_timestamp"
-  ],
+  "MarketFreshnessPolicy": ["as_of_timestamp", "max_age_seconds", "snapshot_timestamp"],
   "MarketHistory": ["base_date", "scenarios", "window_days"],
   "MarketMapping": [],
   "MarketQuote": ["class", "convention", "id"],
@@ -4263,7 +4242,6 @@
     "quoted_ytw",
     "quoted_z_spread"
   ],
-  "MarketQuoteSide": [],
   "MarketRateShock": ["curve_id", "curve_kind", "shift_bp"],
   "MarketScalar": [],
   "MarketScenario": ["date", "shifts", "unshifted_hazard_policies"],
@@ -6283,15 +6261,7 @@
   "StatementCovenantForecast": ["assessment", "breaches", "reference_date"],
   "StatementCovenantPeriod": ["assessments", "date", "is_actual", "observations", "period"],
   "StatementCovenantSpec": ["bindings", "covenant_ids", "observed_through", "periods", "scope"],
-  "StatementEvalStats": [
-    "eval_time_ms",
-    "num_nodes",
-    "num_periods",
-    "numeric_mode",
-    "parallel",
-    "warnings"
-  ],
-  "StatementNumericMode": [],
+  "StatementEvalStats": ["eval_time_ms", "num_nodes", "num_periods", "parallel", "warnings"],
   "StatementProceedsSweepSpec": [
     "facilities",
     "proceeds_expression",
@@ -6558,17 +6528,7 @@
   ],
   "TemplateSeverity": [],
   "Tenor": ["count", "unit"],
-  "TenorBucketYears": [
-    "BUCKET_10Y",
-    "BUCKET_15Y",
-    "BUCKET_1Y",
-    "BUCKET_20Y",
-    "BUCKET_2Y",
-    "BUCKET_3M",
-    "BUCKET_3Y",
-    "BUCKET_5Y",
-    "BUCKET_6M"
-  ],
+  "TenorBucketYears": ["BUCKET_3M"],
   "TenorMatchMode": [],
   "TenorUnit": [],
   "TermLoan": [

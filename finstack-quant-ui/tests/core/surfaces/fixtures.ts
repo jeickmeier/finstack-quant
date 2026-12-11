@@ -23,9 +23,6 @@ export const fxQuotes: MarketContextStateWire["fx_delta_vol_surfaces"][number] =
   {
     id: "EURUSD",
     pair: { base: "EUR", quote: "USD" },
-    delta_convention: "forward_unadjusted",
-    atm_convention: "delta_neutral_straddle",
-    butterfly_convention: "smile",
     expiries: [0.5, 1],
     atm_vols: [0.08, 0.09],
     rr_25d: [0.01, 0.012],

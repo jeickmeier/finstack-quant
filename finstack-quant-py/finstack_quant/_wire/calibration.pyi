@@ -758,16 +758,6 @@ Day counts are business days and must be non-negative.
 - BoE SONIA conventions `docs/REFERENCES.md#boe-sonia-key-features`
 """
 
-FxAtmConvention: TypeAlias = Literal["delta_neutral_straddle"]
-"""
-At-the-money strike convention on [`FxDeltaVolSurface`].
-"""
-
-FxButterflyConvention: TypeAlias = Literal["smile"]
-"""
-Butterfly quote convention on [`FxDeltaVolSurface`].
-"""
-
 class FxConfig(TypedDict):
     """
     Configuration for [`FxMatrix`](crate::money::fx::FxMatrix) behaviour
@@ -844,11 +834,6 @@ class FxMatrixState(TypedDict):
     """
     Pair-global quotes as source, target, rate tuples.
     """
-
-FxSurfaceDeltaConvention: TypeAlias = Literal["forward_unadjusted"]
-"""
-Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.
-"""
 
 class HazardCalibrationInput(TypedDict):
     """
@@ -1177,10 +1162,29 @@ class MarketDatumInflationFixings(TypedDict):
     """
     series: NotRequired[InflationSeries | None]
 
-MarketQuoteSide: TypeAlias = Literal["mid", "bid", "ask"]
-"""
-Selected side of the market snapshot.
-"""
+class MarketFreshnessPolicy(TypedDict):
+    """
+    Audit metadata and freshness policy for calibration inputs.
+
+    The snapshot age is `as_of_timestamp - snapshot_timestamp`. Both instants
+    are caller inputs, so validation never reads the wall clock and the same
+    envelope always validates the same way.
+    """
+
+    as_of_timestamp: NotRequired[str | None]
+    """
+    RFC3339 instant at which freshness is assessed (normally the caller's
+    clock when it submits the envelope). Required with `snapshot_timestamp`
+    and `max_age_seconds`.
+    """
+    max_age_seconds: NotRequired[int | None]
+    """
+    Maximum permitted snapshot age in seconds, measured at `as_of_timestamp`.
+    """
+    snapshot_timestamp: NotRequired[str | None]
+    """
+    RFC3339 timestamp at which the quote snapshot was captured.
+    """
 
 class MarketScalarUnitless(TypedDict):
     """
@@ -2333,15 +2337,6 @@ class StepParamsForward(TypedDict):
     underlying positive projection-factor evaluator.
     """
     kind: Literal["forward"]
-    method: NotRequired[CalibrationMethod]
-    """
-    Calibration method to use.
-
-    Forward curves require [`CalibrationMethod::GlobalSolve`], which is the
-    default (finite-difference Jacobian). Sequential bootstrap is rejected
-    because contractual off-grid reset intervals couple adjacent rates
-    through projection discount factors.
-    """
 
 class StepParamsHazard(TypedDict):
     """
@@ -3566,15 +3561,6 @@ class CalibrationStepForward(TypedDict):
     underlying positive projection-factor evaluator.
     """
     kind: Literal["forward"]
-    method: NotRequired[CalibrationMethod]
-    """
-    Calibration method to use.
-
-    Forward curves require [`CalibrationMethod::GlobalSolve`], which is the
-    default (finite-difference Jacobian). Sequential bootstrap is rejected
-    because contractual off-grid reset intervals couple adjacent rates
-    through projection discount factors.
-    """
 
 class CalibrationStepHazard(TypedDict):
     """
@@ -4935,14 +4921,16 @@ class FxDeltaVolSurfaceDict(TypedDict):
 
     Stores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,
     25-delta arithmetic smile butterfly, optional 10-delta wings) together with
-    explicit currency pair, quote profile conventions, and optional [`VolatilityClock`].
-    Models-layer functions perform delta conversion and volatility evaluation.
+    an explicit currency pair and optional [`VolatilityClock`]. Models-layer
+    functions perform delta conversion and volatility evaluation.
+
+    The quote profile is fixed: wing deltas are premium-unadjusted forward
+    deltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral
+    straddle, and butterflies are arithmetic smile butterflies
+    (`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another
+    convention must be converted before construction.
     """
 
-    atm_convention: FxAtmConvention
-    """
-    At-the-money strike convention.
-    """
     atm_vols: list[float]
     """
     ATM delta-neutral straddle vols per expiry.
@@ -4954,14 +4942,6 @@ class FxDeltaVolSurfaceDict(TypedDict):
     bf_25d: list[float]
     """
     25-delta arithmetic smile butterfly per expiry.
-    """
-    butterfly_convention: FxButterflyConvention
-    """
-    Butterfly quote convention.
-    """
-    delta_convention: FxSurfaceDeltaConvention
-    """
-    Delta convention governing wing delta-to-strike conversion.
     """
     expiries: list[float]
     """
@@ -5652,10 +5632,6 @@ class MarketDatumFxVolSurface(TypedDict):
     FX delta-vol surface.
     """
 
-    atm_convention: FxAtmConvention
-    """
-    At-the-money strike convention.
-    """
     atm_vols: list[float]
     """
     ATM delta-neutral straddle vols per expiry.
@@ -5667,14 +5643,6 @@ class MarketDatumFxVolSurface(TypedDict):
     bf_25d: list[float]
     """
     25-delta arithmetic smile butterfly per expiry.
-    """
-    butterfly_convention: FxButterflyConvention
-    """
-    Butterfly quote convention.
-    """
-    delta_convention: FxSurfaceDeltaConvention
-    """
-    Delta convention governing wing delta-to-strike conversion.
     """
     expiries: list[float]
     """
@@ -5764,34 +5732,6 @@ A single id-addressable input to the calibrator.
 Each variant is tagged via serde as `{"kind": "<snake_case_variant>", ...}`
 so callers can author flat heterogeneous lists in JSON/YAML.
 """
-
-class MarketFreshnessPolicy(TypedDict):
-    """
-    Audit metadata and freshness policy for calibration inputs.
-
-    The snapshot age is `as_of_timestamp - snapshot_timestamp`. Both instants
-    are caller inputs, so validation never reads the wall clock and the same
-    envelope always validates the same way.
-    """
-
-    as_of_timestamp: NotRequired[str | None]
-    """
-    RFC3339 instant at which freshness is assessed (normally the caller's
-    clock when it submits the envelope). Required with `snapshot_timestamp`
-    and `max_age_seconds`.
-    """
-    max_age_seconds: NotRequired[int | None]
-    """
-    Maximum permitted snapshot age in seconds, measured at `as_of_timestamp`.
-    """
-    quote_side: NotRequired[MarketQuoteSide]
-    """
-    Market side represented by quote values in the envelope.
-    """
-    snapshot_timestamp: NotRequired[str | None]
-    """
-    RFC3339 timestamp at which the quote snapshot was captured.
-    """
 
 MarketQuoteDeposit = TypedDict(
     "MarketQuoteDeposit",
@@ -7404,13 +7344,10 @@ __all__ = [
     "FloatingLegCompounding",
     "ForwardCurveSolveConfig",
     "ForwardCurveTransform",
-    "FxAtmConvention",
-    "FxButterflyConvention",
     "FxConfig",
     "FxConversionPolicy",
     "FxDeltaVolSurface",
     "FxMatrixState",
-    "FxSurfaceDeltaConvention",
     "HazardCalibrationInput",
     "HazardCalibrationRecipe",
     "HazardConditionSource",
@@ -7434,7 +7371,6 @@ __all__ = [
     "MarketDatum",
     "MarketFreshnessPolicy",
     "MarketQuote",
-    "MarketQuoteSide",
     "MarketScalar",
     "NelsonSiegelModel",
     "NsVariant",

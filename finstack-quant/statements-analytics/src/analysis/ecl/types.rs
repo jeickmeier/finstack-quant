@@ -181,8 +181,10 @@ pub struct Exposure {
     /// Unique identifier for the exposure (instrument ID, facility ID, etc.).
     pub id: String,
 
-    /// Segment keys for portfolio aggregation (product type, geography, rating
-    /// bucket, etc.). Empty vec means "unclassified". Default empty.
+    /// Caller tagging metadata (product type, geography, rating bucket,
+    /// etc.), passed through unchanged. No staging or ECL calculation reads
+    /// it, and nothing aggregates by it. Empty vec means "unclassified".
+    /// Default empty.
     #[serde(default)]
     pub segments: Vec<String>,
 

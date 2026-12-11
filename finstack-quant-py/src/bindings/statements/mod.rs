@@ -71,7 +71,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "NodeType",
             "NormalizationConfig",
             "NormalizationResult",
-            "NumericMode",
             "PaymentClassSpec",
             "PikToggleSpec",
             "Registry",

@@ -24,6 +24,10 @@ use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use std::hint::black_box;
+
+#[path = "../tests/market_data/hierarchy_json.rs"]
+mod hierarchy_json;
+use hierarchy_json::HierarchyJson;
 use std::sync::Arc;
 use time::Month;
 
@@ -525,7 +529,7 @@ fn build_bench_hierarchy() -> MarketDataHierarchy {
     let classes = ["Rates", "Credit", "Equity", "FX"];
     let regions = ["US", "EU", "UK", "APAC"];
     let sectors = ["Financials", "Industrials", "Energy", "Tech"];
-    let mut builder = MarketDataHierarchy::builder();
+    let mut builder = HierarchyJson::default();
     let mut idx = 0usize;
     for class in classes {
         for region in regions {
@@ -551,7 +555,7 @@ fn benchmark_hierarchy_resolve(c: &mut Criterion) {
 
     group.bench_function("unfiltered_subtree", |b| {
         let hierarchy = build_bench_hierarchy();
-        let target = HierarchyTarget::unfiltered(vec!["Rates".into()]).expect("valid target");
+        let target = HierarchyTarget::new(vec!["Rates".into()], None).expect("valid target");
         let matches = hierarchy
             .resolve_matches(&target)
             .expect("resolve unfiltered");

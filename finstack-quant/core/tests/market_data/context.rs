@@ -16,8 +16,7 @@ use finstack_quant_core::market_data::scalars::{
     SeriesInterpolation,
 };
 use finstack_quant_core::market_data::surfaces::{
-    FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-    SabrParameterData, VolCube, VolSurface,
+    FxDeltaVolSurface, SabrParameterData, VolCube, VolSurface,
 };
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_core::money::Money;
@@ -717,7 +716,7 @@ fn retaining_curves_removes_dangling_indices() {
         .issuer_curves(BTreeMap::from([("ISSUER".to_owned(), Arc::clone(&issuer))]))
         .build()
         .expect("index");
-    let context = MarketContext::new()
+    let curves_only = MarketContext::new()
         .insert(hazard)
         .expect("insert market curve")
         .insert(issuer)
@@ -725,7 +724,9 @@ fn retaining_curves_removes_dangling_indices() {
         .insert(correlation)
         .expect("insert market curve")
         .insert(sample_discount_curve("USD-OIS"))
-        .expect("insert market curve")
+        .expect("insert market curve");
+    let context = curves_only
+        .clone()
         .insert_credit_index("INDEX", index)
         .expect("index dependencies");
 
@@ -740,9 +741,7 @@ fn retaining_curves_removes_dangling_indices() {
         assert!(retained.get_credit_index("INDEX").is_ok());
         assert!(retained.curve(removed).is_some());
 
-        retained
-            .remove_credit_index_mut("INDEX")
-            .expect("explicit credit index removal");
+        let mut retained = curves_only.clone();
         retained
             .retain_curves_mut(|id, _| id.as_str() != removed)
             .expect("retaining after removing dependent credit index succeeds");
@@ -1072,9 +1071,6 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
         "EURUSD-DELTA-VOL",
         CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
     )
-    .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-    .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-    .butterfly_convention(FxButterflyConvention::Smile)
     .expiries(&[0.25, 1.0])
     .atm_vols(&[0.08, 0.09])
     .rr_25d(&[0.01, 0.015])
@@ -1138,9 +1134,6 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
                     "GBPUSD-DELTA-VOL",
                     CurrencyPair::new(Currency::GBP, Currency::USD).unwrap(),
                 )
-                .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-                .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-                .butterfly_convention(FxButterflyConvention::Smile)
                 .expiries(&[0.25, 1.0])
                 .atm_vols(&[0.07, 0.08])
                 .rr_25d(&[0.01, 0.012])
@@ -1163,7 +1156,7 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
     assert!(ctx.get_fx_delta_vol_surface("GBPUSD-DELTA-VOL").is_ok());
 
     ctx.clear_prices_mut()
-        .clear_series_mut()
+        .retain_series_mut(|_, _| false)
         .clear_inflation_indices_mut()
         .clear_dividends_mut();
     assert!(ctx.get_price("SPOT").is_err());

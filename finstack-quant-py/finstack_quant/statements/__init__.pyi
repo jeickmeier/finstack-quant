@@ -31,7 +31,6 @@ from finstack_quant.statements._types.model import (
     NodeId as NodeId,
     NodeSpec as NodeSpec,
     NodeType as NodeType,
-    NumericMode as NumericMode,
 )
 from finstack_quant.statements._builder import MixedNodeBuilder as MixedNodeBuilder, ModelBuilder as ModelBuilder
 from finstack_quant.statements._registry import MetricDefinition as MetricDefinition, Registry as Registry
@@ -85,7 +84,6 @@ __all__ = [
     "NodeType",
     "NormalizationConfig",
     "NormalizationResult",
-    "NumericMode",
     "PaymentClassSpec",
     "PikToggleSpec",
     "Registry",

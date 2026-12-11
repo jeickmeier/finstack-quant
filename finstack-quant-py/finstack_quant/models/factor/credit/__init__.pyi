@@ -1290,7 +1290,7 @@ class FactorCovarianceForecast:
     Factor covariance and idiosyncratic vol forecasts from a credit factor model.
 
     Every method takes a ``horizon`` that is either a :class:`VolHorizon` or
-    one of the labels ``"one_step"`` and ``"unconditional"``. Build a step or
+    the label ``"one_step"``. Build a step or
     year horizon with :meth:`VolHorizon.n_steps` or :meth:`VolHorizon.years`;
     a string is not read as JSON text.
 
@@ -1334,8 +1334,8 @@ class FactorCovarianceForecast:
         Parameters
         ----------
         horizon : str | VolHorizon
-            :class:`VolHorizon`, or the label ``"one_step"`` or
-            ``"unconditional"``. Any other string raises; load a JSON
+            :class:`VolHorizon`, or the label ``"one_step"``. Any other
+            string raises; load a JSON
             descriptor with :meth:`VolHorizon.parse`.
 
         Returns
@@ -1565,28 +1565,6 @@ class VolHorizon(_FactoryOnly):
         ...
 
     @classmethod
-    def unconditional(cls) -> VolHorizon:
-        """
-        Use the unconditional long-run forecast horizon.
-
-        Returns
-        -------
-        VolHorizon
-            Unconditional long-run forecast horizon.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.factor.credit import VolHorizon
-        >>> VolHorizon.unconditional().kind
-        'unconditional'
-        """
-        ...
-
-    @classmethod
     def n_steps(cls, n: int) -> VolHorizon:
         """
         Scale the forecast to a fixed number of discrete steps.
@@ -1650,8 +1628,8 @@ class VolHorizon(_FactoryOnly):
         Parameters
         ----------
         s : str
-            Horizon expression such as ``"one_step"``, ``"unconditional"``,
-            a step count, or a year-based form accepted by the model.
+            Horizon expression such as ``"one_step"``, a step count, or a
+            year-based form accepted by the model.
 
         Returns
         -------

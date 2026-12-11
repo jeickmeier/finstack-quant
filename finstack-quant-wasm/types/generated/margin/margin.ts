@@ -1539,10 +1539,6 @@ export interface MarginConstants {
    */
   CALENDAR_DAYS_PER_YEAR: number;
   /**
-   * [`DURATION_APPROXIMATION_FACTOR`]: modified duration per year to maturity.
-   */
-  DURATION_APPROXIMATION_FACTOR: number;
-  /**
    * Margin period of risk, in business days, stamped on haircut-based IM results.
    */
   HAIRCUT_MPOR_DAYS: number;
@@ -1559,10 +1555,6 @@ export interface MarginConstants {
    */
   SIMM_TENORS: string[];
   /**
-   * [`STANDARD_CDS_MATURITY_YEARS`]: CDS tenor used for SIMM bucketing, in years.
-   */
-  STANDARD_CDS_MATURITY_YEARS: number;
-  /**
    * SIMM tenor bucket boundaries in years, keyed by the [`tenor_buckets`] constant names.
    */
   tenor_buckets: TenorBucketYears;
@@ -1572,41 +1564,9 @@ export interface MarginConstants {
  */
 export interface TenorBucketYears {
   /**
-   * 10 year bucket threshold.
-   */
-  BUCKET_10Y: number;
-  /**
-   * 15 year bucket threshold.
-   */
-  BUCKET_15Y: number;
-  /**
-   * 1 year bucket threshold.
-   */
-  BUCKET_1Y: number;
-  /**
-   * 20 year bucket threshold.
-   */
-  BUCKET_20Y: number;
-  /**
-   * 2 year bucket threshold.
-   */
-  BUCKET_2Y: number;
-  /**
    * 3 month bucket threshold.
    */
   BUCKET_3M: number;
-  /**
-   * 3 year bucket threshold.
-   */
-  BUCKET_3Y: number;
-  /**
-   * 5 year bucket threshold.
-   */
-  BUCKET_5Y: number;
-  /**
-   * 6 month bucket threshold.
-   */
-  BUCKET_6M: number;
 }
 /**
  * OTC derivative margin specification (ISDA CSA compliant).

@@ -1,7 +1,6 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::surfaces::{
-    FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
-    VolInterpolationMode, interpolate_fx_wing_vols,
+    FxDeltaVolSurface, VolInterpolationMode, interpolate_fx_wing_vols,
 };
 use finstack_quant_core::money::fx::CurrencyPair;
 use finstack_quant_models::volatility::{
@@ -22,9 +21,6 @@ fn build_surface_3pt(
     bf_25d: &[f64],
 ) -> FxDeltaVolSurface {
     FxDeltaVolSurface::builder(id, eurusd_pair())
-        .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-        .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-        .butterfly_convention(FxButterflyConvention::Smile)
         .expiries(expiries)
         .atm_vols(atm_vols)
         .rr_25d(rr_25d)
@@ -35,9 +31,6 @@ fn build_surface_3pt(
 
 fn delta_surface_5pt() -> FxDeltaVolSurface {
     FxDeltaVolSurface::builder("EURUSD-VOL", eurusd_pair())
-        .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-        .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-        .butterfly_convention(FxButterflyConvention::Smile)
         .expiries(&[0.5, 1.0])
         .atm_vols(&[0.10, 0.11])
         .rr_25d(&[0.01, 0.015])

@@ -30,9 +30,7 @@ use crate::evaluator::PeriodHistory;
 use crate::evaluator::cell::{Cell, UnavailableReason};
 use crate::evaluator::context::EvaluationContext;
 use crate::evaluator::formula::evaluate_value;
-use crate::evaluator::results::{
-    EvalStats, NumericMode, ResultCell, RunProvenance, StatementResult,
-};
+use crate::evaluator::results::{EvalStats, ResultCell, RunProvenance, StatementResult};
 use crate::evaluator::value::{self, Aggregate, At, Value};
 use crate::types::{FinancialModelSpec, NodeId, NodeValueType, RollupMethod};
 use finstack_quant_core::dates::{Period, PeriodId, PeriodKind, PeriodPlan};
@@ -374,7 +372,6 @@ impl StatementResult {
             eval_time_ms: None,
             num_nodes: eval_order.len(),
             num_periods: buckets.len(),
-            numeric_mode: NumericMode::Float64,
             parallel: false,
             warnings,
         };

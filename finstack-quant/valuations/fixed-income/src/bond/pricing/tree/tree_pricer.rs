@@ -843,7 +843,13 @@ mod tests {
             });
             bond
         };
-        let pricer = TreePricer::with_config(TreePricerConfig::default());
+        let pricer = TreePricer::with_config(TreePricerConfig {
+            tree_steps: 200,
+            tree_model: TreeModelChoice::HoLee { sigma: 0.01 },
+            tree_discount_curve_id: None,
+            oas_quote_compounding: finstack_quant_core::math::Compounding::Continuous,
+            tree_compounding: finstack_quant_core::math::Compounding::Continuous,
+        });
         let bullet_pv = pricer
             .price_at_oas(&bullet, &market, as_of, 0.0)
             .expect("rolled bullet price");

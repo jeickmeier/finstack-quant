@@ -388,8 +388,7 @@
     0.25,
     5,
     "n_steps",
-    "one_step",
-    "unconditional"
+    "one_step"
   ],
   "fourier.cos": [
     10.608436380655561,

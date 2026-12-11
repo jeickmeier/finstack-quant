@@ -4390,10 +4390,6 @@ export interface DD812Cec4E88E45C1B673 {
    */
   num_periods: number;
   /**
-   * Numeric mode used for evaluation
-   */
-  numeric_mode?: "float64";
-  /**
    * Whether parallel evaluation was used
    */
   parallel?: boolean;

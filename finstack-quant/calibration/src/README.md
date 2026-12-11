@@ -32,7 +32,7 @@ Public re-exports from `finstack_quant_calibration`: `CalibrationConfig`,
 `CalibrationMethod`, `DiscountCurveSolveConfig`, `ForwardCurveSolveConfig`,
 `HazardCurveSolveConfig`, `InflationCurveSolveConfig`, `VolSurfaceSolveConfig`,
 `RatesStepConventions`, `ResidualWeightingScheme`, `MarketFreshnessPolicy`,
-`MarketQuoteSide`, `SolverConfig`, `CalibrationReport`, `CalibrationDiagnostics`,
+`SolverConfig`, `CalibrationReport`, `CalibrationDiagnostics`,
 `QuoteQuality`, `ResidualUnits`, `SolverMethod`, `FittedSlice`, and
 `FittedSliceParameters`. The root also exports
 `calibrate_bermudan_lmm_base_vol`.

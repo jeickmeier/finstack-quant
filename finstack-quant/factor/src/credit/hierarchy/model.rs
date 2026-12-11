@@ -99,22 +99,15 @@ pub enum VolModel {
     },
     /// RiskMetrics exponentially weighted moving-average estimate.
     ///
-    /// Persists both the smoothing parameter and the calibrated annualized
-    /// variance. `lambda` is retained as calibration provenance: no consumer
-    /// reads it back today (the martingale forecast in
-    /// `FactorCovarianceForecast` matches on the `Ewma { variance, .. }`
-    /// shape and ignores λ, since horizon scaling doesn't depend on it), but
-    /// keeping it on the wire preserves the option for a future
-    /// term-structure-aware forecaster to recompute or extend the estimate
-    /// without re-reading the calibration config.
+    /// Persists the calibrated annualized variance; the smoothing parameter λ
+    /// is recorded once, in the calibration config
+    /// (`VolModelChoice::Ewma { lambda }`).
     ///
     /// # References
     ///
     /// - Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical
     ///   Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`
     Ewma {
-        /// Smoothing parameter λ ∈ (0, 1) used at calibration time.
-        lambda: f64,
         /// Annualized one-step-ahead variance forecast.
         variance: f64,
     },

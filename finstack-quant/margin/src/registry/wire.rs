@@ -114,23 +114,6 @@ pub(super) struct VmDefaultsRecord {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct CcpFile {
-    pub(super) schema: Option<String>,
-    pub(super) version: Option<u32>,
-    pub(super) entries: Vec<RegistryEntry<CcpRecord>>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct CcpRecord {
-    pub(super) mpor_days: u32,
-    pub(super) conservative_rate: f64,
-    #[serde(default)]
-    pub(super) is_default: bool,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct SimmFile {
     pub(super) schema: Option<String>,
     pub(super) version: Option<u32>,

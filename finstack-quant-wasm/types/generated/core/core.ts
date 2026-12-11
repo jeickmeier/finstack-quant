@@ -895,14 +895,6 @@ export type RoundingMode = "bankers" | "midpoint_away_from_zero" | "toward_zero"
  */
 export type PositiveF64Wire = number;
 /**
- * At-the-money strike convention on [`FxDeltaVolSurface`].
- */
-export type FxAtmConvention = "delta_neutral_straddle";
-/**
- * Butterfly quote convention on [`FxDeltaVolSurface`].
- */
-export type FxButterflyConvention = "smile";
-/**
  * Provider-selection purpose of a point-date FX query (record
  * CORE-CONVENTIONS-013 #1/#2).
  *
@@ -912,10 +904,6 @@ export type FxButterflyConvention = "smile";
  * owner that needs one computes the oriented aggregate itself.
  */
 export type FxConversionPolicy = "cashflow_date" | "period_end";
-/**
- * Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.
- */
-export type FxSurfaceDeltaConvention = "forward_unadjusted";
 /**
  * Regular-grid selection for schedule generation (record
  * CORE-CONVENTIONS-008 #2, #5, #6).
@@ -1782,14 +1770,16 @@ export interface FxConfig {
  *
  * Stores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,
  * 25-delta arithmetic smile butterfly, optional 10-delta wings) together with
- * explicit currency pair, quote profile conventions, and optional [`VolatilityClock`].
- * Models-layer functions perform delta conversion and volatility evaluation.
+ * an explicit currency pair and optional [`VolatilityClock`]. Models-layer
+ * functions perform delta conversion and volatility evaluation.
+ *
+ * The quote profile is fixed: wing deltas are premium-unadjusted forward
+ * deltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral
+ * straddle, and butterflies are arithmetic smile butterflies
+ * (`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another
+ * convention must be converted before construction.
  */
 export interface FxDeltaVolSurface {
-  /**
-   * At-the-money strike convention.
-   */
-  atm_convention: FxAtmConvention;
   /**
    * ATM delta-neutral straddle vols per expiry.
    */
@@ -1802,14 +1792,6 @@ export interface FxDeltaVolSurface {
    * 25-delta arithmetic smile butterfly per expiry.
    */
   bf_25d: number[];
-  /**
-   * Butterfly quote convention.
-   */
-  butterfly_convention: FxButterflyConvention;
-  /**
-   * Delta convention governing wing delta-to-strike conversion.
-   */
-  delta_convention: FxSurfaceDeltaConvention;
   /**
    * Expiry times in years.
    */

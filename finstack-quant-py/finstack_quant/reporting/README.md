@@ -108,8 +108,8 @@ or `dict` rather than re-parsing a `ValuationResult`.
   live here. Shares and rolling windows are likewise read from Rust
   (`PnlAttribution.pct_of_total`, `PeriodKind.annualization_factor`).
 - **Provenance is read, never asserted.** A numeric-mode header line comes from the
-  result's own stamp (`StatementResult` `meta.numeric_mode`, `ValuationResult`
-  meta); a sheet whose input carries no stamp prints none.
+  result's own stamp (`ValuationResult` meta); a sheet whose input carries no
+  stamp prints none.
 - **Typed results are inputs.** Every result argument is normalised through
   `statements_common.json_or_dict` (typed → `to_json()`), so a typed Rust result
   renders exactly like its dict form; an unsupported type raises `TypeError`

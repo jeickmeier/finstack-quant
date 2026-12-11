@@ -341,18 +341,6 @@ export default [
     "const": "forward"
   },
   {
-    "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/1/properties/method",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/1/properties/method",
-    "default": {
-      "global_solve": {
-        "use_analytical_jacobian": false
-      }
-    },
-    "description": "Calibration method to use.\n\nForward curves require [`CalibrationMethod::GlobalSolve`], which is the\ndefault (finite-difference Jacobian). Sequential bootstrap is rejected\nbecause contractual off-grid reset intervals couple adjacent rates\nthrough projection discount factors.",
-    "ref": "#/$defs/CalibrationMethod",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationMethod"
-  },
-  {
     "path": "#/$defs/d_08aea844abd10cb00e40/oneOf/10",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/CalibrationStep/oneOf/10",
     "description": "SVI volatility surface calibration."
@@ -2060,14 +2048,6 @@ export default [
     "minimum": 0
   },
   {
-    "path": "#/$defs/d_49947b4265557428e6de/properties/quote_side",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketFreshnessPolicy/properties/quote_side",
-    "default": "mid",
-    "description": "Market side represented by quote values in the envelope.",
-    "ref": "#/$defs/MarketQuoteSide",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketQuoteSide"
-  },
-  {
     "path": "#/$defs/d_49947b4265557428e6de/properties/snapshot_timestamp",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketFreshnessPolicy/properties/snapshot_timestamp",
     "default": null,
@@ -2211,12 +2191,6 @@ export default [
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/VolInterpolationMode/oneOf/1",
     "const": "total_variance",
     "description": "Interpolate total variance `sigma^2 * t`, then convert back to implied vol.\n\nPreferred when blending across expiries: total variance behaves more\nlinearly in time and preserves the no-arbitrage intuition for variance\naccumulation, avoiding the calendar-arbitrage trap of linear-in-vol\ninterpolation (see [`Vol`](Self::Vol))."
-  },
-  {
-    "path": "#/$defs/d_5d55319b76954edc7551",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/FxSurfaceDeltaConvention",
-    "const": "forward_unadjusted",
-    "description": "Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes."
   },
   {
     "path": "#/$defs/d_5e84cbda52c98fb4f0a1",
@@ -2640,12 +2614,6 @@ export default [
     "description": "Maximum number of trace entries (caps memory usage). `None` records\nevery entry.",
     "format": "uint",
     "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_7265379cf1b61d11f1f1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/FxAtmConvention",
-    "const": "delta_neutral_straddle",
-    "description": "At-the-money strike convention on [`FxDeltaVolSurface`]."
   },
   {
     "path": "#/$defs/d_749ad577a783a3d90610",
@@ -3213,13 +3181,6 @@ export default [
     "description": "FX delta-vol surface."
   },
   {
-    "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/12/properties/atm_convention",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/12/properties/atm_convention",
-    "description": "At-the-money strike convention.",
-    "ref": "#/$defs/FxAtmConvention",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/FxAtmConvention"
-  },
-  {
     "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/12/properties/atm_vols",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/12/properties/atm_vols",
     "description": "ATM delta-neutral straddle vols per expiry."
@@ -3248,20 +3209,6 @@ export default [
     "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/12/properties/bf_25d/items",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/12/properties/bf_25d/items",
     "format": "double"
-  },
-  {
-    "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/12/properties/butterfly_convention",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/12/properties/butterfly_convention",
-    "description": "Butterfly quote convention.",
-    "ref": "#/$defs/FxButterflyConvention",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/FxButterflyConvention"
-  },
-  {
-    "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/12/properties/delta_convention",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketDatum/oneOf/12/properties/delta_convention",
-    "description": "Delta convention governing wing delta-to-strike conversion.",
-    "ref": "#/$defs/FxSurfaceDeltaConvention",
-    "resolvedRef": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/FxSurfaceDeltaConvention"
   },
   {
     "path": "#/$defs/d_826db27dbb673d9f5f86/oneOf/12/properties/expiries",
@@ -4045,12 +3992,6 @@ export default [
     "path": "#/$defs/d_83cf95887f6f43b761b5",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/XccyConventionId",
     "description": "Identifier for cross-currency swap market conventions (e.g., \"EUR/USD-XCCY\")."
-  },
-  {
-    "path": "#/$defs/d_86df1cdb74f3d07f7687",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/FxButterflyConvention",
-    "const": "smile",
-    "description": "Butterfly quote convention on [`FxDeltaVolSurface`]."
   },
   {
     "path": "#/$defs/d_90f31cdba2ca2a488317",
@@ -8252,29 +8193,6 @@ export default [
     "path": "#/$defs/d_fb5d44c23c59cc156917/properties/source_points/items/prefixItems/1",
     "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/ForwardCurveTransform/properties/source_points/items/prefixItems/1",
     "format": "double"
-  },
-  {
-    "path": "#/$defs/d_fc123a39e4a8423ed13b",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketQuoteSide",
-    "description": "Selected side of the market snapshot."
-  },
-  {
-    "path": "#/$defs/d_fc123a39e4a8423ed13b/oneOf/0",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketQuoteSide/oneOf/0",
-    "const": "mid",
-    "description": "Mid-market observations."
-  },
-  {
-    "path": "#/$defs/d_fc123a39e4a8423ed13b/oneOf/1",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketQuoteSide/oneOf/1",
-    "const": "bid",
-    "description": "Executable bid-side observations."
-  },
-  {
-    "path": "#/$defs/d_fc123a39e4a8423ed13b/oneOf/2",
-    "source": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json#/$defs/MarketQuoteSide/oneOf/2",
-    "const": "ask",
-    "description": "Executable ask-side observations."
   },
   {
     "path": "#/properties/$schema",

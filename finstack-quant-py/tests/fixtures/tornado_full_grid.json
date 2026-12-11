@@ -86,7 +86,6 @@
         "meta": {
           "num_nodes": 2,
           "num_periods": 2,
-          "numeric_mode": "float64",
           "parallel": false
         }
       }
@@ -157,7 +156,6 @@
         "meta": {
           "num_nodes": 2,
           "num_periods": 2,
-          "numeric_mode": "float64",
           "parallel": false
         }
       }
@@ -225,7 +223,6 @@
     "meta": {
       "num_nodes": 2,
       "num_periods": 2,
-      "numeric_mode": "float64",
       "parallel": false
     }
   }

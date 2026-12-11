@@ -24,7 +24,6 @@
   "constants": {
     "BCBS_IOSCO_SCHEDULE_ID": "bcbs_iosco",
     "CALENDAR_DAYS_PER_YEAR": 365.0,
-    "DURATION_APPROXIMATION_FACTOR": 0.9,
     "HAIRCUT_MPOR_DAYS": 2,
     "ONE_BP": 0.0001,
     "SIMM_COMMODITY_BUCKET_COUNT": 17,
@@ -42,17 +41,8 @@
       "20Y",
       "30Y"
     ],
-    "STANDARD_CDS_MATURITY_YEARS": 5.0,
     "tenor_buckets": {
-      "BUCKET_10Y": 10.0,
-      "BUCKET_15Y": 15.0,
-      "BUCKET_1Y": 1.0,
-      "BUCKET_20Y": 20.0,
-      "BUCKET_2Y": 2.0,
-      "BUCKET_3M": 0.25,
-      "BUCKET_3Y": 3.0,
-      "BUCKET_5Y": 5.0,
-      "BUCKET_6M": 0.5
+      "BUCKET_3M": 0.25
     }
   },
   "csa": {

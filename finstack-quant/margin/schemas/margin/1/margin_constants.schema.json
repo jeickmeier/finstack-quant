@@ -4,62 +4,14 @@
       "additionalProperties": false,
       "description": "SIMM tenor bucket boundaries in years (the [`tenor_buckets`] constants).",
       "properties": {
-        "BUCKET_10Y": {
-          "description": "10 year bucket threshold.",
-          "format": "double",
-          "type": "number"
-        },
-        "BUCKET_15Y": {
-          "description": "15 year bucket threshold.",
-          "format": "double",
-          "type": "number"
-        },
-        "BUCKET_1Y": {
-          "description": "1 year bucket threshold.",
-          "format": "double",
-          "type": "number"
-        },
-        "BUCKET_20Y": {
-          "description": "20 year bucket threshold.",
-          "format": "double",
-          "type": "number"
-        },
-        "BUCKET_2Y": {
-          "description": "2 year bucket threshold.",
-          "format": "double",
-          "type": "number"
-        },
         "BUCKET_3M": {
           "description": "3 month bucket threshold.",
-          "format": "double",
-          "type": "number"
-        },
-        "BUCKET_3Y": {
-          "description": "3 year bucket threshold.",
-          "format": "double",
-          "type": "number"
-        },
-        "BUCKET_5Y": {
-          "description": "5 year bucket threshold.",
-          "format": "double",
-          "type": "number"
-        },
-        "BUCKET_6M": {
-          "description": "6 month bucket threshold.",
           "format": "double",
           "type": "number"
         }
       },
       "required": [
-        "BUCKET_3M",
-        "BUCKET_6M",
-        "BUCKET_1Y",
-        "BUCKET_2Y",
-        "BUCKET_3Y",
-        "BUCKET_5Y",
-        "BUCKET_10Y",
-        "BUCKET_15Y",
-        "BUCKET_20Y"
+        "BUCKET_3M"
       ],
       "type": "object"
     }
@@ -72,7 +24,6 @@
     {
       "BCBS_IOSCO_SCHEDULE_ID": "bcbs_iosco",
       "CALENDAR_DAYS_PER_YEAR": 365.0,
-      "DURATION_APPROXIMATION_FACTOR": 0.9,
       "HAIRCUT_MPOR_DAYS": 2,
       "ONE_BP": 0.0001,
       "SIMM_COMMODITY_BUCKET_COUNT": 17,
@@ -90,17 +41,8 @@
         "20Y",
         "30Y"
       ],
-      "STANDARD_CDS_MATURITY_YEARS": 5.0,
       "tenor_buckets": {
-        "BUCKET_10Y": 10.0,
-        "BUCKET_15Y": 15.0,
-        "BUCKET_1Y": 1.0,
-        "BUCKET_20Y": 20.0,
-        "BUCKET_2Y": 2.0,
-        "BUCKET_3M": 0.25,
-        "BUCKET_3Y": 3.0,
-        "BUCKET_5Y": 5.0,
-        "BUCKET_6M": 0.5
+        "BUCKET_3M": 0.25
       }
     }
   ],
@@ -111,11 +53,6 @@
     },
     "CALENDAR_DAYS_PER_YEAR": {
       "description": "[`CALENDAR_DAYS_PER_YEAR`]: days per year for ACT/365 Fixed year fractions.",
-      "format": "double",
-      "type": "number"
-    },
-    "DURATION_APPROXIMATION_FACTOR": {
-      "description": "[`DURATION_APPROXIMATION_FACTOR`]: modified duration per year to maturity.",
       "format": "double",
       "type": "number"
     },
@@ -144,11 +81,6 @@
       },
       "type": "array"
     },
-    "STANDARD_CDS_MATURITY_YEARS": {
-      "description": "[`STANDARD_CDS_MATURITY_YEARS`]: CDS tenor used for SIMM bucketing, in years.",
-      "format": "double",
-      "type": "number"
-    },
     "tenor_buckets": {
       "$ref": "#/$defs/TenorBucketYears",
       "description": "SIMM tenor bucket boundaries in years, keyed by the [`tenor_buckets`] constant names."
@@ -156,9 +88,7 @@
   },
   "required": [
     "CALENDAR_DAYS_PER_YEAR",
-    "DURATION_APPROXIMATION_FACTOR",
     "ONE_BP",
-    "STANDARD_CDS_MATURITY_YEARS",
     "tenor_buckets",
     "BCBS_IOSCO_SCHEDULE_ID",
     "HAIRCUT_MPOR_DAYS",

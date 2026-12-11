@@ -307,11 +307,10 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Quant
                 )?
             }
             finstack_quant_valuations_core::instruments::OptionGreekKind::Theta => {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "QuantoOption {}: Theta is not supported by the analytical quanto \
-                     pricer. Supported: Delta, Gamma, Vega, Rho, ForeignRho, Vanna, Volga.",
-                    self.id
-                )));
+                return Err(crate::market_inputs::theta_not_an_option_greek(
+                    "QuantoOption",
+                    self.id.as_str(),
+                ));
             }
             finstack_quant_valuations_core::instruments::OptionGreekKind::Rho => {
                 greeks.rho_bp = crate::market_inputs::discount_rho_greek(

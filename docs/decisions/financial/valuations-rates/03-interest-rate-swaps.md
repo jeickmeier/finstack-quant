@@ -165,7 +165,7 @@ IRS valuation discounts separately generated fixed and floating coupon schedules
 
 DV01 uses central quote-bump calibration replay when recipes exist, including a discount-only replay for single-curve OIS with no separate forward object; otherwise generic combined curve bumps. Per-curve PV01 and triangular bucketed DV01 use the generic curve-bump engine. IR convexity centrally bumps all existing declared rate curves and divides by squared decimal bump. IR cross-gamma uses four discount/forward bumps; equal IDs or missing participating curves returns zero.
 
-SIMM first sums repriced bucketed DV01 into tenor buckets. If no repriced sensitivity is available, it warns and uses `abs(N)*remaining_calendar_years*DURATION_APPROXIMATION_FACTOR*1bp`, signed by payer/receiver, distributed by overlap lengths in fixed 6M–30Y buckets. Expiry for this margin path is float-leg end. A partially available nonempty set is accepted as repriced, so completeness depends on the shared margin helper. VM uses the instrument value.
+SIMM first sums repriced bucketed DV01 into tenor buckets. A repricing failure is an error; there is no duration-proxy fallback. Expiry for this margin path is float-leg end. A partially available nonempty set is accepted as repriced, so completeness depends on the shared margin helper. VM uses the instrument value.
 
 ### Alternatives and tradeoffs
 

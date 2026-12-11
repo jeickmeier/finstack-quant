@@ -88,11 +88,9 @@ References: Black & Scholes (1973); Merton (1973); Garman & Kohlhagen (1983).
 |------|-------|
 | `geometric_asian_price` | Exact under geometric averaging (Kemna-Vorst) |
 | `arithmetic_asian_tw_price` | Turnbull-Wakeman two-moment lognormal match |
-| `geometric_asian_price_times` | Arbitrary (unequally spaced) fixing schedule (`AsianFixingSchedule`: expiry, discount factor, fixing times), `-> Result<f64>` |
-| `arithmetic_asian_tw_price_times` | Same, Turnbull-Wakeman |
 
 Equal-spacing entry points take `(spot, strike, time, rate, div_yield, vol,
-num_fixings, option_type)`; the `_times` variants also end in `option_type`. `num_fixings == 0` selects the continuous-monitoring limit for
+num_fixings, option_type)`. `num_fixings == 0` selects the continuous-monitoring limit for
 the geometric forms; for the arithmetic forms it returns `0.0` (no average can
 be formed).
 

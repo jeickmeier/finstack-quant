@@ -454,13 +454,6 @@ impl MarketContext {
         self
     }
 
-    /// Clear all stored scalar time series, including any `FIXING:*` series (mutable).
-    pub fn clear_series_mut(&mut self) -> &mut Self {
-        self.series = None;
-        self.invalidate_scratch_tokens();
-        self
-    }
-
     /// Clear all stored inflation indices (mutable).
     pub fn clear_inflation_indices_mut(&mut self) -> &mut Self {
         self.inflation_indices = None;

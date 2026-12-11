@@ -1828,9 +1828,6 @@ def get_fx_delta_pillar_vols(surface: FxDeltaVolSurface, expiry_index: int) -> t
     ...             [0.12],
     ...             [0.01],
     ...             [0.002],
-    ...             delta_convention="forward_unadjusted",
-    ...             atm_convention="delta_neutral_straddle",
-    ...             butterfly_convention="smile",
     ...         ),
     ...         0,
     ...     )
@@ -1874,9 +1871,6 @@ def get_fx_delta_vol(surface: FxDeltaVolSurface, expiry: float, strike: float, f
     ...     [0.12],
     ...     [0.01],
     ...     [0.002],
-    ...     delta_convention="forward_unadjusted",
-    ...     atm_convention="delta_neutral_straddle",
-    ...     butterfly_convention="smile",
     ... )
     >>> get_fx_delta_vol(s, 1.0, 1.1, 1.1) > 0
     True
@@ -1923,9 +1917,6 @@ def materialize_fx_delta_surface(
     ...     [0.12],
     ...     [0.01],
     ...     [0.002],
-    ...     delta_convention="forward_unadjusted",
-    ...     atm_convention="delta_neutral_straddle",
-    ...     butterfly_convention="smile",
     ... )
     >>> materialize_fx_delta_surface(s, [1.1], "total_variance").grid_shape
     (1, 3)

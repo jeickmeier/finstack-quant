@@ -7,6 +7,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::market_data::hierarchy_json::HierarchyJson;
 use finstack_quant_core::canonical::{content_hash, to_canonical_bytes};
 use finstack_quant_core::cashflow::{flat_discount_factor, irr, npv, npv_amounts, xirr};
 use finstack_quant_core::config::{ConfigExtensions, FinstackConfig, RoundingMode};
@@ -241,10 +242,10 @@ fn push_diag(rep: &mut ValidationReport, lim: &LoadLimits, code: &'static str, s
     rep.push_bounded(lim, Diagnostic::new(code, LoadPhase::Semantic, sev, code));
 }
 fn mk_hier_fixture() -> finstack_quant_core::Result<MarketDataHierarchy> {
-    MarketDataHierarchy::builder()
+    HierarchyJson::default()
         .add_node("Rates/USD")
         .tag("region", "US")
-        .target(MarketDataTarget::DiscountCurve(CurveId::new("OIS")))
+        .targets([MarketDataTarget::DiscountCurve(CurveId::new("OIS"))])
         .build()
 }
 fn assert_state_err(v: &serde_json::Value) {
@@ -1683,28 +1684,18 @@ fn fa7_t2_scratch_bump_safety_lifo_and_series_fixing_immutability() -> Res {
 
 #[test]
 fn fa7_t2_hierarchy_and_context_state_contract_validation_failures() -> Res {
-    is_val(
-        MarketDataHierarchy::builder()
-            .add_node("Rates//USD")
-            .build(),
-    );
-    is_val(
-        MarketDataHierarchy::builder()
-            .tag("k", "v")
-            .add_node("Rates")
-            .build(),
-    );
+    is_val(HierarchyJson::default().add_node("Rates//USD").build());
     let dup = MarketDataTarget::DiscountCurve(CurveId::new("OIS"));
-    let hb = MarketDataHierarchy::builder()
+    let hb = HierarchyJson::default()
         .add_node("A")
-        .target(dup.clone())
+        .targets([dup.clone()])
         .add_node("B")
-        .target(dup);
+        .targets([dup]);
     is_val(hb.build());
 
     let h = mk_hier_fixture()?;
-    is_val(HierarchyTarget::unfiltered(vec![]));
-    is_val(h.resolve_matches(&HierarchyTarget::unfiltered(vec!["Missing".into()])?));
+    is_val(HierarchyTarget::new(vec![], None));
+    is_val(h.resolve_matches(&HierarchyTarget::new(vec!["Missing".into()], None)?));
     let fil = TagFilter {
         predicates: vec![TagPredicate::In {
             key: "region".into(),

@@ -63,6 +63,6 @@ pub use monte_carlo::{
 pub(crate) use period_history::PeriodHistory;
 pub use results::{
     CapitalStructureWarning, CellSource, CellStatus, EvalStats, EvalWarning, ForecastStream,
-    NumericMode, ResultCell, RunProvenance, StatementResult,
+    ResultCell, RunProvenance, StatementResult,
 };
 pub use rollup::{RollupProvenance, RollupSpec};

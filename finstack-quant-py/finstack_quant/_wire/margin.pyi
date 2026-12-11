@@ -1070,41 +1070,9 @@ class TenorBucketYears(TypedDict):
     SIMM tenor bucket boundaries in years (the [`tenor_buckets`] constants).
     """
 
-    BUCKET_10Y: float
-    """
-    10 year bucket threshold.
-    """
-    BUCKET_15Y: float
-    """
-    15 year bucket threshold.
-    """
-    BUCKET_1Y: float
-    """
-    1 year bucket threshold.
-    """
-    BUCKET_20Y: float
-    """
-    20 year bucket threshold.
-    """
-    BUCKET_2Y: float
-    """
-    2 year bucket threshold.
-    """
     BUCKET_3M: float
     """
     3 month bucket threshold.
-    """
-    BUCKET_3Y: float
-    """
-    3 year bucket threshold.
-    """
-    BUCKET_5Y: float
-    """
-    5 year bucket threshold.
-    """
-    BUCKET_6M: float
-    """
-    6 month bucket threshold.
     """
 
 class ToleranceConfigDict(TypedDict):
@@ -1525,10 +1493,6 @@ class MarginConstants(TypedDict):
     """
     [`CALENDAR_DAYS_PER_YEAR`]: days per year for ACT/365 Fixed year fractions.
     """
-    DURATION_APPROXIMATION_FACTOR: float
-    """
-    [`DURATION_APPROXIMATION_FACTOR`]: modified duration per year to maturity.
-    """
     HAIRCUT_MPOR_DAYS: int
     """
     Margin period of risk, in business days, stamped on haircut-based IM results.
@@ -1544,10 +1508,6 @@ class MarginConstants(TypedDict):
     SIMM_TENORS: list[str]
     """
     SIMM tenor bucket labels accepted by the sensitivity containers, shortest first.
-    """
-    STANDARD_CDS_MATURITY_YEARS: float
-    """
-    [`STANDARD_CDS_MATURITY_YEARS`]: CDS tenor used for SIMM bucketing, in years.
     """
     tenor_buckets: TenorBucketYears
     """

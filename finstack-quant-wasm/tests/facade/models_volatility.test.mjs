@@ -56,11 +56,7 @@ test('models.volatility evaluates core data artifacts', () => {
     [0.12],
     [0.01],
     [0.002],
-    {
-      deltaConvention: 'forward_unadjusted',
-      atmConvention: 'delta_neutral_straddle',
-      butterflyConvention: 'smile',
-    }
+    {}
   );
   const pillars = facade.models.volatility.getFxDeltaPillarVols(surface, 0);
   assert.deepEqual(
@@ -280,9 +276,6 @@ test('canonical volatility state constructors preserve named parameters and opti
   const s = {
     id: 'FX-STATE',
     pair: { base: 'EUR', quote: 'USD' },
-    delta_convention: 'forward_unadjusted',
-    atm_convention: 'delta_neutral_straddle',
-    butterfly_convention: 'smile',
     expiries: [1],
     atm_vols: [0.12],
     rr_25d: [0.01],
@@ -302,9 +295,6 @@ test('canonical volatility state constructors preserve named parameters and opti
       [0.01],
       [0.002],
       {
-        deltaConvention: 'forward_unadjusted',
-        atmConvention: 'delta_neutral_straddle',
-        butterflyConvention: 'smile',
         ...(wings ? { rr10d: [0.02], bf10d: [0.004] } : {}),
       }
     );

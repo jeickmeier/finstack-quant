@@ -258,7 +258,6 @@ const STATEMENT_RESULT_BASE_JSON = JSON.stringify({
   meta: {
     num_nodes: 1,
     num_periods: 1,
-    numeric_mode: 'float64',
     parallel: false,
     warnings: [],
   },
@@ -269,7 +268,6 @@ const STATEMENT_RESULT_CMP_JSON = JSON.stringify({
   meta: {
     num_nodes: 1,
     num_periods: 1,
-    numeric_mode: 'float64',
     parallel: false,
     warnings: [],
   },

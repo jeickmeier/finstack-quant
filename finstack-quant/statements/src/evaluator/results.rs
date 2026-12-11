@@ -522,7 +522,7 @@ fn forecast_streams(
 /// Distinct from [`finstack_quant_core::config::ResultsMeta`], which is the
 /// workspace-wide *audit* stamp (numeric mode, rounding context, FX policy).
 /// This type records how the evaluation *ran* — timing, graph size, warnings.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", schemars(rename = "StatementEvalStats"))]
@@ -537,10 +537,6 @@ pub struct EvalStats {
     /// Number of periods evaluated
     pub num_periods: usize,
 
-    /// Numeric mode used for evaluation
-    #[serde(default)]
-    pub numeric_mode: NumericMode,
-
     /// Whether parallel evaluation was used
     #[serde(default)]
     pub parallel: bool,
@@ -548,30 +544,6 @@ pub struct EvalStats {
     /// Warnings encountered during evaluation (division by zero, NaN propagation, etc.)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<EvalWarning>,
-}
-
-impl Default for EvalStats {
-    fn default() -> Self {
-        Self {
-            eval_time_ms: None,
-            num_nodes: 0,
-            num_periods: 0,
-            numeric_mode: NumericMode::Float64,
-            parallel: false,
-            warnings: Vec::new(),
-        }
-    }
-}
-
-/// Numeric mode used for evaluation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "json-schema", schemars(rename = "StatementNumericMode"))]
-pub enum NumericMode {
-    /// f64 floating-point mode (current default)
-    #[default]
-    Float64,
 }
 
 impl Default for StatementResult {

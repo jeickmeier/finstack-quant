@@ -1,10 +1,11 @@
 //! Margin-registry loading and override helpers.
 //!
 //! This module exposes the resolved configuration surface that powers schedule
-//! IM, SIMM parameters, collateral schedules, and CCP fallback settings.
-//! Values are loaded from embedded JSON assets and may be overlaid through
+//! IM, SIMM parameters and collateral schedules. Values are loaded from
+//! embedded JSON assets and may be overlaid through
 //! [`finstack_quant_core::config::FinstackConfig`] using
-//! `"margin.registry.v1"`.
+//! `"margin.registry.v1"`. CCP fallback settings are compile-time constants
+//! generated from `ccp_methodologies.v1.json` and cannot be overlaid.
 //!
 //! # Units And Conventions
 //!

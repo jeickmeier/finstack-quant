@@ -13,7 +13,7 @@
 //! # Quick Start
 //!
 //! ```no_run
-//! use finstack_quant_scenarios::HorizonAnalysis;
+//! use finstack_quant_scenarios::compute_horizon_return;
 //! use finstack_quant_scenarios::{OperationSpec, ScenarioSpec, TimeRollMode};
 //! use finstack_quant_core::market_data::context::MarketContext;
 //! use finstack_quant_valuations::instruments::Instrument;
@@ -47,8 +47,7 @@
 //!     resolution_mode: Default::default(),
 //! };
 //!
-//! let analyzer = HorizonAnalysis::default();
-//! let result = analyzer.compute(&instrument, &market, as_of, &scenario)?;
+//! let result = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)?;
 //!
 //! println!("Total return: {:.2}%", result.total_return() * 100.0);
 //! println!("Carry: {}", result.attribution.carry);
@@ -71,7 +70,6 @@ use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::CalendarId;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::PricingOptions;
-use finstack_quant_valuations::recalibration::RecalibrationProvider;
 
 use crate::engine::ApplicationReport;
 use crate::{ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec};
@@ -93,7 +91,9 @@ use crate::{ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec};
 /// # Errors
 ///
 /// Propagates invalid scenarios, unknown calendars, missing market data, and
-/// pricing or attribution failures from [`HorizonAnalysis::compute`].
+/// pricing or attribution failures. Rejects scenarios that mutate the
+/// instrument collection (instrument price/spread and structured-credit
+/// correlation shocks), because attribution prices one fixed instrument.
 pub fn compute_horizon_return(
     instrument: &Arc<dyn Instrument>,
     market: &MarketContext,
@@ -119,7 +119,7 @@ pub fn compute_horizon_return(
 ///
 /// [`compute`]: HorizonAnalysis::compute
 #[derive(Debug, Clone)]
-pub struct HorizonAnalysis {
+pub(crate) struct HorizonAnalysis {
     /// Attribution methodology for decomposing the horizon P&L.
     attribution_method: AttributionMethod,
     /// Scenario engine instance.
@@ -134,6 +134,7 @@ pub struct HorizonAnalysis {
     calendar_id: Option<CalendarId>,
 }
 
+#[cfg(test)]
 impl Default for HorizonAnalysis {
     fn default() -> Self {
         Self::new(AttributionMethod::default(), FinstackConfig::default())
@@ -152,7 +153,7 @@ impl HorizonAnalysis {
     ///
     /// - `attribution_method`: Canonical factor attribution method applied to horizon P&L.
     /// - `config`: Shared rounding and numerical policy used by the scenario engine, pricing and attribution.
-    pub fn new(attribution_method: AttributionMethod, config: FinstackConfig) -> Self {
+    pub(crate) fn new(attribution_method: AttributionMethod, config: FinstackConfig) -> Self {
         let engine = ScenarioEngine::with_config(config);
         Self {
             attribution_method,
@@ -167,38 +168,12 @@ impl HorizonAnalysis {
     /// during [`compute`](Self::compute); unknown identifiers surface there as
     /// an error listing near matches rather than being silently ignored.
     ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_scenarios::HorizonAnalysis;
-    ///
-    /// let analyzer = HorizonAnalysis::default().with_calendar_id("nyse");
-    /// let _analyzer = analyzer;
-    /// ```
-    ///
     /// # Arguments
     ///
     /// * `calendar_id` - Registry identifier of the holiday calendar used for adjustments
     #[must_use]
-    pub fn with_calendar_id(mut self, calendar_id: impl Into<CalendarId>) -> Self {
+    pub(crate) fn with_calendar_id(mut self, calendar_id: impl Into<CalendarId>) -> Self {
         self.calendar_id = Some(calendar_id.into());
-        self
-    }
-
-    /// Replace the internal scenario engine's default quote-recalibration
-    /// provider (a fresh `CachedRecalibrationProvider`) with a shared one.
-    ///
-    /// The same provider is threaded into the [`PricingOptions`] used by the
-    /// metrics-based attribution path, so quote-replay operations and the
-    /// pricing they feed share one cache for the whole horizon computation.
-    ///
-    /// # Arguments
-    ///
-    /// * `provider` - Shared recalibration service used by quote-replay
-    ///   scenario operations and by instrument pricing during attribution.
-    #[must_use]
-    pub fn with_recalibration_provider(mut self, provider: Arc<dyn RecalibrationProvider>) -> Self {
-        self.engine = self.engine.with_recalibration_provider(provider);
         self
     }
 
@@ -281,7 +256,7 @@ impl HorizonAnalysis {
     /// * `market_t0` - Opening market snapshot used as the attribution or scenario baseline.
     /// * `as_of_t0` - Opening ISO-8601 valuation date for the attribution interval.
     /// * `scenario` - Scenario definition applied to the baseline model or market state.
-    pub fn compute(
+    pub(crate) fn compute(
         &self,
         instrument: &Arc<dyn Instrument>,
         market_t0: &MarketContext,

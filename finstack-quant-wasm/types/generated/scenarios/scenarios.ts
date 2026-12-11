@@ -501,8 +501,9 @@ export type VarMethod = "full_revaluation" | "taylor_approximation";
 /**
  * Pool type classification.
  *
- * Distinguishes between generic (TBA-eligible) pools and specified pools
- * with known characteristics.
+ * Labels a pool as generic (TBA-eligible) or specified. The label is
+ * informational metadata carried with the instrument: pricing, prepayment
+ * and metrics treat both variants identically.
  */
 export type PoolType = "generic" | "specified";
 /**
@@ -5425,7 +5426,8 @@ export interface AgencyMbsPassthrough {
    */
   pool_id: Id;
   /**
-   * Pool type (generic or specified).
+   * Pool type label (generic or specified). Informational only: no
+   * pricing, prepayment or metric calculation reads it.
    */
   pool_type?: PoolType;
   /**

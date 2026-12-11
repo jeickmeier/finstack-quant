@@ -499,16 +499,6 @@ class FiscalConfig(TypedDict):
     start_day: int
     start_month: int
 
-FxAtmConvention: TypeAlias = Literal["delta_neutral_straddle"]
-"""
-At-the-money strike convention on [`FxDeltaVolSurface`].
-"""
-
-FxButterflyConvention: TypeAlias = Literal["smile"]
-"""
-Butterfly quote convention on [`FxDeltaVolSurface`].
-"""
-
 class FxConfig(TypedDict):
     """
     Configuration for [`FxMatrix`](crate::money::fx::FxMatrix) behaviour
@@ -585,11 +575,6 @@ class FxMatrixState(TypedDict):
     """
     Pair-global quotes as source, target, rate tuples.
     """
-
-FxSurfaceDeltaConvention: TypeAlias = Literal["forward_unadjusted"]
-"""
-Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.
-"""
 
 GridMode: TypeAlias = _host_GridMode | Literal["natural", "end_of_month", "quarterly_imm"]
 """
@@ -2655,14 +2640,16 @@ class FxDeltaVolSurfaceDict(TypedDict):
 
     Stores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,
     25-delta arithmetic smile butterfly, optional 10-delta wings) together with
-    explicit currency pair, quote profile conventions, and optional [`VolatilityClock`].
-    Models-layer functions perform delta conversion and volatility evaluation.
+    an explicit currency pair and optional [`VolatilityClock`]. Models-layer
+    functions perform delta conversion and volatility evaluation.
+
+    The quote profile is fixed: wing deltas are premium-unadjusted forward
+    deltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral
+    straddle, and butterflies are arithmetic smile butterflies
+    (`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another
+    convention must be converted before construction.
     """
 
-    atm_convention: FxAtmConvention
-    """
-    At-the-money strike convention.
-    """
     atm_vols: list[float]
     """
     ATM delta-neutral straddle vols per expiry.
@@ -2674,14 +2661,6 @@ class FxDeltaVolSurfaceDict(TypedDict):
     bf_25d: list[float]
     """
     25-delta arithmetic smile butterfly per expiry.
-    """
-    butterfly_convention: FxButterflyConvention
-    """
-    Butterfly quote convention.
-    """
-    delta_convention: FxSurfaceDeltaConvention
-    """
-    Delta convention governing wing delta-to-strike conversion.
     """
     expiries: list[float]
     """
@@ -2997,13 +2976,10 @@ __all__ = [
     "FinstackConfig",
     "FiscalConfig",
     "ForwardCurveTransform",
-    "FxAtmConvention",
-    "FxButterflyConvention",
     "FxConfig",
     "FxConversionPolicy",
     "FxDeltaVolSurface",
     "FxMatrixState",
-    "FxSurfaceDeltaConvention",
     "GridMode",
     "HazardCalibrationInput",
     "HazardCalibrationRecipe",

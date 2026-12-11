@@ -151,12 +151,6 @@ pub(crate) enum TreeModelChoice {
     },
 }
 
-impl Default for TreeModelChoice {
-    fn default() -> Self {
-        Self::HoLee { sigma: 0.01 }
-    }
-}
-
 /// Configuration for tree-based bond pricing (callable/putable bonds, OAS).
 ///
 /// Controls the tree structure, convergence settings, and solver parameters
@@ -260,25 +254,6 @@ pub(crate) struct TreePricerConfig {
     pub oas_quote_compounding: Compounding,
     /// Per-node compounding convention for the short-rate tree.
     pub tree_compounding: Compounding,
-}
-
-impl Default for TreePricerConfig {
-    /// Private default configuration: Ho-Lee with 100 bp normal volatility and
-    /// 200 steps. Public bond pricing resolves its own model (Hull-White by
-    /// default, 100 steps) and does not use this default.
-    ///
-    /// This is appropriate for normal rate environments (2-5% rates).
-    /// For low/negative rate environments, consider lower volatility.
-    /// For BDT model, set `tree_model` to [`TreeModelChoice::BlackDermanToy`] instead.
-    fn default() -> Self {
-        Self {
-            tree_steps: 200,
-            tree_model: TreeModelChoice::default(),
-            tree_discount_curve_id: None,
-            oas_quote_compounding: Compounding::Continuous,
-            tree_compounding: Compounding::Continuous,
-        }
-    }
 }
 
 /// Tree settings shared by both bond lattices, with no short-rate model.

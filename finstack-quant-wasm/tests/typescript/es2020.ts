@@ -88,9 +88,6 @@ const fxVolFromArrays = new core.FxDeltaVolSurface(
   [0.01, 0.012],
   [0.005, 0.006],
   {
-    deltaConvention: 'forward_unadjusted',
-    atmConvention: 'delta_neutral_straddle',
-    butterflyConvention: 'smile',
     rr10d: [0.02, 0.022],
     bf10d: [0.008, 0.009],
     expiryClock: clock,
@@ -104,9 +101,6 @@ const fxVolFromTyped = new core.FxDeltaVolSurface(
   new Float64Array([0.01, 0.012]),
   new Float64Array([0.005, 0.006]),
   {
-    deltaConvention: 'forward_unadjusted',
-    atmConvention: 'delta_neutral_straddle',
-    butterflyConvention: 'smile',
     rr10d: new Float64Array([0.02, 0.022]),
     bf10d: new Float64Array([0.008, 0.009]),
   }

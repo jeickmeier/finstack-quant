@@ -624,14 +624,11 @@ impl MarketContext {
     /// # use finstack_quant_core::market_data::context::MarketContext;
     /// # use finstack_quant_core::currency::Currency;
     /// # use finstack_quant_core::market_data::surfaces::{
-    /// #     FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
+    /// #     FxDeltaVolSurface,
     /// # };
     /// # use finstack_quant_core::money::fx::CurrencyPair;
     /// # let pair = CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid pair");
     /// let surface = FxDeltaVolSurface::builder("EURUSD-DELTA-VOL", pair)
-    ///     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
-    ///     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
-    ///     .butterfly_convention(FxButterflyConvention::Smile)
     ///     .expiries(&[0.25, 0.5, 1.0])
     ///     .atm_vols(&[0.08, 0.085, 0.09])
     ///     .rr_25d(&[0.01, 0.012, 0.015])
@@ -832,27 +829,6 @@ impl MarketContext {
             }
         }
         Ok(())
-    }
-
-    /// Remove a credit index aggregate by identifier, mutating in place.
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Lookup key of the credit index aggregate to remove.
-    ///
-    /// # Returns
-    ///
-    /// The removed shared [`CreditIndexData`] if present, or `None` when absent.
-    pub fn remove_credit_index_mut(&mut self, id: impl AsRef<str>) -> Option<Arc<CreditIndexData>> {
-        let removed = self
-            .credit_indices
-            .as_mut()
-            .and_then(|map| Arc::make_mut(map).remove(id.as_ref()));
-        if self.credit_indices.as_ref().is_some_and(|m| m.is_empty()) {
-            self.credit_indices = None;
-        }
-        self.invalidate_scratch_tokens();
-        removed
     }
 
     /// Restore and insert a credit index from its persisted curve references.

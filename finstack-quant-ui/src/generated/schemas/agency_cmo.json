@@ -724,7 +724,7 @@
       "type": "object"
     },
     "d_663618163023a76eb587": {
-      "description": "Pool type classification.\n\nDistinguishes between generic (TBA-eligible) pools and specified pools\nwith known characteristics.",
+      "description": "Pool type classification.\n\nLabels a pool as generic (TBA-eligible) or specified. The label is\ninformational metadata carried with the instrument: pricing, prepayment\nand metrics treat both variants identically.",
       "oneOf": [
         {
           "const": "generic",
@@ -933,7 +933,7 @@
         "pool_type": {
           "$ref": "#/$defs/d_663618163023a76eb587",
           "default": "generic",
-          "description": "Pool type (generic or specified)."
+          "description": "Pool type label (generic or specified). Informational only: no\npricing, prepayment or metric calculation reads it."
         },
         "prepayment_spec": {
           "$ref": "#/$defs/d_a1f0b2382a0ae4ef0e72",

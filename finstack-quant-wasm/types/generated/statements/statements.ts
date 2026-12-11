@@ -2697,10 +2697,6 @@ export type PeriodDateConvention = "start" | "end";
  * deterministic key order, not a chronology.
  */
 export type PeriodKind = "daily" | "quarterly" | "monthly" | "weekly" | "semi_annual" | "annual";
-/**
- * Numeric mode used for evaluation.
- */
-export type StatementNumericMode = "float64";
 
 /**
  * Dated borrowing-base certificate update revising collateral balances and/or
@@ -9746,10 +9742,6 @@ export interface StatementEvalStats {
    * Number of periods evaluated
    */
   num_periods: number;
-  /**
-   * Numeric mode used for evaluation
-   */
-  numeric_mode?: StatementNumericMode;
   /**
    * Whether parallel evaluation was used
    */

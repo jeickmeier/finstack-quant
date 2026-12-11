@@ -1130,7 +1130,7 @@ export interface VolSurfaceOptions {
 }
 
 /**
- * FX quote convention declarations and optional 10-delta wings and expiry clock.
+ * Optional 10-delta wings and expiry clock of an `FxDeltaVolSurface`.
  */
 export interface FxDeltaVolSurfaceOptions {
   /**
@@ -1141,18 +1141,6 @@ export interface FxDeltaVolSurfaceOptions {
    * 10-delta butterfly per expiry; must match `expiries` length and be paired with `rr10d`.
    */
   bf10d?: NumericArray | null;
-  /**
-   * FX delta convention; specify `"forward_unadjusted"`.
-   */
-  deltaConvention: 'forward_unadjusted';
-  /**
-   * ATM quote convention; specify `"delta_neutral_straddle"`.
-   */
-  atmConvention: 'delta_neutral_straddle';
-  /**
-   * Butterfly quote convention; specify `"smile"`.
-   */
-  butterflyConvention: 'smile';
   /**
    * Optional volatility expiry clock mapping expiry dates to option expiry times.
    */

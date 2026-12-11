@@ -159,10 +159,7 @@ mod lookback;
 mod quanto;
 mod vanilla;
 
-pub use asian::{
-    AsianFixingSchedule, arithmetic_asian_tw_price, arithmetic_asian_tw_price_times,
-    geometric_asian_price, geometric_asian_price_times,
-};
+pub use asian::{arithmetic_asian_tw_price, geometric_asian_price};
 pub use bachelier::{
     bachelier_call, bachelier_delta_call, bachelier_delta_put, bachelier_gamma,
     bachelier_price_with_annuity, bachelier_put, bachelier_vega,

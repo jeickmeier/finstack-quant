@@ -16064,8 +16064,9 @@ export type PikSchedule =
 /**
  * Pool type classification.
  *
- * Distinguishes between generic (TBA-eligible) pools and specified pools
- * with known characteristics.
+ * Labels a pool as generic (TBA-eligible) or specified. The label is
+ * informational metadata carried with the instrument: pricing, prepayment
+ * and metrics treat both variants identically.
  *
  * This interface was referenced by `SharedDefs`'s JSON-Schema
  * via the `definition` "PoolType".
@@ -18696,7 +18697,8 @@ export interface AgencyMbsPassthrough {
   original_face: Money4;
   pool_id: Id2;
   /**
-   * Pool type (generic or specified).
+   * Pool type label (generic or specified). Informational only: no
+   * pricing, prepayment or metric calculation reads it.
    */
   pool_type?: "generic" | "specified";
   prepayment_spec: PrepaymentModelSpec;

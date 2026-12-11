@@ -153,16 +153,22 @@ impl FinancingLegSpec {
         if self.compounding
             == finstack_quant_cashflows::builder::FloatingLegCompounding::SimpleAverage
         {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "{context} financing_leg.compounding = simple_average is not supported; \
-                 use simple or a compounded_* variant"
-            )));
+            return Err(Self::simple_average_unsupported(context));
         }
         crate::instruments::pricing::overnight_conventions::reject_simple_overnight(
             self.forward_curve_id.as_str(),
             &self.compounding,
         )?;
         Ok(())
+    }
+
+    /// The single rejection for `SimpleAverage` financing compounding, shared
+    /// by [`Self::validate`] and the TRS financing-leg projection.
+    pub(crate) fn simple_average_unsupported(context: &str) -> finstack_quant_core::Error {
+        finstack_quant_core::Error::Validation(format!(
+            "{context} financing_leg.compounding = simple_average is not supported; \
+             use simple or a compounded_* variant"
+        ))
     }
 }
 

@@ -24,7 +24,6 @@ export default [
         "meta": {
           "num_nodes": 1,
           "num_periods": 2,
-          "numeric_mode": "float64",
           "parallel": false
         },
         "node_value_types": {
@@ -138,12 +137,6 @@ export default [
     "description": "`requested - paid`.",
     "ref": "#/$defs/Money",
     "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/Money"
-  },
-  {
-    "path": "#/$defs/d_07ccd5501efef381b26a",
-    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/StatementNumericMode",
-    "const": "float64",
-    "description": "Numeric mode used for evaluation."
   },
   {
     "path": "#/$defs/d_0a5999cddcebb0071355",
@@ -3038,14 +3031,6 @@ export default [
     "description": "Number of periods evaluated",
     "format": "uint",
     "minimum": 0
-  },
-  {
-    "path": "#/$defs/d_d812cec4e88e45c1b673/properties/numeric_mode",
-    "source": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/StatementEvalStats/properties/numeric_mode",
-    "default": "float64",
-    "description": "Numeric mode used for evaluation",
-    "ref": "#/$defs/StatementNumericMode",
-    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json#/$defs/StatementNumericMode"
   },
   {
     "path": "#/$defs/d_d812cec4e88e45c1b673/properties/parallel",

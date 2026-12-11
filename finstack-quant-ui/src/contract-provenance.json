@@ -68,7 +68,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/composite/composite.schema.json",
-          "sha256": "f1663277feb76dc6b0d75e6eaa331d5f98443644f1bc42dea2edfd22642ce358",
+          "sha256": "17f7321ed2db79413bff61df88cf5a0c39905ef9afcdc25495fa43a620d568b6",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -222,7 +222,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/exotics/basket.schema.json",
-          "sha256": "80bbcfa3c0b2c8902b22d7e922f2b630c1f2d3c705139924d2c31350ff4b5ef3",
+          "sha256": "98af78d4e9bfce0481c2f1c0360305080f81bc55607a3479c5e80607f55ad2d9",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -264,21 +264,21 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/agency_cmo.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/agency_cmo.schema.json",
-          "sha256": "5706b54a47e0ade2125978eb293656078b9eeafb589130d4c761d4df4741f0d0",
+          "sha256": "ad2bdc6fe89a71b359c76dba1058f5f766821df07c7625c46eb148371d7c28a4",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/agency_mbs_passthrough.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/agency_mbs_passthrough.schema.json",
-          "sha256": "a8d8f4ab5a6a920ea95fd05627942d4bb6e2a16a9fe005abd0b744d200be5b77",
+          "sha256": "ebc8ef7d778600f7243ba1bc3485c41b42719171071f2698cdc74ae6ea8812d1",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/agency_tba.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/agency_tba.schema.json",
-          "sha256": "80c9a3d775862ff8119e1b133cbed90bc75d9f12a0cbc817f7406f656f2c5d0a",
+          "sha256": "fc95216878c5dcdef120296548def63dcd23538d78df2fc6fecc5d76c56a2c9b",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -572,7 +572,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "cb517f1547b2583607df96b65531ef54706adbf82c663fdf1eabb533b155e75f",
+          "sha256": "46cabb4f57012810a3a6f616ad4cd47dbbdee7438dbd40a965fe66f924905124",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]
@@ -586,7 +586,7 @@
           "uri": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
           "pointer": "#",
           "source": "finstack-quant/calibration/schemas/calibration/1/calibration.schema.json",
-          "sha256": "8b7bd94982998112ce8b435bcbfd8c040fb5e7454cffaaa9acbaf9a70d3bea54",
+          "sha256": "c76d9f1a9337be1b7cfe8aa3aa39c9dffd60f57ddfa6f95c66a61ecafb659f9e",
           "description": "Canonical typed calibration request and result envelope."
         }
       ]
@@ -1344,7 +1344,7 @@
           "uri": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
           "pointer": "#",
           "source": "finstack-quant/core/schemas/market_data/1/market_context_state.schema.json",
-          "sha256": "cb517f1547b2583607df96b65531ef54706adbf82c663fdf1eabb533b155e75f",
+          "sha256": "46cabb4f57012810a3a6f616ad4cd47dbbdee7438dbd40a965fe66f924905124",
           "description": "Canonical v1 persisted snapshot of a complete market-data context."
         }
       ]
@@ -2837,8 +2837,8 @@
     {
       "name": "FxDeltaVolSurface",
       "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
-      "declaration": "/**\n * FX vol surface quoted in **delta space** (ATM, 25-delta RR/BF, optional\n * 10-delta wings).\n *\n * Stores market-standard FX delta quotes (Wystup 2006, Clark 2011) on an\n * explicit `BASE/QUOTE` currency pair under the closed profile\n * (`forward_unadjusted`, `delta_neutral_straddle`, `smile`). Use\n * `models.volatility` (`getFxDeltaVol`, `getFxDeltaPillarVols`,\n * `materializeFxDeltaSurface`) for evaluation; this type does not convert\n * quotes to strikes itself.\n *\n * @example\n * ```typescript\n * import init, { core } from \"finstack-quant-wasm\";\n * await init();\n * const surface = new core.FxDeltaVolSurface(\n *   \"EURUSD-VOL\",\n *   \"EUR/USD\",\n *   [1],\n *   [0.12],\n *   [0.01],\n *   [0.002],\n *   { deltaConvention: \"forward_unadjusted\", atmConvention: \"delta_neutral_straddle\", butterflyConvention: \"smile\" }\n * );\n * console.log(surface.id, surface.pair, surface.quoteType, surface.expiries.length);\n * surface.free();\n * ```\n */\nexport class FxDeltaVolSurface {\n    free(): void;\n    [Symbol.dispose](): void;\n    /**\n     * Load a handle from its canonical JSON wire form, the same form\n     * Python `from_json` reads.\n     *\n     * Unknown fields are rejected where the Rust type denies them and\n     * the Rust validation rules are applied again.\n     * @param json - Canonical JSON for this type, as JSON text or a plain object.\n     * @returns The validated handle.\n     *\n     * # Errors\n     *\n     * Throws a `TypeError` (`kind: \"invalid_type\"`) if `json` is neither\n     * a string nor a plain object, and a `validation` error if it is\n     * malformed or fails the type's validation.\n     */\n    static fromJson(json: JsonInput): FxDeltaVolSurface;\n    /**\n     * Construct an FX delta-quoted vol surface with 25-delta wings and\n     * explicit pair and convention options (Rust `FxDeltaVolSurface::from_params`).\n     *\n     * The required `options` object supplies all three convention labels.\n     * It also accepts paired 10-delta wings (`rr10d` and `bf10d`) and an\n     * optional `expiryClock`. Unknown option keys are rejected.\n     *\n     * # Arguments\n     * * `id`       - Non-empty stable surface identifier.\n     * * `pair`     - Currency pair `BASE/QUOTE` (string such as `\"EUR/USD\"`, `[base, quote]` pair, or `{ base, quote }` object; `base != quote`).\n     * * `expiries` - Strictly increasing positive expiry times (years).\n     * * `atm_vols` - Positive ATM delta-neutral straddle vols per expiry (decimal).\n     * * `rr25d`    - 25-delta risk reversal per expiry (call vol − put vol, decimal).\n     * * `bf25d`    - 25-delta butterfly per expiry (wing avg − ATM, decimal).\n     * * `options`  - Required `FxDeltaVolSurfaceOptions` bag (`rr10d`, `bf10d`, `deltaConvention`, `atmConvention`, `butterflyConvention`, `expiryClock`).\n     *\n     * # Errors\n     *\n     * Throws a `TypeError` for mistyped arguments or a `FinstackError` (kind\n     * `validation`) if `id` is empty, `pair` has identical currencies or an\n     * invalid ISO code, `options` contains unknown keys or unpaired\n     * `rr10d`/`bf10d`, expiry/quote lengths mismatch, or any value violates\n     * domain constraints.\n     * @param id - Non-empty stable surface identifier.\n     * @param pair - Ordered currency pair (`\"EUR/USD\"`, `[base, quote]`, or `CurrencyPair`).\n     * @param expiries - Strictly increasing positive expiry times (years).\n     * @param atmVols - ATM delta-neutral straddle vols per expiry (decimal).\n     * @param rr25d - 25-delta risk reversal per expiry (call vol − put vol, decimal).\n     * @param bf25d - 25-delta butterfly per expiry (wing avg − ATM, decimal).\n     * @param options - Three required FX convention labels, optional paired 10-delta wings, and an optional expiry clock.\n     */\n    constructor(id: string, pair: CurrencyPairInput, expiries: NumericArray, atmVols: NumericArray, rr25d: NumericArray, bf25d: NumericArray, options: FxDeltaVolSurfaceOptions);\n    /**\n     * Serialize to the canonical JSON wire form accepted by `fromJson`\n     * and by Python `from_json`.\n     * @returns Compact canonical JSON text.\n     *\n     * # Errors\n     *\n     * Throws a `validation` error if serialization fails, for example\n     * on a non-finite value the type's wire form rejects.\n     */\n    toJson(): string;\n    /**\n     * ATM strike convention (`\"delta_neutral_straddle\"`).\n     */\n    readonly atmConvention: string;\n    /**\n     * ATM delta-neutral straddle vols per expiry (decimals).\n     */\n    readonly atmVols: Float64Array;\n    /**\n     * 10-delta butterflies per expiry, or `undefined` without 10-delta wings.\n     */\n    readonly bf10d: Float64Array | undefined;\n    /**\n     * 25-delta butterflies per expiry (wing average minus ATM, decimals).\n     */\n    readonly bf25d: Float64Array;\n    /**\n     * Butterfly quote convention (`\"smile\"`).\n     */\n    readonly butterflyConvention: string;\n    /**\n     * Forward delta convention (`\"forward_unadjusted\"`).\n     */\n    readonly deltaConvention: string;\n    /**\n     * Expiry axis in years.\n     */\n    readonly expiries: Float64Array;\n    /**\n     * Optional volatility expiry clock, or `undefined` when not configured.\n     */\n    readonly expiryClock: VolatilityClock | undefined;\n    /**\n     * Surface identifier.\n     */\n    readonly id: string;\n    /**\n     * Ordered currency pair (`\"BASE/QUOTE\"`).\n     */\n    readonly pair: string;\n    /**\n     * Output volatility quote type (`\"black_lognormal\"`).\n     */\n    readonly quoteType: string;\n    /**\n     * 10-delta risk reversals per expiry, or `undefined` without 10-delta wings.\n     */\n    readonly rr10d: Float64Array | undefined;\n    /**\n     * 25-delta risk reversals per expiry (call vol minus put vol, decimals).\n     */\n    readonly rr25d: Float64Array;\n}",
-      "sha256": "bbf19689dabaf703fce371957f1b3de4f2861f8b270824a8774c7d65972334b3"
+      "declaration": "/**\n * FX vol surface quoted in **delta space** (ATM, 25-delta RR/BF, optional\n * 10-delta wings).\n *\n * Stores market-standard FX delta quotes (Wystup 2006, Clark 2011) on an\n * explicit `BASE/QUOTE` currency pair under one fixed quote profile:\n * premium-unadjusted forward deltas, forward delta-neutral-straddle ATM and\n * arithmetic smile butterflies. Use\n * `models.volatility` (`getFxDeltaVol`, `getFxDeltaPillarVols`,\n * `materializeFxDeltaSurface`) for evaluation; this type does not convert\n * quotes to strikes itself.\n *\n * @example\n * ```typescript\n * import init, { core } from \"finstack-quant-wasm\";\n * await init();\n * const surface = new core.FxDeltaVolSurface(\n *   \"EURUSD-VOL\",\n *   \"EUR/USD\",\n *   [1],\n *   [0.12],\n *   [0.01],\n *   [0.002]\n * );\n * console.log(surface.id, surface.pair, surface.quoteType, surface.expiries.length);\n * surface.free();\n * ```\n */\nexport class FxDeltaVolSurface {\n    free(): void;\n    [Symbol.dispose](): void;\n    /**\n     * Load a handle from its canonical JSON wire form, the same form\n     * Python `from_json` reads.\n     *\n     * Unknown fields are rejected where the Rust type denies them and\n     * the Rust validation rules are applied again.\n     * @param json - Canonical JSON for this type, as JSON text or a plain object.\n     * @returns The validated handle.\n     *\n     * # Errors\n     *\n     * Throws a `TypeError` (`kind: \"invalid_type\"`) if `json` is neither\n     * a string nor a plain object, and a `validation` error if it is\n     * malformed or fails the type's validation.\n     */\n    static fromJson(json: JsonInput): FxDeltaVolSurface;\n    /**\n     * Construct an FX delta-quoted vol surface with 25-delta wings on an\n     * explicit pair (Rust `FxDeltaVolSurface::from_params`).\n     *\n     * The optional `options` object accepts paired 10-delta wings (`rr10d`\n     * and `bf10d`) and an `expiryClock`. Unknown option keys are rejected.\n     *\n     * # Arguments\n     * * `id`       - Non-empty stable surface identifier.\n     * * `pair`     - Currency pair `BASE/QUOTE` (string such as `\"EUR/USD\"`, `[base, quote]` pair, or `{ base, quote }` object; `base != quote`).\n     * * `expiries` - Strictly increasing positive expiry times (years).\n     * * `atm_vols` - Positive ATM delta-neutral straddle vols per expiry (decimal).\n     * * `rr25d`    - 25-delta risk reversal per expiry (call vol − put vol, decimal).\n     * * `bf25d`    - 25-delta butterfly per expiry (wing avg − ATM, decimal).\n     * * `options`  - Optional `FxDeltaVolSurfaceOptions` bag (`rr10d`, `bf10d`, `expiryClock`).\n     *\n     * # Errors\n     *\n     * Throws a `TypeError` for mistyped arguments or a `FinstackError` (kind\n     * `validation`) if `id` is empty, `pair` has identical currencies or an\n     * invalid ISO code, `options` contains unknown keys or unpaired\n     * `rr10d`/`bf10d`, expiry/quote lengths mismatch, or any value violates\n     * domain constraints.\n     * @param id - Non-empty stable surface identifier.\n     * @param pair - Ordered currency pair (`\"EUR/USD\"`, `[base, quote]`, or `CurrencyPair`).\n     * @param expiries - Strictly increasing positive expiry times (years).\n     * @param atmVols - ATM delta-neutral straddle vols per expiry (decimal).\n     * @param rr25d - 25-delta risk reversal per expiry (call vol − put vol, decimal).\n     * @param bf25d - 25-delta butterfly per expiry (wing avg − ATM, decimal).\n     * @param options - Optional paired 10-delta wings and expiry clock; omitted means 25-delta wings only and no clock.\n     */\n    constructor(id: string, pair: CurrencyPairInput, expiries: NumericArray, atmVols: NumericArray, rr25d: NumericArray, bf25d: NumericArray, options?: FxDeltaVolSurfaceOptions | null);\n    /**\n     * Serialize to the canonical JSON wire form accepted by `fromJson`\n     * and by Python `from_json`.\n     * @returns Compact canonical JSON text.\n     *\n     * # Errors\n     *\n     * Throws a `validation` error if serialization fails, for example\n     * on a non-finite value the type's wire form rejects.\n     */\n    toJson(): string;\n    /**\n     * ATM delta-neutral straddle vols per expiry (decimals).\n     */\n    readonly atmVols: Float64Array;\n    /**\n     * 10-delta butterflies per expiry, or `undefined` without 10-delta wings.\n     */\n    readonly bf10d: Float64Array | undefined;\n    /**\n     * 25-delta butterflies per expiry (wing average minus ATM, decimals).\n     */\n    readonly bf25d: Float64Array;\n    /**\n     * Expiry axis in years.\n     */\n    readonly expiries: Float64Array;\n    /**\n     * Optional volatility expiry clock, or `undefined` when not configured.\n     */\n    readonly expiryClock: VolatilityClock | undefined;\n    /**\n     * Surface identifier.\n     */\n    readonly id: string;\n    /**\n     * Ordered currency pair (`\"BASE/QUOTE\"`).\n     */\n    readonly pair: string;\n    /**\n     * Output volatility quote type (`\"black_lognormal\"`).\n     */\n    readonly quoteType: string;\n    /**\n     * 10-delta risk reversals per expiry, or `undefined` without 10-delta wings.\n     */\n    readonly rr10d: Float64Array | undefined;\n    /**\n     * 25-delta risk reversals per expiry (call vol minus put vol, decimals).\n     */\n    readonly rr25d: Float64Array;\n}",
+      "sha256": "e529780eba0fe0e330e41d3beeafe62c97ae9be51c120e311842b3f2e0bece03"
     },
     {
       "name": "SabrSmile",

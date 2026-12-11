@@ -652,7 +652,6 @@ def _factor_cases() -> dict[str, Callable[[], Any]]:
             factor_credit.VolHorizon.n_steps(5).n,
             factor_credit.VolHorizon.parse('{"n_steps": 3}').kind,
             factor_credit.VolHorizon.one_step().kind,
-            factor_credit.VolHorizon.unconditional().kind,
         ],
         "factor.covariance_matrix": lambda: [
             matrix().variance("rates"),
@@ -823,9 +822,6 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
             [0.10, 0.11],
             [0.01, 0.012],
             [0.002, 0.003],
-            delta_convention="forward_unadjusted",
-            atm_convention="delta_neutral_straddle",
-            butterfly_convention="smile",
         )
 
     greeks = lambda: models.bs_greeks(_gbm("call"))  # noqa: E731

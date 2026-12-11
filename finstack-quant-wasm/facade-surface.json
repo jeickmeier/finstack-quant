@@ -1515,12 +1515,9 @@
     "statics": ["fromJson"],
     "methods": ["free", "toJson"],
     "getters": [
-      "atmConvention",
       "atmVols",
       "bf10d",
       "bf25d",
-      "butterflyConvention",
-      "deltaConvention",
       "expiries",
       "expiryClock",
       "id",
@@ -2952,7 +2949,7 @@
   "models.factor.credit.VolHorizon": {
     "kind": "class",
     "constructor": false,
-    "statics": ["nSteps", "oneStep", "parse", "unconditional", "years"],
+    "statics": ["nSteps", "oneStep", "parse", "years"],
     "methods": ["free", "toString"],
     "getters": ["kind", "n", "yearsValue"]
   },

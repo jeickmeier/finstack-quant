@@ -28,7 +28,7 @@ instrument effects — live in `finstack-quant-statements-analytics` instead.
 | `ApplicationReport` | Operation counters, `ScenarioChangeManifest`, `Warning`s, `ResultsMeta` stamp, optional `RollForwardReport` |
 | `ApplicationEnvelope` | JSON envelope of the mutated market/model plus the report (used by bindings) |
 | `RateBindingSpec` | Links a statement `NodeId` to a curve tenor, used by `OperationSpec::RateBinding` |
-| `HorizonAnalysis` / `HorizonResult` | Scenario + attribution for one instrument's decomposed total return |
+| `compute_horizon_return` / `HorizonResult` | Scenario + attribution for one instrument's decomposed total return |
 | `templates` | `TemplateMetadata`, `list_builtin_template_metadata`, `build_from_template`, `build_template_component` |
 | `Warning`, `Error`, `Result` | Structured non-fatal warnings and the crate error type |
 

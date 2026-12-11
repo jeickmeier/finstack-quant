@@ -3298,16 +3298,6 @@ FutureOptionSettlement: TypeAlias = FutureOptionSettlementCash | FutureOptionSet
 Settlement delivered by exercise or assignment.
 """
 
-FxAtmConvention: TypeAlias = Literal["delta_neutral_straddle"]
-"""
-At-the-money strike convention on [`FxDeltaVolSurface`].
-"""
-
-FxButterflyConvention: TypeAlias = Literal["smile"]
-"""
-Butterfly quote convention on [`FxDeltaVolSurface`].
-"""
-
 class FxConfig(TypedDict):
     """
     Configuration for [`FxMatrix`](crate::money::fx::FxMatrix) behaviour
@@ -3467,11 +3457,6 @@ class FxSpotBasisValueDate(TypedDict):
 FxSpotBasis: TypeAlias = FxSpotBasisCash | FxSpotBasisValueDate
 """
 Value-date basis of the selected ordered FX quote.
-"""
-
-FxSurfaceDeltaConvention: TypeAlias = Literal["forward_unadjusted"]
-"""
-Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.
 """
 
 class GenericFactorSpec(TypedDict):
@@ -5359,8 +5344,9 @@ PoolType: TypeAlias = Literal["generic", "specified"]
 """
 Pool type classification.
 
-Distinguishes between generic (TBA-eligible) pools and specified pools
-with known characteristics.
+Labels a pool as generic (TBA-eligible) or specified. The label is
+informational metadata carried with the instrument: pricing, prepayment
+and metrics treat both variants identically.
 """
 
 Position: TypeAlias = Literal["long", "short"]
@@ -8000,26 +7986,19 @@ class VolModelSample(TypedDict):
 
     sample: Sample
 
-Ewma = TypedDict(
-    "Ewma",
-    {
-        "lambda": float,
-        "variance": float,
-    },
-)
+class Ewma(TypedDict):
+    variance: float
+    """
+    Annualized one-step-ahead variance forecast.
+    """
 
 class VolModelEwma(TypedDict):
     """
     RiskMetrics exponentially weighted moving-average estimate.
 
-    Persists both the smoothing parameter and the calibrated annualized
-    variance. `lambda` is retained as calibration provenance: no consumer
-    reads it back today (the martingale forecast in
-    `FactorCovarianceForecast` matches on the `Ewma { variance, .. }`
-    shape and ignores λ, since horizon scaling doesn't depend on it), but
-    keeping it on the wire preserves the option for a future
-    term-structure-aware forecaster to recompute or extend the estimate
-    without re-reading the calibration config.
+    Persists the calibrated annualized variance; the smoothing parameter λ
+    is recorded once, in the calibration config
+    (`VolModelChoice::Ewma { lambda }`).
 
     # References
 
@@ -16145,7 +16124,8 @@ class AgencyMbsPassthroughDict(TypedDict):
     """
     pool_type: NotRequired[PoolType]
     """
-    Pool type (generic or specified).
+    Pool type label (generic or specified). Informational only: no
+    pricing, prepayment or metric calculation reads it.
     """
     prepayment_spec: PrepaymentModelSpec
     """
@@ -20222,14 +20202,16 @@ class FxDeltaVolSurfaceDict(TypedDict):
 
     Stores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,
     25-delta arithmetic smile butterfly, optional 10-delta wings) together with
-    explicit currency pair, quote profile conventions, and optional [`VolatilityClock`].
-    Models-layer functions perform delta conversion and volatility evaluation.
+    an explicit currency pair and optional [`VolatilityClock`]. Models-layer
+    functions perform delta conversion and volatility evaluation.
+
+    The quote profile is fixed: wing deltas are premium-unadjusted forward
+    deltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral
+    straddle, and butterflies are arithmetic smile butterflies
+    (`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another
+    convention must be converted before construction.
     """
 
-    atm_convention: FxAtmConvention
-    """
-    At-the-money strike convention.
-    """
     atm_vols: list[float]
     """
     ATM delta-neutral straddle vols per expiry.
@@ -20241,14 +20223,6 @@ class FxDeltaVolSurfaceDict(TypedDict):
     bf_25d: list[float]
     """
     25-delta arithmetic smile butterfly per expiry.
-    """
-    butterfly_convention: FxButterflyConvention
-    """
-    Butterfly quote convention.
-    """
-    delta_convention: FxSurfaceDeltaConvention
-    """
-    Delta convention governing wing delta-to-strike conversion.
     """
     expiries: list[float]
     """
@@ -25521,9 +25495,7 @@ __all__ = [
     "FutureOptionPremiumStyle",
     "FutureOptionSettlement",
     "FutureOptionTerms",
-    "FxAtmConvention",
     "FxBarrierOption",
-    "FxButterflyConvention",
     "FxConfig",
     "FxConversionPolicy",
     "FxDeltaConvention",
@@ -25540,7 +25512,6 @@ __all__ = [
     "FxPolicyMeta",
     "FxSpot",
     "FxSpotBasis",
-    "FxSurfaceDeltaConvention",
     "FxSwap",
     "FxTouchOption",
     "FxVarianceSwap",

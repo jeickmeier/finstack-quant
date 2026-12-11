@@ -9,9 +9,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::random::SobolRng;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::{
-    AsianFixingSchedule, bs_price, geometric_asian_price_times,
-};
+use finstack_quant_models::closed_form::{black76_price, bs_price};
 use finstack_quant_models::monte_carlo::engine::PathCaptureConfig;
 use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
@@ -448,6 +446,29 @@ fn capture_records() -> Vec<Value> {
         .collect()
 }
 
+/// Exact discrete geometric-average Asian call on the given fixing times:
+/// `ln G` is normal with mean `ln S + (r - q - σ²/2)·mean(tᵢ)` and variance
+/// `σ²·ΣᵢΣⱼ min(tᵢ, tⱼ)/N²`, priced as Black-76 on `E[G]` to a 1y expiry.
+fn exact_geometric_asian_call(times: &[f64]) -> f64 {
+    let n = times.len() as f64;
+    let drift = RATE - DIVIDEND - 0.5 * VOLATILITY * VOLATILITY;
+    let mu = 100.0_f64.ln() + times.iter().map(|t| drift * t).sum::<f64>() / n;
+    let min_sum: f64 = times
+        .iter()
+        .flat_map(|a| times.iter().map(move |b| a.min(*b)))
+        .sum();
+    let var = VOLATILITY * VOLATILITY * min_sum / (n * n);
+    black76_price(
+        (mu + 0.5 * var).exp(),
+        100.0,
+        (-RATE).exp(),
+        var.sqrt(),
+        1.0,
+        OptionType::Call,
+    )
+    .expect("exact geometric Asian reference")
+}
+
 fn geometric_accuracy_records() -> Vec<Value> {
     let case = Case {
         id: "geometric_irregular17_points16384_accuracy",
@@ -455,19 +476,7 @@ fn geometric_accuracy_records() -> Vec<Value> {
         ..TIMING_CASES[4]
     };
     let time_grid = grid(case);
-    let reference = geometric_asian_price_times(
-        100.0,
-        100.0,
-        DIVIDEND,
-        VOLATILITY,
-        &AsianFixingSchedule {
-            t_expiry: 1.0,
-            df: (-RATE).exp(),
-            fixing_times: &time_grid.times()[1..],
-        },
-        OptionType::Call,
-    )
-    .expect("exact geometric Asian reference");
+    let reference = exact_geometric_asian_call(&time_grid.times()[1..]);
     SEEDS
         .into_iter()
         .map(|seed| {

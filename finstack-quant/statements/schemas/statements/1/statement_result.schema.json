@@ -3194,11 +3194,6 @@
           "minimum": 0,
           "type": "integer"
         },
-        "numeric_mode": {
-          "$ref": "#/$defs/StatementNumericMode",
-          "default": "float64",
-          "description": "Numeric mode used for evaluation"
-        },
         "parallel": {
           "default": false,
           "description": "Whether parallel evaluation was used",
@@ -3217,11 +3212,6 @@
         "num_periods"
       ],
       "type": "object"
-    },
-    "StatementNumericMode": {
-      "const": "float64",
-      "description": "Numeric mode used for evaluation.",
-      "type": "string"
     },
     "UnavailableReason": {
       "description": "Why a cell has no value although its node and period are valid.\n\nAn unavailable cell is not an error: the model is well formed and the run\ncontinues. Invalid arithmetic, an invalid mask and unrepresentable money\nare errors instead and fail the run.",
@@ -3288,7 +3278,6 @@
       "meta": {
         "num_nodes": 1,
         "num_periods": 2,
-        "numeric_mode": "float64",
         "parallel": false
       },
       "node_value_types": {

@@ -10,7 +10,7 @@
 //! - Root-finding for target metric values ([`goal_seek()`])
 //! - Forecast accuracy metrics ([`backtest_forecast`])
 //! - Domain-level validation checks ([`three_statement_checks`] and the check types)
-//! - Expected credit loss (IFRS 9 staging, CECL, portfolio aggregation)
+//! - Expected credit loss (IFRS 9 staging and CECL, per exposure)
 //!
 //! ## Where To Start
 //!
