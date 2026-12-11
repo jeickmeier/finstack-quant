@@ -12,6 +12,7 @@ mod builder;
 mod ccm_history;
 #[path = "coupon_spec_strictness.rs"]
 mod coupon_spec_strictness;
+mod e2e_invariants;
 /// Shared tolerances for rates, factors, and amounts.
 #[path = "cashflows/helpers.rs"]
 mod helpers;

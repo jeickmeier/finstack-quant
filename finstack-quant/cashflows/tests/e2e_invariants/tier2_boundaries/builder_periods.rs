@@ -1,0 +1,1129 @@
+//! Tier 2 boundary, corner-case, error, and proptest invariant tests for Area 5:
+//! Builder, Periods, Day Counts (`ActActIsma`, `Bus252`), Amortization (`LevelPayment`), and Fees.
+
+use finstack_quant_cashflows::builder::{
+    AmortizationSpec, BuildPeriodsParams, CashFlowSchedule, CouponType, FeeAccrualBasis, FeeBase,
+    FeeSpec, FeeTier, FixedCouponSpec, FloatingCouponSpec, FloatingRateSpec,
+    LevelPaymentResetPolicy, OvernightIndexConstraintApplication, RollRule, ScheduleParams,
+    build_periods, build_single_period, contractual_accrual, evaluate_fee_tiers,
+    icma_coupon_period, period_accrual,
+};
+use finstack_quant_core::cashflow::CFKind;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::{
+    BusinessDayConvention, DayCount, DayCountContext, StubKind, Tenor, calendar_by_id_strict,
+};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::term_structures::ForwardCurve;
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+use finstack_quant_core::money::Money;
+use finstack_quant_core::types::CurveId;
+use proptest::prelude::*;
+use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
+use time::{Duration, Month};
+
+use super::super::support::{
+    annual_30360, assert_currency_mismatch, assert_input_err_contains, assert_input_not_found,
+    assert_validation_err_contains, d, money_dec, usd_dec, usd_i,
+};
+
+#[test]
+fn tier2_builder_deferred_error_stickiness_and_atomicity() {
+    let issue = d(2025, Month::January, 1);
+    let mat = d(2026, Month::January, 1);
+
+    // 1. Positive Amortization delta -> sticky first error even after valid principal() & another bad call!
+    let mut b1 = CashFlowSchedule::builder();
+    let _ = b1
+        .add_principal_event(issue, issue, usd_i(100), None, CFKind::Amortization)
+        .principal(usd_i(1000), issue, mat)
+        .add_principal_event(issue, issue, usd_i(-50), None, CFKind::Notional);
+    let e1_first = b1.build(None).expect_err("sticky first error");
+    let e1_second = b1.build(None).expect_err("repeatable error on &self");
+    assert_eq!(e1_first.to_string(), e1_second.to_string());
+    assert!(
+        e1_first.to_string().contains("delta <= 0"),
+        "must preserve FIRST error, got: {e1_first}"
+    );
+
+    // 2. Negative Notional delta, currency mismatch cash, unsorted float_margin_steps, duplicate payment_split_program.
+    let mut b2 = CashFlowSchedule::builder();
+    let _ = b2.add_principal_event(issue, issue, usd_i(-100), None, CFKind::Notional);
+    assert_validation_err_contains(b2.build(None), "delta >= 0");
+
+    let mut b3 = CashFlowSchedule::builder();
+    let _ = b3.add_principal_event(
+        issue,
+        issue,
+        usd_i(-100),
+        Some(money_dec(dec!(100), Currency::EUR)),
+        CFKind::Amortization,
+    );
+    assert_currency_mismatch(b3.build(None), Currency::USD, Currency::EUR);
+
+    let mut b4 = CashFlowSchedule::builder();
+    let _ = b4
+        .payment_split_program(&[(issue, CouponType::Cash), (issue, CouponType::Pik)])
+        .principal(usd_i(1000), issue, mat);
+    assert_validation_err_contains(b4.build(None), "strictly increasing");
+
+    let mut b5 = CashFlowSchedule::builder();
+    let _ = b5
+        .float_margin_steps(
+            &[(mat, dec!(100)), (issue, dec!(150))],
+            FloatingCouponSpec {
+                rate_spec: FloatingRateSpec::sofr(dec!(50)),
+                coupon_type: CouponType::Cash,
+                schedule: annual_30360(),
+            },
+        )
+        .principal(usd_i(1000), issue, mat);
+    assert_validation_err_contains(b5.build(None), "strictly increasing");
+
+    // Missing principal & issue >= maturity fail cleanly.
+    let empty_b = CashFlowSchedule::builder();
+    assert_input_not_found(empty_b.build(None), "principal");
+
+    let mut rev_b = CashFlowSchedule::builder();
+    let _ = rev_b.principal(usd_i(1000), mat, issue);
+    assert_validation_err_contains(rev_b.build(None), "issue");
+}
+
+#[test]
+fn tier2_builder_window_and_amortization_validation_boundaries() {
+    let issue = d(2025, Month::January, 1);
+    let mid = d(2026, Month::January, 1);
+    let mat = d(2027, Month::January, 1);
+    let fixed_spec = FixedCouponSpec {
+        coupon_type: CouponType::Cash,
+        rate: dec!(0.05),
+        schedule: annual_30360(),
+    };
+
+    // 1. Overlapping coupon windows.
+    let mut b_overlap = CashFlowSchedule::builder();
+    let _ = b_overlap
+        .principal(usd_i(1000), issue, mat)
+        .add_fixed_window(issue, d(2026, Month::June, 1), fixed_spec.clone())
+        .add_fixed_window(mid, mat, fixed_spec.clone());
+    assert_validation_err_contains(b_overlap.build(None), "ambiguous coupon coverage");
+
+    // 2. Uncovered horizon gap.
+    let mut b_gap = CashFlowSchedule::builder();
+    let _ =
+        b_gap
+            .principal(usd_i(1000), issue, mat)
+            .add_fixed_window(issue, mid, fixed_spec.clone());
+    assert_validation_err_contains(b_gap.build(None), "no coupon window covers");
+
+    // 3. Partially overlapping (non-nested) payment windows on exact annual grid boundaries
+    //    ([2025..2027) and [2026..2028)) so validation reaches payment-window overlap (not NonIntegerScheduleTenor)!
+    let mat3 = d(2028, Month::January, 1);
+    let mut b_pay_overlap = CashFlowSchedule::builder();
+    let _ = b_pay_overlap
+        .principal(usd_i(1000), issue, mat3)
+        .fixed_cf(fixed_spec.clone())
+        .add_payment_window(issue, mat, CouponType::Pik)
+        .add_payment_window(mid, mat3, CouponType::Cash);
+    assert_validation_err_contains(b_pay_overlap.build(None), "overlap");
+
+    // Duplicate identical payment windows ([issue, mat) Pik + [issue, mat) Cash) MUST ALSO fail
+    // with overlap validation (guards strict `DateWindow::contains_window` vs `top.end >= cur.end`).
+    let mut b_pay_dup = CashFlowSchedule::builder();
+    let _ = b_pay_dup
+        .principal(usd_i(1000), issue, mat)
+        .fixed_cf(fixed_spec.clone())
+        .add_payment_window(issue, mat, CouponType::Pik)
+        .add_payment_window(issue, mat, CouponType::Cash);
+    assert_validation_err_contains(b_pay_dup.build(None), "overlap");
+
+    // 4. LevelPayment mutually exclusive final_notional & amortization_periods.
+    let mut b_lp_both = CashFlowSchedule::builder();
+    let _ = b_lp_both
+        .principal(usd_i(1000), issue, mat)
+        .amortization(AmortizationSpec::LevelPayment {
+            start: None,
+            end: None,
+            final_notional: Some(usd_i(100)),
+            amortization_periods: Some(4),
+            reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
+        })
+        .fixed_cf(fixed_spec.clone());
+    assert_validation_err_contains(b_lp_both.build(None), "cannot specify both");
+
+    // 5. LevelPayment amortization_periods < active_boundaries (1 < 2).
+    let mut b_lp_short = CashFlowSchedule::builder();
+    let _ = b_lp_short
+        .principal(usd_i(1000), issue, mat)
+        .amortization(AmortizationSpec::LevelPayment {
+            start: None,
+            end: None,
+            final_notional: None,
+            amortization_periods: Some(1),
+            reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
+        })
+        .fixed_cf(fixed_spec.clone());
+    assert_validation_err_contains(b_lp_short.build(None), "amortization_periods");
+
+    // 6. WeightedSchedule mismatched length, negative weight, zero sum.
+    for (bad_weights, needle) in [
+        (vec![1.0], "weight count"),
+        (vec![-1.0, 2.0], "non-negative"),
+        (vec![0.0, 0.0], "positive"),
+    ] {
+        let mut b_ws = CashFlowSchedule::builder();
+        let _ = b_ws
+            .principal(usd_i(1000), issue, mat)
+            .amortization(AmortizationSpec::WeightedSchedule {
+                start: None,
+                end: None,
+                weights: bad_weights,
+                final_notional: None,
+            })
+            .fixed_cf(fixed_spec.clone());
+        assert_validation_err_contains(b_ws.build(None), needle);
+    }
+
+    // 7. LinearBetween end not on coupon boundary & start < issue.
+    for (s, e, needle) in [
+        (issue, d(2026, Month::June, 15), "boundary"),
+        (
+            d(2024, Month::December, 1),
+            mid,
+            "outside the allowed range",
+        ),
+    ] {
+        let mut b_lb = CashFlowSchedule::builder();
+        let _ = b_lb
+            .principal(usd_i(1000), issue, mat)
+            .amortization(AmortizationSpec::LinearBetween { start: s, end: e })
+            .fixed_cf(fixed_spec.clone());
+        assert_validation_err_contains(b_lb.build(None), needle);
+    }
+
+    // 8. Principal event after Preceding-adjusted redemption_effective_date (2026-01-03 Sat -> Preceding Fri 2026-01-02).
+    let sat_mat = d(2026, Month::January, 3);
+    let mut b_post_red = CashFlowSchedule::builder();
+    let _ = b_post_red
+        .principal(usd_i(1000), issue, sat_mat)
+        .add_principal_event(sat_mat, sat_mat, usd_i(-100), None, CFKind::PrePayment)
+        .fixed_cf(FixedCouponSpec {
+            coupon_type: CouponType::Cash,
+            rate: dec!(0.05),
+            schedule: ScheduleParams {
+                frequency: Tenor::annual(),
+                day_count: DayCount::Act365F,
+                business_day_convention: BusinessDayConvention::Preceding,
+                calendar_id: "weekends_only".into(),
+                stub: StubKind::ShortFront,
+                end_of_month: false,
+                payment_lag_days: 0,
+                adjust_accrual_dates: true,
+                roll_rule: RollRule::None,
+            },
+        });
+    assert_validation_err_contains(b_post_red.build(None), "effective terminal accrual date");
+
+    // 9. StepRemaining unfunded jump, CustomPrincipal overpayment by 1 cent, negative PIK.
+    let mut b_step_bad = CashFlowSchedule::builder();
+    let _ = b_step_bad
+        .principal(usd_i(1000), issue, mat)
+        .amortization(AmortizationSpec::StepRemaining {
+            schedule: vec![(mid, usd_i(1500))],
+        })
+        .fixed_cf(fixed_spec.clone());
+    assert_validation_err_contains(b_step_bad.build(None), "exceeds");
+
+    let mut b_over = CashFlowSchedule::builder();
+    let _ = b_over
+        .principal(usd_i(1000), issue, mat)
+        .amortization(AmortizationSpec::CustomPrincipal {
+            items: vec![(mid, usd_dec(dec!(1000.01)))],
+        })
+        .fixed_cf(fixed_spec);
+    assert_validation_err_contains(b_over.build(None), "exceeds");
+
+    let mut b_neg_pik = CashFlowSchedule::builder();
+    let _ = b_neg_pik
+        .principal(usd_i(1000), issue, mat)
+        .fixed_cf(FixedCouponSpec {
+            coupon_type: CouponType::Pik,
+            rate: dec!(-0.02),
+            schedule: annual_30360(),
+        });
+    assert_validation_err_contains(b_neg_pik.build(None), "pik");
+}
+
+#[test]
+fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
+    let issue = d(2025, Month::January, 1);
+    let mat = d(2027, Month::January, 1);
+
+    // Steep upward curve: ~2% in Y1, jumping to ~35% in Y2 so Y2 interest > Y1 origination PMT!
+    let p_half = (-0.01_f64).exp();
+    let p_1 = (-0.02_f64).exp();
+    let p_1_5 = p_1 * (-0.175_f64).exp();
+    let p_2 = p_1 * (-0.35_f64).exp();
+    let fwd = ForwardCurve::builder("USD-STEEP")
+        .base_date(issue)
+        .day_count(DayCount::Thirty360)
+        .index_tenor(Tenor::semi_annual())
+        .knots([
+            (0.0, 1.0),
+            (0.5, p_half),
+            (1.0, p_1),
+            (1.5, p_1_5),
+            (2.0, p_2),
+        ])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Error)
+        .build()
+        .expect("steep fwd");
+    let market = MarketContext::new().insert(fwd).expect("market");
+
+    let float_spec = FloatingCouponSpec {
+        coupon_type: CouponType::Cash,
+        rate_spec: FloatingRateSpec {
+            index_id: "USD-STEEP".into(),
+            forward_curve_id: CurveId::new("USD-STEEP"),
+            spread_bp: Decimal::ZERO,
+            gearing: Decimal::ONE,
+            gearing_includes_spread: true,
+            index_floor_bp: None,
+            index_cap_bp: None,
+            all_in_floor_bp: None,
+            all_in_cap_bp: None,
+            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
+            reset_frequency: Tenor::semi_annual(),
+            index_tenor: None,
+            reset_lag_days: 0,
+            fixing_calendar_id: None,
+            compounding: None,
+            overnight_basis: None,
+            index_day_count: None,
+        },
+        schedule: ScheduleParams {
+            frequency: Tenor::semi_annual(),
+            day_count: DayCount::Thirty360,
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            calendar_id: "weekends_only".into(),
+            stub: StubKind::None,
+            end_of_month: false,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+            roll_rule: RollRule::None,
+        },
+    };
+
+    // Analytical annuity PMT helper for semi-annual Thirty360 (yf = 0.5) over n remaining periods
+    // using a held period rate `g = rate * 0.5` or a slice of period rates `gs`.
+    let annuity_pmt = |bal: f64, gs: &[f64], tail: usize, hold_first: bool| -> f64 {
+        let mut d_k = 1.0_f64;
+        let mut sum_d = 0.0_f64;
+        for &g in gs {
+            let eff = if hold_first { gs[0] } else { g };
+            d_k /= 1.0 + eff;
+            sum_d += d_k;
+        }
+        if tail > 0 {
+            let eff = if hold_first {
+                gs[0]
+            } else {
+                *gs.last().expect("last")
+            };
+            let u = 1.0 / (1.0 + eff);
+            sum_d += d_k * u * (1.0 - u.powi(tail as i32)) / (1.0 - u);
+        }
+        bal / sum_d
+    };
+
+    // 1. ReamortizeOnReset: ZERO maturity Notional balloon, 4 CFKind::Amortization rows,
+    //    and each period's (interest + amortization) matches exact analytical re-amortized PMT!
+    let mut b_reamort = CashFlowSchedule::builder();
+    let _ = b_reamort
+        .principal(usd_i(100_000), issue, mat)
+        .amortization(AmortizationSpec::LevelPayment {
+            start: None,
+            end: None,
+            final_notional: None,
+            amortization_periods: None,
+            reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
+        })
+        .floating_cf(float_spec.clone());
+    let s_reamort = b_reamort.build(Some(&market)).expect("reamortize");
+    assert!(
+        s_reamort
+            .get_flows()
+            .iter()
+            .all(|f| f.get_kind() != CFKind::Pik)
+    );
+    let mat_notional_reamort: Vec<_> = s_reamort
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Notional && f.get_date() == mat)
+        .collect();
+    assert!(
+        mat_notional_reamort.is_empty(),
+        "fully amortizing ReamortizeOnReset must leave ZERO maturity Notional balloon"
+    );
+    let reamort_coupons: Vec<_> = s_reamort.coupons().collect();
+    let reamort_amorts: Vec<_> = s_reamort
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Amortization)
+        .collect();
+    assert_eq!(reamort_coupons.len(), 4);
+    assert_eq!(reamort_amorts.len(), 4);
+    let gs: Vec<f64> = reamort_coupons
+        .iter()
+        .map(|c| c.get_rate().expect("rate") * 0.5)
+        .collect();
+    let mut bal_oracle = 100_000.0_f64;
+    for i in 0..4 {
+        // ARM ReamortizeOnReset holds the current reset rate flat across the remaining periods.
+        let exp_pmt = annuity_pmt(bal_oracle, &gs[i..], 0, true);
+        let got_pmt =
+            reamort_coupons[i].get_amount().amount() + reamort_amorts[i].get_amount().amount();
+        assert!(
+            (got_pmt - exp_pmt).abs() < 1e-4,
+            "ReamortizeOnReset period {i}: got int+amort {got_pmt} vs oracle {exp_pmt}"
+        );
+        bal_oracle -= reamort_amorts[i].get_amount().amount();
+    }
+    assert!(bal_oracle.abs() < 1e-4);
+
+    // 2. FixedPaymentCapZero: Y1 amortizes at origination 12-period PMT, Y2 interest exceeds PMT
+    //    so Y2 has ZERO CFKind::Amortization, and maturity Notional balloon equals exact remaining balance!
+    let mut b_cap = CashFlowSchedule::builder();
+    let _ = b_cap
+        .principal(usd_i(100_000), issue, mat)
+        .amortization(AmortizationSpec::LevelPayment {
+            start: None,
+            end: None,
+            final_notional: None,
+            amortization_periods: Some(12),
+            reset_policy: LevelPaymentResetPolicy::FixedPaymentCapZero,
+        })
+        .floating_cf(float_spec.clone());
+    let s_cap = b_cap.build(Some(&market)).expect("cap zero");
+    assert!(
+        s_cap
+            .get_flows()
+            .iter()
+            .all(|f| f.get_kind() != CFKind::Pik)
+    );
+    let orig_pmt = annuity_pmt(100_000.0, &gs, 8, true);
+    let cap_amorts: Vec<_> = s_cap
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Amortization)
+        .collect();
+    assert_eq!(
+        cap_amorts.len(),
+        2,
+        "Y2 rate spike must cap Y2 amortization to 0, leaving only 2 Y1 amortizations"
+    );
+    let cap_coupons: Vec<_> = s_cap.coupons().collect();
+    let y1_p0_pmt = cap_coupons[0].get_amount().amount() + cap_amorts[0].get_amount().amount();
+    let y1_p1_pmt = cap_coupons[1].get_amount().amount() + cap_amorts[1].get_amount().amount();
+    assert!((y1_p0_pmt - orig_pmt).abs() < 1e-4);
+    assert!((y1_p1_pmt - orig_pmt).abs() < 1e-4);
+    let expected_cap_balloon = dec!(100000)
+        - cap_amorts[0].get_amount().amount_decimal()
+        - cap_amorts[1].get_amount().amount_decimal();
+    let cap_balloon: Decimal = s_cap
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Notional && f.get_date() == mat)
+        .map(|f| f.get_amount().amount_decimal())
+        .sum();
+    assert_eq!(cap_balloon, expected_cap_balloon);
+
+    // 3. FixedPaymentNegativeAmort: Y2 cash coupon is capped at origination PMT,
+    //    and exact `cash_coupon + pik == full_period_interest`!
+    let mut b_neg = CashFlowSchedule::builder();
+    let _ = b_neg
+        .principal(usd_i(100_000), issue, mat)
+        .amortization(AmortizationSpec::LevelPayment {
+            start: None,
+            end: None,
+            final_notional: None,
+            amortization_periods: Some(12),
+            reset_policy: LevelPaymentResetPolicy::FixedPaymentNegativeAmort,
+        })
+        .floating_cf(float_spec);
+    let s_neg = b_neg.build(Some(&market)).expect("neg amort");
+    let neg_piks: Vec<_> = s_neg
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Pik)
+        .collect();
+    assert_eq!(
+        neg_piks.len(),
+        2,
+        "both Y2 periods must capitalize PIK shortfall under FixedPaymentNegativeAmort"
+    );
+    let neg_coupons: Vec<_> = s_neg.coupons().collect();
+    let neg_path = s_neg.outstanding_by_date().expect("neg path");
+    for (p_idx, pik_flow) in neg_piks.iter().enumerate() {
+        let coupon = neg_coupons[p_idx + 2];
+        assert_eq!(coupon.get_date(), pik_flow.get_date());
+        // Cash coupon capped at origination PMT!
+        assert!(
+            (coupon.get_amount().amount() - orig_pmt).abs() < 1e-4,
+            "Y2 cash coupon must equal origination PMT ({} vs {orig_pmt})",
+            coupon.get_amount().amount()
+        );
+        // Full interest = opening_bal_before_pik * rate * 0.5 == cash_coupon + pik_delta!
+        let bal_before = neg_path
+            .iter()
+            .rev()
+            .find(|(dt, _)| *dt < coupon.get_date())
+            .expect("prior bal")
+            .1
+            .amount();
+        let expected_full_int = bal_before * coupon.get_rate().expect("rate") * 0.5;
+        let cash_plus_pik = coupon.get_amount().amount()
+            + pik_flow.get_principal_delta().expect("pik delta").amount();
+        assert!(
+            (cash_plus_pik - expected_full_int).abs() < 1e-4,
+            "cash + pik ({cash_plus_pik}) must conserve full interest ({expected_full_int})"
+        );
+    }
+
+    // 4. Zero-rate (0.0) LevelPayment + mid-life DDTL draw (+60,000 on Oct 1 2025 between P1 and P2):
+    //    P1 (Jul 1) pays 100k / 4 = 25,000 (bal -> 75,000);
+    //    DDTL draw (+60,000 on Oct 1) brings bal -> 135,000 and triggers needs_recalc;
+    //    P2, P3, P4 pay 135k / 3 = 45,000 each with ZERO maturity Notional balloon!
+    let mut b_zero = CashFlowSchedule::builder();
+    let _ = b_zero
+        .principal(usd_i(100_000), issue, mat)
+        .add_principal_event(
+            d(2025, Month::October, 1),
+            d(2025, Month::October, 1),
+            usd_i(60_000),
+            None,
+            CFKind::Notional,
+        )
+        .amortization(AmortizationSpec::LevelPayment {
+            start: None,
+            end: None,
+            final_notional: None,
+            amortization_periods: None,
+            reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
+        })
+        .fixed_cf(FixedCouponSpec {
+            coupon_type: CouponType::Cash,
+            rate: Decimal::ZERO,
+            schedule: ScheduleParams {
+                frequency: Tenor::semi_annual(),
+                day_count: DayCount::Thirty360,
+                business_day_convention: BusinessDayConvention::Unadjusted,
+                calendar_id: "weekends_only".into(),
+                stub: StubKind::None,
+                end_of_month: false,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+                roll_rule: RollRule::None,
+            },
+        });
+    let s_zero = b_zero.build(None).expect("zero-rate level payment + DDTL");
+    let zero_amorts: Vec<Decimal> = s_zero
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Amortization)
+        .map(|f| f.get_amount().amount_decimal())
+        .collect();
+    assert_eq!(
+        zero_amorts,
+        vec![dec!(25000), dec!(45000), dec!(45000), dec!(45000)],
+        "zero-rate DDTL LevelPayment must recalculate exact installments after Oct 1 draw"
+    );
+    assert!(
+        s_zero
+            .get_flows()
+            .iter()
+            .all(|f| !(f.get_kind() == CFKind::Notional && f.get_date() == mat)),
+        "zero-rate DDTL LevelPayment must leave ZERO maturity Notional balloon"
+    );
+    assert_eq!(
+        s_zero
+            .outstanding_by_date()
+            .expect("path")
+            .last()
+            .expect("last")
+            .1
+            .amount_decimal(),
+        Decimal::ZERO
+    );
+}
+
+#[test]
+fn tier2_periods_icma_grid_limit_and_degenerate_inputs() {
+    let base_sched = annual_30360();
+    let d1 = d(2025, Month::January, 1);
+    let d2 = d(2026, Month::January, 1);
+
+    // start == end and start > end rejected.
+    assert_validation_err_contains(
+        build_periods(BuildPeriodsParams::from_schedule(&base_sched, d1, d1, None)),
+        "before",
+    );
+    assert_validation_err_contains(
+        build_periods(BuildPeriodsParams::from_schedule(&base_sched, d2, d1, None)),
+        "before",
+    );
+    assert_validation_err_contains(
+        build_single_period(BuildPeriodsParams::from_schedule(&base_sched, d1, d1, None)),
+        "before",
+    );
+
+    // Negative payment_lag_days (-1 and i32::MIN), negative reset_lag_days, unknown calendar.
+    for lag in [-1, i32::MIN] {
+        let mut s = base_sched.clone();
+        s.payment_lag_days = lag;
+        assert_validation_err_contains(
+            build_periods(BuildPeriodsParams::from_schedule(&s, d1, d2, None)),
+            "payment_lag_days",
+        );
+    }
+    assert_validation_err_contains(
+        build_periods(BuildPeriodsParams::from_schedule(
+            &base_sched,
+            d1,
+            d2,
+            Some(-1),
+        )),
+        "reset_lag_days",
+    );
+
+    let mut bad_cal = base_sched.clone();
+    bad_cal.calendar_id = "E2E-UNKNOWN-CAL".into();
+    assert_input_err_contains(
+        build_periods(BuildPeriodsParams::from_schedule(&bad_cal, d1, d2, None)),
+        "E2E-UNKNOWN-CAL",
+    );
+
+    // RollRule::Imm incompatibilities: end_of_month, ActActIsma, monthly frequency.
+    let mut imm_eom = base_sched.clone();
+    imm_eom.frequency = Tenor::quarterly();
+    imm_eom.roll_rule = RollRule::Imm;
+    imm_eom.end_of_month = true;
+    assert_validation_err_contains(
+        build_periods(BuildPeriodsParams::from_schedule(&imm_eom, d1, d2, None)),
+        "end_of_month",
+    );
+
+    let mut imm_isma = base_sched.clone();
+    imm_isma.frequency = Tenor::quarterly();
+    imm_isma.roll_rule = RollRule::Imm;
+    imm_isma.day_count = DayCount::ActActIsma;
+    assert_validation_err_contains(
+        build_periods(BuildPeriodsParams::from_schedule(&imm_isma, d1, d2, None)),
+        "icma",
+    );
+
+    let mut imm_monthly = base_sched.clone();
+    imm_monthly.frequency = Tenor::monthly();
+    imm_monthly.roll_rule = RollRule::Imm;
+    assert_validation_err_contains(
+        build_periods(BuildPeriodsParams::from_schedule(
+            &imm_monthly,
+            d1,
+            d2,
+            None,
+        )),
+        "quarterly",
+    );
+
+    // ActActIsma + end_of_month with non-month-end anchor rejected.
+    let mut isma_bad_eom = base_sched.clone();
+    isma_bad_eom.day_count = DayCount::ActActIsma;
+    isma_bad_eom.end_of_month = true;
+    assert_validation_err_contains(
+        build_periods(BuildPeriodsParams::from_schedule(
+            &isma_bad_eom,
+            d(2025, Month::January, 15),
+            d(2026, Month::January, 15),
+            None,
+        )),
+        "end-of-month",
+    );
+
+    // Collapsed adjusted period across weekend (Sat 2025-01-04 -> Sun 2025-01-05 with Following -> both Mon Jan 6).
+    let collapsed = ScheduleParams {
+        frequency: Tenor::daily(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::Following,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::None,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: true,
+        roll_rule: RollRule::None,
+    };
+    assert_validation_err_contains(
+        build_single_period(BuildPeriodsParams::from_schedule(
+            &collapsed,
+            d(2025, Month::January, 4),
+            d(2025, Month::January, 5),
+            None,
+        )),
+        "collapse",
+    );
+
+    // Non-trivial icma_coupon_period oracles guarding M4 O(1) k0 starting guess + MAX_ICMA_GRID_STEPS:
+    // IMPORTANT: Pass NON-REGULAR stub spans so the `is_regular_period` / plain-tenor fallback
+    // returns a strictly DIFFERENT pair if the grid lookup misses `k`!
+    // (a) Forward traversal for k = 1, 25, 360, and exact upper bracket k = 2399 Ok vs k = 2400 Err!
+    let anchor = d(2025, Month::January, 15);
+    for (k, exp_s, exp_e) in [
+        (1, d(2025, Month::February, 15), d(2025, Month::March, 15)),
+        (25, d(2027, Month::February, 15), d(2027, Month::March, 15)),
+        (
+            360,
+            d(2055, Month::January, 15),
+            d(2055, Month::February, 15),
+        ),
+        (
+            2399,
+            d(2224, Month::December, 15),
+            d(2225, Month::January, 15),
+        ),
+    ] {
+        // Stub ending 10 days after exp_s: grid hit returns (exp_s, exp_e);
+        // grid miss would fall back to (exp_s + 10d - 1m, exp_s + 10d) != (exp_s, exp_e)!
+        let stub_end = exp_s + Duration::days(10);
+        let got = icma_coupon_period(
+            exp_s,
+            stub_end,
+            Tenor::monthly(),
+            StubKind::None,
+            false,
+            Some(anchor),
+        )
+        .unwrap_or_else(|e| panic!("forward stub k={k} must succeed: {e}"));
+        assert_eq!(got, (exp_s, exp_e), "forward stub k={k}");
+    }
+    // k = 2400 -> g_end needs k+1 = 2401 > MAX_ICMA_GRID_STEPS (2,400)!
+    assert_validation_err_contains(
+        icma_coupon_period(
+            d(2225, Month::January, 15),
+            d(2225, Month::January, 25),
+            Tenor::monthly(),
+            StubKind::None,
+            false,
+            Some(anchor),
+        ),
+        "nominal grid traversal exceeded supported range",
+    );
+
+    // (b) Backward traversal (ShortFront & LongFront) using day-31 anchor (end_of_month = false)
+    //     on clamped February-ending stubs so grid hit returns (Jan 31, Feb 28/29),
+    //     whereas a grid miss falls back to step_tenor(Feb 28/29, -1M) == (Jan 28/29, Feb 28/29)!
+    let back_anchor = d(2225, Month::January, 31);
+    for stub in [StubKind::ShortFront, StubKind::LongFront] {
+        // k = -1 regular check plus k = -12, -24, -360, and exact boundary k = -2400 grid-hit checks!
+        assert_eq!(
+            icma_coupon_period(
+                d(2225, Month::January, 10),
+                d(2225, Month::January, 31),
+                Tenor::monthly(),
+                stub,
+                false,
+                Some(back_anchor),
+            )
+            .expect("backward k=-1"),
+            (d(2224, Month::December, 31), d(2225, Month::January, 31))
+        );
+        for (k, stub_start, exp_s, exp_e) in [
+            (
+                -12,
+                d(2224, Month::February, 10),
+                d(2224, Month::January, 31),
+                d(2224, Month::February, 29),
+            ),
+            (
+                -24,
+                d(2223, Month::February, 10),
+                d(2223, Month::January, 31),
+                d(2223, Month::February, 28),
+            ),
+            (
+                -360,
+                d(2195, Month::February, 10),
+                d(2195, Month::January, 31),
+                d(2195, Month::February, 28),
+            ),
+            (
+                -2400,
+                d(2025, Month::February, 10),
+                d(2025, Month::January, 31),
+                d(2025, Month::February, 28),
+            ),
+        ] {
+            let got = icma_coupon_period(
+                stub_start,
+                exp_e,
+                Tenor::monthly(),
+                stub,
+                false,
+                Some(back_anchor),
+            )
+            .unwrap_or_else(|e| panic!("backward {stub:?} k={k} must succeed: {e}"));
+            assert_eq!(
+                got,
+                (exp_s, exp_e),
+                "backward {stub:?} k={k} must preserve day-31 grid start (not fallback Jan 28/29)"
+            );
+        }
+        // Beyond -MAX_ICMA_GRID_STEPS (k = -2402 from 2225-03-31 to 2025-02-28):
+        // backward loop terminates cleanly and falls back to plain-tenor (2025-01-28, 2025-02-28)!
+        let past_limit = icma_coupon_period(
+            d(2025, Month::February, 10),
+            d(2025, Month::February, 28),
+            Tenor::monthly(),
+            stub,
+            false,
+            Some(d(2225, Month::March, 31)),
+        )
+        .expect("past backward grid limit falls back cleanly");
+        assert_eq!(
+            past_limit,
+            (d(2025, Month::January, 28), d(2025, Month::February, 28)),
+            "beyond -2400 must use fallback rather than day-31 grid"
+        );
+    }
+
+    // (c) Forward day-31 clamping with end_of_month = false across non-leap & leap February!
+    //     Use StubKind::ShortBack on a 10-day March stub so grid hit returns (Feb 28/29, Mar 31)
+    //     while fallback would return (Feb 28/29, Mar 28/29)!
+    let jan31 = d(2025, Month::January, 31);
+    assert_eq!(
+        icma_coupon_period(
+            d(2027, Month::February, 28),
+            d(2027, Month::March, 10),
+            Tenor::monthly(),
+            StubKind::ShortBack,
+            false,
+            Some(jan31),
+        )
+        .expect("non-leap Feb clamp stub"),
+        (d(2027, Month::February, 28), d(2027, Month::March, 31))
+    );
+    assert_eq!(
+        icma_coupon_period(
+            d(2028, Month::February, 29),
+            d(2028, Month::March, 10),
+            Tenor::monthly(),
+            StubKind::ShortBack,
+            false,
+            Some(jan31),
+        )
+        .expect("leap Feb clamp stub"),
+        (d(2028, Month::February, 29), d(2028, Month::March, 31))
+    );
+
+    // (c2) Multi-month tenors (period_months > 1, end_of_month = false) non-regular stubs whose
+    //      fallback strictly diverges from grid-hit output — guards `/ period_months` in O(1) k0
+    //      and `k.abs() <= MAX_ICMA_GRID_STEPS` vs buggy `month_diff.abs() <= MAX_ICMA_GRID_STEPS`!
+    // 1. Quarterly forward (k = 1): fallback would yield (2025-04-30, 2025-07-30) != Jul 31!
+    assert_eq!(
+        icma_coupon_period(
+            d(2025, Month::April, 30),
+            d(2025, Month::May, 15),
+            Tenor::quarterly(),
+            StubKind::ShortBack,
+            false,
+            Some(d(2025, Month::January, 31)),
+        )
+        .expect("quarterly forward k=1 non-regular stub"),
+        (d(2025, Month::April, 30), d(2025, Month::July, 31))
+    );
+    // 2. Semi-annual backward (k = -2): fallback would yield (2026-08-28, 2027-02-28) != Aug 31!
+    assert_eq!(
+        icma_coupon_period(
+            d(2027, Month::January, 10),
+            d(2027, Month::February, 28),
+            Tenor::semi_annual(),
+            StubKind::ShortFront,
+            false,
+            Some(d(2027, Month::August, 31)),
+        )
+        .expect("semi-annual backward k=-2 non-regular stub"),
+        (d(2026, Month::August, 31), d(2027, Month::February, 28))
+    );
+    // 3. High-k semi-annual (k = 500, month_diff = 3000 > 2400):
+    //    fallback would yield (2274-07-25, 2275-01-25) != (2275-01-15, 2275-07-15)!
+    assert_eq!(
+        icma_coupon_period(
+            d(2275, Month::January, 15),
+            d(2275, Month::January, 25),
+            Tenor::semi_annual(),
+            StubKind::None,
+            false,
+            Some(d(2025, Month::January, 15)),
+        )
+        .expect("semi-annual k=500 (month_diff=3000 > 2400) non-regular stub"),
+        (d(2275, Month::January, 15), d(2275, Month::July, 15))
+    );
+
+    // (d) Exact analytical ActActIsma stub year fractions via build_periods (ShortFront, LongFront, ShortBack):
+    // ShortFront [2025-01-31, 2025-03-31] on semi-annual EOM (ref [2024-09-30, 2025-03-31] = 182d):
+    //   59 / (2 * 182) exact!
+    let sf_params = ScheduleParams {
+        frequency: Tenor::semi_annual(),
+        day_count: DayCount::ActActIsma,
+        business_day_convention: BusinessDayConvention::Unadjusted,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: true,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    };
+    let sf_periods = build_periods(BuildPeriodsParams::from_schedule(
+        &sf_params,
+        d(2025, Month::January, 31),
+        d(2026, Month::March, 31),
+        None,
+    ))
+    .expect("ShortFront ISMA");
+    assert_eq!(sf_periods.len(), 3);
+    assert!((sf_periods[0].accrual_year_fraction - 59.0 / (2.0 * 182.0)).abs() < 1e-12);
+    assert!((sf_periods[1].accrual_year_fraction - 0.5).abs() < 1e-12);
+    assert!((sf_periods[2].accrual_year_fraction - 0.5).abs() < 1e-12);
+
+    // LongFront [2025-01-31, 2025-09-30] = [Jan 31, Mar 31] (59/182) + [Mar 31, Sep 30] (183/183) / 2:
+    let lf_params = ScheduleParams {
+        stub: StubKind::LongFront,
+        ..sf_params.clone()
+    };
+    let lf_periods = build_periods(BuildPeriodsParams::from_schedule(
+        &lf_params,
+        d(2025, Month::January, 31),
+        d(2026, Month::March, 31),
+        None,
+    ))
+    .expect("LongFront ISMA");
+    assert_eq!(lf_periods.len(), 2);
+    let exp_lf = 0.5 * (59.0 / 182.0 + 1.0);
+    assert!((lf_periods[0].accrual_year_fraction - exp_lf).abs() < 1e-12);
+    assert!((lf_periods[1].accrual_year_fraction - 0.5).abs() < 1e-12);
+
+    // ShortBack [2025-03-31, 2026-05-31]: back stub [2026-03-31, 2026-05-31] (61d) in ref [2026-03-31, 2026-09-30] (183d):
+    let sb_params = ScheduleParams {
+        stub: StubKind::ShortBack,
+        ..sf_params
+    };
+    let sb_periods = build_periods(BuildPeriodsParams::from_schedule(
+        &sb_params,
+        d(2025, Month::March, 31),
+        d(2026, Month::May, 31),
+        None,
+    ))
+    .expect("ShortBack ISMA");
+    assert_eq!(sb_periods.len(), 3);
+    assert!((sb_periods[2].accrual_year_fraction - 61.0 / (2.0 * 183.0)).abs() < 1e-12);
+
+    // DayCount::Bus252 without calendar fails; period_accrual out-of-range fails.
+    assert_input_err_contains(
+        contractual_accrual(
+            DayCount::Bus252,
+            (d1, d2),
+            d1,
+            d2,
+            DayCountContext::default(),
+        ),
+        "bus252",
+    );
+    let bp = BuildPeriodsParams::from_schedule(&base_sched, d1, d2, None);
+    let p = build_single_period(bp).expect("single");
+    assert_validation_err_contains(
+        period_accrual(&p, d(2024, Month::December, 1), d2, &bp),
+        "outside its contractual period",
+    );
+}
+
+#[test]
+fn tier2_fees_extreme_decimal_magnitudes_and_tier_errors() {
+    let issue = d(2025, Month::January, 1);
+    let mat = d(2026, Month::January, 1);
+
+    // 1. Huge notional (1e20) * large bp (1e10) -> 1e26 fits Decimal without intermediate overflow!
+    let e20 = Money::from_decimal_str("100000000000000000000", Currency::USD).expect("1e20");
+    let mut b_big = CashFlowSchedule::builder();
+    let _ = b_big.principal(e20, issue, mat).fee(FeeSpec::PeriodicBp {
+        base: FeeBase::Drawn,
+        bp: Decimal::from(10_000_000_000_i64),
+        frequency: Tenor::annual(),
+        day_count: DayCount::Thirty360,
+        business_day_convention: BusinessDayConvention::Unadjusted,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::None,
+        accrual_basis: FeeAccrualBasis::PointInTime,
+    });
+    let s_big = b_big
+        .build(None)
+        .expect("magnitude-paired large fee must not overflow");
+    let fee_big = s_big
+        .get_flows()
+        .iter()
+        .find(|f| f.get_kind() == CFKind::Fee)
+        .expect("fee");
+    assert_eq!(
+        fee_big.get_amount().amount_decimal(),
+        "100000000000000000000000000"
+            .parse::<Decimal>()
+            .expect("1e26")
+    );
+
+    // 2. Huge notional (1e28) * tiny bp (1e-25) -> 0.1 exact without underflowing bp/10000 to 0!
+    let e28 =
+        Money::from_decimal_str("10000000000000000000000000000", Currency::USD).expect("1e28");
+    let mut b_tiny = CashFlowSchedule::builder();
+    let _ = b_tiny.principal(e28, issue, mat).fee(FeeSpec::PeriodicBp {
+        base: FeeBase::Drawn,
+        bp: Decimal::from_i128_with_scale(1, 25),
+        frequency: Tenor::annual(),
+        day_count: DayCount::Thirty360,
+        business_day_convention: BusinessDayConvention::Unadjusted,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::None,
+        accrual_basis: FeeAccrualBasis::PointInTime,
+    });
+    let s_tiny = b_tiny
+        .build(None)
+        .expect("magnitude-paired tiny bp must not underflow");
+    let fee_tiny = s_tiny
+        .get_flows()
+        .iter()
+        .find(|f| f.get_kind() == CFKind::Fee)
+        .expect("fee");
+    assert_eq!(fee_tiny.get_amount().amount_decimal(), dec!(0.1));
+
+    // 3. Unrepresentable overflow returns Validation error.
+    let mut b_ovf = CashFlowSchedule::builder();
+    let _ = b_ovf
+        .principal(usd_dec(Decimal::MAX), issue, mat)
+        .fee(FeeSpec::PeriodicBp {
+            base: FeeBase::Drawn,
+            bp: Decimal::from(10_000_000_000_i64),
+            frequency: Tenor::annual(),
+            day_count: DayCount::Thirty360,
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            calendar_id: "weekends_only".into(),
+            stub: StubKind::None,
+            accrual_basis: FeeAccrualBasis::PointInTime,
+        });
+    assert_validation_err_contains(b_ovf.build(None), "decimal");
+
+    // 4. Undrawn currency mismatch errors with Error::Validation ("commitment currency"); outstanding > commitment clamps to 0.
+    let mut b_undrawn_ccy = CashFlowSchedule::builder();
+    let _ = b_undrawn_ccy
+        .principal(usd_i(1000), issue, mat)
+        .fee(FeeSpec::PeriodicBp {
+            base: FeeBase::Undrawn {
+                commitment: money_dec(dec!(2000), Currency::EUR),
+            },
+            bp: dec!(50),
+            frequency: Tenor::annual(),
+            day_count: DayCount::Thirty360,
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            calendar_id: "weekends_only".into(),
+            stub: StubKind::None,
+            accrual_basis: FeeAccrualBasis::PointInTime,
+        });
+    assert_validation_err_contains(b_undrawn_ccy.build(None), "commitment currency");
+
+    let mut b_over_commit = CashFlowSchedule::builder();
+    let _ = b_over_commit
+        .principal(usd_i(2000), issue, mat)
+        .fee(FeeSpec::PeriodicBp {
+            base: FeeBase::Undrawn {
+                commitment: usd_i(1000),
+            },
+            bp: dec!(50),
+            frequency: Tenor::annual(),
+            day_count: DayCount::Thirty360,
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            calendar_id: "weekends_only".into(),
+            stub: StubKind::None,
+            accrual_basis: FeeAccrualBasis::PointInTime,
+        });
+    let s_clamped = b_over_commit.build(None).expect("clamped undrawn");
+    assert!(
+        s_clamped
+            .get_flows()
+            .iter()
+            .all(|f| f.get_kind() != CFKind::Fee)
+    );
+
+    // 5. evaluate_fee_tiers rejects duplicate or descending thresholds.
+    let dup = vec![
+        FeeTier {
+            threshold: dec!(0.5),
+            bp: dec!(10),
+        },
+        FeeTier {
+            threshold: dec!(0.5),
+            bp: dec!(20),
+        },
+    ];
+    let desc = vec![
+        FeeTier {
+            threshold: dec!(0.6),
+            bp: dec!(20),
+        },
+        FeeTier {
+            threshold: dec!(0.3),
+            bp: dec!(10),
+        },
+    ];
+    assert_validation_err_contains(evaluate_fee_tiers(&dup, dec!(0.5)), "strictly ascending");
+    assert_validation_err_contains(evaluate_fee_tiers(&desc, dec!(0.5)), "strictly ascending");
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn tier2_proptest_icma_and_contractual_accrual_additivity(
+        dc_idx in 0usize..=6,
+        mid_off in 0i64..=180,
+    ) {
+        let start = d(2024, Month::January, 1);
+        let end = d(2024, Month::July, 1); // spans leap day 2024-02-29 (182 days)
+        let mid = start + Duration::days(mid_off);
+        let cal = calendar_by_id_strict("target2").expect("target2");
+
+        let dcs = [
+            DayCount::Act360,
+            DayCount::Act365F,
+            DayCount::Act365L,
+            DayCount::ActAct,
+            DayCount::ActActIsma,
+            DayCount::Thirty360,
+            DayCount::Bus252,
+        ];
+        let dc = dcs[dc_idx];
+        let ctx = DayCountContext {
+            calendar: Some(cal),
+            frequency: Some(Tenor::semi_annual()),
+            bus_basis: None,
+            coupon_period: Some((start, end)),
+            end_is_termination_date: Some(false),
+        };
+        let left = contractual_accrual(dc, (start, end), start, mid, ctx).expect("left");
+        let right = contractual_accrual(dc, (start, end), mid, end, ctx).expect("right");
+        let full = contractual_accrual(dc, (start, end), start, end, ctx).expect("full");
+
+        prop_assert!(left >= 0.0 && left <= full + 1e-12);
+        prop_assert!(right >= 0.0 && right <= full + 1e-12);
+        prop_assert!(
+            ((left + right) - full).abs() < 1e-12,
+            "additivity mismatch for {dc:?} at mid={mid}: {left} + {right} != {full}"
+        );
+    }
+}
