@@ -1,4 +1,4 @@
-"""Tests for the one-way dependency guard between the engine and the component registry."""
+"""Tests for the one-way dependency guard between the engine and the docs site."""
 
 from __future__ import annotations
 
@@ -6,15 +6,13 @@ import importlib.util
 from pathlib import Path
 import sys
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "check_ui_boundary.py"
-_SPEC = importlib.util.spec_from_file_location("check_ui_boundary", _SCRIPT_PATH)
+_SCRIPT_PATH = Path(__file__).parents[1] / "check_docs_boundary.py"
+_SPEC = importlib.util.spec_from_file_location("check_docs_boundary", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None
 _MODULE = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = _MODULE
 _SPEC.loader.exec_module(_MODULE)
-
-_ZERO_TRACE = "finstack-quant-py/tests/parity/test_zero_trace_invariants.py"
 
 
 def _write(root: Path, relative: str, text: str) -> str:
@@ -24,16 +22,16 @@ def _write(root: Path, relative: str, text: str) -> str:
     return relative
 
 
-def test_engine_and_binding_files_may_not_name_the_registry_or_the_docs_site(tmp_path: Path) -> None:
+def test_engine_and_binding_files_may_not_name_the_docs_site(tmp_path: Path) -> None:
     """A path in code, a comment and a Markdown link all fail, in each of the three trees."""
     files = [
         _write(
             tmp_path,
             "finstack-quant/valuations/tests/instruments/wire_keys.rs",
-            'fn cases() -> Value {\n    read(&root().join("finstack-quant-ui/tests/cases.json"))\n}\n',
+            'fn cases() -> Value {\n    read(&root().join("docs-site/tests/cases.json"))\n}\n',
         ),
-        _write(tmp_path, "finstack-quant-py/tests/test_pricing.py", "# reads the docs-site gallery data\nx = 1\n"),
-        _write(tmp_path, "finstack-quant-wasm/README.md", "See the [registry](../finstack-quant-ui/README.md).\n"),
+        _write(tmp_path, "finstack-quant-py/tests/test_pricing.py", "# reads the docs-site lesson data\nx = 1\n"),
+        _write(tmp_path, "finstack-quant-wasm/README.md", "See the [reader](../docs-site/README.md).\n"),
     ]
 
     found = _MODULE.findings(tmp_path, files)
@@ -46,18 +44,15 @@ def test_engine_and_binding_files_may_not_name_the_registry_or_the_docs_site(tmp
     assert _MODULE.main(tmp_path, files) == 1
 
 
-def test_the_repository_wide_scan_and_binary_files_are_exempt(tmp_path: Path) -> None:
-    """The retired-name scan names both trees by design; a binary file is not text to scan."""
+def test_clean_text_missing_files_and_binary_files_pass(tmp_path: Path) -> None:
+    """Prose about a UI is not a path; a missing file is skipped; a binary file is not text to scan."""
     files = [
-        _write(
-            tmp_path, _ZERO_TRACE, '_SOURCE_DIRS = ("finstack-quant", "finstack-quant-ui")\nGALLERY = "docs-site"\n'
-        ),
         _write(tmp_path, "finstack-quant/core/src/lib.rs", "//! The engine. A UI may render its results.\n"),
         "finstack-quant-wasm/pkg/missing.wasm",
     ]
     binary = tmp_path / "finstack-quant-wasm/tests/fixture.bin"
     binary.parent.mkdir(parents=True, exist_ok=True)
-    binary.write_bytes(b"\0finstack-quant-ui\0")
+    binary.write_bytes(b"\0docs-site\0")
     files.append("finstack-quant-wasm/tests/fixture.bin")
 
     assert _MODULE.findings(tmp_path, files) == []
@@ -65,7 +60,7 @@ def test_the_repository_wide_scan_and_binary_files_are_exempt(tmp_path: Path) ->
 
 
 def test_this_repository_respects_the_boundary() -> None:
-    """The tracked engine and binding trees name neither the registry nor the docs site."""
+    """The tracked engine and binding trees do not name the docs site."""
     root = _MODULE.REPO_ROOT
 
     assert _MODULE.findings(root, _MODULE.tracked_files(root)) == []

@@ -69,7 +69,11 @@ def get(selector: str, profile: str = "canonical") -> str:
         ``convertible_bond.schema.json``.
     profile : str, optional
         ``"canonical"`` (default) returns the published contract, which is what
-        :func:`validate` checks against. ``"llm"`` returns the projection:
+        :func:`validate` checks against; it names shared contracts by
+        absolute ``$id``. ``"bundled"`` returns the same contract with every
+        referenced document inlined under ``$defs``, so a validator that holds
+        no other document (a browser, another service) accepts exactly the
+        same payloads. ``"llm"`` returns the projection:
         self-contained, unit enums flattened, Rust prose trimmed to its leading
         paragraph, oversized definitions stood down to handles, and unreachable
         definitions pruned. The projection is deliberately **not** a validator.

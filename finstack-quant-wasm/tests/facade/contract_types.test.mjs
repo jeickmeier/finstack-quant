@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createWireCodec } from '../../codec/codec.mjs';
 import init, {
   analytics,
   attribution,
@@ -26,6 +27,7 @@ import init, {
   models,
   portfolio,
   scenarios,
+  schema,
   statements,
   statements_analytics,
   valuations,
@@ -208,6 +210,34 @@ test('a Monte Carlo valuation matches the bigint host contract', () => {
   );
   assert.equal(typeof result.details.data.seed, 'bigint');
   typecheck([['valuation', 'fq.ValuationResult', result]]);
+});
+
+test('server JSON parsed by the codec matches the bigint host contract', () => {
+  // The path of an application that prices in Python and renders in the
+  // browser: canonical JSON text (what Python `ValuationResult.to_json()`
+  // writes), parsed against the bundled schema with no engine in the page.
+  const golden = JSON.parse(readFileSync(BARRIER, 'utf8'));
+  const envelope = structuredClone(golden.instrument);
+  Object.assign(envelope.instrument.spec, {
+    monitoring: { type: 'discrete', observation_dates: ['2026-05-29', '2026-06-30', '2026-07-30'] },
+    monitoring_start_date: '2026-05-29',
+    instrument_pricing_overrides: { model_config: { mc_paths: 256 } },
+  });
+  const text = valuations.valuationResultToJson(
+    valuations.instruments.priceInstrument(
+      JSON.stringify(envelope),
+      JSON.stringify(golden.market.data),
+      '2026-04-30',
+      'monte_carlo_gbm',
+      []
+    )
+  );
+  const codec = createWireCodec(schema.get('valuation_result.schema.json', 'bundled'));
+  const parsed = codec.parse(text);
+  assert.equal(typeof parsed.details.data.seed, 'bigint');
+  assert.ok(text.includes(`"seed":${parsed.details.data.seed}`), 'the seed token is exact');
+  assert.equal(valuations.valuationResultToJson(codec.stringify(parsed)), text);
+  typecheck([['parsed', 'fq.ValuationResult', parsed]]);
 });
 
 const AS_OF = '2025-01-15';

@@ -12,6 +12,7 @@
     "pkg/**",
     "pkg-node/**",
     "snippets/**",
+    "codec/**",
     "types/**",
     "schemas/host/**"
   ],
@@ -22,6 +23,10 @@
     },
     "./types": {
       "types": "./types/generated/index.ts"
+    },
+    "./codec": {
+      "types": "./codec/codec.d.mts",
+      "default": "./codec/codec.mjs"
     },
     "./package.json": "./package.json",
     "./pkg/finstack_quant_wasm_bg.wasm": "./pkg/finstack_quant_wasm_bg.wasm",
@@ -80,6 +85,10 @@
   ],
   "author": "Finstack Quant Contributors",
   "license": "MIT OR Apache-2.0",
+  "dependencies": {
+    "lossless-json": "4.3.1",
+    "zod": "4.6.7"
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@typescript-eslint/eslint-plugin": "^8.65.0",

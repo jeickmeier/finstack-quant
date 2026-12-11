@@ -983,3 +983,110 @@ fn artifact_only_generation_does_not_create_an_index() {
         assert!(root.path().join(artifact.relative_path).exists());
     }
 }
+
+#[test]
+fn bundle_inlines_reference_chains_and_hoists_nested_definitions() {
+    let leaf = "https://finstack_quant.dev/schemas/common/1/decimal.schema.json";
+    let branch = "https://finstack_quant.dev/schemas/common/1/money.schema.json";
+    let schema = json!({
+        "$id": "https://finstack_quant.dev/schemas/results/1/probe.schema.json",
+        "type": "object",
+        "properties": {"value": {"$ref": branch}},
+        "$defs": {"Money": {"type": "null"}},
+        "examples": [{"value": {"amount": "1"}}]
+    });
+    let resolve = |id: &str| match id {
+        _ if id == branch => Some(json!({
+            "$id": id,
+            "examples": [{"amount": "1"}],
+            "type": "object",
+            "properties": {
+                "amount": {"$ref": leaf},
+                "inner": {"$ref": "#/$defs/Inner"},
+                "again": {"$ref": "#"}
+            },
+            "$defs": {"Inner": {"type": "boolean"}}
+        })),
+        _ if id == leaf => Some(json!({"$id": id, "type": "string"})),
+        _ => None,
+    };
+    let bundled = super::bundle(&schema, &resolve).expect("bundles");
+
+    assert_eq!(
+        bundled["properties"]["value"]["$ref"],
+        json!("#/$defs/Money_")
+    );
+    assert_eq!(bundled["$defs"]["Money"], json!({"type": "null"}));
+    let money = &bundled["$defs"]["Money_"];
+    assert_eq!(
+        money["properties"]["amount"]["$ref"],
+        json!("#/$defs/Decimal")
+    );
+    assert_eq!(money["properties"]["inner"]["$ref"], json!("#/$defs/Inner"));
+    assert_eq!(
+        money["properties"]["again"]["$ref"],
+        json!("#/$defs/Money_")
+    );
+    assert!(money.get("$id").is_none() && money.get("examples").is_none());
+    assert_eq!(bundled["$defs"]["Inner"], json!({"type": "boolean"}));
+    assert_eq!(bundled["$defs"]["Decimal"], json!({"type": "string"}));
+    assert_eq!(bundled["$id"], schema["$id"]);
+    assert_eq!(bundled["examples"], schema["examples"]);
+}
+
+#[test]
+fn bundle_shares_identical_definitions_and_renames_clashing_ones() {
+    let id = "https://finstack_quant.dev/schemas/common/1/money.schema.json";
+    let schema =
+        json!({"$ref": id, "$defs": {"Inner": {"type": "string"}, "Leaf": {"type": "null"}}});
+    let with = |document: Value| super::bundle(&schema, &|_: &str| Some(document.clone()));
+
+    let shared = with(json!({
+        "properties": {"a": {"$ref": "#/$defs/Inner"}},
+        "$defs": {"Inner": {"type": "string"}}
+    }))
+    .expect("bundles");
+    assert_eq!(shared["$defs"].as_object().map(Map::len), Some(3));
+    assert_eq!(
+        shared["$defs"]["Money"]["properties"]["a"]["$ref"],
+        json!("#/$defs/Inner")
+    );
+
+    // `Leaf` clashes, which unshares `Inner` because `Inner` refers to it.
+    let renamed = with(json!({
+        "properties": {"a": {"$ref": "#/$defs/Inner"}},
+        "$defs": {
+            "Inner": {"type": "string", "not": {"$ref": "#/$defs/Leaf"}},
+            "Leaf": {"type": "boolean"}
+        }
+    }))
+    .expect("bundles");
+    let defs = &renamed["$defs"];
+    assert_eq!(defs["Inner"], json!({"type": "string"}));
+    assert_eq!(defs["Leaf"], json!({"type": "null"}));
+    assert_eq!(defs["Leaf_"], json!({"type": "boolean"}));
+    assert_eq!(defs["Inner_"]["not"]["$ref"], json!("#/$defs/Leaf_"));
+    assert_eq!(
+        defs["Money"]["properties"]["a"]["$ref"],
+        json!("#/$defs/Inner_")
+    );
+}
+
+#[test]
+fn bundle_rejects_what_it_cannot_inline_exactly() {
+    let id = "https://finstack_quant.dev/schemas/common/1/money.schema.json";
+    let schema = json!({"$ref": id, "$defs": {"Inner": {"type": "string"}}});
+    let with = |document: Value| super::bundle(&schema, &|_: &str| Some(document.clone()));
+
+    assert!(super::bundle(&schema, &no_resolver).is_err(), "unresolved");
+    assert!(
+        super::bundle(&json!([]), &no_resolver).is_err(),
+        "not an object"
+    );
+    assert!(
+        with(json!({"properties": {"a": {"$ref": "#/properties/b"}}})).is_err(),
+        "pointer that hoisting would break"
+    );
+    let fragment = json!({"$ref": format!("{id}#/$defs/Inner")});
+    assert!(super::bundle(&fragment, &no_resolver).is_err(), "fragment");
+}

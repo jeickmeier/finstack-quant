@@ -21,7 +21,7 @@ export function domainSchema(domain) {
     /**
      * Fetch one published JSON Schema of this crate.
      * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-     * @param profile - `"canonical"` (the default) for the validation contract, or `"llm"` for a self-contained projection with cross-document references inlined, intended for structured-output generation.
+     * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
      * @returns JSON Schema document.
      * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
      * @facadeType (selector: string, profile?: SchemaProfile) => Record<string, unknown>

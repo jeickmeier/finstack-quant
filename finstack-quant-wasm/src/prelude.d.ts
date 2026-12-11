@@ -1217,10 +1217,11 @@ export type MarketContextCurve =
   | VolCube;
 
 /**
- * Rendering of a published JSON Schema: the validation contract, or the
- * self-contained projection for structured-output generation.
+ * Rendering of a published JSON Schema: the validation contract, the same
+ * contract bundled with every referenced document, or the self-contained
+ * projection for structured-output generation.
  */
-export type SchemaProfile = 'canonical' | 'llm';
+export type SchemaProfile = 'canonical' | 'bundled' | 'llm';
 
 /**
  * One published JSON Schema, as listed by a `schema.index()` call.

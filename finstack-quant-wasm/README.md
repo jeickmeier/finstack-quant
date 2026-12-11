@@ -37,6 +37,7 @@ this matters.
 | [`src/api/`](src/api)                          | Rust bindings, one module per crate domain                                  |
 | [`src/utils/`](src/utils)                      | shared error, serialization, and date conversion helpers                    |
 | [`types/generated/`](types/generated)          | TypeScript types generated from the Rust JSON Schemas, one module per crate |
+| [`codec/`](codec)                              | lossless JSON codec over a bundled schema; loads no WebAssembly             |
 | [`tests/`](tests)                              | four test layers — see [`tests/README.md`](tests/README.md)                 |
 | [`benchmarks/bench.mjs`](benchmarks/bench.mjs) | Node micro-benchmarks against the `pkg-node/` build                         |
 | [`scripts/`](scripts)                          | JSDoc / TypeScript documentation checkers and sync tooling                  |
@@ -331,6 +332,71 @@ Import validation metadata from
 fields describe host `bigint` values, while JSON export uses integer tokens.
 Monte Carlo counts describe their existing `u32` serialization and remain numbers.
 `mise run gen-write` regenerates them and `mise run gen-check` checks them.
+
+## Presenting server-side results
+
+An application that prices on a server (for example with the Python package)
+and renders in the browser does not need to load WebAssembly. It uses three
+parts of this package, which is the whole contract between the engine and a
+user interface; the repository ships no UI components.
+
+| Part                                  | Import                                                                                                | Loads WASM          |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------- |
+| Types generated from the Rust schemas | `import type { valuations } from 'finstack-quant-wasm/types'`                                         | no                  |
+| Lossless JSON codec                   | `import { createWireCodec } from 'finstack-quant-wasm/codec'`                                         | no                  |
+| Schemas                               | `schema.get(selector, 'bundled')` here, or `finstack_quant.schema.get(selector, "bundled")` in Python | only when read here |
+
+The `"bundled"` profile is the canonical contract with every referenced
+document inlined under `$defs`. The codec takes that form and rejects a
+schema that still references another document. Serve the schema from the same
+process that prices, so the browser validates against the engine version that
+produced the payload:
+
+```python
+# server (Python)
+from finstack_quant import schema
+
+VALUATION_RESULT_SCHEMA = schema.get("valuation_result.schema.json", "bundled")  # JSON text
+payload = result.to_json()  # the canonical JSON of a ValuationResult
+```
+
+```ts
+import init, { schema } from 'finstack-quant-wasm';
+import type { ValuationResult } from 'finstack-quant-wasm';
+import { createWireCodec } from 'finstack-quant-wasm/codec';
+
+// This sample reads the schema and a payload from the facade so that it runs
+// on its own. A server-priced application fetches both texts from its
+// service and needs neither `init` nor `schema`.
+await init();
+const bundled = schema.get('valuation_result.schema.json', 'bundled');
+const payloadText = JSON.stringify((bundled.examples as unknown[])[0]);
+
+const codec = createWireCodec(bundled);
+// Throws if the payload breaks the schema.
+const result = codec.parse(payloadText) as ValuationResult;
+result.value.currency; // 'USD'
+// A canonical payload is written back byte for byte.
+codec.stringify(result) === payloadText; // true
+```
+
+Two rules follow from the JSON number model:
+
+- **64-bit integers are `bigint`.** `JSON.parse` rounds integers above 2^53,
+  so a Monte Carlo seed read with it is a different seed. The codec returns
+  every field the schema marks `int64` or `uint64` as a `bigint` and writes it
+  back as an integer token. The host `ValuationResult` type declares those
+  fields `bigint`. The per-crate types under `finstack-quant-wasm/types`
+  describe the JSON envelope and declare them `number`; for a schema with
+  64-bit fields, read such a field as `bigint` after `codec.parse`.
+- **Pin one version.** Types, codec and schema describe one engine version.
+  Install the npm package at the version of the Python package on the server.
+
+`tests/facade/codec.test.mjs` covers the codec, and
+`tests/facade/contract_types.test.mjs` parses engine-written JSON with it and
+type-checks the result against `ValuationResult`. `mise run
+wasm-consumer-check -- <tarball>` installs a packed tarball into a fresh
+project and imports the codec from it.
 
 ## WASM Object Disposal
 

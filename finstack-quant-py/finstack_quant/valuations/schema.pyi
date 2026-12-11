@@ -93,7 +93,9 @@ def get(selector: str, profile: str = "canonical") -> str:
         filename.
     profile : str, optional
         ``"canonical"`` (default) returns the published contract, which is what
-        :func:`validate` checks against. ``"llm"`` returns the projection:
+        :func:`validate` checks against. ``"bundled"`` returns the same contract
+        with every referenced document inlined under ``$defs``, for a
+        validator that holds no other document. ``"llm"`` returns the projection:
         self-contained, unit enums flattened, Rust prose stripped, and shaped
         for structured-output subsets. The projection is deliberately **not** a
         validator.
