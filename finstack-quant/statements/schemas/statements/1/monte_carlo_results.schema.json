@@ -1139,16 +1139,16 @@
           "type": "string"
         },
         "seed": {
-          "description": "The forecast method's exact configured seed.",
-          "type": "string"
+          "$ref": "#/$defs/SeedWire",
+          "description": "The forecast method's exact configured seed."
         },
         "state": {
-          "description": "Effective PCG64 starting state.",
-          "type": "string"
+          "$ref": "#/$defs/SeedWire",
+          "description": "Effective PCG64 starting state."
         },
         "stream": {
-          "description": "Effective PCG64 stream selector.",
-          "type": "string"
+          "$ref": "#/$defs/SeedWire",
+          "description": "Effective PCG64 stream selector."
         },
         "stream_version": {
           "description": "Version of the mapping from the key to the stream.",
@@ -1418,6 +1418,11 @@
         "run_id"
       ],
       "type": "object"
+    },
+    "SeedWire": {
+      "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+      "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+      "type": "string"
     },
     "TableColumn": {
       "additionalProperties": false,
@@ -1930,8 +1935,8 @@
       "description": "Identified model, observation cut and valuation date for every retained path."
     },
     "seed": {
-      "description": "The run's exact base seed, a decimal string in JSON: an unsigned\n64-bit value does not fit a JavaScript number.",
-      "type": "string"
+      "$ref": "#/$defs/SeedWire",
+      "description": "The run's exact base seed, a decimal string in JSON: an unsigned\n64-bit value does not fit a JavaScript number."
     },
     "stream_version": {
       "description": "Version of the mapping from the seed, path and node to a random\nstream. With the seed it replays any path from the result alone.",

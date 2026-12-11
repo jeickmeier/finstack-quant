@@ -1129,7 +1129,7 @@ fn json_spec_uses_defaults_and_rejects_unknown_fields() {
         format!(
             r#"{{"process": {process}, "initial_state": [100.0],
                 "time_grid": {{"type": "uniform", "expiry": 1.0, "num_steps": 4}},
-                "num_paths": 3, "seed": 5{extra}}}"#
+                "num_paths": 3, "seed": "5"{extra}}}"#
         )
     };
     let gbm = r#"{"type": "gbm", "r": 0.03, "q": 0.0, "sigma": 0.2}"#;

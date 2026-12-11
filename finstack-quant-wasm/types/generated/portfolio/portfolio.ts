@@ -90,6 +90,7 @@ export type {
   ScenarioMarketTarget,
   SchemaVersion,
   SchemeSpec,
+  SeedWire,
   Seniority,
   SensitivityBucket,
   SensitivityStep,

@@ -106,6 +106,8 @@ pub struct MonteCarloValuationDetails {
     #[schemars(with = "u32")]
     pub simulated_paths: usize,
     /// Deterministic random seed used for the run.
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub seed: u64,
     /// Simulation times in year fractions, including zero and maturity.
     pub time_grid: Vec<f64>,

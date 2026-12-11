@@ -469,6 +469,7 @@ export type {
   ScheduleParams,
   ScheduledFee,
   SchemaVersion,
+  SeedWire,
   Seniority,
   SensitivityBucket,
   SensitivityStep,

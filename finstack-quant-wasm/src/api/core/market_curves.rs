@@ -8,9 +8,7 @@ use crate::api::core::curve_args::TimePoint;
 use crate::api::core::curve_args::flat_pairs;
 use crate::api::core::curve_args::js_time_point;
 use crate::api::core::market_hazard::JsHazardCurve;
-use crate::utils::input::{
-    from_js_json, from_js_json_exact, js_f64, js_f64_seq, js_string, js_uint,
-};
+use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_string, js_uint};
 use crate::utils::wire::js_date;
 use crate::utils::{date_to_iso, parse_iso_date, to_js_err};
 use finstack_quant_core::dates::DayCount;
@@ -109,7 +107,7 @@ impl JsInflationCurve {
         #[wasm_bindgen(js_name = "calendarId", unchecked_optional_param_type = "string")]
         calendar_id: Option<JsValue>,
     ) -> Result<JsInflationCurve, JsValue> {
-        let points = from_js_json_exact::<Vec<(String, f64)>>(&points, "points")?
+        let points = from_js_json::<Vec<(String, f64)>>(&points, "points")?
             .into_iter()
             .map(|(date, quote)| Ok((parse_iso_date(&date)?, quote)))
             .collect::<Result<Vec<_>, JsValue>>()?;
@@ -353,7 +351,7 @@ impl JsPriceCurve {
         #[wasm_bindgen(unchecked_param_type = "string")] interp: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] extrapolation: JsValue,
     ) -> Result<JsPriceCurve, JsValue> {
-        let points = from_js_json_exact::<Vec<(String, f64)>>(&points, "points")?
+        let points = from_js_json::<Vec<(String, f64)>>(&points, "points")?
             .into_iter()
             .map(|(date, level)| Ok((parse_iso_date(&date)?, level)))
             .collect::<Result<Vec<_>, JsValue>>()?;

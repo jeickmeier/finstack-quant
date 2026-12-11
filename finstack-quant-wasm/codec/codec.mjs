@@ -1,46 +1,10 @@
-import { isLosslessNumber, parse, stringify } from 'lossless-json';
 import { z } from 'zod';
 import { converterSchema, mapChildren, schemaAt } from './schema.mjs';
-
-const wide = (schema) =>
-  schema &&
-  ['int64', 'uint64'].includes(schema.format) &&
-  (schema.type === 'integer' || schema.type?.includes?.('integer'));
-
-function integerSchema(schema) {
-  const unsigned = schema.format === 'uint64';
-  let validator = z
-    .bigint()
-    .min(unsigned ? 0n : -(1n << 63n))
-    .max(unsigned ? (1n << 64n) - 1n : (1n << 63n) - 1n);
-  for (const [key, method] of [
-    ['minimum', 'min'],
-    ['maximum', 'max'],
-    ['exclusiveMinimum', 'gt'],
-    ['exclusiveMaximum', 'lt'],
-  ]) {
-    if (schema[key] !== undefined) {
-      if (!Number.isSafeInteger(schema[key])) throw new Error(`Unsafe schema bound: ${key}`);
-      validator = validator[method](BigInt(schema[key]));
-    }
-  }
-  if (schema.multipleOf !== undefined || schema.const !== undefined || schema.enum !== undefined)
-    throw new Error('Unsupported wide-integer constraint');
-  return validator;
-}
 
 function structuralSchema(schema) {
   if (typeof schema === 'boolean') return schema;
   for (const key of ['not', 'contains', 'patternProperties', 'propertyNames']) {
     if (Object.hasOwn(schema, key)) throw new Error(`Unsupported codec constraint: ${key}`);
-  }
-  if (wide(schema)) {
-    if (Array.isArray(schema.type) && (schema.type.length !== 2 || !schema.type.includes('null')))
-      throw new Error('Unsupported wide-integer type union');
-    integerSchema(schema); // Fail during construction, not on first user input.
-    return {
-      type: Array.isArray(schema.type) ? ['integer', 'null'] : 'integer',
-    };
   }
   return mapChildren(schema, structuralSchema);
 }
@@ -54,23 +18,23 @@ function wireError(path, message) {
   return Object.assign(new TypeError(`${path.length ? '/' : ''}${pointer}: ${message}`), { path });
 }
 
+// Every integer the engine writes as a JSON number fits the safe range: a
+// 64-bit seed crosses as a decimal string. An integer outside that range was
+// rounded on the way in, so it is rejected instead of passed on.
 function numeric(value, path) {
-  if (isLosslessNumber(value)) {
-    const converted = value.valueOf();
-    if (typeof converted === 'bigint') return converted;
-    value = converted;
-  }
+  if (typeof value === 'bigint')
+    throw wireError(path, 'bigint is not a JSON value; a 64-bit seed is a decimal string');
   if (
     typeof value === 'number' &&
     (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
   )
-    throw wireError(path, 'unsafe numeric value; supply an exact integer token or bigint');
+    throw wireError(path, 'unsafe numeric value; a 64-bit integer crosses as a decimal string');
   return value;
 }
 
 /** Convert JSON-compatible trees without invoking toJSON or dropping unsupported values. */
 function tree(value, leaf, path = [], ancestors = new Set()) {
-  if (isLosslessNumber(value) || value === null || typeof value !== 'object') {
+  if (value === null || typeof value !== 'object') {
     if (value === undefined || ['function', 'symbol'].includes(typeof value))
       throw wireError(path, 'not a JSON value');
     return leaf(value, path);
@@ -94,15 +58,9 @@ function tree(value, leaf, path = [], ancestors = new Set()) {
   ancestors.delete(value);
   return output;
 }
-const shadow = (value) =>
-  tree(value, (item, path) => {
-    item = numeric(item, path);
-    return typeof item === 'bigint' ? 0 : item;
-  });
 
 /**
- * Build cached structural validators plus schema-directed numeric conversion.
- * Wide integer bounds come from Rust's integer format and explicit schema bounds.
+ * Build cached structural validators over one schema.
  * Domain validation beyond structure stays in the engine. The published
  * contract is documented in `codec.d.mts`.
  */
@@ -122,7 +80,6 @@ export function createWireCodec(source) {
   const { $defs: definitions, ...rootShape } = rebase(structural);
   const branchDefinitions = { ...definitions, [rootKey]: rootShape };
   const validators = new WeakMap();
-  const integers = new WeakMap();
   function validatorFor(node) {
     if (typeof node === 'boolean') return node ? z.any() : z.never();
     if (!validators.has(node))
@@ -145,33 +102,12 @@ export function createWireCodec(source) {
     );
     return tags.length > 0 && tags.every(([key, property]) => value[key] === property.const);
   }
-  function walk(node, value, host, path) {
+  function walk(node, value, path) {
     if (typeof node === 'boolean') return value;
     if (node.$ref) {
-      return walk(schemaAt(schema, node.$ref), value, host, path);
+      return walk(schemaAt(schema, node.$ref), value, path);
     }
     if (value === null) return value;
-    if (wide(node)) {
-      if (host && typeof value !== 'bigint')
-        throw wireError(path, 'host int64/uint64 must be bigint');
-      if (isLosslessNumber(value)) {
-        if (!/^-?\d+$/.test(value.value)) throw wireError(path, 'expected an integer token');
-        value = BigInt(value.value);
-      } else if (typeof value === 'number' && Number.isSafeInteger(value)) value = BigInt(value);
-      if (!integers.has(node)) integers.set(node, integerSchema(node));
-      try {
-        return integers.get(node).parse(value);
-      } catch (error) {
-        if (error instanceof z.ZodError)
-          throw new z.ZodError(
-            error.issues.map((issue) => ({
-              ...issue,
-              path: [...path, ...issue.path],
-            }))
-          );
-        throw error;
-      }
-    }
     for (const keyword of ['oneOf', 'anyOf']) {
       if (!node[keyword]) continue;
       const matches = [];
@@ -179,8 +115,8 @@ export function createWireCodec(source) {
       const tagged = [];
       for (const branch of node[keyword]) {
         try {
-          const converted = walk(branch, value, host, path);
-          const check = validatorFor(branch).safeParse(shadow(converted));
+          const converted = walk(branch, value, path);
+          const check = validatorFor(branch).safeParse(converted);
           if (check.success) matches.push(converted);
           else if (carriesTag(branch, value))
             tagged.push(
@@ -202,53 +138,30 @@ export function createWireCodec(source) {
         throw wireError(path, `no unambiguous ${keyword} wire representation`);
       value = matches[0];
     }
-    if (node.allOf) for (const branch of node.allOf) value = walk(branch, value, host, path);
-    if (Array.isArray(value)) {
-      const converted = value.map((item, i) =>
-        walk(node.prefixItems?.[i] ?? node.items ?? true, item, host, [...path, i])
+    if (node.allOf) for (const branch of node.allOf) value = walk(branch, value, path);
+    if (Array.isArray(value))
+      return value.map((item, i) =>
+        walk(node.prefixItems?.[i] ?? node.items ?? true, item, [...path, i])
       );
-      if (node.uniqueItems)
-        tree(converted, (item) => {
-          if (typeof item === 'bigint')
-            throw wireError(path, 'unsupported wide-integer uniqueness constraint');
-          return item;
-        });
-      return converted;
-    }
-    if (value && typeof value === 'object' && !isLosslessNumber(value)) {
+    if (value && typeof value === 'object') {
       return Object.fromEntries(
         Object.entries(value).map(([key, item]) => [
           key,
-          walk(node.properties?.[key] ?? node.additionalProperties ?? true, item, host, [
-            ...path,
-            key,
-          ]),
+          walk(node.properties?.[key] ?? node.additionalProperties ?? true, item, [...path, key]),
         ])
       );
     }
-    value = numeric(value, path);
-    if (
-      typeof value === 'bigint' &&
-      (node.type === 'number' ||
-        node.type === 'integer' ||
-        Array.isArray(node.type) ||
-        Object.hasOwn(node, 'const') ||
-        node.enum)
-    )
-      throw wireError(path, 'cannot narrow bigint to the published number representation');
     return value;
   }
-  function normalize(value, host) {
-    // Check cycles and unsupported host objects before schema recursion.
-    value = tree(value, (item) => item);
-    value = walk(schema, value, host, []);
-    value = tree(value, numeric);
-    rootValidator.parse(shadow(value));
+  function normalize(value) {
+    // Check cycles, unsupported host objects and unsafe numbers before schema recursion.
+    value = walk(schema, tree(value, numeric), []);
+    rootValidator.parse(value);
     return value;
   }
   const validator = z.unknown().transform((value, context) => {
     try {
-      return normalize(value, false);
+      return normalize(value);
     } catch (error) {
       if (error instanceof z.ZodError) for (const issue of error.issues) context.addIssue(issue);
       else
@@ -262,10 +175,9 @@ export function createWireCodec(source) {
   });
   return {
     validator,
-    parse: (text) => validator.parse(parse(text)),
-    fromHost: (value) => normalize(value, true),
+    parse: (text) => validator.parse(JSON.parse(text)),
     stringify(value, canonicalize) {
-      const text = stringify(normalize(value, false));
+      const text = JSON.stringify(normalize(value));
       return canonicalize ? canonicalize(text) : text;
     },
   };

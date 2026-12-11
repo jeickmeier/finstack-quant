@@ -173,9 +173,10 @@ features.neutralizeAndZscore([1, 0, 0], ['d', 'd', 'd'], [[1, 2, 3]], { fit_inte
 
 // Native output retains generated nested shapes and stricter emitted-field presence.
 declare const valuation: ValuationResult;
-const roundingMode: import('../../types/valuation-result.js').ValuationResult['meta']['rounding']['mode'] =
+const roundingMode: import('../../types/generated/index.js').valuations.ValuationResult['meta']['rounding']['mode'] =
   valuation.meta.rounding.mode;
-const explanation: import('../../types/valuation-result.js').ExplanationTrace | undefined =
+const explanation:
+  import('../../types/generated/index.js').valuations.ExplanationTrace | undefined =
   valuation.explanation;
 // @ts-expect-error Native absence is omitted, never null.
 valuation.explanation = null;

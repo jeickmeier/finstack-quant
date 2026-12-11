@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { BasketPricingConfig, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFutureOption, LeveredRealEstateEquity, ListedFutureTerms, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, SignConventionCheck, Snowball, StructuredCredit, StructuredCreditTranche, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
+import type { BasketPricingConfig, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FutureContractSpecs, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFutureOption, LeveredRealEstateEquity, ListedFutureTerms, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, SignConventionCheck, Snowball, StructuredCredit, StructuredCreditTranche, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
 
 /**
  * Exact decimal encoded only as a JSON string.
@@ -1816,6 +1816,16 @@ export type BarrierCrossing = "discrete" | "brownian_bridge";
  * Which structural parameter to calibrate in the MC engine.
  */
 export type CalibrationParameter = "debt_barrier" | "asset_vol";
+/**
+ * Schema of a random seed on the wire: the canonical decimal string of an
+ * unsigned 64-bit integer.
+ *
+ * A seed spans the full `u64` range, and an integer above 2^53 does not
+ * survive a JSON number in every host: JavaScript rounds it, and a rounded
+ * seed replays a different simulation. A string carries all 64 bits
+ * everywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:
+ */
+export type SeedWire = string;
 /**
  * Quote input for the bond quote engine.
  *
@@ -6185,7 +6195,7 @@ export type PathSamplingMethod =
         /**
          * Seed used by the deterministic sampling rule.
          */
-        seed: number;
+        seed: SeedWire;
       };
     };
 /**
@@ -9985,7 +9995,7 @@ export interface MertonMcCalibrationSpec {
   /**
    * Optional seed override used for the calibration run.
    */
-  seed?: number | null;
+  seed?: SeedWire | null;
   /**
    * Target market quote to match (interpreted at quote/settlement date).
    */
@@ -13911,44 +13921,4 @@ export interface InterestRateFuture {
    * mean reversion and short-rate sigma in `instrument_pricing_overrides.model_config`.
    */
   vol_surface_id?: Id | null;
-}
-/**
- * Contract specifications for interest rate futures.
- *
- * Encapsulates exchange-defined contract parameters and optional convexity
- * adjustment for pricing.
- */
-export interface FutureContractSpecs {
-  /**
-   * Optional pre-computed convexity adjustment (in rate terms).
-   *
-   * # Usage
-   *
-   * - `Some(0.0)`: Explicitly disable model-based adjustment (strict mode)
-   * - `Some(x)`: Use fixed adjustment of `x` (e.g., from broker quote)
-   * - `None`: Term futures use `vol_surface_id`; overnight futures use explicit
-   *   `hw1f_mean_reversion` and `hw1f_sigma` in instrument model configuration.
-   *
-   * # Market Practice
-   *
-   * For calibration, use `Some(0.0)` and let the curve fitting process
-   * implicitly absorb the convexity. For pricing with a pre-built curve,
-   * either:
-   * - Use a fixed adjustment from broker/vendor data
-   * - Provide a volatility surface for model-based calculation
-   */
-  convexity_adjustment?: number | null;
-  /**
-   * Number of delivery months (e.g., 3 for quarterly contracts)
-   */
-  delivery_months: number;
-  /**
-   * Face value of one contract in currency units (e.g., $1,000,000 for
-   * Eurodollar/SOFR futures)
-   */
-  face_value: number;
-  /**
-   * Tick size in price points (e.g., 0.0025 = 0.25bp for SOFR futures)
-   */
-  tick_size: number;
 }

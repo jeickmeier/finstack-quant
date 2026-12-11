@@ -68,6 +68,8 @@ pub struct OasConfig {
     /// Credit factor loading for the lognormal default/prepayment shocks.
     pub credit_loading: f64,
     /// RNG seed (deterministic, reproducible results).
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub seed: u64,
     /// Brent solver tolerance.
     pub tolerance: f64,
@@ -685,7 +687,7 @@ mod tests {
             "hw1f_sigma": 0.01,
             "prepay_beta": 7.0,
             "credit_loading": 0.3,
-            "seed": 42,
+            "seed": "42",
             "tolerance": 1e-7
         }"#;
         let err = serde_json::from_str::<OasConfig>(json)

@@ -8,12 +8,12 @@
     },
     "european_pricer": {
       "num_paths": 100000,
-      "seed": 42,
+      "seed": "42",
       "use_parallel": true
     },
     "path_dependent_pricer": {
       "num_paths": 100000,
-      "seed": 42,
+      "seed": "42",
       "use_parallel": true,
       "chunk_size": 1000,
       "steps_per_year": 252.0,
@@ -23,13 +23,13 @@
       "use_brownian_bridge": false
     },
     "lsmc": {
-      "seed": 42,
+      "seed": "42",
       "use_parallel": false,
       "antithetic": true
     },
     "hw1f": {
       "num_paths": 10000,
-      "seed": 42,
+      "seed": "42",
       "antithetic": true,
       "min_steps_between_events": 4,
       "basis_degree": 2
@@ -39,19 +39,19 @@
     "default_currency": "USD",
     "european_pricer": {
       "num_paths": 100000,
-      "seed": 42,
+      "seed": "42",
       "use_parallel": false,
       "num_steps": 252
     },
     "path_dependent_pricer": {
       "num_paths": 100000,
-      "seed": 42,
+      "seed": "42",
       "use_parallel": false,
       "num_steps": 252
     },
     "lsmc": {
       "num_paths": 100000,
-      "seed": 42,
+      "seed": "42",
       "use_parallel": false,
       "basis": "laguerre",
       "basis_degree": 3,
@@ -60,7 +60,7 @@
     },
     "greeks": {
       "num_paths": 10000,
-      "seed": 42,
+      "seed": "42",
       "num_steps": 50,
       "lrm_num_steps": 32,
       "bump_size": 0.01,

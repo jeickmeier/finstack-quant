@@ -35,10 +35,9 @@ for (const example of bundled.examples) {
   const text = JSON.stringify(example);
   assert.equal(codec.stringify(codec.parse(text)), text);
 }
-assert.deepEqual(
-  createWireCodec({ type: 'integer', format: 'uint64' }).parse('18446744073709551615'),
-  18446744073709551615n
-);
+const seed = createWireCodec({ type: 'string', pattern: '^(?:0|[1-9][0-9]{0,19})$' });
+assert.equal(seed.parse('"18446744073709551615"'), '18446744073709551615');
+assert.throws(() => seed.parse('18446744073709551615'));
 console.log('consumer check: facade and codec import and agree');
 `;
 

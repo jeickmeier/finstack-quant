@@ -33,7 +33,7 @@ def _gbm_spec(seed: int) -> dict[str, object]:
         "initial_state": [100.0],
         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 2},
         "num_paths": 3,
-        "seed": seed,
+        "seed": str(seed),
     }
 
 

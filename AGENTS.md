@@ -21,7 +21,7 @@
 - Parity contract: `finstack-quant-py/parity_contract.toml`
 - Example notebooks in `finstack-quant-py/examples/notebooks/`; runner script: `run_all_notebooks.py`
 - The docs site in `docs-site/` reads the engine; nothing under `finstack-quant/`, `finstack-quant-py/` or `finstack-quant-wasm/` may name that directory (enforced by `scripts/check_docs_boundary.py`). Input an engine test and the docs site both need lives in the engine tree
-- This repository ships no UI components. An application that presents engine results uses the contract layer of the WASM package: the schema-generated types (`finstack-quant-wasm/types`), the lossless JSON codec (`finstack-quant-wasm/codec`) and the `schema` API, whose `"bundled"` profile is the self-contained schema the codec takes
+- This repository ships no UI components. An application that presents engine results uses the contract layer of the WASM package: the schema-generated types (`finstack-quant-wasm/types`), the schema-checking JSON codec (`finstack-quant-wasm/codec`) and the `schema` API, whose `"bundled"` profile is the self-contained schema the codec takes
 
 ## Build and Tooling
 

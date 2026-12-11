@@ -120,7 +120,7 @@ pub(super) fn enhanced_monte_carlo_result() -> Result<Vec<Value>> {
                 },
                 "paths": null,
                 "run": {
-                    "seed": 42,
+                    "seed": "42",
                     "use_parallel": true,
                     "antithetic": false,
                     "chunk_size": 1_000,

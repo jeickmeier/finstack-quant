@@ -15,6 +15,7 @@ pub struct Hw1fMcConfig {
     /// the engine simulates `2 × num_paths` paths.
     pub num_paths: usize,
     /// Random seed for reproducibility.
+    #[serde(with = "finstack_quant_core::wire::seed")]
     pub seed: u64,
     /// Whether to pair each estimator with its sign-flipped mirror path.
     pub antithetic: bool,

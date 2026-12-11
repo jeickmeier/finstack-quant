@@ -37,7 +37,7 @@ use wasm_bindgen::prelude::*;
 /// await init();
 /// const contract = models.optionContractParams({ spot: 100, strike: 100, rate: 0.03, dividend_yield: 0, time_to_expiry: 1, option_type: "call" });
 /// const model = models.hestonParams({ v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 });
-/// const estimate = models.monteCarlo.priceHeston(contract, model, { num_paths: 2000, seed: 42 });
+/// const estimate = models.monteCarlo.priceHeston(contract, model, { num_paths: 2000, seed: "42" });
 /// console.log(estimate.mean.amount, estimate.stderr);
 /// ```
 #[wasm_bindgen(js_name = priceHeston, unchecked_return_type = "MoneyEstimate")]
@@ -80,7 +80,7 @@ pub fn price_heston(
 ///   initial_state: [100],
 ///   time_grid: { type: "uniform", expiry: 1.0, num_steps: 2 },
 ///   num_paths: 3,
-///   seed: 7,
+///   seed: "7",
 /// });
 /// console.log(paths.times); // [0, 0.5, 1]
 /// console.log(paths.factor_names); // ["spot"]
@@ -129,7 +129,7 @@ pub fn relative_stderr(
 /// The up and down valuations share each path's random draws; the estimate
 /// is the mean of the per-path central differences and `stderr` is their
 /// paired (common-random-number) standard error.
-/// @param spec - `GbmEuropeanFdSpec` object or JSON text: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal; positive), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`) are required; `num_paths` (paths per evaluation), `seed` (RNG seed, number or BigInt), `num_steps` (time-grid steps), `bump_size` (relative spot shock, 0.01 is 1% of spot) and `currency` (ISO-4217 code of the simulated payoffs) may be omitted or `null`, which uses the registry default.
+/// @param spec - `GbmEuropeanFdSpec` object or JSON text: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal; positive), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`) are required; `num_paths` (paths per evaluation), `seed` (RNG seed as a decimal string such as `"7"`), `num_steps` (time-grid steps), `bump_size` (relative spot shock, 0.01 is 1% of spot) and `currency` (ISO-4217 code of the simulated payoffs) may be omitted or `null`, which uses the registry default.
 /// @returns The `Estimate` object for delta (`mean`, paired `stderr`, `ci_lower`, `ci_upper`, `num_paths`).
 ///
 /// @example
@@ -139,7 +139,7 @@ pub fn relative_stderr(
 /// const delta = models.monteCarlo.finiteDiffDelta({
 ///   spot: 100, strike: 100, rate: 0.05,
 ///   dividend_yield: 0.0, volatility: 0.2, time_to_expiry: 1.0,
-///   option_type: "call", num_paths: 2000, seed: 42, num_steps: 16,
+///   option_type: "call", num_paths: 2000, seed: "42", num_steps: 16,
 /// });
 /// console.log(delta.mean, delta.stderr);
 /// ```
@@ -162,7 +162,7 @@ pub fn finite_diff_delta(
 /// The three stencil valuations share each path's random draws; the estimate
 /// is the mean of the per-path second differences and `stderr` is their
 /// paired (common-random-number) standard error.
-/// @param spec - `GbmEuropeanFdSpec` object or JSON text: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal; positive), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`) are required; `num_paths` (paths per evaluation), `seed` (RNG seed, number or BigInt), `num_steps` (time-grid steps), `bump_size` (relative spot shock, 0.01 is 1% of spot) and `currency` (ISO-4217 code of the simulated payoffs) may be omitted or `null`, which uses the registry default.
+/// @param spec - `GbmEuropeanFdSpec` object or JSON text: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal; positive), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`) are required; `num_paths` (paths per evaluation), `seed` (RNG seed as a decimal string such as `"7"`), `num_steps` (time-grid steps), `bump_size` (relative spot shock, 0.01 is 1% of spot) and `currency` (ISO-4217 code of the simulated payoffs) may be omitted or `null`, which uses the registry default.
 /// @returns The `Estimate` object for gamma (`mean`, paired `stderr`, `ci_lower`, `ci_upper`, `num_paths`).
 ///
 /// # Errors
@@ -200,8 +200,8 @@ pub struct JsEuropeanPricer {
 wasm_getters!(JsEuropeanPricer, EuropeanPricer |s| {
     /// Number of Monte Carlo paths.
     num_paths as numPaths -> usize = s.inner.num_paths();
-    /// Seed of the path-indexed random streams.
-    seed -> u64 = s.inner.seed();
+    /// Seed of the path-indexed random streams, as a decimal string.
+    seed -> String = s.inner.seed().to_string();
     /// Whether paths run on the thread pool on native targets.
     use_parallel as useParallel -> bool = s.inner.use_parallel();
 });
@@ -210,7 +210,7 @@ wasm_getters!(JsEuropeanPricer, EuropeanPricer |s| {
 impl JsEuropeanPricer {
     /// Pricer whose omitted settings come from the Rust Monte Carlo registry.
     /// @param numPaths - Optional number of paths; a positive safe integer. Omitted uses the registry default.
-    /// @param seed - Optional seed of the path-indexed random streams, as a safe integer or `bigint`. Omitted uses the registry default.
+    /// @param seed - Optional seed of the path-indexed random streams, as a safe integer, a `bigint` or a decimal string. Omitted uses the registry default.
     /// @param useParallel - Optional; run paths on the thread pool. WebAssembly always runs sequentially with identical results. Omitted uses the registry default.
     ///
     /// # Errors
@@ -220,7 +220,9 @@ impl JsEuropeanPricer {
     pub fn new(
         #[wasm_bindgen(js_name = "numPaths", unchecked_optional_param_type = "number")]
         num_paths: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "number | bigint")] seed: Option<JsValue>,
+        #[wasm_bindgen(unchecked_optional_param_type = "number | bigint | string")] seed: Option<
+            JsValue,
+        >,
         #[wasm_bindgen(js_name = "useParallel", unchecked_optional_param_type = "boolean")]
         use_parallel: Option<JsValue>,
     ) -> Result<JsEuropeanPricer, JsValue> {
@@ -285,8 +287,8 @@ pub struct JsPathDependentPricer {
 wasm_getters!(JsPathDependentPricer, PathDependentPricer |s| {
     /// Number of Monte Carlo paths.
     num_paths as numPaths -> usize = s.inner.config().num_paths;
-    /// Seed of the random streams.
-    seed -> u64 = s.inner.config().seed;
+    /// Seed of the random streams, as a decimal string.
+    seed -> String = s.inner.config().seed.to_string();
     /// Whether paths run on the thread pool on native targets.
     use_parallel as useParallel -> bool = s.inner.config().use_parallel;
     /// Whether antithetic variates are used.
@@ -301,7 +303,7 @@ wasm_getters!(JsPathDependentPricer, PathDependentPricer |s| {
 impl JsPathDependentPricer {
     /// Pricer whose omitted settings come from the Rust Monte Carlo registry.
     /// @param numPaths - Optional number of paths; a positive safe integer. Omitted uses the registry default.
-    /// @param seed - Optional seed of the random streams, as a safe integer or `bigint`. Omitted uses the registry default.
+    /// @param seed - Optional seed of the random streams, as a safe integer, a `bigint` or a decimal string. Omitted uses the registry default.
     /// @param useParallel - Optional; run paths on the thread pool. WebAssembly always runs sequentially with identical results. Omitted uses the registry default.
     /// @param antithetic - Optional; use antithetic variates. Omitted keeps the Rust configuration default.
     /// @param useSobol - Optional; use Sobol quasi-random numbers. Omitted keeps the Rust configuration default.
@@ -315,7 +317,9 @@ impl JsPathDependentPricer {
     pub fn new(
         #[wasm_bindgen(js_name = "numPaths", unchecked_optional_param_type = "number")]
         num_paths: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "number | bigint")] seed: Option<JsValue>,
+        #[wasm_bindgen(unchecked_optional_param_type = "number | bigint | string")] seed: Option<
+            JsValue,
+        >,
         #[wasm_bindgen(js_name = "useParallel", unchecked_optional_param_type = "boolean")]
         use_parallel: Option<JsValue>,
         #[wasm_bindgen(unchecked_optional_param_type = "boolean")] antithetic: Option<JsValue>,
@@ -439,8 +443,8 @@ pub struct JsLsmcPricer {
 wasm_getters!(JsLsmcPricer, LsmcPricer |s| {
     /// Number of Monte Carlo paths.
     num_paths as numPaths -> usize = s.inner.pricer().config().num_paths;
-    /// Seed of the random streams.
-    seed -> u64 = s.inner.pricer().config().seed;
+    /// Seed of the random streams, as a decimal string.
+    seed -> String = s.inner.pricer().config().seed.to_string();
     /// Whether paths run on the thread pool on native targets.
     use_parallel as useParallel -> bool = s.inner.pricer().config().use_parallel;
     /// Whether antithetic variates are used.
@@ -455,7 +459,7 @@ wasm_getters!(JsLsmcPricer, LsmcPricer |s| {
 impl JsLsmcPricer {
     /// Pricer whose omitted settings come from the Rust Monte Carlo registry.
     /// @param numPaths - Optional number of paths; a positive safe integer. Omitted uses the registry default.
-    /// @param seed - Optional seed of the random streams, as a safe integer or `bigint`. Omitted uses the registry default.
+    /// @param seed - Optional seed of the random streams, as a safe integer, a `bigint` or a decimal string. Omitted uses the registry default.
     /// @param useParallel - Optional; run paths on the thread pool. WebAssembly always runs sequentially with identical results. Omitted uses the registry default.
     /// @param numSteps - Optional number of exercise dates between 0 and expiry. Omitted uses the registry default.
     /// @param basis - Optional regression basis name, `"laguerre"` or `"polynomial"`. Omitted uses the registry default.
@@ -470,7 +474,9 @@ impl JsLsmcPricer {
     pub fn new(
         #[wasm_bindgen(js_name = "numPaths", unchecked_optional_param_type = "number")]
         num_paths: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "number | bigint")] seed: Option<JsValue>,
+        #[wasm_bindgen(unchecked_optional_param_type = "number | bigint | string")] seed: Option<
+            JsValue,
+        >,
         #[wasm_bindgen(js_name = "useParallel", unchecked_optional_param_type = "boolean")]
         use_parallel: Option<JsValue>,
         #[wasm_bindgen(js_name = "numSteps", unchecked_optional_param_type = "number")]
@@ -537,7 +543,7 @@ impl JsLsmcPricer {
     ///
     /// Throws a `validation` error if an input is out of range, the basis name or currency code is unknown, or `pricingSeed` equals the training seed.
     /// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
-    /// @param pricingSeed - Seed of the independent pricing paths, as a safe integer or `bigint`; must differ from the pricer's seed.
+    /// @param pricingSeed - Seed of the independent pricing paths, as a safe integer, a `bigint` or a decimal string; must differ from the pricer's seed.
     /// @param numSteps - Optional exercise dates for this call; omitted keeps the pricer's value.
     /// @param currency - Optional ISO-4217 code stamped on the estimate; omitted uses the registry default.
     /// @param basis - Optional regression basis for this call; omitted keeps the pricer's basis.
@@ -548,7 +554,10 @@ impl JsLsmcPricer {
         &self,
         #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
         market: JsValue,
-        #[wasm_bindgen(js_name = "pricingSeed", unchecked_param_type = "number | bigint")]
+        #[wasm_bindgen(
+            js_name = "pricingSeed",
+            unchecked_param_type = "number | bigint | string"
+        )]
         pricing_seed: JsValue,
         #[wasm_bindgen(js_name = "numSteps", unchecked_optional_param_type = "number")]
         num_steps: Option<JsValue>,

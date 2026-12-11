@@ -110,7 +110,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/exposure_simulation_config.schema.json",
-      "bytes": 95162,
+      "bytes": 96191,
       "kind": "input",
       "path": "schemas/portfolio/1/exposure_simulation_config.schema.json",
       "summary": "Dated simulated market states, factor mappings, legal scope and optional cash collateral.",

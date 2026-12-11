@@ -2,6 +2,38 @@
 
 ## Itemized changes
 
+### Random seeds are decimal strings on the wire; no `bigint` is returned
+
+- **Breaking, every host.** A Monte Carlo or forecast seed in JSON is a
+  canonical decimal string (`"seed": "42"`, ASCII digits, no leading zero,
+  at most `18446744073709551615`), as Statements seeds already were. A seed
+  written as a JSON number is rejected. A seed spans the full 64-bit range,
+  and a JSON number above 2^53 is rounded by JavaScript's `JSON.parse`, so a
+  rounded seed replayed a different simulation. Seed values and every
+  simulated result are unchanged; only the quoting moved. The fields:
+  `MonteCarloValuationDetails.seed`, `RunMetadata.seed`,
+  `PathSimulationSpec.seed`, `PathSamplingMethod` seeds, `GbmEuropeanFdSpec`,
+  `HestonMcSettings`, `Hw1fMcConfig`, `PortfolioLossConfig`,
+  `CommodityMcParams`, `MertonMcCalibrationSpec`, `OasConfig` and
+  `CovenantForecastConfig.random_seed`. The schema type is `SeedWire`; Rust
+  fields stay `u64` behind `finstack_quant_core::wire::{seed, optional_seed}`.
+- Python typed arguments and getters keep `int` seeds. Dictionaries and JSON
+  text that go to a wire type take the string: `{"num_paths": 4096, "seed": "7"}`.
+- WASM returns no `bigint`. Every result is plain JSON data that
+  `JSON.stringify` and `JSON.parse` carry exactly; the seed getters of
+  `EuropeanPricer`, `PathDependentPricer` and `LsmcPricer` return the decimal
+  string. A typed seed argument takes a safe-integer `number`, a `bigint` or
+  the decimal string, and a `bigint` inside a JSON input object is read as its
+  decimal text.
+- The separate host `ValuationResult` contract is removed:
+  `types/valuation-result.d.ts`, `schemas/host/**`, the package export
+  `./contracts/valuation-result.schema.json` and the `generate_contracts`
+  binary. The facade's `ValuationResult` and `ValuationDetails` are the
+  generated `valuations` types.
+- `createWireCodec` no longer maps `int64`/`uint64` to `bigint` and has no
+  `fromHost`; `lossless-json` is no longer a dependency. It validates against
+  the schema over `JSON.parse` and rejects an integer outside the safe range.
+
 ### Component registry removed; the WASM package carries the contract layer
 
 - `finstack-quant-ui`, its site and its GitHub Pages preview are removed. The
@@ -15,8 +47,7 @@
   one validates. The other profiles are unchanged.
 - `finstack-quant-wasm/codec` exports `createWireCodec(schema)`: it parses and
   writes JSON against a bundled schema without loading WebAssembly, and
-  carries `int64` and `uint64` fields as `bigint` so they stay exact. The
-  package now depends on `zod` and `lossless-json`.
+  rejects an integer outside the safe range. The package now depends on `zod`.
 - `finstack-quant-wasm/types` already held a type for every schema the
   registry generated types from; nothing was moved.
 - `mise run ui-*` tasks, the `ui-check` stage of `mise run all` and

@@ -651,3 +651,82 @@ fn serde_default_helpers_return_documented_defaults() {
     assert!(default_true());
     assert_eq!(stub_short_front(), crate::dates::StubKind::ShortFront);
 }
+
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+struct SeedCarrier {
+    #[serde(with = "super::seed")]
+    #[schemars(with = "super::SeedWire")]
+    seed: u64,
+    #[serde(default, with = "super::optional_seed")]
+    #[schemars(with = "Option<super::SeedWire>")]
+    replay: Option<u64>,
+}
+
+#[test]
+fn seeds_are_canonical_decimal_strings_and_never_json_numbers() {
+    let full = SeedCarrier {
+        seed: u64::MAX,
+        replay: Some(9_007_199_254_740_993),
+    };
+    let text = serde_json::to_string(&full).expect("serialize");
+    assert_eq!(
+        text,
+        r#"{"seed":"18446744073709551615","replay":"9007199254740993"}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<SeedCarrier>(&text).expect("restore"),
+        full
+    );
+
+    // An omitted optional seed and an explicit null both restore `None`.
+    for text in [r#"{"seed":"0"}"#, r#"{"seed":"0","replay":null}"#] {
+        let restored = serde_json::from_str::<SeedCarrier>(text).expect("optional seed");
+        assert_eq!(
+            restored,
+            SeedCarrier {
+                seed: 0,
+                replay: None
+            }
+        );
+    }
+    assert_eq!(
+        serde_json::to_string(&SeedCarrier {
+            seed: 0,
+            replay: None
+        })
+        .expect("serialize"),
+        r#"{"seed":"0","replay":null}"#
+    );
+
+    for rejected in [
+        r#"{"seed":42}"#,
+        r#"{"seed":"042"}"#,
+        r#"{"seed":"+42"}"#,
+        r#"{"seed":" 42"}"#,
+        r#"{"seed":"4e1"}"#,
+        r#"{"seed":""}"#,
+        r#"{"seed":"-1"}"#,
+        r#"{"seed":"18446744073709551616"}"#,
+        r#"{"seed":"1","replay":7}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<SeedCarrier>(rejected).is_err(),
+            "{rejected} must be rejected"
+        );
+    }
+}
+
+#[test]
+fn seed_schema_is_a_digit_string_and_keeps_an_optional_seed_optional() {
+    let schema = serde_json::to_value(schemars::schema_for!(SeedCarrier)).expect("schema");
+    assert_eq!(schema["required"], serde_json::json!(["seed"]));
+    let seed = &schema["properties"]["seed"];
+    let seed = seed
+        .get("$ref")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|reference| reference.strip_prefix("#/$defs/"))
+        .map_or(seed, |name| &schema["$defs"][name]);
+    assert_eq!(seed["type"], "string");
+    assert_eq!(seed["pattern"], "^(?:0|[1-9][0-9]{0,19})$");
+    assert!(seed.get("format").is_none());
+}

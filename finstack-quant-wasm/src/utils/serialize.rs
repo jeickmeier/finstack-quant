@@ -223,15 +223,3 @@ pub(crate) fn encode_non_finite<T: NonFiniteFields>(
     }
     Ok(copy)
 }
-
-/// Serialize a value to a JSON-compatible `JsValue` while preserving Rust
-/// 64-bit integers as JavaScript `BigInt` values.
-///
-/// This is reserved for structured host results whose full-width integer
-/// fields, such as Monte Carlo seeds, must remain lossless.
-/// Map key order follows the same JavaScript rule as [`to_js_value`].
-pub(crate) fn to_js_value_with_bigints<T: serde::Serialize>(value: &T) -> Result<JsValue, JsValue> {
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible()
-        .serialize_large_number_types_as_bigints(true);
-    value.serialize(&serializer).map_err(to_js_err)
-}

@@ -63,8 +63,8 @@ test('typed FX Monte Carlo pricing preserves full-width seeds like generic prici
   const model = 'monte_carlo_gbm';
   const generic = valuations.instruments.priceInstrument(instrumentJson, marketJson, asOf, model);
   assert.equal(generic.details.type, 'monte_carlo');
-  assert.equal(typeof generic.details.data.seed, 'bigint');
-  assert.ok(generic.details.data.seed > BigInt(Number.MAX_SAFE_INTEGER));
+  assert.equal(typeof generic.details.data.seed, 'string');
+  assert.ok(BigInt(generic.details.data.seed) > BigInt(Number.MAX_SAFE_INTEGER));
 
   const typed = valuations.instruments.FxBarrierOption.fromJson(instrumentJson);
   try {

@@ -25,10 +25,8 @@ DEFAULT_PATHS = (
     Path("finstack-quant-wasm/facade-surface.json"),
     Path("finstack-quant-wasm/index.d.ts"),
     Path("finstack-quant-wasm/types/generated"),
-    Path("finstack-quant-wasm/types/valuation-result.d.ts"),
     Path("finstack-quant-wasm/wire-type-fields.json"),
     Path("finstack-quant-py/finstack_quant/_wire"),
-    Path("finstack-quant-wasm/schemas/host"),
     Path("finstack-quant-wasm/tests/facade/schema_parity.golden.json"),
 )
 DEFAULT_MANIFEST_PATHS = (
@@ -37,10 +35,8 @@ DEFAULT_MANIFEST_PATHS = (
     Path("finstack-quant-wasm/facade-surface.json"),
     Path("finstack-quant-wasm/index.d.ts"),
     Path("finstack-quant-wasm/types/generated"),
-    Path("finstack-quant-wasm/types/valuation-result.d.ts"),
     Path("finstack-quant-wasm/wire-type-fields.json"),
     Path("finstack-quant-py/finstack_quant/_wire"),
-    Path("finstack-quant-wasm/schemas/host"),
     Path("finstack-quant-wasm/tests/facade/schema_parity.golden.json"),
 )
 DEFAULT_MANIFEST = Path("scripts/generated-artifacts.txt")

@@ -63,7 +63,7 @@ def test_commodity_mc_details_survive_binding_and_scale_with_position() -> None:
     details = base["details"]["data"]
     assert details["standard_error"] > 0
     assert details["estimator_paths"] == details["simulated_paths"] == 2000
-    assert details["seed"] == 42
+    assert details["seed"] == "42"
     assert len(details["time_grid"]) == 253
     assert details["time_grid"][0] == 0
     assert not details["antithetic"]

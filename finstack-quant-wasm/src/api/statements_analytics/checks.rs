@@ -1,7 +1,7 @@
 //! Financial statement check execution and report rendering WASM entry points.
 
 use crate::api::statements::load_model_text;
-use crate::utils::input::{from_js_json, json_text, json_text_exact, opt_json_text};
+use crate::utils::input::{from_js_json, json_text, opt_json_text};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_statements::checks::{CheckSuite, CheckSuiteSpec};
 use finstack_quant_statements::evaluator::{ObservationCutoff, StatementResult};
@@ -23,7 +23,7 @@ use wasm_bindgen::prelude::*;
 /// missing nodes, incompatible data, or invalid check configuration during
 /// execution; or failure to convert the report to JavaScript.
 /// @returns Structured check report with individual results and aggregate summary.
-/// @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read as exact decimal text.
+/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
 /// @param suiteSpecJson - Check-suite specification object or JSON text. Malformed specs and invalid default thresholds are rejected before reading the model.
 /// @param resultsJson - Evaluated statement-result JSON, or a rollup of it (`statementResultRollup`), which is checked at its target periods.
 #[wasm_bindgen(js_name = runChecks, unchecked_return_type = "CheckReport")]
@@ -40,7 +40,7 @@ pub fn run_checks(
     // Preserve the worker's suite admission order. Model loading still
     // precedes resolution of the admitted suite's check identifiers.
     spec.config.validate().map_err(to_js_err)?;
-    let model = json_text_exact(&model_json, "modelJson")?;
+    let model = json_text(&model_json, "modelJson")?;
     run_check_suite(&model, results_json.as_ref(), || {
         spec.resolve().map_err(to_js_err)
     })
@@ -59,7 +59,7 @@ pub fn run_checks(
 /// that is missing from the model does not throw: its check is skipped or
 /// reported as a finding.
 /// @returns Structured three-statement check report with results and aggregate summary.
-/// @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read as exact decimal text.
+/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
 /// @param mappingJson - `ThreeStatementMapping` (object or JSON) naming the model nodes that feed each check.
 /// @param resultsJson - Evaluated statement-result JSON.
 #[wasm_bindgen(js_name = runThreeStatementChecks, unchecked_return_type = "CheckReport")]
@@ -91,7 +91,7 @@ pub fn run_three_statement_checks(
 /// that is missing from the model does not throw: its check is skipped or
 /// reported as a finding.
 /// @returns Structured credit-underwriting check report with results and aggregate summary.
-/// @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read as exact decimal text.
+/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
 /// @param mappingJson - `CreditMapping` (object or JSON) naming the debt, EBITDA and interest nodes plus the optional warning bands (`leverage_warn` is a `(min, max)` band in turns).
 /// @param resultsJson - Evaluated statement-result JSON.
 #[wasm_bindgen(js_name = runCreditUnderwritingChecks, unchecked_return_type = "CheckReport")]
@@ -119,7 +119,7 @@ fn run_mapped_check_suite<T: DeserializeOwned>(
     results: Option<&JsValue>,
     build_suite: impl FnOnce(T) -> finstack_quant_statements::Result<CheckSuite>,
 ) -> Result<JsValue, JsValue> {
-    let model = json_text_exact(model, "modelJson")?;
+    let model = json_text(model, "modelJson")?;
     let mapping = json_text(mapping, "mappingJson")?;
     run_check_suite(&model, results, || {
         let mapping = serde_json::from_str(&mapping).map_err(to_js_err)?;

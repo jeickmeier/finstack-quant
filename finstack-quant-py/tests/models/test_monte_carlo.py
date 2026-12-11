@@ -150,7 +150,7 @@ _GBM_SPEC = {
     "initial_state": [100.0],
     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 4},
     "num_paths": 3,
-    "seed": 42,
+    "seed": "42",
 }
 
 

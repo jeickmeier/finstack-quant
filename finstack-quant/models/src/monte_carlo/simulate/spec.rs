@@ -266,6 +266,8 @@ pub struct PathSimulationSpec {
     pub num_paths: usize,
     /// Root seed of the Philox generator. The same spec always reproduces the
     /// same paths bit for bit.
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub seed: u64,
     /// Emit an antithetic partner after each path, driven by the negated
     /// normal draws of the same stream.

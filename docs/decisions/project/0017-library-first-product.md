@@ -63,7 +63,7 @@ particular application.
 The [root README](../../../README.md) describes library and binding consumers.
 The [WASM package README](../../../finstack-quant-wasm/README.md) describes the
 contract layer an application presents results through: schema-generated
-types, the lossless JSON codec and the bundled schema profile.
+types, the schema-checking JSON codec and the bundled schema profile.
 
 This record protects the product boundary. It does not claim that every
 consumer configuration or removal path has been tested by this documentation

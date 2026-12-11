@@ -341,7 +341,7 @@ const MONTE_CARLO_MODEL_JSON = JSON.stringify({
       values: { '2025Q1': 100000.0 },
       forecast: {
         method: 'normal',
-        params: { mean: 100000.0, std_dev: 5000.0, seed: 42 },
+        params: { mean: 100000.0, std_dev: 5000.0, seed: '42' },
       },
     },
   },
@@ -350,7 +350,7 @@ const MONTE_CARLO_MODEL_JSON = JSON.stringify({
 
 const MONTE_CARLO_CONFIG_JSON = JSON.stringify({
   n_paths: 80,
-  seed: 7,
+  seed: '7',
   percentiles: [0.05, 0.5, 0.95],
 });
 

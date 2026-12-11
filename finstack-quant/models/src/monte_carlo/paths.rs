@@ -150,6 +150,8 @@ pub enum PathSamplingMethod {
         /// Target number of paths to capture on average.
         count: usize,
         /// Seed used by the deterministic sampling rule.
+        #[serde(with = "finstack_quant_core::wire::seed")]
+        #[schemars(with = "finstack_quant_core::wire::SeedWire")]
         seed: u64,
     },
 }

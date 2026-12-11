@@ -638,7 +638,8 @@ class ValuationResult(_FactoryOnly):
         independent make-whole-reference paths (``make_whole_training_paths``)
         and their simulated count (``make_whole_training_simulated_paths``),
         independent estimator paths (``estimator_paths``) and their simulated
-        count (``simulated_paths``), ``seed``, ``time_grid``, and the
+        count (``simulated_paths``), ``seed`` (a decimal string of the unsigned
+        64-bit seed), ``time_grid``, and the
         ``antithetic``, ``sobol``, and ``brownian_bridge`` flags. An unused
         training stage reports zero paths. ``standard_error`` measures
         pricing-path sampling uncertainty under the frozen fitted exercise

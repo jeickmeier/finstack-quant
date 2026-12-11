@@ -46,7 +46,7 @@ const MERTON = [100.0, 0.25, 80.0, 0.05];
 const PATH_GRID = {
   time_grid: { type: 'uniform', expiry: 1.0, num_steps: 4 },
   num_paths: 3,
-  seed: 42,
+  seed: '42',
 };
 const ROUGH_BERGOMI = {
   type: 'rough_bergomi',
@@ -129,7 +129,7 @@ const PATH_SPECS = {
     initial_state: [0.04],
     time_grid: { type: 'times', times: [0.0, 0.25, 0.5, 1.0] },
     num_paths: 3,
-    seed: 42,
+    seed: '42',
   },
   rough_bergomi: {
     process: ROUGH_BERGOMI,
@@ -638,7 +638,7 @@ const CASES = {
   'correlation.simulate_portfolio_loss': () => {
     const config = {
       num_paths: 2000,
-      seed: 42,
+      seed: '42',
       confidence: 0.99,
       copula: json(correlation.CopulaSpec.gaussian()),
     };
@@ -767,8 +767,8 @@ const CASES = {
     ];
   },
   'monte_carlo.finite_diff': () => [
-    monteCarlo.finiteDiffDelta(gbmFdSpec('call', 2000, 42)).mean,
-    monteCarlo.finiteDiffGamma(gbmFdSpec('put', 2000, 42)).mean,
+    monteCarlo.finiteDiffDelta(gbmFdSpec('call', 2000, '42')).mean,
+    monteCarlo.finiteDiffGamma(gbmFdSpec('put', 2000, '42')).mean,
   ],
   ...Object.fromEntries(
     Object.entries(PATH_SPECS).map(([name, spec]) => [

@@ -19,8 +19,6 @@ finstack-quant-wasm/facade-surface.json linguist-generated=true
 finstack-quant-wasm/wire-type-fields.json linguist-generated=true
 finstack-quant-wasm/tests/facade/schema_parity.golden.json linguist-generated=true
 finstack-quant-wasm/types/generated/** linguist-generated=true
-finstack-quant-wasm/types/valuation-result.d.ts linguist-generated=true
-finstack-quant-wasm/schemas/host/** linguist-generated=true
 
 # Python package: wire types generated from the Rust JSON schemas
 finstack-quant-py/finstack_quant/_wire/** linguist-generated=true

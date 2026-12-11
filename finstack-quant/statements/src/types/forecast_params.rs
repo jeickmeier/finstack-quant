@@ -700,33 +700,6 @@ impl ForecastSpec {
     }
 }
 
-/// Seeds are exact `u64` values written as canonical decimal strings, so
-/// every host carries all 64 bits: `"9007199254740993"` is that integer.
-pub(crate) mod seed {
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub(crate) fn serialize<S: Serializer>(seed: &u64, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&seed.to_string())
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
-        let text = String::deserialize(deserializer).map_err(|_| {
-            serde::de::Error::custom("a seed is a decimal string of an unsigned 64-bit integer")
-        })?;
-        let canonical = !text.is_empty()
-            && text.bytes().all(|byte| byte.is_ascii_digit())
-            && (text == "0" || !text.starts_with('0'));
-        text.parse::<u64>()
-            .ok()
-            .filter(|_| canonical)
-            .ok_or_else(|| {
-                serde::de::Error::custom(format!(
-                    "'{text}' is not a canonical decimal unsigned 64-bit integer"
-                ))
-            })
-    }
-}
-
 /// Parameters of a method with only the cross-cutting bounds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -805,8 +778,8 @@ pub struct DistributionParams {
     /// Standard deviation of the shock per period; non-negative.
     pub std_dev: f64,
     /// Random seed; the same seed reproduces the same path.
-    #[serde(with = "seed")]
-    #[schemars(with = "String")]
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub seed: u64,
     /// Node whose shocks this one correlates with; Monte Carlo evaluation only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -838,8 +811,8 @@ pub struct MeanRevertingParams {
     /// Standard deviation of the shock per period; non-negative.
     pub std_dev: f64,
     /// Random seed; the same seed reproduces the same path.
-    #[serde(with = "seed")]
-    #[schemars(with = "String")]
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub seed: u64,
     /// Node whose shocks this one correlates with; Monte Carlo evaluation only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -879,8 +852,8 @@ pub struct BootstrapParams {
     /// What to resample; defaults to growth rates.
     pub mode: ForecastBootstrapMode,
     /// Random seed; the same seed reproduces the same path.
-    #[serde(with = "seed")]
-    #[schemars(with = "String")]
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub seed: u64,
     /// Level at the opening of the forecast suffix, in the series' own units.
     /// When omitted, the value of the slot immediately before the suffix is

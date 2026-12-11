@@ -47,6 +47,8 @@ pub struct PortfolioLossConfig {
     /// Number of simulated paths in `1..=MAX_PORTFOLIO_LOSS_PATHS`.
     pub num_paths: usize,
     /// Root seed for path-indexed Philox streams.
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub seed: u64,
     /// Loss-positive VaR and expected-shortfall confidence in `(0, 1)`.
     pub confidence: f64,

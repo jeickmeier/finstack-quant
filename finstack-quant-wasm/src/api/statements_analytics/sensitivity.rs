@@ -1,7 +1,7 @@
 //! Sensitivity, variance, scenario-set, backtest, and tornado WASM entry points.
 
 use crate::api::core::market_context::load_optional_market;
-use crate::utils::input::{js_f64_seq, js_string, js_string_seq, json_text, json_text_exact};
+use crate::utils::input::{js_f64_seq, js_string, js_string_seq, json_text};
 use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
 
@@ -19,7 +19,7 @@ use wasm_bindgen::prelude::*;
 /// arguments, missing `market` for curve shocks, duplicate parameters,
 /// non-finite values, missing model nodes or periods, model-evaluation failures,
 /// or failure to serialize the sensitivity result to JavaScript.
-/// @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
+/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
 /// @param configJson - `SensitivityConfig` object or JSON text (`mode`, `parameters`, `target_metrics`).
 /// @param market - Optional market context object or JSON text with curves, fixings, and FX shared across scenarios.
 /// @param asOf - Optional ISO YYYY-MM-DD capital-structure pricing date.
@@ -39,7 +39,7 @@ pub fn run_sensitivity(
     )]
     observation_cutoff: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let model_json: &str = &json_text_exact(&model_json, "modelJson")?;
+    let model_json: &str = &json_text(&model_json, "modelJson")?;
     let config_json: &str = &json_text(&config_json, "configJson")?;
     let model = crate::api::statements::load_model_text(model_json)?;
 

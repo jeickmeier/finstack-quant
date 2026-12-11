@@ -189,6 +189,7 @@ from finstack_quant._wire._common import (
     RunMetadata as RunMetadata,
     SabrParameters as SabrParameters,
     SchemeSpec as SchemeSpec,
+    SeedWire as SeedWire,
     SimulatedPath as SimulatedPath,
     StochasticDefaultSpec as StochasticDefaultSpec,
     StochasticPrepaySpec as StochasticPrepaySpec,
@@ -830,7 +831,7 @@ class GbmEuropeanFdSpec(TypedDict):
     """
     Continuously compounded risk-free rate (decimal, annualized).
     """
-    seed: NotRequired[int | None]
+    seed: NotRequired[SeedWire | None]
     """
     RNG seed; `None` uses the registry binding default.
     """
@@ -905,9 +906,10 @@ class HestonMcSettings(TypedDict):
     """
     Uniform time steps per path between `0` and expiry.
     """
-    seed: NotRequired[int | None]
+    seed: NotRequired[SeedWire | None]
     """
-    Root seed of the Philox path streams.
+    Root seed of the Philox path streams, a canonical decimal string in
+    JSON.
     """
 
 class HestonParamsDict(TypedDict):
@@ -1902,7 +1904,7 @@ class PortfolioLossConfigDict(TypedDict):
     Zero-based coordinate in the unscaled common Gaussian vector for stochastic
     recovery with nonzero systematic loading. All other severities omit it.
     """
-    seed: int
+    seed: SeedWire
     """
     Root seed for path-indexed Philox streams.
     """
@@ -4092,6 +4094,7 @@ __all__ = [
     "SchwartzSmithParams",
     "ScoringResult",
     "ScoringZone",
+    "SeedWire",
     "SeniorityCalibration",
     "SeniorityClass",
     "SimulatedPath",

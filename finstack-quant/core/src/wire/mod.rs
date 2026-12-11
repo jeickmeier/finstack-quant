@@ -7,6 +7,7 @@ mod counts_wire;
 mod date_wire;
 mod decimal_wire;
 mod non_finite;
+mod seed_wire;
 #[cfg(test)]
 mod tests;
 
@@ -31,3 +32,4 @@ pub use non_finite::{
     FiniteOrNanWire, NanSentinel, NonFiniteF64Wire, NonFiniteFields, NonFiniteSentinel,
     non_finite_f64, non_finite_f64_seq,
 };
+pub use seed_wire::{SeedWire, optional_seed, seed};

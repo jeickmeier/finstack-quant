@@ -1701,7 +1701,7 @@ test('dated exposure reprices the signed book and a standalone equity on the sam
       time_grid: { type: 'times', times },
       num_paths: 4,
       antithetic: true,
-      seed: 2025,
+      seed: '2025',
     },
   };
   try {

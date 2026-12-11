@@ -7,7 +7,7 @@
 
 use crate::api::core::config::js_opt_finstack_config;
 use crate::utils::input::{from_js_json, js_f64, js_json_value, js_opt_string, js_string};
-use crate::utils::{to_js_err, to_js_value, to_js_value_with_bigints};
+use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_portfolio::attribution::PortfolioAttribution;
 use finstack_quant_portfolio::metrics::PortfolioMetrics;
 use finstack_quant_portfolio::optimization::{
@@ -49,7 +49,7 @@ pub fn portfolio_result_new(
         })?;
     let result = finstack_quant_portfolio::PortfolioResult::new(valuation, &config, timestamp)
         .map_err(to_js_err)?;
-    to_js_value_with_bigints(&result)
+    to_js_value(&result)
 }
 
 /// Render a portfolio P&L attribution as an indented text tree.
@@ -156,9 +156,7 @@ pub fn portfolio_attribution_reconciliation_check(
 /// Look up one position's value in a portfolio valuation.
 ///
 /// Twin of Python `PortfolioValuation.get_position_value` (Rust
-/// `PortfolioValuation::get_position_value`). The returned
-/// `valuation_result` keeps 64-bit fields as `BigInt`, as `valuePortfolio`
-/// does.
+/// `PortfolioValuation::get_position_value`).
 /// @param valuation - `PortfolioValuation` object or JSON from `valuePortfolio`.
 /// @param positionId - Position identifier to look up.
 /// @returns The `PositionValue`, or `undefined` when the valuation has no such position.
@@ -177,7 +175,7 @@ pub fn portfolio_valuation_get_position_value(
     let valuation: PortfolioValuation = from_js_json(&valuation, "valuation")?;
     let position_id = js_string(&position_id, "positionId")?;
     match valuation.get_position_value(&position_id) {
-        Some(value) => to_js_value_with_bigints(value),
+        Some(value) => to_js_value(value),
         None => Ok(JsValue::UNDEFINED),
     }
 }

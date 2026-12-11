@@ -67,7 +67,7 @@ fails the run on its own:
 - **Supply-chain Security** (`all-audit`) gates nothing else.
 - **Lint** (`pre-commit-run`) runs the check-stage hooks, including formatting checks.
 - **Generated artifacts** (`gen-check`) builds the `gen_*`,
-  `gen_registry_snapshot`, and `generate_contracts` binaries (`--bins`) and
+  and `gen_registry_snapshot` binaries (`--bins`) and
   restores Test Rust's Rust cache read-only.
 - **Test Rust** (`rust-test`) runs under `NEXTEST_PROFILE=ci`. **Test Rust**,
   **Test Python** (`python-test`) and **Test WASM** (`wasm-test`) write Job

@@ -2,7 +2,7 @@
 
 use super::JsPortfolio;
 use crate::utils::input::{from_js_json, json_text};
-use crate::utils::{to_js_err, to_js_value_with_bigints};
+use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
 
 /// Replay a portfolio through dated market snapshots.
@@ -14,8 +14,7 @@ use wasm_bindgen::prelude::*;
 /// @param configJson - ReplayConfig object or canonical JSON with a required `mode` (`pv_only` | `pv_and_pnl` | `full_attribution`) and optional `attribution_method`, `valuation_options` and `on_error`; unknown keys are rejected.
 ///
 /// Each position's `valuation_result` matches what `priceInstrument` returns:
-/// the 64-bit Monte Carlo `seed` is a `BigInt` and path counts are plain
-/// numbers, so serialize one with `valuations.valuationResultToJson`.
+/// plain JSON data, with the 64-bit Monte Carlo `seed` as a decimal string.
 /// `position_values` and `by_entity` are plain objects keyed by id: JavaScript
 /// enumerates integer-like ids (such as `"10"`, `"2"`) in ascending numeric
 /// order before other keys, not in the Rust (and Python) insertion order; take
@@ -53,5 +52,5 @@ pub fn replay_portfolio(
         &finstack_config,
     )
     .map_err(to_js_err)?;
-    to_js_value_with_bigints(&result)
+    to_js_value(&result)
 }

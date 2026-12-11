@@ -143,7 +143,7 @@ class ExposureSimulationConfig:
     ...         "initial_state": [100.0],
     ...         "time_grid": {"type": "times", "times": [0.0, 30 / 365]},
     ...         "num_paths": 4,
-    ...         "seed": 22,
+    ...         "seed": "22",
     ...     },
     ... )
     """
@@ -184,7 +184,7 @@ class ExposureSimulationConfig:
         ...         "initial_state": [100.0],
         ...         "time_grid": {"type": "times", "times": [0.0, 30 / 365]},
         ...         "num_paths": 4,
-        ...         "seed": 22,
+        ...         "seed": "22",
         ...     },
         ... )
         >>> ExposureSimulationConfig.from_json(spec.to_json()).to_json() == spec.to_json()
@@ -324,7 +324,7 @@ def portfolio_exposure_profile(
     ...         "initial_state": [100.0],
     ...         "time_grid": {"type": "times", "times": [0.0, 30 / 365]},
     ...         "num_paths": 4,
-    ...         "seed": 22,
+    ...         "seed": "22",
     ...     },
     ... )
     >>> portfolio_exposure_profile(book, market, FinstackConfig(), spec).epe
@@ -392,7 +392,7 @@ def instrument_exposure_profile(
     ...         "initial_state": [100.0],
     ...         "time_grid": {"type": "times", "times": [0.0, 30 / 365]},
     ...         "num_paths": 4,
-    ...         "seed": 22,
+    ...         "seed": "22",
     ...     },
     ... )
     >>> instrument_exposure_profile(instrument, "USD", market, FinstackConfig(), spec).ene

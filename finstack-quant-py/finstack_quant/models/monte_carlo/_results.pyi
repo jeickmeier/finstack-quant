@@ -1222,7 +1222,7 @@ class PathSummary(_FactoryOnly):
     ...     "initial_state": [100.0],
     ...     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 2},
     ...     "num_paths": 3,
-    ...     "seed": 7,
+    ...     "seed": "7",
     ... }
     >>> paths = simulate_paths(spec)
     >>> (paths.num_simulated_paths, paths.times, paths.factor_names)
@@ -1259,7 +1259,7 @@ class PathSummary(_FactoryOnly):
         ...     "initial_state": [100.0],
         ...     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 2},
         ...     "num_paths": 3,
-        ...     "seed": 7,
+        ...     "seed": "7",
         ... }
         >>> paths = simulate_paths(spec)
         >>> PathSummary.from_json(paths.to_json()).values == paths.values

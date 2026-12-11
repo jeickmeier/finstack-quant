@@ -47,6 +47,8 @@ pub struct CovenantForecastConfig {
     ///
     /// `None` uses the crate-internal `DEFAULT_MC_SEED` (`0`). Ignored in analytic mode
     /// (`num_paths == 0`) and when `stochastic` is `false`.
+    #[serde(default, with = "finstack_quant_core::wire::optional_seed")]
+    #[schemars(with = "Option<finstack_quant_core::wire::SeedWire>")]
     pub random_seed: Option<u64>,
     /// Enables antithetic variate pairing in Monte Carlo mode.
     ///

@@ -397,6 +397,7 @@ export type {
   ScenarioPricingOverrides,
   ScheduleParams,
   ScheduledFee,
+  SeedWire,
   SensitivityBucket,
   SensitivityStep,
   SeriesInterpolation,

@@ -166,7 +166,7 @@ impl JsEvaluator {
 
         let absent = |value: &JsValue| value.is_undefined() || value.is_null();
         let model = crate::api::statements::load_model(&model, "model")?;
-        let config: MonteCarloConfig = crate::utils::input::from_js_json_exact(&config, "config")?;
+        let config: MonteCarloConfig = crate::utils::input::from_js_json(&config, "config")?;
         let run = match (absent(&market), absent(&as_of)) {
             (false, false) => {
                 let market = load_market(&market, "market")?;

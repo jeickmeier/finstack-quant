@@ -313,7 +313,7 @@ test('Cheyette consumes decimal rate amplitudes supplied by the caller', () => {
     initial_state: [0, 0],
     time_grid: { type: 'uniform', expiry: 1, num_steps: 2 },
     num_paths: 1,
-    seed: 7,
+    seed: '7',
   };
   const summary = models.monteCarlo.simulatePaths(spec);
   assert.equal(summary.values[3], 0.005 ** 2 * 0.5);

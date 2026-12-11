@@ -197,6 +197,7 @@ export type {
   SchemaVersion,
   SeasonalMode,
   SeasonalParams,
+  SeedWire,
   SettlementType,
   ShortRateTreeModel,
   SignConventionCheck,
@@ -2224,7 +2225,7 @@ export interface MonteCarloConfig {
    * 64-bit integer, a canonical decimal string in JSON (`"42"`, never the
    * number `42`) so every host carries it exactly.
    */
-  seed: string;
+  seed: _common.SeedWire;
   /**
    * Treat `Unavailable(UndefinedBase)` samples (for example `debt_to_ebitda`
    * when a severe recession path produces non-positive EBITDA) as distressed
@@ -2308,7 +2309,7 @@ export interface MonteCarloResults {
    * The run's exact base seed, a decimal string in JSON: an unsigned
    * 64-bit value does not fit a JavaScript number.
    */
-  seed: string;
+  seed: _common.SeedWire;
   /**
    * Version of the mapping from the seed, path and node to a random
    * stream. With the seed it replays any path from the result alone.

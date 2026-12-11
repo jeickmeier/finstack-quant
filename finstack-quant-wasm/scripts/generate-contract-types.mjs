@@ -1,14 +1,9 @@
 // Generate the package's TypeScript contract types from the Rust JSON Schemas.
 //
-// One mechanism (json-schema-to-typescript over Rust-generated schemas), two
-// outputs:
-//
-// 1. `types/valuation-result.d.ts`: the host valuation-result contract
-//    (`schemas/host/1/valuation_result.schema.json`). It crosses the boundary
-//    through `to_js_value_with_bigints`, so its 64-bit integers are `bigint`.
-// 2. `types/generated/<crate>/<crate>.ts`: every crate's checked-in schema
-//    artifacts (listed by `<crate>/schemas/index.json`), bundled into one
-//    module per crate. These are JSON envelopes, so integers are `number`.
+// `types/generated/<crate>/<crate>.ts`: every crate's checked-in schema
+// artifacts (listed by `<crate>/schemas/index.json`), bundled into one module
+// per crate by json-schema-to-typescript. Integers are `number`; a random
+// seed is a decimal string on the wire, so no field needs `bigint`.
 //
 // A crate bundle merges the `$defs` of all of its artifacts and adds every root
 // under its Rust type name (`type_name` in the schema index). A `$ref` to
@@ -141,17 +136,6 @@ function assertions(value) {
       .filter(([key]) => !ANNOTATIONS.has(key))
       .map(([key, child]) => [key, assertions(child)])
   );
-}
-
-function hostTypes(value) {
-  if (!value || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map(hostTypes);
-  const result = Object.fromEntries(
-    Object.entries(value).map(([key, child]) => [key, hostTypes(child)])
-  );
-  if (value.type === 'integer' && ['uint64', 'int64'].includes(value.format))
-    result.tsType = 'bigint';
-  return result;
 }
 
 // A struct that flattens a tagged enum is an object with `properties` and a
@@ -297,19 +281,6 @@ function sharedNames(bundles) {
 }
 
 async function compileJob(job, compile) {
-  if (job.kind === 'host') {
-    const hostSchema = JSON.parse(
-      await readFile(new URL('schemas/host/1/valuation_result.schema.json', PACKAGE), 'utf8')
-    );
-    return compile(prepareSchema(withoutRustExamples(hostTypes(hostSchema))), 'ValuationResult', {
-      bannerComment:
-        '// Generated from the Rust facade host schema by scripts/generate-contract-types.mjs. Do not edit.',
-      unknownAny: true,
-      unreachableDefinitions: true,
-      $refOptions: { resolve: { file: false, http: false } },
-    });
-  }
-
   const { schema } = job;
   const compiled = await compile(prepareSchema(withoutRustExamples(schema)), ROOT, {
     bannerComment: '',
@@ -527,10 +498,6 @@ if (!isMainThread) {
   });
 
   const canonicalJobs = [
-    {
-      url: new URL('types/valuation-result.d.ts', PACKAGE),
-      job: { kind: 'host', weight: 0 },
-    },
     {
       url: new URL(`${COMMON}.ts`, GENERATED),
       job: crateJob(COMMON, "finstack-quant crates' shared", commonDefs, [], Infinity),

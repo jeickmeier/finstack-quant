@@ -325,9 +325,9 @@ fn rates_credit_values_bond_call_and_put_rights() {
 }
 
 #[wasm_bindgen_test]
-fn stochastic_rates_credit_result_exports_full_width_seed_as_bigint() {
+fn stochastic_rates_credit_result_exports_full_width_seed_as_decimal_string() {
     // Keep this ID stable: its derived seed is intentionally above
-    // Number.MAX_SAFE_INTEGER and forms part of the lossless-export fixture.
+    // Number.MAX_SAFE_INTEGER, which a JSON number could not carry.
     let id = "WASM-HAZARD-BIGINT";
     let mut instrument: serde_json::Value =
         serde_json::from_str(&explicit_credit_bond_json(id, None, None)).unwrap();
@@ -367,7 +367,6 @@ fn stochastic_rates_credit_result_exports_full_width_seed_as_bigint() {
         Some(0.0)
     );
 
-    assert_eq!(seed.js_typeof().as_string().as_deref(), Some("bigint"));
     let expected = finstack_quant_models::monte_carlo::seed::derive_seed(
         &finstack_quant_core::types::InstrumentId::from(id),
         "bond_hazard_lsmc",
@@ -376,11 +375,7 @@ fn stochastic_rates_credit_result_exports_full_width_seed_as_bigint() {
         expected > 9_007_199_254_740_991,
         "fixture seed must exceed Number.MAX_SAFE_INTEGER"
     );
-    let actual = js_sys::BigInt::new(&seed)
-        .expect("seed must be a BigInt")
-        .to_string(10)
-        .expect("base-10 BigInt conversion");
-    assert_eq!(String::from(actual), expected.to_string());
+    assert_eq!(seed.as_string(), Some(expected.to_string()));
 }
 
 #[wasm_bindgen_test]

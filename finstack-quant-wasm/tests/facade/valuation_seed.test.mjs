@@ -1,7 +1,7 @@
 /**
- * Every payload that embeds a `ValuationResult` keeps the 64-bit Monte Carlo
- * `seed` as a `bigint`, exactly as `priceInstrument` returns it, while path
- * counts and the counts around the result stay plain numbers.
+ * Every payload that embeds a `ValuationResult` is plain JSON data: the
+ * 64-bit Monte Carlo `seed` is a canonical decimal string, exactly as
+ * `priceInstrument` returns it, and no value is a `bigint`.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -70,17 +70,27 @@ function bigintPaths(value, path = '$', out = []) {
   return out;
 }
 
-function assertBigintsOnlyInValuations(result, label) {
-  const paths = bigintPaths(result);
-  assert.ok(
-    paths.some((p) => p.endsWith('.valuation_result.details.data.seed')),
-    `${label}: expected a bigint Monte Carlo seed, got ${JSON.stringify(paths)}`
-  );
-  const stray = paths.filter((p) => !p.includes('.valuation_result.'));
-  assert.deepEqual(stray, [], `${label}: counts outside valuation results must be numbers`);
+/** Every Monte Carlo seed in a structured result. */
+function seeds(value, out = []) {
+  if (Array.isArray(value)) value.forEach((item) => seeds(item, out));
+  else if (value && typeof value === 'object') {
+    if (value.type === 'monte_carlo' && value.data) out.push(value.data.seed);
+    for (const item of Object.values(value)) seeds(item, out);
+  }
+  return out;
 }
 
-test('typed FX price returns the same lossless valuation as priceInstrument', () => {
+const SEED = /^(?:0|[1-9][0-9]{0,19})$/;
+
+function assertPlainJson(result, label) {
+  assert.deepEqual(bigintPaths(result), [], `${label}: no value may be a bigint`);
+  const found = seeds(result);
+  assert.ok(found.length > 0, `${label}: expected a Monte Carlo seed`);
+  for (const seed of found) assert.match(seed, SEED, `${label}: seed is a decimal string`);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), result, `${label}: JSON round trip`);
+}
+
+test('typed FX price returns the same valuation as priceInstrument', () => {
   const json = JSON.stringify(discreteBarrier());
   const generic = valuations.instruments.priceInstrument(
     json,
@@ -95,7 +105,9 @@ test('typed FX price returns the same lossless valuation as priceInstrument', ()
     'monte_carlo_gbm'
   );
   assert.equal(generic.details.type, 'monte_carlo');
-  assert.equal(typeof typed.details.data.seed, 'bigint');
+  assert.match(typed.details.data.seed, SEED);
+  // The default seed is a 64-bit hash: a JSON number could not carry it.
+  assert.ok(BigInt(typed.details.data.seed) > BigInt(Number.MAX_SAFE_INTEGER));
   assert.deepEqual(typed.value, generic.value);
   assert.deepEqual(typed.details, generic.details);
 });
@@ -104,19 +116,23 @@ test('valuationResultToJson writes the canonical JSON with an exact seed', () =>
   const json = JSON.stringify(discreteBarrier());
   const result = valuations.instruments.priceInstrument(json, MARKET, AS_OF, 'monte_carlo_gbm', []);
   const text = valuations.valuationResultToJson(result);
-  assert.ok(text.includes(`"seed":${result.details.data.seed}`), 'seed digits are exact');
+  assert.ok(text.includes(`"seed":"${result.details.data.seed}"`), 'seed digits are exact');
   assert.equal(valuations.valuationResultToJson(text), text);
-  assert.throws(() => JSON.stringify(result), TypeError);
+  assert.equal(valuations.valuationResultToJson(JSON.stringify(result)), text);
+  assert.throws(
+    () => valuations.valuationResultToJson(text.replace(/"seed":"(\d+)"/, '"seed":$1')),
+    /seed/
+  );
 });
 
-test('portfolio valuation keeps Monte Carlo seeds as bigint', () => {
+test('portfolio valuation is plain JSON with decimal-string seeds', () => {
   const book = portfolio.Portfolio.fromSpec(portfolioSpec());
   const market = portfolioCore.MarketContext.fromJson(MARKET);
   try {
     const valuation = portfolio.valuePortfolio(book, market, false, []);
-    assertBigintsOnlyInValuations(valuation, 'valuePortfolio');
+    assertPlainJson(valuation, 'valuePortfolio');
     const report = portfolio.valuePortfolioWithMetrics(book, market, false, []);
-    assertBigintsOnlyInValuations(report, 'valuePortfolioWithMetrics');
+    assertPlainJson(report, 'valuePortfolioWithMetrics');
     assert.deepEqual(report.valuation, valuation);
     assert.deepEqual(report.metrics, portfolio.aggregateMetrics(valuation));
   } finally {
@@ -125,17 +141,17 @@ test('portfolio valuation keeps Monte Carlo seeds as bigint', () => {
   }
 });
 
-test('scenario revaluation keeps seeds as bigint and report counts as numbers', () => {
+test('scenario revaluation is plain JSON with decimal-string seeds', () => {
   const out = portfolio.applyScenarioAndRevalue(
     portfolio.Portfolio.fromSpec(portfolioSpec()),
     JSON.stringify({ id: 's', operations: [] }),
     portfolioCore.MarketContext.fromJson(MARKET)
   );
-  assertBigintsOnlyInValuations(out, 'applyScenarioAndRevalue');
+  assertPlainJson(out, 'applyScenarioAndRevalue');
   assert.equal(typeof out.report.operations_applied, 'number');
 });
 
-test('replay keeps seeds as bigint and the step count as a number', () => {
+test('replay is plain JSON with decimal-string seeds', () => {
   const market = JSON.parse(MARKET);
   const snapshots = JSON.stringify([
     { date: AS_OF, market },
@@ -147,6 +163,6 @@ test('replay keeps seeds as bigint and the step count as a number', () => {
     snapshots,
     config
   );
-  assertBigintsOnlyInValuations(replay, 'replayPortfolio');
+  assertPlainJson(replay, 'replayPortfolio');
   assert.equal(replay.summary.num_steps, 2);
 });

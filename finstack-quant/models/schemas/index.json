@@ -308,7 +308,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/gbm_european_fd_spec.schema.json",
-      "bytes": 22824,
+      "bytes": 23920,
       "kind": "input",
       "path": "schemas/models/1/gbm_european_fd_spec.schema.json",
       "summary": "Inputs of the GBM European Monte Carlo finite-difference Greeks.",
@@ -335,7 +335,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/heston_mc_settings.schema.json",
-      "bytes": 20816,
+      "bytes": 21949,
       "kind": "input",
       "path": "schemas/models/1/heston_mc_settings.schema.json",
       "summary": "Monte Carlo run settings of the Heston European pricer.",
@@ -560,7 +560,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/monte_carlo_result.schema.json",
-      "bytes": 34056,
+      "bytes": 35099,
       "kind": "output",
       "path": "schemas/models/1/monte_carlo_result.schema.json",
       "summary": "Monte Carlo pricing result with optional captured paths.",
@@ -632,7 +632,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/path_simulation_spec.schema.json",
-      "bytes": 45677,
+      "bytes": 46712,
       "kind": "input",
       "path": "schemas/models/1/path_simulation_spec.schema.json",
       "summary": "Complete, serializable description of one path simulation.",
@@ -677,7 +677,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/portfolio_loss_config.schema.json",
-      "bytes": 4139,
+      "bytes": 5174,
       "kind": "input",
       "path": "schemas/models/1/portfolio_loss_config.schema.json",
       "summary": "Portfolio credit-loss simulation settings.",

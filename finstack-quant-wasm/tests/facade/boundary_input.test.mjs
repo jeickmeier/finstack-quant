@@ -123,7 +123,7 @@ test('structured inputs reject values JSON cannot represent', () => {
   );
 });
 
-test('typed arrays and BigInt become exact JSON numbers', () => {
+test('typed arrays become JSON arrays and a BigInt becomes decimal text', () => {
   const market = structuredClone(golden.market.data);
   const surface = market.surfaces.find((s) => Array.isArray(s.expiries));
   assert.ok(surface, 'golden market carries a gridded vol surface');
@@ -134,9 +134,10 @@ test('typed arrays and BigInt become exact JSON numbers', () => {
 
   const bigintMarket = structuredClone(golden.market.data);
   bigintMarket.fx.config.cache_capacity = 256n;
-  assert.deepEqual(
-    stable(priceInstrument(golden.instrument, bigintMarket, AS_OF, MODEL)),
-    stable(plain)
+  // Decimal text is the wire form of a 64-bit seed, not of a count.
+  assert.throws(
+    () => priceInstrument(golden.instrument, bigintMarket, AS_OF, MODEL),
+    (error) => error.kind === 'validation'
   );
 });
 
@@ -224,14 +225,27 @@ test('counts reject negatives, fractions and oversized values before Rust sizes 
   }
 });
 
-test('u64 seeds accept exact BigInt or safe integers and reject wrapping', () => {
+test('u64 seeds accept safe integers, BigInt or decimal strings and reject wrapping', () => {
   const model = new models.credit.MertonModel(100, 0.2, 80, 0.05);
   const paths = (seed) => model.simulatePaths(2, 2, 1, seed, false).toJson();
+  assert.equal(paths('7'), paths(7));
   assert.equal(paths(7n), paths(7));
-  assert.throws(() => paths(-1n), invalidType('seed'));
-  assert.throws(() => paths(2n ** 64n + 7n), invalidType('seed'));
-  assert.throws(() => paths('7'), invalidType('seed'));
-  assert.throws(() => model.simulatePaths(2, 2, 1, 7n, 'no'), invalidType('antithetic'));
+  assert.equal(paths(18446744073709551615n), paths('18446744073709551615'));
+  assert.notEqual(paths('18446744073709551615'), paths(7));
+  for (const seed of [
+    -1,
+    '-1',
+    '07',
+    '7.0',
+    '',
+    '18446744073709551616',
+    -1n,
+    2n ** 64n,
+    2 ** 53,
+    null,
+  ])
+    assert.throws(() => paths(seed), invalidType('seed'));
+  assert.throws(() => model.simulatePaths(2, 2, 1, '7', 'no'), invalidType('antithetic'));
 });
 
 test('scenario priority uses the canonical integer contract', () => {

@@ -107,8 +107,7 @@ pub fn validate_instrument_json(
 /// factors are configured under `"rates_credit"`, `result.details` is tagged
 /// `{ type: "monte_carlo", data: ... }` and reports the standard error, path
 /// counts, random seed, simulation time grid, and variance-reduction flags.
-/// That seed is a lossless JavaScript `BigInt`; serialize stochastic results
-/// with `valuationResultToJson`, since `JSON.stringify` throws on `BigInt`.
+/// That seed is a decimal string, so the result survives `JSON.stringify`.
 /// @param instrumentJson - Required `finstack_quant.instrument/1` envelope.
 /// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.

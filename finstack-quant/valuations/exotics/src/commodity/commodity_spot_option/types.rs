@@ -30,6 +30,8 @@ pub struct CommodityMcParams {
     pub num_steps: usize,
     /// Optional random seed for reproducibility.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "finstack_quant_core::wire::optional_seed")]
+    #[schemars(with = "Option<finstack_quant_core::wire::SeedWire>")]
     pub seed: Option<u64>,
 }
 

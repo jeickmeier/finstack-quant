@@ -225,14 +225,15 @@ marked `skip_typescript` so it is not declared.
   (any ASCII case, Rust `Currency::from_str`), not the strict upper-case serde
   form.
 
-- **Integer widths.** Returned `u64`/`i64` values cross as `BigInt`. For LSMC valuations, `standard_error` measures pricing-path sampling uncertainty
-  under the frozen fitted exercise policy and excludes regression approximation,
-  time-grid discretization, and model error. Structured valuation results follow
-  this rule for Monte Carlo `seed`: every payload that embeds a `ValuationResult`
-  is serialized with `utils::to_js_value_with_bigints`, and the path counts
-  inside the result and the counts next to it use
-  `finstack_quant_core::wire::count` so they stay plain numbers.
-  `valuationResultToJson` turns such a result back into canonical JSON.
+- **Integer widths.** No returned value is a `BigInt`. A 64-bit random seed is a
+  canonical decimal string on the wire (`finstack_quant_core::wire::seed`), so
+  a result that embeds one is serialized with `utils::to_js_value` like any
+  other; path counts and the counts next to them use
+  `finstack_quant_core::wire::count`. A typed seed argument goes through
+  `input::js_u64` (a safe-integer number, a `BigInt` or that decimal string), a
+  `BigInt` inside a JSON input object is written as its decimal text, and a typed
+  seed getter returns the decimal string. `valuationResultToJson` turns a
+  result back into canonical JSON.
 
 - **Doc comments before the attribute.** Every JS-facing callable documents each
   caller-supplied input with a substantive `@param` (its camelCase name), its

@@ -427,9 +427,7 @@ test('valuePortfolioWithMetrics aggregates the same in any position order', () =
     assert.deepEqual(Object.keys(metrics.aggregated.dv01.by_entity), ['LATER', 'EARLIER']);
     assert.equal(
       metrics.aggregated.dv01.total,
-      portfolio.aggregateMetrics(
-        JSON.stringify(valuation, (_, v) => (typeof v === 'bigint' ? Number(v) : v))
-      ).aggregated.dv01.total
+      portfolio.aggregateMetrics(JSON.stringify(valuation)).aggregated.dv01.total
     );
   } finally {
     numericBook.free();

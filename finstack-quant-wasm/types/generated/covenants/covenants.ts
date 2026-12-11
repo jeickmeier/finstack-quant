@@ -17,6 +17,7 @@ export type {
   ResultsMeta,
   RoundingContext,
   RoundingMode,
+  SeedWire,
   SpringingCondition,
   Tenor,
   TenorUnit,
@@ -237,7 +238,7 @@ export interface CovenantForecastConfig {
    * `None` uses the crate-internal `DEFAULT_MC_SEED` (`0`). Ignored in analytic mode
    * (`num_paths == 0`) and when `stochastic` is `false`.
    */
-  random_seed?: number | null;
+  random_seed?: _common.SeedWire | null;
   /**
    * Reference date for time-scaling lognormal shocks. When set, shocks scale with
    * `sqrt(T)` where T is the year-fraction from this date to the test date.

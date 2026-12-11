@@ -140,7 +140,7 @@ def test_clean_dirty_settlement_target_and_typed_date() -> None:
         "hw1f_sigma": 0.01,
         "prepay_beta": 7.0,
         "credit_loading": 0.3,
-        "seed": 42,
+        "seed": "42",
         "tolerance": 1e-10,
     }
     oas = tranche_oas(deal, tranche_id, market, as_of, clean, config)

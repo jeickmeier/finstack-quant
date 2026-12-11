@@ -5,8 +5,7 @@
 //! Exposed through the `models.factor.risk` facade namespace.
 
 use crate::utils::input::{
-    from_js_json, from_js_json_exact, js_f64, js_f64_matrix, js_f64_seq, js_opt_f64, js_string,
-    js_string_seq,
+    from_js_json, js_f64, js_f64_matrix, js_f64_seq, js_opt_f64, js_string, js_string_seq,
 };
 use crate::utils::{to_js_err, to_js_value};
 
@@ -270,10 +269,10 @@ pub fn decompose_factors(
     risk_measure: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let wire: finstack_quant_portfolio::sensitivity::SensitivityMatrixJson =
-        from_js_json_exact(&sensitivities, "sensitivities")?;
+        from_js_json(&sensitivities, "sensitivities")?;
     let matrix = finstack_quant_factor::SensitivityMatrix::try_from(wire).map_err(to_js_err)?;
     let covariance: finstack_quant_factor::FactorCovarianceMatrix =
-        from_js_json_exact(&covariance, "covariance")?;
+        from_js_json(&covariance, "covariance")?;
     // `js_opt_wire`: the unit variants are bare wire strings (`"variance"`),
     // which are not JSON text.
     let measure: finstack_quant_factor::RiskMeasure =

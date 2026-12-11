@@ -195,7 +195,7 @@ test('clean and dirty targets share coupon-crossing settlement', () => {
       hw1f_sigma: 0.01,
       prepay_beta: 7,
       credit_loading: 0.3,
-      seed: 42,
+      seed: '42',
       tolerance: 1e-10,
     };
     const oas = valuations.instruments.trancheOas(

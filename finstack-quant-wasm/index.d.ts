@@ -4986,7 +4986,7 @@ export interface ModelsLiquidityNamespace {
  * const heston = models.hestonParams({ v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 });
  * const estimate = models.monteCarlo.priceHeston(contract, heston, {
  *   num_paths: 5000,
- *   seed: 42,
+ *   seed: "42",
  * });
  * console.log(estimate.mean.amount, estimate.mean.currency);
  * ```
@@ -5008,7 +5008,7 @@ export interface ModelsMonteCarloNamespace {
    * await init();
    * const contract = models.optionContractParams({ spot: 100, strike: 100, rate: 0.03, dividend_yield: 0, time_to_expiry: 1, option_type: "call" });
    * const model = models.hestonParams({ v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 });
-   * const estimate = models.monteCarlo.priceHeston(contract, model, { num_paths: 2000, seed: 42 });
+   * const estimate = models.monteCarlo.priceHeston(contract, model, { num_paths: 2000, seed: "42" });
    * console.log(estimate.mean.amount, estimate.stderr);
    * ```
    */
@@ -5033,7 +5033,7 @@ export interface ModelsMonteCarloNamespace {
    *   initial_state: [100],
    *   time_grid: { type: "uniform", expiry: 1.0, num_steps: 2 },
    *   num_paths: 3,
-   *   seed: 7,
+   *   seed: "7",
    * });
    * console.log(paths.times); // [0, 0.5, 1]
    * console.log(paths.factor_names); // ["spot"]
@@ -5057,7 +5057,7 @@ export interface ModelsMonteCarloNamespace {
    * The up and down valuations share each path's random draws; the estimate
    * is the mean of the per-path central differences and `stderr` is their
    * paired (common-random-number) standard error.
-   * @param spec - `GbmEuropeanFdSpec` object or JSON text: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal; positive), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`) are required; `num_paths` (paths per evaluation), `seed` (RNG seed, number or BigInt), `num_steps` (time-grid steps), `bump_size` (relative spot shock, 0.01 is 1% of spot) and `currency` (ISO-4217 code of the simulated payoffs) may be omitted or `null`, which uses the registry default.
+   * @param spec - `GbmEuropeanFdSpec` object or JSON text: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal; positive), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`) are required; `num_paths` (paths per evaluation), `seed` (RNG seed as a decimal string such as `"7"`), `num_steps` (time-grid steps), `bump_size` (relative spot shock, 0.01 is 1% of spot) and `currency` (ISO-4217 code of the simulated payoffs) may be omitted or `null`, which uses the registry default.
    * @returns The `Estimate` object for delta (`mean`, paired `stderr`, `ci_lower`, `ci_upper`, `num_paths`).
    *
    * @example
@@ -5067,7 +5067,7 @@ export interface ModelsMonteCarloNamespace {
    * const delta = models.monteCarlo.finiteDiffDelta({
    *   spot: 100, strike: 100, rate: 0.05,
    *   dividend_yield: 0.0, volatility: 0.2, time_to_expiry: 1.0,
-   *   option_type: "call", num_paths: 2000, seed: 42, num_steps: 16,
+   *   option_type: "call", num_paths: 2000, seed: "42", num_steps: 16,
    * });
    * console.log(delta.mean, delta.stderr);
    * ```
@@ -5084,7 +5084,7 @@ export interface ModelsMonteCarloNamespace {
    * The three stencil valuations share each path's random draws; the estimate
    * is the mean of the per-path second differences and `stderr` is their
    * paired (common-random-number) standard error.
-   * @param spec - `GbmEuropeanFdSpec` object or JSON text: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal; positive), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`) are required; `num_paths` (paths per evaluation), `seed` (RNG seed, number or BigInt), `num_steps` (time-grid steps), `bump_size` (relative spot shock, 0.01 is 1% of spot) and `currency` (ISO-4217 code of the simulated payoffs) may be omitted or `null`, which uses the registry default.
+   * @param spec - `GbmEuropeanFdSpec` object or JSON text: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal; positive), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`) are required; `num_paths` (paths per evaluation), `seed` (RNG seed as a decimal string such as `"7"`), `num_steps` (time-grid steps), `bump_size` (relative spot shock, 0.01 is 1% of spot) and `currency` (ISO-4217 code of the simulated payoffs) may be omitted or `null`, which uses the registry default.
    * @returns The `Estimate` object for gamma (`mean`, paired `stderr`, `ci_lower`, `ci_upper`, `num_paths`).
    *
    * # Errors
@@ -7406,8 +7406,7 @@ export interface ValuationsInstrumentsNamespace {
    * factors are configured under `"rates_credit"`, `result.details` is tagged
    * `{ type: "monte_carlo", data: ... }` and reports the standard error, path
    * counts, random seed, simulation time grid, and variance-reduction flags.
-   * That seed is a lossless JavaScript `BigInt`; serialize stochastic results
-   * with `valuationResultToJson`, since `JSON.stringify` throws on `BigInt`.
+   * That seed is a decimal string, so the result survives `JSON.stringify`.
    * @param instrumentJson - Required `finstack_quant.instrument/1` envelope.
    * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
@@ -8588,20 +8587,18 @@ export interface ValuationsNamespace {
    * Validate and serialize a `ValuationResult` object or JSON text to canonical JSON.
    *
    * The inverse of the structured `priceInstrument*` return: it accepts the
-   * plain object those entry points return, with 64-bit fields such as the
-   * Monte Carlo `seed` as `BigInt`, and writes the same canonical JSON as
-   * Python `ValuationResult.to_json()`, keeping every integer exact. Use it in
-   * place of `JSON.stringify`, which throws on `BigInt`.
+   * plain object those entry points return and writes the same canonical JSON
+   * as Python `ValuationResult.to_json()`: Rust validates the result and fixes
+   * the key order and number formatting, which `JSON.stringify` does not.
    * @param result - Canonical JSON text or a `ValuationResult` object returned by `priceInstrument`,
    * `ParsedInstrument.price`, a typed instrument's `price`, or a portfolio
-   * valuation's `valuation_result` entry; 64-bit fields must be `BigInt` or
-   * safe-integer numbers.
+   * valuation's `valuation_result` entry.
    * @returns Canonical `ValuationResult` JSON text.
    *
    * # Errors
    *
    * Throws a JavaScript exception if `result` does not match the
-   * `ValuationResult` schema (for example a seed given as a string) or the
+   * `ValuationResult` schema (for example a seed given as a number) or the
    * canonical result cannot be serialized.
    */
   readonly valuationResultToJson: typeof wasm.valuationResultToJson;
@@ -8612,7 +8609,7 @@ export interface ValuationsNamespace {
    * `ValuationResult::metric_series`): every measure key that encodes a series
    * of `base` (e.g. `bucketed_dv01::USD-OIS::10y`) is decoded into its
    * components; scalar entries stored directly under `base` are excluded.
-   * @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON); 64-bit fields may be `BigInt`.
+   * @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
    * @param base - Canonical base metric identifier (e.g. `"bucketed_dv01"`).
    * @returns `[components, value]` pairs in measure order.
    *
@@ -8626,7 +8623,7 @@ export interface ValuationsNamespace {
    * One measure of a valuation result by its metric key.
    *
    * Twin of Python `ValuationResult.get_metric` (Rust `ValuationResult::get_metric`).
-   * @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON); 64-bit fields may be `BigInt`.
+   * @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
    * @param key - Fully qualified metric key, e.g. `"dv01"` or `"bucketed_dv01::USD-OIS::10y"`.
    * @returns The measure value, or `undefined` when the result has no such key.
    * @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema, and kind `invalid_type` if `key` is not a string.
@@ -8636,7 +8633,7 @@ export interface ValuationsNamespace {
    * Unit of every measure in a valuation result.
    *
    * Twin of Python `ValuationResult.metric_units` (Rust `ValuationResult::metric_units`).
-   * @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON); 64-bit fields may be `BigInt`.
+   * @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
    * @returns Map of metric key to its unit name (for example `"currency_per_bp"`), in measure order.
    * @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema.
    */
@@ -9617,7 +9614,7 @@ export interface StatementsAnalyticsNamespace {
    * arguments, missing `market` for curve shocks, duplicate parameters,
    * non-finite values, missing model nodes or periods, model-evaluation failures,
    * or failure to serialize the sensitivity result to JavaScript.
-   * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
+   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
    * @param configJson - `SensitivityConfig` object or JSON text (`mode`, `parameters`, `target_metrics`).
    * @param market - Optional market context object or JSON text with curves, fixings, and FX shared across scenarios.
    * @param asOf - Optional ISO YYYY-MM-DD capital-structure pricing date.
@@ -9776,7 +9773,7 @@ export interface StatementsAnalyticsNamespace {
    * Rejects malformed model or result JSON, an invalid `period` identifier, a
    * missing model node or node-period result, an invalid formula used to build
    * the breakdown, or failure to serialize the explanation to JavaScript.
-   * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
+   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
    * @param resultsJson - Evaluated statement-result JSON.
    * @param nodeId - Stable node identifier used to select the required domain object.
    * @param period - Model period label for the requested statement value or calculation.
@@ -9791,7 +9788,7 @@ export interface StatementsAnalyticsNamespace {
    * Rejects malformed model or result JSON, an invalid `period` identifier, a
    * missing model node or node-period result, or an invalid formula used to
    * build the explanation breakdown.
-   * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
+   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
    * @param resultsJson - Evaluated statement-result JSON.
    * @param nodeId - Stable node identifier used to select the required domain object.
    * @param period - Model period label for the requested statement value or calculation.
@@ -9997,7 +9994,7 @@ export interface StatementsAnalyticsNamespace {
    * missing nodes, incompatible data, or invalid check configuration during
    * execution; or failure to convert the report to JavaScript.
    * @returns Structured check report with individual results and aggregate summary.
-   * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read as exact decimal text.
+   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
    * @param suiteSpecJson - Check-suite specification object or JSON text. Malformed specs and invalid default thresholds are rejected before reading the model.
    * @param resultsJson - Evaluated statement-result JSON, or a rollup of it (`statementResultRollup`), which is checked at its target periods.
    */
@@ -10016,7 +10013,7 @@ export interface StatementsAnalyticsNamespace {
    * that is missing from the model does not throw: its check is skipped or
    * reported as a finding.
    * @returns Structured three-statement check report with results and aggregate summary.
-   * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read as exact decimal text.
+   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
    * @param mappingJson - `ThreeStatementMapping` (object or JSON) naming the model nodes that feed each check.
    * @param resultsJson - Evaluated statement-result JSON.
    */
@@ -10032,7 +10029,7 @@ export interface StatementsAnalyticsNamespace {
    * that is missing from the model does not throw: its check is skipped or
    * reported as a finding.
    * @returns Structured credit-underwriting check report with results and aggregate summary.
-   * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read as exact decimal text.
+   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text.
    * @param mappingJson - `CreditMapping` (object or JSON) naming the debt, EBITDA and interest nodes plus the optional warning bands (`leverage_warn` is a `(min, max)` band in turns).
    * @param resultsJson - Evaluated statement-result JSON.
    */
@@ -11430,8 +11427,7 @@ export interface PortfolioNamespace {
    *   keyword.
    *
    * Each position's `valuation_result` matches what `priceInstrument` returns:
-   * the 64-bit Monte Carlo `seed` is a `BigInt` and path counts are plain
-   * numbers, so serialize one with `valuations.valuationResultToJson`.
+   * plain JSON data, with the 64-bit Monte Carlo `seed` as a decimal string.
    * `position_values` and `by_entity` are plain objects keyed by id: JavaScript
    * enumerates integer-like ids (such as `"10"`, `"2"`) in ascending numeric
    * order before other keys, not in the Rust (and Python) insertion order; take
@@ -11467,7 +11463,7 @@ export interface PortfolioNamespace {
    * @param market - Native market handle supplying curves, quotes and FX spots.
    * @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false to retain the admitted PV on an isolated risk error.
    * @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.
-   * @returns Portfolio valuation with exact BigInt fields, and financial totals and subtotals with coverage and units.
+   * @returns Portfolio valuation, and financial totals and subtotals with coverage and units.
    * @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.
    */
   readonly valuePortfolioWithMetrics: typeof wasm.valuePortfolioWithMetrics;
@@ -11532,8 +11528,7 @@ export interface PortfolioNamespace {
    * @param options - Optional portfolio valuation options as an object or JSON. Omit for strict risk with standard metrics. Passing `strict_risk: false` keeps the admitted PV after an isolated risk failure and records the cause and withheld keys in `valuation_result.metric_failure`.
    *
    * Each position's `valuation_result` matches what `priceInstrument` returns:
-   * the 64-bit Monte Carlo `seed` is a `BigInt` and path counts are plain
-   * numbers, so serialize one with `valuations.valuationResultToJson`.
+   * plain JSON data, with the 64-bit Monte Carlo `seed` as a decimal string.
    * `position_values` and `by_entity` are plain objects keyed by id: JavaScript
    * enumerates integer-like ids (such as `"10"`, `"2"`) in ascending numeric
    * order before other keys, not in the Rust (and Python) insertion order; take
@@ -11636,8 +11631,7 @@ export interface PortfolioNamespace {
    * @param configJson - ReplayConfig object or canonical JSON with a required `mode` (`pv_only` | `pv_and_pnl` | `full_attribution`) and optional `attribution_method`, `valuation_options` and `on_error`; unknown keys are rejected.
    *
    * Each position's `valuation_result` matches what `priceInstrument` returns:
-   * the 64-bit Monte Carlo `seed` is a `BigInt` and path counts are plain
-   * numbers, so serialize one with `valuations.valuationResultToJson`.
+   * plain JSON data, with the 64-bit Monte Carlo `seed` as a decimal string.
    * `position_values` and `by_entity` are plain objects keyed by id: JavaScript
    * enumerates integer-like ids (such as `"10"`, `"2"`) in ascending numeric
    * order before other keys, not in the Rust (and Python) insertion order; take
@@ -11884,9 +11878,7 @@ export interface PortfolioNamespace {
    * Look up one position's value in a portfolio valuation.
    *
    * Twin of Python `PortfolioValuation.get_position_value` (Rust
-   * `PortfolioValuation::get_position_value`). The returned
-   * `valuation_result` keeps 64-bit fields as `BigInt`, as `valuePortfolio`
-   * does.
+   * `PortfolioValuation::get_position_value`).
    * @param valuation - `PortfolioValuation` object or JSON from `valuePortfolio`.
    * @param positionId - Position identifier to look up.
    * @returns The `PositionValue`, or `undefined` when the valuation has no such position.
@@ -12269,7 +12261,7 @@ export interface ScenariosNamespace {
    * warning, not an error.
    * @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.
    * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
-   * @param modelJson - Optional FinancialModelSpec object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text. Omit for market-only scenarios.
+   * @param modelJson - Optional FinancialModelSpec object or JSON text. A forecast seed is a decimal string; a `bigint` in an object is read as that text. Omit for market-only scenarios.
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
    * @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
    * @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.

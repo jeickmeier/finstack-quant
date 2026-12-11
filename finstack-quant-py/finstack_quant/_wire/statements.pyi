@@ -222,6 +222,7 @@ from finstack_quant._wire._common import (
     SchemaVersion as SchemaVersion,
     SeasonalMode as SeasonalMode,
     SeasonalParams as SeasonalParams,
+    SeedWire as SeedWire,
     SettlementType as SettlementType,
     ShortRateTreeModel as ShortRateTreeModel,
     SignConventionCheck as SignConventionCheck,
@@ -1322,7 +1323,7 @@ class MonteCarloConfigDict(TypedDict):
     Probability levels to compute, each finite in `[0, 1]` and distinct.
     Omitted or empty selects `0.05`, `0.5` and `0.95`.
     """
-    seed: str
+    seed: SeedWire
     """
     Base random seed used to derive per-path streams: an exact unsigned
     64-bit integer, a canonical decimal string in JSON (`"42"`, never the
@@ -2282,7 +2283,7 @@ class MonteCarloResultsDict(TypedDict):
     """
     Identified model, observation cut and valuation date for every retained path.
     """
-    seed: str
+    seed: SeedWire
     """
     The run's exact base seed, a decimal string in JSON: an unsigned
     64-bit value does not fit a JavaScript number.
@@ -3164,6 +3165,7 @@ __all__ = [
     "SchemaVersion",
     "SeasonalMode",
     "SeasonalParams",
+    "SeedWire",
     "SettlementType",
     "ShortRateTreeModel",
     "SignConventionCheck",

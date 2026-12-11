@@ -103,7 +103,7 @@ def test_heston_prices_zero_opening_variance_and_zero_vol_of_vol() -> None:
     volatility = math.sqrt(0.04 * (1.0 + math.expm1(-2.0) / 2.0))
     expected = bs_price({**contract, "volatility": volatility})
     assert heston_price(contract, dynamics) == pytest.approx(expected, abs=1e-12)
-    estimate = price_heston(contract, dynamics, {"num_paths": 4096, "num_steps": 1, "seed": 7})
+    estimate = price_heston(contract, dynamics, {"num_paths": 4096, "num_steps": 1, "seed": "7"})
     assert abs(estimate.mean.amount - expected) < 5 * estimate.stderr
 
 
@@ -112,7 +112,7 @@ def test_one_step_heston_recovers_forward_at_tiny_vol_of_vol(vol_of_vol: float) 
     market = {"spot": 100.0, "strike": 100.0, "rate": 0.0, "dividend_yield": 0.0, "time_to_expiry": 1.0 / 12.0}
     dynamics = HestonParams(v0=0.09, kappa=2.0, theta=0.01, vol_of_vol=vol_of_vol, rho=-0.7)
     call, put = (
-        price_heston({**market, "option_type": side}, dynamics, {"num_paths": 8192, "num_steps": 1, "seed": 7})
+        price_heston({**market, "option_type": side}, dynamics, {"num_paths": 8192, "num_steps": 1, "seed": "7"})
         for side in ("call", "put")
     )
     assert abs(call.mean.amount - put.mean.amount) <= 5 * (call.stderr + put.stderr)

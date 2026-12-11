@@ -5,7 +5,7 @@ use crate::utils::input::json_text;
 
 use crate::api::core::market_context::JsMarketContext;
 use crate::utils::input::from_js_json;
-use crate::utils::{to_js_err, to_js_value, to_js_value_with_bigints};
+use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
 
 /// Apply a scenario to an already-built `Portfolio` handle and revalue.
@@ -16,8 +16,7 @@ use wasm_bindgen::prelude::*;
 /// @param options - Optional portfolio valuation options as an object or JSON. Omit for strict risk with standard metrics. Passing `strict_risk: false` keeps the admitted PV after an isolated risk failure and records the cause and withheld keys in `valuation_result.metric_failure`.
 ///
 /// Each position's `valuation_result` matches what `priceInstrument` returns:
-/// the 64-bit Monte Carlo `seed` is a `BigInt` and path counts are plain
-/// numbers, so serialize one with `valuations.valuationResultToJson`.
+/// plain JSON data, with the 64-bit Monte Carlo `seed` as a decimal string.
 /// `position_values` and `by_entity` are plain objects keyed by id: JavaScript
 /// enumerates integer-like ids (such as `"10"`, `"2"`) in ascending numeric
 /// order before other keys, not in the Rust (and Python) insertion order; take
@@ -61,7 +60,7 @@ pub fn apply_scenario_and_revalue(
         options.as_ref(),
     )
     .map_err(to_js_err)?;
-    to_js_value_with_bigints(&out)
+    to_js_value(&out)
 }
 /// Attribute scenario P&L with the original contracts repriced before contract changes.
 /// @param portfolio - Opening holdings, quantities and valuation date.
@@ -99,7 +98,7 @@ pub fn attribute_scenario_pnl(
         &method,
     )
     .map_err(to_js_err)?;
-    to_js_value_with_bigints(&result)
+    to_js_value(&result)
 }
 
 /// Compute the profit and loss attributable to each scenario for an

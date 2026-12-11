@@ -85,7 +85,7 @@ flag "--from <stage>" help="Resume at a PR stage when earlier results and build 
 # lockfile/network I/O with no build dependencies, so it overlaps linting and
 # fails fast on supply-chain advisories. wasm-test runs next.
 # rust-build-tests then compiles every test binary and generator (including
-# all 16 gen_* / generate_contracts bins), so gen-check reuses them via
+# every gen_* bin), so gen-check reuses them via
 # FQ_GEN_SKIP_BUILD=1. python-examples runs last against the extension
 # python-test built. Under --full, nightly stages reuse the WASM and Python
 # builds produced in the PR tier via FQ_SKIP_BUILD=1 (rebuilding once if
@@ -233,7 +233,7 @@ run = "cargo build --workspace --exclude finstack-quant-py --exclude finstack-qu
 
 [tasks.rust-build-tests]
 # A build-order stage of `mise run all`: gen-check and rust-test reuse it.
-description = "Build every workspace test binary, gen_* generator and the generate_contracts binary without running them"
+description = "Build every workspace test binary and gen_* generator without running them"
 hide = true
 run = [
   "cargo nextest run --workspace --exclude finstack-quant-py --lib --test '*' --no-run",
@@ -482,8 +482,8 @@ run = "uv run --no-sync python -m scripts.serde_audit --check"
 description = "Regenerate the schema registries in clean-room trees and compare them with the checked-in bytes"
 hide = true
 run = [
-  # Build only the generator binaries (`gen_*`, `gen_registry_snapshot`, and
-  # `generate_contracts`) without compiling host bindings. Feature unification
+  # Build only the generator binaries (`gen_*` and `gen_registry_snapshot`)
+  # without compiling host bindings. Feature unification
   # keeps these artifacts cache-aligned with `rust-test`.
   '''
   if [ "${FQ_GEN_SKIP_BUILD:-0}" != "1" ]; then
@@ -508,11 +508,6 @@ run = "uv run --no-sync python scripts/check_schema_generation.py --write"
 description = "Regenerate the valuations registry snapshot (a stage of gen-write)"
 hide = true
 run = '"${CARGO_TARGET_DIR:-target}/debug/gen_registry_snapshot" --write'
-
-[tasks.gen-write-contracts-schema]
-description = "Regenerate the WASM host contract schemas (a stage of gen-write)"
-hide = true
-run = '"${CARGO_TARGET_DIR:-target}/debug/generate_contracts" --write'
 
 [tasks.gen-write-contracts-ts]
 description = "Regenerate TypeScript contract types, barrels, and field manifest (a stage of gen-write)"
@@ -547,11 +542,11 @@ description = "Regenerate every checked-in generated file (schemas, fixtures, Ty
 run = [
   "uv run --no-project python finstack-quant/core/build/generate_reference_data.py",
   "uv run --no-project python scripts/generate_embedded_defaults.py",
-  # Build only the generator binaries (`gen_*`, `gen_registry_snapshot`, and
-  # `generate_contracts`) without compiling bindings on the host. `cargo run`
+  # Build only the generator binaries (`gen_*` and `gen_registry_snapshot`)
+  # without compiling bindings on the host. `cargo run`
   # cannot select the workspace, so the binaries run from the target directory.
   "cargo build --workspace --exclude finstack-quant-py --exclude finstack-quant-wasm --bins",
-  { tasks = ["gen-write-schema-registries", "gen-write-registry-snapshot", "gen-write-contracts-schema"] },
+  { tasks = ["gen-write-schema-registries", "gen-write-registry-snapshot"] },
   # TypeScript contract types and Python wire TypedDict stubs read the schemas
   # above and write to disjoint output trees, so they run concurrently.
   { tasks = ["gen-write-contracts-ts", "gen-write-contracts-py"] },
@@ -585,11 +580,10 @@ echo "Generated artifacts are idempotent: sha256:$after_digest"
 """
 
 [tasks.gen-check-contracts-ts]
-description = "Verify the WASM contract registry and TypeScript contract types (a stage of gen-check-contracts)"
+description = "Verify the TypeScript contract types (a stage of gen-check-contracts)"
 hide = true
 run = '''
 set -eu
-"${CARGO_TARGET_DIR:-target}/debug/generate_contracts" --check
 node --test --test-timeout=60000 finstack-quant-wasm/tests/scripts/prepare_schema.test.mjs
 node finstack-quant-wasm/scripts/generate-contract-types.mjs --check
 uv run --no-sync python scripts/sync_generated_ts_index.py --check \
@@ -603,16 +597,9 @@ hide = true
 run = "uv run --no-sync python scripts/generate_python_wire_types.py --check"
 
 [tasks.gen-check-contracts]
-description = "Verify the WASM contract registry and the TypeScript and Python types generated from it"
+description = "Verify the TypeScript and Python types generated from the crate schemas"
 hide = true
-run = [
-  '''
-  if [ "${FQ_GEN_SKIP_BUILD:-0}" != "1" ]; then
-    cargo build --workspace --exclude finstack-quant-py --exclude finstack-quant-wasm --bin generate_contracts
-  fi
-  ''',
-  { tasks = ["gen-check-contracts-ts", "gen-check-contracts-py"] },
-]
+run = [{ tasks = ["gen-check-contracts-ts", "gen-check-contracts-py"] }]
 
 [tasks.gen-check-sources]
 description = "Verify the core reference data and the generated instrument fixtures"

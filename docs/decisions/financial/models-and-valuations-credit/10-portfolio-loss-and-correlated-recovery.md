@@ -209,8 +209,8 @@
     of unverified aggregate fields. Reconcile Python and WASM constructors,
     errors, stubs, exports, parity, wire schemas, tables and examples.
     Preserve exact Python integer seeds, JS safe integer or BigInt input
-    and exact Rust-parsed raw JSON integer tokens. Reject lossy JS
-    numbers. Hosts convert shapes and report Rust results.
+    and canonical decimal-string seeds in JSON (amended 2026-12-11; a
+    seed was an integer token). Reject lossy JS numbers. Hosts convert shapes and report Rust results.
     Structured credit must supply the recovery law explicitly or
     construct a constant from the deal's validated contractual rate
     where that product already selects it. Remove the generic scenario
