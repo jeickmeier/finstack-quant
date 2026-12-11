@@ -123,7 +123,7 @@ pub(crate) fn fill_shocks<R: RandomStream>(
     Ok(())
 }
 
-/// Shared per-path simulation loop used by [`McEngine::simulate_path`] and the
+/// Shared per-path simulation loop used by [`McEngine::simulate_discounted`] and the
 /// fractional-noise wrapper [`super::simulate_path_fractional`].
 ///
 /// Drives a single path through `time_grid`, generating shocks via `hook`,

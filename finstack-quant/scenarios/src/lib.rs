@@ -104,7 +104,6 @@
 
 /// Adaptations for scenario execution across domains.
 mod adapters;
-/// Scenario execution engine and context.
 mod engine;
 /// Error types for scenario evaluation.
 mod error;
@@ -114,11 +113,9 @@ mod horizon;
 mod interpolation;
 /// JSON Schema generation helpers for scenario contracts.
 pub mod schema;
-/// Scenario specification types and enums.
 mod spec;
 /// Historical stress test template types and builders.
 mod templates;
-/// Structured warning enum surfaced via `ApplicationReport.warnings`.
 mod warning;
 
 pub use engine::runner::{ScenarioEngine, apply_scenario};

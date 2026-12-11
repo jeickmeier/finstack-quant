@@ -839,6 +839,34 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Signed exit equity and available sized and funded returns.",
+  "examples": [
+    {
+      "common_equity_residual": {
+        "amount": "680",
+        "currency": "USD"
+      },
+      "enterprise_value": {
+        "amount": "1080",
+        "currency": "USD"
+      },
+      "funded_irr": 0.285346096817,
+      "funded_moic": 2.125,
+      "net_debt": {
+        "amount": "400",
+        "currency": "USD"
+      },
+      "other_claims": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "sized_irr": 0.285346096817,
+      "sized_moic": 2.125,
+      "sponsor_proceeds": {
+        "amount": "680",
+        "currency": "USD"
+      }
+    }
+  ],
   "properties": {
     "common_equity_residual": {
       "$ref": "#/$defs/Money",

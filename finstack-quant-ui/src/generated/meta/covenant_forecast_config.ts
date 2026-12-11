@@ -4,6 +4,27 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_forecast_config.schema.json#",
     "description": "Covenant forecast configuration.",
+    "examples": [
+      {
+        "antithetic": false,
+        "breach_probability_threshold": 0.05,
+        "num_paths": 0,
+        "random_seed": null,
+        "scope": "maintenance",
+        "stochastic": false,
+        "volatility": null
+      },
+      {
+        "antithetic": false,
+        "breach_probability_threshold": 0.05,
+        "num_paths": 0,
+        "random_seed": null,
+        "reference_date": "2026-01-01",
+        "scope": "maintenance",
+        "stochastic": true,
+        "volatility": 0.25
+      }
+    ],
     "title": "CovenantForecastConfig"
   },
   {

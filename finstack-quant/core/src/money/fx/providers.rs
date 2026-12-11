@@ -180,12 +180,9 @@ impl FxProvider for SimpleFxProvider {
     /// # Errors
     ///
     /// Returns `Err` when:
-    /// - [`InputError::NotFound`](crate::InputError::NotFound): No direct quote
-    ///   exists for `from→to` and no reciprocal `to→from` is available
-    /// - [`InputError::NonFiniteValue`](crate::InputError::NonFiniteValue): The
-    ///   stored rate is non-finite
-    /// - [`InputError::InvalidFxRate`](crate::InputError::InvalidFxRate): The
-    ///   computed reciprocal is non-finite or non-positive (e.g. the stored
+    /// - [`InputError::NotFound`]: No direct quote exists for `from→to` and no reciprocal `to→from` is available
+    /// - [`InputError::NonFiniteValue`]: The stored rate is non-finite
+    /// - [`InputError::InvalidFxRate`]: The computed reciprocal is non-finite or non-positive (e.g. the stored
     ///   rate is subnormal, so `1/rate` overflows to infinity)
     ///
     /// # Examples

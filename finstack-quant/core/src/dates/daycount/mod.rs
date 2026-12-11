@@ -40,18 +40,18 @@
 //!
 //! # Supported Conventions
 //!
-//! - [`DayCount::Act360`] - Actual/360
-//! - [`DayCount::Act365F`] - Actual/365 Fixed
-//! - [`DayCount::Act365L`] - Actual/365 Leap (ISDA coupon-end-year rule)
-//! - [`DayCount::Nl365`] - NL/365 (Actual/365 No Leap)
-//! - [`DayCount::Thirty360`] - 30/360 US (Bond Basis)
-//! - [`DayCount::ThirtyE360`] - 30E/360 (Eurobond Basis)
-//! - [`DayCount::ThirtyE360Isda`] - 30E/360 (ISDA), ISDA 2006 §4.16(h)
-//! - [`DayCount::ActAct`] - Actual/Actual (ISDA)
-//! - [`DayCount::ActActIsma`] - Actual/Actual (ICMA) regular-period helper
-//! - [`DayCount::ActActAfb`] - Actual/Actual AFB (Actual/Actual Euro)
-//! - [`DayCount::Thirty360It`] - 30/360 Italian
-//! - [`DayCount::Bus252`] - Business/252 (Brazilian and some equity markets)
+//! - [`DayCount::Act360`](crate::dates::DayCount::Act360) - Actual/360
+//! - [`DayCount::Act365F`](crate::dates::DayCount::Act365F) - Actual/365 Fixed
+//! - [`DayCount::Act365L`](crate::dates::DayCount::Act365L) - Actual/365 Leap (ISDA coupon-end-year rule)
+//! - [`DayCount::Nl365`](crate::dates::DayCount::Nl365) - NL/365 (Actual/365 No Leap)
+//! - [`DayCount::Thirty360`](crate::dates::DayCount::Thirty360) - 30/360 US (Bond Basis)
+//! - [`DayCount::ThirtyE360`](crate::dates::DayCount::ThirtyE360) - 30E/360 (Eurobond Basis)
+//! - [`DayCount::ThirtyE360Isda`](crate::dates::DayCount::ThirtyE360Isda) - 30E/360 (ISDA), ISDA 2006 §4.16(h)
+//! - [`DayCount::ActAct`](crate::dates::DayCount::ActAct) - Actual/Actual (ISDA)
+//! - [`DayCount::ActActIsma`](crate::dates::DayCount::ActActIsma) - Actual/Actual (ICMA) regular-period helper
+//! - [`DayCount::ActActAfb`](crate::dates::DayCount::ActActAfb) - Actual/Actual AFB (Actual/Actual Euro)
+//! - [`DayCount::Thirty360It`](crate::dates::DayCount::Thirty360It) - 30/360 Italian
+//! - [`DayCount::Bus252`](crate::dates::DayCount::Bus252) - Business/252 (Brazilian and some equity markets)
 //!
 //! # Examples
 //! ```

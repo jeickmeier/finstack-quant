@@ -2210,6 +2210,267 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Qualified forecast, breach evidence and per-period coverage.",
+  "examples": [
+    {
+      "assessment": {
+        "periods": [
+          {
+            "assessments": [
+              {
+                "covenant_id": "max_lev",
+                "effective_threshold": 4.0,
+                "missing_metric": null,
+                "report": {
+                  "actual_value": 3.0,
+                  "covenant_id": "max_lev",
+                  "covenant_type": "Total Leverage <= 4.00x",
+                  "details": null,
+                  "headroom": 0.25,
+                  "headroom_raw": 1.0,
+                  "meta": {
+                    "fx_policy_applied": null,
+                    "numeric_mode": "f64",
+                    "rounding": {
+                      "ingest_scale_by_currency": {},
+                      "output_scale_by_currency": {},
+                      "tolerances": {
+                        "generic_epsilon": 1e-10
+                      },
+                      "version": 1
+                    },
+                    "version": "0.11.0"
+                  },
+                  "passed": true,
+                  "threshold": 4.0
+                },
+                "state": "assessed",
+                "terms": {
+                  "covenant": {
+                    "consequences": [],
+                    "covenant_type": {
+                      "max_total_leverage": {
+                        "threshold": 4.0
+                      }
+                    },
+                    "cure_period_days": 30,
+                    "is_active": true,
+                    "label": "max_lev",
+                    "scope": "maintenance",
+                    "springing_condition": null,
+                    "test_frequency": {
+                      "count": 3,
+                      "unit": "months"
+                    }
+                  },
+                  "metric_id": "lev_metric"
+                }
+              },
+              {
+                "covenant_id": "min_dscr",
+                "effective_threshold": 2.0,
+                "missing_metric": null,
+                "report": {
+                  "actual_value": 4.0,
+                  "covenant_id": "min_dscr",
+                  "covenant_type": "DSCR >= 2.00x",
+                  "details": null,
+                  "headroom": 1.0,
+                  "headroom_raw": 2.0,
+                  "meta": {
+                    "fx_policy_applied": null,
+                    "numeric_mode": "f64",
+                    "rounding": {
+                      "ingest_scale_by_currency": {},
+                      "output_scale_by_currency": {},
+                      "tolerances": {
+                        "generic_epsilon": 1e-10
+                      },
+                      "version": 1
+                    },
+                    "version": "0.11.0"
+                  },
+                  "passed": true,
+                  "threshold": 2.0
+                },
+                "state": "assessed",
+                "terms": {
+                  "covenant": {
+                    "consequences": [],
+                    "covenant_type": {
+                      "min_dscr": {
+                        "threshold": 2.0
+                      }
+                    },
+                    "cure_period_days": 30,
+                    "is_active": true,
+                    "label": "min_dscr",
+                    "scope": "maintenance",
+                    "springing_condition": null,
+                    "test_frequency": {
+                      "count": 3,
+                      "unit": "months"
+                    }
+                  },
+                  "metric_id": "dscr_metric"
+                }
+              }
+            ],
+            "date": "2025-03-31",
+            "is_actual": false,
+            "observations": {
+              "dscr_metric": 4.0,
+              "lev_metric": 3.0
+            },
+            "period": "2025Q1"
+          },
+          {
+            "assessments": [
+              {
+                "covenant_id": "max_lev",
+                "effective_threshold": 4.0,
+                "missing_metric": null,
+                "report": {
+                  "actual_value": 5.0,
+                  "covenant_id": "max_lev",
+                  "covenant_type": "Total Leverage <= 4.00x",
+                  "details": null,
+                  "headroom": -0.25,
+                  "headroom_raw": -1.0,
+                  "meta": {
+                    "fx_policy_applied": null,
+                    "numeric_mode": "f64",
+                    "rounding": {
+                      "ingest_scale_by_currency": {},
+                      "output_scale_by_currency": {},
+                      "tolerances": {
+                        "generic_epsilon": 1e-10
+                      },
+                      "version": 1
+                    },
+                    "version": "0.11.0"
+                  },
+                  "passed": false,
+                  "threshold": 4.0
+                },
+                "state": "assessed",
+                "terms": {
+                  "covenant": {
+                    "consequences": [],
+                    "covenant_type": {
+                      "max_total_leverage": {
+                        "threshold": 4.0
+                      }
+                    },
+                    "cure_period_days": 30,
+                    "is_active": true,
+                    "label": "max_lev",
+                    "scope": "maintenance",
+                    "springing_condition": null,
+                    "test_frequency": {
+                      "count": 3,
+                      "unit": "months"
+                    }
+                  },
+                  "metric_id": "lev_metric"
+                }
+              },
+              {
+                "covenant_id": "min_dscr",
+                "effective_threshold": 2.0,
+                "missing_metric": null,
+                "report": {
+                  "actual_value": 1.66666666667,
+                  "covenant_id": "min_dscr",
+                  "covenant_type": "DSCR >= 2.00x",
+                  "details": null,
+                  "headroom": -0.166666666667,
+                  "headroom_raw": -0.333333333333,
+                  "meta": {
+                    "fx_policy_applied": null,
+                    "numeric_mode": "f64",
+                    "rounding": {
+                      "ingest_scale_by_currency": {},
+                      "output_scale_by_currency": {},
+                      "tolerances": {
+                        "generic_epsilon": 1e-10
+                      },
+                      "version": 1
+                    },
+                    "version": "0.11.0"
+                  },
+                  "passed": false,
+                  "threshold": 2.0
+                },
+                "state": "assessed",
+                "terms": {
+                  "covenant": {
+                    "consequences": [],
+                    "covenant_type": {
+                      "min_dscr": {
+                        "threshold": 2.0
+                      }
+                    },
+                    "cure_period_days": 30,
+                    "is_active": true,
+                    "label": "min_dscr",
+                    "scope": "maintenance",
+                    "springing_condition": null,
+                    "test_frequency": {
+                      "count": 3,
+                      "unit": "months"
+                    }
+                  },
+                  "metric_id": "dscr_metric"
+                }
+              }
+            ],
+            "date": "2025-06-30",
+            "is_actual": false,
+            "observations": {
+              "dscr_metric": 1.66666666667,
+              "lev_metric": 5.0
+            },
+            "period": "2025Q2"
+          }
+        ],
+        "provenance": {
+          "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
+          "model_content_hash": "sha256:4efcb361f70325249d00c1ffe009b1b6d662bbbf7ce2a3909de94527b5c62632",
+          "model_id": "covenant-example",
+          "observation_cutoff": {
+            "through": "2024-12-31"
+          },
+          "run_id": "sha256:ade6c1733f813c2bb94bae39e08fb54ad99766adc8a304c1ded7194647b9a693",
+          "source_snapshot": "approved-forecast",
+          "valuation_date": "2024-12-31"
+        },
+        "scope": "maintenance"
+      },
+      "breaches": [
+        {
+          "breach_date": "2025-06-30",
+          "breach_probability": 1.0,
+          "covenant_description": "Total Leverage <= 4.00x",
+          "covenant_id": "max_lev",
+          "headroom": -0.25,
+          "headroom_raw": -1.0,
+          "projected_value": 5.0,
+          "threshold": 4.0
+        },
+        {
+          "breach_date": "2025-06-30",
+          "breach_probability": 1.0,
+          "covenant_description": "DSCR >= 2.00x",
+          "covenant_id": "min_dscr",
+          "headroom": -0.166666666667,
+          "headroom_raw": -0.333333333333,
+          "projected_value": 1.66666666667,
+          "threshold": 2.0
+        }
+      ],
+      "reference_date": "2024-12-31"
+    }
+  ],
   "properties": {
     "assessment": {
       "$ref": "#/$defs/StatementCovenantAssessment",

@@ -4,6 +4,21 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json#",
     "description": "Registry of named scenarios built on top of a base model.",
+    "examples": [
+      {
+        "scenarios": {
+          "base": {},
+          "downside": {
+            "parent": "base",
+            "period_overrides": {
+              "revenue": {
+                "2025Q1": 90000
+              }
+            }
+          }
+        }
+      }
+    ],
     "title": "ScenarioSet"
   },
   {

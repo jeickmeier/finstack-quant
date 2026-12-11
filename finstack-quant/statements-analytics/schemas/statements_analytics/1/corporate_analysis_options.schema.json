@@ -1974,6 +1974,89 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Optional dated DCF, borrowing-scoped credit requests, and financial checks for one statement run.",
+  "examples": [
+    {
+      "check_suite": {
+        "builtin_checks": [
+          {
+            "nodes": "all",
+            "type": "non_finite"
+          }
+        ],
+        "config": {
+          "default_relative_tolerance": 0.0,
+          "default_tolerance": 0.0,
+          "materiality_threshold": 0.0,
+          "min_severity": "info"
+        },
+        "formula_checks": [],
+        "name": "corporate"
+      },
+      "credit": [
+        {
+          "borrowing_id": "SENIOR-BOND",
+          "cash_fees_node": null,
+          "cfads_node": null,
+          "earnings_node": null,
+          "measures": [
+            "loan_to_value"
+          ],
+          "periods": [
+            "2025Q1",
+            "2025Q2"
+          ],
+          "recognized_interest_node": null,
+          "reference_values": [
+            {
+              "amount": {
+                "amount": "40000000",
+                "currency": "USD"
+              },
+              "date": "2025-03-31",
+              "measure": "loan_to_value",
+              "source_id": "matched-appraisal"
+            }
+          ]
+        }
+      ],
+      "cut": {
+        "as_of": "2025-01-01",
+        "currency": "USD",
+        "observed_through": "2025-01-01"
+      },
+      "dcf": {
+        "cut": {
+          "as_of": "2025-01-01",
+          "currency": "USD",
+          "observed_through": "2025-01-01"
+        },
+        "inputs": {
+          "net_debt_override": 20000000.0,
+          "terminal_value": {
+            "stable_growth_rate": 0.02,
+            "type": "gordon_growth"
+          },
+          "ufcf_node": "ufcf",
+          "wacc": 0.1
+        },
+        "options": {
+          "equity_bridge": null,
+          "exit_multiple_metric_node": null,
+          "mid_year_convention": false,
+          "shares_outstanding": null,
+          "valuation_discounts": null
+        },
+        "projection": {
+          "forward_remainder_node": null,
+          "normalized_annual_fcff": {
+            "kind": "trailing_additive"
+          },
+          "stable_growth_ceiling": 0.05,
+          "terminal_date": "2025-12-31"
+        }
+      }
+    }
+  ],
   "properties": {
     "check_suite": {
       "anyOf": [

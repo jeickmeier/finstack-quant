@@ -76,7 +76,8 @@ impl PreparedPrepayment {
 /// loop, where 10k paths × 360 months would mean millions of identical
 /// `Box<dyn>` allocations plus deep hazard-curve clones — is bit-identical:
 /// every trait method takes `&self` and no model carries cross-call state
-/// (burnout and latent regimes live in the caller's [`PrepaymentPath`]).
+/// (burnout and latent regimes live in the caller's
+/// [`PrepaymentPath`](super::factors::PrepaymentPath)).
 pub(crate) struct PreparedRun {
     /// Checked deterministic specification or built stochastic default model.
     /// Selects the monthly MDR calculation and sources copula marginal PDs.

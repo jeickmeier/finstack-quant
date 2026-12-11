@@ -20,6 +20,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Management fee specification.",
+  "examples": [
+    {
+      "base": "egi",
+      "rate": 0.03
+    }
+  ],
   "properties": {
     "base": {
       "$ref": "#/$defs/ManagementFeeBase",

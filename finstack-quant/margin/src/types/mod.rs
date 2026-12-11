@@ -2,12 +2,12 @@
 //!
 //! This module defines the fundamental types for margin and collateral management:
 //!
-//! - [`CsaSpec`](crate::types::CsaSpec): Credit Support Annex specification
-//! - [`VmParameters`](crate::types::VmParameters): Variation margin parameters
-//! - [`ImParameters`](crate::types::ImParameters): Initial margin parameters
-//! - [`EligibleCollateralSchedule`](crate::types::EligibleCollateralSchedule): Eligible collateral with haircuts
-//! - [`MarginCall`](crate::types::MarginCall): Margin call event representation
-//! - [`OtcMarginSpec`](crate::types::OtcMarginSpec): OTC derivative margin specification
+//! - [`CsaSpec`]: Credit Support Annex specification
+//! - [`VmParameters`]: Variation margin parameters
+//! - [`ImParameters`]: Initial margin parameters
+//! - [`EligibleCollateralSchedule`]: Eligible collateral with haircuts
+//! - [`MarginCall`]: Margin call event representation
+//! - [`OtcMarginSpec`]: OTC derivative margin specification
 
 mod calendar;
 mod call;

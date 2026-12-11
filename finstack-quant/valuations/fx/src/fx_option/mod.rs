@@ -107,11 +107,11 @@
 //!
 //! # Examples
 //!
-//! See [`FxOption`](crate::fx_option::FxOption) for construction and usage examples.
+//! See [`FxOption`] for construction and usage examples.
 //!
 //! # See Also
 //!
-//! - [`FxOption`](crate::fx_option::FxOption) for FX option struct
+//! - [`FxOption`] for FX option struct
 //! - `pricer` for Garman-Kohlhagen pricing calculations
 //! - `FxOptionGreeks` for Greeks computation
 //! - FX option metrics module for risk metrics

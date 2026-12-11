@@ -483,7 +483,7 @@ impl SabrParameters {
     ///   `f·k ≤ 0` (after any configured shift) with `beta > 0`: the CEV
     ///   backbone is not shift-invariant, so cross-zero quotes require an
     ///   explicit shift via [`new_with_shift`](Self::new_with_shift).
-    /// - Returns [`Error::Validation`](finstack_quant_core::Error::Validation)
+    /// - Returns [`Error::Validation`]
     ///   when the underlying expansion yields a non-finite volatility.
     ///
     /// # Arguments

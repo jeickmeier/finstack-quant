@@ -1149,6 +1149,182 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Absolute-priority tranche recovery waterfall across valuation cases with fulcrum detection and market-implied creation multiples.",
+  "examples": [
+    {
+      "as_of": "2025Q4",
+      "cases": [
+        {
+          "admin_costs": {
+            "amount": "806250",
+            "currency": "USD"
+          },
+          "case_name": "distressed_1.5x",
+          "distributable_value": {
+            "amount": "15318750",
+            "currency": "USD"
+          },
+          "eligible_cash": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "enterprise_value": {
+            "amount": "16125000",
+            "currency": "USD"
+          },
+          "fulcrum_tranche_ids": [
+            "SENIOR-BOND"
+          ],
+          "residual_equity_value": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "total_claims": {
+            "amount": "20000000",
+            "currency": "USD"
+          },
+          "total_recovered": {
+            "amount": "15318750",
+            "currency": "USD"
+          },
+          "total_recovery_pct": 0.7659375,
+          "tranches": [
+            {
+              "attachment_multiple": 0.0,
+              "claim": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "detachment_multiple": 1.86046511628,
+              "equity_cushion_before_impairment": {
+                "amount": "-4681250",
+                "currency": "USD"
+              },
+              "id": "SENIOR-BOND",
+              "is_fulcrum": true,
+              "kind": "bond",
+              "payment_class": null,
+              "rank": 0,
+              "recovered": {
+                "amount": "15318750",
+                "currency": "USD"
+              },
+              "recovery_pct": 0.7659375,
+              "shortfall": {
+                "amount": "4681250",
+                "currency": "USD"
+              }
+            }
+          ]
+        },
+        {
+          "admin_costs": {
+            "amount": "1612500",
+            "currency": "USD"
+          },
+          "case_name": "par_3x",
+          "distributable_value": {
+            "amount": "30637500",
+            "currency": "USD"
+          },
+          "eligible_cash": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "enterprise_value": {
+            "amount": "32250000",
+            "currency": "USD"
+          },
+          "fulcrum_tranche_ids": [],
+          "residual_equity_value": {
+            "amount": "10637500",
+            "currency": "USD"
+          },
+          "total_claims": {
+            "amount": "20000000",
+            "currency": "USD"
+          },
+          "total_recovered": {
+            "amount": "20000000",
+            "currency": "USD"
+          },
+          "total_recovery_pct": 1.0,
+          "tranches": [
+            {
+              "attachment_multiple": 0.0,
+              "claim": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "detachment_multiple": 1.86046511628,
+              "equity_cushion_before_impairment": {
+                "amount": "10637500",
+                "currency": "USD"
+              },
+              "id": "SENIOR-BOND",
+              "is_fulcrum": false,
+              "kind": "bond",
+              "payment_class": null,
+              "rank": 0,
+              "recovered": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "recovery_pct": 1.0,
+              "shortfall": {
+                "amount": "0",
+                "currency": "USD"
+              }
+            }
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "accrued_claim": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "attachment_amount": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "attachment_multiple": 0.0,
+          "balance": {
+            "amount": "20000000",
+            "currency": "USD"
+          },
+          "detachment_amount": {
+            "amount": "20000000",
+            "currency": "USD"
+          },
+          "detachment_multiple": 1.86046511628,
+          "id": "SENIOR-BOND",
+          "implied_creation_multiple": 1.58139534884,
+          "kind": "bond",
+          "market_price_pct": 85.0,
+          "market_value": {
+            "amount": "17000000",
+            "currency": "USD"
+          },
+          "payment_class": null,
+          "rank": 0,
+          "revolver_draw_claim": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "total_claim": {
+            "amount": "20000000",
+            "currency": "USD"
+          }
+        }
+      ],
+      "currency": "USD",
+      "ltm_ebitda": {
+        "amount": "10750000",
+        "currency": "USD"
+      }
+    }
+  ],
   "properties": {
     "as_of": {
       "$ref": "#/$defs/PeriodId",

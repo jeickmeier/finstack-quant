@@ -68,7 +68,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/composite/composite.schema.json",
-          "sha256": "17f7321ed2db79413bff61df88cf5a0c39905ef9afcdc25495fa43a620d568b6",
+          "sha256": "ef3f101ada21bf274b0f49118f9dd5f23682e3e1279128c6586bd497b225cae3",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -159,7 +159,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/equity/levered_real_estate_equity.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/equity/levered_real_estate_equity.schema.json",
-          "sha256": "5abcd45bc22632874a147f8269e5e4fe8ac91d2ae43a5aede988f2cbbb25c964",
+          "sha256": "1e30ab59a9f8b8ecc7e4908d4b09b4f77f09809f19dd27334ff28c20a03675ef",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -222,7 +222,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/exotics/basket.schema.json",
-          "sha256": "98af78d4e9bfce0481c2f1c0360305080f81bc55607a3479c5e80607f55ad2d9",
+          "sha256": "0e15a2b93ce7b74706ca770e7ec100914cf91bb1c85faaec806e0039d86e240c",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -285,7 +285,7 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/asset_backed_facility.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/asset_backed_facility.schema.json",
-          "sha256": "2c76c2b09af578ce472e2654e319af6e07a4da8d99a0d8afa0660118bf32fb84",
+          "sha256": "9052b4ed9b97e78687d5a1c9e082406637f1e56dc6cda2961b513493fb5b4f07",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -327,28 +327,28 @@
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/revolving_credit.schema.json",
-          "sha256": "3ed6592f787a784029699e2099c4289910c35d6b1820a3301978bf87bdcaf657",
+          "sha256": "e8e33d88dbbed5c162d52e8692a1f7bd245b5a8a0125f565d1b6779d029bbe0b",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/structured_credit.schema.json",
-          "sha256": "dc64fbc2da2252ad6402e279e3f5151a496133b7543c804520b33a2c2c0bd782",
+          "sha256": "8b924200b3e058e93573e0c35d6829d18f3bb5007a33521437d3bca304939b93",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit_tranche.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/structured_credit_tranche.schema.json",
-          "sha256": "5c5c1517cffde5f00e246b231a71b4b4e6e1d27a6c7cb51211b2b766830ef82b",
+          "sha256": "6493c2cbf5d3cf2a943090cf774ef9515540dda1d8a7e095f207ce55f2c6700d",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
           "uri": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json",
           "pointer": "#",
           "source": "finstack-quant/valuations/schemas/instruments/1/fixed_income/term_loan.schema.json",
-          "sha256": "dc1a1eb8589a9cc60f7f99068c7bb17d37af7e36a99e46fc383900db7fdb8a9c",
+          "sha256": "29c23d31ead08bf211338d1e2d4b0d84387db952bef4e4ce126837f1049358b1",
           "description": "Canonical single-instrument v1 envelope generated from its serde type."
         },
         {
@@ -871,7 +871,7 @@
           "uri": "https://finstack_quant.dev/schemas/covenants/1/covenant_report.schema.json",
           "pointer": "#",
           "source": "finstack-quant/covenants/schemas/covenants/1/covenant_report.schema.json",
-          "sha256": "a11786f3384c9b4a0308802e6f42c05118c2827ba11ff71b3ca109605c384e49",
+          "sha256": "9653b4082a06cdd48df2228840eeca707ab0e827853fe2010e04e79629f0833e",
           "description": "Covenant check result."
         }
       ]
@@ -901,7 +901,7 @@
           "uri": "https://finstack_quant.dev/schemas/covenants/1/dated_covenant_reports.schema.json",
           "pointer": "#",
           "source": "finstack-quant/covenants/schemas/covenants/1/dated_covenant_reports.schema.json",
-          "sha256": "87d2860841e4448ddd5c3694d7cb1a0d607856353fbbd2735d03496a24458a95",
+          "sha256": "f98043a726b6bd5ccb001d22439fde2db909ea313feab41cfbda4e07ce6283ee",
           "description": "Covenant reports produced for one test date of a series evaluation."
         }
       ]
@@ -915,7 +915,7 @@
           "uri": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
           "pointer": "#",
           "source": "finstack-quant/covenants/schemas/covenants/1/covenant_engine.schema.json",
-          "sha256": "3fc144322428239af0c0b7e53bc98b19d20454bd7ea6635ed8604e57560f47d1",
+          "sha256": "58072239ecc021eef647c3018a6e9b75442bfb011c63929a91957cffe72296a0",
           "description": "Covenant engine for evaluation and breach tracking."
         }
       ]
@@ -965,7 +965,7 @@
           "uri": "https://finstack_quant.dev/schemas/covenants/1/future_breach.schema.json",
           "pointer": "#",
           "source": "finstack-quant/covenants/schemas/covenants/1/future_breach.schema.json",
-          "sha256": "379aeb72fc48251e4f672edb437620bcac6263f3c5c7a117b6768f3a92de5d6f",
+          "sha256": "c3aefa354a96e0344b30d9ef6bd3d381002a4deb54c0d64681270c42af876f86",
           "description": "A projected covenant breach."
         }
       ]

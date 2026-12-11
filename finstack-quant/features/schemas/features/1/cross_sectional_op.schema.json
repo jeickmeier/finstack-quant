@@ -2,6 +2,10 @@
   "$id": "https://finstack_quant.dev/schemas/features/1/cross_sectional_op.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Supported cross-sectional transform operation.",
+  "examples": [
+    "zscore",
+    "rank"
+  ],
   "oneOf": [
     {
       "const": "zscore",

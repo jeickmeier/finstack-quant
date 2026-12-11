@@ -32,6 +32,11 @@
 //! [`TrsEngine::financing_annuity`] sums discounted accrual fractions. Term
 //! legs use the schedule year fraction; overnight legs use the projector
 //! year fraction so `pv_financing_leg = pv_financing_float_only + spread × annuity`.
+//!
+//! [`TrsReturnModel`]: crate::instruments::TrsReturnModel
+//! [`TrsEngine`]: crate::instruments::TrsEngine
+//! [`TrsEngine::pv_financing_leg`]: crate::instruments::TrsEngine::pv_financing_leg
+//! [`TrsEngine::financing_annuity`]: crate::instruments::TrsEngine::financing_annuity
 
 pub(crate) mod engine;
 #[cfg(test)]

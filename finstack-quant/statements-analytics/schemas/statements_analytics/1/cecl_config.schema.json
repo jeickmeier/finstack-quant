@@ -53,6 +53,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Configuration for CECL (US GAAP ASC 326) calculation.",
+  "examples": [
+    {
+      "bucket_width_years": 0.25,
+      "discount_expected_losses": true,
+      "forecast_horizon_years": 2.0,
+      "historical_annual_pd": 0.02,
+      "impaired_dpd_threshold": 90,
+      "impaired_qualitative_triggers_enabled": true,
+      "impaired_time_to_recovery_years": 1.0,
+      "methodology": "pd_lgd_ead",
+      "reversion_method": "immediate"
+    }
+  ],
   "properties": {
     "bucket_width_years": {
       "default": 0.25,

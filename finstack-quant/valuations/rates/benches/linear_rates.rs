@@ -20,9 +20,8 @@ use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCu
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
-use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_valuations_core::instruments::PricingOptions;
-use finstack_quant_valuations_core::instruments::{Instrument, PayReceive, SettlementType};
+use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
 use finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::ModelKey;
@@ -369,8 +368,6 @@ fn interest_rate_cap(id: &str, maturity: Date) -> CapFloor {
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
-        exercise_style: ExerciseStyle::European,
-        settlement: SettlementType::Cash,
         discount_curve_id: CurveId::new("USD-OIS"),
         index_id: None,
         forward_curve_id: CurveId::new("USD-SOFR-3M"),

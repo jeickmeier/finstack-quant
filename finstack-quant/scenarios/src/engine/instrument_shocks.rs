@@ -62,7 +62,7 @@ pub(super) fn apply_instrument_operation(
 
 /// The instrument inventory an instrument-scoped operation mutates.
 ///
-/// [`super::ScenarioEngine::apply`] rejects instrument-scoped operations
+/// [`ScenarioEngine::apply`](crate::ScenarioEngine::apply) rejects instrument-scoped operations
 /// without an inventory before any operation runs, so a missing inventory here
 /// is an engine invariant violation.
 fn inventory<'a>(

@@ -978,6 +978,41 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Outcome of a `goal_seek` solve.",
+  "examples": [
+    {
+      "achieved_value": 75000.0,
+      "driver_tolerance": 1e-10,
+      "evaluations": 5,
+      "market_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
+      "model": null,
+      "original_run": {
+        "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
+        "model_content_hash": "sha256:d99420bd3c34abaf7ddeaf822f99fa0112b5851c34e39d4a9eb6894e3889f818",
+        "model_id": "operating-example",
+        "observation_cutoff": {
+          "through": "2024-12-31"
+        },
+        "run_id": "sha256:ad523a44dea1f6fd906cc4ba0f947e7fcfcfabc70d133e1f1e1c868c9af0ce9a",
+        "source_snapshot": "operating-plan",
+        "valuation_date": "2024-12-31"
+      },
+      "residual": 0.0,
+      "solved_run": {
+        "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
+        "model_content_hash": "sha256:82e8e74194f8a00a36f3ba2003fb145ddb3569b36d06a3f21bfb27ce288b6cb8",
+        "model_id": "operating-example",
+        "observation_cutoff": {
+          "through": "2024-12-31"
+        },
+        "run_id": "sha256:5cfdb5b910b42e0e014c9255d79eb1d3fddd8a47bed548cf1f047bf049de7eef",
+        "source_snapshot": "operating-plan",
+        "valuation_date": "2024-12-31"
+      },
+      "solved_value": 125000.0,
+      "target_tolerance": 1e-7,
+      "target_value": 75000.0
+    }
+  ],
   "properties": {
     "achieved_value": {
       "$ref": "#/$defs/AmountOrScalar",

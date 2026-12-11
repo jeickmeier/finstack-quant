@@ -36,7 +36,7 @@
 //!
 //! # See Also
 //!
-//! - [`PrivateMarketsFund`](crate::private_markets_fund::PrivateMarketsFund) for fund struct
+//! - [`PrivateMarketsFund`] for fund struct
 //! - private markets waterfall module for distribution waterfall logic
 //! - private markets metrics module for private markets metrics
 

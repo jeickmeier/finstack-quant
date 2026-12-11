@@ -2,7 +2,7 @@
 //!
 //! [`bond_workout_ladder`] walks the same exits and solves the same yields as
 //! the `ytw` metric, through
-//! [`solve_workout_exits`](super::yield_price::solve_workout_exits), and keeps
+//! [`solve_workout_exits`], and keeps
 //! each exit instead of discarding all but the worst, so the two cannot
 //! disagree.
 

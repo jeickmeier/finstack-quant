@@ -26827,7 +26827,7 @@ export default [
   {
     "path": "#/$defs/RateSpec/oneOf/1",
     "source": "https://finstack_quant.dev/schemas/ui/1/shared-defs.schema.json#/$defs/RateSpec/oneOf/1",
-    "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).\n\nSingle-observation term coupons share the builder's benchmark projection\nand fixing selection; without a fixing calendar they count weekdays."
+    "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`].\n\nSingle-observation term coupons share the builder's benchmark projection\nand fixing selection; without a fixing calendar they count weekdays."
   },
   {
     "path": "#/$defs/RateSpec/oneOf/1/properties/floating",

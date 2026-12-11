@@ -78,6 +78,36 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A single credit exposure for ECL computation.",
+  "examples": [
+    {
+      "ccf": 0.75,
+      "consecutive_performing_periods": 0,
+      "current_rating": "BBB",
+      "days_past_due": 0,
+      "ead": 1000000.0,
+      "ead_schedule": null,
+      "eir": 0.05,
+      "id": "loan-001",
+      "lgd": 0.45,
+      "origination_rating": "BBB",
+      "previous_stage": null,
+      "qualitative_flags": {
+        "adverse_conditions": false,
+        "bankruptcy": false,
+        "cross_default": false,
+        "custom": [],
+        "distressed_modification": false,
+        "forbearance": false,
+        "other_default_evidence": [],
+        "watchlist": false
+      },
+      "remaining_maturity_years": 2.0,
+      "segments": [
+        "corporate"
+      ],
+      "undrawn": 0.0
+    }
+  ],
   "properties": {
     "ccf": {
       "default": 0.75,

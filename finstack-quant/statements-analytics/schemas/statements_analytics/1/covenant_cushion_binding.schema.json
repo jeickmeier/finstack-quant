@@ -3,6 +3,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Statement node identifiers supplying a covenant's numerator and denominator for cushion and cure sizing.",
+  "examples": [
+    {
+      "covenant_id": "max_lev",
+      "denominator_node": "ebitda",
+      "numerator_node": "debt"
+    }
+  ],
   "properties": {
     "covenant_id": {
       "description": "Covenant instance identifier matching `CovenantAssessment::covenant_id`.",

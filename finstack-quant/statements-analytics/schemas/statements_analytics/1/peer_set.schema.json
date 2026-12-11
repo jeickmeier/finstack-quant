@@ -230,6 +230,153 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/peer_set.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "A set of comparable companies with their metrics.",
+  "examples": [
+    {
+      "peers": [
+        {
+          "attributes": {
+            "meta": {
+              "country": "US",
+              "gics_sector": "Energy"
+            }
+          },
+          "book_value": null,
+          "custom": {},
+          "dividends_per_share": null,
+          "ebit": null,
+          "ebitda": 750.0,
+          "ebitda_margin": null,
+          "enterprise_value": 6750.0,
+          "id": "A",
+          "interest_coverage": null,
+          "leverage": 3.0,
+          "lfcf": null,
+          "market_cap": null,
+          "net_income": null,
+          "oas_bp": 250.0,
+          "revenue": null,
+          "revenue_growth": null,
+          "share_price": null,
+          "tangible_book_value": null,
+          "ufcf": null,
+          "yield_pct": null
+        },
+        {
+          "attributes": {
+            "meta": {
+              "country": "US",
+              "gics_sector": "Energy"
+            }
+          },
+          "book_value": null,
+          "custom": {},
+          "dividends_per_share": null,
+          "ebit": null,
+          "ebitda": 1200.0,
+          "ebitda_margin": null,
+          "enterprise_value": 9600.0,
+          "id": "B",
+          "interest_coverage": null,
+          "leverage": 4.0,
+          "lfcf": null,
+          "market_cap": null,
+          "net_income": null,
+          "oas_bp": 320.0,
+          "revenue": null,
+          "revenue_growth": null,
+          "share_price": null,
+          "tangible_book_value": null,
+          "ufcf": null,
+          "yield_pct": null
+        },
+        {
+          "attributes": {
+            "meta": {
+              "country": "US",
+              "gics_sector": "Energy"
+            }
+          },
+          "book_value": null,
+          "custom": {},
+          "dividends_per_share": null,
+          "ebit": null,
+          "ebitda": 450.0,
+          "ebitda_margin": null,
+          "enterprise_value": 2925.0,
+          "id": "C",
+          "interest_coverage": null,
+          "leverage": 5.5,
+          "lfcf": null,
+          "market_cap": null,
+          "net_income": null,
+          "oas_bp": 450.0,
+          "revenue": null,
+          "revenue_growth": null,
+          "share_price": null,
+          "tangible_book_value": null,
+          "ufcf": null,
+          "yield_pct": null
+        },
+        {
+          "attributes": {
+            "meta": {
+              "country": "US",
+              "gics_sector": "Energy"
+            }
+          },
+          "book_value": null,
+          "custom": {},
+          "dividends_per_share": null,
+          "ebit": null,
+          "ebitda": 900.0,
+          "ebitda_margin": null,
+          "enterprise_value": 7650.0,
+          "id": "D",
+          "interest_coverage": null,
+          "leverage": 3.5,
+          "lfcf": null,
+          "market_cap": null,
+          "net_income": null,
+          "oas_bp": 280.0,
+          "revenue": null,
+          "revenue_growth": null,
+          "share_price": null,
+          "tangible_book_value": null,
+          "ufcf": null,
+          "yield_pct": null
+        }
+      ],
+      "period_basis": "ltm",
+      "subject": {
+        "attributes": {
+          "meta": {
+            "country": "US",
+            "gics_sector": "Energy"
+          }
+        },
+        "book_value": null,
+        "custom": {},
+        "dividends_per_share": null,
+        "ebit": null,
+        "ebitda": 500.0,
+        "ebitda_margin": null,
+        "enterprise_value": 3900.0,
+        "id": "SUBJ",
+        "interest_coverage": null,
+        "leverage": 4.2,
+        "lfcf": null,
+        "market_cap": null,
+        "net_income": null,
+        "oas_bp": 400.0,
+        "revenue": null,
+        "revenue_growth": null,
+        "share_price": null,
+        "tangible_book_value": null,
+        "ufcf": null,
+        "yield_pct": null
+      }
+    }
+  ],
   "properties": {
     "peers": {
       "description": "Peer companies in the comparison set.",

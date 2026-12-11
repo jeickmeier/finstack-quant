@@ -3,7 +3,8 @@
 //! Credit rating assignment from financial metrics and configurable
 //! thresholds on a caller-supplied scorecard scale, with weighted scoring and
 //! optional minimum-rating compliance checks. The scale is resolved once from
-//! the supplied [`RatingScaleRegistry`] and kept as an immutable snapshot;
+//! the supplied
+//! [`RatingScaleRegistry`](finstack_quant_core::rating_scales::RatingScaleRegistry) and kept as an immutable snapshot;
 //! there is no embedded or default scale (record CORE-CONVENTIONS-019).
 //!
 //! # Configuration Schema

@@ -1,4 +1,4 @@
-//! Introspection and summary statistics for [`MarketContext`](super::MarketContext).
+//! Introspection and summary statistics for [`MarketContext`].
 //!
 //! This submodule exposes lightweight queries over stored market data, such as
 //! counts, grouped identifiers, and other read-only diagnostics intended for

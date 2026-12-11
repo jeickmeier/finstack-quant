@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/bridge_chart.schema.json",
-      "bytes": 2562,
+      "bytes": 3015,
       "kind": "component",
       "path": "schemas/statements_analytics/1/bridge_chart.schema.json",
       "summary": "Bridge chart for a single target metric and period.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary.schema.json",
-      "bytes": 41153,
+      "bytes": 43960,
       "kind": "output",
       "path": "schemas/statements_analytics/1/capital_structure_summary.schema.json",
       "summary": "Debt stack by seniority at one period: leverage and coverage through each payment class, and the maturity wall.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary_config.schema.json",
-      "bytes": 25999,
+      "bytes": 26088,
       "kind": "input",
       "path": "schemas/statements_analytics/1/capital_structure_summary_config.schema.json",
       "summary": "Reporting period and statement nodes for a capital structure summary.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/cecl_config.schema.json",
-      "bytes": 5479,
+      "bytes": 5867,
       "kind": "input",
       "path": "schemas/statements_analytics/1/cecl_config.schema.json",
       "summary": "Configuration for CECL (US GAAP ASC 326) calculation.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/cecl_result.schema.json",
-      "bytes": 2424,
+      "bytes": 2574,
       "kind": "output",
       "path": "schemas/statements_analytics/1/cecl_result.schema.json",
       "summary": "CECL result for a single exposure.",
@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corkscrew_config.schema.json",
-      "bytes": 3001,
+      "bytes": 3268,
       "kind": "input",
       "path": "schemas/statements_analytics/1/corkscrew_config.schema.json",
       "summary": "Configuration for corkscrew analysis.",
@@ -56,7 +56,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corkscrew_report.schema.json",
-      "bytes": 1455,
+      "bytes": 1924,
       "kind": "output",
       "path": "schemas/statements_analytics/1/corkscrew_report.schema.json",
       "summary": "Report produced by `CorkscrewExtension::execute`.",
@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis.schema.json",
-      "bytes": 43276,
+      "bytes": 86813,
       "kind": "output",
       "path": "schemas/statements_analytics/1/corporate_analysis.schema.json",
       "summary": "Unified analysis result combining statement, equity, and credit perspectives.",
@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis_options.schema.json",
-      "bytes": 70881,
+      "bytes": 72997,
       "kind": "input",
       "path": "schemas/statements_analytics/1/corporate_analysis_options.schema.json",
       "summary": "Optional dated DCF, borrowing-scoped credit requests, and financial checks for one statement run.",
@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_dcf_request.schema.json",
-      "bytes": 36169,
+      "bytes": 37077,
       "kind": "input",
       "path": "schemas/statements_analytics/1/corporate_dcf_request.schema.json",
       "summary": "Named cash-flow and terminal assumptions on an explicit statement valuation cut.",
@@ -92,7 +92,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/covenant_cushion_binding.schema.json",
-      "bytes": 1104,
+      "bytes": 1236,
       "kind": "input",
       "path": "schemas/statements_analytics/1/covenant_cushion_binding.schema.json",
       "summary": "Statement node identifiers supplying a covenant's numerator and denominator for cushion and cure sizing.",
@@ -101,7 +101,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/covenant_cushion_row.schema.json",
-      "bytes": 24552,
+      "bytes": 25055,
       "kind": "output",
       "path": "schemas/statements_analytics/1/covenant_cushion_row.schema.json",
       "summary": "Per-period covenant headroom, EBITDA cushion, equity cure required, and debt paydown required.",
@@ -110,7 +110,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_assessment.schema.json",
-      "bytes": 24356,
+      "bytes": 25200,
       "kind": "component",
       "path": "schemas/statements_analytics/1/credit_assessment.schema.json",
       "summary": "Structured credit assessment: gross/net leverage, total/cash/EBITDA-less-CapEx coverage, FCF/Debt, free cash flow, and liquidity plus a per-period trend series.",
@@ -119,7 +119,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_assessment_config.schema.json",
-      "bytes": 1862,
+      "bytes": 1994,
       "kind": "input",
       "path": "schemas/statements_analytics/1/credit_assessment_config.schema.json",
       "summary": "Explicit statement node bindings for credit assessment ratios and liquidity.",
@@ -128,7 +128,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_context_report.schema.json",
-      "bytes": 33349,
+      "bytes": 35050,
       "kind": "output",
       "path": "schemas/statements_analytics/1/credit_context_report.schema.json",
       "summary": "Borrower credit observations and available minima on selected periods.",
@@ -137,7 +137,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_context_spec.schema.json",
-      "bytes": 26301,
+      "bytes": 26996,
       "kind": "input",
       "path": "schemas/statements_analytics/1/credit_context_spec.schema.json",
       "summary": "Explicit same-run borrowing, ratio selections and reference valuations.",
@@ -146,7 +146,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_scoring_model.schema.json",
-      "bytes": 23796,
+      "bytes": 24010,
       "kind": "input",
       "path": "schemas/statements_analytics/1/credit_scoring_model.schema.json",
       "summary": "Elected statistical credit model and any matching market-equity observation.",
@@ -155,7 +155,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_distribution_result.schema.json",
-      "bytes": 28469,
+      "bytes": 30492,
       "kind": "output",
       "path": "schemas/statements_analytics/1/dcf_distribution_result.schema.json",
       "summary": "Coherent repriced Monte Carlo enterprise and equity values by path and quantile.",
@@ -164,7 +164,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_inputs.schema.json",
-      "bytes": 4381,
+      "bytes": 4595,
       "kind": "input",
       "path": "schemas/statements_analytics/1/dcf_inputs.schema.json",
       "summary": "Headline DCF assumptions: decimal WACC, terminal value, unlevered free cash flow node and optional net-debt override.",
@@ -173,7 +173,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json",
-      "bytes": 5426,
+      "bytes": 5632,
       "kind": "input",
       "path": "schemas/statements_analytics/1/dcf_options.schema.json",
       "summary": "Optional configuration for DCF valuation beyond the core WACC/terminal parameters.",
@@ -182,7 +182,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_projection.schema.json",
-      "bytes": 23934,
+      "bytes": 24235,
       "kind": "input",
       "path": "schemas/statements_analytics/1/dcf_projection.schema.json",
       "summary": "Authored terminal horizon, cash-flow basis and optional forward remainder.",
@@ -191,7 +191,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_sensitivity_grid_result.schema.json",
-      "bytes": 25093,
+      "bytes": 27089,
       "kind": "output",
       "path": "schemas/statements_analytics/1/dcf_sensitivity_grid_result.schema.json",
       "summary": "Rectangular enterprise-value results and unavailable endpoints.",
@@ -200,7 +200,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_sensitivity_grid_spec.schema.json",
-      "bytes": 838,
+      "bytes": 1006,
       "kind": "input",
       "path": "schemas/statements_analytics/1/dcf_sensitivity_grid_spec.schema.json",
       "summary": "Ordered WACC and terminal parameter axes.",
@@ -209,7 +209,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_sensitivity_shocks.schema.json",
-      "bytes": 4645,
+      "bytes": 4895,
       "kind": "input",
       "path": "schemas/statements_analytics/1/dcf_sensitivity_shocks.schema.json",
       "summary": "Independent WACC and terminal value assumption shocks.",
@@ -218,7 +218,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_shock_report.schema.json",
-      "bytes": 24862,
+      "bytes": 26312,
       "kind": "output",
       "path": "schemas/statements_analytics/1/dcf_shock_report.schema.json",
       "summary": "Ranked DCF sensitivity pairs preserving unavailable endpoints.",
@@ -227,7 +227,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dependency_tree.schema.json",
-      "bytes": 742,
+      "bytes": 1217,
       "kind": "component",
       "path": "schemas/statements_analytics/1/dependency_tree.schema.json",
       "summary": "Hierarchical dependency tree structure.",
@@ -236,7 +236,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_config.schema.json",
-      "bytes": 7761,
+      "bytes": 7862,
       "kind": "input",
       "path": "schemas/statements_analytics/1/ecl_config.schema.json",
       "summary": "Configuration for ECL calculation.",
@@ -245,7 +245,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_scenario.schema.json",
-      "bytes": 2023,
+      "bytes": 2313,
       "kind": "input",
       "path": "schemas/statements_analytics/1/ecl_scenario.schema.json",
       "summary": "Named cumulative-PD and LGD assumptions with an exact scenario probability.",
@@ -254,7 +254,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_scenario_outcome.schema.json",
-      "bytes": 14130,
+      "bytes": 17048,
       "kind": "output",
       "path": "schemas/statements_analytics/1/ecl_scenario_outcome.schema.json",
       "summary": "A scenario weight and its measured or unavailable allowance.",
@@ -263,7 +263,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/explanation.schema.json",
-      "bytes": 29309,
+      "bytes": 29774,
       "kind": "component",
       "path": "schemas/statements_analytics/1/explanation.schema.json",
       "summary": "Detailed explanation of a node's calculation.",
@@ -272,7 +272,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/exposure.schema.json",
-      "bytes": 9021,
+      "bytes": 9756,
       "kind": "component",
       "path": "schemas/statements_analytics/1/exposure.schema.json",
       "summary": "A single credit exposure for ECL computation.",
@@ -281,7 +281,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/forecast_metrics.schema.json",
-      "bytes": 3920,
+      "bytes": 4102,
       "kind": "component",
       "path": "schemas/statements_analytics/1/forecast_metrics.schema.json",
       "summary": "Forecast accuracy metrics.",
@@ -290,7 +290,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/goal_seek_result.schema.json",
-      "bytes": 28874,
+      "bytes": 30307,
       "kind": "output",
       "path": "schemas/statements_analytics/1/goal_seek_result.schema.json",
       "summary": "Outcome of a `goal_seek` solve.",
@@ -299,7 +299,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/goal_seek_spec.schema.json",
-      "bytes": 32903,
+      "bytes": 33469,
       "kind": "input",
       "path": "schemas/statements_analytics/1/goal_seek_spec.schema.json",
       "summary": "Driver (single cell, forecast path, or parallel rate curve shift), target (cell or horizon min/max), tolerances, and search bounds of a `goal_seek` solve.",
@@ -308,7 +308,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/impaired_ecl_result.schema.json",
-      "bytes": 41563,
+      "bytes": 42538,
       "kind": "output",
       "path": "schemas/statements_analytics/1/impaired_ecl_result.schema.json",
       "summary": "Signed recovery shortfall and nonnegative credit-impaired allowance.",
@@ -317,7 +317,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/impaired_ecl_scenario.schema.json",
-      "bytes": 23126,
+      "bytes": 23388,
       "kind": "input",
       "path": "schemas/statements_analytics/1/impaired_ecl_scenario.schema.json",
       "summary": "Exact scenario probability and its scoped dated expected recovery.",
@@ -326,7 +326,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/impaired_exposure.schema.json",
-      "bytes": 39173,
+      "bytes": 39499,
       "kind": "input",
       "path": "schemas/statements_analytics/1/impaired_exposure.schema.json",
       "summary": "Sourced carrying exposure, qualified report date, original effective rate and clock.",
@@ -335,7 +335,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_debt_funding.schema.json",
-      "bytes": 22166,
+      "bytes": 22389,
       "kind": "component",
       "path": "schemas/statements_analytics/1/lbo_debt_funding.schema.json",
       "summary": "Actual closing proceeds and contractual opening face.",
@@ -344,7 +344,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_earnings.schema.json",
-      "bytes": 2185,
+      "bytes": 2318,
       "kind": "component",
       "path": "schemas/statements_analytics/1/lbo_earnings.schema.json",
       "summary": "Matched earnings basis and purchase or exit multiple.",
@@ -353,7 +353,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_exit_bridge.schema.json",
-      "bytes": 23660,
+      "bytes": 24251,
       "kind": "component",
       "path": "schemas/statements_analytics/1/lbo_exit_bridge.schema.json",
       "summary": "Signed exit equity and available sized and funded returns.",
@@ -362,7 +362,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_funding.schema.json",
-      "bytes": 25278,
+      "bytes": 25941,
       "kind": "component",
       "path": "schemas/statements_analytics/1/lbo_funding.schema.json",
       "summary": "Dated closing cash sources and uses.",
@@ -371,7 +371,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_funding_result.schema.json",
-      "bytes": 22864,
+      "bytes": 23424,
       "kind": "component",
       "path": "schemas/statements_analytics/1/lbo_funding_result.schema.json",
       "summary": "Reconciled funding gap and identified debt proportions.",
@@ -380,7 +380,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_request.schema.json",
-      "bytes": 73270,
+      "bytes": 74585,
       "kind": "input",
       "path": "schemas/statements_analytics/1/lbo_request.schema.json",
       "summary": "Acquisition and exit dates, recognized funding and projected exit assumptions.",
@@ -389,7 +389,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_result.schema.json",
-      "bytes": 46688,
+      "bytes": 48847,
       "kind": "output",
       "path": "schemas/statements_analytics/1/lbo_result.schema.json",
       "summary": "Reconciled sources and uses and qualified sponsor returns.",
@@ -398,7 +398,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lease_spec.schema.json",
-      "bytes": 6643,
+      "bytes": 6905,
       "kind": "input",
       "path": "schemas/statements_analytics/1/lease_spec.schema.json",
       "summary": "Richer lease spec for rent roll generation: - rent steps (explicit bumps) - arbitrary free-rent windows - optional renewal with downtime + probability",
@@ -407,7 +407,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/leveraged_tax_nodes.schema.json",
-      "bytes": 2622,
+      "bytes": 3270,
       "kind": "output",
       "path": "schemas/statements_analytics/1/leveraged_tax_nodes.schema.json",
       "summary": "Generated node identifiers for a leveraged cash-tax schedule.",
@@ -416,7 +416,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/leveraged_tax_spec.schema.json",
-      "bytes": 24684,
+      "bytes": 24927,
       "kind": "input",
       "path": "schemas/statements_analytics/1/leveraged_tax_spec.schema.json",
       "summary": "IRC 163(j) interest-limitation and NOL carryforward cash-tax schedule configuration.",
@@ -425,7 +425,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/management_fee_spec.schema.json",
-      "bytes": 1087,
+      "bytes": 1160,
       "kind": "input",
       "path": "schemas/statements_analytics/1/management_fee_spec.schema.json",
       "summary": "Management fee specification.",
@@ -434,7 +434,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/peer_filter.schema.json",
-      "bytes": 2134,
+      "bytes": 2426,
       "kind": "component",
       "path": "schemas/statements_analytics/1/peer_filter.schema.json",
       "summary": "Criteria for filtering companies into a peer set.",
@@ -443,7 +443,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/peer_set.schema.json",
-      "bytes": 8060,
+      "bytes": 11900,
       "kind": "component",
       "path": "schemas/statements_analytics/1/peer_set.schema.json",
       "summary": "A set of comparable companies with their metrics.",
@@ -452,7 +452,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/peer_stats.schema.json",
-      "bytes": 1471,
+      "bytes": 1686,
       "kind": "output",
       "path": "schemas/statements_analytics/1/peer_stats.schema.json",
       "summary": "Descriptive statistics for a peer set metric.",
@@ -461,7 +461,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/property_template_nodes.schema.json",
-      "bytes": 2892,
+      "bytes": 3380,
       "kind": "output",
       "path": "schemas/statements_analytics/1/property_template_nodes.schema.json",
       "summary": "Standard node ids for a full property operating statement template.",
@@ -470,7 +470,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/recovery_evidence.schema.json",
-      "bytes": 22302,
+      "bytes": 22478,
       "kind": "input",
       "path": "schemas/statements_analytics/1/recovery_evidence.schema.json",
       "summary": "Sourced expected recovery and dated receipt.",
@@ -479,7 +479,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/recovery_waterfall_report.schema.json",
-      "bytes": 33259,
+      "bytes": 37999,
       "kind": "output",
       "path": "schemas/statements_analytics/1/recovery_waterfall_report.schema.json",
       "summary": "Absolute-priority tranche recovery waterfall across valuation cases with fulcrum detection and market-implied creation multiples.",
@@ -488,7 +488,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/recovery_waterfall_spec.schema.json",
-      "bytes": 33114,
+      "bytes": 33792,
       "kind": "input",
       "path": "schemas/statements_analytics/1/recovery_waterfall_spec.schema.json",
       "summary": "Enterprise-value and EBITDA-multiple recovery waterfall specification with revolver draw, admin cost, and market price assumptions.",
@@ -497,7 +497,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/regression_result.schema.json",
-      "bytes": 1221,
+      "bytes": 1438,
       "kind": "output",
       "path": "schemas/statements_analytics/1/regression_result.schema.json",
       "summary": "OLS regression result for fair-value estimation.",
@@ -506,7 +506,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/relative_value_report.schema.json",
-      "bytes": 22534,
+      "bytes": 26252,
       "kind": "output",
       "path": "schemas/statements_analytics/1/relative_value_report.schema.json",
       "summary": "Comps table, peer statistics, regression scatter and composite rich/cheap score of a subject against its filtered peers.",
@@ -515,7 +515,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/relative_value_report_config.schema.json",
-      "bytes": 10570,
+      "bytes": 11289,
       "kind": "input",
       "path": "schemas/statements_analytics/1/relative_value_report_config.schema.json",
       "summary": "Peer filter, period basis, scoring dimensions and multiple columns for a relative value report.",
@@ -524,7 +524,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/relative_value_result.schema.json",
-      "bytes": 3129,
+      "bytes": 3558,
       "kind": "output",
       "path": "schemas/statements_analytics/1/relative_value_result.schema.json",
       "summary": "Composite relative value result.",
@@ -533,7 +533,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_diff.schema.json",
-      "bytes": 3192,
+      "bytes": 4276,
       "kind": "component",
       "path": "schemas/statements_analytics/1/scenario_diff.schema.json",
       "summary": "Variance-style diff between two evaluated scenarios.",
@@ -542,7 +542,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_results.schema.json",
-      "bytes": 413,
+      "bytes": 4758,
       "kind": "component",
       "path": "schemas/statements_analytics/1/scenario_results.schema.json",
       "summary": "Evaluated results for all scenarios in a `ScenarioSet`.",
@@ -551,7 +551,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_set.schema.json",
-      "bytes": 49597,
+      "bytes": 49854,
       "kind": "component",
       "path": "schemas/statements_analytics/1/scenario_set.schema.json",
       "summary": "Registry of named scenarios built on top of a base model.",
@@ -560,7 +560,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_config.schema.json",
-      "bytes": 2641,
+      "bytes": 3192,
       "kind": "input",
       "path": "schemas/statements_analytics/1/scorecard_config.schema.json",
       "summary": "Configuration for credit scorecard analysis.",
@@ -569,7 +569,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_report.schema.json",
-      "bytes": 1541,
+      "bytes": 2178,
       "kind": "output",
       "path": "schemas/statements_analytics/1/scorecard_report.schema.json",
       "summary": "Report produced by `CreditScorecardExtension::execute`.",
@@ -578,7 +578,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scoring_dimension.schema.json",
-      "bytes": 5406,
+      "bytes": 5652,
       "kind": "component",
       "path": "schemas/statements_analytics/1/scoring_dimension.schema.json",
       "summary": "Configuration for a single rich/cheap scoring dimension.",
@@ -587,7 +587,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/sensitivity_result.schema.json",
-      "bytes": 8646,
+      "bytes": 18028,
       "kind": "output",
       "path": "schemas/statements_analytics/1/sensitivity_result.schema.json",
       "summary": "Results of sensitivity analysis.",
@@ -596,7 +596,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/stage_result.schema.json",
-      "bytes": 8770,
+      "bytes": 9122,
       "kind": "output",
       "path": "schemas/statements_analytics/1/stage_result.schema.json",
       "summary": "IFRS 9 stage classification with its ordered trigger audit trail.",
@@ -605,7 +605,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/staging_config.schema.json",
-      "bytes": 4244,
+      "bytes": 4651,
       "kind": "input",
       "path": "schemas/statements_analytics/1/staging_config.schema.json",
       "summary": "Configuration for IFRS 9 stage classification.",
@@ -614,7 +614,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
-      "bytes": 65846,
+      "bytes": 73660,
       "kind": "output",
       "path": "schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
       "summary": "Effective covenant terms and available evidence by dated period.",
@@ -623,7 +623,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
-      "bytes": 68393,
+      "bytes": 77421,
       "kind": "output",
       "path": "schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
       "summary": "Qualified forecast, breach evidence and per-period coverage.",
@@ -632,7 +632,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_spec.schema.json",
-      "bytes": 23455,
+      "bytes": 23966,
       "kind": "input",
       "path": "schemas/statements_analytics/1/statement_covenant_spec.schema.json",
       "summary": "Named covenants, result periods, publication cutoff and units.",
@@ -641,7 +641,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_scoring_mapping.schema.json",
-      "bytes": 1978,
+      "bytes": 2344,
       "kind": "input",
       "path": "schemas/statements_analytics/1/statement_scoring_mapping.schema.json",
       "summary": "Monetary statement stock and LTM flow sources for a canonical credit score.",
@@ -650,7 +650,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_valuation_cut.schema.json",
-      "bytes": 20627,
+      "bytes": 20753,
       "kind": "component",
       "path": "schemas/statements_analytics/1/statement_valuation_cut.schema.json",
       "summary": "Effective valuation and information dates and a reporting currency.",
@@ -659,7 +659,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/terminal_fcff_basis.schema.json",
-      "bytes": 22482,
+      "bytes": 22665,
       "kind": "component",
       "path": "schemas/statements_analytics/1/terminal_fcff_basis.schema.json",
       "summary": "Explicit annual cash flow or the complete additive trailing forecast.",
@@ -668,7 +668,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/tornado_entry.schema.json",
-      "bytes": 877,
+      "bytes": 996,
       "kind": "output",
       "path": "schemas/statements_analytics/1/tornado_entry.schema.json",
       "summary": "Downside and upside metric impacts for one sensitivity parameter.",
@@ -677,7 +677,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/variance_config.schema.json",
-      "bytes": 1271,
+      "bytes": 1500,
       "kind": "input",
       "path": "schemas/statements_analytics/1/variance_config.schema.json",
       "summary": "Configuration for variance analysis between two `StatementResult`.",
@@ -686,7 +686,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/wacc_inputs.schema.json",
-      "bytes": 2039,
+      "bytes": 2210,
       "kind": "input",
       "path": "schemas/statements_analytics/1/wacc_inputs.schema.json",
       "summary": "Capital-structure inputs of a weighted-average cost of capital calculation.",
@@ -695,7 +695,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/weighted_ecl_result.schema.json",
-      "bytes": 15665,
+      "bytes": 22762,
       "kind": "output",
       "path": "schemas/statements_analytics/1/weighted_ecl_result.schema.json",
       "summary": "Probability-weighted ECL across macro scenarios with the per-scenario audit trail.",
@@ -704,7 +704,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/weighted_impaired_ecl_result.schema.json",
-      "bytes": 44763,
+      "bytes": 48120,
       "kind": "output",
       "path": "schemas/statements_analytics/1/weighted_impaired_ecl_result.schema.json",
       "summary": "Weighted impairment and dated recovery scenario contributions.",
@@ -713,7 +713,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/working_capital_nodes.schema.json",
-      "bytes": 1065,
+      "bytes": 1297,
       "kind": "output",
       "path": "schemas/statements_analytics/1/working_capital_nodes.schema.json",
       "summary": "Generated node identifiers for a working-capital schedule.",
@@ -722,7 +722,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/working_capital_spec.schema.json",
-      "bytes": 24636,
+      "bytes": 25030,
       "kind": "input",
       "path": "schemas/statements_analytics/1/working_capital_spec.schema.json",
       "summary": "DSO, DIO, and DPO driver configuration for generating a working-capital and delta-NWC schedule.",

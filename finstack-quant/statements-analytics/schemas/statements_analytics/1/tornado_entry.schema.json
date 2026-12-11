@@ -2,6 +2,13 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/tornado_entry.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Downside and upside metric impacts for one sensitivity parameter.",
+  "examples": [
+    {
+      "downside": -10.5,
+      "parameter_id": "revenue@2025Q2",
+      "upside": 10.5
+    }
+  ],
   "properties": {
     "downside": {
       "description": "Downside impact (metric change when parameter is at its minimum).",

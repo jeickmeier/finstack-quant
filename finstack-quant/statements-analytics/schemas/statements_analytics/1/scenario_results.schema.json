@@ -5,6 +5,172 @@
     "$ref": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json"
   },
   "description": "Evaluated results for all scenarios in a `ScenarioSet`.",
+  "examples": [
+    {
+      "base": {
+        "cells": {
+          "cogs": {
+            "2025Q1": {
+              "source": "formula",
+              "status": "value",
+              "value": 40000.0
+            },
+            "2025Q2": {
+              "source": "formula",
+              "status": "value",
+              "value": 44000.0
+            }
+          },
+          "ebitda": {
+            "2025Q1": {
+              "source": "formula",
+              "status": "value",
+              "value": 60000.0
+            },
+            "2025Q2": {
+              "source": "formula",
+              "status": "value",
+              "value": 66000.0
+            }
+          },
+          "revenue": {
+            "2025Q1": {
+              "source": "value",
+              "status": "value",
+              "value": 100000.0
+            },
+            "2025Q2": {
+              "source": "value",
+              "status": "value",
+              "value": 110000.0
+            }
+          }
+        },
+        "meta": {
+          "num_nodes": 3,
+          "num_periods": 2,
+          "parallel": false
+        },
+        "node_value_types": {
+          "cogs": {
+            "type": "scalar"
+          },
+          "ebitda": {
+            "type": "scalar"
+          },
+          "revenue": {
+            "type": "scalar"
+          }
+        },
+        "periods": {
+          "calendar": "gregorian",
+          "periods": [
+            {
+              "end": "2025-04-01",
+              "id": "2025Q1",
+              "is_actual": false,
+              "start": "2025-01-01"
+            },
+            {
+              "end": "2025-07-01",
+              "id": "2025Q2",
+              "is_actual": false,
+              "start": "2025-04-01"
+            }
+          ]
+        },
+        "provenance": {
+          "model_content_hash": "sha256:d99420bd3c34abaf7ddeaf822f99fa0112b5851c34e39d4a9eb6894e3889f818",
+          "model_id": "operating-example",
+          "observation_cutoff": "full_snapshot",
+          "run_id": "sha256:711293d4b52b17f3fd42e1ab37ad0b31618d1c7a3919600203d2a7821b910178",
+          "source_snapshot": "operating-plan"
+        },
+        "schema_version": 1
+      },
+      "downside": {
+        "cells": {
+          "cogs": {
+            "2025Q1": {
+              "source": "formula",
+              "status": "value",
+              "value": 36000.0
+            },
+            "2025Q2": {
+              "source": "formula",
+              "status": "value",
+              "value": 44000.0
+            }
+          },
+          "ebitda": {
+            "2025Q1": {
+              "source": "formula",
+              "status": "value",
+              "value": 54000.0
+            },
+            "2025Q2": {
+              "source": "formula",
+              "status": "value",
+              "value": 66000.0
+            }
+          },
+          "revenue": {
+            "2025Q1": {
+              "source": "value",
+              "status": "value",
+              "value": 90000.0
+            },
+            "2025Q2": {
+              "source": "value",
+              "status": "value",
+              "value": 110000.0
+            }
+          }
+        },
+        "meta": {
+          "num_nodes": 3,
+          "num_periods": 2,
+          "parallel": false
+        },
+        "node_value_types": {
+          "cogs": {
+            "type": "scalar"
+          },
+          "ebitda": {
+            "type": "scalar"
+          },
+          "revenue": {
+            "type": "scalar"
+          }
+        },
+        "periods": {
+          "calendar": "gregorian",
+          "periods": [
+            {
+              "end": "2025-04-01",
+              "id": "2025Q1",
+              "is_actual": false,
+              "start": "2025-01-01"
+            },
+            {
+              "end": "2025-07-01",
+              "id": "2025Q2",
+              "is_actual": false,
+              "start": "2025-04-01"
+            }
+          ]
+        },
+        "provenance": {
+          "model_content_hash": "sha256:564f2344bbc21d71048ce251902ae91ecee3c8439ea1af186c86fa74a7029c2a",
+          "model_id": "operating-example",
+          "observation_cutoff": "full_snapshot",
+          "run_id": "sha256:40d9cf761f8417410548b03a4361e6366083ef3957d41b3209d46b729fbf6e7d",
+          "source_snapshot": "operating-plan"
+        },
+        "schema_version": 1
+      }
+    }
+  ],
   "title": "ScenarioResults",
   "type": "object"
 }

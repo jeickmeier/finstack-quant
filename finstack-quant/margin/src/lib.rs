@@ -68,7 +68,6 @@
 //! - SA-CCR: `docs/REFERENCES.md#bcbs-279-saccr`
 //! - XVA: `docs/REFERENCES.md#gregory-xva-challenge`
 
-/// Margin calculation engines.
 pub mod calculators;
 /// Shared margin constants and heuristics.
 pub mod constants;
@@ -81,7 +80,6 @@ pub mod schema;
 pub mod table;
 /// Standalone traits used by the margin crate.
 pub(crate) mod traits;
-/// Margin and collateral domain types.
 pub mod types;
 /// XVA configuration types (`types`) and adjustment formulas.
 pub mod xva;

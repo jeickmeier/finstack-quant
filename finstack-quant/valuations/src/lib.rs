@@ -99,7 +99,6 @@ pub use finstack_quant_valuations_core::{
 };
 /// Metrics framework, registry, aggregation, and Historical VaR.
 pub mod metrics;
-/// Pricing dispatch and registry infrastructure.
 pub mod pricer;
 /// Valuation results, DataFrame export, and display field-unit metadata.
 pub mod results;

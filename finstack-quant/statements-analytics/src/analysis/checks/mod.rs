@@ -10,6 +10,11 @@
 //! - [`three_statement_checks`], [`credit_underwriting_checks`], and [`lbo_model_checks`] — pre-built check suites
 //! - [`render_check_report_text`] and [`render_check_report_html`] — render [`finstack_quant_statements::checks::CheckReport`] as
 //!   text or HTML
+//!
+//! [`three_statement_checks`]: crate::analysis::three_statement_checks
+//! [`credit_underwriting_checks`]: crate::analysis::credit_underwriting_checks
+//! [`render_check_report_text`]: crate::analysis::render_check_report_text
+//! [`render_check_report_html`]: crate::analysis::render_check_report_html
 
 pub(crate) mod consistency;
 pub(crate) mod credit;

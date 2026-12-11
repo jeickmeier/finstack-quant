@@ -1,7 +1,7 @@
 //! Error types for financial computation and validation failures.
 //!
 //! This module defines the unified error hierarchy used throughout Finstack Quant's
-//! core library. All errors bubble up through the [`enum@Error`] enum, which wraps
+//! core library. All errors bubble up through the [`Error`](enum@crate::Error) enum, which wraps
 //! domain-specific failures like input validation, interpolation bounds,
 //! currency mismatches, and calibration failures.
 //!
@@ -19,11 +19,11 @@
 //!
 //! - **Input validation** ([`InputError`]): User-supplied data fails constraints
 //!   (e.g., non-monotonic knots, invalid dates, missing curves)
-//! - **Currency safety** ([`Error::CurrencyMismatch`]): Attempted cross-currency
+//! - **Currency safety** ([`Error::CurrencyMismatch`](crate::Error::CurrencyMismatch)): Attempted cross-currency
 //!   arithmetic without explicit conversion
-//! - **Calibration** ([`Error::Calibration`]): Numerical solver or fitting
+//! - **Calibration** ([`Error::Calibration`](crate::Error::Calibration)): Numerical solver or fitting
 //!   procedure failed to converge
-//! - **Validation** ([`Error::Validation`]): Market data fails no-arbitrage or
+//! - **Validation** ([`Error::Validation`](crate::Error::Validation)): Market data fails no-arbitrage or
 //!   structural checks
 //!
 //! # Examples

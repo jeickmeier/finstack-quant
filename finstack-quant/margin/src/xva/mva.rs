@@ -10,14 +10,14 @@
 //! where `λ_B(t)` is the bank's funding spread (decimal, from bp inputs),
 //! `E[IM(t)]` the expected IM profile, `DF(t)` the risk-free discount factor,
 //! and `S(t)` the survival probability (optional; `S ≡ 1` when omitted).
-//! [`compute_mva`](crate::xva::mva::compute_mva) conditions on the bank's own
+//! [`compute_mva`] conditions on the bank's own
 //! survival only; the bilateral
 //! engine ([`crate::xva::cva::compute_bilateral_xva`]) uses joint
 //! (first-to-default) survival `S_B(t)·S_C(t)`, since a counterparty default
 //! terminates the netting set and returns the posted margin.
 //!
 //! `E[IM(t)]` is built deterministically from the current ISDA SIMM number and
-//! a decay profile ([`im_profile_from_simm`](crate::xva::mva::im_profile_from_simm))
+//! a decay profile ([`im_profile_from_simm`])
 //! — the standard practitioner approximation. Per-path IM from a stochastic
 //! exposure engine is not modeled here; callers holding a simulated IM
 //! distribution supply its path mean as the profile.

@@ -1,6 +1,333 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Results of sensitivity analysis.",
+  "examples": [
+    {
+      "baseline": {
+        "cells": {
+          "cumulative_revenue": {
+            "2025Q1": {
+              "source": "formula",
+              "status": "value",
+              "value": 100
+            },
+            "2025Q2": {
+              "source": "formula",
+              "status": "value",
+              "value": 205
+            },
+            "2025Q3": {
+              "source": "formula",
+              "status": "value",
+              "value": 315.25
+            },
+            "2025Q4": {
+              "source": "formula",
+              "status": "value",
+              "value": 431.0125
+            }
+          },
+          "revenue": {
+            "2025Q1": {
+              "source": "value",
+              "status": "value",
+              "value": 100
+            },
+            "2025Q2": {
+              "source": "forecast",
+              "status": "value",
+              "value": 105
+            },
+            "2025Q3": {
+              "source": "forecast",
+              "status": "value",
+              "value": 110.25
+            },
+            "2025Q4": {
+              "source": "forecast",
+              "status": "value",
+              "value": 115.7625
+            }
+          }
+        },
+        "meta": {
+          "num_nodes": 2,
+          "num_periods": 4,
+          "parallel": false
+        },
+        "node_value_types": {
+          "cumulative_revenue": {
+            "type": "scalar"
+          },
+          "revenue": {
+            "type": "scalar"
+          }
+        },
+        "periods": {
+          "calendar": "gregorian",
+          "periods": [
+            {
+              "end": "2025-04-01",
+              "id": "2025Q1",
+              "is_actual": true,
+              "start": "2025-01-01"
+            },
+            {
+              "end": "2025-07-01",
+              "id": "2025Q2",
+              "is_actual": false,
+              "start": "2025-04-01"
+            },
+            {
+              "end": "2025-10-01",
+              "id": "2025Q3",
+              "is_actual": false,
+              "start": "2025-07-01"
+            },
+            {
+              "end": "2026-01-01",
+              "id": "2025Q4",
+              "is_actual": false,
+              "start": "2025-10-01"
+            }
+          ]
+        },
+        "provenance": {
+          "model_content_hash": "sha256:4bfd361f7737445513d3a1f8347da8f86811ef4e9d2b7719ffc94351ca7a11b3",
+          "model_id": "growth-example",
+          "observation_cutoff": "full_snapshot",
+          "run_id": "sha256:9e0d05e0401de3658d58af6266d05fae99accf689c745475102503aad2e4e230"
+        },
+        "schema_version": 1
+      },
+      "config": {
+        "mode": "diagonal",
+        "parameters": [
+          {
+            "base_value": 105,
+            "perturbations": [
+              94.5,
+              115.5
+            ],
+            "target": {
+              "kind": "cell",
+              "node_id": "revenue",
+              "period_id": "2025Q2"
+            }
+          }
+        ],
+        "target_metrics": [
+          "cumulative_revenue"
+        ]
+      },
+      "scenarios": [
+        {
+          "parameter_values": {
+            "revenue@2025Q2": 94.5
+          },
+          "results": {
+            "cells": {
+              "cumulative_revenue": {
+                "2025Q1": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 100
+                },
+                "2025Q2": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 194.5
+                },
+                "2025Q3": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 304.75
+                },
+                "2025Q4": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 420.5125
+                }
+              },
+              "revenue": {
+                "2025Q1": {
+                  "source": "value",
+                  "status": "value",
+                  "value": 100
+                },
+                "2025Q2": {
+                  "source": "value",
+                  "status": "value",
+                  "value": 94.5
+                },
+                "2025Q3": {
+                  "source": "forecast",
+                  "status": "value",
+                  "value": 110.25
+                },
+                "2025Q4": {
+                  "source": "forecast",
+                  "status": "value",
+                  "value": 115.7625
+                }
+              }
+            },
+            "meta": {
+              "num_nodes": 2,
+              "num_periods": 4,
+              "parallel": false
+            },
+            "node_value_types": {
+              "cumulative_revenue": {
+                "type": "scalar"
+              },
+              "revenue": {
+                "type": "scalar"
+              }
+            },
+            "periods": {
+              "calendar": "gregorian",
+              "periods": [
+                {
+                  "end": "2025-04-01",
+                  "id": "2025Q1",
+                  "is_actual": true,
+                  "start": "2025-01-01"
+                },
+                {
+                  "end": "2025-07-01",
+                  "id": "2025Q2",
+                  "is_actual": false,
+                  "start": "2025-04-01"
+                },
+                {
+                  "end": "2025-10-01",
+                  "id": "2025Q3",
+                  "is_actual": false,
+                  "start": "2025-07-01"
+                },
+                {
+                  "end": "2026-01-01",
+                  "id": "2025Q4",
+                  "is_actual": false,
+                  "start": "2025-10-01"
+                }
+              ]
+            },
+            "provenance": {
+              "model_content_hash": "sha256:344c2f3675b2f3e68489763c0c88a7e084b76ae308418903c620663e675aa47a",
+              "model_id": "growth-example",
+              "observation_cutoff": "full_snapshot",
+              "run_id": "sha256:946f0c565a1be59f61a761e20440b8e2606bbad2c01a576272ed6f98a4e9eeeb"
+            },
+            "schema_version": 1
+          }
+        },
+        {
+          "parameter_values": {
+            "revenue@2025Q2": 115.5
+          },
+          "results": {
+            "cells": {
+              "cumulative_revenue": {
+                "2025Q1": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 100
+                },
+                "2025Q2": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 215.5
+                },
+                "2025Q3": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 325.75
+                },
+                "2025Q4": {
+                  "source": "formula",
+                  "status": "value",
+                  "value": 441.5125
+                }
+              },
+              "revenue": {
+                "2025Q1": {
+                  "source": "value",
+                  "status": "value",
+                  "value": 100
+                },
+                "2025Q2": {
+                  "source": "value",
+                  "status": "value",
+                  "value": 115.5
+                },
+                "2025Q3": {
+                  "source": "forecast",
+                  "status": "value",
+                  "value": 110.25
+                },
+                "2025Q4": {
+                  "source": "forecast",
+                  "status": "value",
+                  "value": 115.7625
+                }
+              }
+            },
+            "meta": {
+              "num_nodes": 2,
+              "num_periods": 4,
+              "parallel": false
+            },
+            "node_value_types": {
+              "cumulative_revenue": {
+                "type": "scalar"
+              },
+              "revenue": {
+                "type": "scalar"
+              }
+            },
+            "periods": {
+              "calendar": "gregorian",
+              "periods": [
+                {
+                  "end": "2025-04-01",
+                  "id": "2025Q1",
+                  "is_actual": true,
+                  "start": "2025-01-01"
+                },
+                {
+                  "end": "2025-07-01",
+                  "id": "2025Q2",
+                  "is_actual": false,
+                  "start": "2025-04-01"
+                },
+                {
+                  "end": "2025-10-01",
+                  "id": "2025Q3",
+                  "is_actual": false,
+                  "start": "2025-07-01"
+                },
+                {
+                  "end": "2026-01-01",
+                  "id": "2025Q4",
+                  "is_actual": false,
+                  "start": "2025-10-01"
+                }
+              ]
+            },
+            "provenance": {
+              "model_content_hash": "sha256:ec8b5a60e06e677c20ff3e61e789d13d1b4dc7fc8161eea5f5c4e5b3a8624044",
+              "model_id": "growth-example",
+              "observation_cutoff": "full_snapshot",
+              "run_id": "sha256:c963169cc4d2ff2cddf1d7284e6d6cf677b2c9421c8c5135989c7f245ba8ec12"
+            },
+            "schema_version": 1
+          }
+        }
+      ]
+    }
+  ],
   "properties": {
     "baseline": {
       "anyOf": [

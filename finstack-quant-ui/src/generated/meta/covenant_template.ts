@@ -4,6 +4,15 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_template.schema.json#",
     "description": "One standard covenant package and its thresholds.",
+    "examples": [
+      {
+        "fixed_charge_coverage": 1.25,
+        "initial_leverage": 5,
+        "interest_coverage": 2,
+        "kind": "lbo_standard",
+        "max_capex": 25000000
+      }
+    ],
     "title": "CovenantTemplate"
   },
   {

@@ -24,7 +24,9 @@ use finstack_quant_valuations_core::recalibration::DealCdsQuoteOverride;
 
 /// Per-deal CS01 conventions supplied by credit instruments (CDS, CDS Option).
 ///
-/// The generic [`GenericParallelCs01`] / [`GenericBucketedCs01`] calculators
+/// The generic
+/// [`GenericParallelCs01`](finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericParallelCs01) /
+/// [`GenericBucketedCs01`](finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericBucketedCs01) calculators
 /// re-bootstrap the hazard curve under fixed `doc_clause: None` /
 /// `cds_valuation_convention: None`. For genuine credit instruments those are
 /// **per-deal** quote-convention inputs to the par-spread→hazard bootstrap, so
@@ -141,7 +143,8 @@ where
 
 /// Credit-convention-aware parallel CS01 calculator.
 ///
-/// Behaves like [`GenericParallelCs01`] but reads the per-deal `doc_clause`
+/// Behaves like
+/// [`GenericParallelCs01`](finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericParallelCs01) but reads the per-deal `doc_clause`
 /// and `cds_valuation_convention` (and optional pre-check / curve override)
 /// from the instrument via [`CdsCs01Conventions`]. Used by `CreditDefaultSwap`
 /// and `CdsOption`.
@@ -183,7 +186,8 @@ where
 
 /// Credit-convention-aware bucketed (key-rate) CS01 calculator.
 ///
-/// Behaves like [`GenericBucketedCs01`] but reads the per-deal CDS bootstrap
+/// Behaves like
+/// [`GenericBucketedCs01`](finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericBucketedCs01) but reads the per-deal CDS bootstrap
 /// convention from the instrument via [`CdsCs01Conventions`].
 pub(crate) struct CreditBucketedCs01<I> {
     _phantom: PhantomData<I>,

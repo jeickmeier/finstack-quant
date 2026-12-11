@@ -838,6 +838,18 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/terminal_fcff_basis.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Explicit annual cash flow or the complete additive trailing forecast.",
+  "examples": [
+    {
+      "amount": {
+        "amount": "100",
+        "currency": "USD"
+      },
+      "kind": "authored"
+    },
+    {
+      "kind": "trailing_additive"
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

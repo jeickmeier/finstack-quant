@@ -4,6 +4,63 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_request.schema.json#",
     "description": "Acquisition and exit dates, recognized funding and projected exit assumptions.",
+    "examples": [
+      {
+        "checks": null,
+        "cut": {
+          "as_of": "2025-12-31",
+          "currency": "USD",
+          "observed_through": "2025-12-31"
+        },
+        "entry": {
+          "basis": "as_observed",
+          "multiple": "8",
+          "node": "ebitda",
+          "period": "2025"
+        },
+        "exit": {
+          "basis": "as_observed",
+          "multiple": "9",
+          "node": "ebitda",
+          "period": "2028"
+        },
+        "exit_cash_node": "eligible_cash",
+        "exit_claims_node": null,
+        "exit_debt_node": "funded_debt",
+        "exit_valuation_date": "2028-12-31",
+        "funding": {
+          "acquisition": {
+            "kind": "cash_free_debt_free"
+          },
+          "closing_credits": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "date": "2025-12-31",
+          "debt": [
+            {
+              "cash_proceeds": {
+                "amount": "500",
+                "currency": "USD"
+              },
+              "name": "term",
+              "opening_face": {
+                "amount": "520",
+                "currency": "USD"
+              }
+            }
+          ],
+          "sponsor_commitment": {
+            "amount": "320",
+            "currency": "USD"
+          },
+          "transaction_fees": {
+            "amount": "20",
+            "currency": "USD"
+          }
+        }
+      }
+    ],
     "title": "LboRequest"
   },
   {

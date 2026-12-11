@@ -540,7 +540,7 @@ impl ConvertibleBondValuator {
     ///
     /// `ratio_accretion` is the dividend-protection factor `exp(q * t)` at the
     /// node's step time `t` (1.0 when the bond is unprotected; see
-    /// [`DividendAdjustment`](finstack_quant_valuations_fixed_income::DividendAdjustment)).
+    /// [`DividendAdjustment`](crate::DividendAdjustment)).
     /// The stored
     /// `conversion_ratio` already includes anti-dilution event adjustments, so
     /// protection composes multiplicatively on top of those (event-adjusted

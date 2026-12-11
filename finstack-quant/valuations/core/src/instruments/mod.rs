@@ -39,7 +39,7 @@
 //!
 //! # Quick Example
 //!
-//! The [`Instrument`](crate::instruments::Instrument) documentation implements the trait for a one-payment note
+//! The [`Instrument`] documentation implements the trait for a one-payment note
 //! and prices it; the umbrella crate's `instruments` module shows the same call on a
 //! bond.
 //!
@@ -48,8 +48,8 @@
 //! - **Public**: `finstack_quant_valuations_core::instruments::*` — the contract
 //!   types (`Instrument`, `Attributes`, `PricingOptions`, market dependencies,
 //!   parameter specs, listed-contract terms, pricing overrides), the
-//!   [`lifecycle`](crate::instruments::lifecycle) pricing boundary, and the
-//!   [`pricing`](crate::instruments::pricing) module of shared pricing kernels
+//!   [`lifecycle`] pricing boundary, and the
+//!   [`pricing`] module of shared pricing kernels
 //!   used by the families and by `finstack-quant-calibration`.
 //!
 //! The concrete instrument types live in the family crates and are assembled into
@@ -84,10 +84,6 @@ pub mod pricing;
 /// load-error mapping.
 pub mod envelope;
 
-/// Per-flow cashflow export with DF / survival / PV columns.
-///
-/// See [`cashflow_export::instrument_cashflows`] for the entry point used by
-/// the Python and WASM bindings.
 pub mod cashflow_export;
 
 /// Canonical long/short position direction.

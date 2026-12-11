@@ -375,6 +375,232 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Probability-weighted ECL across macro scenarios with the per-scenario audit trail.",
+  "examples": [
+    {
+      "ecl": 27058.1836397,
+      "exposure_id": "loan-001",
+      "meta": {
+        "fx_policy_applied": null,
+        "numeric_mode": "f64",
+        "rounding": {
+          "ingest_scale_by_currency": {},
+          "output_scale_by_currency": {},
+          "tolerances": {
+            "generic_epsilon": 1e-10
+          },
+          "version": 1
+        },
+        "version": "0.11.0"
+      },
+      "scenario_breakdown": [
+        {
+          "id": "base",
+          "lgd_override": null,
+          "measurement": {
+            "result": {
+              "buckets": [
+                {
+                  "discount_factor": 0.99391978923,
+                  "ead": 1000000.0,
+                  "ecl": 2236.31952577,
+                  "lgd": 0.45,
+                  "marginal_pd": 0.005,
+                  "t_end": 0.25,
+                  "t_start": 0.0
+                },
+                {
+                  "discount_factor": 0.9818700498,
+                  "ead": 1000000.0,
+                  "ecl": 2209.20761205,
+                  "lgd": 0.45,
+                  "marginal_pd": 0.005,
+                  "t_end": 0.5,
+                  "t_start": 0.25
+                },
+                {
+                  "discount_factor": 0.969966394815,
+                  "ead": 1000000.0,
+                  "ecl": 2182.42438833,
+                  "lgd": 0.45,
+                  "marginal_pd": 0.005,
+                  "t_end": 0.75,
+                  "t_start": 0.5
+                },
+                {
+                  "discount_factor": 0.958207053226,
+                  "ead": 1000000.0,
+                  "ecl": 2155.96586976,
+                  "lgd": 0.45,
+                  "marginal_pd": 0.005,
+                  "t_end": 1.0,
+                  "t_start": 0.75
+                },
+                {
+                  "discount_factor": 0.946590275457,
+                  "ead": 1000000.0,
+                  "ecl": 2129.82811978,
+                  "lgd": 0.45,
+                  "marginal_pd": 0.005,
+                  "t_end": 1.25,
+                  "t_start": 1.0
+                },
+                {
+                  "discount_factor": 0.935114333143,
+                  "ead": 1000000.0,
+                  "ecl": 2104.00724957,
+                  "lgd": 0.45,
+                  "marginal_pd": 0.005,
+                  "t_end": 1.5,
+                  "t_start": 1.25
+                },
+                {
+                  "discount_factor": 0.923777518871,
+                  "ead": 1000000.0,
+                  "ecl": 2078.49941746,
+                  "lgd": 0.45,
+                  "marginal_pd": 0.005,
+                  "t_end": 1.75,
+                  "t_start": 1.5
+                },
+                {
+                  "discount_factor": 0.912578145929,
+                  "ead": 1000000.0,
+                  "ecl": 2053.30082834,
+                  "lgd": 0.45,
+                  "marginal_pd": 0.005,
+                  "t_end": 2.0,
+                  "t_start": 1.75
+                }
+              ],
+              "ecl": 17149.5530111,
+              "exposure_id": "loan-001",
+              "horizon": 2.0,
+              "meta": {
+                "fx_policy_applied": null,
+                "numeric_mode": "f64",
+                "rounding": {
+                  "ingest_scale_by_currency": {},
+                  "output_scale_by_currency": {},
+                  "tolerances": {
+                    "generic_epsilon": 1e-10
+                  },
+                  "version": 1
+                },
+                "version": "0.11.0"
+              },
+              "stage": "stage2"
+            },
+            "status": "measured",
+            "weighted_allowance": 10289.7318066
+          },
+          "weight": "0.6"
+        },
+        {
+          "id": "downside",
+          "lgd_override": 0.55,
+          "measurement": {
+            "result": {
+              "buckets": [
+                {
+                  "discount_factor": 0.99391978923,
+                  "ead": 1000000.0,
+                  "ecl": 5466.55884077,
+                  "lgd": 0.55,
+                  "marginal_pd": 0.01,
+                  "t_end": 0.25,
+                  "t_start": 0.0
+                },
+                {
+                  "discount_factor": 0.9818700498,
+                  "ead": 1000000.0,
+                  "ecl": 5400.2852739,
+                  "lgd": 0.55,
+                  "marginal_pd": 0.01,
+                  "t_end": 0.5,
+                  "t_start": 0.25
+                },
+                {
+                  "discount_factor": 0.969966394815,
+                  "ead": 1000000.0,
+                  "ecl": 5334.81517148,
+                  "lgd": 0.55,
+                  "marginal_pd": 0.01,
+                  "t_end": 0.75,
+                  "t_start": 0.5
+                },
+                {
+                  "discount_factor": 0.958207053226,
+                  "ead": 1000000.0,
+                  "ecl": 5270.13879274,
+                  "lgd": 0.55,
+                  "marginal_pd": 0.01,
+                  "t_end": 1.0,
+                  "t_start": 0.75
+                },
+                {
+                  "discount_factor": 0.946590275457,
+                  "ead": 1000000.0,
+                  "ecl": 5206.24651501,
+                  "lgd": 0.55,
+                  "marginal_pd": 0.01,
+                  "t_end": 1.25,
+                  "t_start": 1.0
+                },
+                {
+                  "discount_factor": 0.935114333143,
+                  "ead": 1000000.0,
+                  "ecl": 5143.12883229,
+                  "lgd": 0.55,
+                  "marginal_pd": 0.01,
+                  "t_end": 1.5,
+                  "t_start": 1.25
+                },
+                {
+                  "discount_factor": 0.923777518871,
+                  "ead": 1000000.0,
+                  "ecl": 5080.77635379,
+                  "lgd": 0.55,
+                  "marginal_pd": 0.01,
+                  "t_end": 1.75,
+                  "t_start": 1.5
+                },
+                {
+                  "discount_factor": 0.912578145929,
+                  "ead": 1000000.0,
+                  "ecl": 5019.17980261,
+                  "lgd": 0.55,
+                  "marginal_pd": 0.01,
+                  "t_end": 2.0,
+                  "t_start": 1.75
+                }
+              ],
+              "ecl": 41921.1295826,
+              "exposure_id": "loan-001",
+              "horizon": 2.0,
+              "meta": {
+                "fx_policy_applied": null,
+                "numeric_mode": "f64",
+                "rounding": {
+                  "ingest_scale_by_currency": {},
+                  "output_scale_by_currency": {},
+                  "tolerances": {
+                    "generic_epsilon": 1e-10
+                  },
+                  "version": 1
+                },
+                "version": "0.11.0"
+              },
+              "stage": "stage2"
+            },
+            "status": "measured",
+            "weighted_allowance": 16768.451833
+          },
+          "weight": "0.4"
+        }
+      ],
+      "stage": "stage2"
+    }
+  ],
   "properties": {
     "ecl": {
       "description": "Aggregate allowance, absent when any positive-probability scenario is missing.",

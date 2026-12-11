@@ -4,6 +4,31 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_report.schema.json#",
     "description": "Covenant check result.",
+    "examples": [
+      {
+        "actual_value": 4.4,
+        "covenant_id": "max_total_leverage",
+        "covenant_type": "Debt/EBITDA <= 4.50x",
+        "details": null,
+        "headroom": -0.0352941176471,
+        "headroom_raw": -0.15,
+        "meta": {
+          "fx_policy_applied": null,
+          "numeric_mode": "f64",
+          "rounding": {
+            "ingest_scale_by_currency": {},
+            "output_scale_by_currency": {},
+            "tolerances": {
+              "generic_epsilon": 1e-10
+            },
+            "version": 1
+          },
+          "version": "0.11.0"
+        },
+        "passed": false,
+        "threshold": 4.25
+      }
+    ],
     "title": "CovenantReport"
   },
   {

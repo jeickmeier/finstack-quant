@@ -1,4 +1,4 @@
-//! Scenario bump operations for [`MarketContext`](super::MarketContext).
+//! Scenario bump operations for [`MarketContext`].
 //!
 //! This submodule implements the canonical heterogeneous bump entry points used
 //! for risk and scenario analysis across curves, surfaces, market scalars, and FX.

@@ -3,6 +3,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Ordered WACC and terminal parameter axes.",
+  "examples": [
+    {
+      "terminal_values": [
+        0.01,
+        0.02,
+        0.03
+      ],
+      "wacc_values": [
+        0.09,
+        0.11
+      ]
+    }
+  ],
   "properties": {
     "terminal_values": {
       "description": "Stable growth decimal rates or exit multiple turns, in column order.",

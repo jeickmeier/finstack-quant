@@ -378,7 +378,8 @@ impl<'a> SensitivityAnalyzer<'a> {
     }
 
     /// Apply one shock to `model` or `bumps`. Returns `true` if `model` underwent
-    /// a structural change requiring a fresh [`PreparedEvaluation`].
+    /// a structural change requiring a fresh
+    /// [`PreparedEvaluation`](finstack_quant_statements::evaluator::PreparedEvaluation).
     fn apply_shock(
         &self,
         model: &mut FinancialModelSpec,

@@ -22,7 +22,7 @@ impl DependencyGraph {
     /// Build a dependency graph from a model specification.
     ///
     /// # Arguments
-    /// * `model` - Fully configured [`FinancialModelSpec`](crate::types::FinancialModelSpec)
+    /// * `model` - Fully configured [`FinancialModelSpec`]
     ///
     /// # Example
     ///
@@ -270,7 +270,7 @@ fn add_dependency_edges(
 /// present.
 ///
 /// # Arguments
-/// * `graph` - Dependency graph built from a [`FinancialModelSpec`](crate::types::FinancialModelSpec)
+/// * `graph` - Dependency graph built from a [`FinancialModelSpec`]
 ///
 /// The order is deterministic for a fixed graph and is suitable for one
 /// period's evaluation. It does not imply an ordering between historical

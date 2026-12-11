@@ -880,6 +880,28 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/explanation.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Detailed explanation of a node's calculation.",
+  "examples": [
+    {
+      "breakdown": [
+        {
+          "component": "revenue",
+          "operation": "+",
+          "value": 100000.0
+        },
+        {
+          "component": "cogs",
+          "operation": "-",
+          "value": 40000.0
+        }
+      ],
+      "final_value": 60000.0,
+      "formula_text": "revenue - cogs",
+      "node_id": "ebitda",
+      "node_type": "calculated",
+      "period_id": "2025Q1",
+      "source": "formula"
+    }
+  ],
   "properties": {
     "breakdown": {
       "description": "Components of the formula with the values they resolved to in this\nperiod, including `cs.<component>.<instrument_or_total>`\ncapital-structure references.\n\nPopulated only when the formula produced the value (`source` is\n`formula`, or unknown). Empty when `source` is `value` or\n`forecast`: the formula was not evaluated, and `source` /\n`forecast` describe where the value came from. When the formula is a\npure sum/difference of references there is one step per term, in\nformula order, each with `operation` `\"+\"` or `\"-\"`, and the signed\nvalues sum to `final_value`. For any other formula each referenced\ncomponent is listed once with `operation` unset.",

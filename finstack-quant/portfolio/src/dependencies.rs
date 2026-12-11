@@ -341,7 +341,7 @@ fn unchanged(key: &MarketFactorKey, opening: &MarketContext, target: &MarketCont
 /// to the position indices whose instruments depend on that key.
 ///
 /// Positions whose `market_dependencies()` returned an error are tracked
-/// separately in [`unresolved`](Self::unresolved) and are conservatively
+/// separately as unresolved positions and are conservatively
 /// included in every `affected_positions` query. An empty dependency set is
 /// no longer treated as unresolved: `market_dependencies` is a required trait
 /// method, so empty means the instrument genuinely reads no market data.

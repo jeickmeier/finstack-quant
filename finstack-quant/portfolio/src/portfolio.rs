@@ -55,13 +55,13 @@ pub struct Portfolio {
 
     /// Index mapping position ID → index in `positions` for O(1) lookup.
     ///
-    /// Rebuilt automatically via [`rebuild_index`] when constructing a portfolio
+    /// Rebuilt automatically via [`Portfolio::rebuild_index`] when constructing a portfolio
     /// through the builder or `from_spec`.
     pub(crate) position_index: FxHashMap<PositionId, usize>,
 
     /// Inverted index mapping market factor keys to affected position indices.
     ///
-    /// Rebuilt together with `position_index` via [`rebuild_index`].
+    /// Rebuilt together with `position_index` via [`Portfolio::rebuild_index`].
     /// Enables selective repricing when only a subset of market data changes.
     pub(crate) dependency_index: DependencyIndex,
 

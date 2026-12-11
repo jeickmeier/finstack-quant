@@ -1279,7 +1279,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).\n\nSingle-observation term coupons share the builder's benchmark projection\nand fixing selection; without a fixing calendar they count weekdays.",
+          "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`].\n\nSingle-observation term coupons share the builder's benchmark projection\nand fixing selection; without a fixing calendar they count weekdays.",
           "properties": {
             "floating": {
               "$ref": "#/$defs/d_879c942d15cfcad2445b"

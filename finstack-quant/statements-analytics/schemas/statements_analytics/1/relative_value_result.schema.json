@@ -55,6 +55,24 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/relative_value_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Composite relative value result.",
+  "examples": [
+    {
+      "company_id": "SUBJ",
+      "composite_score": 10.5535057453,
+      "confidence": 0.996014714899,
+      "dimensions": [
+        {
+          "label": "spread vs leverage",
+          "percentile": 0.75,
+          "r_squared": 0.996014714899,
+          "regression_residual": 58.7142857143,
+          "weight": 1.0,
+          "z_score": 0.851028158781
+        }
+      ],
+      "peer_count": 4
+    }
+  ],
   "properties": {
     "company_id": {
       "$ref": "#/$defs/CompanyId",

@@ -2,7 +2,7 @@
 //!
 //! serde's native `#[serde(deny_unknown_fields)]` is documented as incompatible
 //! with `#[serde(flatten)]`.
-//! [`UnknownFieldGuard`](crate::serde_guard::UnknownFieldGuard) restores strictness without
+//! [`UnknownFieldGuard`] restores strictness without
 //! changing the flat wire format: when used as the final flattened field, it
 //! sees only keys not consumed by preceding fields and rejects the first one.
 //! The zero-sized type serializes to no keys.

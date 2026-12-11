@@ -1,6 +1,6 @@
 //! Observed monthly CPI/RPI fixing snapshots and contractual observation lags.
 //!
-//! Implements the [`CORE-MARKET-11`] separation between:
+//! Implements the `CORE-MARKET-11` separation between:
 //! - Immutable, canonical first-of-month fixing snapshots ([`InflationIndex`])
 //!   at an explicit snapshot cutoff `knowledge_date`, carrying per-observation
 //!   `available_on` dates and distinct [`InflationExpectedRelease`] facts.

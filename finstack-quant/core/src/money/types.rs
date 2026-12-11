@@ -943,8 +943,8 @@ impl Money {
     /// - `baseline` - Non-zero baseline money amount in the same currency as `self`.
     ///
     /// # Errors
-    /// Returns [`Error::CurrencyMismatch`](crate::Error::CurrencyMismatch) if currencies
-    /// differ, or [`Error::Validation`](crate::Error::Validation) if `baseline` is zero or
+    /// Returns [`Error::CurrencyMismatch`] if currencies
+    /// differ, or [`Error::Validation`] if `baseline` is zero or
     /// the resulting ratio is non-finite or underflows to zero for distinct amounts.
     pub fn proportional_change(self, baseline: Self) -> Result<f64, Error> {
         ensure_same_currency(&self, &baseline)?;

@@ -1,6 +1,6 @@
 //! Per-flow cashflow export with discount-factor / survival-probability / PV enrichment.
 //!
-//! Provides [`instrument_cashflows`](crate::instruments::cashflow_export::instrument_cashflows), the Rust cashflow envelope behind the
+//! Provides [`instrument_cashflows`], the Rust cashflow envelope behind the
 //! Python and WASM `instrument_cashflows` bindings. Produces a structured envelope for any instrument
 //! that is priceable under either the `Discounting` or `HazardRate` model. For
 //! supported models, the sum of promised cash PV and model recovery PV reconciles to the canonical price.
@@ -29,8 +29,7 @@
 //!
 //! Hazard-only columns are populated when `model = "hazard_rate"`.
 //! Inflation / MBS columns are populated from the instrument's
-//! [`CashflowExportTerms`](crate::instruments::cashflow_export::CashflowExportTerms):
-//! index-linked bonds supply index ratios and
+//! [`CashflowExportTerms`]: index-linked bonds supply index ratios and
 //! prepaying pools supply their paydown states.
 //!
 //! `beginning_balance` and `ending_balance` are populated for bonds, term loans

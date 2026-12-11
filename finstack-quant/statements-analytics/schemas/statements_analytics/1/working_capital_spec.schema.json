@@ -853,6 +853,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "DSO, DIO, and DPO driver configuration for generating a working-capital and delta-NWC schedule.",
+  "examples": [
+    {
+      "ap_node": "accounts_payable",
+      "ar_node": "accounts_receivable",
+      "change_in_nwc_node": "change_in_nwc",
+      "cogs_node": "cogs",
+      "days_basis": 365.0,
+      "dio_node": "dio",
+      "dpo_node": "dpo",
+      "dso_node": "dso",
+      "inventory_node": "inventory",
+      "nwc_node": "net_working_capital",
+      "revenue_node": "revenue"
+    }
+  ],
   "properties": {
     "ap_node": {
       "default": "accounts_payable",

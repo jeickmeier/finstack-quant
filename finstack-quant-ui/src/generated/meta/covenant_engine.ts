@@ -4,6 +4,65 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#",
     "description": "Covenant engine for evaluation and breach tracking.",
+    "examples": [
+      {
+        "breach_history": [],
+        "specs": [
+          {
+            "covenant": {
+              "consequences": [],
+              "covenant_type": {
+                "max_debt_to_ebitda": {
+                  "threshold": 4.5
+                }
+              },
+              "cure_period_days": 30,
+              "is_active": true,
+              "label": "max_total_leverage",
+              "scope": "maintenance",
+              "springing_condition": null,
+              "test_frequency": {
+                "count": 3,
+                "unit": "months"
+              }
+            },
+            "metric_id": "debt_to_ebitda",
+            "threshold_schedule": [
+              [
+                "2026-01-01",
+                4.5
+              ],
+              [
+                "2026-09-30",
+                4.25
+              ]
+            ]
+          },
+          {
+            "covenant": {
+              "consequences": [],
+              "covenant_type": {
+                "min_interest_coverage": {
+                  "threshold": 2
+                }
+              },
+              "cure_period_days": 30,
+              "is_active": true,
+              "label": "min_interest_coverage",
+              "scope": "maintenance",
+              "springing_condition": null,
+              "test_frequency": {
+                "count": 3,
+                "unit": "months"
+              }
+            },
+            "metric_id": "interest_coverage"
+          }
+        ],
+        "waivers": [],
+        "windows": []
+      }
+    ],
     "title": "CovenantEngine"
   },
   {

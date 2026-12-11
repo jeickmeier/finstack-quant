@@ -28,7 +28,7 @@ pub enum RateSpec {
         rate: f64,
     },
     /// Floating index plus spread, with the canonical floor, cap, gearing and
-    /// reset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).
+    /// reset conventions of [`FloatingRateSpec`].
     ///
     /// Single-observation term coupons share the builder's benchmark projection
     /// and fixing selection; without a fixing calendar they count weekdays.

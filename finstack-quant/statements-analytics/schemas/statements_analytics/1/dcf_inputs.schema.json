@@ -87,6 +87,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Headline DCF assumptions: decimal WACC, terminal value, unlevered free cash flow node and optional net-debt override.",
+  "examples": [
+    {
+      "net_debt_override": 50.0,
+      "terminal_value": {
+        "stable_growth_rate": 0.02,
+        "type": "gordon_growth"
+      },
+      "ufcf_node": "ufcf",
+      "wacc": 0.1
+    }
+  ],
   "properties": {
     "net_debt_override": {
       "default": null,

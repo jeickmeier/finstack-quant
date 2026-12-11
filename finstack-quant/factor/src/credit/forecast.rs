@@ -16,7 +16,7 @@
 //! - Per-issuer idiosyncratic vol is sourced from
 //!   [`super::hierarchy::VolState::idiosyncratic`].
 //! - The factor universe is taken straight from
-//!   [`CreditFactorModel::config.factors`] in canonical order.
+//!   [`CreditFactorModel`]`.config.factors` in canonical order.
 
 use crate::credit::hierarchy::{CreditFactorModel, VolModel};
 use crate::{FactorCovarianceMatrix, FactorModelConfig, RiskMeasure};

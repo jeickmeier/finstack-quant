@@ -55,7 +55,7 @@ impl FactorCorrelationMatrix {
 
     /// Check the structural validity of `&self` (shape, diagonal, symmetry, no duplicate IDs).
     ///
-    /// Called by [`CreditFactorModel::validate`] to catch matrices that were
+    /// Called by [`CreditFactorModel::validate`](crate::credit::hierarchy::CreditFactorModel::validate) to catch matrices that were
     /// constructed via direct field assignment rather than through [`Self::new`].
     ///
     /// # Errors

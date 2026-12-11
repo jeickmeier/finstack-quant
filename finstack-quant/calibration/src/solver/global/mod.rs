@@ -1,7 +1,8 @@
 //! Simultaneous weighted least-squares calibration using Levenberg–Marquardt.
 //!
 //! Notes:
-//! - Optional multi-start support to escape local minima (see [`MultiStartConfig`]).
+//! - Optional multi-start support to escape local minima (see
+//!   [`MultiStartConfig`](crate::solver::multi_start::MultiStartConfig)).
 //! - Residual weighting is supported via per-quote weights (weighted least squares).
 
 mod diagnostics;

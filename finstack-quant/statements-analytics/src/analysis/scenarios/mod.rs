@@ -5,7 +5,7 @@
 //! - [`types`] — shared types for sensitivity analysis
 //! - [`variance`] — baseline vs comparison variance and bridge decomposition
 //!
-//! This module is intentionally statement-local. [`ScenarioSet`] evaluates named
+//! This module is intentionally statement-local. [`ScenarioSet`](crate::analysis::ScenarioSet) evaluates named
 //! scalar overrides against a [`finstack_quant_statements::types::FinancialModelSpec`] and
 //! compares the resulting statement outputs. Cross-domain market, instrument,
 //! rate-binding, and time-roll shocks belong to `finstack-quant-scenarios`

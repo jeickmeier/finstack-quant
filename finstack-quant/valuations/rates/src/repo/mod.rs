@@ -1,16 +1,16 @@
 //! Repurchase agreements priced from the cash-lender perspective.
 //!
-//! [`Repo`](crate::repo::Repo) supports term, open-with-an-initial-maturity, and overnight
+//! [`Repo`] supports term, open-with-an-initial-maturity, and overnight
 //! contracts. Its full contractual schedule contains three classified entries
 //! on two business-day-adjusted payment dates: a `Notional` outflow at the
 //! start, then a `Notional` principal repayment and `Fixed` simple repo interest
 //! at maturity. Valuation-date filtering may omit settled entries.
-//! [`CollateralType::Special`](crate::repo::CollateralType::Special) may adjust the repo rate; the haircut determines
+//! [`CollateralType::Special`] may adjust the repo rate; the haircut determines
 //! required collateral but does not change those cashflows or base PV.
 //!
 //! # Margining boundary
 //!
-//! [`Repo`](crate::repo::Repo) implements [`finstack_quant_margin::Marginable`]
+//! [`Repo`] implements [`finstack_quant_margin::Marginable`]
 //! without OTC CSA terms. Variation-margin MTM delegates to repo PV, while SIMM
 //! returns a simple 3M/6M interest-rate-delta approximation. Repo margin calls,
 //! cash-margin interest, substitutions and collateral haircuts are not modelled;

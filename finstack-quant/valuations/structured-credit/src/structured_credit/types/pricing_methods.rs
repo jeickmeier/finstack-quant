@@ -27,7 +27,7 @@ impl StructuredCredit {
     /// This is the typed entry point bound by the Python and WASM hosts and
     /// returns a `StochasticPricingResult`. Registry callers that want the
     /// valuation envelope use
-    /// [`Instrument::price_with_metrics`](finstack_quant_valuations_core::instruments::Instrument::price_with_metrics)
+    /// [`Instrument::price_with_metrics`]
     /// with [`ModelKey::StructuredCreditStochastic`](finstack_quant_valuations_core::pricer::ModelKey::StructuredCreditStochastic);
     /// [`Self::price_stochastic_with_mode`] forces an explicit estimator count.
     ///
@@ -407,7 +407,7 @@ impl StructuredCredit {
     /// Present value of one named tranche.
     ///
     /// Deal-level host pricing uses
-    /// [`Instrument::price_with_metrics`](finstack_quant_valuations_core::instruments::Instrument::price_with_metrics)
+    /// [`Instrument::price_with_metrics`]
     /// (deterministic) or `ModelKey::StructuredCreditStochastic` (stochastic).
     /// This method is the advanced per-tranche convenience used by tests and
     /// scenario metrics; it does not run the registry pipeline.

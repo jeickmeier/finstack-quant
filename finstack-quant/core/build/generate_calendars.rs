@@ -333,6 +333,42 @@ impl ObservedName {
     }
 }
 
+/// Wrap every bare `http(s)://` URL in free-text calendar notes in `<...>`
+/// so rustdoc renders it as a hyperlink instead of warning on a bare URL.
+///
+/// # Arguments
+///
+/// * `line` - One line of a calendar's `notes` or `comment` text. Trailing
+///   sentence punctuation (`.`, `,`, `;`, `:`, `)`) stays outside the link and
+///   URLs already written as `<...>` are left unchanged.
+fn autolink_urls(line: &str) -> String {
+    let mut out = String::with_capacity(line.len() + 8);
+    let mut rest = line;
+    while let Some(start) = rest
+        .find("http://")
+        .into_iter()
+        .chain(rest.find("https://"))
+        .min()
+    {
+        let (before, tail) = rest.split_at(start);
+        out.push_str(before);
+        let end = tail.find(char::is_whitespace).unwrap_or(tail.len());
+        let token = &tail[..end];
+        let url = token.trim_end_matches(['.', ',', ';', ':', ')']);
+        if before.ends_with('<') {
+            out.push_str(token);
+        } else {
+            out.push('<');
+            out.push_str(url);
+            out.push('>');
+            out.push_str(&token[url.len()..]);
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Wrap an inner rule's generated code in a `Rule::Effective { .. }` gate when
 /// either bound is present; otherwise return the inner code unchanged.
 fn wrap_effective(inner: String, from_year: Option<i32>, to_year: Option<i32>) -> String {
@@ -693,7 +729,7 @@ pub(crate) fn generate(calendar_dir: &Path, out_path: &Path) -> io::Result<()> {
         {
             output.push_str("///\n");
             for line in note.lines() {
-                output.push_str(&format!("/// {line}\n"));
+                output.push_str(&format!("/// {}\n", autolink_urls(line)));
             }
         }
         for source in &cal.sources {

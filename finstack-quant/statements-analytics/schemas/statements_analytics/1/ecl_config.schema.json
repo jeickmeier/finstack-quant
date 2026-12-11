@@ -110,6 +110,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Configuration for ECL calculation.",
+  "examples": [
+    {
+      "bucket_width_years": 0.25,
+      "lgd_type": "point_in_time"
+    }
+  ],
   "properties": {
     "bucket_width_years": {
       "default": 0.25,

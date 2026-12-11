@@ -55,7 +55,7 @@
 //! # See Also
 //!
 //! - the term-sheet component types re-exported here (DDTL, covenants, amortization, calls)
-//! - [`TermLoan`](crate::term_loan::TermLoan) for the instrument type
+//! - [`TermLoan`] for the instrument type
 //! - term loan cashflows module for cashflow generation details
 //! - term loan pricing module for valuation methodology
 //! - term loan metrics module for available metrics

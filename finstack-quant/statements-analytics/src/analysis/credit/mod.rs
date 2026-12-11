@@ -1,7 +1,9 @@
 //! Credit analysis tools.
 //!
 //! - [`crate::analysis::credit::capital_structure`] — debt stack by seniority: leverage and coverage through each payment class, and the maturity wall
-//! - [`crate::analysis::credit::covenants`] — covenant bridge between statements and the covenant engine: series evaluation and breach forecasting
+//! - [`crate::analysis::credit::recovery_waterfall`] — enterprise-value-to-tranche absolute-priority recovery waterfall and fulcrum detection
+//! - [`crate::analysis::credit::scoring_bridge`] — statement observations admitted by the statistical credit score models
+//! - [`crate::analysis::credit::verified_covenants`] — point-in-time covenant testing over explicitly qualified statement observations
 //! - [`crate::analysis::credit::credit_context`] — coverage ratios (cash / total / fee-inclusive DSCR, interest coverage, LTV path) from statement data
 
 pub(crate) mod capital_structure;

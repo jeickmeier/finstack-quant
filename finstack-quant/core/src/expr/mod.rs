@@ -1,7 +1,7 @@
 //! Expression engine: a shared AST and a scalar DAG evaluator.
 //!
-//! [`Expr`](crate::expr::Expr)/[`ExprNode`](crate::expr::ExprNode) build the
-//! tree and [`Function`](crate::expr::Function) enumerates every operator the
+//! [`Expr`]/[`ExprNode`] build the
+//! tree and [`Function`] enumerates every operator the
 //! `statements` DSL and the valuations composite instrument share. Only the
 //! elementwise subset evaluates here:
 //! - abs / sign / pow / round / floor / ceil / ln / exp / log10 / sqrt /
@@ -18,8 +18,8 @@
 //! # Execution model
 //!
 //! Expressions operate over column-oriented numeric arrays. A
-//! [`SimpleContext`](crate::expr::SimpleContext) maps column names to column
-//! positions, [`CompiledExpr`](crate::expr::CompiledExpr) plans the expression
+//! [`SimpleContext`] maps column names to column
+//! positions, [`CompiledExpr`] plans the expression
 //! once (structurally identical sub-trees are evaluated exactly once per call)
 //! and evaluation returns one value per row. Results are deterministic for the
 //! same inputs.

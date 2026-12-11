@@ -156,7 +156,6 @@ pub(crate) mod levered_real_estate;
 pub mod commodity {
     pub use finstack_quant_valuations_exotics::commodity::*;
 }
-/// Generic cross-asset composite and synthetic instruments.
 pub mod composite;
 /// Credit derivatives: CDS and related instruments.
 pub mod credit_derivatives {

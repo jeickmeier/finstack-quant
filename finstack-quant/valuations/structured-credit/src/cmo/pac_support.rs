@@ -173,7 +173,7 @@ impl PacSchedule {
 /// Project total principal (scheduled + prepaid) at a given PSA speed.
 ///
 /// Uses the shared level-pay pool step
-/// ([`pool_month_step`](finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::pool_month_step)):
+/// ([`pool_month_step`]):
 /// scheduled principal from the level-pay annuity, prepayment = SMM × the
 /// post-scheduled balance.
 ///

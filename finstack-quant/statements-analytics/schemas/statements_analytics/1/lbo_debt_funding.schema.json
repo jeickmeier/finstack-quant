@@ -839,6 +839,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Actual closing proceeds and contractual opening face.",
+  "examples": [
+    {
+      "cash_proceeds": {
+        "amount": "500",
+        "currency": "USD"
+      },
+      "name": "term",
+      "opening_face": {
+        "amount": "520",
+        "currency": "USD"
+      }
+    }
+  ],
   "properties": {
     "cash_proceeds": {
       "$ref": "#/$defs/Money",

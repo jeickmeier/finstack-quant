@@ -3,6 +3,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Configuration for IFRS 9 stage classification.",
+  "examples": [
+    {
+      "cure_periods_stage2_to_1": 3,
+      "cure_periods_stage3_to_2": 12,
+      "dpd_stage2_threshold": 30,
+      "dpd_stage3_threshold": 90,
+      "pd_delta_absolute": 0.01,
+      "pd_delta_relative": 2.0,
+      "qualitative_triggers_enabled": true,
+      "rating_downgrade_notches": 3,
+      "rating_scale_labels": null,
+      "stage3_qualitative_triggers_enabled": true
+    }
+  ],
   "properties": {
     "cure_periods_stage2_to_1": {
       "default": 3,

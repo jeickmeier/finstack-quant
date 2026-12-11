@@ -538,7 +538,7 @@ fn first_arg_dimension(arg_dims: &[Dimension]) -> Dimension {
 /// * `formula` - DSL expression to parse then compile
 ///
 /// # Returns
-/// Shared [`Expr`](finstack_quant_core::expr::Expr) for the period-aware statements evaluator.
+/// Shared [`Expr`] for the period-aware statements evaluator.
 ///
 /// # Example
 ///

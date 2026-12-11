@@ -468,7 +468,7 @@ impl RatesCreditTree {
     /// [`KAPPA_MAX`] the degradation becomes material; use [`HullWhiteTree`]
     /// instead.
     ///
-    /// [`HullWhiteTree`]: super::hull_white_tree::HullWhiteTree
+    /// [`HullWhiteTree`]: crate::trees::hull_white_tree::HullWhiteTree
     #[inline]
     pub(super) fn mean_reverting_up_prob(
         x: f64,

@@ -29,7 +29,6 @@
 pub mod cva;
 /// CVA, DVA, FVA, MVA aggregation, and bilateral-XVA integration formulas.
 mod dated;
-/// Margin Valuation Adjustment (MVA) on SIMM-based IM profiles.
 pub mod mva;
 /// Shared XVA configuration and result container types.
 pub mod types;

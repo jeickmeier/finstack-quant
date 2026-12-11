@@ -73,7 +73,7 @@ fn validate_fields(
 
 impl DayCountContext<'_> {
     /// Structural validation of every supplied field, independent of the
-    /// convention; see [`super::DayCount::validate_context`].
+    /// convention; see [`DayCount::validate_context`](crate::dates::DayCount::validate_context).
     #[inline]
     pub(super) fn validate_structure(&self) -> crate::Result<()> {
         validate_fields(self.bus_basis, self.coupon_period)

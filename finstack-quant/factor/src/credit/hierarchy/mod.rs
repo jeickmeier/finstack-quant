@@ -2,7 +2,7 @@
 //!
 //! This module defines the canonical calibration artifact for the credit
 //! factor hierarchy. The central type is
-//! [`CreditFactorModel`](crate::credit::hierarchy::CreditFactorModel), a
+//! [`CreditFactorModel`], a
 //! fully self-contained JSON artifact produced by offline calibration and
 //! consumed at runtime by attribution, risk, and vol-forecast pipelines.
 //!

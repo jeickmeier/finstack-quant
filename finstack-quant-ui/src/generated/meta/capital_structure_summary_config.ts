@@ -4,6 +4,12 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/statements_analytics/1/capital_structure_summary_config.schema.json#",
     "description": "Reporting period and statement nodes for a capital structure summary.",
+    "examples": [
+      {
+        "ebitda_node": "ebitda",
+        "period": "2025Q4"
+      }
+    ],
     "title": "CapitalStructureSummaryConfig"
   },
   {

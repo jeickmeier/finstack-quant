@@ -4,6 +4,18 @@ export default [
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/covenants/1/future_breach.schema.json#",
     "description": "A projected covenant breach.",
+    "examples": [
+      {
+        "breach_date": "2026-09-30",
+        "breach_probability": 1,
+        "covenant_description": "Debt/EBITDA <= 4.50x",
+        "covenant_id": "max_total_leverage",
+        "headroom": -0.0352941176471,
+        "headroom_raw": -0.15,
+        "projected_value": 4.4,
+        "threshold": 4.25
+      }
+    ],
     "title": "FutureBreach"
   },
   {

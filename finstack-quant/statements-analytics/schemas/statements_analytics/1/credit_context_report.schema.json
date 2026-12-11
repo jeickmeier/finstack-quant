@@ -1158,6 +1158,63 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Borrower credit observations and available minima on selected periods.",
+  "examples": [
+    {
+      "borrowing_id": "SENIOR-BOND",
+      "coverage": [
+        {
+          "full_path_minimum": null,
+          "inapplicable": 0,
+          "measure": "loan_to_value",
+          "measured": 1,
+          "observed_minimum": 0.5,
+          "unavailable": 1
+        }
+      ],
+      "currency": "USD",
+      "rows": [
+        {
+          "date": "2025-03-31",
+          "measure": "loan_to_value",
+          "period": "2025Q1",
+          "reference_source_id": "matched-appraisal",
+          "value": {
+            "denominator": {
+              "amount": "40000000",
+              "currency": "USD"
+            },
+            "numerator": {
+              "amount": "20000000",
+              "currency": "USD"
+            },
+            "ratio": 0.5,
+            "status": "measured"
+          }
+        },
+        {
+          "date": "2025-06-30",
+          "measure": "loan_to_value",
+          "period": "2025Q2",
+          "reference_source_id": null,
+          "value": {
+            "reason": "required credit ratio operand is unavailable on this close",
+            "status": "unavailable"
+          }
+        }
+      ],
+      "run": {
+        "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
+        "model_content_hash": "sha256:6b9783fdda68afbc72cf08283b362659329e2284de3b2f2a711ac7afdfee1390",
+        "model_id": "corporate-example",
+        "observation_cutoff": {
+          "through": "2025-01-01"
+        },
+        "run_id": "sha256:b0954e69438d94f76b49cac81fb56789680a94d8826129557a69830bde0b6cc0",
+        "source_snapshot": "credit-and-equity-fixture",
+        "valuation_date": "2025-01-01"
+      }
+    }
+  ],
   "properties": {
     "borrowing_id": {
       "description": "Borrowing whose obligations and balance were measured.",

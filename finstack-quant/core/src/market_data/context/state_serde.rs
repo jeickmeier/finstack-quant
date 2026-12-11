@@ -1,4 +1,4 @@
-//! Serializable state representations for [`MarketContext`](super::MarketContext).
+//! Serializable state representations for [`MarketContext`].
 //!
 //! This submodule defines the serde-facing snapshot types used to persist and
 //! restore market contexts, including typed curve state, FX state, and scalar

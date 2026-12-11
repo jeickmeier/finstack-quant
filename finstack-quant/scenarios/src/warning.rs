@@ -1,6 +1,6 @@
 //! Structured warnings emitted during scenario application.
 //!
-//! [`ApplicationReport`] carries a `Vec<Warning>` so callers can match on
+//! [`ApplicationReport`](crate::ApplicationReport) carries a `Vec<Warning>` so callers can match on
 //! warning categories without parsing free-text strings.
 
 use serde::{Deserialize, Serialize};

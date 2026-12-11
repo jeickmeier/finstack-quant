@@ -27,6 +27,27 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/bridge_chart.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Bridge chart for a single target metric and period.",
+  "examples": [
+    {
+      "baseline_label": "base",
+      "baseline_value": 60000.0,
+      "comparison_label": "downside",
+      "comparison_value": 54000.0,
+      "period": "2025Q1",
+      "steps": [
+        {
+          "contribution": -10000.0,
+          "driver": "revenue"
+        },
+        {
+          "contribution": -4000.0,
+          "driver": "cogs"
+        }
+      ],
+      "target_metric": "ebitda",
+      "unexplained": 8000.0
+    }
+  ],
   "properties": {
     "baseline_label": {
       "description": "Baseline scenario label.",

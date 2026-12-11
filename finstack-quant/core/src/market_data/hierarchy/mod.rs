@@ -6,7 +6,8 @@
 //! pointing into `MarketContext`'s flat storage.
 //!
 //! Hierarchies are authored as JSON (`{"roots": [{"name", "node"}]}` entry
-//! arrays) and loaded through serde, which runs [`MarketDataHierarchy::validate`].
+//! arrays) and loaded through serde, which runs
+//! [`MarketDataHierarchy::validate`](crate::market_data::hierarchy::MarketDataHierarchy::validate).
 //!
 //! # Example
 //!

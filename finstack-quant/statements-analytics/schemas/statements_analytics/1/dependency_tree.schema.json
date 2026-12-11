@@ -3,6 +3,30 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Hierarchical dependency tree structure.",
+  "examples": [
+    {
+      "children": [
+        {
+          "children": [],
+          "formula": null,
+          "node_id": "revenue"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "formula": null,
+              "node_id": "revenue"
+            }
+          ],
+          "formula": "revenue * 0.4",
+          "node_id": "cogs"
+        }
+      ],
+      "formula": "revenue - cogs",
+      "node_id": "ebitda"
+    }
+  ],
   "properties": {
     "children": {
       "description": "Child dependencies",

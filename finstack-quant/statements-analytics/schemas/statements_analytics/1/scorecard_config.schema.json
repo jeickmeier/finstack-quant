@@ -57,6 +57,35 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Configuration for credit scorecard analysis.",
+  "examples": [
+    {
+      "metrics": [
+        {
+          "description": "Debt / EBITDA",
+          "formula": "leverage",
+          "name": "leverage",
+          "thresholds": {
+            "A": [
+              0.0,
+              3.5
+            ],
+            "B": [
+              3.5,
+              5.0
+            ],
+            "C": [
+              5.0,
+              100.0
+            ]
+          },
+          "weight": 1.0
+        }
+      ],
+      "min_rating": "B",
+      "period": "2025Q4",
+      "rating_scale": "illustrative"
+    }
+  ],
   "properties": {
     "metrics": {
       "default": [],

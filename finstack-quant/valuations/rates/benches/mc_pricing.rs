@@ -12,7 +12,6 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::monte_carlo::process::ou::calibrate_theta_from_curve;
 use finstack_quant_models::rates::clock::ModelDiscountCurve;
 use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
 use finstack_quant_models::rates::hw1f::{Hw1fMcConfig, build_event_aligned_grid};
@@ -199,24 +198,6 @@ fn capture_result(
                     .expect("capture contractual exercise node")
             })
             .collect();
-        let theta = is_mc.then(|| {
-            let curve = market.get_discount("USD-OIS").expect("capture theta curve");
-            let model_curve = ModelDiscountCurve::new(curve.as_ref(), as_of)
-                .expect("capture theta discount clock");
-            let discount_fn = |time| model_curve.get_df(time).unwrap_or(f64::NAN);
-            let calibrated = calibrate_theta_from_curve(
-                parameters.kappa,
-                parameters.sigma,
-                discount_fn,
-                &times,
-            )
-            .expect("capture fitted theta schedule");
-            serde_json::json!({
-                "knot_count": calibrated.theta_times().len(),
-                "time_bits": calibrated.theta_times().iter().map(|time| time.to_bits()).collect::<Vec<_>>(),
-                "value_bits": calibrated.theta_values().iter().map(|value| value.to_bits()).collect::<Vec<_>>(),
-            })
-        });
         serde_json::json!({
             "fixture": {
                 "instrument": swaption,
@@ -249,7 +230,6 @@ fn capture_result(
                 "base_steps": if is_mc { config.mc_base_steps } else { Some(config.tree_steps) },
                 "actual_steps": times.len() - 1,
                 "grid_time_bits": times.iter().map(|time| time.to_bits()).collect::<Vec<_>>(),
-                "theta": theta,
                 "exercise_times": exercise_times,
                 "exercise_indices": exercise_indices,
             },
