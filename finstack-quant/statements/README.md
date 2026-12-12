@@ -265,7 +265,8 @@ With a mapped model, the consumers in `finstack-quant-statements-analytics`
 (the pre-built check suites, `credit_assessment`, `score_statement` and the
 LBO exit bridge) read the standard items by id and take no node map. The
 notebook `04_statement_modeling/source_to_standard.ipynb` walks one report
-from parsed text to that analysis.
+from parsed text to that analysis, and prices a buyout that closes after the
+accounts were published.
 
 `ModelBuilder::coverage(&registry)` then says what the model supports, as it
 stands and without changing it. It resolves a copy exactly as `build` does

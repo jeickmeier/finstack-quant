@@ -2,6 +2,34 @@
 
 ## Itemized changes
 
+### An LBO may close after the accounts it is priced on
+
+`evaluate_lbo` no longer requires the entry date to be the last day of the
+entry earnings period. Accounts are published after their period closes, so a
+deal priced on them closes later still; the old rule could not be met by a
+model whose figures carry their real publication date.
+
+- **Entry.** `entry.period` is an actual period whose last day is on or before
+  the entry date (`cut.as_of`), with its figures published by
+  `cut.observed_through`. No limit is set on the gap between the period close
+  and the entry date. `trailing_additive` trails to the period close, not to
+  the entry date.
+- **Exit.** Unchanged: the projected period whose last day is the exit date.
+- **Messages.** The single refusal "LBO earnings period must close on the
+  matching actual entry or projected exit date" is now two: "LBO entry
+  earnings period must be an actual period that closed on or before the entry
+  date" and "LBO exit earnings period must be a projected period that closes
+  on the exit date".
+- **Interim distributions.** A period that contains the entry date counts in
+  full, as one flow at the period's last day, so `interim_distributions_node`
+  must hold only what the sponsor receives after entry.
+- A request that entered on the period close gives the same result as before.
+  Rust, Python and WASM; the `lbo_request` and `lbo_earnings` schema
+  descriptions follow.
+- The notebook `04_statement_modeling/source_to_standard.ipynb` ends with a
+  buyout on the mapped model, closing two weeks after the accounts were
+  published.
+
 ### Checks, credit assessment, scoring and the LBO exit read standard line items
 
 The per-analysis node maps are removed. The pre-built check suites, the credit

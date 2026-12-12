@@ -335,7 +335,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_earnings.schema.json",
-      "bytes": 2318,
+      "bytes": 2606,
       "kind": "component",
       "path": "schemas/statements_analytics/1/lbo_earnings.schema.json",
       "summary": "Matched earnings basis and purchase or exit multiple.",
@@ -371,7 +371,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_request.schema.json",
-      "bytes": 66915,
+      "bytes": 67559,
       "kind": "input",
       "path": "schemas/statements_analytics/1/lbo_request.schema.json",
       "summary": "Acquisition and exit dates, recognized funding and projected exit assumptions.",

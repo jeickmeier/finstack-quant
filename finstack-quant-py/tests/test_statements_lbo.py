@@ -107,6 +107,24 @@ def test_a_negative_exit_residual_is_kept_signed_and_proceeds_are_floored_at_zer
     assert (result.exit.sized_moic, result.exit.funded_moic) == (0.0, 0.0)
 
 
+def test_a_deal_may_close_after_the_accounts_it_is_priced_on() -> None:
+    """Entry in April 2026 on the 2025 accounts, published at the year end."""
+
+    def later(request: dict[str, Any]) -> None:
+        _commit(320)(request)
+        request["cut"]["as_of"] = "2026-04-15"
+        request["funding"]["date"] = "2026-04-15"
+
+    at_close = evaluate_lbo(_model(), _request(_commit(320)))
+    result = evaluate_lbo(_model(), _request(later))
+
+    assert str(result.entry_date) == "2026-04-15"
+    assert result.entry_enterprise_value == at_close.entry_enterprise_value
+    assert result.exit.funded_moic == pytest.approx(2.125)
+    # The same money over a shorter holding period is a higher rate.
+    assert result.exit.funded_irr > at_close.exit.funded_irr
+
+
 def test_the_run_records_the_model_snapshot_and_observation_cut() -> None:
     run = evaluate_lbo(_model(), _request()).run
 
@@ -195,7 +213,16 @@ REFUSALS: list[tuple[str, Callable[[dict[str, Any]], Any] | None, Callable[[dict
         "exit-date-is-not-the-period-end",
         None,
         lambda request: request.update(exit_valuation_date="2028-12-30"),
-        "must close on the matching actual entry or projected exit date",
+        "exit earnings period must be a projected period that closes on the exit date",
+    ),
+    (
+        "entry-before-the-accounts-close",
+        None,
+        lambda request: (
+            request["cut"].update(as_of="2025-12-30", observed_through="2025-12-30"),
+            request["funding"].update(date="2025-12-30"),
+        ),
+        "entry earnings period must be an actual period that closed on or before the entry date",
     ),
     (
         "no-source-snapshot",

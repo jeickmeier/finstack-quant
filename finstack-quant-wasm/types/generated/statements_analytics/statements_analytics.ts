@@ -3130,7 +3130,11 @@ export interface LboEarnings {
    */
   node: string;
   /**
-   * Existing statement period containing the closing observation.
+   * Statement period the earnings are read from. At entry, an actual
+   * period whose last day is on or before the entry date: the deal may
+   * close any time after the accounts it is priced on, and no limit is
+   * set on that gap. At exit, the projected period whose last day is the
+   * exit date.
    */
   period: _common.PeriodId;
 }
@@ -3266,7 +3270,10 @@ export interface LboRequest {
    */
   cut: StatementValuationCut;
   /**
-   * Earnings basis and matching purchase multiple on the entry date.
+   * Earnings basis and matching purchase multiple at entry. The period
+   * is the latest actual accounts the deal is priced on: it closed on or
+   * before the entry date (`cut.as_of`) and its figures were published
+   * by `cut.observed_through`.
    */
   entry: LboEarnings;
   /**
@@ -3297,6 +3304,9 @@ export interface LboRequest {
   /**
    * Optional statement node holding dated interim sponsor equity distributions
    * (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
+   * Each period's amount is one flow dated at the period's last day; a
+   * period that contains the entry date counts in full, so the node must
+   * hold only what the sponsor receives after entry.
    * Mutually exclusive with `include_waterfall_equity_distributions`.
    */
   interim_distributions_node?: string | null;

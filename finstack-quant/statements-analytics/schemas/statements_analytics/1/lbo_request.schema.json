@@ -1493,7 +1493,7 @@
         },
         "period": {
           "$ref": "#/$defs/PeriodId",
-          "description": "Existing statement period containing the closing observation."
+          "description": "Statement period the earnings are read from. At entry, an actual\nperiod whose last day is on or before the entry date: the deal may\nclose any time after the accounts it is priced on, and no limit is\nset on that gap. At exit, the projected period whose last day is the\nexit date."
         }
       },
       "required": [
@@ -1514,7 +1514,7 @@
         },
         {
           "const": "trailing_additive",
-          "description": "Sum twelve contiguous months of additive statement earnings.",
+          "description": "Sum twelve contiguous months of additive statement earnings ending\nat the close of the selected period, not at the entry date.",
           "type": "string"
         }
       ]
@@ -1912,7 +1912,7 @@
     },
     "entry": {
       "$ref": "#/$defs/LboEarnings",
-      "description": "Earnings basis and matching purchase multiple on the entry date."
+      "description": "Earnings basis and matching purchase multiple at entry. The period\nis the latest actual accounts the deal is priced on: it closed on or\nbefore the entry date (`cut.as_of`) and its figures were published\nby `cut.observed_through`."
     },
     "exit": {
       "$ref": "#/$defs/LboEarnings",
@@ -1938,7 +1938,7 @@
       "type": "boolean"
     },
     "interim_distributions_node": {
-      "description": "Optional statement node holding dated interim sponsor equity distributions\n(nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).\nMutually exclusive with `include_waterfall_equity_distributions`.",
+      "description": "Optional statement node holding dated interim sponsor equity distributions\n(nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).\nEach period's amount is one flow dated at the period's last day; a\nperiod that contains the entry date counts in full, so the node must\nhold only what the sponsor receives after entry.\nMutually exclusive with `include_waterfall_equity_distributions`.",
       "type": [
         "string",
         "null"

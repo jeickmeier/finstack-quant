@@ -6274,7 +6274,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_earnings.schema.json",
             "type_name": "LboEarnings",
             "kind": "component",
-            "bytes": 2318
+            "bytes": 2606
           },
           {
             "domain": "statements_analytics",
@@ -6306,7 +6306,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_request.schema.json",
             "type_name": "LboRequest",
             "kind": "input",
-            "bytes": 66915
+            "bytes": 67559
           },
           {
             "domain": "statements_analytics",

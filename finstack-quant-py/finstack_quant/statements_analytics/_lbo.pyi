@@ -37,11 +37,16 @@ class LboEarnings:
         node : str
             Exact same-currency monetary earnings node.
         period : str
-            Period label of the elected earnings observation.
+            Period label of the elected earnings observation. At entry, an
+            actual period whose last day is on or before the entry date: the
+            deal may close any time after the accounts it is priced on, and
+            no limit is set on that gap. At exit, the projected period whose
+            last day is the exit date.
         multiple : Decimal | str
             Positive exact multiple in turns.
         basis : Literal["as_observed", "trailing_additive"]
-            Whether to read one matching observation or sum twelve contiguous months.
+            Whether to read one matching observation or sum twelve contiguous
+            months ending at the close of ``period``, not at the entry date.
 
         Raises
         ------
@@ -528,7 +533,10 @@ class LboRequest:
             Optional node for other claims ranking ahead of common equity.
         interim_distributions_node : str | None
             Optional monetary statement node holding dated interim sponsor equity
-            distributions between entry and exit. Mutually exclusive with
+            distributions between entry and exit. Each period's amount is one
+            flow dated at the period's last day, and a period that contains
+            the entry date counts in full, so the node must hold only what the
+            sponsor receives after entry. Mutually exclusive with
             ``include_waterfall_equity_distributions``.
         include_waterfall_equity_distributions : bool
             When ``True``, include dated interim equity distributions from
@@ -1306,7 +1314,10 @@ def evaluate_lbo(
     model : FinancialModelSpec
         Identified statement model containing approved actual and projected periods.
     request : LboRequest
-        Closing terms and exit assumptions in one transaction currency.
+        Closing terms and exit assumptions in one transaction currency. The
+        entry date is ``cut.as_of``; the entry earnings come from the latest
+        accounts published by ``cut.observed_through``, which may have closed
+        before the entry date.
     market : MarketContext or None
         Market data required by linked capital observations. None uses no market data.
 
@@ -1318,7 +1329,11 @@ def evaluate_lbo(
     Raises
     ------
     ValueError
-        If admitted periods, dates, currencies, source evidence or required checks are invalid.
+        If admitted periods, dates, currencies, source evidence or required checks are invalid:
+        among them an entry period that is not an actual period closed on or
+        before the entry date, entry figures published after
+        ``cut.observed_through``, and an exit period that is not the projected
+        period closing on the exit date.
 
     Examples
     --------

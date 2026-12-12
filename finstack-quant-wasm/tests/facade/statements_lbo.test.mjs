@@ -78,6 +78,23 @@ test('evaluateLbo reports a funding gap, a funded return and a floored exit', ()
   assert.equal(distressed.exit.funded_moic, 0);
 });
 
+test('a deal may close after the accounts it is priced on', () => {
+  const atClose = sa.evaluateLbo(model(), request(commit(320)));
+  const later = sa.evaluateLbo(
+    model(),
+    request((document) => {
+      commit(320)(document);
+      document.cut.as_of = '2026-04-15';
+      document.funding.date = '2026-04-15';
+    })
+  );
+  assert.equal(later.entry_date, '2026-04-15');
+  assert.deepEqual(later.entry_enterprise_value, atClose.entry_enterprise_value);
+  assert.equal(later.exit.funded_moic, 2.125);
+  // The same money over a shorter holding period is a higher rate.
+  assert.ok(later.exit.funded_irr > atClose.exit.funded_irr);
+});
+
 test('evaluateLbo takes the model and the request as objects or JSON text', () => {
   const fromObjects = sa.evaluateLbo(model(), request(commit(320)));
   const fromText = sa.evaluateLbo(JSON.stringify(model()), JSON.stringify(request(commit(320))));
@@ -100,7 +117,17 @@ test('evaluateLbo refuses a request or model outside the dated contract', () => 
       (document) => {
         document.exit_valuation_date = '2028-12-30';
       },
-      /must close on the matching actual entry or projected exit date/,
+      /exit earnings period must be a projected period that closes on the exit date/,
+    ],
+    [
+      'entry before the accounts close',
+      undefined,
+      (document) => {
+        document.cut.as_of = '2025-12-30';
+        document.cut.observed_through = '2025-12-30';
+        document.funding.date = '2025-12-30';
+      },
+      /entry earnings period must be an actual period that closed on or before the entry date/,
     ],
     [
       'no source snapshot',

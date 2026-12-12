@@ -312,7 +312,11 @@ impl LboFundingResult {
 pub struct LboEarnings {
     /// Exact node name supplying the elected earnings amount in transaction currency.
     pub node: String,
-    /// Existing statement period containing the closing observation.
+    /// Statement period the earnings are read from. At entry, an actual
+    /// period whose last day is on or before the entry date: the deal may
+    /// close any time after the accounts it is priced on, and no limit is
+    /// set on that gap. At exit, the projected period whose last day is the
+    /// exit date.
     pub period: PeriodId,
     /// Price divided by earnings, in positive multiple turns.
     pub multiple: DecimalWire,
@@ -326,7 +330,8 @@ pub struct LboEarnings {
 pub enum LboEarningsBasis {
     /// Use one authored observation that already reflects the multiple's basis.
     AsObserved,
-    /// Sum twelve contiguous months of additive statement earnings.
+    /// Sum twelve contiguous months of additive statement earnings ending
+    /// at the close of the selected period, not at the entry date.
     TrailingAdditive,
 }
 
@@ -354,9 +359,18 @@ impl LboEarnings {
                     self.period
                 ))
             })?;
-        if period.end.previous_day() != Some(date) || period.is_actual != entry {
+        let close = period.end.previous_day();
+        if entry {
+            // A deal closes on or after the last day of the accounts it is
+            // priced on: those accounts are published after their close.
+            if !period.is_actual || !close.is_some_and(|close| close <= date) {
+                return Err(Error::invalid_input(
+                    "LBO entry earnings period must be an actual period that closed on or before the entry date",
+                ));
+            }
+        } else if period.is_actual || close != Some(date) {
             return Err(Error::invalid_input(
-                "LBO earnings period must close on the matching actual entry or projected exit date",
+                "LBO exit earnings period must be a projected period that closes on the exit date",
             ));
         }
         let earnings = match self.basis {
@@ -452,7 +466,10 @@ pub struct LboRequest {
     /// Exit date in the verified projected statement.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub exit_valuation_date: Date,
-    /// Earnings basis and matching purchase multiple on the entry date.
+    /// Earnings basis and matching purchase multiple at entry. The period
+    /// is the latest actual accounts the deal is priced on: it closed on or
+    /// before the entry date (`cut.as_of`) and its figures were published
+    /// by `cut.observed_through`.
     pub entry: LboEarnings,
     /// Date, actual closing uses and named admissible cash sources.
     pub funding: LboFunding,
@@ -465,6 +482,9 @@ pub struct LboRequest {
     pub exit_claims_node: Option<String>,
     /// Optional statement node holding dated interim sponsor equity distributions
     /// (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
+    /// Each period's amount is one flow dated at the period's last day; a
+    /// period that contains the entry date counts in full, so the node must
+    /// hold only what the sponsor receives after entry.
     /// Mutually exclusive with `include_waterfall_equity_distributions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interim_distributions_node: Option<String>,
@@ -1177,6 +1197,106 @@ mod funding_tests {
 
         // Mutually exclusive distribution sources must be rejected.
         request.include_waterfall_equity_distributions = true;
+        assert!(evaluate_lbo(&model, &request, None).is_err());
+        request.include_waterfall_equity_distributions = false;
+
+        // Entry inside 2026: that period's distribution is one flow at its
+        // close, counted once and in full.
+        let entry = date!(2026 - 04 - 15);
+        request.cut.as_of = entry;
+        request.funding.date = entry;
+        let later = evaluate_lbo(&model, &request, None).unwrap();
+        assert!((later.exit.funded_moic.unwrap() - 780.0 / 320.0).abs() < 1e-12);
+        let expected_irr = finstack_quant_core::cashflow::xirr(&[
+            (entry, -320.0),
+            (date!(2026 - 12 - 31), 40.0),
+            (date!(2027 - 12 - 31), 60.0),
+            (date!(2028 - 12 - 31), 680.0),
+        ])
+        .unwrap();
+        assert!((later.exit.funded_irr.unwrap() - expected_irr).abs() < 1e-10);
+    }
+
+    fn enter_on(request: &mut LboRequest, entry: Date) {
+        request.cut.as_of = entry;
+        request.funding.date = entry;
+    }
+
+    #[test]
+    fn a_deal_may_close_after_the_accounts_it_is_priced_on() {
+        use time::macros::date;
+
+        let (model, mut request) = checked_example();
+        let at_close = evaluate_lbo(&model, &request, None).unwrap();
+
+        // The accounts stay published on 31 December 2025; the deal closes
+        // in April 2026 on the same earnings and the same exit.
+        enter_on(&mut request, date!(2026 - 04 - 15));
+        let later = evaluate_lbo(&model, &request, None).unwrap();
+        assert_eq!(later.entry_date, date!(2026 - 04 - 15));
+        assert_eq!(later.entry_earnings, at_close.entry_earnings);
+        assert_eq!(
+            later.entry_enterprise_value,
+            at_close.entry_enterprise_value
+        );
+        assert_eq!(later.exit.sponsor_proceeds, at_close.exit.sponsor_proceeds);
+        assert_eq!(later.exit.funded_moic, at_close.exit.funded_moic);
+        // The same money over a shorter holding period is a higher rate.
+        assert!(later.exit.funded_irr.unwrap() > at_close.exit.funded_irr.unwrap());
+    }
+
+    #[test]
+    fn the_entry_period_is_an_actual_period_closed_and_published_by_entry() {
+        use time::macros::date;
+
+        let entry_rule = "LBO entry earnings period must be an actual period that closed on or before the entry date";
+        let message = |model: &FinancialModelSpec, request: &LboRequest| {
+            evaluate_lbo(model, request, None).unwrap_err().to_string()
+        };
+
+        // Entry before the period closes, on figures dated earlier still.
+        let (mut model, mut request) = checked_example();
+        let mid_year = date!(2025 - 06 - 30);
+        for node in model.nodes.values_mut() {
+            for published in node.availability_dates.values_mut() {
+                *published = mid_year;
+            }
+        }
+        enter_on(&mut request, mid_year);
+        request.cut.observed_through = mid_year;
+        assert!(message(&model, &request).contains(entry_rule));
+
+        // A forecast period cannot price the entry.
+        let (model, mut request) = checked_example();
+        request.entry.period = PeriodId::annual(2026).unwrap();
+        enter_on(&mut request, date!(2026 - 12 - 31));
+        assert!(message(&model, &request).contains(entry_rule));
+
+        // Accounts published after the observation cutoff are not read: the
+        // entry does not fall back to anything else.
+        let (model, mut request) = checked_example();
+        enter_on(&mut request, date!(2026 - 04 - 15));
+        request.cut.observed_through = date!(2025 - 12 - 30);
+        assert!(evaluate_lbo(&model, &request, None).is_err());
+    }
+
+    #[test]
+    fn the_exit_period_is_the_projected_period_closing_on_the_exit_date() {
+        use time::macros::date;
+
+        let exit_rule =
+            "LBO exit earnings period must be a projected period that closes on the exit date";
+        let (model, mut request) = checked_example();
+        request.exit_valuation_date = date!(2028 - 06 - 30);
+        let error = evaluate_lbo(&model, &request, None).unwrap_err();
+        assert!(error.to_string().contains(exit_rule));
+
+        // An actual period cannot be the exit, even when it closes on the date.
+        let (model, mut request) = checked_example();
+        enter_on(&mut request, date!(2025 - 06 - 30));
+        request.exit.period = PeriodId::annual(2025).unwrap();
+        request.exit_valuation_date = date!(2025 - 12 - 31);
+        request.cut.observed_through = date!(2025 - 06 - 30);
         assert!(evaluate_lbo(&model, &request, None).is_err());
     }
 }

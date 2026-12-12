@@ -9964,10 +9964,10 @@ export interface StatementsAnalyticsNamespace {
   /**
    * Reconstruct a dated leveraged acquisition and calculate qualified exit returns.
    * @param model - Identified statement model containing admitted actuals and projected exit observations.
-   * @param request - Closing uses, cash sources, exit assumptions and elected check suite.
+   * @param request - Closing uses, cash sources, exit assumptions and elected check suite. The entry date is `cut.as_of`; the entry earnings come from an actual period that closed on or before it and was published by `cut.observed_through`, with no limit on the gap. The exit earnings come from the projected period closing on the exit date.
    * @param market - Market data for any instruments linked to statement observations.
    * @returns Reconciled sources and uses, signed exit bridge and any supportable sponsor returns.
-   * @throws If dates, dates of observation, monetary inputs, source data or required checks are invalid.
+   * @throws If dates, dates of observation, monetary inputs, source data or required checks are invalid: among them an entry period that is not an actual period closed on or before the entry date, entry figures published after the observation cutoff, and an exit period that does not close on the exit date.
    */
   readonly evaluateLbo: typeof wasm.evaluateLbo;
   /**

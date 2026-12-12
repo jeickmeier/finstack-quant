@@ -95,7 +95,7 @@ fn source() -> SourceTable {
 
 fn mapping() -> SourceMapping {
     SourceMapping::from_json_str(
-        r#"{ "taxonomy": "corporate", "currency": "USD", "available_on": "2025-12-31",
+        r#"{ "taxonomy": "corporate", "currency": "USD", "available_on": "2026-03-31",
              "columns": [ { "header": "FY24", "period": "2024", "available_on": "2025-03-31" },
                           { "header": "FY25", "period": "2025" },
                           { "header": "FY26", "period": "2026" }, { "header": "FY27", "period": "2027" } ],
@@ -230,7 +230,9 @@ fn a_mapped_borrower_runs_every_consumer_with_no_node_argument() {
         -4.336 - 4.513 * (95.0 / 905.0) + 5.679 * (565.0 / 905.0) + 0.004 * (385.0 / 85.0);
     assert!((score.score - expected).abs() < 1e-12);
 
-    let close = date!(2025 - 12 - 31);
+    // The FY25 accounts were published on 31 March 2026; the deal closes two
+    // weeks later, priced on them.
+    let entry = date!(2026 - 04 - 15);
     let earnings = |period, multiple: i64| LboEarnings {
         node: "ebitda".into(),
         period,
@@ -239,14 +241,14 @@ fn a_mapped_borrower_runs_every_consumer_with_no_node_argument() {
     };
     let request = LboRequest {
         cut: StatementValuationCut {
-            as_of: close,
-            observed_through: close,
+            as_of: entry,
+            observed_through: date!(2026 - 03 - 31),
             currency: Currency::USD,
         },
         exit_valuation_date: date!(2027 - 12 - 31),
         entry: earnings(year(2025), 8),
         funding: LboFunding {
-            date: close,
+            date: entry,
             acquisition: LboAcquisition::CashFreeDebtFree,
             transaction_fees: usd(20.0),
             closing_credits: usd(0.0),
@@ -265,5 +267,11 @@ fn a_mapped_borrower_runs_every_consumer_with_no_node_argument() {
     };
     let lbo = evaluate_lbo(&model, &request, None).expect("lbo");
     // Exit value of 9 x 260, less debt of 440, plus cash of 190.
+    assert_eq!(lbo.entry_earnings, usd(220.0));
     assert_eq!(lbo.exit.common_equity_residual, usd(2090.0));
+
+    // The day before publication the accounts cannot price a deal.
+    let mut early = request;
+    early.cut.observed_through = date!(2026 - 03 - 30);
+    assert!(evaluate_lbo(&model, &early, None).is_err());
 }
