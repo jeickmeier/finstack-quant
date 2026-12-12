@@ -751,7 +751,7 @@ reconciliation with the required sponsor cash and any funding gap, an exit
 bridge with a signed residual and sponsor proceeds floored at zero, and a
 sized and a funded MOIC. The 0.11 evaluator of the same name is removed from
 Rust, Python and WASM, with `LboConfig`, `LboTranche`, the old `LboResult`
-and the `lbo_config` schema. `LboCheckMappings` stays.
+and the `lbo_config` schema. `LboCheckMappings` is now `LboCheckPolicies`.
 
 `evaluate_lbo`, `LboResult` and the schema id `lbo_result` keep their 0.11
 names with a different shape. An old call fails; it is never valued. Python
@@ -766,8 +766,8 @@ Request fields, 0.11 `LboConfig` → `LboRequest`:
 - `exit_multiple`, `exit_metric_node`, `exit_period` → `exit: {multiple, node, period, basis}`
 - `transaction_fees` (number) → `funding.transaction_fees` (money)
 - `sources: [{name, amount}]` → `funding.debt: [{name, cash_proceeds, opening_face}]`
-- `exit_net_debt_node` → `exit_debt_node` and `exit_cash_node`; net debt is debt less cash. `exit_claims_node` is optional
-- `check_mappings` → `checks: {suite: {kind: "lbo", mappings}, required}`
+- `exit_net_debt_node` is removed: the exit reads the standard items `total_debt` and `cash`, and net debt is debt less cash. `exit_claims_node` is optional
+- `check_mappings` → `checks: {suite: {kind: "lbo", policies}, required}`
 
 Inputs the old config did not have, which a caller must now supply:
 
@@ -794,7 +794,7 @@ Result fields, 0.11 `LboResult` → `LboResult`:
 
 The request can run the LBO model check suite. `checks.suite` is a tagged
 choice: `{"kind": "spec", "spec": {<CheckSuiteSpec>}}` for an explicit suite,
-or `{"kind": "lbo", "mappings": {"three_statement": .., "credit": ..}}` for
+or `{"kind": "lbo", "policies": {"three_statement": .., "credit": ..}}` for
 the three-statement and credit checks that the 0.11 `check_mappings` ran.
 `required` gates either: a required suite that does not pass is an error. On
 a model with the same values, the check report is the one the 0.11 evaluator
@@ -1070,10 +1070,9 @@ floats) instead of a serde parse error.
 
 - Python `NodeSpec("revenue", NodeType.value(), values=[("2025Q1", 1.0)], rollup="sum")` → `NodeSpec(node_id="revenue", node_type=NodeType.value(), values={"2025Q1": 1.0}, rollup="sum")`: `values` is the wire mapping (period id → float or `Money`), not a list of pairs or a `pd.Series`; the Rust fields `availability_dates`, `value_type` and `meta` are keywords too
 
-### Statements analytics: the mapping, filter, ECL and real-estate data classes are keyword-only
+### Statements analytics: the check policy, filter, ECL and real-estate data classes are keyword-only
 
-- Python `ThreeStatementMapping("cash", "re", "ni", ["assets"], ["liabilities"], ["equity"])` → `ThreeStatementMapping(cash_node="cash", retained_earnings_node="re", net_income_node="ni", assets_nodes=["assets"], liabilities_nodes=["liabilities"], equity_nodes=["equity"])`
-- Python `CreditMapping("total_debt", "ebitda", "interest_expense")` → `CreditMapping(debt_node="total_debt", ebitda_node="ebitda", interest_expense_node="interest_expense")`
+- Python `ThreeStatementMapping` and `CreditMapping` are replaced by `ThreeStatementPolicy` and `CreditPolicy`, which are keyword-only and name no node: `ThreeStatementPolicy(opening_cash=..., opening_retained_earnings=..., config=...)`, `CreditPolicy(leverage_warn=..., coverage_min_warn=..., config=...)`
 - Python `PeerFilter(...)`, `QualitativeFlags(...)`, `PropertyTemplateNodes(...)`: keyword calls unchanged; positional calls and unknown keywords are rejected; `PropertyTemplateNodes(rent_roll=None)` is rejected (omit it for the default)
 - Python `StagingConfig(...)`: keyword calls unchanged, except `None` for a field other than `pd_delta_relative` (`StagingConfig(pd_delta_absolute=None)`) is rejected: omit the keyword for the Rust default
 - `StagingConfig` JSON (Rust `from_json`, Python `from_json`, WASM `classifyStage`): an omitted field now takes `StagingConfig::default()`. For `pd_delta_relative` that changes the meaning of an omitted key from "relative SICR trigger disabled" to the documented default `2.0`; pass `"pd_delta_relative": null` to disable it
@@ -2326,9 +2325,9 @@ STATEMENTS-CONTRACTS-010, -011 and -012. **Breaking.**
 - **Openings.** `cash_reconciliation` and `retained_earnings_reconciliation`
   need `opening_balance: {"date", "value"}` dated at the first period start,
   and reconcile every period including the first (they used to start in the
-  second). `ThreeStatementMapping` takes `opening_cash` and
-  `opening_retained_earnings`; without them the suite leaves that
-  roll-forward out.
+  second). `ThreeStatementPolicy` takes `opening_cash` and
+  `opening_retained_earnings`; without them the suite lists that
+  roll-forward as unevaluated.
 - **Cash adjustments.** `cash_reconciliation.adjustment_nodes` lists signed
   FX and cash-scope adjustments.
 - **Rejected as configuration errors.** An unknown node, an account listed
