@@ -2623,7 +2623,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
             "type_name": "SourceMapping",
             "kind": "input",
-            "bytes": 30617
+            "bytes": 32803
           },
           {
             "path": "schemas/statements/1/source_table.schema.json",
@@ -5916,7 +5916,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
             "type_name": "SourceMapping",
             "kind": "input",
-            "bytes": 30617
+            "bytes": 32803
           },
           {
             "domain": "statements",

@@ -4001,6 +4001,7 @@
       "statementResultToTableWide",
       "statementResultWarningCount",
       "taxonomyBuiltinIds",
+      "taxonomyChecks",
       "taxonomyLoad",
       "validateCapitalStructureSpecJson",
       "validateCheckSuiteSpecJson",
@@ -4130,6 +4131,9 @@
     "kind": "function"
   },
   "statements.parseFormula": {
+    "kind": "function"
+  },
+  "statements.taxonomyChecks": {
     "kind": "function"
   },
   "statements.parseAndCompile": {

@@ -102,7 +102,9 @@ fn a_parsed_three_statement_document_imports() {
     assert_eq!(revenue_row.name.as_deref(), Some("Revenue¹"));
     assert_eq!(
         revenue_row.meta["source"],
-        serde_json::json!({ "label": "Revenue¹", "section": "income", "row": 1 })
+        serde_json::json!({
+            "label": "Revenue¹", "section": "income", "row": 1, "tolerance": 1000.0
+        })
     );
 
     // Percentages are fractions, unscaled, on rows that state a scalar unit.
@@ -160,7 +162,9 @@ fn cumulative_columns_land_on_sibling_nodes() {
     assert_eq!(ytd.rollup, Some(RollupMethod::PeriodEnd));
     assert_eq!(
         ytd.meta["source"],
-        serde_json::json!({ "label": "Revenue¹", "section": "income", "row": 1, "basis": "ytd" })
+        serde_json::json!({
+            "label": "Revenue¹", "section": "income", "row": 1, "basis": "ytd", "tolerance": 1000.0
+        })
     );
     // No empty sibling: headcount has no cumulative cell.
     assert!(!model.has_node("src.income.headcount_period_end.ytd"));

@@ -2045,6 +2045,30 @@ class TaxonomyItem(TypedDict):
     Statement the item is reported on.
     """
 
+class TotalChild1(TypedDict):
+    """
+    A row of the total's section with an occurrence or a sign.
+    """
+
+    occurrence: NotRequired[int]
+    """
+    Which row of that label within the section, counted from 1.
+    """
+    sign: NotRequired[int]
+    """
+    `1` adds the child to the sum and `-1` subtracts it.
+    """
+    source: str
+    """
+    The child's label, compared after [`fold_label`].
+    """
+
+TotalChild: TypeAlias = str | TotalChild1
+"""
+One row a total row is the total of: its label, or the label with an
+occurrence or a sign.
+"""
+
 UnavailableReason: TypeAlias = Literal[
     "missing_mask",
     "hidden_by_cutoff",
@@ -2470,6 +2494,13 @@ class MappedRow(TypedDict):
     for such a row, because it sets how the line rolls up; a mapped row
     takes the kind of its item.
     """
+    no_tie_out: NotRequired[str | None]
+    """
+    Why the item this row is mapped to is not compared with its
+    derivation, for an adjusted figure or one that includes a line with
+    no standard item. Only with `to`. The exemption and its reason are
+    listed with the tie-outs.
+    """
     occurrence: NotRequired[int]
     """
     Which row of that label within the section, counted from 1 over
@@ -2500,6 +2531,11 @@ class MappedRow(TypedDict):
     """
     Taxonomy item the row is part of. Several rows with one target sum
     into it.
+    """
+    total_of: NotRequired[list[TotalChild]]
+    """
+    The rows of the same section this row is the reported total of. A
+    tie-out compares the row with their signed sum in every period.
     """
     unit: NotRequired[RowUnit | None]
     """
@@ -2930,6 +2966,13 @@ class SourceMappingDict(TypedDict):
     """
     Identifier of the taxonomy the `to` targets belong to (for example
     `"corporate"`).
+    """
+    tie_out_tolerance: NotRequired[float | None]
+    """
+    How far a tie-out may be off, in units of the document as reported
+    (`1` in a document in thousands allows one thousand; a row's own
+    `scale` applies to its rows). Absent means `1`, which covers lines
+    rounded to the reported unit.
     """
 
 class TaxonomyDict(TypedDict):
@@ -3712,6 +3755,7 @@ __all__ = [
     "ThresholdToggle",
     "TimeSeriesParams",
     "ToggleExerciseModel",
+    "TotalChild",
     "UnavailableReason",
     "UnitType",
     "UpfrontFee",

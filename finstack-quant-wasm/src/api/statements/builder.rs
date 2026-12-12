@@ -540,7 +540,9 @@ impl JsModelBuilder {
     /// holding the reported figures times the scale, named with the
     /// borrower's label and carrying its position in `meta.source`. The
     /// reported sign stays on the `src.*` node; the mapping's `sign` is
-    /// applied where the row enters its item.
+    /// applied where the row enters its item. `meta.source` also records
+    /// what `statements.taxonomyChecks` ties out: the tolerance in units, a
+    /// total row's `total_of` children and a `no_tie_out` reason.
     ///
     /// A column the mapping gives the basis `"ytd"` or `"ltm"` does not enter
     /// that series. Its figures land on a sibling value node,

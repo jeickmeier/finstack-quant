@@ -98,7 +98,9 @@ fn a_foreign_table_in_thousands_gives_standard_items_and_margins() {
     assert_eq!(sales.rollup, Some(RollupMethod::Sum));
     assert_eq!(
         sales.meta.get("source"),
-        Some(&serde_json::json!({ "label": "Total net sales", "section": "income", "row": 1 }))
+        Some(&serde_json::json!({
+            "label": "Total net sales", "section": "income", "row": 1, "tolerance": 1000.0
+        }))
     );
     let formula = |node: &str| {
         model

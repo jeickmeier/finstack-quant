@@ -54,6 +54,7 @@ mod table;
 
 pub use mapping::{
     ColumnBasis, DashMeaning, MappedColumn, MappedRow, NumberFormat, RowUnit, SourceMapping,
+    TotalChild,
 };
 pub(crate) use mapping::{ColumnKey, describe_row};
 pub(crate) use table::cell_is_blank;

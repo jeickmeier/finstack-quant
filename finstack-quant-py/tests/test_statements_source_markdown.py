@@ -74,7 +74,7 @@ def test_a_parsed_three_statement_document_imports() -> None:
     assert result.get_money("src.income.gross_margin", "2025Q2") is None
     revenue = model.get_node("src.income.revenue")
     assert revenue.name == "Revenue¹"
-    assert revenue.meta["source"] == {"label": "Revenue¹", "section": "income", "row": 1}
+    assert revenue.meta["source"] == {"label": "Revenue¹", "section": "income", "row": 1, "tolerance": 1000.0}
     for absent in ("src.income.operating_expenses", "src.cash_flow.net_income", "src.metrics.net_leverage"):
         assert not model.has_node(absent)
 
@@ -91,7 +91,13 @@ def test_cumulative_columns_land_on_sibling_nodes() -> None:
     assert result.get("revenue", "2025Q2") == 1_300_000.0
     ytd = model.get_node("src.income.revenue.ytd")
     assert ytd.name == "Revenue¹ (YTD)"
-    assert ytd.meta["source"] == {"label": "Revenue¹", "section": "income", "row": 1, "basis": "ytd"}
+    assert ytd.meta["source"] == {
+        "label": "Revenue¹",
+        "section": "income",
+        "row": 1,
+        "basis": "ytd",
+        "tolerance": 1000.0,
+    }
     assert not model.has_node("src.income.headcount_period_end.ytd")
 
     # The cash flow statement is reported year to date only.

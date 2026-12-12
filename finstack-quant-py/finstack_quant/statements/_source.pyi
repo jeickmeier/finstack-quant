@@ -364,6 +364,16 @@ class SourceMapping(_FactoryOnly):
     although the mapping has a currency (headcount, a share count, a
     percentage).
 
+    **Tie-outs.** ``total_of`` on a row lists the rows of its section it is
+    the reported total of: a label, or ``{"source", "occurrence", "sign"}``
+    for a repeated label or a row the total subtracts. Each child must be an
+    imported row of the total's unit and kind.
+    :func:`finstack_quant.statements.taxonomy_checks` compares the total
+    with their signed sum, and a mapped row with its item's derivation,
+    within ``tie_out_tolerance`` (in units of the document as reported;
+    ``1`` when absent). ``no_tie_out`` on a mapped row gives the reason its
+    item is not compared with its derivation, for an adjusted figure.
+
     Examples
     --------
     >>> from finstack_quant.statements import SourceMapping
@@ -403,6 +413,22 @@ class SourceMapping(_FactoryOnly):
         -------
         float
             The mapping's scale.
+        """
+        ...
+
+    @property
+    def tie_out_tolerance(self) -> float | None:
+        """
+        How far a tie-out may be off, in units of the document as reported.
+
+        ``1.0`` in a document in thousands allows one thousand. ``None``
+        when the mapping does not state it, which means ``1.0``. This
+        property does not raise.
+
+        Returns
+        -------
+        float | None
+            The stated tolerance, or ``None``.
         """
         ...
 
@@ -460,7 +486,8 @@ class SourceMapping(_FactoryOnly):
 
         Each entry is a mapping with ``source`` and ``section``, and, when
         they are not the defaults, ``occurrence``, ``to``, ``sign``,
-        ``scale``, ``kind``, ``unit`` and ``ignore``.
+        ``scale``, ``kind``, ``unit``, ``ignore``, ``total_of`` and
+        ``no_tie_out``.
 
         This property does not raise.
 
@@ -517,7 +544,11 @@ class SourceMapping(_FactoryOnly):
             zero, a row that does not set exactly one of ``to``, ``kind`` and
             ``ignore``, a sign other than ``1`` or ``-1`` or a sign on an
             unmapped row, a unit or scale on an ignored row, a blank ignore
-            reason, or two entries for one row.
+            reason, or two entries for one row; a tie-out tolerance that is
+            negative or not finite, ``total_of`` on an ignored row,
+            ``no_tie_out`` on a row with no ``to`` or with a blank reason, or
+            a ``total_of`` child that is the row itself, is listed twice, or
+            has an occurrence of zero or a sign other than ``1`` or ``-1``.
 
         Examples
         --------

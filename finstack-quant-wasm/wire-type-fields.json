@@ -4136,7 +4136,19 @@
   "ManagementFeeSpec": ["base", "rate"],
   "ManagementFeeType": [],
   "MappedColumn": ["basis", "column", "header", "ignore", "period", "section"],
-  "MappedRow": ["ignore", "kind", "occurrence", "scale", "section", "sign", "source", "to", "unit"],
+  "MappedRow": [
+    "ignore",
+    "kind",
+    "no_tie_out",
+    "occurrence",
+    "scale",
+    "section",
+    "sign",
+    "source",
+    "to",
+    "total_of",
+    "unit"
+  ],
   "MappingFinding": ["code", "item", "message", "rows"],
   "MappingReport": ["findings", "items", "metrics", "taxonomy", "unmapped"],
   "MappingRule": ["attribute_filter", "dependency_filter", "factor_id"],
@@ -6190,7 +6202,8 @@
     "rows",
     "scale",
     "sections",
-    "taxonomy"
+    "taxonomy",
+    "tie_out_tolerance"
   ],
   "SourceRow": ["cells", "label"],
   "SourceRowRef": ["label", "node", "row", "section"],
@@ -6608,6 +6621,7 @@
   "ToggleExerciseModel": [],
   "ToleranceConfig": ["generic_epsilon"],
   "TornadoEntry": ["downside", "parameter_id", "upside"],
+  "TotalChild": [],
   "TouchType": [],
   "TraceEntry": ["kind"],
   "TradeDirection": [],

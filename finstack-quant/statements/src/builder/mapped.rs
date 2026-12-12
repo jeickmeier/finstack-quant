@@ -179,6 +179,13 @@ struct CellReader<'a> {
     dashes: Vec<String>,
 }
 
+/// An imported row, as a total row's children are checked against it.
+struct KeptRow {
+    node_id: NodeId,
+    unit: NodeValueType,
+    rollup: Option<RollupMethod>,
+}
+
 impl CellReader<'_> {
     /// The figure of one cell in units, `None` for a cell with no
     /// observation or one recorded as a problem. `name` is the cell as an
@@ -239,6 +246,13 @@ impl ModelBuilder {
     /// `meta["source"]`. A reported sign is kept on the `src.*` node; the
     /// mapping's `sign` is applied where the row enters its item.
     ///
+    /// `meta["source"]` also records what
+    /// [`taxonomy_checks`](crate::checks::taxonomy_checks) ties out: the
+    /// tolerance in units (`mapping.tie_out_tolerance`, one reported unit
+    /// when absent, times the row's scale), a stated `"unit": "scalar"`,
+    /// the nodes and signs of a total row's `total_of` children, and a
+    /// `no_tie_out` reason.
+    ///
     /// A column the mapping gives the basis `ytd` or `ltm` does not enter
     /// that series. Its figures land on a sibling value node,
     /// `src.<section>.<label>.ytd` or `.ltm`, at the period the column ends
@@ -289,6 +303,8 @@ impl ModelBuilder {
     ///   with one period and basis;
     /// - a source row that holds a cell and is not listed, a mapping row the
     ///   table does not have, or a target that is not a taxonomy item;
+    /// - a `total_of` child that is not a row of the total's section, that
+    ///   the mapping ignores, or whose unit or kind differs from the total's;
     /// - a text cell that is not a number, a dash when the mapping states no
     ///   `dash`, or a percentage on a row that is not `scalar`;
     /// - two rows with one `src.*` id (a label equal to another label and
@@ -334,6 +350,9 @@ impl ModelBuilder {
         let mut imported: IndexMap<NodeId, NodeSpec> = IndexMap::new();
         let mut origin: IndexMap<NodeId, String> = IndexMap::new();
         let mut mapped: IndexMap<String, Vec<(i8, NodeId)>> = IndexMap::new();
+        // Every imported row by its key, for the children of a total row.
+        let mut kept: IndexMap<(String, String, u32), KeptRow> = IndexMap::new();
+        let tolerance = mapping.tie_out_tolerance.unwrap_or(1.0);
 
         for (section, section_name) in source.sections.iter().zip(&names) {
             let roles = columns.resolve(section, section_name, &plan_ids, &mut problems);
@@ -353,7 +372,7 @@ impl ModelBuilder {
                     }
                     continue;
                 };
-                used.insert(key);
+                used.insert(key.clone());
                 if rule.ignore.is_some() {
                     continue;
                 }
@@ -442,9 +461,25 @@ impl ModelBuilder {
                     if let Some(suffix) = basis.suffix() {
                         position["basis"] = suffix.into();
                     }
+                    position["tolerance"] =
+                        (tolerance * rule.scale.unwrap_or(mapping.scale).abs()).into();
+                    if rule.unit == Some(RowUnit::Scalar) {
+                        position["unit"] = "scalar".into();
+                    }
+                    if let Some(reason) = &rule.no_tie_out {
+                        position["no_tie_out"] = reason.as_str().into();
+                    }
                     node.meta.insert("source".to_string(), position);
                     imported.insert(id, node);
                 }
+                kept.insert(
+                    key,
+                    KeptRow {
+                        node_id: node_id.clone(),
+                        unit,
+                        rollup,
+                    },
+                );
                 if let Some(item) = item {
                     mapped
                         .entry(item.id.clone())
@@ -468,6 +503,39 @@ impl ModelBuilder {
                     "mapping row {} is not in the source table",
                     row.describe()
                 ));
+            }
+            let Some(total) = kept.get(&row.key()).filter(|_| !row.total_of.is_empty()) else {
+                continue;
+            };
+            let mut children = Vec::new();
+            for child in &row.total_of {
+                let (source, occurrence, sign) = child.parts();
+                let name = describe_row(source, &row.section, occurrence);
+                let key = (fold_label(&row.section), fold_label(source), occurrence);
+                match kept.get(&key) {
+                    None if used.contains(&key) => problems.push(format!(
+                        "total row {} names child {name}, which the mapping ignores",
+                        row.describe()
+                    )),
+                    None => problems.push(format!(
+                        "total row {} names child {name}, which is not a row of its section",
+                        row.describe()
+                    )),
+                    Some(child) if child.unit != total.unit || child.rollup != total.rollup => {
+                        problems.push(format!(
+                            "total row {} and its child {name} differ in unit or in kind",
+                            row.describe()
+                        ));
+                    }
+                    Some(child) => children
+                        .push(serde_json::json!({ "node": child.node_id.as_str(), "sign": sign })),
+                }
+            }
+            if let Some(position) = imported
+                .get_mut(&total.node_id)
+                .and_then(|node| node.meta.get_mut("source"))
+            {
+                position["total_of"] = children.into();
             }
         }
         problems.extend(reader.into_problems());

@@ -703,6 +703,27 @@ export type ItemStatus = "reported" | "derived" | "defined" | "no_data" | "missi
  */
 export type ItemKind = "flow" | "stock";
 /**
+ * One row a total row is the total of: its label, or the label with an
+ * occurrence or a sign.
+ */
+export type TotalChild =
+  | string
+  | {
+      /**
+       * Which row of that label within the section, counted from 1.
+       */
+      occurrence?: number;
+      /**
+       * `1` adds the child to the sum and `-1` subtracts it.
+       */
+      sign?: number;
+      /**
+       * The child's label, compared after [`fold_label`].
+       */
+      source: string;
+      [k: string]: unknown;
+    };
+/**
  * Unit of one row, where it differs from the mapping's.
  */
 export type RowUnit = "scalar";
@@ -2233,6 +2254,13 @@ export interface MappedRow {
    */
   kind?: ItemKind | null;
   /**
+   * Why the item this row is mapped to is not compared with its
+   * derivation, for an adjusted figure or one that includes a line with
+   * no standard item. Only with `to`. The exemption and its reason are
+   * listed with the tie-outs.
+   */
+  no_tie_out?: string | null;
+  /**
    * Which row of that label within the section, counted from 1 over
    * every row, for a label the section repeats (`"Other"`).
    */
@@ -2263,6 +2291,11 @@ export interface MappedRow {
    * into it.
    */
   to?: string | null;
+  /**
+   * The rows of the same section this row is the reported total of. A
+   * tie-out compares the row with their signed sum in every period.
+   */
+  total_of?: TotalChild[];
   /**
    * `scalar` imports this row as plain numbers although the mapping has a
    * currency, for a row that is not money (headcount, a share count, a
@@ -2874,6 +2907,13 @@ export interface SourceMapping {
    * `"corporate"`).
    */
   taxonomy: string;
+  /**
+   * How far a tie-out may be off, in units of the document as reported
+   * (`1` in a document in thousands allows one thousand; a row's own
+   * `scale` applies to its rows). Absent means `1`, which covers lines
+   * rounded to the reported unit.
+   */
+  tie_out_tolerance?: number | null;
 }
 /**
  * One reported row.

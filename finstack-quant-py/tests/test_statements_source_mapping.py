@@ -69,7 +69,7 @@ def test_a_foreign_table_in_thousands_gives_standard_items_and_margins() -> None
 
     sales = model.get_node("src.income.total_net_sales")
     assert sales.name == "Total net sales"
-    assert sales.meta["source"] == {"label": "Total net sales", "section": "income", "row": 1}
+    assert sales.meta["source"] == {"label": "Total net sales", "section": "income", "row": 1, "tolerance": 1000.0}
     assert model.get_node("cogs").formula_text == "-src.income.product_costs - src.income.service_costs"
     assert (
         model.get_node("ebitda").formula_text

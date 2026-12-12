@@ -42,6 +42,13 @@ pub struct SourceMapping {
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub sections: IndexMap<String, String>,
 
+    /// How far a tie-out may be off, in units of the document as reported
+    /// (`1` in a document in thousands allows one thousand; a row's own
+    /// `scale` applies to its rows). Absent means `1`, which covers lines
+    /// rounded to the reported unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tie_out_tolerance: Option<f64>,
+
     /// One entry per column: its period, or a reason to ignore it. Every
     /// column that holds a cell must be covered.
     pub columns: Vec<MappedColumn>,
@@ -196,6 +203,52 @@ pub struct MappedRow {
     /// cells are not read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ignore: Option<String>,
+
+    /// The rows of the same section this row is the reported total of. A
+    /// tie-out compares the row with their signed sum in every period.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub total_of: Vec<TotalChild>,
+
+    /// Why the item this row is mapped to is not compared with its
+    /// derivation, for an adjusted figure or one that includes a line with
+    /// no standard item. Only with `to`. The exemption and its reason are
+    /// listed with the tie-outs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_tie_out: Option<String>,
+}
+
+/// One row a total row is the total of: its label, or the label with an
+/// occurrence or a sign.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum TotalChild {
+    /// A row of the total's section, by label, added to the sum.
+    Label(String),
+    /// A row of the total's section with an occurrence or a sign.
+    Row {
+        /// The child's label, compared after [`fold_label`].
+        source: String,
+        /// Which row of that label within the section, counted from 1.
+        #[serde(default = "first_occurrence", skip_serializing_if = "is_first")]
+        occurrence: u32,
+        /// `1` adds the child to the sum and `-1` subtracts it.
+        #[serde(default = "positive_sign", skip_serializing_if = "is_positive")]
+        sign: i8,
+    },
+}
+
+impl TotalChild {
+    /// The child's label, occurrence and sign.
+    pub(crate) fn parts(&self) -> (&str, u32, i8) {
+        match self {
+            Self::Label(source) => (source, 1, 1),
+            Self::Row {
+                source,
+                occurrence,
+                sign,
+            } => (source, *occurrence, *sign),
+        }
+    }
 }
 
 /// Unit of one row, where it differs from the mapping's.
@@ -323,7 +376,8 @@ impl SourceMapping {
     ///
     /// Returns one invalid-input error listing every problem:
     ///
-    /// - a scale that is not finite or is zero;
+    /// - a scale that is not finite or is zero, or a tie-out tolerance that
+    ///   is not finite or is negative;
     /// - a section name with no letter or digit, or one two sections share;
     /// - no period column; a column entry that does not name its column by
     ///   exactly one of `header` and `section` with `column`, that does not
@@ -333,11 +387,21 @@ impl SourceMapping {
     /// - a row with no section, an occurrence of zero, a row that does not
     ///   set exactly one of `to`, `kind` and `ignore`, a sign other than `1`
     ///   or `-1` or a sign without `to`, a unit or scale on an ignored row,
-    ///   a blank ignore reason, or two entries for one row.
+    ///   a blank ignore reason, or two entries for one row;
+    /// - `total_of` on an ignored row, `no_tie_out` without `to` or with a
+    ///   blank reason, or a `total_of` child with an occurrence of zero or a sign
+    ///   other than `1` or `-1`, that is the row itself or that is listed
+    ///   twice.
     pub fn validate(&self) -> Result<()> {
         let mut problems = Vec::new();
         if !self.scale.is_finite() || self.scale == 0.0 {
             problems.push(format!("scale {} is not a nonzero number", self.scale));
+        }
+        if self
+            .tie_out_tolerance
+            .is_some_and(|tolerance| !tolerance.is_finite() || tolerance < 0.0)
+        {
+            problems.push("tie_out_tolerance is not a number of zero or more".to_string());
         }
         self.check_sections(&mut problems);
         self.check_columns(&mut problems);
@@ -462,6 +526,38 @@ impl SourceMapping {
                 .is_some_and(|reason| reason.trim().is_empty())
             {
                 problems.push(format!("row {name}: the ignore reason is blank"));
+            }
+            if row.ignore.is_some() && !row.total_of.is_empty() {
+                problems.push(format!("row {name}: an ignored row takes no total_of"));
+            }
+            if row.no_tie_out.is_some() && row.to.is_none() {
+                problems.push(format!(
+                    "row {name}: no_tie_out applies only to a mapped row"
+                ));
+            }
+            if row
+                .no_tie_out
+                .as_deref()
+                .is_some_and(|reason| reason.trim().is_empty())
+            {
+                problems.push(format!("row {name}: the no_tie_out reason is blank"));
+            }
+            let mut children = IndexSet::new();
+            for child in &row.total_of {
+                let (source, occurrence, sign) = child.parts();
+                let child_key = (fold_label(&row.section), fold_label(source), occurrence);
+                if occurrence == 0 || (sign != 1 && sign != -1) {
+                    problems.push(format!(
+                        "row {name}: total_of child '{source}' needs an occurrence from 1 and \
+                         a sign of 1 or -1"
+                    ));
+                } else if child_key == row.key() {
+                    problems.push(format!("row {name} is listed as its own total_of child"));
+                } else if !children.insert(child_key) {
+                    problems.push(format!(
+                        "row {name}: total_of lists child '{source}' more than once"
+                    ));
+                }
             }
             if !keys.insert(row.key()) {
                 problems.push(format!("row {name} is listed more than once"));

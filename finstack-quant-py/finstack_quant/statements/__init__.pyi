@@ -53,6 +53,7 @@ from finstack_quant.statements._checks import (
     CheckReport as CheckReport,
     CheckSuiteSpec as CheckSuiteSpec,
     FormulaCheckSpec as FormulaCheckSpec,
+    taxonomy_checks as taxonomy_checks,
 )
 from finstack_quant.statements._capital_structure import (
     CapitalStructureCashflows as CapitalStructureCashflows,
@@ -101,5 +102,6 @@ __all__ = [
     "normalize",
     "parse_and_compile",
     "parse_formula",
+    "taxonomy_checks",
     "schema",
 ]

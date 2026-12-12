@@ -75,7 +75,12 @@ test('a foreign table in thousands gives standard items and margins', () => {
 
   const sales = model.nodes['src.income.total_net_sales'];
   assert.equal(sales.name, 'Total net sales');
-  assert.deepEqual(sales.meta.source, { label: 'Total net sales', section: 'income', row: 1 });
+  assert.deepEqual(sales.meta.source, {
+    label: 'Total net sales',
+    section: 'income',
+    row: 1,
+    tolerance: 1000,
+  });
   assert.equal(
     model.nodes.cogs.formula_text,
     '-src.income.product_costs - src.income.service_costs'

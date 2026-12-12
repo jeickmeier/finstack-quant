@@ -1370,6 +1370,7 @@ public = [
     "normalize",
     "parse_and_compile",
     "parse_formula",
+    "taxonomy_checks",
 ]
 
 # The Python NodeSpec constructor is keyword-only and read by Rust as the

@@ -138,6 +138,7 @@ wire_methods!(
 py_getters!(PySourceMapping("SourceMapping", module = "finstack_quant.statements._source") |s| {
     taxonomy -> &str = &s.inner.taxonomy;
     scale -> f64 = s.inner.scale;
+    tie_out_tolerance -> Option<f64> = s.inner.tie_out_tolerance;
 });
 
 serde_getters!(

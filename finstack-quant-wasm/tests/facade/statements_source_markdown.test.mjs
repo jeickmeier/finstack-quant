@@ -110,7 +110,12 @@ test('a parsed three-statement document imports', () => {
   );
   const revenue = model.nodes['src.income.revenue'];
   assert.equal(revenue.name, 'Revenue¹');
-  assert.deepEqual(revenue.meta.source, { label: 'Revenue¹', section: 'income', row: 1 });
+  assert.deepEqual(revenue.meta.source, {
+    label: 'Revenue¹',
+    section: 'income',
+    row: 1,
+    tolerance: 1000,
+  });
   for (const absent of [
     'src.income.operating_expenses',
     'src.cash_flow.net_income',
@@ -137,6 +142,7 @@ test('cumulative columns land on sibling nodes', () => {
     label: 'Revenue¹',
     section: 'income',
     row: 1,
+    tolerance: 1000,
     basis: 'ytd',
   });
   assert.ok(!('src.income.headcount_period_end.ytd' in model.nodes));

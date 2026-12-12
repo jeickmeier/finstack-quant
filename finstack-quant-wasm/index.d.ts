@@ -9003,6 +9003,58 @@ export interface StatementsNamespace {
    */
   readonly parseFormula: typeof wasm.parseFormula;
   /**
+   * Build the tie-outs of a model imported through a source mapping.
+   *
+   * Every check compares a reported figure with what it should equal, within
+   * the tolerance the mapping stated (one reported unit by default): an item
+   * that is both reported and derivable against its derivation
+   * (`tie_out.derived.<item>`), a row the mapping marks `total_of` against
+   * the signed sum of its children (`tie_out.total.<row node>`), a
+   * year-to-date or twelve-month column against the discrete series
+   * (`tie_out.ytd.<row node>`, `tie_out.ltm.<row node>`), and the
+   * balance-sheet identity and cash roll-forward when the model has their
+   * items (on actual periods only). A period whose other side has no value
+   * is incomplete, never a pass. Run the suite with `statements_analytics.runChecks`.
+   * @param model - Built model. The checks are read from what `importMapped` and the taxonomy recorded in the nodes' `meta`, so a model that was not imported through a mapping gets the two identities at most.
+   * @returns Check-suite specification named `taxonomy_tie_outs`; its description lists every row the mapping exempts with `no_tie_out` and its reason, and each cumulative figure it could not compare.
+   * @throws `TypeError` when `model` cannot represent JSON, or `FinstackError` with kind `validation` when the model is malformed or a recorded row is no longer a node of it.
+   * @example
+   * ```typescript
+   * import { statements, statements_analytics } from "finstack-quant-wasm";
+   *
+   * const builder = new statements.ModelBuilder("borrower");
+   * builder.periods("2024..2024", "2024");
+   * builder.taxonomy(statements.taxonomyLoad("corporate"));
+   * builder.importMapped(
+   *   {
+   *     sections: [{
+   *       id: "balance",
+   *       headers: ["FY2024"],
+   *       rows: [
+   *         { label: "Cash", cells: [40] },
+   *         { label: "Receivables", cells: [60] },
+   *         { label: "Total current assets", cells: [180] },
+   *       ],
+   *     }],
+   *   },
+   *   {
+   *     taxonomy: "corporate",
+   *     columns: [{ header: "FY2024", period: "2024" }],
+   *     rows: [
+   *       { source: "Cash", section: "balance", to: "cash" },
+   *       { source: "Receivables", section: "balance", to: "accounts_receivable" },
+   *       { source: "Total current assets", section: "balance", to: "current_assets",
+   *         total_of: ["Cash", "Receivables"] },
+   *     ],
+   *   },
+   * );
+   * const model = builder.build();
+   * const report = statements_analytics.runChecks(model, statements.taxonomyChecks(model));
+   * console.log(report.results[0]?.outcome); // "fail"
+   * ```
+   */
+  readonly taxonomyChecks: typeof wasm.taxonomyChecks;
+  /**
    * Parse and compile a DSL formula, throwing if either step fails.
    *
    * Compilation lowers the AST onto the core expression engine and rejects

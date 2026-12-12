@@ -49,6 +49,22 @@
   gives a table per list. Python `ModelBuilder.coverage` returns
   `statements.MappingReport`; WASM `ModelBuilder.coverage` returns the
   report as a plain object of the schema-generated type.
+- `checks::taxonomy_checks(&model)` returns the tie-outs of a model imported
+  through a mapping as a `CheckSuiteSpec` of residual formula checks: a
+  reported item against its derivation (`tie_out.derived.<item>`), a total
+  row against its children (`tie_out.total.<row node>`), a year-to-date or
+  twelve-month column against the discrete series (`tie_out.ytd.<row node>`,
+  `tie_out.ltm.<row node>`), and the balance-sheet identity and cash
+  roll-forward when the model has their items. A period whose other side has
+  no value is incomplete, never a pass. Python `statements.taxonomy_checks`;
+  WASM `statements.taxonomyChecks`.
+- `SourceMapping` gains `tie_out_tolerance` (units of the document as
+  reported; one unit when absent) and, on a row, `total_of` (the rows of its
+  section it is the total of, by label or `{source, occurrence, sign}`) and
+  `no_tie_out` (the reason a mapped row's item is not compared with its
+  derivation). A `total_of` child must be an imported row of the total's
+  unit and kind. `meta["source"]` of an imported row also records its
+  tolerance in units, its `total_of` children and its `no_tie_out` reason.
 - A node the taxonomy stages at `build` records its source rows and its
   derivation in `meta["taxonomy"]`.
 - A taxonomy derivation is no longer attached where it would read its own

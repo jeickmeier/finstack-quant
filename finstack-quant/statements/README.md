@@ -290,6 +290,48 @@ let no_data = report.metrics.iter().filter(|m| m.status == MetricStatus::NoData)
   on a builder rebuilt with `from_spec` once the taxonomy is set again: a
   built item node records its rows and derivation in `meta["taxonomy"]`.
 
+A mapping can be wrong in ways no single cell shows: a missed sign flip, a
+wrong scale, a misread digit. `checks::taxonomy_checks(&model)` returns the
+tie-outs of a built model as a `CheckSuiteSpec` of residual formula checks,
+run like any other suite:
+
+```rust,no_run
+# use finstack_quant_statements::checks::taxonomy_checks;
+# use finstack_quant_statements::evaluator::ObservationCutoff;
+# use finstack_quant_statements::types::FinancialModelSpec;
+# fn example(model: &FinancialModelSpec) -> finstack_quant_statements::Result<()> {
+let suite = taxonomy_checks(model)?.resolve()?;
+let report = suite.run_model(model, &ObservationCutoff::FullSnapshot, None)?;
+for finding in report.findings() {
+    println!("{}: {}", finding.check_id, finding.message);
+}
+# Ok(())
+# }
+```
+
+- `tie_out.derived.<item>`: an item that is both reported and derivable,
+  against its derivation (reported gross profit against `revenue - cogs`).
+  A row the mapping gives `"no_tie_out": "<reason>"`, such as an adjusted
+  EBITDA, exempts its item; the suite's description lists each exemption.
+- `tie_out.total.<row node>`: a row the mapping gives
+  `"total_of": ["Cash", "Receivables", { "source": "Other", "occurrence": 2, "sign": -1 }]`,
+  against the signed sum of those rows of its section, also in a cumulative
+  column every child has. The finding names the row, its section and
+  position, and the period.
+- `tie_out.ytd.<row node>` and `tie_out.ltm.<row node>`: a cumulative column
+  against `ytd` or `ttm` of the discrete row for a flow, and against the
+  period-end figure for a balance. Rows of plain numbers are not compared.
+- `tie_out.balance_sheet` and `tie_out.cash_roll_forward`, when the model
+  has their items, on actual periods only.
+- The tolerance is `tie_out_tolerance` in units of the document as reported,
+  one unit when absent (one thousand in a document in thousands).
+- A check runs in the periods that hold its reported figure. Where the other
+  side has no value, such as a year with a quarter that is not reported, the
+  period is incomplete: not checkable, and never a pass.
+- Python `statements.taxonomy_checks(model)` with
+  `statements_analytics.run_checks`; WASM `statements.taxonomyChecks(model)`
+  with `statements_analytics.runChecks`.
+
 - Each imported row is a value node `src.<section>.<label>` (`src.income.total_net_sales`)
   holding the reported figure times the scale, with the borrower's label as
   its name and its position in `meta["source"]`. The reported sign stays on

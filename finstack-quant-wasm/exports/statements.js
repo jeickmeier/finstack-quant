@@ -32,6 +32,7 @@ export const statements = {
   statementResultToTableWide: wasm.statementResultToTableWide,
   financialModelContentHash: wasm.financialModelContentHash,
   parseFormula: wasm.parseFormula,
+  taxonomyChecks: wasm.taxonomyChecks,
   parseAndCompile: wasm.parseAndCompile,
   statementResultGet: wasm.statementResultGet,
   statementResultGetMoney: wasm.statementResultGetMoney,

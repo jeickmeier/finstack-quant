@@ -930,6 +930,13 @@
           ],
           "description": "Whether a row kept without a target is a flow or a balance. Required\nfor such a row, because it sets how the line rolls up; a mapped row\ntakes the kind of its item."
         },
+        "no_tie_out": {
+          "description": "Why the item this row is mapped to is not compared with its\nderivation, for an adjusted figure or one that includes a line with\nno standard item. Only with `to`. The exemption and its reason are\nlisted with the tie-outs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "occurrence": {
           "description": "Which row of that label within the section, counted from 1 over\nevery row, for a label the section repeats (`\"Other\"`).",
           "format": "uint32",
@@ -965,6 +972,13 @@
             "string",
             "null"
           ]
+        },
+        "total_of": {
+          "description": "The rows of the same section this row is the reported total of. A\ntie-out compares the row with their signed sum in every period.",
+          "items": {
+            "$ref": "#/$defs/TotalChild"
+          },
+          "type": "array"
         },
         "unit": {
           "anyOf": [
@@ -1008,6 +1022,41 @@
       "const": "scalar",
       "description": "Unit of one row, where it differs from the mapping's.",
       "type": "string"
+    },
+    "TotalChild": {
+      "anyOf": [
+        {
+          "description": "A row of the total's section, by label, added to the sum.",
+          "type": "string"
+        },
+        {
+          "description": "A row of the total's section with an occurrence or a sign.",
+          "properties": {
+            "occurrence": {
+              "description": "Which row of that label within the section, counted from 1.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sign": {
+              "description": "`1` adds the child to the sum and `-1` subtracts it.",
+              "format": "int8",
+              "maximum": 127,
+              "minimum": -128,
+              "type": "integer"
+            },
+            "source": {
+              "description": "The child's label, compared after [`fold_label`].",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "One row a total row is the total of: its label, or the label with an\noccurrence or a sign."
     }
   },
   "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
@@ -1143,6 +1192,14 @@
     "taxonomy": {
       "description": "Identifier of the taxonomy the `to` targets belong to (for example\n`\"corporate\"`).",
       "type": "string"
+    },
+    "tie_out_tolerance": {
+      "description": "How far a tie-out may be off, in units of the document as reported\n(`1` in a document in thousands allows one thousand; a row's own\n`scale` applies to its rows). Absent means `1`, which covers lines\nrounded to the reported unit.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     }
   },
   "required": [

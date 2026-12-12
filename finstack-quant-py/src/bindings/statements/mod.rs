@@ -91,6 +91,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "normalize",
             "parse_and_compile",
             "parse_formula",
+            "taxonomy_checks",
             "schema",
         ],
     )?;
