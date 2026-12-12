@@ -519,3 +519,115 @@ fn a_build_checks_identifiers_in_every_coalesce_argument() {
         .expect("formula");
     assert!(builder.build().is_err());
 }
+
+/// A mapping with a currency sets the model's currency, and a model already
+/// in another currency rejects the import unchanged.
+#[test]
+fn a_mapping_currency_becomes_the_model_currency() {
+    let mut imported = builder();
+    imported
+        .import_mapped(&income(), &income_mapping(r#""currency": "EUR","#))
+        .expect("import");
+    let model = imported.build().expect("model");
+    assert_eq!(model.meta.get("currency"), Some(&serde_json::json!("EUR")));
+
+    // No currency in the mapping leaves the model's currency alone.
+    let mut plain = builder();
+    plain.currency(Currency::USD);
+    plain
+        .import_mapped(&income(), &income_mapping(""))
+        .expect("import");
+    let model = plain.build().expect("model");
+    assert_eq!(model.meta.get("currency"), Some(&serde_json::json!("USD")));
+
+    let mut other = builder();
+    other.currency(Currency::USD);
+    let error = other
+        .import_mapped(&income(), &income_mapping(r#""currency": "EUR","#))
+        .expect_err("another currency")
+        .to_string();
+    assert!(
+        error.contains("the mapping is in EUR and the model's currency is \"USD\""),
+        "{error}"
+    );
+    // The rejected import added no node, so the same table imports afterwards.
+    other
+        .import_mapped(&income(), &income_mapping(r#""currency": "USD","#))
+        .expect("import after the rejection");
+}
+
+/// Every figure read is dated at the document's publication date, or at its
+/// column's own; a cell with no figure gets no date.
+#[test]
+fn a_publication_date_dates_every_figure_read() {
+    use time::macros::date;
+
+    let source = SourceTable::from_rows(
+        "income",
+        &["Q1 25", "Q2 25", "6M 25"],
+        &[
+            ("Sales", vec![Some(100.0), Some(110.0), Some(210.0)]),
+            ("Bookings", vec![Some(90.0), None, None]),
+        ],
+    )
+    .expect("valid table");
+    let mapping = |document_date: &str| {
+        SourceMapping::from_json_str(&format!(
+            r#"{{ "taxonomy": "corporate", {document_date}
+                  "columns": [ {{ "header": "Q1 25", "period": "2025Q1", "available_on": "2025-05-10" }},
+                               {{ "header": "Q2 25", "period": "2025Q2" }},
+                               {{ "header": "6M 25", "period": "2025Q2", "basis": "ytd" }} ],
+                  "rows": [ {{ "source": "Sales", "section": "income", "to": "revenue" }},
+                            {{ "source": "Bookings", "section": "income", "kind": "flow" }} ] }}"#
+        ))
+        .expect("valid mapping")
+    };
+    let dates = |document_date: &str, node: &str| {
+        let mut builder = builder();
+        builder
+            .import_mapped(&source, &mapping(document_date))
+            .expect("import");
+        let model = builder.build().expect("model");
+        let node = model.get_node(node).expect("imported node");
+        node.availability_dates
+            .iter()
+            .map(|(period, date)| (*period, *date))
+            .collect::<Vec<_>>()
+    };
+
+    let document = r#""available_on": "2025-08-14","#;
+    assert_eq!(
+        dates(document, "src.income.sales"),
+        [
+            (quarter(1), date!(2025 - 05 - 10)),
+            (quarter(2), date!(2025 - 08 - 14))
+        ]
+    );
+    // The cumulative sibling is dated; the blank cells of a sparse row are not.
+    assert_eq!(
+        dates(document, "src.income.sales.ytd"),
+        [(quarter(2), date!(2025 - 08 - 14))]
+    );
+    assert_eq!(
+        dates(document, "src.income.bookings"),
+        [(quarter(1), date!(2025 - 05 - 10))]
+    );
+    // With no document date, only the column that states one is dated.
+    assert_eq!(
+        dates("", "src.income.sales"),
+        [(quarter(1), date!(2025 - 05 - 10))]
+    );
+
+    let error = SourceMapping::from_json_str(
+        r#"{ "taxonomy": "corporate",
+             "columns": [ { "header": "Q1 25", "period": "2025Q1" },
+                          { "header": "Change", "ignore": "a comparison", "available_on": "2025-05-10" } ],
+             "rows": [ { "source": "Sales", "section": "income", "to": "revenue" } ] }"#,
+    )
+    .expect_err("a date on an ignored column")
+    .to_string();
+    assert!(
+        error.contains("'available_on' applies only to a period"),
+        "{error}"
+    );
+}

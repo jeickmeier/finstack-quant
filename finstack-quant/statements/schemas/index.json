@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_diff.schema.json",
-      "bytes": 11863,
+      "bytes": 12397,
       "kind": "output",
       "path": "schemas/statements/1/mapping_diff.schema.json",
       "summary": "How a newly reported table differs from a saved mapping: new and gone rows, columns and sections.",
@@ -164,7 +164,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
-      "bytes": 32803,
+      "bytes": 34086,
       "kind": "input",
       "path": "schemas/statements/1/source_mapping.schema.json",
       "summary": "How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.",

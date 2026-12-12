@@ -250,6 +250,23 @@ fn borrower_model() -> finstack_quant_statements::Result<FinancialModelSpec> {
 }
 ```
 
+The mapping also carries two facts of the document that the model needs:
+
+- `currency` makes every figure money and sets the model's currency. A model
+  already in another currency rejects the import.
+- `available_on` is the date the document was published. Every imported
+  figure takes it as its availability date, a prior-period comparative
+  included; a column's own `available_on` replaces it, for a table assembled
+  from several reports. An evaluation with an observation cutoff, which the
+  dated valuations use, needs a date on every actual figure and also a named
+  `source_snapshot`, which the builder sets.
+
+With a mapped model, the consumers in `finstack-quant-statements-analytics`
+(the pre-built check suites, `credit_assessment`, `score_statement` and the
+LBO exit bridge) read the standard items by id and take no node map. The
+notebook `04_statement_modeling/source_to_standard.ipynb` walks one report
+from parsed text to that analysis.
+
 `ModelBuilder::coverage(&registry)` then says what the model supports, as it
 stands and without changing it. It resolves a copy exactly as `build` does
 and returns a `MappingReport`:

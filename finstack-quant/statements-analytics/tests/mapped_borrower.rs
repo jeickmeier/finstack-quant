@@ -95,8 +95,9 @@ fn source() -> SourceTable {
 
 fn mapping() -> SourceMapping {
     SourceMapping::from_json_str(
-        r#"{ "taxonomy": "corporate", "currency": "USD",
-             "columns": [ { "header": "FY24", "period": "2024" }, { "header": "FY25", "period": "2025" },
+        r#"{ "taxonomy": "corporate", "currency": "USD", "available_on": "2025-12-31",
+             "columns": [ { "header": "FY24", "period": "2024", "available_on": "2025-03-31" },
+                          { "header": "FY25", "period": "2025" },
                           { "header": "FY26", "period": "2026" }, { "header": "FY27", "period": "2027" } ],
              "rows": [
                { "source": "Net sales", "section": "income", "to": "revenue" },
@@ -138,26 +139,12 @@ fn borrower() -> (FinancialModelSpec, StatementResult) {
     builder
         .taxonomy(Taxonomy::load("corporate").expect("bundled taxonomy"))
         .expect("taxonomy");
+    // A dated valuation needs the data set named; the mapping supplies the
+    // model's currency and the publication date of every figure.
     builder.source_snapshot("borrower-fy25-accounts");
-    // The valuations read the model currency from its metadata.
-    builder.with_meta("currency", serde_json::json!("USD"));
     builder
         .import_mapped(&source(), &mapping())
         .expect("import");
-    let imported = builder.build().expect("model");
-    // A dated valuation needs the publication date of every actual observation.
-    let published = [
-        (year(2024), date!(2025 - 03 - 31)),
-        (year(2025), date!(2025 - 12 - 31)),
-    ];
-    let mut builder = ModelBuilder::from_spec(imported.clone()).expect("builder");
-    for (id, node) in &imported.nodes {
-        if node.values.is_some() {
-            builder
-                .availability_dates(id.as_str(), &published)
-                .expect("dated node");
-        }
-    }
     let model = builder.build().expect("model");
     let results = Evaluator::new().evaluate(&model).expect("evaluation");
     (model, results)

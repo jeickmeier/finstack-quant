@@ -11,7 +11,7 @@ use crate::source::{
 };
 use crate::taxonomy::fold_label;
 use crate::types::{AmountOrScalar, NodeId, NodeSpec, NodeValueType, RollupMethod};
-use finstack_quant_core::dates::PeriodId;
+use finstack_quant_core::dates::{Date, PeriodId};
 use indexmap::{IndexMap, IndexSet};
 
 /// A label as one segment of a node id: folded, spaces as underscores, and
@@ -34,15 +34,19 @@ fn source_node_id(section: &str, label: &str, occurrence: u32) -> String {
     id
 }
 
-/// The period and basis of each column of `section`, `None` for a column
-/// that is ignored, empty or in error.
+/// What a period column reports: its period, its basis and the column's own
+/// publication date.
+type ColumnRole = (PeriodId, ColumnBasis, Option<Date>);
+
+/// The role of each column of `section`, `None` for a column that is
+/// ignored, empty or in error.
 fn resolve_columns(
     columns: &mut ColumnEntries<'_>,
     section: &SourceSection,
     name: &str,
     plan_ids: &IndexSet<PeriodId>,
     problems: &mut Vec<String>,
-) -> Vec<Option<(PeriodId, ColumnBasis)>> {
+) -> Vec<Option<ColumnRole>> {
     let folded = fold_label(name);
     let mut by_header: IndexMap<usize, usize> = IndexMap::new();
     let mut seen = IndexSet::new();
@@ -72,8 +76,8 @@ fn resolve_columns(
             .as_deref()
             // `SourceMapping::validate` has parsed every period.
             .and_then(|period| period.parse::<PeriodId>().ok())
-            .map(|period| (period, entry.basis));
-        if let Some((period, basis)) = role {
+            .map(|period| (period, entry.basis, entry.available_on));
+        if let Some((period, basis, _)) = role {
             if !plan_ids.contains(&period) {
                 problems.push(format!(
                     "{label} maps to {period}, which is not in the model timeline"
@@ -205,7 +209,11 @@ impl ModelBuilder {
     ///   `mapping.taxonomy` must name the builder's taxonomy. Figures are
     ///   multiplied by `mapping.scale` (or the row's own) and are money in
     ///   `mapping.currency` when it is given, plain numbers otherwise or for
-    ///   a row whose `unit` is `scalar`. A percentage cell (`12.3%`) is the
+    ///   a row whose `unit` is `scalar`. A mapping with a currency also sets
+    ///   it as the model's currency, as [`currency`](Self::currency) does.
+    ///   Each figure read takes its column's `available_on`, or else
+    ///   `mapping.available_on`, as its availability date, on the cumulative
+    ///   sibling nodes too; with neither, the figure is not dated. A percentage cell (`12.3%`) is the
     ///   fraction `0.123`, is never scaled, and is accepted only on a
     ///   `scalar` row.
     ///
@@ -216,6 +224,8 @@ impl ModelBuilder {
     /// not set. Returns one build error listing every other problem:
     ///
     /// - no taxonomy or a different one;
+    /// - a mapping currency that differs from the currency the model
+    ///   already has;
     /// - a section name the table does not have, or two sections with one
     ///   name;
     /// - a column that holds a cell and has no entry, a header entry that
@@ -336,10 +346,11 @@ impl ModelBuilder {
                     (Some(currency), None) => NodeValueType::Monetary { currency },
                     (_, Some(RowUnit::Scalar)) | (None, None) => NodeValueType::Scalar,
                 };
-                let mut series: IndexMap<ColumnBasis, IndexMap<PeriodId, AmountOrScalar>> =
-                    IndexMap::from([(ColumnBasis::Period, IndexMap::new())]);
+                // Each basis's figures, with the date each was published.
+                let mut series: IndexMap<ColumnBasis, (IndexMap<_, _>, IndexMap<_, _>)> =
+                    IndexMap::from([(ColumnBasis::Period, Default::default())]);
                 for (column, (role, cell)) in roles.iter().zip(&row.cells).enumerate() {
-                    let Some((period_id, basis)) = role else {
+                    let Some((period_id, basis, column_date)) = role else {
                         continue;
                     };
                     let cell_name = format!(
@@ -357,14 +368,18 @@ impl ModelBuilder {
                         }
                         NodeValueType::Scalar => AmountOrScalar::scalar(value),
                     };
-                    series.entry(*basis).or_default().insert(*period_id, amount);
+                    let (values, dates) = series.entry(*basis).or_default();
+                    values.insert(*period_id, amount);
+                    if let Some(date) = column_date.or(mapping.available_on) {
+                        dates.insert(*period_id, date);
+                    }
                 }
 
                 let rollup = item
                     .map(|item| item.kind)
                     .or(rule.kind)
                     .map(|kind| kind.rollup());
-                for (basis, values) in series {
+                for (basis, (values, dates)) in series {
                     let (id, label, rollup) = match basis.suffix() {
                         None => (node_id.clone(), row.label.clone(), rollup),
                         Some(suffix) => (
@@ -383,6 +398,7 @@ impl ModelBuilder {
                     // Stated, not inferred: a row reported only in cumulative
                     // columns has no observation to infer a unit from.
                     node.value_type = Some(unit);
+                    node.availability_dates = dates;
                     node.rollup = rollup;
                     let mut position = serde_json::json!({
                         "label": row.label,
@@ -470,6 +486,14 @@ impl ModelBuilder {
             }
         }
         problems.extend(reader.into_problems());
+        let currency = mapping.currency.map(|currency| currency.to_string());
+        if let (Some(mapped), Some(model)) = (&currency, self.meta.get("currency"))
+            && model.as_str() != Some(mapped)
+        {
+            problems.push(format!(
+                "the mapping is in {mapped} and the model's currency is {model}"
+            ));
+        }
         for item_id in mapped.keys() {
             if self.mapped_items.contains_key(item_id) {
                 problems.push(format!(
@@ -487,6 +511,9 @@ impl ModelBuilder {
 
         self.nodes.extend(imported);
         self.mapped_items.extend(mapped);
+        if let Some(currency) = currency {
+            self.meta.insert("currency".to_string(), currency.into());
+        }
         Ok(self)
     }
 }

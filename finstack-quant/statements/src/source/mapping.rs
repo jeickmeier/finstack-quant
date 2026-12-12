@@ -3,6 +3,7 @@
 use crate::error::{Error, Result};
 use crate::taxonomy::{ItemKind, fold_label};
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::Date;
 use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
 
@@ -22,9 +23,22 @@ pub struct SourceMapping {
 
     /// Currency of the reported figures. When given, every imported
     /// observation is money in this currency unless its row states
-    /// `"unit": "scalar"`; when absent, a plain number.
+    /// `"unit": "scalar"`, and the import sets it as the model's currency
+    /// (a model already in another currency rejects the import); when
+    /// absent, a plain number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub currency: Option<Currency>,
+
+    /// Date the document was published. Every imported figure takes it as
+    /// its availability date, so an evaluation with an observation cutoff
+    /// reads the figure only from this date on; a column's own
+    /// `available_on` replaces it for that column. A prior-period
+    /// comparative is dated here too: it is this document's figure. Absent,
+    /// the figures of a column without its own date are not dated, and an
+    /// evaluation with an observation cutoff rejects them in actual periods.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub available_on: Option<Date>,
 
     /// How a text cell writes a number. Numeric cells are not affected.
     #[serde(default, skip_serializing_if = "is_default_format")]
@@ -89,6 +103,13 @@ pub struct MappedColumn {
     /// What the column's figures cover. Only with `period`.
     #[serde(default, skip_serializing_if = "is_discrete")]
     pub basis: ColumnBasis,
+
+    /// Date this column's figures were published, in place of the mapping's
+    /// `available_on`: for a table assembled from several reports. Only with
+    /// `period`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub available_on: Option<Date>,
 
     /// Why the column is not imported (`"% change"`, a budget column). Its
     /// cells are not read.
@@ -476,6 +497,11 @@ impl SourceMapping {
             }
             if column.period.is_none() && column.basis != ColumnBasis::Period {
                 problems.push(format!("column {name}: a basis applies only to a period"));
+            }
+            if column.period.is_none() && column.available_on.is_some() {
+                problems.push(format!(
+                    "column {name}: 'available_on' applies only to a period"
+                ));
             }
             if column
                 .ignore

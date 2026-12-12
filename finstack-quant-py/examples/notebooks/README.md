@@ -230,6 +230,7 @@ Tear sheets that render these analytics live in `09_reporting/`.
 |------|--------|
 | `statement_modeling.ipynb` | `ModelBuilder`, `Evaluator`, DSL formulas, DataFrame export |
 | `statement_analytics.ipynb` | Sensitivity, tornado, variance, goal-seek, dependency tracing |
+| `source_to_standard.ipynb` | A borrower's parsed report to standard line items: `SourceTable`, `Taxonomy.suggest`, `SourceMapping`, coverage, credit analysis with no node map, next-year diff |
 
 Deep dives — `models/` (11): three-statement linked model, DCF from statement
 UFCF, debt waterfall and cash sweep, LBO sources and uses, credit ratios,

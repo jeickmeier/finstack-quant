@@ -845,6 +845,11 @@
         }
       ]
     },
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
     "ItemKind": {
       "description": "Whether a line item accumulates over a period or is a level at its end.",
       "oneOf": [
@@ -864,6 +869,17 @@
       "additionalProperties": false,
       "description": "What one column of the table is: a period, or ignored with a reason.\n\nThe column is named by `header`, or by `section` and `column` for a\nheader that is blank or repeats. Exactly one of `period` and `ignore` is\nset.",
       "properties": {
+        "available_on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Date this column's figures were published, in place of the mapping's\n`available_on`: for a table assembled from several reports. Only with\n`period`."
+        },
         "basis": {
           "$ref": "#/$defs/ColumnBasis",
           "description": "What the column's figures cover. Only with `period`."
@@ -1136,6 +1152,17 @@
     }
   ],
   "properties": {
+    "available_on": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DateWire"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Date the document was published. Every imported figure takes it as\nits availability date, so an evaluation with an observation cutoff\nreads the figure only from this date on; a column's own\n`available_on` replaces it for that column. A prior-period\ncomparative is dated here too: it is this document's figure. Absent,\nthe figures of a column without its own date are not dated, and an\nevaluation with an observation cutoff rejects them in actual periods."
+    },
     "columns": {
       "description": "One entry per column: its period, or a reason to ignore it. Every\ncolumn that holds a cell must be covered.",
       "items": {
@@ -1152,7 +1179,7 @@
           "type": "null"
         }
       ],
-      "description": "Currency of the reported figures. When given, every imported\nobservation is money in this currency unless its row states\n`\"unit\": \"scalar\"`; when absent, a plain number."
+      "description": "Currency of the reported figures. When given, every imported\nobservation is money in this currency unless its row states\n`\"unit\": \"scalar\"`, and the import sets it as the model's currency\n(a model already in another currency rejects the import); when\nabsent, a plain number."
     },
     "dash": {
       "anyOf": [

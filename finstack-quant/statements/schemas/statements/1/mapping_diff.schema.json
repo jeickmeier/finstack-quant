@@ -20,6 +20,11 @@
         }
       ]
     },
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
     "ItemKind": {
       "description": "Whether a line item accumulates over a period or is a level at its end.",
       "oneOf": [
@@ -39,6 +44,17 @@
       "additionalProperties": false,
       "description": "What one column of the table is: a period, or ignored with a reason.\n\nThe column is named by `header`, or by `section` and `column` for a\nheader that is blank or repeats. Exactly one of `period` and `ignore` is\nset.",
       "properties": {
+        "available_on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Date this column's figures were published, in place of the mapping's\n`available_on`: for a table assembled from several reports. Only with\n`period`."
+        },
         "basis": {
           "$ref": "#/$defs/ColumnBasis",
           "description": "What the column's figures cover. Only with `period`."

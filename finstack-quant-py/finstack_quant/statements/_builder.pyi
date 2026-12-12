@@ -930,6 +930,11 @@ class ModelBuilder:
         other, such as a forecast period. A node of the item's id that holds
         only a forecast keeps the forecast and takes the formula.
 
+        A mapping with a currency sets it as the model's currency, as
+        :meth:`currency` does. Each figure read takes its column's
+        ``available_on``, or else the mapping's, as its availability date, on
+        the cumulative sibling nodes too; with neither it is not dated.
+
         The model timeline and :meth:`taxonomy` must already be set. The
         import is atomic.
 
@@ -958,7 +963,8 @@ class ModelBuilder:
         ValueError
             If the timeline is not set or the builder was consumed. Otherwise
             one error lists every problem: no taxonomy or a different one; a
-            section name the table does not have, or two sections with one
+            mapping currency that differs from the currency the model already
+            has; a section name the table does not have, or two sections with one
             name; a column that holds a cell and has no entry, a header
             entry that names two columns of one section, a column entry the
             table does not have, a period outside the timeline, or two

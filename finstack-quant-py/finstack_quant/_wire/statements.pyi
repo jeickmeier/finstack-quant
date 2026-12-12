@@ -1160,6 +1160,12 @@ class MappedColumn(TypedDict):
     set.
     """
 
+    available_on: NotRequired[DateWire | None]
+    """
+    Date this column's figures were published, in place of the mapping's
+    `available_on`: for a table assembled from several reports. Only with
+    `period`.
+    """
     basis: NotRequired[ColumnBasis]
     """
     What the column's figures cover. Only with `period`.
@@ -3065,6 +3071,16 @@ class SourceMappingDict(TypedDict):
     How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.
     """
 
+    available_on: NotRequired[DateWire | None]
+    """
+    Date the document was published. Every imported figure takes it as
+    its availability date, so an evaluation with an observation cutoff
+    reads the figure only from this date on; a column's own
+    `available_on` replaces it for that column. A prior-period
+    comparative is dated here too: it is this document's figure. Absent,
+    the figures of a column without its own date are not dated, and an
+    evaluation with an observation cutoff rejects them in actual periods.
+    """
     columns: list[MappedColumn]
     """
     One entry per column: its period, or a reason to ignore it. Every
@@ -3074,7 +3090,9 @@ class SourceMappingDict(TypedDict):
     """
     Currency of the reported figures. When given, every imported
     observation is money in this currency unless its row states
-    `"unit": "scalar"`; when absent, a plain number.
+    `"unit": "scalar"`, and the import sets it as the model's currency
+    (a model already in another currency rejects the import); when
+    absent, a plain number.
     """
     dash: NotRequired[DashMeaning | None]
     """

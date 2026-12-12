@@ -72,6 +72,18 @@ Breaking changes (Rust, Python and WASM):
 
 ### Import a borrower's statements through a source mapping
 
+- `SourceMapping.available_on` is the date the document was published, and
+  `MappedColumn.available_on` replaces it for one period column.
+  `import_mapped` gives every figure it reads that availability date, on the
+  `.ytd` and `.ltm` sibling nodes too, so a mapped model runs an evaluation
+  with an observation cutoff without dating each node by hand. With neither date a figure is
+  not dated, as before. Python `SourceMapping.available_on`.
+- `import_mapped` sets the model's currency from `SourceMapping.currency`. A
+  model already in another currency rejects the import.
+- New notebook `04_statement_modeling/source_to_standard.ipynb`: a parsed
+  annual report through `Taxonomy.suggest`, a `SourceMapping`, the import and
+  its coverage report, the credit analysis with no node map, and
+  `SourceMapping.diff` on the next year's report.
 - New `statements::source`. `SourceTable` holds a borrower's statements as
   reported: sections of column headers and labelled rows of cells.
   `SourceTable::from_markdown` reads the pipe tables a document parser emits

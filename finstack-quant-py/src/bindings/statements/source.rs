@@ -148,6 +148,7 @@ serde_getters!(
     ) | s
         | {
             currency = &s.inner.currency;
+            available_on = &s.inner.available_on;
             sections = &s.inner.sections;
             columns = &s.inner.columns;
             rows = &s.inner.rows;

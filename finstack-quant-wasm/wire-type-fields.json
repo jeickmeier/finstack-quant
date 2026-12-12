@@ -4113,7 +4113,7 @@
   "ManagementFeeBase": [],
   "ManagementFeeSpec": ["base", "rate"],
   "ManagementFeeType": [],
-  "MappedColumn": ["basis", "column", "header", "ignore", "period", "section"],
+  "MappedColumn": ["available_on", "basis", "column", "header", "ignore", "period", "section"],
   "MappedRow": [
     "ignore",
     "kind",
@@ -6177,6 +6177,7 @@
   "SourceCell": [],
   "SourceLine": ["credit_part", "rates_part", "total"],
   "SourceMapping": [
+    "available_on",
     "columns",
     "currency",
     "dash",

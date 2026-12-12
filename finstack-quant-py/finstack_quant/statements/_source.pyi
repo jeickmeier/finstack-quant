@@ -324,8 +324,17 @@ class SourceMapping(_FactoryOnly):
         }
 
     **Figures.** ``scale`` (default ``1``) turns a reported figure into
-    units. With ``currency`` every observation is money in it; without, a
-    plain number.
+    units. With ``currency`` every observation is money in it, and the
+    import sets it as the model's currency (a model already in another
+    currency rejects the import); without, a plain number.
+
+    **Publication date.** ``available_on`` (``"2025-08-14"``) is the date
+    the document was published. Every imported figure takes it as its
+    availability date, a prior-period comparative included, so a dated
+    valuation reads the figure only from that date on. A column's own
+    ``available_on`` replaces it for that column, for a table assembled
+    from several reports. With neither, the figure is not dated, and an
+    evaluation with an observation cutoff rejects it in an actual period.
 
     **Text cells** (from :meth:`SourceTable.from_markdown`) are read
     strictly. ``number_format`` is ``"comma_dot"`` (``1,234.56``, the
@@ -350,7 +359,8 @@ class SourceMapping(_FactoryOnly):
     columns, from 1). A position wins over a header, and an entry with a
     section over one without. ``basis`` is ``"period"`` (default), ``"ytd"``
     or ``"ltm"``; a cumulative column is imported on the sibling node
-    ``<row id>.ytd`` or ``<row id>.ltm`` at the period it ends on.
+    ``<row id>.ytd`` or ``<row id>.ltm`` at the period it ends on. A
+    period column may state its own ``available_on``.
 
     **Rows.** A row is identified by ``section``, ``source`` (compared
     ignoring case, punctuation, spacing and footnote marks) and, for a label
@@ -497,6 +507,22 @@ class SourceMapping(_FactoryOnly):
         ...
 
     @property
+    def available_on(self) -> str | None:
+        """
+        Date the document was published.
+
+        Every imported figure takes it as its availability date unless its
+        column states its own. This property does not raise.
+
+        Returns
+        -------
+        str | None
+            ISO date (``"2025-08-14"``), or ``None`` when the mapping states
+            no document date.
+        """
+        ...
+
+    @property
     def sections(self) -> dict[str, str]:
         """
         Short names the mapping gives sections.
@@ -518,7 +544,8 @@ class SourceMapping(_FactoryOnly):
 
         Each entry is a mapping with ``header``, or ``section`` and
         ``column``; and ``period`` (with ``basis`` when it is ``"ytd"`` or
-        ``"ltm"``) or ``ignore``.
+        ``"ltm"``, and ``available_on`` when the column states its own
+        publication date) or ``ignore``.
 
         This property does not raise.
 

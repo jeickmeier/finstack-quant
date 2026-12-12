@@ -2546,7 +2546,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_diff.schema.json",
             "type_name": "MappingDiff",
             "kind": "output",
-            "bytes": 11863
+            "bytes": 12397
           },
           {
             "path": "schemas/statements/1/mapping_report.schema.json",
@@ -2637,7 +2637,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
             "type_name": "SourceMapping",
             "kind": "input",
-            "bytes": 32803
+            "bytes": 34086
           },
           {
             "path": "schemas/statements/1/source_table.schema.json",
@@ -5842,7 +5842,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_diff.schema.json",
             "type_name": "MappingDiff",
             "kind": "output",
-            "bytes": 11863
+            "bytes": 12397
           },
           {
             "domain": "statements",
@@ -5946,7 +5946,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
             "type_name": "SourceMapping",
             "kind": "input",
-            "bytes": 32803
+            "bytes": 34086
           },
           {
             "domain": "statements",

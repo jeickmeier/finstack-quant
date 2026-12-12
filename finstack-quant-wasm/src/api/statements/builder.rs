@@ -560,6 +560,11 @@ impl JsModelBuilder {
     /// forecast period. A node of the item's id that holds only a forecast
     /// keeps the forecast and takes the formula.
     ///
+    /// A mapping with a `currency` sets it as the model's currency. Each
+    /// figure read takes its column's `available_on`, or else the mapping's,
+    /// as its availability date, on the cumulative sibling nodes too; with
+    /// neither it is not dated.
+    ///
     /// Twin of Python `ModelBuilder.import_mapped` (Rust
     /// `ModelBuilder::import_mapped`). The timeline and `taxonomy` must
     /// already be set. The import is atomic: a failed call leaves the builder
@@ -567,7 +572,7 @@ impl JsModelBuilder {
     ///
     /// @param source - `SourceTable` holding the reported document (object or JSON), e.g. from `statements.sourceTableFromMarkdown` or `statements.sourceTableFromRows`. Every column and every row that holds a cell must be covered by `mapping`; a heading row or spacer column with no cell needs no entry. Numeric cells are taken as they are; text cells are read strictly in the mapping's `number_format`.
     /// @param mapping - `SourceMapping` (object or JSON): the period of each column, and for each row its standard item, a kind for a row kept unmapped, or a reason to ignore it. Its `taxonomy` must be the builder's. `dash` states whether a text cell holding only a dash is `"zero"` or `"missing"`; `12.3%` is `0.123`, unscaled, on a `"unit": "scalar"` row only.
-    /// @throws Error with kind `validation` if `source` or `mapping` is malformed, the timeline is not set or the builder was consumed. Otherwise one error lists every problem: no taxonomy or a different one; a section name the table does not have, or two sections with one name; a column that holds a cell and has no entry, a header entry that names two columns of one section, a column entry the table does not have, a period outside the timeline, or two columns of one section with one period and basis; a source row that holds a cell and is not listed, a mapping row the table does not have, or a target that is not a taxonomy item; a text cell that is not a number, a dash when the mapping states no `dash`, or a percentage on a row that is not `scalar`; two rows with one `src.*` id, a `src.*` id the model already defines, or an item an earlier import already mapped.
+    /// @throws Error with kind `validation` if `source` or `mapping` is malformed, the timeline is not set or the builder was consumed. Otherwise one error lists every problem: no taxonomy or a different one; a mapping currency that differs from the currency the model already has; a section name the table does not have, or two sections with one name; a column that holds a cell and has no entry, a header entry that names two columns of one section, a column entry the table does not have, a period outside the timeline, or two columns of one section with one period and basis; a source row that holds a cell and is not listed, a mapping row the table does not have, or a target that is not a taxonomy item; a text cell that is not a number, a dash when the mapping states no `dash`, or a percentage on a row that is not `scalar`; two rows with one `src.*` id, a `src.*` id the model already defines, or an item an earlier import already mapped.
     #[wasm_bindgen(js_name = importMapped)]
     pub fn import_mapped(
         &mut self,

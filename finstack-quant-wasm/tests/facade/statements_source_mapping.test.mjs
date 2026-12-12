@@ -174,3 +174,31 @@ test('an import lists every problem and changes nothing', () => {
   bare.periods('2025Q1..Q4');
   assert.throws(() => bare.importMapped(income(), MAPPING), /the builder has no taxonomy/);
 });
+
+test('a mapping sets the model currency and dates every figure', () => {
+  const document = {
+    ...MAPPING,
+    currency: 'USD',
+    available_on: '2025-08-14',
+    columns: [
+      { header: 'Q1 25', period: '2025Q1', available_on: '2025-05-10' },
+      { header: 'Q2 25', period: '2025Q2' },
+    ],
+  };
+  const b = builder();
+  b.importMapped(income(), document);
+  const model = b.build();
+  assert.equal(model.meta.currency, 'USD');
+  // The column's own date, then the document's.
+  assert.deepEqual(model.nodes['src.income.total_net_sales'].availability_dates, {
+    '2025Q1': '2025-05-10',
+    '2025Q2': '2025-08-14',
+  });
+
+  const other = builder();
+  other.currency('EUR');
+  assert.throws(
+    () => other.importMapped(income(), document),
+    /the mapping is in USD and the model's currency is/
+  );
+});

@@ -195,3 +195,31 @@ def test_an_import_lists_every_problem_and_changes_nothing() -> None:
     bare.periods("2025Q1..Q4")
     with pytest.raises(ValueError, match="the builder has no taxonomy"):
         bare.import_mapped(income(), mapping())
+
+
+def test_a_mapping_sets_the_model_currency_and_dates_every_figure() -> None:
+    b = builder()
+    document = mapping(
+        currency="USD",
+        available_on="2025-08-14",
+        columns=[
+            {"header": "Q1 25", "period": "2025Q1", "available_on": "2025-05-10"},
+            {"header": "Q2 25", "period": "2025Q2"},
+        ],
+    )
+    assert document.available_on == "2025-08-14"
+    assert document.columns[0]["available_on"] == "2025-05-10"
+    b.import_mapped(income(), document)
+    model = json.loads(b.build().to_json())
+    assert model["meta"]["currency"] == "USD"
+    # The column's own date, then the document's.
+    assert model["nodes"]["src.income.total_net_sales"]["availability_dates"] == {
+        "2025Q1": "2025-05-10",
+        "2025Q2": "2025-08-14",
+    }
+
+    assert mapping().available_on is None
+    other = builder()
+    other.currency("EUR")
+    with pytest.raises(ValueError, match="the mapping is in USD and the model's currency is"):
+        other.import_mapped(income(), document)
