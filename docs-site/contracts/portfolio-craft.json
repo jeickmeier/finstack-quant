@@ -591,7 +591,7 @@
       "finstack_quant.statements_analytics.CorkscrewConfig",
       "finstack_quant.statements_analytics.CorkscrewExtension",
       "finstack_quant.statements_analytics.DependencyTracer",
-      "finstack_quant.statements_analytics.ThreeStatementMapping",
+      "finstack_quant.statements_analytics.ThreeStatementPolicy",
       "finstack_quant.statements_analytics.explain_formula",
       "finstack_quant.statements_analytics.run_three_statement_checks"
     ],

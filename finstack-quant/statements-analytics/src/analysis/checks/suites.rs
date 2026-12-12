@@ -1,29 +1,113 @@
 //! Pre-built check suites for common financial model patterns.
 //!
-//! Each factory function accepts a typed mapping and returns a ready-to-run
-//! [`CheckSuite`] with the appropriate structural, data-quality, and
-//! credit-reasonableness checks.
+//! Each factory reads standard taxonomy items from the model by id and
+//! returns a ready-to-run [`CheckSuite`]. A check whose items the model
+//! lacks stays in the suite as a placeholder that reports `unevaluated` and
+//! names what is missing, so a report always lists every check of its suite.
 
 use finstack_quant_statements::checks::builtins::{
     BalanceSheetArticulation, CashReconciliation, MissingValueCheck, NodeSelection, NonFiniteCheck,
     RetainedEarningsReconciliation,
 };
 use finstack_quant_statements::checks::{
-    Check, CheckCategory, CheckContext, CheckResult, CheckSuite, PeriodScope, Severity,
-    SignConventionPolicy,
+    Check, CheckCategory, CheckContext, CheckFinding, CheckResult, CheckSuite, CheckSuiteBuilder,
+    PeriodScope, Severity, SignConventionPolicy,
 };
 
-use finstack_quant_statements::types::NodeId;
+use finstack_quant_statements::types::{FinancialModelSpec, NodeId};
 
 use super::consistency::{EffectiveTaxRateCheck, GrowthRateConsistency, WorkingCapitalConsistency};
 use super::credit::{
     CoverageFloorCheck, FcfSignCheck, LeverageRangeCheck, LiquidityRunwayCheck, TrendCheck,
 };
+use super::policy::STANDARD_ITEMS;
 use super::reconciliation::{
     CapexReconciliation, DepreciationReconciliation, DividendReconciliation,
     InterestExpenseReconciliation,
 };
-use super::{CreditMapping, ThreeStatementMapping, TrendDirection};
+use super::{CreditPolicy, ThreeStatementPolicy, TrendDirection};
+
+/// A check the suite could not run: it reports `unevaluated` with one
+/// informational finding saying why. The suite verdict is unaffected.
+struct Skipped {
+    check: Box<dyn Check>,
+    reason: String,
+    missing: Vec<NodeId>,
+}
+
+impl Check for Skipped {
+    fn id(&self) -> &str {
+        self.check.id()
+    }
+
+    fn name(&self) -> &str {
+        self.check.name()
+    }
+
+    fn category(&self) -> CheckCategory {
+        self.check.category()
+    }
+
+    fn execute(&self, _context: &CheckContext) -> finstack_quant_statements::Result<CheckResult> {
+        let finding = CheckFinding {
+            check_id: self.id().to_string(),
+            severity: Severity::Info,
+            message: format!("{} skipped: {}", self.name(), self.reason),
+            period: None,
+            materiality: None,
+            nodes: self.missing.clone(),
+            comparison: None,
+            coverage: false,
+        };
+        Ok(CheckResult::new(self, 0, vec![finding], Vec::new()))
+    }
+}
+
+/// The standard items a model defines, and the suite under construction.
+struct SuiteItems<'a> {
+    model: &'a FinancialModelSpec,
+    builder: CheckSuiteBuilder,
+}
+
+impl SuiteItems<'_> {
+    fn has(&self, item: &str) -> bool {
+        self.model.nodes.contains_key(item)
+    }
+
+    /// `item` as a node id when the model defines it.
+    fn optional(&self, item: &str) -> Option<NodeId> {
+        self.has(item).then(|| NodeId::new(item))
+    }
+
+    /// Add `check`, or its placeholder when the model lacks one of `needs`
+    /// or `blocked` gives another reason it cannot run.
+    fn add(&mut self, check: impl Check + 'static, needs: &[&str], blocked: Option<&str>) {
+        let missing: Vec<NodeId> = needs
+            .iter()
+            .filter(|item| !self.has(item))
+            .map(|item| NodeId::new(*item))
+            .collect();
+        let reason = if missing.is_empty() {
+            blocked.map(str::to_string)
+        } else {
+            let ids: Vec<String> = missing.iter().map(|id| format!("'{id}'")).collect();
+            Some(format!("the model has no {}", ids.join(", ")))
+        };
+        let builder = std::mem::replace(&mut self.builder, CheckSuite::builder(""));
+        self.builder = match reason {
+            None => builder.add_check(check),
+            Some(reason) => builder.add_check(Skipped {
+                check: Box::new(check),
+                reason,
+                missing,
+            }),
+        };
+    }
+}
+
+fn node(item: &str) -> NodeId {
+    NodeId::new(item)
+}
 
 /// Effective-tax-rate band outside which the suite raises an informational
 /// finding. Widened beyond any single jurisdiction's statutory rate so that it
@@ -49,182 +133,241 @@ const RUNWAY_ERROR_MONTHS: f64 = 6.0;
 
 /// Build a check suite for a three-statement financial model.
 ///
-/// Includes:
-/// - **BalanceSheetArticulation** (always)
-/// - **RetainedEarningsReconciliation** (if `opening_retained_earnings` is
-///   provided)
-/// - **CashReconciliation** (if `total_cf_node` and `opening_cash` are both
-///   provided)
-/// - **DepreciationReconciliation** (if `ppe_node`, `depreciation_node`, and
-///   `capex_node` are all provided)
-/// - **CapexReconciliation** (if `capex_node` and at least one of
-///   `ppe_additions_node` / `intangible_additions_node` are provided)
-/// - **DividendReconciliation** (if `dividends_node` and
-///   `dividends_equity_node` are both provided)
-/// - **InterestExpenseReconciliation** (if `interest_expense_node` is provided
-///   along with either `cs_interest_node` or non-empty `debt_balance_nodes`)
-/// - **WorkingCapitalConsistency** (if `wc_change_cf_node` and at least one
-///   current-asset or current-liability node are provided)
-/// - **EffectiveTaxRateCheck** (if `tax_expense_node` and `pretax_income_node`
-///   are both provided; informational severity only)
-/// - **GrowthRateConsistency** over all mapping nodes (always)
-/// - **NonFiniteCheck** over all mapping nodes
-/// - **MissingValueCheck** for required nodes
+/// The suite reads standard taxonomy items from the model by id. Every
+/// check below is always in the suite; one whose items the model lacks
+/// reports `unevaluated` with an informational finding naming them, and
+/// does not change the suite verdict.
+///
+/// - **BalanceSheetArticulation**: `total_assets`, `total_liabilities`,
+///   `total_equity`.
+/// - **RetainedEarningsReconciliation**: `retained_earnings`, `net_income`
+///   and `policy.opening_retained_earnings`; `dividends` when the model has
+///   it.
+/// - **CashReconciliation**: `cash`, `net_change_in_cash` and
+///   `policy.opening_cash`; `cfo`, `cfi` and `cff` when the model has all
+///   three.
+/// - **DepreciationReconciliation**: `ppe`, `depreciation`, `capex`.
+/// - **CapexReconciliation**: `capex` and at least one of `ppe_additions`
+///   and `intangible_additions`.
+/// - **DividendReconciliation**: `dividends`, `dividends_declared`.
+/// - **InterestExpenseReconciliation**: `interest_expense` against the
+///   interest the model's capital structure earned in the period
+///   (`cs.interest_expense.total` plus the change in interest earned and
+///   unpaid); needs a capital structure.
+/// - **WorkingCapitalConsistency**: `change_in_working_capital` against the
+///   movement in `accounts_receivable` plus `inventory` (when the model has
+///   it) less `accounts_payable`.
+/// - **EffectiveTaxRateCheck**: `tax_expense`, `ebt`; informational only.
+/// - **GrowthRateConsistency** and **NonFiniteCheck** over every standard
+///   item the model defines.
+/// - **MissingValueCheck** over `cash`, `retained_earnings` and
+///   `net_income`, those the model defines.
 ///
 /// # Arguments
 ///
-/// * `mapping` - Three-statement node mapping that identifies balance-sheet,
-///   cash-flow, and optional depreciation-reconciliation source nodes.
+/// * `model` - The model the suite will run on. A standard item is read
+///   when the model has a node of its id, whether imported through a source
+///   mapping, derived from the taxonomy or defined directly.
+/// * `policy` - Dated opening balances for the two roll-forwards and the
+///   comparison policy. Nothing in it names a node.
 pub fn three_statement_checks(
-    mapping: ThreeStatementMapping,
+    model: &FinancialModelSpec,
+    policy: ThreeStatementPolicy,
 ) -> finstack_quant_statements::Result<CheckSuite> {
-    let config = mapping.config.clone();
-    let mut builder = CheckSuite::builder("Three-Statement Checks")
-        .description("Structural and data-quality checks for a three-statement model");
+    let mut suite = SuiteItems {
+        model,
+        builder: CheckSuite::builder("Three-Statement Checks")
+            .description("Structural and data-quality checks for a three-statement model"),
+    };
 
-    // Balance sheet identity.
-    builder = builder.add_check(BalanceSheetArticulation {
-        assets_nodes: mapping.assets_nodes.clone(),
-        liabilities_nodes: mapping.liabilities_nodes.clone(),
-        equity_nodes: mapping.equity_nodes.clone(),
-        tolerance: None,
-    });
+    suite.add(
+        BalanceSheetArticulation {
+            assets_nodes: vec![node("total_assets")],
+            liabilities_nodes: vec![node("total_liabilities")],
+            equity_nodes: vec![node("total_equity")],
+            tolerance: None,
+        },
+        &["total_assets", "total_liabilities", "total_equity"],
+        None,
+    );
 
-    // Retained earnings reconciliation (requires an explicit opening).
-    if let Some(opening) = mapping.opening_retained_earnings.clone() {
-        builder = builder.add_check(RetainedEarningsReconciliation {
-            retained_earnings_node: mapping.retained_earnings_node.clone(),
-            net_income_node: mapping.net_income_node.clone(),
-            opening_balance: opening,
-            dividends_node: mapping.dividends_node.clone(),
+    // A placeholder check needs a typed opening to exist; the stated one is
+    // used when there is one.
+    let no_opening = |name: &str| format!("the policy states no {name}");
+    let zero_opening = finstack_quant_statements::checks::DatedOpening {
+        date: model
+            .periods
+            .first()
+            .map(|period| period.start)
+            .unwrap_or(finstack_quant_core::dates::Date::MIN),
+        value: finstack_quant_statements::types::AmountOrScalar::scalar(0.0),
+    };
+
+    let blocked = policy
+        .opening_retained_earnings
+        .is_none()
+        .then(|| no_opening("opening_retained_earnings"));
+    suite.add(
+        RetainedEarningsReconciliation {
+            retained_earnings_node: node("retained_earnings"),
+            net_income_node: node("net_income"),
+            opening_balance: policy
+                .opening_retained_earnings
+                .clone()
+                .unwrap_or_else(|| zero_opening.clone()),
+            dividends_node: suite.optional("dividends"),
             other_adjustments: vec![],
             tolerance: None,
             dividends_sign_convention: SignConventionPolicy::default(),
-        });
-    }
+        },
+        &["retained_earnings", "net_income"],
+        blocked.as_deref(),
+    );
 
-    // Cash reconciliation (requires total_cf_node and an explicit opening).
-    // CFO, CFI and CFF are passed as mapped: the check rejects a partial set.
-    if let (Some(total_cf_node), Some(opening)) =
-        (&mapping.total_cf_node, mapping.opening_cash.clone())
-    {
-        builder = builder.add_check(CashReconciliation {
-            cash_balance_node: mapping.cash_node.clone(),
-            total_cash_flow_node: total_cf_node.clone(),
-            opening_balance: opening,
+    // The check rejects a partial set of CFO, CFI and CFF.
+    let sections = ["cfo", "cfi", "cff"].iter().all(|item| suite.has(item));
+    let section = |item: &str| sections.then(|| node(item));
+    let blocked = policy
+        .opening_cash
+        .is_none()
+        .then(|| no_opening("opening_cash"));
+    suite.add(
+        CashReconciliation {
+            cash_balance_node: node("cash"),
+            total_cash_flow_node: node("net_change_in_cash"),
+            opening_balance: policy.opening_cash.clone().unwrap_or(zero_opening),
             adjustment_nodes: vec![],
-            cfo_node: mapping.cfo_node.clone(),
-            cfi_node: mapping.cfi_node.clone(),
-            cff_node: mapping.cff_node.clone(),
+            cfo_node: section("cfo"),
+            cfi_node: section("cfi"),
+            cff_node: section("cff"),
             tolerance: None,
-        });
-    }
+        },
+        &["cash", "net_change_in_cash"],
+        blocked.as_deref(),
+    );
 
-    // Depreciation reconciliation (requires ppe + depreciation + capex).
-    if let (Some(ppe), Some(dep), Some(capex)) = (
-        &mapping.ppe_node,
-        &mapping.depreciation_node,
-        &mapping.capex_node,
-    ) {
-        builder = builder.add_check(DepreciationReconciliation {
-            depreciation_expense_node: dep.clone(),
-            ppe_node: ppe.clone(),
-            capex_node: capex.clone(),
+    suite.add(
+        DepreciationReconciliation {
+            depreciation_expense_node: node("depreciation"),
+            ppe_node: node("ppe"),
+            capex_node: node("capex"),
             disposals_node: None,
             tolerance: None,
             sign_convention: SignConventionPolicy::default(),
-        });
-    }
+        },
+        &["ppe", "depreciation", "capex"],
+        None,
+    );
 
-    // Capex reconciliation (requires capex plus at least one addition node —
-    // the check is inert without a component to reconcile against).
-    if let Some(ref capex) = mapping.capex_node
-        && (mapping.ppe_additions_node.is_some() || mapping.intangible_additions_node.is_some())
-    {
-        builder = builder.add_check(CapexReconciliation {
-            capex_cf_node: capex.clone(),
-            ppe_additions_node: mapping.ppe_additions_node.clone(),
-            intangible_additions_node: mapping.intangible_additions_node.clone(),
+    // The check is inert without a component to reconcile against.
+    let no_additions = !suite.has("ppe_additions") && !suite.has("intangible_additions");
+    suite.add(
+        CapexReconciliation {
+            capex_cf_node: node("capex"),
+            ppe_additions_node: suite.optional("ppe_additions"),
+            intangible_additions_node: suite.optional("intangible_additions"),
             tolerance: None,
             sign_convention: SignConventionPolicy::default(),
-        });
-    }
+        },
+        &["capex"],
+        no_additions.then_some("the model has neither 'ppe_additions' nor 'intangible_additions'"),
+    );
 
-    // Dividend reconciliation (cash-flow dividends vs the equity roll-forward).
-    if let (Some(div_cf), Some(div_eq)) = (&mapping.dividends_node, &mapping.dividends_equity_node)
-    {
-        builder = builder.add_check(DividendReconciliation {
-            dividends_cf_node: div_cf.clone(),
-            dividends_equity_node: div_eq.clone(),
+    suite.add(
+        DividendReconciliation {
+            dividends_cf_node: node("dividends"),
+            dividends_equity_node: node("dividends_declared"),
             tolerance: None,
             sign_convention: SignConventionPolicy::default(),
-        });
-    }
+        },
+        &["dividends", "dividends_declared"],
+        None,
+    );
 
-    // Interest reconciliation (needs either a capital-structure interest node
-    // to compare against, or debt balances to imply a rate from).
-    if let Some(ref interest) = mapping.interest_expense_node
-        && (mapping.cs_interest_node.is_some() || !mapping.debt_balance_nodes.is_empty())
-    {
-        builder = builder.add_check(InterestExpenseReconciliation {
-            interest_expense_node: interest.clone(),
-            debt_balance_nodes: mapping.debt_balance_nodes.clone(),
-            cs_interest_node: mapping.cs_interest_node.clone(),
+    suite.add(
+        InterestExpenseReconciliation {
+            interest_expense_node: node("interest_expense"),
+            debt_balance_nodes: vec![],
+            cs_interest_node: None,
             tolerance_pct: None,
-        });
-    }
+        },
+        &["interest_expense"],
+        model
+            .capital_structure
+            .is_none()
+            .then_some("the model has no capital structure"),
+    );
 
-    // Working-capital consistency (CFS movement vs the balance-sheet delta).
-    if let Some(ref wc_cf) = mapping.wc_change_cf_node
-        && (!mapping.current_assets_nodes.is_empty()
-            || !mapping.current_liabilities_nodes.is_empty())
-    {
-        builder = builder.add_check(WorkingCapitalConsistency {
-            wc_change_cf_node: wc_cf.clone(),
-            current_assets_nodes: mapping.current_assets_nodes.clone(),
-            current_liabilities_nodes: mapping.current_liabilities_nodes.clone(),
+    // Operating working capital: the totals `current_assets` and
+    // `current_liabilities` hold cash and debt, whose movements are not in
+    // the operating section of the cash flow statement.
+    suite.add(
+        WorkingCapitalConsistency {
+            wc_change_cf_node: node("change_in_working_capital"),
+            current_assets_nodes: [
+                Some(node("accounts_receivable")),
+                suite.optional("inventory"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            current_liabilities_nodes: vec![node("accounts_payable")],
             tolerance: None,
-        });
-    }
+        },
+        &[
+            "change_in_working_capital",
+            "accounts_receivable",
+            "accounts_payable",
+        ],
+        None,
+    );
 
-    // Effective tax rate plausibility (informational only).
-    if let (Some(tax), Some(pretax)) = (&mapping.tax_expense_node, &mapping.pretax_income_node) {
-        builder = builder.add_check(EffectiveTaxRateCheck {
-            tax_expense_node: tax.clone(),
-            pretax_income_node: pretax.clone(),
+    suite.add(
+        EffectiveTaxRateCheck {
+            tax_expense_node: node("tax_expense"),
+            pretax_income_node: node("ebt"),
             expected_range: ETR_PLAUSIBLE_RANGE,
-        });
-    }
+        },
+        &["tax_expense", "ebt"],
+        None,
+    );
 
-    // Growth-rate plausibility across every mapped node.
-    builder = builder.add_check(GrowthRateConsistency {
-        nodes: mapping.all_nodes(),
-        max_period_growth_pct: MAX_PERIOD_GROWTH,
-        max_decline_pct: MAX_PERIOD_DECLINE,
-        scope: PeriodScope::AllPeriods,
-    });
+    // Growth plausibility and NaN/Inf detection over every standard item
+    // the model defines.
+    let defined: Vec<NodeId> = STANDARD_ITEMS
+        .iter()
+        .filter_map(|item| suite.optional(item))
+        .collect();
+    suite.add(
+        GrowthRateConsistency {
+            nodes: defined.clone(),
+            max_period_growth_pct: MAX_PERIOD_GROWTH,
+            max_decline_pct: MAX_PERIOD_DECLINE,
+            scope: PeriodScope::AllPeriods,
+        },
+        &[],
+        None,
+    );
+    suite.add(
+        NonFiniteCheck {
+            nodes: NodeSelection::named(defined),
+        },
+        &[],
+        None,
+    );
+    suite.add(
+        MissingValueCheck {
+            required_nodes: ["cash", "retained_earnings", "net_income"]
+                .iter()
+                .filter_map(|item| suite.optional(item))
+                .collect(),
+            scope: PeriodScope::AllPeriods,
+        },
+        &[],
+        None,
+    );
 
-    // Data quality: NaN/Inf detection.
-    // A node may serve several mapping roles; the check names it once.
-    let mapped: indexmap::IndexSet<NodeId> = mapping.all_nodes().into_iter().collect();
-    builder = builder.add_check(NonFiniteCheck {
-        nodes: NodeSelection::named(mapped.into_iter().collect()),
-    });
-
-    // Data quality: required nodes present.
-    let required: indexmap::IndexSet<NodeId> = [
-        mapping.cash_node,
-        mapping.retained_earnings_node,
-        mapping.net_income_node,
-    ]
-    .into_iter()
-    .collect();
-    builder = builder.add_check(MissingValueCheck {
-        required_nodes: required.into_iter().collect(),
-        scope: PeriodScope::AllPeriods,
-    });
-
-    builder.config(config).build()
+    suite.builder.config(policy.config).build()
 }
 
 // Credit underwriting suite
@@ -270,98 +413,122 @@ impl Check for CreditInputsFinite {
 
 /// Build a check suite for credit underwriting analysis.
 ///
-/// Includes:
-/// - **NonFiniteCheck** over the credit ratio inputs, under the identifier
-///   `credit_inputs_non_finite` (always)
-/// - **LeverageRangeCheck** (always)
-/// - **CoverageFloorCheck** (always)
-/// - **FcfSignCheck** (if `fcf_node` is provided)
-/// - **LiquidityRunwayCheck** (if `cash_node` and `cash_burn_node` are both
-///   provided)
-/// - **TrendCheck** on leverage (decreasing is good) and coverage
-///   (increasing is good), both with 3-period lookback
+/// The suite reads standard taxonomy items from the model by id. Every
+/// check below is always in the suite; one whose items the model lacks
+/// reports `unevaluated` with an informational finding naming them, and
+/// does not change the suite verdict.
+///
+/// - **NonFiniteCheck** over `total_debt`, `ebitda`, `interest_expense` and
+///   `free_cash_flow`, those the model defines, under the identifier
+///   `credit_inputs_non_finite`.
+/// - **LeverageRangeCheck**: `total_debt`, `ebitda`.
+/// - **CoverageFloorCheck**: `ebitda`, `interest_expense`.
+/// - **FcfSignCheck**: `free_cash_flow`.
+/// - **LiquidityRunwayCheck**: `cash`, `cash_burn`.
+/// - **TrendCheck** on `ebitda` (increasing is good) and on `total_debt`
+///   (decreasing is good), both with 3-period lookback.
 ///
 /// # Arguments
 ///
-/// * `mapping` - Credit-analysis node mapping that identifies debt, EBITDA,
-///   interest, and optional free-cash-flow inputs plus warning thresholds.
+/// * `model` - The model the suite will run on. A standard item is read
+///   when the model has a node of its id.
+/// * `policy` - Leverage and coverage warning thresholds and the comparison
+///   policy. Nothing in it names a node.
 pub fn credit_underwriting_checks(
-    mapping: CreditMapping,
+    model: &FinancialModelSpec,
+    policy: CreditPolicy,
 ) -> finstack_quant_statements::Result<CheckSuite> {
-    let warn = mapping.leverage_warn.unwrap_or((0.0, 6.0));
-    let cov_warn = mapping.coverage_min_warn.unwrap_or(1.5);
+    let warn = policy.leverage_warn.unwrap_or((0.0, 6.0));
+    let cov_warn = policy.coverage_min_warn.unwrap_or(1.5);
 
-    let config = mapping.config.clone();
-    let mut builder = CheckSuite::builder("Credit Underwriting Checks")
-        .description("Leverage, coverage, cash-flow, and trend checks for credit analysis");
+    let mut suite = SuiteItems {
+        model,
+        builder: CheckSuite::builder("Credit Underwriting Checks")
+            .description("Leverage, coverage, cash-flow, and trend checks for credit analysis"),
+    };
 
-    // Data quality: NaN/Inf detection on credit ratio inputs. A divide-by-zero
-    // in a covenant ratio (e.g. EBITDA / 0 interest) yields NaN that would
-    // otherwise pass silently through leverage and coverage checks.
-    let mut credit_nodes = vec![
-        mapping.debt_node.clone(),
-        mapping.ebitda_node.clone(),
-        mapping.interest_expense_node.clone(),
-    ];
-    if let Some(ref fcf_node) = mapping.fcf_node {
-        credit_nodes.push(fcf_node.clone());
-    }
-    let credit_nodes: indexmap::IndexSet<NodeId> = credit_nodes.into_iter().collect();
-    builder = builder.add_check(CreditInputsFinite(NonFiniteCheck {
-        nodes: NodeSelection::named(credit_nodes.into_iter().collect()),
-    }));
+    // A divide-by-zero in a covenant ratio (EBITDA / 0 interest) yields NaN
+    // that would otherwise pass silently through leverage and coverage.
+    let inputs: Vec<NodeId> = ["total_debt", "ebitda", "interest_expense", "free_cash_flow"]
+        .iter()
+        .filter_map(|item| suite.optional(item))
+        .collect();
+    suite.add(
+        CreditInputsFinite(NonFiniteCheck {
+            nodes: NodeSelection::named(inputs),
+        }),
+        &[],
+        None,
+    );
 
-    builder = builder.add_check(LeverageRangeCheck {
-        debt_node: mapping.debt_node.clone(),
-        ebitda_node: mapping.ebitda_node.clone(),
-        warn_range: warn,
-        error_range: (0.0, 10.0),
-    });
+    suite.add(
+        LeverageRangeCheck {
+            debt_node: node("total_debt"),
+            ebitda_node: node("ebitda"),
+            warn_range: warn,
+            error_range: (0.0, 10.0),
+        },
+        &["total_debt", "ebitda"],
+        None,
+    );
 
-    builder = builder.add_check(CoverageFloorCheck {
-        numerator_node: mapping.ebitda_node.clone(),
-        denominator_node: mapping.interest_expense_node.clone(),
-        min_warning: cov_warn,
-        min_error: 1.0,
-    });
+    suite.add(
+        CoverageFloorCheck {
+            numerator_node: node("ebitda"),
+            denominator_node: node("interest_expense"),
+            min_warning: cov_warn,
+            min_error: 1.0,
+        },
+        &["ebitda", "interest_expense"],
+        None,
+    );
 
-    if let Some(ref fcf_node) = mapping.fcf_node {
-        builder = builder.add_check(FcfSignCheck {
-            fcf_node: fcf_node.clone(),
+    suite.add(
+        FcfSignCheck {
+            fcf_node: node("free_cash_flow"),
             consecutive_negative_warning: 2,
             consecutive_negative_error: 4,
-        });
-    }
+        },
+        &["free_cash_flow"],
+        None,
+    );
 
-    // Liquidity runway (requires both a cash balance and a burn rate).
-    if let (Some(cash), Some(burn)) = (&mapping.cash_node, &mapping.cash_burn_node) {
-        builder = builder.add_check(LiquidityRunwayCheck {
-            cash_node: cash.clone(),
-            cash_burn_node: burn.clone(),
+    suite.add(
+        LiquidityRunwayCheck {
+            cash_node: node("cash"),
+            cash_burn_node: node("cash_burn"),
             min_months_warning: RUNWAY_WARN_MONTHS,
             min_months_error: RUNWAY_ERROR_MONTHS,
-        });
-    }
+        },
+        &["cash", "cash_burn"],
+        None,
+    );
 
-    // Trend checks — use EBITDA as a proxy for coverage direction and
-    // debt/EBITDA leverage direction.
-    builder = builder.add_check(TrendCheck {
-        id: format!("trend_{}", mapping.ebitda_node),
-        node: mapping.ebitda_node.clone(),
-        direction: TrendDirection::IncreasingIsGood,
-        lookback_periods: 3,
-        severity: Severity::Warning,
-    });
+    suite.add(
+        TrendCheck {
+            id: "trend_ebitda".to_string(),
+            node: node("ebitda"),
+            direction: TrendDirection::IncreasingIsGood,
+            lookback_periods: 3,
+            severity: Severity::Warning,
+        },
+        &["ebitda"],
+        None,
+    );
 
-    builder = builder.add_check(TrendCheck {
-        id: format!("trend_{}", mapping.debt_node),
-        node: mapping.debt_node,
-        direction: TrendDirection::DecreasingIsGood,
-        lookback_periods: 3,
-        severity: Severity::Warning,
-    });
+    suite.add(
+        TrendCheck {
+            id: "trend_total_debt".to_string(),
+            node: node("total_debt"),
+            direction: TrendDirection::DecreasingIsGood,
+            lookback_periods: 3,
+            severity: Severity::Warning,
+        },
+        &["total_debt"],
+        None,
+    );
 
-    builder.config(config).build()
+    suite.builder.config(policy.config).build()
 }
 
 // LBO suite
@@ -374,22 +541,24 @@ pub fn credit_underwriting_checks(
 ///
 /// # Arguments
 ///
-/// * `mapping` - Three-statement node mapping used to construct structural and
-///   data-quality checks.
-/// * `credit` - Credit-underwriting node mapping; its leverage warning range
-///   is replaced with the LBO-specific range. Its `config` must equal
-///   `mapping.config`: the two suites merge only under one policy.
+/// * `model` - The model the suite will run on; both suites read their
+///   standard items from it by id.
+/// * `policy` - Policy of the three-statement checks.
+/// * `credit` - Policy of the credit-underwriting checks; its leverage
+///   warning range is replaced with the LBO-specific range. Its `config`
+///   must equal `policy.config`: the two suites merge only under one policy.
 pub fn lbo_model_checks(
-    mapping: ThreeStatementMapping,
-    credit: CreditMapping,
+    model: &FinancialModelSpec,
+    policy: ThreeStatementPolicy,
+    credit: CreditPolicy,
 ) -> finstack_quant_statements::Result<CheckSuite> {
-    let ts_suite = three_statement_checks(mapping)?;
+    let ts_suite = three_statement_checks(model, policy)?;
 
-    let credit_override = CreditMapping {
+    let credit_override = CreditPolicy {
         leverage_warn: Some((0.0, 8.0)),
         ..credit
     };
-    let credit_suite = credit_underwriting_checks(credit_override)?;
+    let credit_suite = credit_underwriting_checks(model, credit_override)?;
 
     ts_suite.merge(credit_suite)
 }

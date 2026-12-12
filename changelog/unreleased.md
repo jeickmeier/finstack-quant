@@ -2,6 +2,74 @@
 
 ## Itemized changes
 
+### Checks, credit assessment, scoring and the LBO exit read standard line items
+
+The per-analysis node maps are removed. The pre-built check suites, the credit
+assessment, the statistical credit scores and the LBO exit bridge read standard
+taxonomy items from the model by id, so a borrower's statements imported
+through a source mapping run with no node argument.
+
+Breaking changes (Rust, Python and WASM):
+
+- `ThreeStatementMapping` → `ThreeStatementPolicy` and `CreditMapping` →
+  `CreditPolicy`. Every `*_node` and `*_nodes` field is gone; what remains is
+  `opening_cash`, `opening_retained_earnings`, `leverage_warn`,
+  `coverage_min_warn` and `config`. A document that still carries a node key is
+  rejected as an unknown field. `ThreeStatementMapping::all_nodes` (Python
+  `all_nodes`, WASM `threeStatementMappingAllNodes`) is removed.
+- `three_statement_checks(&model, policy)`, `credit_underwriting_checks(&model,
+  policy)` and `lbo_model_checks(&model, policy, credit)` take the model.
+  Python `run_three_statement_checks(model, policy=None, results=None)` and
+  `run_credit_underwriting_checks(model, policy=None, results=None)`; WASM
+  `runThreeStatementChecks(modelJson, policyJson?, resultsJson?)` and
+  `runCreditUnderwritingChecks(modelJson, policyJson?, resultsJson?)`.
+- Every check of a suite is always listed in the report. One whose items the
+  model lacks, or whose dated opening the policy does not state, reports
+  `unevaluated` with one informational finding whose `nodes` are the missing
+  ids. It does not change the report's outcome. Before, such a check was left
+  out of the report.
+- The three-statement suite reads `total_assets`, `total_liabilities`,
+  `total_equity`, `retained_earnings`, `net_income`, `dividends`, `cash`,
+  `net_change_in_cash`, `cfo`, `cfi`, `cff`, `ppe`, `depreciation`, `capex`,
+  `ppe_additions`, `intangible_additions`, `dividends_declared`,
+  `interest_expense`, `tax_expense`, `ebt`, `change_in_working_capital`,
+  `accounts_receivable`, `inventory` and `accounts_payable`. The balance sheet
+  identity compares the three totals; a model that summed component nodes
+  needs total nodes. The credit suite reads `total_debt`, `ebitda`,
+  `interest_expense`, `free_cash_flow`, `cash` and `cash_burn`.
+- The growth and non-finite checks cover every standard item the model
+  defines, so a jump in `total_debt` or `ebitda` now draws the growth warning.
+- The interest reconciliation compares `interest_expense` with the interest
+  the model's capital structure earned in the period: interest paid in cash or
+  in kind (`cs.interest_expense.total`) plus the change in interest earned
+  and unpaid (`cs.accrued_interest.total` and `cs.interest_arrears.total`).
+  The first period is not compared when debt was outstanding before it. A
+  model with no capital structure skips the check. A custom
+  `InterestExpenseReconciliation` that names neither `cs_interest_node` nor
+  `debt_balance_nodes` did nothing before; it now makes this comparison, and
+  reports a coverage finding for a period with no capital-structure total. `debt_balance_nodes`
+  and `cs_interest_node` are removed from the suite; the
+  `InterestExpenseReconciliation` check keeps them for custom suites.
+- The working-capital check compares `change_in_working_capital` with the
+  movement in `accounts_receivable` plus `inventory` less `accounts_payable`.
+- `CreditAssessmentConfig` is removed: `credit_assessment(results, period)`
+  reads `total_debt`, `ebitda`, `interest_expense`, `cash`, `cash_interest`,
+  `capex`, `free_cash_flow` and `total_liquidity`. Schema
+  `statements_analytics/1/credit_assessment_config.schema.json` is deleted.
+- `StatementScoringMapping` is removed: `score_statement(results, period,
+  model)` and `score_statement_series(results, rows)` read `total_assets`,
+  `total_liabilities`, `working_capital`, `retained_earnings`, `ebit`,
+  `revenue`, `total_equity`, `net_income`, `current_assets` and
+  `current_liabilities`. Schema
+  `statements_analytics/1/statement_scoring_mapping.schema.json` is deleted.
+- `LboRequest.exit_debt_node` and `exit_cash_node` are removed: the exit bridge
+  reads `total_debt` and `cash` at the exit period. `exit_claims_node` and
+  `interim_distributions_node` stay, as deal terms with no standard item.
+- `LboCheckMappings` → `LboCheckPolicies`, and the LBO suite arm is
+  `{"kind": "lbo", "policies": {...}}`; `policies` may be omitted.
+- `STANDARD_ITEMS` lists every taxonomy id these consumers read; a test holds
+  it to the bundled `corporate` taxonomy.
+
 ### Import a borrower's statements through a source mapping
 
 - New `statements::source`. `SourceTable` holds a borrower's statements as

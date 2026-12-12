@@ -1109,3 +1109,137 @@ fn fixed_bond(
         .expect("valid bond"),
     )
 }
+
+/// The three-statement suite reconciles `interest_expense` with the interest
+/// the model's capital structure earned, with no node named.
+#[test]
+fn the_suite_reconciles_interest_expense_with_the_capital_structure() {
+    use finstack_quant_statements::checks::{CheckOutcome, CheckResult, Severity};
+    use finstack_quant_statements_analytics::analysis::{
+        ThreeStatementPolicy, three_statement_checks,
+    };
+
+    let start = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+    let quarters =
+        [1, 2, 3, 4].map(|quarter| PeriodId::quarter(2025, quarter).expect("valid period"));
+    // The suite's interest check on a 5% semi-annual bond of 10 million,
+    // against a model reporting `interest`, and the bond's quarterly totals.
+    let reconcile = |issue: Date, interest: [f64; 4]| {
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::builder("USD-OIS")
+                    .base_date(start)
+                    .knots([(0.0, 1.0), (5.0, 0.9)])
+                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                    .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                    .build()
+                    .expect("curve should build"),
+            )
+            .expect("insert market curve");
+        let mut builder = ModelBuilder::new("cs-interest");
+        builder.periods("2025Q1..Q4", None).expect("valid periods");
+        let reported: Vec<_> = quarters
+            .iter()
+            .zip(interest)
+            .map(|(quarter, amount)| (*quarter, AmountOrScalar::scalar(amount)))
+            .collect();
+        builder.value("interest_expense", &reported);
+        builder.add_debt(
+            "BOND-001",
+            fixed_bond(
+                "BOND-001",
+                Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
+                0.05,
+                issue,
+                Date::from_calendar_date(2030, issue.month(), 1).expect("valid date"),
+                "USD-OIS",
+            ),
+        );
+        let model = builder.build().expect("model should build");
+        let results = Evaluator::new()
+            .evaluate_with_market(
+                &model,
+                &market,
+                start,
+                finstack_quant_statements::evaluator::ObservationCutoff::FullSnapshot,
+            )
+            .expect("evaluation should succeed");
+        let report = three_statement_checks(&model, ThreeStatementPolicy::default())
+            .expect("valid suite")
+            .run(&model, &results)
+            .expect("suite should run");
+        let check = report
+            .results
+            .iter()
+            .find(|result| result.check_id == "interest_expense_reconciliation")
+            .expect("the suite lists the interest check")
+            .clone();
+        let totals = results
+            .cs_cashflows
+            .expect("capital structure flows")
+            .totals;
+        (check, quarters.map(|quarter| totals[&quarter].clone()))
+    };
+    let warned = |check: &CheckResult| -> Vec<PeriodId> {
+        // A warning leaves the check passed; the findings carry the difference.
+        assert_eq!(check.outcome, CheckOutcome::Pass);
+        check
+            .findings
+            .iter()
+            .map(|finding| {
+                assert_eq!(finding.severity, Severity::Warning);
+                let nodes: Vec<&str> = finding.nodes.iter().map(|node| node.as_str()).collect();
+                assert_eq!(
+                    nodes,
+                    [
+                        "interest_expense",
+                        "cs.interest_expense.total",
+                        "cs.accrued_interest.total",
+                        "cs.interest_arrears.total"
+                    ]
+                );
+                finding.period.expect("a period finding")
+            })
+            .collect()
+    };
+    let paid = |totals: &[finstack_quant_statements::capital_structure::CashflowBreakdown; 4]| {
+        totals.clone().map(|total| {
+            total
+                .interest_expense_total()
+                .expect("one currency")
+                .amount()
+        })
+    };
+    // About a quarter of 5% on 10 million, on the bond's 30/360 count.
+    let quarterly = [125_000.0; 4];
+
+    // A bond issued a month into the model opens at zero, so every quarter
+    // is compared. It earns two months in Q1 and pays its first coupon in Q3.
+    let inside = Date::from_calendar_date(2025, Month::February, 1).expect("valid date");
+    let (unreconciled, totals) = reconcile(inside, [1.0; 4]);
+    assert_eq!(
+        totals[0].opening_balance.map(|opening| opening.amount()),
+        Some(0.0)
+    );
+    assert_eq!(paid(&totals), [0.0, 0.0, 250_000.0, 0.0]);
+    assert_eq!(warned(&unreconciled), quarters);
+    // Within the five per cent tolerance of what each quarter earned, although
+    // only one quarter pays a coupon.
+    let (reconciled, _) = reconcile(inside, [83_333.0, 125_000.0, 125_000.0, 125_000.0]);
+    assert!(warned(&reconciled).is_empty());
+
+    // A bond issued a quarter before the model: coupons fall in Q2 and Q4.
+    // The interest accrued at the model's start is not on record, so the
+    // first quarter is not compared.
+    let before = Date::from_calendar_date(2024, Month::October, 1).expect("valid date");
+    let (unreconciled, totals) = reconcile(before, [1.0; 4]);
+    assert_eq!(
+        totals[0].opening_balance.map(|opening| opening.amount()),
+        Some(10_000_000.0)
+    );
+    assert_eq!(paid(&totals), [0.0, 250_000.0, 0.0, 250_000.0]);
+    assert_eq!(warned(&unreconciled), quarters[1..]);
+    let (reconciled, _) = reconcile(before, quarterly);
+    assert!(warned(&reconciled).is_empty());
+}

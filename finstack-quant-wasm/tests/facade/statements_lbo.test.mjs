@@ -186,11 +186,26 @@ test('evaluateLbo blocks on a required check suite and reports an optional one',
   assert.equal(passed.checks.outcome, 'pass');
 });
 
-test('evaluateLbo runs the LBO model check suite from node mappings', () => {
+test('evaluateLbo runs the LBO model check suite on standard taxonomy ids', () => {
   const result = sa.evaluateLbo(INPUTS.lbo_checked_model, INPUTS.lbo_checked_request);
   assert.equal(result.checks.outcome, 'pass');
-  assert.equal(result.checks.summary.total_checks, 9);
-  assert.equal(result.checks.summary.warnings, 5);
+  // Every check of both suites is listed; those whose items the model lacks
+  // are unevaluated and name the missing ids.
+  assert.equal(result.checks.summary.total_checks, 19);
+  assert.equal(result.checks.summary.unevaluated, 11);
+  const byId = Object.fromEntries(result.checks.results.map((entry) => [entry.check_id, entry]));
+  assert.equal(byId.balance_sheet_articulation.outcome, 'pass');
+  assert.equal(byId.leverage_range.outcome, 'pass');
+  assert.equal(byId.coverage_floor.outcome, 'unevaluated');
+  assert.deepEqual(byId.coverage_floor.findings[0].nodes, ['interest_expense']);
+
+  const removed = request((document) => {
+    document.exit_debt_node = 'total_debt';
+  });
+  assert.throws(
+    () => sa.evaluateLbo(model(), removed),
+    (error) => error.kind === 'validation' && /unknown field `exit_debt_node`/.test(error.message)
+  );
 
   const untagged = request((document) => {
     document.checks = { suite: INPUTS.lbo_check_suite, required: false };

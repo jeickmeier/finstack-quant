@@ -118,15 +118,6 @@
       "type_name": "CreditAssessment"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_assessment_config.schema.json",
-      "bytes": 1994,
-      "kind": "input",
-      "path": "schemas/statements_analytics/1/credit_assessment_config.schema.json",
-      "summary": "Explicit statement node bindings for credit assessment ratios and liquidity.",
-      "title": "CreditAssessmentConfig",
-      "type_name": "CreditAssessmentConfig"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_context_report.schema.json",
       "bytes": 36152,
       "kind": "output",
@@ -380,7 +371,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_request.schema.json",
-      "bytes": 74585,
+      "bytes": 66915,
       "kind": "input",
       "path": "schemas/statements_analytics/1/lbo_request.schema.json",
       "summary": "Acquisition and exit dates, recognized funding and projected exit assumptions.",
@@ -638,15 +629,6 @@
       "summary": "Named covenants, result periods, publication cutoff and units.",
       "title": "StatementCovenantSpec",
       "type_name": "StatementCovenantSpec"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_scoring_mapping.schema.json",
-      "bytes": 2344,
-      "kind": "input",
-      "path": "schemas/statements_analytics/1/statement_scoring_mapping.schema.json",
-      "summary": "Monetary statement stock and LTM flow sources for a canonical credit score.",
-      "title": "StatementScoringMapping",
-      "type_name": "StatementScoringMapping"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_valuation_cut.schema.json",

@@ -13,9 +13,17 @@ use finstack_quant_statements::types::NodeId;
 /// interest schedule.
 ///
 /// If `cs_interest_node` is provided, compares the income-statement interest
-/// expense to the capital-structure interest amount.  Otherwise, when
-/// debt-balance / rate pairs are provided, verifies that the implied rate on
-/// average debt is within a reasonable band.
+/// expense to that node. Otherwise, when debt-balance / rate pairs are
+/// provided, verifies that the implied rate on average debt is within a
+/// reasonable band. With neither, compares against the interest the model's
+/// capital structure earned in the period, across all instruments: interest
+/// paid in cash or in kind (`cs.interest_expense.total`) plus the change in
+/// interest earned and unpaid, whether not yet due
+/// (`cs.accrued_interest.total`) or in arrears (`cs.interest_arrears.total`),
+/// so a coupon paid less often than the statement reports still reconciles. A
+/// period the capital structure has no total for is a coverage finding. The
+/// first period is not compared when debt was outstanding before it, because
+/// the interest accrued at the model's start is not on record.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InterestExpenseReconciliation {
     /// Interest expense node (income statement).
@@ -95,7 +103,83 @@ impl Check for InterestExpenseReconciliation {
                 continue;
             }
 
-            // Path 2: implied-rate reasonableness against debt balances.
+            // Path 2: the interest the capital structure earned in the period.
+            if self.debt_balance_nodes.is_empty() {
+                let totals = context
+                    .results
+                    .cs_cashflows
+                    .as_ref()
+                    .map(|flows| &flows.totals);
+                let total = totals.and_then(|totals| totals.get(pid));
+                // Interest earned and unpaid at a close: accrued and not
+                // yet due, plus due and in arrears.
+                let unpaid =
+                    |total: &finstack_quant_statements::capital_structure::CashflowBreakdown| {
+                        total.accrued_interest.amount()
+                            + total
+                                .interest_arrears
+                                .map_or(0.0, |arrears| arrears.amount())
+                    };
+                // The first period has no previous close on record: unpaid
+                // interest is zero for debt that opens at zero, and unknown
+                // for debt that existed before the model.
+                let prior_unpaid = match period_idx.checked_sub(1).and_then(|i| periods.get(i)) {
+                    Some(prior) => totals.and_then(|totals| totals.get(&prior.id)).map(unpaid),
+                    None => match total.and_then(|total| total.opening_balance) {
+                        Some(opening) if opening.amount() == 0.0 => Some(0.0),
+                        Some(_) => continue,
+                        None => None,
+                    },
+                };
+                let cs_interest = total
+                    .zip(prior_unpaid)
+                    .and_then(|(total, prior_unpaid)| {
+                        let paid = total.interest_expense_total().ok()?.amount();
+                        Some(paid + unpaid(total) - prior_unpaid)
+                    })
+                    .filter(|amount| amount.is_finite());
+                let cs_nodes = vec![
+                    NodeId::new("cs.interest_expense.total"),
+                    NodeId::new("cs.accrued_interest.total"),
+                    NodeId::new("cs.interest_arrears.total"),
+                ];
+                let Some(cs_interest) = cs_interest else {
+                    findings.push(finstack_quant_statements::checks::coverage_finding(
+                        self.id(),
+                        self.name(),
+                        *pid,
+                        cs_nodes,
+                    ));
+                    continue;
+                };
+                let relative = (interest - cs_interest).abs() / cs_interest.abs().max(1.0);
+                if relative > tol {
+                    findings.push(CheckFinding {
+                        check_id: self.id().to_string(),
+                        severity: Severity::Warning,
+                        message: format!(
+                            "Interest expense ({interest:.2}) differs from capital-structure \
+                             interest ({cs_interest:.2}) in {pid} by {:.1}%",
+                            relative * 100.0,
+                        ),
+                        period: Some(*pid),
+                        materiality: Some(Materiality {
+                            absolute: (interest - cs_interest).abs(),
+                            relative: Some(relative),
+                            reference_value: cs_interest,
+                            reference_label: "cs_interest".to_string(),
+                        }),
+                        nodes: std::iter::once(self.interest_expense_node.clone())
+                            .chain(cs_nodes)
+                            .collect(),
+                        comparison: None,
+                        coverage: false,
+                    });
+                }
+                continue;
+            }
+
+            // Path 3: implied-rate reasonableness against debt balances.
             if interest.abs() < f64::EPSILON {
                 continue;
             }

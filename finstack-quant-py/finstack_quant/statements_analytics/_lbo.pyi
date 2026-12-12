@@ -490,8 +490,6 @@ class LboRequest:
     ...     entry=LboEarnings(node="ebitda", period="2025", multiple="8", basis="as_observed"),
     ...     funding=funding,
     ...     exit=LboEarnings(node="ebitda", period="2026", multiple="9", basis="as_observed"),
-    ...     exit_debt_node="debt",
-    ...     exit_cash_node="cash",
     ... )
     >>> isinstance(request, LboRequest)
     True
@@ -504,8 +502,6 @@ class LboRequest:
         entry: LboEarnings,
         funding: LboFunding,
         exit: LboEarnings,
-        exit_debt_node: str,
-        exit_cash_node: str,
         exit_claims_node: str | None = None,
         interim_distributions_node: str | None = None,
         include_waterfall_equity_distributions: bool = False,
@@ -524,11 +520,10 @@ class LboRequest:
         funding : LboFunding
             Recognized entry cash sources and uses.
         exit : LboEarnings
-            Projected earnings and exit multiple basis.
-        exit_debt_node : str
-            Projected contractual closing debt face node.
-        exit_cash_node : str
-            Projected eligible closing cash node.
+            Projected earnings and exit multiple basis. The exit equity bridge
+            reads the projected closing debt face from the standard item
+            ``total_debt`` and the eligible cash from ``cash``, both at the
+            exit period.
         exit_claims_node : str | None
             Optional node for other claims ranking ahead of common equity.
         interim_distributions_node : str | None
@@ -544,8 +539,9 @@ class LboRequest:
             ``{"suite": ..., "required": bool}``. ``suite`` is a tagged choice:
             ``{"kind": "spec", "spec": CheckSuiteSpec}`` runs an explicit suite
             of built-in and formula checks, and
-            ``{"kind": "lbo", "mappings": LboCheckMappings}`` runs the LBO model
-            suite (three-statement and credit checks) built from node mappings.
+            ``{"kind": "lbo", "policies": LboCheckPolicies}`` runs the LBO model
+            suite (three-statement and credit checks), which reads standard
+            taxonomy items from the model by id; ``policies`` may be omitted.
             With ``required`` true, a suite that does not pass raises instead of
             returning a result.
 
@@ -660,32 +656,6 @@ class LboRequest:
         ...
 
     @property
-    def exit_debt_node(self) -> str:
-        """Return the projected debt-face statement node.
-
-        Reading this property never raises.
-
-        Returns
-        -------
-        str
-            The exact statement identity of debt face at the elected exit date.
-        """
-        ...
-
-    @property
-    def exit_cash_node(self) -> str:
-        """Return the eligible projected cash statement node.
-
-        Reading this property never raises.
-
-        Returns
-        -------
-        str
-            The exact statement identity of cash admitted into the exit equity bridge.
-        """
-        ...
-
-    @property
     def exit_claims_node(self) -> str | None:
         """Return the nondebt claims node, or None if no claims are elected.
 
@@ -742,7 +712,7 @@ class LboRequest:
 
     @property
     def checks(self) -> LboQualification | None:
-        """Return the check policy and mappings, or None if no checks are elected.
+        """Return the check suite and its policy, or None if no checks are elected.
 
         Returns
         -------
@@ -1373,15 +1343,13 @@ def evaluate_lbo(
     ...     entry=LboEarnings(node="ebitda", period="2025", multiple="8", basis="as_observed"),
     ...     funding=funding,
     ...     exit=LboEarnings(node="ebitda", period="2026", multiple="9", basis="as_observed"),
-    ...     exit_debt_node="debt",
-    ...     exit_cash_node="cash",
     ... )
     >>> from finstack_quant.statements import ModelBuilder
     >>> builder = ModelBuilder("buyout").periods("2025..2026", "2025").currency("USD")
     >>> _ = builder.source_snapshot("2025-close")
     >>> _ = builder.value_money("ebitda", [("2025", usd(100)), ("2026", usd(120))])
     >>> _ = builder.availability_dates("ebitda", [("2025", close)])
-    >>> _ = builder.value_money("debt", [("2026", usd(440))])
+    >>> _ = builder.value_money("total_debt", [("2026", usd(440))])
     >>> _ = builder.value_money("cash", [("2026", usd(40))])
     >>> evaluate_lbo(builder.build(), request).exit.funded_moic
     2.125

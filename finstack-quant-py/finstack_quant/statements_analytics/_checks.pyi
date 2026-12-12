@@ -9,146 +9,55 @@ from finstack_quant.statements import StatementResult
 from finstack_quant._wire.statements_analytics import (
     CheckReport as CheckReportWire,
     CheckSuiteSpec,
-    CreditMapping as CreditMappingWire,
+    CreditPolicy as CreditPolicyWire,
     DatedOpening,
-    ThreeStatementMapping as ThreeStatementMappingWire,
+    ThreeStatementPolicy as ThreeStatementPolicyWire,
 )
 
-class CreditMapping:
+class CreditPolicy:
     """
-    Node-id mapping for the credit-underwriting check suite.
+    Thresholds and comparison policy of the credit-underwriting check suite.
 
-    Every parameter is keyword-only: Rust reads the keywords as the
-    ``CreditMapping`` serde struct, whose optional ids default to ``None``.
+    The suite reads its line items from the model by standard taxonomy id
+    (``total_debt``, ``ebitda``, ``interest_expense``, ``free_cash_flow``,
+    ``cash``, ``cash_burn``); nothing here names a node. Every parameter is
+    keyword-only and optional.
 
     Raises
     ------
     ValueError
-        If a required field is missing, a keyword is unknown, or a value
-        does not have its wire form.
+        If a keyword is unknown or a value does not have its wire form.
     TypeError
         If a positional argument is passed.
 
     Parameters
     ----------
-    debt_node : str
-        Total-debt node.
-    ebitda_node : str
-        EBITDA node.
-    interest_expense_node : str
-        Interest-expense node.
-    fcf_node : str | None
-        Free-cash-flow node (enables the FCF sign check).
-    cash_node : str | None
-        Cash balance node (enables the liquidity check).
-    cash_burn_node : str | None
-        Cash-burn node (liquidity runway).
     leverage_warn : tuple[float, float] | None
         ``(min, max)`` debt/EBITDA warning band in turns; leverage outside it
         warns. The error band is fixed at ``(0, 10)``. ``None`` uses the
         Rust default ``(0.0, 6.0)``.
     coverage_min_warn : float | None
-        Minimum EBITDA/interest coverage in turns before a warning.
+        Minimum EBITDA/interest coverage in turns before a warning. ``None``
+        uses the Rust default ``1.5``.
     config : CheckConfig | dict | None
         Comparison and reporting policy of the suite. ``None`` compares
         identities exactly; state a tolerance for floating-point models.
 
     Examples
     --------
-    >>> from finstack_quant.statements_analytics import CreditMapping
-    >>> CreditMapping(
-    ...     debt_node="total_debt",
-    ...     ebitda_node="ebitda",
-    ...     interest_expense_node="interest_expense",
-    ...     leverage_warn=(4.0, 6.0),
-    ... ).leverage_warn
+    >>> from finstack_quant.statements_analytics import CreditPolicy
+    >>> CreditPolicy(leverage_warn=(4.0, 6.0)).leverage_warn
     (4.0, 6.0)
+    >>> CreditPolicy().coverage_min_warn is None
+    True
     """
     def __init__(
         self,
         *,
-        debt_node: str,
-        ebitda_node: str,
-        interest_expense_node: str,
-        fcf_node: str | None = None,
-        cash_node: str | None = None,
-        cash_burn_node: str | None = None,
         leverage_warn: tuple[float, float] | None = None,
         coverage_min_warn: float | None = None,
         config: CheckConfig | dict[str, Any] | None = None,
     ) -> None: ...
-    @property
-    def debt_node(self) -> str:
-        """
-        Total-debt node.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str
-            Total-debt node.
-        """
-    @property
-    def ebitda_node(self) -> str:
-        """
-        Statement node id read as EBITDA by the credit metrics.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str
-            Node id resolved against the evaluated statement model.
-        """
-    @property
-    def interest_expense_node(self) -> str:
-        """
-        Interest-expense node.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str
-            Interest-expense node.
-        """
-    @property
-    def fcf_node(self) -> str | None:
-        """
-        Free-cash-flow node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Free-cash-flow node, or ``None``.
-        """
-    @property
-    def cash_node(self) -> str | None:
-        """
-        Cash balance node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Cash balance node, or ``None``.
-        """
-    @property
-    def cash_burn_node(self) -> str | None:
-        """
-        Cash-burn node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Cash-burn node, or ``None``.
-        """
     @property
     def leverage_warn(self) -> tuple[float, float] | None:
         """
@@ -159,7 +68,8 @@ class CreditMapping:
         Returns
         -------
         tuple[float, float] | None
-            ``(min, max)`` leverage warning band in turns, or ``None``.
+            ``(min, max)`` leverage warning band in turns, or ``None`` for
+            the default ``(0.0, 6.0)``.
         """
     @property
     def config(self) -> CheckConfig:
@@ -171,8 +81,8 @@ class CreditMapping:
         Returns
         -------
         CheckConfig
-            The policy the suite built from this mapping runs under.
-            Identities are compared exactly unless it states a tolerance.
+            The policy the suite runs under. Identities are compared exactly
+            unless it states a tolerance.
         """
     @property
     def coverage_min_warn(self) -> float | None:
@@ -184,7 +94,8 @@ class CreditMapping:
         Returns
         -------
         float | None
-            Minimum coverage in turns before a warning, or ``None``.
+            Minimum coverage in turns before a warning, or ``None`` for the
+            default ``1.5``.
         """
     def to_json(self) -> str:
         """
@@ -202,7 +113,7 @@ class CreditMapping:
             If the value cannot be serialized to JSON.
         """
     @staticmethod
-    def from_json(json: str) -> CreditMapping:
+    def from_json(json: str) -> CreditPolicy:
         """
         Deserialize from canonical JSON.
 
@@ -214,18 +125,19 @@ class CreditMapping:
 
         Returns
         -------
-        CreditMapping
+        CreditPolicy
             The value decoded from the supplied JSON document.
 
         Raises
         ------
         ValueError
-            If ``json`` is not a valid ``CreditMapping`` document.
+            If ``json`` is not a valid ``CreditPolicy`` document, including one
+            that carries a node key of the removed node mappings.
 
         Examples
         --------
-        >>> from finstack_quant.statements_analytics import CreditMapping
-        >>> CreditMapping.from_json("{")
+        >>> from finstack_quant.statements_analytics import CreditPolicy
+        >>> CreditPolicy.from_json("{")
         Traceback (most recent call last):
         ValueError: ...
         """
@@ -240,425 +152,52 @@ class CreditMapping:
         """
         ...
 
-class ThreeStatementMapping:
+class ThreeStatementPolicy:
     """
-    Node-id mapping for the three-statement check suite.
+    Dated openings and comparison policy of the three-statement check suite.
 
-    Required ids name the balance-sheet articulation nodes; optional ids switch
-    on the reconciliation checks that need them (depreciation, interest, tax,
-    cash-flow subtotals, capex, dividends, working capital, debt roll-forwards).
-
-    Every parameter is keyword-only: Rust reads the keywords as the
-    ``ThreeStatementMapping`` serde struct, whose optional ids default to ``None`` and whose
-    optional lists default to ``[]``.
+    The suite reads its line items from the model by standard taxonomy id
+    (``total_assets``, ``net_income``, ``cash``, ...); nothing here names a
+    node. Every parameter is keyword-only and optional.
 
     Raises
     ------
     ValueError
-        If a required field is missing, a keyword is unknown, or a value
-        does not have its wire form.
+        If a keyword is unknown or a value does not have its wire form.
     TypeError
         If a positional argument is passed.
 
     Parameters
     ----------
-    cash_node : str
-        Cash balance node.
-    retained_earnings_node : str
-        Retained-earnings balance node.
-    net_income_node : str
-        Net-income node.
-    assets_nodes : list[str]
-        Nodes summed to total assets. Required, as in the Rust/JSON form.
-    liabilities_nodes : list[str]
-        Nodes summed to total liabilities. Required, as in the Rust/JSON form.
-    equity_nodes : list[str]
-        Nodes summed to total equity. Required, as in the Rust/JSON form.
-    ppe_node : str | None
-        Net PP&E balance node.
-    depreciation_node : str | None
-        Depreciation-expense node.
-    interest_expense_node : str | None
-        Interest-expense node.
-    tax_expense_node : str | None
-        Tax-expense node.
-    pretax_income_node : str | None
-        Pre-tax income node.
-    cfo_node : str | None
-        Cash from operations node.
-    cfi_node : str | None
-        Cash from investing node.
-    cff_node : str | None
-        Cash from financing node.
-    total_cf_node : str | None
-        Net change in cash node.
-    capex_node : str | None
-        Capital-expenditure node.
-    dividends_node : str | None
-        Dividends-paid node.
-    ppe_additions_node : str | None
-        PP&E additions node (capex reconciliation).
-    intangible_additions_node : str | None
-        Intangible additions node (capex reconciliation).
-    dividends_equity_node : str | None
-        Dividends recorded in the equity roll-forward.
-    debt_balance_nodes : list[tuple[str, str | None]]
-        ``(balance_node, rate_node)`` pairs for interest reconciliation.
-        Default ``[]``.
-    cs_interest_node : str | None
-        Capital-structure interest node.
-    wc_change_cf_node : str | None
-        Working-capital change node on the cash-flow statement.
-    current_assets_nodes : list[str]
-        Current-asset nodes for the working-capital check. Default ``[]``.
-    current_liabilities_nodes : list[str]
-        Current-liability nodes for the working-capital check. Default ``[]``.
     opening_cash : DatedOpening | None
         Opening cash at the start of the first period, as
         ``{"date": "2025-01-01", "value": 80.0}`` (``value`` is a number, or
-        ``{"amount", "currency"}`` for money). The cash roll-forward runs only
-        when it and ``total_cf_node`` are both given.
+        ``{"amount", "currency"}`` for money). Without it the cash
+        roll-forward is reported as unevaluated.
     opening_retained_earnings : DatedOpening | None
         Opening retained earnings at the start of the first period, in the
-        same form. The retained-earnings reconciliation runs only when given.
+        same form. Without it the retained-earnings reconciliation is
+        reported as unevaluated.
     config : CheckConfig | dict | None
         Comparison and reporting policy of the suite. ``None`` compares
         identities exactly; state a tolerance for floating-point models.
 
     Examples
     --------
-    >>> from finstack_quant.statements_analytics import ThreeStatementMapping
-    >>> m = ThreeStatementMapping(
-    ...     cash_node="cash",
-    ...     retained_earnings_node="retained_earnings",
-    ...     net_income_node="net_income",
-    ...     assets_nodes=["cash"],
-    ...     liabilities_nodes=[],
-    ...     equity_nodes=["retained_earnings"],
-    ... )
-    >>> m.cash_node
-    'cash'
+    >>> from finstack_quant.statements_analytics import ThreeStatementPolicy
+    >>> policy = ThreeStatementPolicy(opening_cash={"date": "2025-01-01", "value": 80.0})
+    >>> policy.opening_cash["value"]
+    80.0
+    >>> ThreeStatementPolicy().opening_cash is None
+    True
     """
     def __init__(
         self,
         *,
-        cash_node: str,
-        retained_earnings_node: str,
-        net_income_node: str,
-        assets_nodes: list[str],
-        liabilities_nodes: list[str],
-        equity_nodes: list[str],
-        ppe_node: str | None = None,
-        depreciation_node: str | None = None,
-        interest_expense_node: str | None = None,
-        tax_expense_node: str | None = None,
-        pretax_income_node: str | None = None,
-        cfo_node: str | None = None,
-        cfi_node: str | None = None,
-        cff_node: str | None = None,
-        total_cf_node: str | None = None,
-        capex_node: str | None = None,
-        dividends_node: str | None = None,
-        ppe_additions_node: str | None = None,
-        intangible_additions_node: str | None = None,
-        dividends_equity_node: str | None = None,
-        debt_balance_nodes: list[tuple[str, str | None]] = ...,
-        cs_interest_node: str | None = None,
-        wc_change_cf_node: str | None = None,
-        current_assets_nodes: list[str] = ...,
-        current_liabilities_nodes: list[str] = ...,
         opening_cash: DatedOpening | None = None,
         opening_retained_earnings: DatedOpening | None = None,
         config: CheckConfig | dict[str, Any] | None = None,
     ) -> None: ...
-    @property
-    def cash_node(self) -> str:
-        """
-        Cash balance node.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str
-            Cash balance node.
-        """
-    @property
-    def retained_earnings_node(self) -> str:
-        """
-        Retained-earnings balance node.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str
-            Retained-earnings balance node.
-        """
-    @property
-    def net_income_node(self) -> str:
-        """
-        Net-income node.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str
-            Net-income node.
-        """
-    @property
-    def assets_nodes(self) -> list[str]:
-        """
-        Nodes summed to total assets.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[str]
-            Nodes summed to total assets.
-        """
-    @property
-    def liabilities_nodes(self) -> list[str]:
-        """
-        Nodes summed to total liabilities.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[str]
-            Nodes summed to total liabilities.
-        """
-    @property
-    def equity_nodes(self) -> list[str]:
-        """
-        Nodes summed to total equity.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[str]
-            Nodes summed to total equity.
-        """
-    @property
-    def ppe_node(self) -> str | None:
-        """
-        Net PP&E node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Net PP&E node, or ``None``.
-        """
-    @property
-    def depreciation_node(self) -> str | None:
-        """
-        Depreciation-expense node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Depreciation-expense node, or ``None``.
-        """
-    @property
-    def interest_expense_node(self) -> str | None:
-        """
-        Interest-expense node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Interest-expense node, or ``None``.
-        """
-    @property
-    def tax_expense_node(self) -> str | None:
-        """
-        Tax-expense node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Tax-expense node, or ``None``.
-        """
-    @property
-    def pretax_income_node(self) -> str | None:
-        """
-        Pre-tax income node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Pre-tax income node, or ``None``.
-        """
-    @property
-    def cfo_node(self) -> str | None:
-        """
-        Cash from operations node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Cash from operations node, or ``None``.
-        """
-    @property
-    def cfi_node(self) -> str | None:
-        """
-        Cash from investing node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Cash from investing node, or ``None``.
-        """
-    @property
-    def cff_node(self) -> str | None:
-        """
-        Cash from financing node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Cash from financing node, or ``None``.
-        """
-    @property
-    def total_cf_node(self) -> str | None:
-        """
-        Net change in cash node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Net change in cash node, or ``None``.
-        """
-    @property
-    def capex_node(self) -> str | None:
-        """
-        Capital-expenditure node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Capital-expenditure node, or ``None``.
-        """
-    @property
-    def dividends_node(self) -> str | None:
-        """
-        Dividends-paid node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Dividends-paid node, or ``None``.
-        """
-    @property
-    def ppe_additions_node(self) -> str | None:
-        """
-        PP&E additions node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            PP&E additions node, or ``None``.
-        """
-    @property
-    def intangible_additions_node(self) -> str | None:
-        """
-        Intangible additions node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Intangible additions node, or ``None``.
-        """
-    @property
-    def dividends_equity_node(self) -> str | None:
-        """
-        Dividends node in the equity roll-forward, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Dividends node in the equity roll-forward, or ``None``.
-        """
-    @property
-    def debt_balance_nodes(self) -> list[Any]:
-        """
-        ``(balance_node, rate_node)`` pairs for interest reconciliation.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[Any]
-            ``(balance_node, rate_node)`` pairs for interest reconciliation.
-        """
-    @property
-    def cs_interest_node(self) -> str | None:
-        """
-        Capital-structure interest node, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Capital-structure interest node, or ``None``.
-        """
-    @property
-    def wc_change_cf_node(self) -> str | None:
-        """
-        Working-capital change node on the cash-flow statement, or ``None``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Working-capital change node on the cash-flow statement, or ``None``.
-        """
-    @property
-    def current_assets_nodes(self) -> list[str]:
-        """
-        Current-asset nodes.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[str]
-            Current-asset nodes.
-        """
     @property
     def config(self) -> CheckConfig:
         """
@@ -669,8 +208,8 @@ class ThreeStatementMapping:
         Returns
         -------
         CheckConfig
-            The policy the suite built from this mapping runs under.
-            Identities are compared exactly unless it states a tolerance.
+            The policy the suite runs under. Identities are compared exactly
+            unless it states a tolerance.
         """
     @property
     def opening_cash(self) -> dict[str, Any] | None:
@@ -683,8 +222,8 @@ class ThreeStatementMapping:
         -------
         dict[str, Any] | None
             ``{"date", "value"}``: the ISO date of the balance and its value,
-            a number or ``{"amount", "currency"}``. ``None`` leaves the cash
-            roll-forward out of the suite.
+            a number or ``{"amount", "currency"}``. With ``None`` the cash
+            roll-forward is reported as unevaluated.
         """
     @property
     def opening_retained_earnings(self) -> dict[str, Any] | None:
@@ -696,32 +235,8 @@ class ThreeStatementMapping:
         Returns
         -------
         dict[str, Any] | None
-            ``{"date", "value"}`` as for :attr:`opening_cash`. ``None``
-            leaves the retained-earnings reconciliation out of the suite.
-        """
-    @property
-    def current_liabilities_nodes(self) -> list[str]:
-        """
-        Current-liability nodes.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[str]
-            Current-liability nodes.
-        """
-    @property
-    def all_nodes(self) -> list[str]:
-        """
-        Every node id referenced by the mapping.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[str]
-            Every node id referenced by the mapping.
+            ``{"date", "value"}`` as for :attr:`opening_cash`. With ``None``
+            the retained-earnings reconciliation is reported as unevaluated.
         """
     def to_json(self) -> str:
         """
@@ -739,7 +254,7 @@ class ThreeStatementMapping:
             If the value cannot be serialized to JSON.
         """
     @staticmethod
-    def from_json(json: str) -> ThreeStatementMapping:
+    def from_json(json: str) -> ThreeStatementPolicy:
         """
         Deserialize from canonical JSON.
 
@@ -751,18 +266,19 @@ class ThreeStatementMapping:
 
         Returns
         -------
-        ThreeStatementMapping
+        ThreeStatementPolicy
             The value decoded from the supplied JSON document.
 
         Raises
         ------
         ValueError
-            If ``json`` is not a valid ``ThreeStatementMapping`` document.
+            If ``json`` is not a valid ``ThreeStatementPolicy`` document, including one
+            that carries a node key of the removed node mappings.
 
         Examples
         --------
-        >>> from finstack_quant.statements_analytics import ThreeStatementMapping
-        >>> ThreeStatementMapping.from_json("{")
+        >>> from finstack_quant.statements_analytics import ThreeStatementPolicy
+        >>> ThreeStatementPolicy.from_json("{")
         Traceback (most recent call last):
         ValueError: ...
         """
@@ -890,16 +406,29 @@ def run_checks(model: FinancialModelSpec, spec: CheckSuiteSpec, results: Stateme
     """
 
 def run_credit_underwriting_checks(
-    model: FinancialModelSpec, mapping: CreditMapping | CreditMappingWire, results: StatementResult | None = None
+    model: FinancialModelSpec,
+    policy: CreditPolicy | CreditPolicyWire | None = None,
+    results: StatementResult | None = None,
 ) -> CheckReport:
     """Run the built-in credit-underwriting check suite.
+
+    The suite reads standard taxonomy items from the model by id: leverage
+    from ``total_debt`` and ``ebitda``, coverage from ``ebitda`` and
+    ``interest_expense``, the cash-flow sign from ``free_cash_flow``, the
+    liquidity runway from ``cash`` and ``cash_burn``, and trends in
+    ``ebitda`` and ``total_debt``. A check whose items the model lacks is
+    listed in the report as ``unevaluated``, with one informational finding
+    whose ``nodes`` are the missing ids; it does not change the report's
+    outcome.
 
     Parameters
     ----------
     model : FinancialModelSpec
-        A ``FinancialModelSpec``.
-    mapping : CreditMapping | dict
-        Typed node mapping or its serde dict.
+        A model whose nodes carry standard taxonomy ids, such as one imported
+        with ``ModelBuilder.import_mapped``.
+    policy : CreditPolicy | dict | None
+        Warning thresholds and comparison policy, typed or as a serde dict.
+        ``None`` uses the defaults.
     results : StatementResult | None
         Pre-computed evaluation results; skips re-evaluation when provided.
 
@@ -911,33 +440,53 @@ def run_credit_underwriting_checks(
     Raises
     ------
     ValueError
-        If the mapping is malformed or the evaluation fails.
+        If the policy is malformed or the evaluation fails.
     KeyError
         If ``results`` is omitted and a model formula references a node that
-        does not exist. A mapped node that is missing from the model does not
-        raise: its check is skipped or reported as a finding.
+        does not exist. A standard item missing from the model does not
+        raise: its check is reported as unevaluated.
 
     Examples
     --------
-    >>> from finstack_quant.statements_analytics import CreditMapping, run_credit_underwriting_checks
-    >>> mapping = CreditMapping(debt_node="total_debt", ebitda_node="ebitda", interest_expense_node="interest_expense")
-    >>> callable(run_credit_underwriting_checks)
-    True
+    >>> from finstack_quant.statements import ModelBuilder
+    >>> from finstack_quant.statements_analytics import run_credit_underwriting_checks
+    >>> b = ModelBuilder("m")
+    >>> _ = b.periods("2024Q1..Q2", None)
+    >>> _ = b.value("total_debt", [("2024Q1", 400.0), ("2024Q2", 390.0)])
+    >>> _ = b.value("ebitda", [("2024Q1", 80.0), ("2024Q2", 84.0)])
+    >>> import json
+    >>> report = json.loads(run_credit_underwriting_checks(b.build()).to_json())
+    >>> skipped = {r["check_id"]: r for r in report["results"]}["coverage_floor"]
+    >>> skipped["outcome"], skipped["findings"][0]["nodes"]
+    ('unevaluated', ['interest_expense'])
     """
 
 def run_three_statement_checks(
     model: FinancialModelSpec,
-    mapping: ThreeStatementMapping | ThreeStatementMappingWire,
+    policy: ThreeStatementPolicy | ThreeStatementPolicyWire | None = None,
     results: StatementResult | None = None,
 ) -> CheckReport:
     """Run the built-in three-statement check suite.
 
+    The suite reads standard taxonomy items from the model by id: the
+    balance sheet identity from ``total_assets``, ``total_liabilities`` and
+    ``total_equity``; the retained-earnings and cash roll-forwards from
+    ``retained_earnings``, ``net_income``, ``dividends``, ``cash`` and
+    ``net_change_in_cash`` with the policy's dated openings; and the
+    depreciation, capex, dividend, interest, working-capital and tax-rate
+    checks from their own items. A check whose items the model lacks, or
+    whose opening the policy does not state, is listed in the report as
+    ``unevaluated``, with one informational finding whose ``nodes`` are the
+    missing ids; it does not change the report's outcome.
+
     Parameters
     ----------
     model : FinancialModelSpec
-        A ``FinancialModelSpec``.
-    mapping : ThreeStatementMapping | dict
-        Typed node mapping or its serde dict.
+        A model whose nodes carry standard taxonomy ids, such as one imported
+        with ``ModelBuilder.import_mapped``.
+    policy : ThreeStatementPolicy | dict | None
+        Dated openings and comparison policy, typed or as a serde dict.
+        ``None`` states no opening, so both roll-forwards are unevaluated.
     results : StatementResult | None
         Pre-computed evaluation results; skips re-evaluation when provided.
         Supplied accounting-node units must agree with the model's declarations
@@ -951,25 +500,28 @@ def run_three_statement_checks(
     Raises
     ------
     ValueError
-        If a mapping payload is malformed, evaluation fails,
+        If a policy payload is malformed, evaluation fails,
         accounting operands have incompatible currencies/units, or supplied
         result units conflict with model declarations or explicit monetary values.
     KeyError
         If ``results`` is omitted and a model formula references a node that
-        does not exist. A mapped node that is missing from the model does not
-        raise: its check is skipped or reported as a finding.
+        does not exist. A standard item missing from the model does not
+        raise: its check is reported as unevaluated.
 
     Examples
     --------
-    >>> from finstack_quant.statements_analytics import ThreeStatementMapping, run_three_statement_checks
-    >>> mapping = ThreeStatementMapping(
-    ...     cash_node="cash",
-    ...     retained_earnings_node="retained_earnings",
-    ...     net_income_node="net_income",
-    ...     assets_nodes=["assets"],
-    ...     liabilities_nodes=["liabilities"],
-    ...     equity_nodes=["equity"],
-    ... )
-    >>> callable(run_three_statement_checks)
-    True
+    >>> from finstack_quant.statements import ModelBuilder
+    >>> from finstack_quant.statements_analytics import run_three_statement_checks
+    >>> b = ModelBuilder("m")
+    >>> _ = b.periods("2024Q1..Q2", None)
+    >>> _ = b.value("total_assets", [("2024Q1", 100.0), ("2024Q2", 110.0)])
+    >>> _ = b.value("total_liabilities", [("2024Q1", 60.0), ("2024Q2", 65.0)])
+    >>> _ = b.value("total_equity", [("2024Q1", 40.0), ("2024Q2", 45.0)])
+    >>> import json
+    >>> report = json.loads(run_three_statement_checks(b.build()).to_json())
+    >>> by_id = {r["check_id"]: r for r in report["results"]}
+    >>> by_id["balance_sheet_articulation"]["outcome"]
+    'pass'
+    >>> by_id["effective_tax_rate"]["findings"][0]["nodes"]
+    ['tax_expense', 'ebt']
     """

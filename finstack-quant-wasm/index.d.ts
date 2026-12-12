@@ -10078,9 +10078,15 @@ export interface StatementsAnalyticsNamespace {
   readonly evaluateCreditContext: typeof wasm.evaluateCreditContext;
   /**
    * Calculate the elected credit score from admitted annual monetary statement observations.
+   *
+   * The inputs are standard taxonomy items read from the results by id. Every
+   * model reads `total_assets` and `total_liabilities`. The Altman models add
+   * `working_capital`, `retained_earnings` and `ebit`; the original Z-score
+   * and Z-prime add `revenue`; every Altman model but the original Z-score
+   * adds `total_equity` as book equity. Zmijewski adds `net_income`,
+   * `current_assets` and `current_liabilities`.
    * @param results - Evaluated statements and reporting periods.
    * @param period - Exact full-year period label with matched stocks and flows.
-   * @param mapping - Monetary node IDs required by the selected statistical model.
    * @param model - Scoring model, including dated market equity where required.
    * @returns Canonical score, classification zone and model-implied PD when present.
    * @throws If observations, units, dates, model inputs or resulting ratios are inadmissible.
@@ -10088,15 +10094,22 @@ export interface StatementsAnalyticsNamespace {
   readonly scoreStatement: typeof wasm.scoreStatement;
   /**
    * Calculate one credit score for each explicitly elected annual reporting period.
+   *
+   * Each score reads the standard taxonomy items of its model from the
+   * results by id, as `scoreStatement` does.
    * @param results - Evaluated statements and their authoritative period plan.
    * @param rows - Distinct full-year labels and the selected score model for each.
-   * @param mapping - Names of monetary statement inputs shared by the requested periods.
    * @returns Canonical score results in request order.
    * @throws If any selected year repeats or lacks an admissible scoring observation.
    */
   readonly scoreStatementSeries: typeof wasm.scoreStatementSeries;
   /**
    * Compute a structured credit assessment (leverage, coverage, FCF).
+   *
+   * The inputs are standard taxonomy items read from the results by id:
+   * `total_debt`, `ebitda` and `interest_expense`, and, for the ratios that
+   * need them, `cash`, `cash_interest`, `capex`, `free_cash_flow` and
+   * `total_liquidity`. A ratio whose item the results lack is `null`.
    *
    * Returns a structured JavaScript object whose `series` covers every period
    * of the results' `periods` up to `period`, in timeline order.
@@ -10115,7 +10128,6 @@ export interface StatementsAnalyticsNamespace {
    * window on a weekly plan, or failure to serialize the assessment to JavaScript.
    * @param resultsJson - Evaluated statement-result JSON.
    * @param period - Statement period identifier, such as `2025Q4`, that is a period of the results in the model's own frequency: `2025` is the annual period, not the last quarter of a quarterly model.
-   * @param config - Optional `CreditAssessmentConfig` (object or JSON) mapping debt, EBITDA, interest, cash, cash interest, CapEx, FCF, and liquidity node names. Omit to use standard node names.
    * @returns Credit-assessment result object from the statement results.
    */
   readonly creditAssessment: typeof wasm.creditAssessment;
@@ -10251,38 +10263,48 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly runChecks: typeof wasm.runChecks;
   /**
-   * Run three-statement checks using node mappings.
+   * Run the three-statement check suite on a model of standard taxonomy items.
    *
-   * Accepts a model and a mapping JSON, builds the appropriate check suite, and
-   * evaluates the model only when precomputed results are absent.
+   * The suite reads its line items from the model by taxonomy id
+   * (`total_assets`, `net_income`, `cash`, ...). A check whose items the model
+   * lacks, or whose dated opening the policy does not state, is listed in the
+   * report as `unevaluated`, with one informational finding whose `nodes` are
+   * the missing ids; it does not change the report's outcome. The model is
+   * evaluated only when precomputed results are absent.
    *
    * # Errors
    *
-   * Rejects malformed model, mapping, or supplied result JSON; model-evaluation
+   * Rejects malformed model, policy, or supplied result JSON; model-evaluation
    * failures when results are omitted; incompatible data or invalid check
-   * configuration; or failure to convert the report to JavaScript. A mapped node
-   * that is missing from the model does not throw: its check is skipped or
-   * reported as a finding.
+   * configuration; or failure to convert the report to JavaScript. A standard
+   * item that is missing from the model does not throw.
    * @returns Structured three-statement check report with results and aggregate summary.
-   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
-   * @param mappingJson - `ThreeStatementMapping` (object or JSON) naming the model nodes that feed each check.
+   * @param modelJson - Financial-model specification object or JSON text whose nodes carry standard taxonomy ids. A forecast seed is a decimal string.
+   * @param policyJson - `ThreeStatementPolicy` (object or JSON): the dated `opening_cash` and `opening_retained_earnings` and the comparison `config`. Omit for the default policy, which states no opening.
    * @param resultsJson - Evaluated statement-result JSON.
+   * @throws FinstackError with kind `validation` if the policy carries an unknown key, such as a node key of the removed node mappings.
    */
   readonly runThreeStatementChecks: typeof wasm.runThreeStatementChecks;
   /**
-   * Run credit underwriting checks using credit-specific mappings.
+   * Run the credit-underwriting check suite on a model of standard taxonomy items.
+   *
+   * The suite reads `total_debt`, `ebitda`, `interest_expense`,
+   * `free_cash_flow`, `cash` and `cash_burn` from the model by id. A check
+   * whose items the model lacks is listed in the report as `unevaluated`,
+   * with one informational finding whose `nodes` are the missing ids; it does
+   * not change the report's outcome.
    *
    * # Errors
    *
-   * Rejects malformed model, mapping, or supplied result JSON; model-evaluation
+   * Rejects malformed model, policy, or supplied result JSON; model-evaluation
    * failures when results are omitted; incompatible data or invalid check
-   * configuration; or failure to convert the report to JavaScript. A mapped node
-   * that is missing from the model does not throw: its check is skipped or
-   * reported as a finding.
+   * configuration; or failure to convert the report to JavaScript. A standard
+   * item that is missing from the model does not throw.
    * @returns Structured credit-underwriting check report with results and aggregate summary.
-   * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
-   * @param mappingJson - `CreditMapping` (object or JSON) naming the debt, EBITDA and interest nodes plus the optional warning bands (`leverage_warn` is a `(min, max)` band in turns).
+   * @param modelJson - Financial-model specification object or JSON text whose nodes carry standard taxonomy ids. A forecast seed is a decimal string.
+   * @param policyJson - `CreditPolicy` (object or JSON): the optional warning bands (`leverage_warn` is a `(min, max)` band in turns, `coverage_min_warn` a minimum in turns) and the comparison `config`. Omit for the defaults.
    * @param resultsJson - Evaluated statement-result JSON.
+   * @throws FinstackError with kind `validation` if the policy carries an unknown key, such as a node key of the removed node mappings.
    */
   readonly runCreditUnderwritingChecks: typeof wasm.runCreditUnderwritingChecks;
   /**
@@ -11070,14 +11092,6 @@ export interface StatementsAnalyticsNamespace {
    * @throws If `config` cannot be decoded as `SensitivityConfig`.
    */
   readonly sensitivityConfigParameterCount: typeof wasm.sensitivityConfigParameterCount;
-  /**
-   * Collect the statement nodes used by the three-statement reconciliation.
-   *
-   * @param mapping - Three-statement check mapping with required and available optional node identifiers (object or JSON).
-   * @returns Identifiers in Rust mapping order, including duplicates when a node is mapped more than once.
-   * @throws If `mapping` cannot be decoded as `ThreeStatementMapping`.
-   */
-  readonly threeStatementMappingAllNodes: typeof wasm.threeStatementMappingAllNodes;
   /**
    * Calculate the signed swing of a sensitivity tornado entry.
    *

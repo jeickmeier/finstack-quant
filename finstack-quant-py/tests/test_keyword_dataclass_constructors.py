@@ -34,7 +34,7 @@ from finstack_quant.models.credit.scoring import AltmanZScoreInput, OhlsonOScore
 from finstack_quant.models.liquidity import LiquidityProfile
 from finstack_quant.statements import ForecastSpec, NodeSpec, NodeType
 from finstack_quant.statements_analytics import (
-    CreditMapping,
+    CreditPolicy,
     Exposure,
     FreeRentWindowSpec,
     LeaseGrowthConvention,
@@ -47,7 +47,7 @@ from finstack_quant.statements_analytics import (
     RentStepSpec,
     Stage,
     StagingConfig,
-    ThreeStatementMapping,
+    ThreeStatementPolicy,
 )
 from finstack_quant.valuations.instruments import (
     AssetPool,
@@ -458,54 +458,13 @@ CASES: dict[str, Any] = {
         rollup="formula",
     ),
     # --- statements_analytics ---
-    "ThreeStatementMapping.min": lambda: ThreeStatementMapping(
-        cash_node="cash",
-        retained_earnings_node="re",
-        net_income_node="ni",
-        assets_nodes=["assets"],
-        liabilities_nodes=["liabilities"],
-        equity_nodes=["equity"],
+    "ThreeStatementPolicy.min": ThreeStatementPolicy,
+    "ThreeStatementPolicy.full": lambda: ThreeStatementPolicy(
+        opening_cash={"date": "2025-01-01", "value": 80.0},
+        opening_retained_earnings={"date": "2025-01-01", "value": {"amount": "180", "currency": "USD"}},
     ),
-    "ThreeStatementMapping.full": lambda: ThreeStatementMapping(
-        cash_node="cash",
-        retained_earnings_node="re",
-        net_income_node="ni",
-        assets_nodes=["assets"],
-        liabilities_nodes=["liabilities"],
-        equity_nodes=["equity"],
-        ppe_node="ppe",
-        depreciation_node="da",
-        interest_expense_node="int",
-        tax_expense_node="tax",
-        pretax_income_node="ebt",
-        cfo_node="cfo",
-        cfi_node="cfi",
-        cff_node="cff",
-        total_cf_node="tcf",
-        capex_node="capex",
-        dividends_node="div",
-        ppe_additions_node="ppe_add",
-        intangible_additions_node="int_add",
-        dividends_equity_node="div_eq",
-        debt_balance_nodes=[("debt", "rate"), ("bond", None)],
-        cs_interest_node="cs_int",
-        wc_change_cf_node="wc",
-        current_assets_nodes=["ca"],
-        current_liabilities_nodes=["cl"],
-    ),
-    "CreditMapping.min": lambda: CreditMapping(
-        debt_node="total_debt", ebitda_node="ebitda", interest_expense_node="interest_expense"
-    ),
-    "CreditMapping.full": lambda: CreditMapping(
-        debt_node="total_debt",
-        ebitda_node="ebitda",
-        interest_expense_node="interest_expense",
-        fcf_node="fcf",
-        cash_node="cash",
-        cash_burn_node="burn",
-        leverage_warn=(4.0, 6.0),
-        coverage_min_warn=2.0,
-    ),
+    "CreditPolicy.min": CreditPolicy,
+    "CreditPolicy.full": lambda: CreditPolicy(leverage_warn=(4.0, 6.0), coverage_min_warn=2.0),
     "PeerFilter.min": PeerFilter,
     "PeerFilter.full": lambda: PeerFilter(
         gics_sectors=["45"],
@@ -611,7 +570,7 @@ def test_every_golden_entry_is_pinned() -> None:
         lambda: RecoveryClaim("SEN", "secured", 1, 100.0, 0.0, 0.0, 0.0),
         lambda: FixedLegSpec("USD-OIS", "0.04", Tenor.semi_annual(), DayCount.THIRTY_360, START, END),
         lambda: NodeSpec("revenue", NodeType.VALUE),
-        lambda: ThreeStatementMapping("cash", "re", "ni", ["assets"], ["liabilities"], ["equity"]),
+        lambda: ThreeStatementPolicy({"date": "2025-01-01", "value": 80.0}),
         lambda: Exposure("loan", 1_000_000.0, 0.45, 0.06, 3.0),
         lambda: LeaseSpec("lease_a", "2025Q1", 100.0),
     ],

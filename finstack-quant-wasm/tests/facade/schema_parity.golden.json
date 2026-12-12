@@ -6078,14 +6078,6 @@
           },
           {
             "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/credit_assessment_config.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_assessment_config.schema.json",
-            "type_name": "CreditAssessmentConfig",
-            "kind": "input",
-            "bytes": 1994
-          },
-          {
-            "domain": "statements_analytics",
             "path": "schemas/statements_analytics/1/credit_context_report.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_context_report.schema.json",
             "type_name": "CreditContextReport",
@@ -6314,7 +6306,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_request.schema.json",
             "type_name": "LboRequest",
             "kind": "input",
-            "bytes": 74585
+            "bytes": 66915
           },
           {
             "domain": "statements_analytics",
@@ -6539,14 +6531,6 @@
             "type_name": "StatementCovenantSpec",
             "kind": "input",
             "bytes": 23966
-          },
-          {
-            "domain": "statements_analytics",
-            "path": "schemas/statements_analytics/1/statement_scoring_mapping.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_scoring_mapping.schema.json",
-            "type_name": "StatementScoringMapping",
-            "kind": "input",
-            "bytes": 2344
           },
           {
             "domain": "statements_analytics",

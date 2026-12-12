@@ -561,7 +561,10 @@
     "ead_schedule": null
   },
   "pd_schedule": [
-    [0.0, 0.0],
+    [
+      0.0,
+      0.0
+    ],
     [
       1.0,
       0.02
@@ -1486,8 +1489,8 @@
           "currency": "USD"
         }
       },
-      "eligible_cash": {
-        "node_id": "eligible_cash",
+      "cash": {
+        "node_id": "cash",
         "node_type": "value",
         "values": {
           "2028": {
@@ -1552,8 +1555,8 @@
           "type": "scalar"
         }
       },
-      "closing_debt": {
-        "node_id": "closing_debt",
+      "total_debt": {
+        "node_id": "total_debt",
         "node_type": "calculated",
         "formula_text": "as_money((term_end + junior_end), USD)",
         "value_type": {
@@ -1626,8 +1629,6 @@
       "multiple": "9",
       "basis": "as_observed"
     },
-    "exit_debt_node": "closing_debt",
-    "exit_cash_node": "eligible_cash",
     "exit_claims_node": null,
     "checks": null
   },
@@ -1719,8 +1720,8 @@
           "2025Q1": "2025-03-31"
         }
       },
-      "net_debt": {
-        "node_id": "net_debt",
+      "total_debt": {
+        "node_id": "total_debt",
         "node_type": "value",
         "values": {
           "2025Q1": {
@@ -1805,6 +1806,93 @@
         "availability_dates": {
           "2025Q1": "2025-03-31"
         }
+      },
+      "total_assets": {
+        "node_id": "total_assets",
+        "node_type": "value",
+        "values": {
+          "2025Q1": {
+            "amount": "100",
+            "currency": "USD"
+          },
+          "2025Q2": {
+            "amount": "100",
+            "currency": "USD"
+          },
+          "2025Q3": {
+            "amount": "100",
+            "currency": "USD"
+          },
+          "2025Q4": {
+            "amount": "100",
+            "currency": "USD"
+          },
+          "2026Q1": {
+            "amount": "120",
+            "currency": "USD"
+          }
+        },
+        "availability_dates": {
+          "2025Q1": "2025-03-31"
+        }
+      },
+      "total_liabilities": {
+        "node_id": "total_liabilities",
+        "node_type": "value",
+        "values": {
+          "2025Q1": {
+            "amount": "300",
+            "currency": "USD"
+          },
+          "2025Q2": {
+            "amount": "300",
+            "currency": "USD"
+          },
+          "2025Q3": {
+            "amount": "300",
+            "currency": "USD"
+          },
+          "2025Q4": {
+            "amount": "300",
+            "currency": "USD"
+          },
+          "2026Q1": {
+            "amount": "200",
+            "currency": "USD"
+          }
+        },
+        "availability_dates": {
+          "2025Q1": "2025-03-31"
+        }
+      },
+      "total_equity": {
+        "node_id": "total_equity",
+        "node_type": "value",
+        "values": {
+          "2025Q1": {
+            "amount": "-200",
+            "currency": "USD"
+          },
+          "2025Q2": {
+            "amount": "-200",
+            "currency": "USD"
+          },
+          "2025Q3": {
+            "amount": "-200",
+            "currency": "USD"
+          },
+          "2025Q4": {
+            "amount": "-200",
+            "currency": "USD"
+          },
+          "2026Q1": {
+            "amount": "-80",
+            "currency": "USD"
+          }
+        },
+        "availability_dates": {
+          "2025Q1": "2025-03-31"
+        }
       }
     },
     "source_snapshot": "lbo-parity-2025Q1"
@@ -1856,31 +1944,13 @@
       "multiple": "9",
       "basis": "as_observed"
     },
-    "exit_debt_node": "net_debt",
-    "exit_cash_node": "cash",
     "exit_claims_node": null,
     "checks": {
       "suite": {
         "kind": "lbo",
-        "mappings": {
-          "three_statement": {
-            "assets_nodes": [
-              "ebitda"
-            ],
-            "liabilities_nodes": [
-              "net_debt"
-            ],
-            "equity_nodes": [
-              "equity"
-            ],
-            "cash_node": "net_debt",
-            "retained_earnings_node": "equity",
-            "net_income_node": "ebitda"
-          },
+        "policies": {
           "credit": {
-            "debt_node": "net_debt",
-            "ebitda_node": "ebitda",
-            "interest_expense_node": "ebitda"
+            "coverage_min_warn": 0.5
           }
         }
       },

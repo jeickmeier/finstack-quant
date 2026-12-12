@@ -21,7 +21,7 @@ import pytest
 
 from finstack_quant.statements import FinancialModelSpec
 from finstack_quant.statements_analytics import (
-    LboCheckMappings,
+    LboCheckPolicies,
     LboRequest,
     LboResult,
     evaluate_lbo,
@@ -228,10 +228,10 @@ REFUSALS: list[tuple[str, Callable[[dict[str, Any]], Any] | None, Callable[[dict
         "sponsor cash commitment must be nonnegative in USD",
     ),
     (
-        "unknown-exit-debt-node",
+        "removed-exit-debt-node-key",
         None,
-        lambda request: request.update(exit_debt_node="nope"),
-        "Node 'nope' at 2028 must be monetary in USD",
+        lambda request: request.update(exit_debt_node="total_debt"),
+        "unknown field `exit_debt_node`",
     ),
 ]
 
@@ -269,7 +269,7 @@ def test_a_required_check_suite_blocks_the_result_and_an_optional_one_is_reporte
     assert json.loads(passed.checks.to_json())["outcome"] == "pass"
 
 
-def test_the_lbo_arm_runs_the_lbo_model_check_suite_from_node_mappings() -> None:
+def test_the_lbo_arm_runs_the_lbo_model_check_suite_on_taxonomy_ids() -> None:
     model = FinancialModelSpec.from_json(json.dumps(INPUTS["lbo_checked_model"]))
     request = LboRequest.from_json(json.dumps(INPUTS["lbo_checked_request"]))
 
@@ -277,18 +277,25 @@ def test_the_lbo_arm_runs_the_lbo_model_check_suite_from_node_mappings() -> None
 
     report = json.loads(result.checks.to_json())
     assert report["outcome"] == "pass"
-    assert report["summary"]["total_checks"] == 9
-    assert report["summary"]["warnings"] == 5
+    # Every check of both suites is listed; those whose items the model lacks
+    # are unevaluated and name the missing ids, without holding the suite back.
+    assert report["summary"]["total_checks"] == 19
+    assert report["summary"]["unevaluated"] == 11
+    by_id = {entry["check_id"]: entry for entry in report["results"]}
+    assert by_id["balance_sheet_articulation"]["outcome"] == "pass"
+    assert by_id["leverage_range"]["outcome"] == "pass"
+    assert by_id["coverage_floor"]["outcome"] == "unevaluated"
+    assert by_id["coverage_floor"]["findings"][0]["nodes"] == ["interest_expense"]
     assert result.exit.sized_moic == pytest.approx(880 / 310)
 
 
-def test_a_typed_check_mapping_may_sit_in_place_of_its_dict_and_json_text_is_refused() -> None:
+def test_a_typed_check_policy_may_sit_in_place_of_its_dict_and_json_text_is_refused() -> None:
     model = FinancialModelSpec.from_json(json.dumps(INPUTS["lbo_checked_model"]))
     document = copy.deepcopy(INPUTS["lbo_checked_request"])
     from_dict = evaluate_lbo(model, LboRequest(**document))
 
-    document["checks"]["suite"]["mappings"] = LboCheckMappings.from_json(
-        json.dumps(document["checks"]["suite"]["mappings"])
+    document["checks"]["suite"]["policies"] = LboCheckPolicies.from_json(
+        json.dumps(document["checks"]["suite"]["policies"])
     )
     typed = evaluate_lbo(model, LboRequest(**document))
     assert json.loads(typed.checks.to_json()) == json.loads(from_dict.checks.to_json())

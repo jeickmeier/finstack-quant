@@ -38,7 +38,7 @@ from finstack_quant.statements_analytics import (
     GoalSeekSpec,
     StatementValuationCut,
     TerminalValueSpec,
-    ThreeStatementMapping,
+    ThreeStatementPolicy,
     backtest_forecast,
     compute_multiple,
     dcf_sensitivity_on_results,
@@ -362,15 +362,11 @@ def test_non_finite_values_use_the_nan_sentinel() -> None:
     assert results.warnings == [{"non_finite_value": {"node_id": "lagged", "period": "2025Q1", "value": "nan"}}]
 
 
-def test_mappings_reject_unknown_keys() -> None:
-    mapping = {
-        "debt_node": "revenue",
-        "ebitda_node": "revenue",
-        "interest_expense_node": "revenue",
-        "fcf_nodes": "revenue",
-    }
-    with pytest.raises(ValueError, match="fcf_nodes"):
-        run_credit_underwriting_checks(goal_seek_model(), mapping)
+def test_policies_reject_unknown_keys_and_the_removed_node_keys() -> None:
+    with pytest.raises(ValueError, match="coverage_min_warning"):
+        run_credit_underwriting_checks(goal_seek_model(), {"coverage_min_warning": 2.0})
+    with pytest.raises(ValueError, match="debt_node"):
+        run_credit_underwriting_checks(goal_seek_model(), {"debt_node": "revenue"})
 
 
 def test_check_specs_have_no_python_only_defaults_or_grammar() -> None:
@@ -395,8 +391,8 @@ def test_check_specs_have_no_python_only_defaults_or_grammar() -> None:
     suite = CheckSuiteSpec("s", builtin_checks=[{"type": "non_finite", "nodes": "all"}], formula_checks=[spec])
     report = run_checks(goal_seek_model(), suite)
     assert report.total_findings == 0
-    with pytest.raises(ValueError, match="missing field `assets_nodes`"):
-        ThreeStatementMapping(cash_node="cash", retained_earnings_node="re", net_income_node="ni")  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="cash_node"):
+        ThreeStatementPolicy(cash_node="cash")  # type: ignore[call-arg]
     assert json.loads(CheckConfig().to_json()) == json.loads(CheckConfig(0.0, 0.0, 0.0, "info").to_json())
 
 

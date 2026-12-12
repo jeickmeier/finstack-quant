@@ -3,15 +3,14 @@
 
 use super::fixtures::{
     SENIOR_BOND, appraisal, corporate_run, covenant_engine, covenant_run, covenant_spec,
-    cushion_bindings, date, first, quarters,
+    cushion_bindings, date, first, quarterly_usd, quarters,
 };
 use crate::analysis::{
-    CapitalStructureSummaryConfig, CreditAssessmentConfig, CreditContextSpec, CreditMeasure,
-    CreditScoringModel, RecoveryValuationCase, RecoveryWaterfallSpec, RevolverDefaultDrawPolicy,
-    StatementCovenantAssessment, StatementScoringMapping, ValuationInput,
-    assess_statement_covenants, capital_structure_summary, compute_covenant_cushions,
-    credit_assessment, evaluate_credit_context, forecast_statement_covenants, recovery_waterfall,
-    score_statement,
+    CapitalStructureSummaryConfig, CreditContextSpec, CreditMeasure, CreditScoringModel,
+    RecoveryValuationCase, RecoveryWaterfallSpec, RevolverDefaultDrawPolicy,
+    StatementCovenantAssessment, ValuationInput, assess_statement_covenants,
+    capital_structure_summary, compute_covenant_cushions, credit_assessment,
+    evaluate_credit_context, forecast_statement_covenants, recovery_waterfall,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
@@ -120,22 +119,6 @@ pub(super) fn recovery_waterfall_report_examples() -> Result<Vec<Value>> {
 
 // --- Statistical credit scores -------------------------------------------
 
-/// Zmijewski node bindings over an annual statement.
-fn zmijewski_mapping() -> StatementScoringMapping {
-    StatementScoringMapping {
-        total_assets: "assets".into(),
-        total_liabilities: "liabilities".into(),
-        working_capital: None,
-        retained_earnings: None,
-        ebit: None,
-        sales: None,
-        book_equity: None,
-        current_assets: Some("current_assets".into()),
-        current_liabilities: Some("current_liabilities".into()),
-        net_income: Some("net_income".into()),
-    }
-}
-
 /// The Altman Z market-equity observation and the statement-only Zmijewski model.
 pub(super) fn credit_scoring_model_examples() -> Result<Vec<Value>> {
     let mut examples = example(&CreditScoringModel::AltmanZ {
@@ -146,55 +129,21 @@ pub(super) fn credit_scoring_model_examples() -> Result<Vec<Value>> {
     Ok(examples)
 }
 
-/// Zmijewski node bindings, scored on a one-year statement.
-pub(super) fn statement_scoring_mapping_examples() -> Result<Vec<Value>> {
-    let period = PeriodId::annual(2025)?;
-    let mut builder = ModelBuilder::new("annual-scoring");
-    builder.periods("2025..2025", None)?;
-    for (node, amount) in [
-        ("assets", 1_000_i64),
-        ("liabilities", 500),
-        ("net_income", 75),
-        ("current_assets", 200),
-        ("current_liabilities", 125),
-    ] {
-        builder.value_money(node, &[(period, Money::from((amount, Currency::USD)))]);
-    }
-    let results = Evaluator::new().evaluate(&builder.build()?)?;
-    let mapping = zmijewski_mapping();
-    score_statement(&results, &period, &mapping, &CreditScoringModel::Zmijewski)?;
-    example(&mapping)
-}
-
 // --- Credit assessment ---------------------------------------------------
 
-/// Debt, EBITDA and debt service bound to the covenant fixture's nodes.
-fn assessment_config() -> CreditAssessmentConfig {
-    CreditAssessmentConfig {
-        debt_node: "debt".into(),
-        ebitda_node: "ebitda".into(),
-        interest_expense_node: "service".into(),
-        cash_node: None,
-        cash_interest_node: None,
-        capex_node: None,
-        fcf_node: None,
-        liquidity_node: None,
-    }
-}
-
-/// Debt, EBITDA and debt service bound to explicit statement nodes.
-pub(super) fn credit_assessment_config_examples() -> Result<Vec<Value>> {
-    example(&assessment_config())
-}
-
-/// The Q4 assessment with its quarterly trend.
+/// The Q4 assessment with its quarterly trend, read from the standard items
+/// `total_debt`, `ebitda` and `interest_expense`.
 pub(super) fn credit_assessment_examples() -> Result<Vec<Value>> {
-    let (_, results) = covenant_run()?;
-    example(&credit_assessment(
-        &results,
-        PeriodId::quarter(2025, 4)?,
-        &assessment_config(),
-    )?)
+    let mut builder = ModelBuilder::new("credit-assessment-example");
+    builder.periods("2025Q1..Q4", None)?;
+    builder.value_money("total_debt", &quarterly_usd([300.0, 500.0, 450.0, 400.0])?);
+    builder.value_money("ebitda", &quarterly_usd([100.0, 100.0, 110.0, 120.0])?);
+    builder.value_money(
+        "interest_expense",
+        &quarterly_usd([25.0, 60.0, 40.0, 35.0])?,
+    );
+    let results = Evaluator::new().evaluate(&builder.build()?)?;
+    example(&credit_assessment(&results, PeriodId::quarter(2025, 4)?)?)
 }
 
 // --- Covenants -----------------------------------------------------------

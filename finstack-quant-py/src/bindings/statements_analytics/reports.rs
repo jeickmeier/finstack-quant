@@ -14,7 +14,7 @@ use crate::errors::core_to_py;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements_analytics::analysis::{
-    CreditAssessment, CreditAssessmentConfig, CreditAssessmentPoint, PLSummaryReport,
+    CreditAssessment, CreditAssessmentPoint, PLSummaryReport,
 };
 use pyo3::prelude::*;
 
@@ -115,22 +115,15 @@ tabular_methods!(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "credit_assessment")]
 #[pyfunction]
-#[pyo3(signature = (results, period, config=None))]
 fn credit_assessment(
-    py: Python<'_>,
     results: PyRef<'_, PyStatementResult>,
     period: &str,
-    config: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyCreditAssessment> {
-    let results = &results.inner;
     let period = parse_period_id(period)?;
-    let config: CreditAssessmentConfig = match config {
-        Some(obj) => crate::bindings::json_bridge::py_to_serde(py, obj, "config")?,
-        None => CreditAssessmentConfig::standard(),
-    };
     Ok(PyCreditAssessment {
         inner: finstack_quant_statements_analytics::analysis::credit_assessment(
-            results, period, &config,
+            &results.inner,
+            period,
         )
         .map_err(crate::errors::statements_to_py)?,
     })

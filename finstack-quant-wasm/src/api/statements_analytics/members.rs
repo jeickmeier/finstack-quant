@@ -677,9 +677,15 @@ pub fn evaluate_credit_context(
 }
 
 /// Calculate the elected credit score from admitted annual monetary statement observations.
+///
+/// The inputs are standard taxonomy items read from the results by id. Every
+/// model reads `total_assets` and `total_liabilities`. The Altman models add
+/// `working_capital`, `retained_earnings` and `ebit`; the original Z-score
+/// and Z-prime add `revenue`; every Altman model but the original Z-score
+/// adds `total_equity` as book equity. Zmijewski adds `net_income`,
+/// `current_assets` and `current_liabilities`.
 /// @param results - Evaluated statements and reporting periods.
 /// @param period - Exact full-year period label with matched stocks and flows.
-/// @param mapping - Monetary node IDs required by the selected statistical model.
 /// @param model - Scoring model, including dated market equity where required.
 /// @returns Canonical score, classification zone and model-implied PD when present.
 /// @throws If observations, units, dates, model inputs or resulting ratios are inadmissible.
@@ -687,10 +693,6 @@ pub fn evaluate_credit_context(
 pub fn score_statement(
     #[wasm_bindgen(unchecked_param_type = "StatementResult | string")] results: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] period: JsValue,
-    #[wasm_bindgen(
-        unchecked_param_type = "generated.statements_analytics.StatementScoringMapping | string"
-    )]
-    mapping: JsValue,
     #[wasm_bindgen(
         unchecked_param_type = "generated.statements_analytics.CreditScoringModel | string"
     )]
@@ -700,15 +702,16 @@ pub fn score_statement(
     let period = crate::utils::input::js_string(&period, "period")?
         .parse()
         .map_err(to_js_err)?;
-    let mapping = from_js_json(&mapping, "mapping")?;
     let model = from_js_json(&model, "model")?;
-    to_js_value(&fa::score_statement(&results, &period, &mapping, &model).map_err(to_js_err)?)
+    to_js_value(&fa::score_statement(&results, &period, &model).map_err(to_js_err)?)
 }
 
 /// Calculate one credit score for each explicitly elected annual reporting period.
+///
+/// Each score reads the standard taxonomy items of its model from the
+/// results by id, as `scoreStatement` does.
 /// @param results - Evaluated statements and their authoritative period plan.
 /// @param rows - Distinct full-year labels and the selected score model for each.
-/// @param mapping - Names of monetary statement inputs shared by the requested periods.
 /// @returns Canonical score results in request order.
 /// @throws If any selected year repeats or lacks an admissible scoring observation.
 #[wasm_bindgen(js_name = scoreStatementSeries, unchecked_return_type = "generated.models.ScoringResult[]")]
@@ -718,15 +721,10 @@ pub fn score_statement_series(
         unchecked_param_type = "readonly [string, generated.statements_analytics.CreditScoringModel][] | string"
     )]
     rows: JsValue,
-    #[wasm_bindgen(
-        unchecked_param_type = "generated.statements_analytics.StatementScoringMapping | string"
-    )]
-    mapping: JsValue,
 ) -> Result<JsValue, JsValue> {
     let results: StatementResult = from_js_json(&results, "results")?;
     let rows = from_js_json::<Vec<(PeriodId, fa::CreditScoringModel)>>(&rows, "rows")?;
-    let mapping = from_js_json(&mapping, "mapping")?;
-    to_js_value(&fa::score_statement_series(&results, &rows, &mapping).map_err(to_js_err)?)
+    to_js_value(&fa::score_statement_series(&results, &rows).map_err(to_js_err)?)
 }
 
 /// Export the LboResult using the Rust table contract.
@@ -953,22 +951,6 @@ pub fn parameter_spec_parameter_key(
 ) -> Result<String, JsValue> {
     let spec: fa::ParameterSpec = from_js_json(&spec, "spec")?;
     Ok(spec.parameter_key())
-}
-
-/// Collect the statement nodes used by the three-statement reconciliation.
-///
-/// @param mapping - Three-statement check mapping with required and available optional node identifiers (object or JSON).
-/// @returns Identifiers in Rust mapping order, including duplicates when a node is mapped more than once.
-/// @throws If `mapping` cannot be decoded as `ThreeStatementMapping`.
-#[wasm_bindgen(js_name = threeStatementMappingAllNodes, unchecked_return_type = "string[]")]
-pub fn three_statement_mapping_all_nodes(
-    #[wasm_bindgen(
-        unchecked_param_type = "generated.statements_analytics.ThreeStatementMapping | string"
-    )]
-    mapping: JsValue,
-) -> Result<JsValue, JsValue> {
-    let mapping: fa::ThreeStatementMapping = from_js_json(&mapping, "mapping")?;
-    to_js_value(&mapping.all_nodes())
 }
 
 /// Calculate the signed swing of a sensitivity tornado entry.

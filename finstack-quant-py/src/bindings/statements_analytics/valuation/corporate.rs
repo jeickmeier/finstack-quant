@@ -1,4 +1,4 @@
-//! LBO check mappings, WACC, and orchestrated corporate analysis Python bindings.
+//! LBO check policies, WACC, and orchestrated corporate analysis Python bindings.
 
 use super::sensitivity::PyCorporateValuationResult;
 use crate::bindings::core::market_data::context::PyMarketContext;
@@ -9,55 +9,58 @@ use crate::bindings::macros::{
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::bindings::statements_analytics::checks::{
-    PyCreditMapping, PyThreeStatementMapping, extract_credit_mapping,
-    extract_three_statement_mapping,
+    PyCreditPolicy, PyThreeStatementPolicy, extract_credit_policy, extract_three_statement_policy,
 };
 use crate::errors::statements_to_py;
 use finstack_quant_statements_analytics::analysis::{
-    CorporateAnalysis, CorporateAnalysisOptions, LboCheckMappings, WaccInputs,
+    CorporateAnalysis, CorporateAnalysisOptions, LboCheckPolicies, WaccInputs,
 };
 use pyo3::prelude::*;
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.corporate", "LboCheckMappings")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.corporate", "LboCheckPolicies")]
 #[pyclass(
-    name = "LboCheckMappings",
+    name = "LboCheckPolicies",
     module = "finstack_quant.statements_analytics",
     from_py_object,
     frozen
 )]
 #[derive(Clone)]
-pub struct PyLboCheckMappings {
-    pub(crate) inner: LboCheckMappings,
+pub struct PyLboCheckPolicies {
+    pub(crate) inner: LboCheckPolicies,
 }
 
-serde_repr!(PyLboCheckMappings, "LboCheckMappings", field_order);
+serde_repr!(PyLboCheckPolicies, "LboCheckPolicies", field_order);
 
 #[pymethods]
-impl PyLboCheckMappings {
+impl PyLboCheckPolicies {
     #[new]
-    fn new(three_statement: &Bound<'_, PyAny>, credit: &Bound<'_, PyAny>) -> PyResult<Self> {
+    #[pyo3(signature = (three_statement=None, credit=None))]
+    fn new(
+        three_statement: Option<&Bound<'_, PyAny>>,
+        credit: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
         Ok(Self {
-            inner: LboCheckMappings {
-                three_statement: extract_three_statement_mapping(three_statement)?,
-                credit: extract_credit_mapping(credit)?,
+            inner: LboCheckPolicies {
+                three_statement: extract_three_statement_policy(three_statement)?,
+                credit: extract_credit_policy(credit)?,
             },
         })
     }
 }
 
-py_getters!(PyLboCheckMappings("LboCheckMappings", module = "finstack_quant.statements_analytics._valuation.corporate") |s| {
-    three_statement -> PyThreeStatementMapping = PyThreeStatementMapping {
+py_getters!(PyLboCheckPolicies("LboCheckPolicies", module = "finstack_quant.statements_analytics._valuation.corporate") |s| {
+    three_statement -> PyThreeStatementPolicy = PyThreeStatementPolicy {
         inner: s.inner.three_statement.clone(),
     };
-    credit -> PyCreditMapping = PyCreditMapping {
+    credit -> PyCreditPolicy = PyCreditPolicy {
         inner: s.inner.credit.clone(),
     };
 });
 
 wire_methods!(
-    PyLboCheckMappings,
-    LboCheckMappings,
-    "LboCheckMappings",
+    PyLboCheckPolicies,
+    LboCheckPolicies,
+    "LboCheckPolicies",
     module = "finstack_quant.statements_analytics._valuation.corporate"
 );
 

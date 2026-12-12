@@ -134,9 +134,8 @@ fn trailing_year_requires_consecutive_calendar_periods() {
         "2025Q4".parse().unwrap(),
         ResultCell::scalar(800.0).expect("finite"),
     );
-    let cfg = finstack_quant_statements_analytics::analysis::CreditAssessmentConfig::standard();
     assert!(
-        credit_assessment(&results, "2025Q4".parse().unwrap(), &cfg)
+        credit_assessment(&results, "2025Q4".parse().unwrap())
             .unwrap()
             .leverage_ratio
             .is_none()
@@ -149,7 +148,7 @@ fn trailing_year_requires_consecutive_calendar_periods() {
         );
     }
     assert_eq!(
-        credit_assessment(&results, "2025Q4".parse().unwrap(), &cfg)
+        credit_assessment(&results, "2025Q4".parse().unwrap())
             .unwrap()
             .leverage_ratio,
         Some(2.0)
@@ -344,15 +343,14 @@ fn credit_assessment_rejects_a_period_outside_the_results() {
         model_builder.build().unwrap()
     };
     let results = Evaluator::new().evaluate(&model).unwrap();
-    let cfg = finstack_quant_statements_analytics::analysis::CreditAssessmentConfig::standard();
-    assert!(credit_assessment(&results, PeriodId::quarter(2025, 4).unwrap(), &cfg).is_ok());
+    assert!(credit_assessment(&results, PeriodId::quarter(2025, 4).unwrap()).is_ok());
     // A period past the model and an annual id on a quarterly model are both
     // unknown: neither may come back as an all-null or truncated assessment.
     for period in [
         PeriodId::quarter(2030, 1).unwrap(),
         PeriodId::annual(2025).expect("valid annual period"),
     ] {
-        let error = credit_assessment(&results, period, &cfg).unwrap_err();
+        let error = credit_assessment(&results, period).unwrap_err();
         assert!(
             error
                 .to_string()

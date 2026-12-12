@@ -36,6 +36,8 @@ mod extensions_scorecards;
 mod forecast_all;
 #[path = "integration_all.rs"]
 mod integration_all;
+#[path = "mapped_borrower.rs"]
+mod mapped_borrower;
 #[path = "production_valuation_audit.rs"]
 mod production_valuation_audit;
 

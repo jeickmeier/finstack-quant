@@ -222,8 +222,8 @@ test('computeCovenantCushions, parameterSpec helpers, custom creditAssessment, a
       periods: [quarter(1), quarter(2), quarter(3), quarter(4)],
     },
     nodes: {
-      adj_ebitda: {
-        node_id: 'adj_ebitda',
+      ebitda: {
+        node_id: 'ebitda',
         node_type: 'value',
         value_type: { type: 'monetary', currency: 'EUR' },
         values: {
@@ -233,8 +233,8 @@ test('computeCovenantCushions, parameterSpec helpers, custom creditAssessment, a
           '2025Q4': eur(25000),
         },
       },
-      gross_debt: {
-        node_id: 'gross_debt',
+      total_debt: {
+        node_id: 'total_debt',
         node_type: 'value',
         value_type: { type: 'monetary', currency: 'EUR' },
         values: {
@@ -244,8 +244,8 @@ test('computeCovenantCushions, parameterSpec helpers, custom creditAssessment, a
           '2025Q4': eur(400000),
         },
       },
-      cash_bal: {
-        node_id: 'cash_bal',
+      cash: {
+        node_id: 'cash',
         node_type: 'value',
         value_type: { type: 'monetary', currency: 'EUR' },
         values: {
@@ -255,8 +255,8 @@ test('computeCovenantCushions, parameterSpec helpers, custom creditAssessment, a
           '2025Q4': eur(100000),
         },
       },
-      fcf: {
-        node_id: 'fcf',
+      free_cash_flow: {
+        node_id: 'free_cash_flow',
         node_type: 'value',
         value_type: { type: 'monetary', currency: 'EUR' },
         values: {
@@ -271,13 +271,7 @@ test('computeCovenantCushions, parameterSpec helpers, custom creditAssessment, a
   const evalEur = new statements.Evaluator();
   try {
     const eurRes = evalEur.evaluate(eurModel);
-    const assessment = sa.creditAssessment(eurRes, '2025Q4', {
-      debt_node: 'gross_debt',
-      ebitda_node: 'adj_ebitda',
-      interest_expense_node: 'interest_expense',
-      cash_node: 'cash_bal',
-      fcf_node: 'fcf',
-    });
+    const assessment = sa.creditAssessment(eurRes, '2025Q4');
     assert.equal(assessment.currency, 'EUR');
     assert.ok(Math.abs(assessment.net_leverage - 3.0) < 1e-9);
     const text = sa.creditAssessmentToText(assessment);

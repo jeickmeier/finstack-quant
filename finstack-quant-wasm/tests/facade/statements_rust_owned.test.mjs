@@ -2,7 +2,7 @@
  * Statements and statements-analytics behaviour that Rust owns for both
  * hosts: model ingest and validation, result shapes (`GoalSeekResult`,
  * `DependencyTree`), Rust config types as inputs (`DcfOptions`), non-finite
- * sentinels and strict mappings.
+ * sentinels and strict policies.
  *
  * `finstack-quant-py/tests/test_statements_rust_owned.py` asserts the same
  * cases against the Python bindings with the same inputs and numbers.
@@ -260,18 +260,26 @@ test('non-finite forecast and explanation values are JavaScript numbers', () => 
   });
 });
 
-test('mappings and variance config reject unknown keys', () => {
+test('check policies and variance config reject unknown keys', () => {
   const model = goalSeekModel();
   assert.throws(
-    () =>
-      sa.runCreditUnderwritingChecks(model, {
-        debt_node: 'revenue',
-        ebitda_node: 'revenue',
-        interest_expense_node: 'revenue',
-        fcf_nodes: 'revenue',
-      }),
-    (e) => e.kind === 'validation' && /fcf_nodes/.test(e.message)
+    () => sa.runCreditUnderwritingChecks(model, { coverage_min_warning: 2.0 }),
+    (e) => e.kind === 'validation' && /coverage_min_warning/.test(e.message)
   );
+  // A node key of the removed node mappings is such a key.
+  assert.throws(
+    () => sa.runCreditUnderwritingChecks(model, { debt_node: 'revenue' }),
+    (e) => e.kind === 'validation' && /debt_node/.test(e.message)
+  );
+  assert.throws(
+    () => sa.runThreeStatementChecks(model, { cash_node: 'cash' }),
+    (e) => e.kind === 'validation' && /cash_node/.test(e.message)
+  );
+  // No policy is the default policy; a missing item skips its check.
+  const report = sa.runCreditUnderwritingChecks(model);
+  const coverage = report.results.find((result) => result.check_id === 'coverage_floor');
+  assert.equal(coverage.outcome, 'unevaluated');
+  assert.ok(coverage.findings[0].nodes.includes('interest_expense'));
   const results = JSON.stringify(new statements.Evaluator().evaluate(model));
   assert.throws(
     () =>

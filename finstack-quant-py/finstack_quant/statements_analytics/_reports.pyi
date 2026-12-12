@@ -7,7 +7,6 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.statements_analytics import CreditAssessmentConfig
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import StatementResult
 
@@ -617,24 +616,24 @@ class PLSummaryReport(_FactoryOnly):
 def credit_assessment(
     results: StatementResult,
     period: str,
-    config: CreditAssessmentConfig | None = None,
 ) -> CreditAssessment:
     """Compute a structured credit assessment (gross/net leverage, total/cash/CapEx coverage, FCF/Debt, liquidity).
+
+    The inputs are standard taxonomy items read from ``results`` by id:
+    ``total_debt``, ``ebitda`` and ``interest_expense``, and, for the ratios
+    that need them, ``cash`` (net leverage), ``cash_interest`` (cash interest
+    coverage and EBITDA-less-CapEx coverage), ``capex``, ``free_cash_flow``
+    and ``total_liquidity``. A ratio whose item ``results`` lacks is ``None``.
 
     Parameters
     ----------
     results : StatementResult
-        Evaluated statement results containing the configured credit nodes.
+        Evaluated statement results whose nodes carry standard taxonomy ids.
     period : str
         Period identifier for the assessment (``"2025Q4"``, ``"2025M03"``,
         ``"FY2025"``). This is a ``PeriodId``, not a date, and it must be a
         period of ``results`` in the model's own frequency: ``"2025"`` is the
         annual period, not the last quarter of a quarterly model.
-    config : CreditAssessmentConfig | None, default None
-        Optional ``CreditAssessmentConfig`` mapping overriding node names
-        (``debt_node``, ``ebitda_node``, ``interest_expense_node``, and optional
-        ``cash_node``, ``cash_interest_node``, ``capex_node``, ``fcf_node``,
-        ``liquidity_node``). When ``None``, conventional standard names are used.
 
     Returns
     -------

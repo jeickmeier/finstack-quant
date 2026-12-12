@@ -191,6 +191,11 @@ pub fn credit_assessment_to_text(
 
 /// Compute a structured credit assessment (leverage, coverage, FCF).
 ///
+/// The inputs are standard taxonomy items read from the results by id:
+/// `total_debt`, `ebitda` and `interest_expense`, and, for the ratios that
+/// need them, `cash`, `cash_interest`, `capex`, `free_cash_flow` and
+/// `total_liquidity`. A ratio whose item the results lack is `null`.
+///
 /// Returns a structured JavaScript object whose `series` covers every period
 /// of the results' `periods` up to `period`, in timeline order.
 /// Ratios are `null` when their inputs have mixed scalar/money representations,
@@ -208,27 +213,20 @@ pub fn credit_assessment_to_text(
 /// window on a weekly plan, or failure to serialize the assessment to JavaScript.
 /// @param resultsJson - Evaluated statement-result JSON.
 /// @param period - Statement period identifier, such as `2025Q4`, that is a period of the results in the model's own frequency: `2025` is the annual period, not the last quarter of a quarterly model.
-/// @param config - Optional `CreditAssessmentConfig` (object or JSON) mapping debt, EBITDA, interest, cash, cash interest, CapEx, FCF, and liquidity node names. Omit to use standard node names.
 /// @returns Credit-assessment result object from the statement results.
 #[wasm_bindgen(js_name = creditAssessment, unchecked_return_type = "CreditAssessment")]
 pub fn credit_assessment(
     #[wasm_bindgen(js_name = "resultsJson", unchecked_param_type = "JsonInput")]
     results_json: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] period: JsValue,
-    #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.statements_analytics.CreditAssessmentConfig | string | null"
-    )]
-    config: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let results_json: &str = &json_text(&results_json, "resultsJson")?;
     let period: &str = &js_string(&period, "period")?;
     let results: finstack_quant_statements::evaluator::StatementResult =
         serde_json::from_str(results_json).map_err(to_js_err)?;
     let period: finstack_quant_core::dates::PeriodId = period.parse().map_err(to_js_err)?;
-    let config: finstack_quant_statements_analytics::analysis::CreditAssessmentConfig =
-        crate::utils::wire::js_opt_wire(config.as_ref(), "config")?.unwrap_or_default();
     let assessment =
-        finstack_quant_statements_analytics::analysis::credit_assessment(&results, period, &config)
+        finstack_quant_statements_analytics::analysis::credit_assessment(&results, period)
             .map_err(to_js_err)?;
     to_js_value(&assessment)
 }

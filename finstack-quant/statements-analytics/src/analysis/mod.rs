@@ -66,9 +66,7 @@ pub use credit::recovery_waterfall::{
     RecoveryWaterfallSpec, RevolverDefaultDrawPolicy, TrancheRecovery, ValuationInput,
     recovery_waterfall,
 };
-pub use credit::scoring_bridge::{
-    CreditScoringModel, StatementScoringMapping, score_statement, score_statement_series,
-};
+pub use credit::scoring_bridge::{CreditScoringModel, score_statement, score_statement_series};
 pub use credit::verified_covenants::{
     CovenantCushionBinding, CovenantCushionRow, StatementCovenantAssessment,
     StatementCovenantForecast, StatementCovenantPeriod, StatementCovenantSpec,
@@ -82,10 +80,7 @@ pub use introspection::{
     DependencyTracer, DependencyTree, Explanation, ExplanationStep, explain_formula,
     render_tree_ascii, render_tree_detailed,
 };
-pub use reports::{
-    CreditAssessment, CreditAssessmentConfig, CreditAssessmentPoint, PLSummaryReport,
-    credit_assessment,
-};
+pub use reports::{CreditAssessment, CreditAssessmentPoint, PLSummaryReport, credit_assessment};
 pub use scenarios::scenario_set::{
     MarketRateShock, ScenarioDefinition, ScenarioDiff, ScenarioResults, ScenarioSet,
     evaluate_scenario_set, scenario_diff,
@@ -115,7 +110,7 @@ pub use valuation::corporate::types::{
 };
 pub use valuation::corporate::wacc::{WaccInputs, wacc};
 pub use valuation::lbo::{
-    LboAcquisition, LboCheckMappings, LboCheckSuite, LboDebtFunding, LboEarnings, LboEarningsBasis,
+    LboAcquisition, LboCheckPolicies, LboCheckSuite, LboDebtFunding, LboEarnings, LboEarningsBasis,
     LboExitBridge, LboFunding, LboFundingResult, LboQualification, LboRequest, LboResult,
     evaluate_lbo,
 };
@@ -132,7 +127,7 @@ pub use checks::credit::fcf_sign::FcfSignCheck;
 pub use checks::credit::leverage::LeverageRangeCheck;
 pub use checks::credit::liquidity::LiquidityRunwayCheck;
 pub use checks::credit::trend::{TrendCheck, TrendDirection};
-pub use checks::mappings::{CreditMapping, ThreeStatementMapping};
+pub use checks::policy::{CreditPolicy, STANDARD_ITEMS, ThreeStatementPolicy};
 pub use checks::reconciliation::capex::CapexReconciliation;
 pub use checks::reconciliation::depreciation::DepreciationReconciliation;
 pub use checks::reconciliation::dividends::DividendReconciliation;

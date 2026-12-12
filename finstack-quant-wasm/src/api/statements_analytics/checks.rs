@@ -5,10 +5,10 @@ use crate::utils::input::{from_js_json, json_text, opt_json_text};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_statements::checks::{CheckSuite, CheckSuiteSpec};
 use finstack_quant_statements::evaluator::{ObservationCutoff, StatementResult};
+use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements_analytics::analysis::{
-    credit_underwriting_checks, three_statement_checks,
+    CreditPolicy, ThreeStatementPolicy, credit_underwriting_checks, three_statement_checks,
 };
-use serde::de::DeserializeOwned;
 use wasm_bindgen::prelude::*;
 
 /// Run checks from a suite spec against a model.
@@ -41,100 +41,102 @@ pub fn run_checks(
     // precedes resolution of the admitted suite's check identifiers.
     spec.config.validate().map_err(to_js_err)?;
     let model = json_text(&model_json, "modelJson")?;
-    run_check_suite(&model, results_json.as_ref(), || {
+    run_check_suite(&model, results_json.as_ref(), |_| {
         spec.resolve().map_err(to_js_err)
     })
 }
 
-/// Run three-statement checks using node mappings.
+/// Run the three-statement check suite on a model of standard taxonomy items.
 ///
-/// Accepts a model and a mapping JSON, builds the appropriate check suite, and
-/// evaluates the model only when precomputed results are absent.
+/// The suite reads its line items from the model by taxonomy id
+/// (`total_assets`, `net_income`, `cash`, ...). A check whose items the model
+/// lacks, or whose dated opening the policy does not state, is listed in the
+/// report as `unevaluated`, with one informational finding whose `nodes` are
+/// the missing ids; it does not change the report's outcome. The model is
+/// evaluated only when precomputed results are absent.
 ///
 /// # Errors
 ///
-/// Rejects malformed model, mapping, or supplied result JSON; model-evaluation
+/// Rejects malformed model, policy, or supplied result JSON; model-evaluation
 /// failures when results are omitted; incompatible data or invalid check
-/// configuration; or failure to convert the report to JavaScript. A mapped node
-/// that is missing from the model does not throw: its check is skipped or
-/// reported as a finding.
+/// configuration; or failure to convert the report to JavaScript. A standard
+/// item that is missing from the model does not throw.
 /// @returns Structured three-statement check report with results and aggregate summary.
-/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
-/// @param mappingJson - `ThreeStatementMapping` (object or JSON) naming the model nodes that feed each check.
+/// @param modelJson - Financial-model specification object or JSON text whose nodes carry standard taxonomy ids. A forecast seed is a decimal string.
+/// @param policyJson - `ThreeStatementPolicy` (object or JSON): the dated `opening_cash` and `opening_retained_earnings` and the comparison `config`. Omit for the default policy, which states no opening.
 /// @param resultsJson - Evaluated statement-result JSON.
+/// @throws FinstackError with kind `validation` if the policy carries an unknown key, such as a node key of the removed node mappings.
 #[wasm_bindgen(js_name = runThreeStatementChecks, unchecked_return_type = "CheckReport")]
 pub fn run_three_statement_checks(
     #[wasm_bindgen(js_name = "modelJson", unchecked_param_type = "JsonInput")] model_json: JsValue,
-    #[wasm_bindgen(js_name = "mappingJson", unchecked_param_type = "JsonInput")]
-    mapping_json: JsValue,
+    #[wasm_bindgen(
+        js_name = "policyJson",
+        unchecked_optional_param_type = "generated.statements_analytics.ThreeStatementPolicy | string | null"
+    )]
+    policy_json: Option<JsValue>,
     #[wasm_bindgen(
         js_name = "resultsJson",
         unchecked_optional_param_type = "JsonInput | null"
     )]
     results_json: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    run_mapped_check_suite(
-        &model_json,
-        &mapping_json,
-        results_json.as_ref(),
-        three_statement_checks,
-    )
+    let policy: ThreeStatementPolicy =
+        crate::utils::wire::js_opt_wire(policy_json.as_ref(), "policyJson")?.unwrap_or_default();
+    let model = json_text(&model_json, "modelJson")?;
+    run_check_suite(&model, results_json.as_ref(), |model| {
+        three_statement_checks(model, policy).map_err(to_js_err)
+    })
 }
 
-/// Run credit underwriting checks using credit-specific mappings.
+/// Run the credit-underwriting check suite on a model of standard taxonomy items.
+///
+/// The suite reads `total_debt`, `ebitda`, `interest_expense`,
+/// `free_cash_flow`, `cash` and `cash_burn` from the model by id. A check
+/// whose items the model lacks is listed in the report as `unevaluated`,
+/// with one informational finding whose `nodes` are the missing ids; it does
+/// not change the report's outcome.
 ///
 /// # Errors
 ///
-/// Rejects malformed model, mapping, or supplied result JSON; model-evaluation
+/// Rejects malformed model, policy, or supplied result JSON; model-evaluation
 /// failures when results are omitted; incompatible data or invalid check
-/// configuration; or failure to convert the report to JavaScript. A mapped node
-/// that is missing from the model does not throw: its check is skipped or
-/// reported as a finding.
+/// configuration; or failure to convert the report to JavaScript. A standard
+/// item that is missing from the model does not throw.
 /// @returns Structured credit-underwriting check report with results and aggregate summary.
-/// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
-/// @param mappingJson - `CreditMapping` (object or JSON) naming the debt, EBITDA and interest nodes plus the optional warning bands (`leverage_warn` is a `(min, max)` band in turns).
+/// @param modelJson - Financial-model specification object or JSON text whose nodes carry standard taxonomy ids. A forecast seed is a decimal string.
+/// @param policyJson - `CreditPolicy` (object or JSON): the optional warning bands (`leverage_warn` is a `(min, max)` band in turns, `coverage_min_warn` a minimum in turns) and the comparison `config`. Omit for the defaults.
 /// @param resultsJson - Evaluated statement-result JSON.
+/// @throws FinstackError with kind `validation` if the policy carries an unknown key, such as a node key of the removed node mappings.
 #[wasm_bindgen(js_name = runCreditUnderwritingChecks, unchecked_return_type = "CheckReport")]
 pub fn run_credit_underwriting_checks(
     #[wasm_bindgen(js_name = "modelJson", unchecked_param_type = "JsonInput")] model_json: JsValue,
-    #[wasm_bindgen(js_name = "mappingJson", unchecked_param_type = "JsonInput")]
-    mapping_json: JsValue,
+    #[wasm_bindgen(
+        js_name = "policyJson",
+        unchecked_optional_param_type = "generated.statements_analytics.CreditPolicy | string | null"
+    )]
+    policy_json: Option<JsValue>,
     #[wasm_bindgen(
         js_name = "resultsJson",
         unchecked_optional_param_type = "JsonInput | null"
     )]
     results_json: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    run_mapped_check_suite(
-        &model_json,
-        &mapping_json,
-        results_json.as_ref(),
-        credit_underwriting_checks,
-    )
-}
-
-fn run_mapped_check_suite<T: DeserializeOwned>(
-    model: &JsValue,
-    mapping: &JsValue,
-    results: Option<&JsValue>,
-    build_suite: impl FnOnce(T) -> finstack_quant_statements::Result<CheckSuite>,
-) -> Result<JsValue, JsValue> {
-    let model = json_text(model, "modelJson")?;
-    let mapping = json_text(mapping, "mappingJson")?;
-    run_check_suite(&model, results, || {
-        let mapping = serde_json::from_str(&mapping).map_err(to_js_err)?;
-        build_suite(mapping).map_err(to_js_err)
+    let policy: CreditPolicy =
+        crate::utils::wire::js_opt_wire(policy_json.as_ref(), "policyJson")?.unwrap_or_default();
+    let model = json_text(&model_json, "modelJson")?;
+    run_check_suite(&model, results_json.as_ref(), |model| {
+        credit_underwriting_checks(model, policy).map_err(to_js_err)
     })
 }
 
 fn run_check_suite(
     model: &str,
     results: Option<&JsValue>,
-    build_suite: impl FnOnce() -> Result<CheckSuite, JsValue>,
+    build_suite: impl FnOnce(&FinancialModelSpec) -> Result<CheckSuite, JsValue>,
 ) -> Result<JsValue, JsValue> {
     let results = opt_json_text(results, "resultsJson")?;
     let model = load_model_text(model)?;
-    let suite = build_suite()?;
+    let suite = build_suite(&model)?;
     let results = results
         .as_deref()
         .map(serde_json::from_str::<StatementResult>)

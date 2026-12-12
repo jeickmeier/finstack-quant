@@ -4407,7 +4407,6 @@
       "sensitivityResultGetParameterValue",
       "sensitivityResultGetValue",
       "statementCovenantForecastTable",
-      "threeStatementMappingAllNodes",
       "tornadoEntrySwing",
       "validateLeaseSpecJson",
       "validateRenewalSpecJson",
@@ -4726,9 +4725,6 @@
     "kind": "function"
   },
   "statements_analytics.sensitivityConfigParameterCount": {
-    "kind": "function"
-  },
-  "statements_analytics.threeStatementMappingAllNodes": {
     "kind": "function"
   },
   "statements_analytics.tornadoEntrySwing": {

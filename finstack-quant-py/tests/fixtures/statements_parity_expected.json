@@ -1127,6 +1127,149 @@
               "outcome": "pass"
             },
             {
+              "category": "accounting_identity",
+              "check_id": "retained_earnings_reconciliation",
+              "check_name": "Retained Earnings Reconciliation",
+              "evaluated": 0,
+              "findings": [
+                {
+                  "check_id": "retained_earnings_reconciliation",
+                  "message": "Retained Earnings Reconciliation skipped: the model has no 'retained_earnings', 'net_income'",
+                  "nodes": [
+                    "retained_earnings",
+                    "net_income"
+                  ],
+                  "severity": "info"
+                }
+              ],
+              "outcome": "unevaluated"
+            },
+            {
+              "category": "accounting_identity",
+              "check_id": "cash_reconciliation",
+              "check_name": "Cash Reconciliation",
+              "evaluated": 0,
+              "findings": [
+                {
+                  "check_id": "cash_reconciliation",
+                  "message": "Cash Reconciliation skipped: the model has no 'net_change_in_cash'",
+                  "nodes": [
+                    "net_change_in_cash"
+                  ],
+                  "severity": "info"
+                }
+              ],
+              "outcome": "unevaluated"
+            },
+            {
+              "category": "cross_statement_reconciliation",
+              "check_id": "depreciation_reconciliation",
+              "check_name": "Depreciation Reconciliation",
+              "evaluated": 0,
+              "findings": [
+                {
+                  "check_id": "depreciation_reconciliation",
+                  "message": "Depreciation Reconciliation skipped: the model has no 'ppe', 'depreciation', 'capex'",
+                  "nodes": [
+                    "ppe",
+                    "depreciation",
+                    "capex"
+                  ],
+                  "severity": "info"
+                }
+              ],
+              "outcome": "unevaluated"
+            },
+            {
+              "category": "cross_statement_reconciliation",
+              "check_id": "capex_reconciliation",
+              "check_name": "Capex Reconciliation",
+              "evaluated": 0,
+              "findings": [
+                {
+                  "check_id": "capex_reconciliation",
+                  "message": "Capex Reconciliation skipped: the model has no 'capex'",
+                  "nodes": [
+                    "capex"
+                  ],
+                  "severity": "info"
+                }
+              ],
+              "outcome": "unevaluated"
+            },
+            {
+              "category": "cross_statement_reconciliation",
+              "check_id": "dividend_reconciliation",
+              "check_name": "Dividend Reconciliation",
+              "evaluated": 0,
+              "findings": [
+                {
+                  "check_id": "dividend_reconciliation",
+                  "message": "Dividend Reconciliation skipped: the model has no 'dividends', 'dividends_declared'",
+                  "nodes": [
+                    "dividends",
+                    "dividends_declared"
+                  ],
+                  "severity": "info"
+                }
+              ],
+              "outcome": "unevaluated"
+            },
+            {
+              "category": "cross_statement_reconciliation",
+              "check_id": "interest_expense_reconciliation",
+              "check_name": "Interest Expense Reconciliation",
+              "evaluated": 0,
+              "findings": [
+                {
+                  "check_id": "interest_expense_reconciliation",
+                  "message": "Interest Expense Reconciliation skipped: the model has no 'interest_expense'",
+                  "nodes": [
+                    "interest_expense"
+                  ],
+                  "severity": "info"
+                }
+              ],
+              "outcome": "unevaluated"
+            },
+            {
+              "category": "internal_consistency",
+              "check_id": "working_capital_consistency",
+              "check_name": "Working Capital Consistency",
+              "evaluated": 0,
+              "findings": [
+                {
+                  "check_id": "working_capital_consistency",
+                  "message": "Working Capital Consistency skipped: the model has no 'change_in_working_capital', 'accounts_receivable', 'accounts_payable'",
+                  "nodes": [
+                    "change_in_working_capital",
+                    "accounts_receivable",
+                    "accounts_payable"
+                  ],
+                  "severity": "info"
+                }
+              ],
+              "outcome": "unevaluated"
+            },
+            {
+              "category": "internal_consistency",
+              "check_id": "effective_tax_rate",
+              "check_name": "Effective Tax Rate",
+              "evaluated": 0,
+              "findings": [
+                {
+                  "check_id": "effective_tax_rate",
+                  "message": "Effective Tax Rate skipped: the model has no 'tax_expense', 'ebt'",
+                  "nodes": [
+                    "tax_expense",
+                    "ebt"
+                  ],
+                  "severity": "info"
+                }
+              ],
+              "outcome": "unevaluated"
+            },
+            {
               "category": "internal_consistency",
               "check_id": "growth_rate_consistency",
               "check_name": "Growth Rate Consistency",
@@ -1138,7 +1281,7 @@
               "category": "data_quality",
               "check_id": "non_finite",
               "check_name": "Non-Finite Value",
-              "evaluated": 15,
+              "evaluated": 30,
               "findings": [],
               "outcome": "pass"
             },
@@ -1146,7 +1289,7 @@
               "category": "data_quality",
               "check_id": "missing_value",
               "check_name": "Missing Value",
-              "evaluated": 15,
+              "evaluated": 5,
               "findings": [],
               "outcome": "pass"
             },
@@ -1170,90 +1313,52 @@
               "category": "credit_reasonableness",
               "check_id": "coverage_floor",
               "check_name": "Coverage Floor",
-              "evaluated": 5,
+              "evaluated": 0,
               "findings": [
                 {
                   "check_id": "coverage_floor",
-                  "materiality": {
-                    "absolute": 1.0,
-                    "reference_label": "denominator",
-                    "reference_value": 100.0,
-                    "relative": null
-                  },
-                  "message": "Coverage ratio 1.00x in 2025Q1 below Warning floor 1.50x",
+                  "message": "Coverage Floor skipped: the model has no 'interest_expense'",
                   "nodes": [
-                    "ebitda",
-                    "ebitda"
+                    "interest_expense"
                   ],
-                  "period": "2025Q1",
-                  "severity": "warning"
-                },
-                {
-                  "check_id": "coverage_floor",
-                  "materiality": {
-                    "absolute": 1.0,
-                    "reference_label": "denominator",
-                    "reference_value": 100.0,
-                    "relative": null
-                  },
-                  "message": "Coverage ratio 1.00x in 2025Q2 below Warning floor 1.50x",
-                  "nodes": [
-                    "ebitda",
-                    "ebitda"
-                  ],
-                  "period": "2025Q2",
-                  "severity": "warning"
-                },
-                {
-                  "check_id": "coverage_floor",
-                  "materiality": {
-                    "absolute": 1.0,
-                    "reference_label": "denominator",
-                    "reference_value": 100.0,
-                    "relative": null
-                  },
-                  "message": "Coverage ratio 1.00x in 2025Q3 below Warning floor 1.50x",
-                  "nodes": [
-                    "ebitda",
-                    "ebitda"
-                  ],
-                  "period": "2025Q3",
-                  "severity": "warning"
-                },
-                {
-                  "check_id": "coverage_floor",
-                  "materiality": {
-                    "absolute": 1.0,
-                    "reference_label": "denominator",
-                    "reference_value": 100.0,
-                    "relative": null
-                  },
-                  "message": "Coverage ratio 1.00x in 2025Q4 below Warning floor 1.50x",
-                  "nodes": [
-                    "ebitda",
-                    "ebitda"
-                  ],
-                  "period": "2025Q4",
-                  "severity": "warning"
-                },
-                {
-                  "check_id": "coverage_floor",
-                  "materiality": {
-                    "absolute": 1.0,
-                    "reference_label": "denominator",
-                    "reference_value": 120.0,
-                    "relative": null
-                  },
-                  "message": "Coverage ratio 1.00x in 2026Q1 below Warning floor 1.50x",
-                  "nodes": [
-                    "ebitda",
-                    "ebitda"
-                  ],
-                  "period": "2026Q1",
-                  "severity": "warning"
+                  "severity": "info"
                 }
               ],
-              "outcome": "pass"
+              "outcome": "unevaluated"
+            },
+            {
+              "category": "credit_reasonableness",
+              "check_id": "fcf_sign",
+              "check_name": "FCF Sign",
+              "evaluated": 0,
+              "findings": [
+                {
+                  "check_id": "fcf_sign",
+                  "message": "FCF Sign skipped: the model has no 'free_cash_flow'",
+                  "nodes": [
+                    "free_cash_flow"
+                  ],
+                  "severity": "info"
+                }
+              ],
+              "outcome": "unevaluated"
+            },
+            {
+              "category": "credit_reasonableness",
+              "check_id": "liquidity_runway",
+              "check_name": "Liquidity Runway",
+              "evaluated": 0,
+              "findings": [
+                {
+                  "check_id": "liquidity_runway",
+                  "message": "Liquidity Runway skipped: the model has no 'cash_burn'",
+                  "nodes": [
+                    "cash_burn"
+                  ],
+                  "severity": "info"
+                }
+              ],
+              "outcome": "unevaluated"
             },
             {
               "category": "credit_reasonableness",
@@ -1265,7 +1370,7 @@
             },
             {
               "category": "credit_reasonableness",
-              "check_id": "trend_net_debt",
+              "check_id": "trend_total_debt",
               "check_name": "Trend",
               "evaluated": 5,
               "findings": [],
@@ -1276,11 +1381,11 @@
             "errors": 0,
             "failed": 0,
             "incomplete": 0,
-            "infos": 0,
-            "passed": 9,
-            "total_checks": 9,
-            "unevaluated": 0,
-            "warnings": 5
+            "infos": 11,
+            "passed": 8,
+            "total_checks": 19,
+            "unevaluated": 11,
+            "warnings": 0
           }
         },
         "entry_date": "2025-03-31",
@@ -1344,12 +1449,12 @@
         },
         "run": {
           "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
-          "model_content_hash": "sha256:084d40d3325c4aa4830a42a580e205f8ddb4de82c58d3e7b60bd6963e19e75c8",
+          "model_content_hash": "sha256:fc6023aa9635c824b4c360fbe64d6944a0c3efea82ec029a8857b81e16a40fe2",
           "model_id": "dated-lbo-checked",
           "observation_cutoff": {
             "through": "2025-03-31"
           },
-          "run_id": "sha256:954b3052af8a83ba5a485815b133f3d6adb3739ab74bf92dd31934f6a713b1bc",
+          "run_id": "sha256:82498080b231b4fbbe65987533e528ca7d7f8c5488d73a6e0eb71b9b71b1cab6",
           "source_snapshot": "lbo-parity-2025Q1",
           "valuation_date": "2025-03-31"
         }
@@ -1374,7 +1479,7 @@
             "amount": "1080",
             "currency": "USD"
           },
-          "funded_irr": 0.28534609681709033,
+          "funded_irr": 0.2853460968170903,
           "funded_moic": 2.125,
           "net_debt": {
             "amount": "400",
@@ -1384,7 +1489,7 @@
             "amount": "0",
             "currency": "USD"
           },
-          "sized_irr": 0.28534609681709033,
+          "sized_irr": 0.2853460968170903,
           "sized_moic": 2.125,
           "sponsor_proceeds": {
             "amount": "680",
@@ -1424,12 +1529,12 @@
         },
         "run": {
           "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
-          "model_content_hash": "sha256:6039a1316962222d72960b7820bef1252cb6925484962285a26e18d913c40da3",
+          "model_content_hash": "sha256:d74de2f235c540a7fab1c134ac9865e134f1fbbecb6b66c2c08d26a2201f7f92",
           "model_id": "dated-buyout",
           "observation_cutoff": {
             "through": "2025-12-31"
           },
-          "run_id": "sha256:d1b99ea4f4532495f6d1046ca15866bcd39cf453ce670c1afb078a5a846267d0",
+          "run_id": "sha256:6c5e6400b0350be5a4936b3ad8ff06f45a89a02e0da068b812066f08608a1278",
           "source_snapshot": "training-borrower-2025-close",
           "valuation_date": "2025-12-31"
         }
@@ -1502,12 +1607,12 @@
         },
         "run": {
           "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
-          "model_content_hash": "sha256:6039a1316962222d72960b7820bef1252cb6925484962285a26e18d913c40da3",
+          "model_content_hash": "sha256:d74de2f235c540a7fab1c134ac9865e134f1fbbecb6b66c2c08d26a2201f7f92",
           "model_id": "dated-buyout",
           "observation_cutoff": {
             "through": "2025-12-31"
           },
-          "run_id": "sha256:d1b99ea4f4532495f6d1046ca15866bcd39cf453ce670c1afb078a5a846267d0",
+          "run_id": "sha256:6c5e6400b0350be5a4936b3ad8ff06f45a89a02e0da068b812066f08608a1278",
           "source_snapshot": "training-borrower-2025-close",
           "valuation_date": "2025-12-31"
         }
@@ -1541,7 +1646,7 @@
             "amount": "0",
             "currency": "USD"
           },
-          "sized_irr": 0.28534609681709033,
+          "sized_irr": 0.2853460968170903,
           "sized_moic": 2.125,
           "sponsor_proceeds": {
             "amount": "680",
@@ -1581,12 +1686,12 @@
         },
         "run": {
           "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
-          "model_content_hash": "sha256:6039a1316962222d72960b7820bef1252cb6925484962285a26e18d913c40da3",
+          "model_content_hash": "sha256:d74de2f235c540a7fab1c134ac9865e134f1fbbecb6b66c2c08d26a2201f7f92",
           "model_id": "dated-buyout",
           "observation_cutoff": {
             "through": "2025-12-31"
           },
-          "run_id": "sha256:d1b99ea4f4532495f6d1046ca15866bcd39cf453ce670c1afb078a5a846267d0",
+          "run_id": "sha256:6c5e6400b0350be5a4936b3ad8ff06f45a89a02e0da068b812066f08608a1278",
           "source_snapshot": "training-borrower-2025-close",
           "valuation_date": "2025-12-31"
         }
@@ -1620,7 +1725,7 @@
             "amount": "0",
             "currency": "USD"
           },
-          "sized_irr": 0.28534609681709033,
+          "sized_irr": 0.2853460968170903,
           "sized_moic": 2.125,
           "sponsor_proceeds": {
             "amount": "680",
@@ -1654,12 +1759,12 @@
         },
         "run": {
           "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
-          "model_content_hash": "sha256:6039a1316962222d72960b7820bef1252cb6925484962285a26e18d913c40da3",
+          "model_content_hash": "sha256:d74de2f235c540a7fab1c134ac9865e134f1fbbecb6b66c2c08d26a2201f7f92",
           "model_id": "dated-buyout",
           "observation_cutoff": {
             "through": "2025-12-31"
           },
-          "run_id": "sha256:d1b99ea4f4532495f6d1046ca15866bcd39cf453ce670c1afb078a5a846267d0",
+          "run_id": "sha256:6c5e6400b0350be5a4936b3ad8ff06f45a89a02e0da068b812066f08608a1278",
           "source_snapshot": "training-borrower-2025-close",
           "valuation_date": "2025-12-31"
         }

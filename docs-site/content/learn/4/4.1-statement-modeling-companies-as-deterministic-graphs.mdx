@@ -228,13 +228,13 @@ print(explanation.to_text())
 
 ### Session 2: validate identities and challenge the model
 
-The native three-statement mapping names the node that plays each accounting role, which enables cash, retained earnings, depreciation and tax consistency checks. The checks read four flows the model has not yet named, so the block adds them to a copy of the model first. The growth warnings in cash changes are displayed alongside the successful accounting checks.
+The native three-statement checks read standard line items from the model by id, so the block first names the lines they need with their standard ids (`total_assets`, `ppe`, `ebt` and so on) on a copy of the model, along with four flows the model has not yet named. A check whose items the model lacks is listed as unevaluated with the missing ids, never dropped. The growth warnings in cash changes are displayed alongside the successful accounting checks.
 
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="three-statement-checks" role="build" */}
 ```python exec id=three-statement-checks role=build
 from finstack_quant.statements import CheckConfig
 from finstack_quant.statements_analytics import (
-    ThreeStatementMapping,
+    ThreeStatementPolicy,
     render_check_report_text,
     run_three_statement_checks,
 )
@@ -246,30 +246,31 @@ checked.compute("cfi", "-capex")
 checked.compute("cff", "-amortization")
 checked.compute("debt_change", "-amortization")
 checked.compute("ppe_change", "capex-depreciation")
+
+# The check suite reads standard line items by id, so each line it needs is
+# named with its standard id. Statements imported through a source mapping
+# arrive with these ids already.
+standard_items = {
+    "total_assets": "assets",
+    "total_liabilities": "debt_end",
+    "total_equity": "equity_end",
+    "ppe": "ppe_end",
+    "tax_expense": "cash_taxes",
+    "ebt": "pretax_income",
+}
+for item, formula in standard_items.items():
+    checked.compute(item, formula)
 checked_model = checked.build()
 checked_result = Evaluator().evaluate(checked_model)
 
-# Identity checks compare exactly unless the suite states a tolerance.
-check_mapping = ThreeStatementMapping(
-    cash_node="cash_end",
-    retained_earnings_node="equity_end",
-    net_income_node="net_income",
-    assets_nodes=["assets"],
-    liabilities_nodes=["debt_end"],
-    equity_nodes=["equity_end"],
-    ppe_node="ppe_end",
-    depreciation_node="depreciation",
-    tax_expense_node="cash_taxes",
-    pretax_income_node="pretax_income",
-    cfo_node="cash_from_operations",
-    cfi_node="cfi",
-    cff_node="cff",
-    total_cf_node="change_cash",
-    capex_node="capex",
+# Identity checks compare exactly unless the policy states a tolerance. The
+# policy names no node: a check whose items the model lacks is listed as
+# unevaluated, with the missing ids.
+check_policy = ThreeStatementPolicy(
     config=CheckConfig(default_tolerance=0.01, default_relative_tolerance=1e-9),
 )
 
-checks = run_three_statement_checks(checked_model, check_mapping, checked_result)
+checks = run_three_statement_checks(checked_model, check_policy, checked_result)
 
 print("Native accounting checks and disclosed warnings:")
 print(render_check_report_text(checks))
@@ -318,7 +319,7 @@ bad_model = checked_model.apply_edits([
     {"edit": "set_formula", "node_id": "assets", "formula": assets_formula + " + 1000000"}
 ])
 
-bad_checks = run_three_statement_checks(bad_model, check_mapping)
+bad_checks = run_three_statement_checks(bad_model, check_policy)
 
 print("Expected accounting failure:")
 print(render_check_report_text(bad_checks))

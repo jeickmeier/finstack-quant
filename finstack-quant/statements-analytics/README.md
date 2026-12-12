@@ -132,12 +132,12 @@ a submodule.
 | Area | Key exports |
 |------|-------------|
 | Valuation | `CorporateAnalysisBuilder`, `CorporateAnalysis`, `CorporateValuationResult`, `DcfPeriodRow`, `evaluate_dcf`, `CorporateDcfRequest`, `DcfOptions`, `dcf_sensitivity_on_results`, `DcfShockReport`, `wacc` |
-| LBO | `evaluate_lbo`, `LboRequest`, `LboResult`, `LboFunding`, `LboDebtFunding`, `LboAcquisition`, `LboEarnings`, `LboEarningsBasis`, `LboQualification`, `LboCheckSuite`, `LboCheckMappings`, `LboFundingResult`, `LboExitBridge` |
+| LBO | `evaluate_lbo`, `LboRequest`, `LboResult`, `LboFunding`, `LboDebtFunding`, `LboAcquisition`, `LboEarnings`, `LboEarningsBasis`, `LboQualification`, `LboCheckSuite`, `LboCheckPolicies`, `LboFundingResult`, `LboExitBridge` |
 | Scenarios | `ScenarioSet`, `ScenarioDefinition`, `ScenarioResults`, `ScenarioDiff` |
 | Sensitivity | `run_sensitivity`, `SensitivityConfig`, `SensitivityMode`, `SensitivityResult`, `ParameterSpec`, `TornadoEntry`, `generate_tornado_entries` |
 | Variance | `run_variance`, `variance_bridge`, `VarianceConfig`, `VarianceReport`, `VarianceRow`, `BridgeChart`, `BridgeStep` |
 | Credit | `capital_structure_summary`, `CapitalStructureSummary`, `CapitalStructureSummaryConfig`, `CapitalStructureTranche`, `DebtInstrumentKind`, `MaturityWallBucket`, `evaluate_credit_context`, `CreditContextReport`, `assess_statement_covenants`, `forecast_statement_covenants` |
-| Checks | `three_statement_checks`, `credit_underwriting_checks`, `lbo_model_checks`, `ThreeStatementMapping`, `CreditMapping`, `FormulaCheckSpec`, `render_check_report_text`, `render_check_report_html`, plus reconciliation / consistency / credit check types |
+| Checks | `three_statement_checks`, `credit_underwriting_checks`, `lbo_model_checks`, `ThreeStatementPolicy`, `CreditPolicy`, `STANDARD_ITEMS`, `FormulaCheckSpec`, `render_check_report_text`, `render_check_report_html`, plus reconciliation / consistency / credit check types |
 | ECL | `EclConfig`, `CeclEngine`, `CeclConfig`, `classify_stage`, `compute_ecl`, `compute_ecl_weighted`, `compute_cecl`, `compute_ecl_from_curve`, `StagingConfig`, `PdTermStructure` |
 | Comps | `PeerSet`, `PeerFilter`, `PeerStats`, `compute_multiple`, `regression_fair_value`, `score_relative_value`, `percentile_rank`, `z_score`, `relative_value_report`, `RelativeValueReport`, `RelativeValueReportConfig`, `RelativeValueCompany`, `RelativeValueMultiple`, `RelativeValueDimension`, `RelativeValuePoint`, `DimensionExclusion`, `CompositeExclusion` |
 | Goal seek | `goal_seek` |
@@ -200,12 +200,20 @@ reconciliation (`CapexReconciliation`, `DepreciationReconciliation`,
 `DividendReconciliation`, `InterestExpenseReconciliation`), internal consistency
 (`EffectiveTaxRateCheck`, `GrowthRateConsistency`, `WorkingCapitalConsistency`),
 and credit reasonableness (`CoverageFloorCheck`, `LeverageRangeCheck`,
-`LiquidityRunwayCheck`, `FcfSignCheck`, `TrendCheck`). The pre-built suites take
-typed node-id mappings rather than hard-coded names, so they work against any
-chart of accounts: `three_statement_checks(ThreeStatementMapping)`,
-`credit_underwriting_checks(CreditMapping)`, and
-`lbo_model_checks(ThreeStatementMapping, CreditMapping)`. All three return a
-`finstack_quant_statements::checks::CheckSuite`, ready for
+`LiquidityRunwayCheck`, `FcfSignCheck`, `TrendCheck`). The pre-built suites read
+standard taxonomy items from the model by id (`total_assets`, `net_income`,
+`total_debt`, ...), so a borrower's statements reach them through a source
+mapping rather than a per-analysis node map:
+`three_statement_checks(&model, ThreeStatementPolicy)`,
+`credit_underwriting_checks(&model, CreditPolicy)`, and
+`lbo_model_checks(&model, ThreeStatementPolicy, CreditPolicy)`. A policy holds
+dated openings, warning thresholds and the comparison `CheckConfig`; it names
+no node. Every check of a suite is always listed: one whose items the model
+lacks reports `unevaluated` with an informational finding naming the missing
+ids, and does not change the suite's verdict. `credit_assessment`,
+`score_statement` and the LBO exit bridge (`total_debt`, `cash`) read the same
+ids. `STANDARD_ITEMS` lists every id these consumers read. All three suites
+return a `finstack_quant_statements::checks::CheckSuite`, ready for
 `Evaluator::with_checks`.
 
 **ECL.** IFRS 9 staging (`classify_stage` from current and origination lifetime PDs, `StagingConfig`, `StagingTrigger`), measurement (`compute_ecl` / `compute_ecl_weighted` from cumulative-PD schedules under an `EclConfig` bucket width and LGD methodology, `compute_ecl_from_curve` over a PD term structure)
