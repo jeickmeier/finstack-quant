@@ -1109,7 +1109,7 @@ converted to the canonical valuations registry only when a model is
 evaluated.
 """
 
-FindingCode: TypeAlias = Literal["negative_item", "repeated_row"]
+FindingCode: TypeAlias = Literal["negative_item", "repeated_row", "double_counted"]
 """
 Kind of a [`MappingFinding`].
 """
@@ -1156,8 +1156,10 @@ class MappedColumn(TypedDict):
     What one column of the table is: a period, or ignored with a reason.
 
     The column is named by `header`, or by `section` and `column` for a
-    header that is blank or repeats. Exactly one of `period` and `ignore` is
-    set.
+    header that is blank or repeats. A position entry may also state the
+    `header` it expects, so that a later document with another column at that
+    position is not read under this entry. Exactly one of `period` and
+    `ignore` is set.
     """
 
     available_on: NotRequired[DateWire | None]
@@ -1173,13 +1175,16 @@ class MappedColumn(TypedDict):
     column: NotRequired[int | None]
     """
     Position of the column among the section's value columns, counted
-    from 1. Needs `section`, and replaces `header`.
+    from 1. Needs `section`. Without `header` the position alone names
+    the column, whatever its header.
     """
     header: NotRequired[str | None]
     """
     The column's header as reported, compared after [`fold_label`]
     (`"Dec-24"` is `"Dec 24"`). Without `section` the entry applies to
-    that header in every section.
+    that header in every section. With `column`, the header the column at
+    that position must carry: a column with another header does not
+    match the entry.
     """
     ignore: NotRequired[str | None]
     """
@@ -2122,9 +2127,9 @@ class TaxonomyItem(TypedDict):
     Statement the item is reported on.
     """
 
-class TotalChild1(TypedDict):
+class TotalChildRow(TypedDict):
     """
-    A row of the total's section with an occurrence or a sign.
+    A child of a total row named with an occurrence or a sign.
     """
 
     occurrence: NotRequired[int]
@@ -2139,12 +2144,6 @@ class TotalChild1(TypedDict):
     """
     The child's label, compared after [`fold_label`].
     """
-
-TotalChild: TypeAlias = str | TotalChild1
-"""
-One row a total row is the total of: its label, or the label with an
-occurrence or a sign.
-"""
 
 UnavailableReason: TypeAlias = Literal[
     "missing_mask",
@@ -2550,108 +2549,6 @@ class ItemCoverage(TypedDict):
     status: ItemStatus
     """
     Where the item's figures come from.
-    """
-
-class MappedRow(TypedDict):
-    """
-    What becomes of one source row: mapped to a standard item, kept as an
-    unmapped line, or ignored with a reason.
-
-    Exactly one of `to`, `kind` and `ignore` is set.
-    """
-
-    ignore: NotRequired[str | None]
-    """
-    Why the row is not imported. An ignored row leaves no node and its
-    cells are not read.
-    """
-    kind: NotRequired[ItemKind | None]
-    """
-    Whether a row kept without a target is a flow or a balance. Required
-    for such a row, because it sets how the line rolls up; a mapped row
-    takes the kind of its item.
-    """
-    no_tie_out: NotRequired[str | None]
-    """
-    Why the item this row is mapped to is not compared with its
-    derivation, for an adjusted figure or one that includes a line with
-    no standard item. Only with `to`. The exemption and its reason are
-    listed with the tie-outs.
-    """
-    occurrence: NotRequired[int]
-    """
-    Which row of that label within the section, counted from 1 over
-    every row, for a label the section repeats (`"Other"`).
-    """
-    scale: NotRequired[float | None]
-    """
-    Scale of this row, replacing the mapping's (`1` for a per-share row
-    in a document in thousands).
-    """
-    section: str
-    """
-    Section the row is in: the section's id, or the name `sections`
-    gives it.
-    """
-    sign: NotRequired[int]
-    """
-    `1` adds the reported figure to the item and `-1` subtracts it, for a
-    document that reports the row with the opposite sign to the item's.
-    Only with `to`.
-    """
-    source: str
-    """
-    The borrower's label. Compared after [`fold_label`], so case,
-    punctuation, spacing and footnote marks do not matter.
-    """
-    to: NotRequired[str | None]
-    """
-    Taxonomy item the row is part of. Several rows with one target sum
-    into it.
-    """
-    total_of: NotRequired[list[TotalChild]]
-    """
-    The rows of the same section this row is the reported total of. A
-    tie-out compares the row with their signed sum in every period.
-    """
-    unit: NotRequired[RowUnit | None]
-    """
-    `scalar` imports this row as plain numbers although the mapping has a
-    currency, for a row that is not money (headcount, a share count, a
-    percentage). Absent, the row follows the mapping. A percentage cell
-    is accepted only on a `scalar` row.
-    """
-
-class MappingDiffDict(TypedDict):
-    """
-    How a newly reported table differs from a saved mapping: new and gone rows, columns and sections.
-    """
-
-    gone_columns: NotRequired[list[MappedColumn]]
-    """
-    Mapping entries whose column the table does not have, in mapping
-    order.
-    """
-    gone_rows: NotRequired[list[MappedRow]]
-    """
-    Mapping entries whose row the table does not have, in mapping order.
-    Each carries what the row was: its item, its kind or its ignore
-    reason.
-    """
-    gone_sections: NotRequired[list[str]]
-    """
-    Section ids the mapping gives a short name that the table does not
-    have, as the mapping writes them.
-    """
-    new_columns: NotRequired[list[NewColumn]]
-    """
-    Columns of the table that hold a cell and have no entry in the
-    mapping, in table order.
-    """
-    new_rows: NotRequired[list[NewRow]]
-    """
-    Rows of the table that hold a cell and have no entry in the mapping,
-    in table order.
     """
 
 class MappingFinding(TypedDict):
@@ -3066,73 +2963,6 @@ class RowSuggestion(TypedDict):
     The proposed item. Present only when `status` is `exact`.
     """
 
-class SourceMappingDict(TypedDict):
-    """
-    How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.
-    """
-
-    available_on: NotRequired[DateWire | None]
-    """
-    Date the document was published. Every imported figure takes it as
-    its availability date, so an evaluation with an observation cutoff
-    reads the figure only from this date on; a column's own
-    `available_on` replaces it for that column. A prior-period
-    comparative is dated here too: it is this document's figure. Absent,
-    the figures of a column without its own date are not dated, and an
-    evaluation with an observation cutoff rejects them in actual periods.
-    """
-    columns: list[MappedColumn]
-    """
-    One entry per column: its period, or a reason to ignore it. Every
-    column that holds a cell must be covered.
-    """
-    currency: NotRequired[Currency | None]
-    """
-    Currency of the reported figures. When given, every imported
-    observation is money in this currency unless its row states
-    `"unit": "scalar"`, and the import sets it as the model's currency
-    (a model already in another currency rejects the import); when
-    absent, a plain number.
-    """
-    dash: NotRequired[DashMeaning | None]
-    """
-    What a text cell holding only a dash means. There is no default: a
-    dash in an imported cell rejects the import until this is stated.
-    """
-    number_format: NotRequired[NumberFormat]
-    """
-    How a text cell writes a number. Numeric cells are not affected.
-    """
-    rows: list[MappedRow]
-    """
-    One entry per source row. Every row that holds a cell must be listed.
-    """
-    scale: NotRequired[float]
-    """
-    Factor that turns a reported figure into units: `1000` for a document
-    in thousands. Applies to every row without its own `scale`. A
-    percentage cell is never scaled.
-    """
-    sections: NotRequired[dict[str, str]]
-    """
-    Short names for sections: section id as the table has it (compared
-    after [`fold_label`]) to the name the rest of the mapping and the
-    `src.*` node ids use (`"Consolidated Statements of Operations"` to
-    `"income"`). A section not listed keeps its id.
-    """
-    taxonomy: str
-    """
-    Identifier of the taxonomy the `to` targets belong to (for example
-    `"corporate"`).
-    """
-    tie_out_tolerance: NotRequired[float | None]
-    """
-    How far a tie-out may be off, in units of the document as reported
-    (`1` in a document in thousands allows one thousand; a row's own
-    `scale` applies to its rows). Absent means `1`, which covers lines
-    rounded to the reported unit.
-    """
-
 class TaxonomyDict(TypedDict):
     """
     Standard line items of one statement layout: statement, flow or balance, aliases and derivations.
@@ -3150,6 +2980,12 @@ class TaxonomyDict(TypedDict):
     """
     Required schema version. Only numeric `1` is accepted.
     """
+
+TotalChild: TypeAlias = str | TotalChildRow
+"""
+One row a total row is the total of: its label, or the label with an
+occurrence or a sign.
+"""
 
 class WaterfallSpecDict(TypedDict):
     """
@@ -3404,6 +3240,109 @@ class FinancialModelSpecDict(TypedDict):
     a dated evaluation can replay the information set of its day.
     """
 
+class MappedRow(TypedDict):
+    """
+    What becomes of one source row: mapped to a standard item, kept as an
+    unmapped line, or ignored with a reason.
+
+    Exactly one of `to`, `kind` and `ignore` is set.
+    """
+
+    ignore: NotRequired[str | None]
+    """
+    Why the row is not imported. An ignored row leaves no node and its
+    cells are not read.
+    """
+    kind: NotRequired[ItemKind | None]
+    """
+    Whether a row kept without a target is a flow or a balance. Required
+    for such a row, because it sets how the line rolls up; a mapped row
+    takes the kind of its item.
+    """
+    no_tie_out: NotRequired[str | None]
+    """
+    Why the item this row is mapped to is not compared with its
+    derivation, for an adjusted figure or one that includes a line with
+    no standard item. Only with `to`. The exemption and its reason are
+    listed with the tie-outs.
+    """
+    occurrence: NotRequired[int]
+    """
+    Which row of that label within the section, counted from 1 over
+    every row, for a label the section repeats (`"Other"`).
+    """
+    scale: NotRequired[float | None]
+    """
+    Scale of this row, replacing the mapping's (`1` for a per-share row
+    in a document in thousands).
+    """
+    section: str
+    """
+    Section the row is in: the section's id, or the name `sections`
+    gives it.
+    """
+    sign: NotRequired[int]
+    """
+    `1` adds the reported figure to the item and `-1` subtracts it, for a
+    document that reports the row with the opposite sign to the item's.
+    Only with `to`.
+    """
+    source: str
+    """
+    The borrower's label. Compared after [`fold_label`], so case and
+    footnote marks do not matter and punctuation is read as a space.
+    """
+    to: NotRequired[str | None]
+    """
+    Taxonomy item the row is part of. Several rows with one target sum
+    into it.
+    """
+    total_of: NotRequired[list[TotalChild]]
+    """
+    The rows of the same section this row is the reported total of. A
+    tie-out compares the row with their signed sum in every period.
+    """
+    unit: NotRequired[RowUnit | None]
+    """
+    `scalar` imports this row as plain numbers although the mapping has a
+    currency, for a row that is not money (headcount, a share count, a
+    percentage). Absent, the row follows the mapping. A percentage cell
+    is accepted only on a `scalar` row. A scalar row is still multiplied
+    by the mapping's scale unless it states its own.
+    """
+
+class MappingDiffDict(TypedDict):
+    """
+    How a newly reported table differs from a saved mapping: new and gone rows, columns and sections.
+    """
+
+    gone_columns: NotRequired[list[MappedColumn]]
+    """
+    Mapping entries whose column the table does not have, in mapping
+    order.
+    """
+    gone_rows: NotRequired[list[MappedRow]]
+    """
+    Mapping entries whose row the table does not have, in mapping order.
+    Each carries what the row was: its item, its kind or its ignore
+    reason.
+    """
+    gone_sections: NotRequired[list[str]]
+    """
+    Section ids the mapping gives a short name that the table does not
+    have, as the mapping writes them.
+    """
+    new_columns: NotRequired[list[NewColumn]]
+    """
+    Columns of the table that hold a cell and have no entry in the
+    mapping, in table order.
+    """
+    new_rows: NotRequired[list[NewRow]]
+    """
+    Rows of the table that hold a cell and have no entry in the mapping,
+    in table order.
+    """
+
 class MappingReportDict(TypedDict):
     """
     What a model covers: each taxonomy item's source, each metric as available, blocked or without data, unmapped rows and warnings.
@@ -3496,6 +3435,73 @@ class NormalizationConfigDict(TypedDict):
     """
     The reported node the bridge starts from (e.g., "ebitda"). It is never
     modified.
+    """
+
+class SourceMappingDict(TypedDict):
+    """
+    How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.
+    """
+
+    available_on: NotRequired[DateWire | None]
+    """
+    Date the document was published. Every imported figure takes it as
+    its availability date, so an evaluation with an observation cutoff
+    reads the figure only from this date on; a column's own
+    `available_on` replaces it for that column. A prior-period
+    comparative is dated here too: it is this document's figure. Absent,
+    the figures of a column without its own date are not dated, and an
+    evaluation with an observation cutoff rejects them in actual periods.
+    """
+    columns: list[MappedColumn]
+    """
+    One entry per column: its period, or a reason to ignore it. Every
+    column that holds a cell must be covered.
+    """
+    currency: NotRequired[Currency | None]
+    """
+    Currency of the reported figures. When given, every imported
+    observation is money in this currency unless its row states
+    `"unit": "scalar"`, and the import sets it as the model's currency
+    (a model already in another currency rejects the import); when
+    absent, a plain number.
+    """
+    dash: NotRequired[DashMeaning | None]
+    """
+    What a text cell holding only a dash means. There is no default: a
+    dash in an imported cell rejects the import until this is stated.
+    """
+    number_format: NotRequired[NumberFormat]
+    """
+    How a text cell writes a number. Numeric cells are not affected.
+    """
+    rows: list[MappedRow]
+    """
+    One entry per source row. Every row that holds a cell must be listed.
+    """
+    scale: NotRequired[float]
+    """
+    Factor that turns a reported figure into units: `1000` for a document
+    in thousands. Applies to every row without its own `scale`. A
+    percentage cell is never scaled.
+    """
+    sections: NotRequired[dict[str, str]]
+    """
+    Short names for sections: section id as the table has it (compared
+    after [`fold_label`]) to the name the rest of the mapping and the
+    `src.*` node ids use (`"Consolidated Statements of Operations"` to
+    `"income"`). A section not listed keeps its id.
+    """
+    taxonomy: str
+    """
+    Identifier of the taxonomy the `to` targets belong to (for example
+    `"corporate"`).
+    """
+    tie_out_tolerance: NotRequired[float | None]
+    """
+    How far a tie-out may be off, in units of the document as reported
+    (`1` in a document in thousands allows one thousand; a row's own
+    `scale` applies to its rows). Absent means `1`, which covers lines
+    rounded to the reported unit.
     """
 
 class StatementResultDict(TypedDict):
@@ -3922,6 +3928,7 @@ __all__ = [
     "TimeSeriesParams",
     "ToggleExerciseModel",
     "TotalChild",
+    "TotalChildRow",
     "UnavailableReason",
     "UnitType",
     "UpfrontFee",

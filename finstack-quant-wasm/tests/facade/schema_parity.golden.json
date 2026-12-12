@@ -2546,14 +2546,14 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_diff.schema.json",
             "type_name": "MappingDiff",
             "kind": "output",
-            "bytes": 12397
+            "bytes": 12920
           },
           {
             "path": "schemas/statements/1/mapping_report.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
             "type_name": "MappingReport",
             "kind": "output",
-            "bytes": 12329
+            "bytes": 12641
           },
           {
             "path": "schemas/statements/1/metric_registry.schema.json",
@@ -2637,7 +2637,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
             "type_name": "SourceMapping",
             "kind": "input",
-            "bytes": 34086
+            "bytes": 34609
           },
           {
             "path": "schemas/statements/1/source_table.schema.json",
@@ -5842,7 +5842,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_diff.schema.json",
             "type_name": "MappingDiff",
             "kind": "output",
-            "bytes": 12397
+            "bytes": 12920
           },
           {
             "domain": "statements",
@@ -5850,7 +5850,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
             "type_name": "MappingReport",
             "kind": "output",
-            "bytes": 12329
+            "bytes": 12641
           },
           {
             "domain": "statements",
@@ -5946,7 +5946,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
             "type_name": "SourceMapping",
             "kind": "input",
-            "bytes": 34086
+            "bytes": 34609
           },
           {
             "domain": "statements",
@@ -6074,7 +6074,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_assessment.schema.json",
             "type_name": "CreditAssessment",
             "kind": "component",
-            "bytes": 25200
+            "bytes": 25210
           },
           {
             "domain": "statements_analytics",
@@ -6306,7 +6306,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_request.schema.json",
             "type_name": "LboRequest",
             "kind": "input",
-            "bytes": 67559
+            "bytes": 67707
           },
           {
             "domain": "statements_analytics",

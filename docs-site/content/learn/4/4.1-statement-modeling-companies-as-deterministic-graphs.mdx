@@ -228,7 +228,7 @@ print(explanation.to_text())
 
 ### Session 2: validate identities and challenge the model
 
-The native three-statement checks read standard line items from the model by id, so the block first names the lines they need with their standard ids (`total_assets`, `ppe`, `ebt` and so on) on a copy of the model, along with four flows the model has not yet named. A check whose items the model lacks is listed as unevaluated with the missing ids, never dropped. The growth warnings in cash changes are displayed alongside the successful accounting checks.
+The native three-statement checks read standard line items from the model by id, so the block first names the lines they need with their standard ids (`total_assets`, `ppe`, `ebt` and so on) on a copy of the model, along with four flows the model has not yet named. Every check is listed. The policy states no opening balance, so the cash and retained-earnings roll-forwards cannot run and the suite is incomplete; any other check whose items the model lacks is unevaluated with the missing ids. The growth warnings in cash changes are displayed alongside the successful accounting checks.
 
 {/* notebook-block notebook="04_statement_modeling/statement_modeling.ipynb" cell="three-statement-checks" role="build" */}
 ```python exec id=three-statement-checks role=build
@@ -264,8 +264,10 @@ checked_model = checked.build()
 checked_result = Evaluator().evaluate(checked_model)
 
 # Identity checks compare exactly unless the policy states a tolerance. The
-# policy names no node: a check whose items the model lacks is listed as
-# unevaluated, with the missing ids.
+# policy names no node. It states no opening balance here, so the cash and
+# retained-earnings roll-forwards, and with them the suite, are incomplete.
+# Any other check whose items the model lacks is unevaluated, with the
+# missing ids.
 check_policy = ThreeStatementPolicy(
     config=CheckConfig(default_tolerance=0.01, default_relative_tolerance=1e-9),
 )

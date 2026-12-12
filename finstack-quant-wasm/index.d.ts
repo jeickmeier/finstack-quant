@@ -9008,12 +9008,16 @@ export interface StatementsNamespace {
    * Every check compares a reported figure with what it should equal, within
    * the tolerance the mapping stated (one reported unit by default): an item
    * that is both reported and derivable against its derivation
-   * (`tie_out.derived.<item>`), a row the mapping marks `total_of` against
-   * the signed sum of its children (`tie_out.total.<row node>`), a
+   * (`tie_out.derived.<item>`; a difference is a warning finding and does not
+   * fail the suite, because a derivation is the standard definition and not
+   * an identity every filer's subtotal meets), a row the mapping marks
+   * `total_of` against the signed sum of its children
+   * (`tie_out.total.<row node>`, and `.ytd` or `.ltm` in a cumulative
+   * column), a
    * year-to-date or twelve-month column against the discrete series
    * (`tie_out.ytd.<row node>`, `tie_out.ltm.<row node>`), and the
    * balance-sheet identity and cash roll-forward when the model has their
-   * items (on actual periods only). A period whose other side has no value
+   * items (on actual periods only). Those are errors. A period whose other side has no value
    * is incomplete, never a pass. Run the suite with `statements_analytics.runChecks`.
    * @param model - Built model. The checks are read from what `importMapped` and the taxonomy recorded in the nodes' `meta`, so a model that was not imported through a mapping gets the two identities at most.
    * @returns Check-suite specification named `taxonomy_tie_outs`; its description lists every row the mapping exempts with `no_tie_out` and its reason, and each cumulative figure it could not compare.
@@ -9304,7 +9308,7 @@ export interface StatementsNamespace {
    * so the result stands in for the original wherever a mapping names it. The
    * input is not modified, and storing the aliases is the caller's job.
    * @param taxonomy - `Taxonomy` to add to (object or JSON).
-   * @param aliases - Item id to the labels to add, as a borrower writes them, e.g. `{ revenue: ["Fee income"] }`. A label the item already has, ignoring case, punctuation and spacing, is skipped, so adding the same aliases twice changes nothing.
+   * @param aliases - Item id to the labels to add, as a borrower writes them, e.g. `{ revenue: ["Fee income"] }`. A label the item already has, ignoring case and with punctuation read as a space, is skipped, so adding the same aliases twice changes nothing.
    * @returns A new `Taxonomy` plain object with the labels added.
    *
    * # Errors
@@ -9369,7 +9373,7 @@ export interface StatementsNamespace {
    * `SourceTable::append`). Use it to combine the statements of one document
    * into the one table an import takes. Neither input changes.
    * @param table - `SourceTable` whose sections come first (object or JSON).
-   * @param other - `SourceTable` whose sections follow, in order (object or JSON). Its section ids must differ from `table`'s, ignoring case, punctuation and spacing.
+   * @param other - `SourceTable` whose sections follow, in order (object or JSON). Its section ids must differ from `table`'s, ignoring case and with punctuation read as a space.
    * @returns The combined `SourceTable` plain object.
    *
    * # Errors
@@ -9384,8 +9388,9 @@ export interface StatementsNamespace {
    * Free-function twin of Python `SourceMapping.diff` (Rust
    * `SourceMapping::diff`). Nothing is imported. Rows and columns are matched
    * exactly as `ModelBuilder.importMapped` matches them: a row by section,
-   * label and occurrence, a column by position or header, ignoring case,
-   * punctuation and spacing. Each entry of the result is a coverage problem
+   * label and occurrence, a column by position or header, ignoring case
+   * and with punctuation read as a space. A position entry that states a
+   * header matches only a column with that header. Each entry of the result is a coverage problem
    * that import would reject, and a result with no entry means that import
    * would raise none. No cell is read and no taxonomy is consulted, so a
    * number that does not parse or a target that is not an item is not
@@ -9967,7 +9972,7 @@ export interface StatementsAnalyticsNamespace {
    * @param request - Closing uses, cash sources, exit assumptions and elected check suite. The entry date is `cut.as_of`; the entry earnings come from an actual period that closed on or before it and was published by `cut.observed_through`, with no limit on the gap. The exit earnings come from the projected period closing on the exit date.
    * @param market - Market data for any instruments linked to statement observations.
    * @returns Reconciled sources and uses, signed exit bridge and any supportable sponsor returns.
-   * @throws If dates, dates of observation, monetary inputs, source data or required checks are invalid: among them an entry period that is not an actual period closed on or before the entry date, entry figures published after the observation cutoff, and an exit period that does not close on the exit date.
+   * @throws If dates, dates of observation, monetary inputs, source data or required checks are invalid: among them an entry period that is not an actual period closed on or before the entry date, entry figures published after the observation cutoff, an exit period that does not close on the exit date, a model with no `total_debt` or `cash` at the exit period, waterfall distributions with an entry date that is not a period's last day, and an LBO check suite whose two policies state different `config` values.
    */
   readonly evaluateLbo: typeof wasm.evaluateLbo;
   /**
@@ -10266,10 +10271,12 @@ export interface StatementsAnalyticsNamespace {
    * Run the three-statement check suite on a model of standard taxonomy items.
    *
    * The suite reads its line items from the model by taxonomy id
-   * (`total_assets`, `net_income`, `cash`, ...). A check whose items the model
-   * lacks, or whose dated opening the policy does not state, is listed in the
-   * report as `unevaluated`, with one informational finding whose `nodes` are
-   * the missing ids; it does not change the report's outcome. The model is
+   * (`total_assets`, `net_income`, `cash`, ...). The balance sheet identity and
+   * the retained-earnings and cash roll-forwards are its core: when the model
+   * lacks an item of one, or the policy does not state its dated opening, that
+   * check and the report are `incomplete`. Any other check that cannot run is
+   * listed as `unevaluated`, with one informational finding that says why, and
+   * does not change the report's outcome. The model is
    * evaluated only when precomputed results are absent.
    *
    * # Errors
@@ -10289,10 +10296,11 @@ export interface StatementsAnalyticsNamespace {
    * Run the credit-underwriting check suite on a model of standard taxonomy items.
    *
    * The suite reads `total_debt`, `ebitda`, `interest_expense`,
-   * `free_cash_flow`, `cash` and `cash_burn` from the model by id. A check
-   * whose items the model lacks is listed in the report as `unevaluated`,
-   * with one informational finding whose `nodes` are the missing ids; it does
-   * not change the report's outcome.
+   * `free_cash_flow`, `cash` and `cash_burn` from the model by id. Leverage and
+   * coverage are its core: when the model lacks an item of either, that check
+   * and the report are `incomplete`. Any other check whose items the model
+   * lacks is listed as `unevaluated`, with one informational finding whose
+   * `nodes` are the missing ids, and does not change the report's outcome.
    *
    * # Errors
    *

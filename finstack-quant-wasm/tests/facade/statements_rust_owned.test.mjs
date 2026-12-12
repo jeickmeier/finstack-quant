@@ -275,10 +275,11 @@ test('check policies and variance config reject unknown keys', () => {
     () => sa.runThreeStatementChecks(model, { cash_node: 'cash' }),
     (e) => e.kind === 'validation' && /cash_node/.test(e.message)
   );
-  // No policy is the default policy; a missing item skips its check.
+  // No policy is the default policy; a missing item of a core check leaves
+  // the suite incomplete.
   const report = sa.runCreditUnderwritingChecks(model);
   const coverage = report.results.find((result) => result.check_id === 'coverage_floor');
-  assert.equal(coverage.outcome, 'unevaluated');
+  assert.equal(coverage.outcome, 'incomplete');
   assert.ok(coverage.findings[0].nodes.includes('interest_expense'));
   const results = JSON.stringify(new statements.Evaluator().evaluate(model));
   assert.throws(

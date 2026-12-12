@@ -208,9 +208,12 @@ mapping rather than a per-analysis node map:
 `credit_underwriting_checks(&model, CreditPolicy)`, and
 `lbo_model_checks(&model, ThreeStatementPolicy, CreditPolicy)`. A policy holds
 dated openings, warning thresholds and the comparison `CheckConfig`; it names
-no node. Every check of a suite is always listed: one whose items the model
-lacks reports `unevaluated` with an informational finding naming the missing
-ids, and does not change the suite's verdict. `credit_assessment`,
+no node. Every check of a suite is always listed. The balance sheet identity,
+the retained-earnings and cash roll-forwards, leverage and coverage are core:
+one whose items the model lacks, or whose opening the policy does not state,
+reports `incomplete`, and so does the suite. Any other check that cannot run
+reports `unevaluated` with an informational finding that says why, and does
+not change the suite's verdict. `credit_assessment`,
 `score_statement` and the LBO exit bridge (`total_debt`, `cash`) read the same
 ids. `STANDARD_ITEMS` lists every id these consumers read. All three suites
 return a `finstack_quant_statements::checks::CheckSuite`, ready for

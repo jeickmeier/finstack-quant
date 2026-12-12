@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_diff.schema.json",
-      "bytes": 12397,
+      "bytes": 12920,
       "kind": "output",
       "path": "schemas/statements/1/mapping_diff.schema.json",
       "summary": "How a newly reported table differs from a saved mapping: new and gone rows, columns and sections.",
@@ -56,7 +56,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
-      "bytes": 12329,
+      "bytes": 12641,
       "kind": "output",
       "path": "schemas/statements/1/mapping_report.schema.json",
       "summary": "What a model covers: each taxonomy item's source, each metric as available, blocked or without data, unmapped rows and warnings.",
@@ -164,7 +164,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
-      "bytes": 34086,
+      "bytes": 34609,
       "kind": "input",
       "path": "schemas/statements/1/source_mapping.schema.json",
       "summary": "How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.",

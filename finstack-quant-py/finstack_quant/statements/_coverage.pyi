@@ -39,8 +39,12 @@ class MappingReport(_FactoryOnly):
     **Findings.** ``"negative_item"``: an item whose normal sign is positive
     is negative in every period it is reported, a likely missed
     ``"sign": -1`` in the mapping. ``"repeated_row"``: two rows with one
-    label hold the same figures in every period, as when a parser repeats a
-    row across a page break. A finding never changes a number.
+    label in one section hold the same non-zero figures in every period, as
+    when a parser repeats a row across a page break. ``"double_counted"``:
+    two rows mapped to one item hold the same figures in every period, so
+    the item counts one reported figure twice, as net income mapped from
+    the income statement and again from the cash flow statement; ignore
+    one. A finding never changes a number.
 
     Examples
     --------
@@ -154,8 +158,8 @@ class MappingReport(_FactoryOnly):
         Returns
         -------
         list[dict[str, object]]
-            One mapping per finding, with ``code`` (``"negative_item"`` or
-            ``"repeated_row"``), ``message``, ``rows`` (the source rows
+            One mapping per finding, with ``code`` (``"negative_item"``,
+            ``"repeated_row"`` or ``"double_counted"``), ``message``, ``rows`` (the source rows
             concerned, as in :attr:`unmapped`) and, for a finding about an
             item, ``item``.
         """

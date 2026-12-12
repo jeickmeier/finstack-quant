@@ -13,22 +13,29 @@ def taxonomy_checks(model: FinancialModelSpec) -> CheckSuiteSpec:
     """
     Build the tie-outs of a model imported through a source mapping.
 
-    Every check is a residual formula check of error severity that compares
-    a reported figure with what it should equal, within the tolerance the
-    mapping stated (one reported unit by default):
+    Every check is a residual formula check that compares a reported figure
+    with what it should equal, within the tolerance the mapping stated (one
+    reported unit by default). All are of error severity except the
+    derivation check, which is a warning:
 
     - ``tie_out.derived.<item>``: an item that is both reported and
       derivable, against its derivation (reported gross profit against
-      ``revenue - cogs``). A missed sign or a wrong scale fails here.
+      ``revenue - cogs``). A missed sign or a wrong scale is listed here. A
+      derivation is the standard definition, not an identity every filer's
+      subtotal meets (other income, FX on cash), so a difference is a
+      warning finding with the period and the amount and does not fail the
+      suite.
     - ``tie_out.total.<row node>``: a row the mapping marks ``total_of``,
-      against the signed sum of its children, also in a cumulative column
-      every child has. A misread digit fails here, and the finding names the
-      row, its section and position, and the period.
+      against the signed sum of its children; in a cumulative column every
+      child has, the check is ``tie_out.total.<row node>.ytd`` or
+      ``.ltm``. A misread digit fails here, and the finding names the row,
+      its section and position, and the period.
     - ``tie_out.ytd.<row node>`` and ``tie_out.ltm.<row node>``: a
       year-to-date or twelve-month column against the discrete series. A
       flow is compared with the sum over the model's reporting year or the
-      trailing twelve months; a balance with the period-end figure. A row of
-      plain numbers (a margin, a headcount) is not compared.
+      trailing twelve months; a balance with the period-end figure. A row
+      the mapping gives ``"unit": "scalar"`` (a margin, a headcount) is not
+      compared.
     - ``tie_out.balance_sheet`` and ``tie_out.cash_roll_forward``, when the
       model has ``total_assets``, ``total_liabilities`` and
       ``total_equity``, or ``cash`` and ``net_change_in_cash``. These two

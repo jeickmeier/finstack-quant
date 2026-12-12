@@ -2,6 +2,76 @@
 
 ## Itemized changes
 
+### Source import and check suites: review corrections
+
+Corrections to the source mapping, the tie-outs and the pre-built check
+suites. Several change a verdict or refuse input that was accepted.
+
+**A missing core check makes a suite incomplete.** The balance sheet
+identity, the retained-earnings and cash roll-forwards (three-statement
+suite) and the leverage and coverage checks (credit suite) are core. When the
+model lacks an item of one, or the policy does not state its opening, that
+check reports `incomplete` with a warning finding, and so does the suite.
+Before, it reported `unevaluated` and a suite with one passing check passed,
+so a required LBO check gate could pass with no balance sheet. Every other
+check that cannot run is still `unevaluated` and does not change the verdict.
+
+- To migrate: give `ThreeStatementPolicy` both openings, and the model
+  `interest_expense`, `total_debt` and `ebitda`, or read `incomplete` as the
+  answer. An LBO request with `checks.required` on such a model is now
+  refused.
+
+**A derivation difference is a warning.** `tie_out.derived.<item>` lists a
+reported subtotal that differs from its derivation as a warning finding and
+no longer fails the suite. A derivation is the standard definition, not an
+identity every filer's subtotal meets. A total against its rows, a cumulative
+column against the discrete series, the balance sheet identity and the cash
+roll-forward are still errors.
+
+**Import.**
+
+- A total row and a row it lists in `total_of` can no longer map to the same
+  item. The item summed both and counted the child twice. The import refuses
+  and names both rows; map the total or its children.
+- A column entry named by `section` and `column` may also state `header`. It
+  then matches only a column with that header, so a later document with
+  another column at that position is refused and listed by
+  `SourceMapping::diff`. Before, `header` beside `column` was rejected, and a
+  bare position read whatever column was there. A bare position still does.
+- `SourceMapping::diff` lists a second column matched by a header entry that
+  dates one column as a new column, as the import refuses it. Several ignored
+  columns may share a header (`"% change"` twice in one table); before, the
+  import refused them.
+- A `total_of` child written as an object rejects an unknown field. Before,
+  `{"source": "Other", "occurence": 2}` was read as the first occurrence.
+- A mapped item the model already defines as an empty placeholder node is a
+  conflict. Only a node holding a forecast alone combines with a mapping.
+- New coverage finding `double_counted`: two rows mapped to one item hold the
+  same figures in every period, such as net income mapped from the income
+  statement and again from the cash flow statement. `FindingCode` gains the
+  variant; schema `mapping_report` follows.
+- Suggestions keep `to` and `from` as words, so "Due to affiliates" and "Due
+  from affiliates" no longer score as one label.
+
+**Checks and reports.**
+
+- The retained-earnings roll-forward subtracts `dividends_declared` when the
+  model has it and the cash `dividends` otherwise. The PP&E roll-forward adds
+  `ppe_additions` when the model has it and `capex` otherwise.
+- `ebitda_less_capex_coverage` divides by `cash_interest` when the model has
+  that item and by `interest_expense` otherwise, as it did before the
+  taxonomy migration.
+- `evaluate_lbo` refuses `include_waterfall_equity_distributions` unless the
+  entry date is a period's last day. A waterfall distribution is a whole
+  period's cash, and an entry inside the period would count cash paid before
+  the deal closed.
+- Removed the unused `MappingReport::missing`.
+
+**Documentation.** A scalar row is multiplied by the mapping's `scale` unless
+it states its own. Punctuation in a label or header is read as a space, not
+dropped. The import records `total_of` and compares nothing; the tie-outs do.
+Cumulative total checks are `tie_out.total.<row node>.ytd` and `.ltm`.
+
 ### An LBO may close after the accounts it is priced on
 
 `evaluate_lbo` no longer requires the entry date to be the last day of the
@@ -54,8 +124,9 @@ Breaking changes (Rust, Python and WASM):
 - Every check of a suite is always listed in the report. One whose items the
   model lacks, or whose dated opening the policy does not state, reports
   `unevaluated` with one informational finding whose `nodes` are the missing
-  ids. It does not change the report's outcome. Before, such a check was left
-  out of the report.
+  ids. It does not change the report's outcome, unless it is a core check
+  (see "Source import and check suites: review corrections"). Before, such a
+  check was left out of the report.
 - The three-statement suite reads `total_assets`, `total_liabilities`,
   `total_equity`, `retained_earnings`, `net_income`, `dividends`, `cash`,
   `net_change_in_cash`, `cfo`, `cfi`, `cff`, `ppe`, `depreciation`, `capex`,
@@ -65,8 +136,8 @@ Breaking changes (Rust, Python and WASM):
   identity compares the three totals; a model that summed component nodes
   needs total nodes. The credit suite reads `total_debt`, `ebitda`,
   `interest_expense`, `free_cash_flow`, `cash` and `cash_burn`.
-- The growth and non-finite checks cover every standard item the model
-  defines, so a jump in `total_debt` or `ebitda` now draws the growth warning.
+- The growth and non-finite checks cover every id in `STANDARD_ITEMS` that
+  the model defines, so a jump in `total_debt` or `ebitda` now draws the growth warning.
 - The interest reconciliation compares `interest_expense` with the interest
   the model's capital structure earned in the period: interest paid in cash or
   in kind (`cs.interest_expense.total`) plus the change in interest earned
@@ -803,7 +874,7 @@ Inputs the old config did not have, which a caller must now supply:
 - `funding.date` (equal to `cut.as_of`), `funding.acquisition` and `funding.closing_credits`. `{"kind": "cash_free_debt_free"}` with zero credits gives the old uses, enterprise value plus fees
 - `basis` on each earnings read. `as_observed` reads the one period, as the old evaluator did
 - optionally `funding.sponsor_commitment`. Without it the result sizes the deal and reports no funded return
-- a model with a source snapshot, an actual entry period that ends on the entry date, a projected exit period that ends on the exit date, and an availability date on or before the entry date for every observed value
+- a model with a source snapshot, an actual entry period that closed on or before the entry date, a projected exit period that ends on the exit date, and an availability date on or before the entry date for every observed value
 
 Result fields, 0.11 `LboResult` → `LboResult`:
 
@@ -825,8 +896,10 @@ choice: `{"kind": "spec", "spec": {<CheckSuiteSpec>}}` for an explicit suite,
 or `{"kind": "lbo", "policies": {"three_statement": .., "credit": ..}}` for
 the three-statement and credit checks that the 0.11 `check_mappings` ran.
 `required` gates either: a required suite that does not pass is an error. On
-a model with the same values, the check report is the one the 0.11 evaluator
-gave. `LboCheckSuite` is the new Rust type.
+a model that holds every standard item the checks read, the check report is
+the one the 0.11 evaluator gave; a model that lacks one lists that check as
+unevaluated or incomplete, where 0.11 named the node through
+`check_mappings`. `LboCheckSuite` is the new Rust type.
 
 Python `LboRequest` and `LboResult` have `to_json()`, `from_json(text)` and
 pickle support, and `to_json()` writes the object WASM `evaluateLbo` returns.
@@ -2354,8 +2427,8 @@ STATEMENTS-CONTRACTS-010, -011 and -012. **Breaking.**
   need `opening_balance: {"date", "value"}` dated at the first period start,
   and reconcile every period including the first (they used to start in the
   second). `ThreeStatementPolicy` takes `opening_cash` and
-  `opening_retained_earnings`; without them the suite lists that
-  roll-forward as unevaluated.
+  `opening_retained_earnings`; without them that roll-forward, and the
+  suite, is incomplete.
 - **Cash adjustments.** `cash_reconciliation.adjustment_nodes` lists signed
   FX and cash-scope adjustments.
 - **Rejected as configuration errors.** An unknown node, an account listed

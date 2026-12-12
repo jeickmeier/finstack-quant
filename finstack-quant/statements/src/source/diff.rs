@@ -137,10 +137,18 @@ impl SourceMapping {
         };
         for (section, name) in source.sections.iter().zip(&names) {
             let folded = fold_label(name);
+            // One header entry dates one column, as the import requires.
+            let mut dated = IndexSet::new();
             for (index, header) in section.headers.iter().enumerate() {
-                if columns.find(&folded, index + 1, header).is_none()
-                    && !column_is_blank(section, index)
-                {
+                let known = match columns.find(&folded, index + 1, header) {
+                    Some((entry_index, entry)) => {
+                        entry.column.is_some()
+                            || entry.period.is_none()
+                            || dated.insert(entry_index)
+                    }
+                    None => column_is_blank(section, index),
+                };
+                if !known {
                     diff.new_columns.push(NewColumn {
                         header: header.clone(),
                         section: name.clone(),

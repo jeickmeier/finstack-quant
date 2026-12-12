@@ -6566,6 +6566,7 @@
   "ToleranceConfig": ["generic_epsilon"],
   "TornadoEntry": ["downside", "parameter_id", "upside"],
   "TotalChild": [],
+  "TotalChildRow": ["occurrence", "sign", "source"],
   "TouchType": [],
   "TraceEntry": ["kind"],
   "TradeDirection": [],

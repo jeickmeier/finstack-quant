@@ -53,12 +53,18 @@ def test_the_fixture_ties_out_where_it_can_be_checked() -> None:
     assert "tie_out.derived.ebitda" not in by_check
 
 
-def test_a_wrong_sign_fails_the_named_derivation_tie_out() -> None:
+def test_a_wrong_sign_is_listed_by_the_named_derivation_tie_out() -> None:
+    """A derivation difference is a warning: listed, and not a failure."""
     wrong = MAPPING.replace('"to": "cogs", "sign": -1 }', '"to": "cogs" }')
     assert wrong != MAPPING
-    overall, by_check = outcomes(model(mapping=wrong))
-    assert overall == "fail"
-    assert by_check["tie_out.derived.gross_profit"] == "fail"
+    spec = model(mapping=wrong)
+    overall, by_check = outcomes(spec)
+    assert overall != "fail"
+    assert by_check["tie_out.derived.gross_profit"] == "pass"
+    report = run_checks(spec, s.taxonomy_checks(spec))
+    listed = [f for f in report.findings if f.check_id == "tie_out.derived.gross_profit"]
+    assert [f.period for f in listed] == ["2024Q2", "2025Q2"]
+    assert {f.severity for f in listed} == {"warning"}
     assert by_check["tie_out.total.src.income.gross_profit"] == "pass"
 
 

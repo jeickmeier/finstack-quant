@@ -1014,7 +1014,7 @@
     "lbo": {
       "checked": {
         "checks": {
-          "outcome": "pass",
+          "outcome": "incomplete",
           "results": [
             {
               "category": "accounting_identity",
@@ -1134,15 +1134,16 @@
               "findings": [
                 {
                   "check_id": "retained_earnings_reconciliation",
+                  "coverage": true,
                   "message": "Retained Earnings Reconciliation skipped: the model has no 'retained_earnings', 'net_income'",
                   "nodes": [
                     "retained_earnings",
                     "net_income"
                   ],
-                  "severity": "info"
+                  "severity": "warning"
                 }
               ],
-              "outcome": "unevaluated"
+              "outcome": "incomplete"
             },
             {
               "category": "accounting_identity",
@@ -1152,14 +1153,15 @@
               "findings": [
                 {
                   "check_id": "cash_reconciliation",
+                  "coverage": true,
                   "message": "Cash Reconciliation skipped: the model has no 'net_change_in_cash'",
                   "nodes": [
                     "net_change_in_cash"
                   ],
-                  "severity": "info"
+                  "severity": "warning"
                 }
               ],
-              "outcome": "unevaluated"
+              "outcome": "incomplete"
             },
             {
               "category": "cross_statement_reconciliation",
@@ -1317,14 +1319,15 @@
               "findings": [
                 {
                   "check_id": "coverage_floor",
+                  "coverage": true,
                   "message": "Coverage Floor skipped: the model has no 'interest_expense'",
                   "nodes": [
                     "interest_expense"
                   ],
-                  "severity": "info"
+                  "severity": "warning"
                 }
               ],
-              "outcome": "unevaluated"
+              "outcome": "incomplete"
             },
             {
               "category": "credit_reasonableness",
@@ -1380,12 +1383,12 @@
           "summary": {
             "errors": 0,
             "failed": 0,
-            "incomplete": 0,
-            "infos": 11,
+            "incomplete": 3,
+            "infos": 8,
             "passed": 8,
             "total_checks": 19,
-            "unevaluated": 11,
-            "warnings": 0
+            "unevaluated": 8,
+            "warnings": 3
           }
         },
         "entry_date": "2025-03-31",

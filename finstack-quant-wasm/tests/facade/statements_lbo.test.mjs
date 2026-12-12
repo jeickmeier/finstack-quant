@@ -215,16 +215,19 @@ test('evaluateLbo blocks on a required check suite and reports an optional one',
 
 test('evaluateLbo runs the LBO model check suite on standard taxonomy ids', () => {
   const result = sa.evaluateLbo(INPUTS.lbo_checked_model, INPUTS.lbo_checked_request);
-  assert.equal(result.checks.outcome, 'pass');
-  // Every check of both suites is listed; those whose items the model lacks
-  // are unevaluated and name the missing ids.
+  // Every check of both suites is listed. The model has no interest expense
+  // and the policy no openings, so three core checks cannot run and the
+  // suite is incomplete; the supplemental ones are unevaluated.
+  assert.equal(result.checks.outcome, 'incomplete');
   assert.equal(result.checks.summary.total_checks, 19);
-  assert.equal(result.checks.summary.unevaluated, 11);
+  assert.equal(result.checks.summary.incomplete, 3);
+  assert.equal(result.checks.summary.unevaluated, 8);
   const byId = Object.fromEntries(result.checks.results.map((entry) => [entry.check_id, entry]));
   assert.equal(byId.balance_sheet_articulation.outcome, 'pass');
   assert.equal(byId.leverage_range.outcome, 'pass');
-  assert.equal(byId.coverage_floor.outcome, 'unevaluated');
+  assert.equal(byId.coverage_floor.outcome, 'incomplete');
   assert.deepEqual(byId.coverage_floor.findings[0].nodes, ['interest_expense']);
+  assert.equal(byId.fcf_sign.outcome, 'unevaluated');
 
   const removed = request((document) => {
     document.exit_debt_node = 'total_debt';

@@ -867,7 +867,7 @@
     },
     "MappedColumn": {
       "additionalProperties": false,
-      "description": "What one column of the table is: a period, or ignored with a reason.\n\nThe column is named by `header`, or by `section` and `column` for a\nheader that is blank or repeats. Exactly one of `period` and `ignore` is\nset.",
+      "description": "What one column of the table is: a period, or ignored with a reason.\n\nThe column is named by `header`, or by `section` and `column` for a\nheader that is blank or repeats. A position entry may also state the\n`header` it expects, so that a later document with another column at that\nposition is not read under this entry. Exactly one of `period` and\n`ignore` is set.",
       "properties": {
         "available_on": {
           "anyOf": [
@@ -885,7 +885,7 @@
           "description": "What the column's figures cover. Only with `period`."
         },
         "column": {
-          "description": "Position of the column among the section's value columns, counted\nfrom 1. Needs `section`, and replaces `header`.",
+          "description": "Position of the column among the section's value columns, counted\nfrom 1. Needs `section`. Without `header` the position alone names\nthe column, whatever its header.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -894,7 +894,7 @@
           ]
         },
         "header": {
-          "description": "The column's header as reported, compared after [`fold_label`]\n(`\"Dec-24\"` is `\"Dec 24\"`). Without `section` the entry applies to\nthat header in every section.",
+          "description": "The column's header as reported, compared after [`fold_label`]\n(`\"Dec-24\"` is `\"Dec 24\"`). Without `section` the entry applies to\nthat header in every section. With `column`, the header the column at\nthat position must carry: a column with another header does not\nmatch the entry.",
           "type": [
             "string",
             "null"
@@ -979,7 +979,7 @@
           "type": "integer"
         },
         "source": {
-          "description": "The borrower's label. Compared after [`fold_label`], so case,\npunctuation, spacing and footnote marks do not matter.",
+          "description": "The borrower's label. Compared after [`fold_label`], so case and\nfootnote marks do not matter and punctuation is read as a space.",
           "type": "string"
         },
         "to": {
@@ -1005,7 +1005,7 @@
               "type": "null"
             }
           ],
-          "description": "`scalar` imports this row as plain numbers although the mapping has a\ncurrency, for a row that is not money (headcount, a share count, a\npercentage). Absent, the row follows the mapping. A percentage cell\nis accepted only on a `scalar` row."
+          "description": "`scalar` imports this row as plain numbers although the mapping has a\ncurrency, for a row that is not money (headcount, a share count, a\npercentage). Absent, the row follows the mapping. A percentage cell\nis accepted only on a `scalar` row. A scalar row is still multiplied\nby the mapping's scale unless it states its own."
         }
       },
       "required": [
@@ -1046,33 +1046,38 @@
           "type": "string"
         },
         {
-          "description": "A row of the total's section with an occurrence or a sign.",
-          "properties": {
-            "occurrence": {
-              "description": "Which row of that label within the section, counted from 1.",
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "sign": {
-              "description": "`1` adds the child to the sum and `-1` subtracts it.",
-              "format": "int8",
-              "maximum": 127,
-              "minimum": -128,
-              "type": "integer"
-            },
-            "source": {
-              "description": "The child's label, compared after [`fold_label`].",
-              "type": "string"
-            }
-          },
-          "required": [
-            "source"
-          ],
-          "type": "object"
+          "$ref": "#/$defs/TotalChildRow",
+          "description": "A row of the total's section with an occurrence or a sign."
         }
       ],
       "description": "One row a total row is the total of: its label, or the label with an\noccurrence or a sign."
+    },
+    "TotalChildRow": {
+      "additionalProperties": false,
+      "description": "A child of a total row named with an occurrence or a sign.",
+      "properties": {
+        "occurrence": {
+          "description": "Which row of that label within the section, counted from 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sign": {
+          "description": "`1` adds the child to the sum and `-1` subtracts it.",
+          "format": "int8",
+          "maximum": 127,
+          "minimum": -128,
+          "type": "integer"
+        },
+        "source": {
+          "description": "The child's label, compared after [`fold_label`].",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",

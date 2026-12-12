@@ -49,10 +49,12 @@ pub fn run_checks(
 /// Run the three-statement check suite on a model of standard taxonomy items.
 ///
 /// The suite reads its line items from the model by taxonomy id
-/// (`total_assets`, `net_income`, `cash`, ...). A check whose items the model
-/// lacks, or whose dated opening the policy does not state, is listed in the
-/// report as `unevaluated`, with one informational finding whose `nodes` are
-/// the missing ids; it does not change the report's outcome. The model is
+/// (`total_assets`, `net_income`, `cash`, ...). The balance sheet identity and
+/// the retained-earnings and cash roll-forwards are its core: when the model
+/// lacks an item of one, or the policy does not state its dated opening, that
+/// check and the report are `incomplete`. Any other check that cannot run is
+/// listed as `unevaluated`, with one informational finding that says why, and
+/// does not change the report's outcome. The model is
 /// evaluated only when precomputed results are absent.
 ///
 /// # Errors
@@ -91,10 +93,11 @@ pub fn run_three_statement_checks(
 /// Run the credit-underwriting check suite on a model of standard taxonomy items.
 ///
 /// The suite reads `total_debt`, `ebitda`, `interest_expense`,
-/// `free_cash_flow`, `cash` and `cash_burn` from the model by id. A check
-/// whose items the model lacks is listed in the report as `unevaluated`,
-/// with one informational finding whose `nodes` are the missing ids; it does
-/// not change the report's outcome.
+/// `free_cash_flow`, `cash` and `cash_burn` from the model by id. Leverage and
+/// coverage are its core: when the model lacks an item of either, that check
+/// and the report are `incomplete`. Any other check whose items the model
+/// lacks is listed as `unevaluated`, with one informational finding whose
+/// `nodes` are the missing ids, and does not change the report's outcome.
 ///
 /// # Errors
 ///

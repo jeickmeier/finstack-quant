@@ -517,8 +517,8 @@ class CreditAssessmentPointDict(TypedDict):
     """
     ebitda_less_capex_coverage: NotRequired[float | None]
     """
-    `(TTM EBITDA - TTM CapEx) / TTM interest` using `cash_interest_node` when
-    configured or `interest_expense_node` otherwise.
+    `(TTM EBITDA - TTM CapEx) / TTM interest`: over `cash_interest` when
+    the model has that item, and over `interest_expense` otherwise.
     """
     fcf_to_debt: NotRequired[float | None]
     """
@@ -4420,6 +4420,8 @@ class LboRequestDict(TypedDict):
     """
     When `true`, read dated interim sponsor equity distributions from the
     evaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).
+    The entry date must then be the last day of a period, because a
+    waterfall distribution is a whole period's cash.
     Mutually exclusive with `interim_distributions_node`.
     """
     interim_distributions_node: NotRequired[str | None]
@@ -4427,8 +4429,9 @@ class LboRequestDict(TypedDict):
     Optional statement node holding dated interim sponsor equity distributions
     (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
     Each period's amount is one flow dated at the period's last day; a
-    period that contains the entry date counts in full, so the node must
-    hold only what the sponsor receives after entry.
+    period that closes after `cut.as_of` and on or before the exit date
+    counts in full, so the node must hold only what the sponsor receives
+    after entry.
     Mutually exclusive with `include_waterfall_equity_distributions`.
     """
 

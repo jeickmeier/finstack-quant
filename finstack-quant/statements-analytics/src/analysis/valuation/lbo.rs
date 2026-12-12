@@ -483,13 +483,16 @@ pub struct LboRequest {
     /// Optional statement node holding dated interim sponsor equity distributions
     /// (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
     /// Each period's amount is one flow dated at the period's last day; a
-    /// period that contains the entry date counts in full, so the node must
-    /// hold only what the sponsor receives after entry.
+    /// period that closes after `cut.as_of` and on or before the exit date
+    /// counts in full, so the node must hold only what the sponsor receives
+    /// after entry.
     /// Mutually exclusive with `include_waterfall_equity_distributions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interim_distributions_node: Option<String>,
     /// When `true`, read dated interim sponsor equity distributions from the
     /// evaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).
+    /// The entry date must then be the last day of a period, because a
+    /// waterfall distribution is a whole period's cash.
     /// Mutually exclusive with `interim_distributions_node`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_waterfall_equity_distributions: bool,
@@ -684,13 +687,21 @@ impl LboResult {
 /// Evaluate dated LBO acquisition and exit economics on one verified statement cut.
 ///
 /// # Arguments
-/// * `model` - Identified statement model holding matched actual and projected periods.
+/// * `model` - Identified statement model holding matched actual and projected
+///   periods. It must hold the standard items `total_debt` and `cash` at the
+///   exit period, both nonnegative.
 /// * `request` - Authoritative closing dates, same-currency funding and exit assumptions.
 /// * `market` - Market inputs required by any linked capital-structure observations.
 ///
 /// # Errors
 /// Rejects incompatible dates, incomplete statement evidence, wrong units or
 /// currency, invalid funding, or a failed or incomplete required check suite.
+/// Among them: an entry period that is not an actual period closed on or
+/// before the entry date, an exit period that does not close on the exit
+/// date, a missing or negative `total_debt` or `cash` at the exit period,
+/// waterfall distributions with an entry date that is not a period's last
+/// day, and an LBO check suite whose two policies state different `config`
+/// values.
 pub fn evaluate_lbo(
     model: &FinancialModelSpec,
     request: &LboRequest,
@@ -710,6 +721,18 @@ pub fn evaluate_lbo(
         ));
     }
     let results = request.cut.evaluate(model, market)?;
+    // A waterfall distribution is a whole period's cash; inside the period
+    // that contains the entry date, part of it went to the seller.
+    if request.include_waterfall_equity_distributions
+        && !results
+            .get_periods()
+            .iter()
+            .any(|period| period.end.previous_day() == Some(entry_date))
+    {
+        return Err(Error::invalid_input(
+            "LBO include_waterfall_equity_distributions requires an entry date on a period's last day",
+        ));
+    }
     let run = request.cut.check_result(model, &results)?.clone();
     let currency = request.cut.currency;
     let entry_earnings = request
@@ -1073,8 +1096,8 @@ mod funding_tests {
             serde_json::to_value(&report).unwrap(),
             serde_json::to_value(&direct).unwrap()
         );
-        // The model has debt, EBITDA and cash: leverage runs, and a check
-        // whose items it lacks is listed as unevaluated, naming them.
+        // The model has debt, EBITDA and cash: leverage runs. It has no
+        // balance sheet, so that core check and the suite are incomplete.
         let by_id = |id: &str| {
             report
                 .results
@@ -1085,7 +1108,17 @@ mod funding_tests {
         use finstack_quant_statements::checks::CheckOutcome;
         assert_eq!(by_id("leverage_range").outcome, CheckOutcome::Pass);
         let skipped = by_id("balance_sheet_articulation");
-        assert_eq!(skipped.outcome, CheckOutcome::Unevaluated);
+        assert_eq!(skipped.outcome, CheckOutcome::Incomplete);
+        assert_eq!(report.outcome, CheckOutcome::Incomplete);
+
+        // A required suite that is incomplete blocks the result.
+        request.checks = Some(LboQualification {
+            suite: LboCheckSuite::Lbo {
+                policies: Box::new(lbo_policies()),
+            },
+            required: true,
+        });
+        assert!(evaluate_lbo(&model, &request, None).is_err());
         let missing: Vec<&str> = skipped.findings[0]
             .nodes
             .iter()
@@ -1215,6 +1248,18 @@ mod funding_tests {
         ])
         .unwrap();
         assert!((later.exit.funded_irr.unwrap() - expected_irr).abs() < 1e-10);
+
+        // A waterfall distribution is a whole period's cash, so that source
+        // needs an entry on a period's last day.
+        request.interim_distributions_node = None;
+        request.include_waterfall_equity_distributions = true;
+        let error = evaluate_lbo(&model, &request, None).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("requires an entry date on a period's last day"),
+            "{error}"
+        );
     }
 
     fn enter_on(request: &mut LboRequest, entry: Date) {

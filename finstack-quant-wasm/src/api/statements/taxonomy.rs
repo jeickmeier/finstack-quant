@@ -114,7 +114,7 @@ pub fn taxonomy_suggest(
 /// so the result stands in for the original wherever a mapping names it. The
 /// input is not modified, and storing the aliases is the caller's job.
 /// @param taxonomy - `Taxonomy` to add to (object or JSON).
-/// @param aliases - Item id to the labels to add, as a borrower writes them, e.g. `{ revenue: ["Fee income"] }`. A label the item already has, ignoring case, punctuation and spacing, is skipped, so adding the same aliases twice changes nothing.
+/// @param aliases - Item id to the labels to add, as a borrower writes them, e.g. `{ revenue: ["Fee income"] }`. A label the item already has, ignoring case and with punctuation read as a space, is skipped, so adding the same aliases twice changes nothing.
 /// @returns A new `Taxonomy` plain object with the labels added.
 ///
 /// # Errors

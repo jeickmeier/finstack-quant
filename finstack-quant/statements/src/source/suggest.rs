@@ -14,7 +14,8 @@ pub const CANDIDATE_THRESHOLD: f64 = 0.5;
 pub const MAX_CANDIDATES: usize = 3;
 
 /// Words that carry no meaning in a label and are dropped before comparing.
-const STOP_WORDS: &[&str] = &["and", "of", "the", "to", "for", "in", "on", "from"];
+/// `to` and `from` are kept: they tell "due to" from "due from".
+const STOP_WORDS: &[&str] = &["and", "of", "the", "for", "in", "on"];
 
 /// Abbreviations written out before comparing: one or two folded words on
 /// the left, the words they stand for on the right.
@@ -126,7 +127,8 @@ pub struct SuggestedItem {
 /// The distinct words of a label as suggestions compare them: folded,
 /// abbreviations written out, stop words dropped, plurals made singular.
 fn words(label: &str) -> IndexSet<String> {
-    let folded = fold_label(&label.replace('_', " "));
+    // `fold_label` turns an underscore, like all punctuation, into a space.
+    let folded = fold_label(label);
     let tokens: Vec<&str> = folded.split(' ').filter(|word| !word.is_empty()).collect();
     let mut expanded: Vec<&str> = Vec::with_capacity(tokens.len());
     let mut index = 0;
@@ -230,7 +232,7 @@ impl Taxonomy {
                     .map(String::as_str)
                     .chain([item.name.as_str(), item.id.as_str()])
                     .map(move |alias| {
-                        let folded = fold_label(&alias.replace('_', " "));
+                        let folded = fold_label(alias);
                         (index, alias, folded, words(alias))
                     })
             })

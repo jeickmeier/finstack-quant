@@ -107,6 +107,9 @@ class CreditAssessment(_FactoryOnly):
         """
         ``(TTM EBITDA - TTM CapEx) / TTM interest`` at ``period`` in turns, or ``None``.
 
+        The interest is ``cash_interest`` when the model has that item, and
+        ``interest_expense`` otherwise.
+
         This property does not raise.
 
         Returns

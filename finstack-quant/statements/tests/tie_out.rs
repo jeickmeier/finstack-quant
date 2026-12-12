@@ -2,7 +2,9 @@
 #![allow(clippy::expect_used)]
 
 use finstack_quant_statements::builder::ModelBuilder;
-use finstack_quant_statements::checks::{CheckOutcome, CheckReport, PeriodScope, taxonomy_checks};
+use finstack_quant_statements::checks::{
+    CheckOutcome, CheckReport, PeriodScope, Severity, taxonomy_checks,
+};
 use finstack_quant_statements::evaluator::ObservationCutoff;
 use finstack_quant_statements::source::{SourceMapping, SourceTable};
 use finstack_quant_statements::taxonomy::Taxonomy;
@@ -139,16 +141,18 @@ fn the_fixture_ties_out_where_it_can_be_checked() {
 
 /// A missed sign flip: cost of sales is reported negative, and a mapping
 /// that does not say so makes `cogs` negative. Reported gross profit then
-/// disagrees with `revenue - cogs`.
+/// disagrees with `revenue - cogs`. A derivation is not an identity every
+/// filer's subtotal meets, so the difference is a warning: listed with the
+/// period and the amount, and the suite does not fail on it.
 #[test]
-fn a_wrong_sign_fails_the_named_derivation_tie_out() {
+fn a_wrong_sign_is_listed_by_the_named_derivation_tie_out() {
     let wrong = MAPPING.replace(r#""to": "cogs", "sign": -1 }"#, r#""to": "cogs" }"#);
     assert_ne!(wrong, MAPPING);
     let report = run(&fixture(DOCUMENT, &wrong));
-    assert_eq!(report.outcome, CheckOutcome::Fail);
+    assert_ne!(report.outcome, CheckOutcome::Fail);
     assert_eq!(
         outcome(&report, "tie_out.derived.gross_profit"),
-        CheckOutcome::Fail
+        CheckOutcome::Pass
     );
     assert_eq!(
         failed_periods(&report, "tie_out.derived.gross_profit"),
@@ -159,6 +163,12 @@ fn a_wrong_sign_fails_the_named_derivation_tie_out() {
         .iter()
         .find(|result| result.check_id == "tie_out.derived.gross_profit")
         .expect("check");
+    assert!(
+        result
+            .findings
+            .iter()
+            .all(|finding| finding.severity == Severity::Warning)
+    );
     assert_eq!(
         result.findings[1].message,
         "2025Q2: reported 'gross_profit' from row 'Gross profit' (section 'income', row 3) \

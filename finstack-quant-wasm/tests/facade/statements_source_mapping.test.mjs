@@ -202,3 +202,82 @@ test('a mapping sets the model currency and dates every figure', () => {
     /the mapping is in USD and the model's currency is/
   );
 });
+
+const REVENUE_ROWS = [
+  ['Product', [60, 50]],
+  ['Service', [40, 30]],
+  ['Total revenue', [100, 80]],
+];
+
+const revenueMapping = (columns, total) => ({
+  taxonomy: 'corporate',
+  columns,
+  rows: [
+    { source: 'Product', section: 'income', to: 'revenue' },
+    { source: 'Service', section: 'income', to: 'revenue' },
+    { source: 'Total revenue', section: 'income', ...total },
+  ],
+});
+
+test('a total and its children cannot map to one item', () => {
+  const table = statements.sourceTableFromRows('income', ['Q1 25', 'Q2 25'], REVENUE_ROWS);
+  const doubled = revenueMapping(MAPPING.columns, {
+    to: 'revenue',
+    total_of: ['Product', 'Service'],
+  });
+  assert.throws(
+    () => builder().importMapped(table, doubled),
+    /both map to 'revenue', which would count the child twice/
+  );
+
+  const typo = revenueMapping(MAPPING.columns, {
+    to: 'revenue',
+    total_of: [{ source: 'Product', occurence: 2 }],
+  });
+  assert.throws(
+    () => builder().importMapped(table, typo),
+    /did not match any variant of untagged enum TotalChild/
+  );
+});
+
+test('a position entry that states its header matches only that column', () => {
+  const columns = [
+    { section: 'income', column: 1, header: 'Q1 25', period: '2025Q1' },
+    { section: 'income', column: 2, header: 'Q2 25', period: '2025Q2' },
+  ];
+  const document = revenueMapping(columns, { ignore: 'total' });
+  builder().importMapped(
+    statements.sourceTableFromRows('income', ['Q1 25', 'Q2 25'], REVENUE_ROWS),
+    document
+  );
+
+  // The next document has other columns at the same positions.
+  const following = statements.sourceTableFromRows('income', ['Q2 25', 'Q3 25'], REVENUE_ROWS);
+  assert.throws(
+    () => builder().importMapped(following, document),
+    /column 1 'Q2 25' .* has no entry in the mapping/
+  );
+});
+
+test('one figure mapped twice to an item is a coverage finding', () => {
+  const netIncome = [['Net income', [10, 8]]];
+  const table = statements.sourceTableAppend(
+    statements.sourceTableFromRows('income', ['Q1 25', 'Q2 25'], netIncome),
+    statements.sourceTableFromRows('cash_flow', ['Q1 25', 'Q2 25'], netIncome)
+  );
+  const b = builder();
+  b.importMapped(table, {
+    taxonomy: 'corporate',
+    columns: MAPPING.columns,
+    rows: [
+      { source: 'Net income', section: 'income', to: 'net_income' },
+      { source: 'Net income', section: 'cash_flow', to: 'net_income' },
+    ],
+  });
+  const findings = b.coverage(statements.Registry.withBuiltins()).findings;
+  assert.deepEqual(
+    findings.map((finding) => [finding.code, finding.item]),
+    [['double_counted', 'net_income']]
+  );
+  assert.match(findings[0].message, /so the item counts them twice/);
+});

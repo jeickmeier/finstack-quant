@@ -1934,11 +1934,11 @@
       "description": "Date, actual closing uses and named admissible cash sources."
     },
     "include_waterfall_equity_distributions": {
-      "description": "When `true`, read dated interim sponsor equity distributions from the\nevaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).\nMutually exclusive with `interim_distributions_node`.",
+      "description": "When `true`, read dated interim sponsor equity distributions from the\nevaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).\nThe entry date must then be the last day of a period, because a\nwaterfall distribution is a whole period's cash.\nMutually exclusive with `interim_distributions_node`.",
       "type": "boolean"
     },
     "interim_distributions_node": {
-      "description": "Optional statement node holding dated interim sponsor equity distributions\n(nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).\nEach period's amount is one flow dated at the period's last day; a\nperiod that contains the entry date counts in full, so the node must\nhold only what the sponsor receives after entry.\nMutually exclusive with `include_waterfall_equity_distributions`.",
+      "description": "Optional statement node holding dated interim sponsor equity distributions\n(nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).\nEach period's amount is one flow dated at the period's last day; a\nperiod that closes after `cut.as_of` and on or before the exit date\ncounts in full, so the node must hold only what the sponsor receives\nafter entry.\nMutually exclusive with `include_waterfall_equity_distributions`.",
       "type": [
         "string",
         "null"

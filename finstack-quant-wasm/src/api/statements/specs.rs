@@ -261,12 +261,16 @@ pub fn merge_into_results(
 /// Every check compares a reported figure with what it should equal, within
 /// the tolerance the mapping stated (one reported unit by default): an item
 /// that is both reported and derivable against its derivation
-/// (`tie_out.derived.<item>`), a row the mapping marks `total_of` against
-/// the signed sum of its children (`tie_out.total.<row node>`), a
+/// (`tie_out.derived.<item>`; a difference is a warning finding and does not
+/// fail the suite, because a derivation is the standard definition and not
+/// an identity every filer's subtotal meets), a row the mapping marks
+/// `total_of` against the signed sum of its children
+/// (`tie_out.total.<row node>`, and `.ytd` or `.ltm` in a cumulative
+/// column), a
 /// year-to-date or twelve-month column against the discrete series
 /// (`tie_out.ytd.<row node>`, `tie_out.ltm.<row node>`), and the
 /// balance-sheet identity and cash roll-forward when the model has their
-/// items (on actual periods only). A period whose other side has no value
+/// items (on actual periods only). Those are errors. A period whose other side has no value
 /// is incomplete, never a pass. Run the suite with `statements_analytics.runChecks`.
 /// @param model - Built model. The checks are read from what `importMapped` and the taxonomy recorded in the nodes' `meta`, so a model that was not imported through a mapping gets the two identities at most.
 /// @returns Check-suite specification named `taxonomy_tie_outs`; its description lists every row the mapping exempts with `no_tie_out` and its reason, and each cumulative figure it could not compare.

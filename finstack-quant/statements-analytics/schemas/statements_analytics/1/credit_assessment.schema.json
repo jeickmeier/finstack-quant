@@ -12,7 +12,7 @@
           ]
         },
         "ebitda_less_capex_coverage": {
-          "description": "`(TTM EBITDA - TTM CapEx) / TTM interest` using `cash_interest_node` when\nconfigured or `interest_expense_node` otherwise.",
+          "description": "`(TTM EBITDA - TTM CapEx) / TTM interest`: over `cash_interest` when\nthe model has that item, and over `interest_expense` otherwise.",
           "format": "double",
           "type": [
             "number",

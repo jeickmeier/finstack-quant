@@ -104,7 +104,9 @@ class Taxonomy(_FactoryOnly):
             ``section`` (the section id as the table has it), ``occurrence``
             and ``row`` (both counted from 1), ``status``, and, when present,
             ``to`` and ``candidates``. ``source``, ``section`` and
-            ``occurrence`` are the keys a mapping row names the row by.
+            ``occurrence`` are the keys a mapping row names the row by;
+            where the mapping's ``sections`` renames the section, the row
+            takes the new name.
 
             ``status`` is ``"exact"`` when the label names exactly one item
             and no earlier row of the table does, in which case ``to`` is
@@ -155,7 +157,8 @@ class Taxonomy(_FactoryOnly):
         aliases : Mapping[str, Sequence[str]]
             Item id to the labels to add, as a borrower writes them, such as
             ``{"revenue": ["Fee income"]}``. A label the item already has,
-            ignoring case, punctuation and spacing, is skipped, so adding
+            ignoring case and with punctuation read as a space, is skipped,
+            so adding
             the same aliases twice changes nothing.
 
         Returns

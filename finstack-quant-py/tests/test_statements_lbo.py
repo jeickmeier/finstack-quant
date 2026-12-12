@@ -303,16 +303,19 @@ def test_the_lbo_arm_runs_the_lbo_model_check_suite_on_taxonomy_ids() -> None:
     result = evaluate_lbo(model, request)
 
     report = json.loads(result.checks.to_json())
-    assert report["outcome"] == "pass"
-    # Every check of both suites is listed; those whose items the model lacks
-    # are unevaluated and name the missing ids, without holding the suite back.
+    # Every check of both suites is listed. The model has no interest expense
+    # and the policy no openings, so three core checks cannot run and the
+    # suite is incomplete; the supplemental ones are unevaluated.
+    assert report["outcome"] == "incomplete"
     assert report["summary"]["total_checks"] == 19
-    assert report["summary"]["unevaluated"] == 11
+    assert report["summary"]["incomplete"] == 3
+    assert report["summary"]["unevaluated"] == 8
     by_id = {entry["check_id"]: entry for entry in report["results"]}
     assert by_id["balance_sheet_articulation"]["outcome"] == "pass"
     assert by_id["leverage_range"]["outcome"] == "pass"
-    assert by_id["coverage_floor"]["outcome"] == "unevaluated"
+    assert by_id["coverage_floor"]["outcome"] == "incomplete"
     assert by_id["coverage_floor"]["findings"][0]["nodes"] == ["interest_expense"]
+    assert by_id["fcf_sign"]["outcome"] == "unevaluated"
     assert result.exit.sized_moic == pytest.approx(880 / 310)
 
 

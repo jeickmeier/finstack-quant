@@ -114,8 +114,11 @@ fn stage_mapped_items(
     for (item_id, terms) in mapped {
         let formula = mapped_formula(terms);
         match nodes.get_mut(item_id.as_str()) {
+            // Anything but a forecast-only node is a second definition; an
+            // empty placeholder is one too, and could not take a formula.
             Some(node)
-                if node.formula_text.is_some()
+                if node.forecast.is_none()
+                    || node.formula_text.is_some()
                     || node
                         .values
                         .as_ref()

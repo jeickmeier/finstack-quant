@@ -223,3 +223,68 @@ def test_a_mapping_sets_the_model_currency_and_dates_every_figure() -> None:
     other.currency("EUR")
     with pytest.raises(ValueError, match="the mapping is in USD and the model's currency is"):
         other.import_mapped(income(), document)
+
+
+REVENUE_ROWS: list[tuple[str, list[float | None]]] = [
+    ("Product", [60.0, 50.0]),
+    ("Service", [40.0, 30.0]),
+    ("Total revenue", [100.0, 80.0]),
+]
+
+
+def revenue_mapping(columns: list[dict[str, object]], total: dict[str, object]) -> s.SourceMapping:
+    rows = [
+        {"source": "Product", "section": "income", "to": "revenue"},
+        {"source": "Service", "section": "income", "to": "revenue"},
+        {"source": "Total revenue", "section": "income", **total},
+    ]
+    return s.SourceMapping.from_json(json.dumps({"taxonomy": "corporate", "columns": columns, "rows": rows}))
+
+
+def test_a_total_and_its_children_cannot_map_to_one_item() -> None:
+    document = revenue_mapping(MAPPING["columns"], {"to": "revenue", "total_of": ["Product", "Service"]})
+    table = s.SourceTable.from_rows("income", ["Q1 25", "Q2 25"], REVENUE_ROWS)
+    with pytest.raises(ValueError, match="both map to 'revenue', which would count the child twice"):
+        builder().import_mapped(table, document)
+
+    with pytest.raises(ValueError, match="invalid SourceMapping JSON"):
+        revenue_mapping(MAPPING["columns"], {"to": "revenue", "total_of": [{"source": "Product", "occurence": 2}]})
+
+
+def test_a_position_entry_that_states_its_header_matches_only_that_column() -> None:
+    columns = [
+        {"section": "income", "column": 1, "header": "Q1 25", "period": "2025Q1"},
+        {"section": "income", "column": 2, "header": "Q2 25", "period": "2025Q2"},
+    ]
+    document = revenue_mapping(columns, {"ignore": "total"})
+    builder().import_mapped(s.SourceTable.from_rows("income", ["Q1 25", "Q2 25"], REVENUE_ROWS), document)
+
+    # The next document has other columns at the same positions.
+    following = s.SourceTable.from_rows("income", ["Q2 25", "Q3 25"], REVENUE_ROWS)
+    with pytest.raises(ValueError, match=r"column 1 'Q2 25' .* has no entry in the mapping"):
+        builder().import_mapped(following, document)
+    diff = json.loads(document.diff(following).to_json())
+    assert [column["header"] for column in diff["new_columns"]] == ["Q2 25", "Q3 25"]
+    assert [column["header"] for column in diff["gone_columns"]] == ["Q1 25", "Q2 25"]
+
+
+def test_one_figure_mapped_twice_to_an_item_is_a_coverage_finding() -> None:
+    net_income: list[tuple[str, list[float | None]]] = [("Net income", [10.0, 8.0])]
+    table = s.SourceTable.from_rows("income", ["Q1 25", "Q2 25"], net_income).append(
+        s.SourceTable.from_rows("cash_flow", ["Q1 25", "Q2 25"], net_income)
+    )
+    document = s.SourceMapping.from_json(
+        json.dumps({
+            "taxonomy": "corporate",
+            "columns": MAPPING["columns"],
+            "rows": [
+                {"source": "Net income", "section": "income", "to": "net_income"},
+                {"source": "Net income", "section": "cash_flow", "to": "net_income"},
+            ],
+        })
+    )
+    b = builder()
+    b.import_mapped(table, document)
+    findings = b.coverage(s.Registry.with_builtins()).findings
+    assert [(finding["code"], finding["item"]) for finding in findings] == [("double_counted", "net_income")]
+    assert "so the item counts them twice" in findings[0]["message"]

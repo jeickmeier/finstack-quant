@@ -631,3 +631,184 @@ fn a_publication_date_dates_every_figure_read() {
         "{error}"
     );
 }
+
+fn revenue_table(headers: &[&str]) -> SourceTable {
+    SourceTable::from_rows(
+        "income",
+        headers,
+        &[
+            ("Product", vec![Some(60.0), Some(50.0)]),
+            ("Service", vec![Some(40.0), Some(30.0)]),
+            ("Total revenue", vec![Some(100.0), Some(80.0)]),
+        ],
+    )
+    .expect("valid table")
+}
+
+fn revenue_mapping(columns: &str, total: &str) -> SourceMapping {
+    SourceMapping::from_json_str(&format!(
+        r#"{{ "taxonomy": "corporate", "columns": [ {columns} ],
+              "rows": [
+                {{ "source": "Product", "section": "income", "to": "revenue" }},
+                {{ "source": "Service", "section": "income", "to": "revenue" }},
+                {{ "source": "Total revenue", "section": "income", {total} }} ] }}"#
+    ))
+    .expect("valid mapping")
+}
+
+const BY_HEADER: &str = r#"{ "header": "Q1 25", "period": "2025Q1" },
+                           { "header": "Q2 25", "period": "2025Q2" }"#;
+
+#[test]
+fn a_total_and_its_children_cannot_map_to_one_item() {
+    let mapping = revenue_mapping(
+        BY_HEADER,
+        r#""to": "revenue", "total_of": ["Product", "Service"]"#,
+    );
+    let error = builder()
+        .import_mapped(&revenue_table(&["Q1 25", "Q2 25"]), &mapping)
+        .expect_err("double count")
+        .to_string();
+    assert!(
+        error.contains(
+            "total row 'Total revenue' (section 'income') and its child 'Product' (section \
+             'income') both map to 'revenue', which would count the child twice"
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_unknown_field_in_a_total_child_is_refused() {
+    let error = SourceMapping::from_json_str(
+        r#"{ "taxonomy": "corporate", "columns": [ { "header": "Q1 25", "period": "2025Q1" } ],
+             "rows": [ { "source": "Total revenue", "section": "income", "to": "revenue",
+                         "total_of": [ { "source": "Product", "occurence": 2 } ] } ] }"#,
+    );
+    assert!(error.is_err());
+}
+
+#[test]
+fn a_position_entry_that_states_its_header_matches_only_that_column() {
+    let columns = r#"{ "section": "income", "column": 1, "header": "Q1 25", "period": "2025Q1" },
+                     { "section": "income", "column": 2, "header": "Q2 25", "period": "2025Q2" }"#;
+    let mapping = revenue_mapping(columns, r#""ignore": "total""#);
+    builder()
+        .import_mapped(&revenue_table(&["Q1 25", "Q2 25"]), &mapping)
+        .expect("the stated headers are at the stated positions");
+
+    // The next document has other columns at the same positions.
+    let next = revenue_table(&["Q2 25", "Q3 25"]);
+    let error = builder()
+        .import_mapped(&next, &mapping)
+        .expect_err("another column sits at the position")
+        .to_string();
+    assert!(
+        error.contains("column 1 'Q2 25' (section 'income') has no entry in the mapping"),
+        "{error}"
+    );
+    assert!(
+        error.contains("mapping column 1 'Q1 25' (section 'income') is not in the source table"),
+        "{error}"
+    );
+    let diff = mapping.diff(&next).expect("diff");
+    assert_eq!(diff.new_columns.len(), 2);
+    assert_eq!(diff.gone_columns.len(), 2);
+
+    // Without a header the position alone names the column.
+    let bare = r#"{ "section": "income", "column": 1, "period": "2025Q1" },
+                  { "section": "income", "column": 2, "period": "2025Q2" }"#;
+    let mapping = revenue_mapping(bare, r#""ignore": "total""#);
+    assert!(mapping.diff(&next).expect("diff").new_columns.is_empty());
+}
+
+#[test]
+fn a_header_entry_dates_one_column_and_may_ignore_several() {
+    let table = SourceTable::from_rows(
+        "income",
+        &["Q1 25", "Note", "Q2 25", "Note"],
+        &[(
+            "Total revenue",
+            vec![Some(100.0), Some(1.0), Some(80.0), Some(2.0)],
+        )],
+    )
+    .expect("valid table");
+    let rows = r#""rows": [ { "source": "Total revenue", "section": "income", "to": "revenue" } ]"#;
+    let ignored = SourceMapping::from_json_str(&format!(
+        r#"{{ "taxonomy": "corporate",
+              "columns": [ {BY_HEADER}, {{ "header": "Note", "ignore": "footnote marks" }} ],
+              {rows} }}"#
+    ))
+    .expect("valid mapping");
+    builder()
+        .import_mapped(&table, &ignored)
+        .expect("both ignored columns share one entry");
+
+    // One header entry cannot date two columns, and the diff says so too.
+    let dated = SourceMapping::from_json_str(&format!(
+        r#"{{ "taxonomy": "corporate",
+              "columns": [ {BY_HEADER}, {{ "header": "Note", "period": "2025Q3" }} ],
+              {rows} }}"#
+    ))
+    .expect("valid mapping");
+    assert!(builder().import_mapped(&table, &dated).is_err());
+    let diff = dated.diff(&table).expect("diff");
+    assert_eq!(diff.new_columns.len(), 1);
+    assert_eq!(diff.new_columns[0].column, 4);
+}
+
+#[test]
+fn one_figure_mapped_twice_to_an_item_is_a_coverage_finding() {
+    let table = SourceTable::from_rows(
+        "income",
+        &["Q1 25", "Q2 25"],
+        &[("Net income", vec![Some(10.0), Some(8.0)])],
+    )
+    .expect("income")
+    .append(
+        SourceTable::from_rows(
+            "cash_flow",
+            &["Q1 25", "Q2 25"],
+            &[("Net income", vec![Some(10.0), Some(8.0)])],
+        )
+        .expect("cash flow"),
+    )
+    .expect("distinct sections");
+    let mapping = SourceMapping::from_json_str(&format!(
+        r#"{{ "taxonomy": "corporate", "columns": [ {BY_HEADER} ],
+              "rows": [
+                {{ "source": "Net income", "section": "income", "to": "net_income" }},
+                {{ "source": "Net income", "section": "cash_flow", "to": "net_income" }} ] }}"#
+    ))
+    .expect("valid mapping");
+    let mut builder = builder();
+    builder.import_mapped(&table, &mapping).expect("import");
+    let report = builder
+        .coverage(&Registry::with_builtins().expect("catalogue"))
+        .expect("report");
+    let finding = report
+        .findings
+        .iter()
+        .find(|finding| finding.item.as_deref() == Some("net_income"))
+        .expect("a finding on net_income");
+    assert!(
+        finding.message.contains("so the item counts them twice"),
+        "{}",
+        finding.message
+    );
+    assert_eq!(finding.rows.len(), 2);
+}
+
+#[test]
+fn an_empty_placeholder_for_a_mapped_item_is_a_conflict() {
+    let mut builder = builder();
+    builder.value_scalar("revenue", &[]);
+    builder
+        .import_mapped(&income(), &income_mapping(""))
+        .expect("import");
+    let error = builder.build().expect_err("two definitions").to_string();
+    assert!(
+        error.contains("'revenue' is mapped from src.income.total_net_sales and also defined"),
+        "{error}"
+    );
+}

@@ -672,7 +672,7 @@ export type NodeValueType =
 /**
  * Kind of a [`MappingFinding`].
  */
-export type FindingCode = "negative_item" | "repeated_row";
+export type FindingCode = "negative_item" | "repeated_row" | "double_counted";
 /**
  * What a positive amount of a statement node means at the pricing boundary.
  *
@@ -706,23 +706,7 @@ export type ItemKind = "flow" | "stock";
  * One row a total row is the total of: its label, or the label with an
  * occurrence or a sign.
  */
-export type TotalChild =
-  | string
-  | {
-      /**
-       * Which row of that label within the section, counted from 1.
-       */
-      occurrence?: number;
-      /**
-       * `1` adds the child to the sum and `-1` subtracts it.
-       */
-      sign?: number;
-      /**
-       * The child's label, compared after [`fold_label`].
-       */
-      source: string;
-      [k: string]: unknown;
-    };
+export type TotalChild = string | TotalChildRow;
 /**
  * Unit of one row, where it differs from the mapping's.
  */
@@ -2204,8 +2188,10 @@ export interface SourceRowRef {
  * What one column of the table is: a period, or ignored with a reason.
  *
  * The column is named by `header`, or by `section` and `column` for a
- * header that is blank or repeats. Exactly one of `period` and `ignore` is
- * set.
+ * header that is blank or repeats. A position entry may also state the
+ * `header` it expects, so that a later document with another column at that
+ * position is not read under this entry. Exactly one of `period` and
+ * `ignore` is set.
  */
 export interface MappedColumn {
   /**
@@ -2220,13 +2206,16 @@ export interface MappedColumn {
   basis?: ColumnBasis;
   /**
    * Position of the column among the section's value columns, counted
-   * from 1. Needs `section`, and replaces `header`.
+   * from 1. Needs `section`. Without `header` the position alone names
+   * the column, whatever its header.
    */
   column?: number | null;
   /**
    * The column's header as reported, compared after [`fold_label`]
    * (`"Dec-24"` is `"Dec 24"`). Without `section` the entry applies to
-   * that header in every section.
+   * that header in every section. With `column`, the header the column at
+   * that position must carry: a column with another header does not
+   * match the entry.
    */
   header?: string | null;
   /**
@@ -2292,8 +2281,8 @@ export interface MappedRow {
    */
   sign?: number;
   /**
-   * The borrower's label. Compared after [`fold_label`], so case,
-   * punctuation, spacing and footnote marks do not matter.
+   * The borrower's label. Compared after [`fold_label`], so case and
+   * footnote marks do not matter and punctuation is read as a space.
    */
   source: string;
   /**
@@ -2310,9 +2299,27 @@ export interface MappedRow {
    * `scalar` imports this row as plain numbers although the mapping has a
    * currency, for a row that is not money (headcount, a share count, a
    * percentage). Absent, the row follows the mapping. A percentage cell
-   * is accepted only on a `scalar` row.
+   * is accepted only on a `scalar` row. A scalar row is still multiplied
+   * by the mapping's scale unless it states its own.
    */
   unit?: RowUnit | null;
+}
+/**
+ * A child of a total row named with an occurrence or a sign.
+ */
+export interface TotalChildRow {
+  /**
+   * Which row of that label within the section, counted from 1.
+   */
+  occurrence?: number;
+  /**
+   * `1` adds the child to the sum and `-1` subtracts it.
+   */
+  sign?: number;
+  /**
+   * The child's label, compared after [`fold_label`].
+   */
+  source: string;
 }
 /**
  * How a newly reported table differs from a saved mapping: new and gone rows, columns and sections.

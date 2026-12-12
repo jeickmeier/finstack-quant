@@ -2,8 +2,8 @@
 //!
 //! Each factory reads standard taxonomy items from the model by id and
 //! returns a ready-to-run [`CheckSuite`]. A check whose items the model
-//! lacks stays in the suite as a placeholder that reports `unevaluated` and
-//! names what is missing, so a report always lists every check of its suite.
+//! lacks stays in the suite as a placeholder that names what is missing and
+//! reports `incomplete` for a core check and `unevaluated` for any other, so a report always lists every check of its suite.
 
 use finstack_quant_statements::checks::builtins::{
     BalanceSheetArticulation, CashReconciliation, MissingValueCheck, NodeSelection, NonFiniteCheck,
@@ -27,12 +27,15 @@ use super::reconciliation::{
 };
 use super::{CreditPolicy, ThreeStatementPolicy, TrendDirection};
 
-/// A check the suite could not run: it reports `unevaluated` with one
-/// informational finding saying why. The suite verdict is unaffected.
+/// A check the suite could not run, with one finding saying why. A core
+/// check reports `incomplete`, and so does the suite; any other reports
+/// `unevaluated` and leaves the suite verdict unaffected.
 struct Skipped {
     check: Box<dyn Check>,
     reason: String,
     missing: Vec<NodeId>,
+    /// Whether the suite verdict depends on this check.
+    core: bool,
 }
 
 impl Check for Skipped {
@@ -49,15 +52,21 @@ impl Check for Skipped {
     }
 
     fn execute(&self, _context: &CheckContext) -> finstack_quant_statements::Result<CheckResult> {
+        // A core check that cannot run is missing coverage: the suite is
+        // incomplete. Any other is listed and leaves the verdict alone.
         let finding = CheckFinding {
             check_id: self.id().to_string(),
-            severity: Severity::Info,
+            severity: if self.core {
+                Severity::Warning
+            } else {
+                Severity::Info
+            },
             message: format!("{} skipped: {}", self.name(), self.reason),
             period: None,
             materiality: None,
             nodes: self.missing.clone(),
             comparison: None,
-            coverage: false,
+            coverage: self.core,
         };
         Ok(CheckResult::new(self, 0, vec![finding], Vec::new()))
     }
@@ -79,9 +88,26 @@ impl SuiteItems<'_> {
         self.has(item).then(|| NodeId::new(item))
     }
 
+    /// Add a core check of the suite: one that cannot run makes the suite
+    /// incomplete.
+    fn add_core(&mut self, check: impl Check + 'static, needs: &[&str], blocked: Option<&str>) {
+        self.add_as(check, needs, blocked, true);
+    }
+
     /// Add `check`, or its placeholder when the model lacks one of `needs`
-    /// or `blocked` gives another reason it cannot run.
+    /// or `blocked` gives another reason it cannot run. The placeholder is
+    /// unevaluated and does not change the suite verdict.
     fn add(&mut self, check: impl Check + 'static, needs: &[&str], blocked: Option<&str>) {
+        self.add_as(check, needs, blocked, false);
+    }
+
+    fn add_as(
+        &mut self,
+        check: impl Check + 'static,
+        needs: &[&str],
+        blocked: Option<&str>,
+        core: bool,
+    ) {
         let missing: Vec<NodeId> = needs
             .iter()
             .filter(|item| !self.has(item))
@@ -100,6 +126,7 @@ impl SuiteItems<'_> {
                 check: Box::new(check),
                 reason,
                 missing,
+                core,
             }),
         };
     }
@@ -134,19 +161,22 @@ const RUNWAY_ERROR_MONTHS: f64 = 6.0;
 /// Build a check suite for a three-statement financial model.
 ///
 /// The suite reads standard taxonomy items from the model by id. Every
-/// check below is always in the suite; one whose items the model lacks
-/// reports `unevaluated` with an informational finding naming them, and
-/// does not change the suite verdict.
+/// check below is always in the suite. The first three are the core of a
+/// three-statement review: one that cannot run, for a missing item or a
+/// missing dated opening, makes the suite `incomplete`. Any other check
+/// that cannot run reports `unevaluated` with an informational finding
+/// saying why, and does not change the suite verdict.
 ///
 /// - **BalanceSheetArticulation**: `total_assets`, `total_liabilities`,
 ///   `total_equity`.
 /// - **RetainedEarningsReconciliation**: `retained_earnings`, `net_income`
-///   and `policy.opening_retained_earnings`; `dividends` when the model has
-///   it.
+///   and `policy.opening_retained_earnings`; less `dividends_declared`,
+///   or the cash `dividends` when the model has no declared figure.
 /// - **CashReconciliation**: `cash`, `net_change_in_cash` and
 ///   `policy.opening_cash`; `cfo`, `cfi` and `cff` when the model has all
 ///   three.
-/// - **DepreciationReconciliation**: `ppe`, `depreciation`, `capex`.
+/// - **DepreciationReconciliation**: `ppe`, `depreciation` and
+///   `ppe_additions`, or `capex` when the model has no `ppe_additions`.
 /// - **CapexReconciliation**: `capex` and at least one of `ppe_additions`
 ///   and `intangible_additions`.
 /// - **DividendReconciliation**: `dividends`, `dividends_declared`.
@@ -180,7 +210,7 @@ pub fn three_statement_checks(
             .description("Structural and data-quality checks for a three-statement model"),
     };
 
-    suite.add(
+    suite.add_core(
         BalanceSheetArticulation {
             assets_nodes: vec![node("total_assets")],
             liabilities_nodes: vec![node("total_liabilities")],
@@ -207,7 +237,7 @@ pub fn three_statement_checks(
         .opening_retained_earnings
         .is_none()
         .then(|| no_opening("opening_retained_earnings"));
-    suite.add(
+    suite.add_core(
         RetainedEarningsReconciliation {
             retained_earnings_node: node("retained_earnings"),
             net_income_node: node("net_income"),
@@ -215,7 +245,11 @@ pub fn three_statement_checks(
                 .opening_retained_earnings
                 .clone()
                 .unwrap_or_else(|| zero_opening.clone()),
-            dividends_node: suite.optional("dividends"),
+            // The charge against equity is the dividend declared; the cash
+            // paid stands in for it when the model has no declared figure.
+            dividends_node: suite
+                .optional("dividends_declared")
+                .or_else(|| suite.optional("dividends")),
             other_adjustments: vec![],
             tolerance: None,
             dividends_sign_convention: SignConventionPolicy::default(),
@@ -231,7 +265,7 @@ pub fn three_statement_checks(
         .opening_cash
         .is_none()
         .then(|| no_opening("opening_cash"));
-    suite.add(
+    suite.add_core(
         CashReconciliation {
             cash_balance_node: node("cash"),
             total_cash_flow_node: node("net_change_in_cash"),
@@ -246,16 +280,23 @@ pub fn three_statement_checks(
         blocked.as_deref(),
     );
 
+    // Capex includes intangible additions; the PP&E roll-forward takes the
+    // PP&E share when the model splits it out.
+    let additions = if suite.has("ppe_additions") {
+        "ppe_additions"
+    } else {
+        "capex"
+    };
     suite.add(
         DepreciationReconciliation {
             depreciation_expense_node: node("depreciation"),
             ppe_node: node("ppe"),
-            capex_node: node("capex"),
+            capex_node: node(additions),
             disposals_node: None,
             tolerance: None,
             sign_convention: SignConventionPolicy::default(),
         },
-        &["ppe", "depreciation", "capex"],
+        &["ppe", "depreciation", additions],
         None,
     );
 
@@ -414,9 +455,11 @@ impl Check for CreditInputsFinite {
 /// Build a check suite for credit underwriting analysis.
 ///
 /// The suite reads standard taxonomy items from the model by id. Every
-/// check below is always in the suite; one whose items the model lacks
-/// reports `unevaluated` with an informational finding naming them, and
-/// does not change the suite verdict.
+/// check below is always in the suite. Leverage and coverage are its core:
+/// one whose items the model lacks makes the suite `incomplete`. Any other
+/// check whose items the model lacks reports `unevaluated` with an
+/// informational finding naming them, and does not change the suite
+/// verdict.
 ///
 /// - **NonFiniteCheck** over `total_debt`, `ebitda`, `interest_expense` and
 ///   `free_cash_flow`, those the model defines, under the identifier
@@ -461,7 +504,7 @@ pub fn credit_underwriting_checks(
         None,
     );
 
-    suite.add(
+    suite.add_core(
         LeverageRangeCheck {
             debt_node: node("total_debt"),
             ebitda_node: node("ebitda"),
@@ -472,7 +515,7 @@ pub fn credit_underwriting_checks(
         None,
     );
 
-    suite.add(
+    suite.add_core(
         CoverageFloorCheck {
             numerator_node: node("ebitda"),
             denominator_node: node("interest_expense"),

@@ -113,7 +113,8 @@ impl<'a> ColumnEntries<'a> {
 
     /// The entry for one column, marking it used. The most specific entry
     /// wins: a position, then a header within the section, then a header
-    /// anywhere.
+    /// anywhere. A position entry that states a header matches only a
+    /// column with that header.
     ///
     /// `section` is the folded section name, `position` counts from 1 and
     /// `header` is as reported.
@@ -124,10 +125,18 @@ impl<'a> ColumnEntries<'a> {
         header: &str,
     ) -> Option<(usize, &'a MappedColumn)> {
         let header_key = fold_label(header);
-        let by_position = u32::try_from(position).ok().and_then(|position| {
-            self.by_key
-                .get(&super::ColumnKey::Position(section.to_string(), position))
-        });
+        let by_position = u32::try_from(position)
+            .ok()
+            .and_then(|position| {
+                self.by_key
+                    .get(&super::ColumnKey::Position(section.to_string(), position))
+            })
+            .filter(|(_, entry)| {
+                entry
+                    .header
+                    .as_deref()
+                    .is_none_or(|expected| fold_label(expected) == header_key)
+            });
         let found = by_position
             .or_else(|| {
                 self.by_key.get(&super::ColumnKey::Header(

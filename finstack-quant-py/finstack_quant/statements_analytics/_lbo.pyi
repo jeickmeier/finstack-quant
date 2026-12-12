@@ -534,14 +534,16 @@ class LboRequest:
         interim_distributions_node : str | None
             Optional monetary statement node holding dated interim sponsor equity
             distributions between entry and exit. Each period's amount is one
-            flow dated at the period's last day, and a period that contains
-            the entry date counts in full, so the node must hold only what the
-            sponsor receives after entry. Mutually exclusive with
+            flow dated at the period's last day. A period that closes after
+            the entry date and on or before the exit date counts in full, so
+            the node must hold only what the sponsor receives after entry. Mutually exclusive with
             ``include_waterfall_equity_distributions``.
         include_waterfall_equity_distributions : bool
             When ``True``, include dated interim equity distributions from
-            evaluated capital-structure waterfall cashflows. Mutually exclusive
-            with ``interim_distributions_node``.
+            evaluated capital-structure waterfall cashflows. The entry date
+            must then be the last day of a period, because a waterfall
+            distribution is a whole period's cash. Mutually exclusive with
+            ``interim_distributions_node``.
         checks : LboQualification | None
             Optional check suite and requirement policy:
             ``{"suite": ..., "required": bool}``. ``suite`` is a tagged choice:
@@ -1333,7 +1335,10 @@ def evaluate_lbo(
         among them an entry period that is not an actual period closed on or
         before the entry date, entry figures published after
         ``cut.observed_through``, and an exit period that is not the projected
-        period closing on the exit date.
+        period closing on the exit date; a model with no ``total_debt`` or
+        ``cash`` at the exit period; waterfall distributions with an entry
+        date that is not a period's last day; and an LBO check suite whose
+        two policies state different ``config`` values.
 
     Examples
     --------

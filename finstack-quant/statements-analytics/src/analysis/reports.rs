@@ -381,10 +381,9 @@ pub(crate) fn trailing_sum_at(
 /// TTM EBITDA is zero/negative.
 fn leverage_at(
     results: &StatementResult,
-    debt_node: &str,
-    ebitda_node: &str,
     at: &PeriodId,
 ) -> finstack_quant_statements::Result<Option<f64>> {
+    let (debt_node, ebitda_node) = ("total_debt", "ebitda");
     if super::units::validate_matching_units(results, debt_node, ebitda_node, at).is_err() {
         return Ok(None);
     }
@@ -401,11 +400,9 @@ fn leverage_at(
 /// Net leverage ratio ((debt - cash) / TTM EBITDA) at `at`.
 fn net_leverage_at(
     results: &StatementResult,
-    debt_node: &str,
-    cash_node: &str,
-    ebitda_node: &str,
     at: &PeriodId,
 ) -> finstack_quant_statements::Result<Option<f64>> {
+    let (debt_node, cash_node, ebitda_node) = ("total_debt", "cash", "ebitda");
     if super::units::validate_matching_units(results, debt_node, ebitda_node, at).is_err()
         || super::units::validate_matching_units(results, debt_node, cash_node, at).is_err()
     {
@@ -452,11 +449,10 @@ fn interest_coverage_at(
 /// missing, units differ, or TTM interest is zero/negative.
 fn ebitda_less_capex_coverage_at(
     results: &StatementResult,
-    ebitda_node: &str,
-    capex_node: &str,
     interest_node: &str,
     at: &PeriodId,
 ) -> finstack_quant_statements::Result<Option<f64>> {
+    let (ebitda_node, capex_node) = ("ebitda", "capex");
     if super::units::validate_matching_units(results, ebitda_node, capex_node, at).is_err()
         || super::units::validate_matching_units(results, ebitda_node, interest_node, at).is_err()
     {
@@ -476,10 +472,9 @@ fn ebitda_less_capex_coverage_at(
 /// TTM FCF / period-end gross debt at `at`.
 fn fcf_to_debt_at(
     results: &StatementResult,
-    fcf_node: &str,
-    debt_node: &str,
     at: &PeriodId,
 ) -> finstack_quant_statements::Result<Option<f64>> {
+    let (fcf_node, debt_node) = ("free_cash_flow", "total_debt");
     if super::units::validate_matching_units(results, fcf_node, debt_node, at).is_err() {
         return Ok(None);
     }
@@ -538,8 +533,8 @@ pub struct CreditAssessmentPoint {
     /// TTM EBITDA / TTM cash interest expense (excluding PIK).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cash_interest_coverage: Option<f64>,
-    /// `(TTM EBITDA - TTM CapEx) / TTM interest` using `cash_interest_node` when
-    /// configured or `interest_expense_node` otherwise.
+    /// `(TTM EBITDA - TTM CapEx) / TTM interest`: over `cash_interest` when
+    /// the model has that item, and over `interest_expense` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ebitda_less_capex_coverage: Option<f64>,
     /// TTM free cash flow / period-end gross debt.
@@ -559,8 +554,8 @@ impl CreditAssessmentPoint {
     ) -> finstack_quant_statements::Result<Self> {
         Ok(Self {
             period: period.to_string(),
-            leverage_ratio: leverage_at(results, "total_debt", "ebitda", &period)?,
-            net_leverage: net_leverage_at(results, "total_debt", "cash", "ebitda", &period)?,
+            leverage_ratio: leverage_at(results, &period)?,
+            net_leverage: net_leverage_at(results, &period)?,
             interest_coverage: interest_coverage_at(
                 results,
                 "ebitda",
@@ -575,12 +570,14 @@ impl CreditAssessmentPoint {
             )?,
             ebitda_less_capex_coverage: ebitda_less_capex_coverage_at(
                 results,
-                "ebitda",
-                "capex",
-                "cash_interest",
+                if results.cells.contains_key("cash_interest") {
+                    "cash_interest"
+                } else {
+                    "interest_expense"
+                },
                 &period,
             )?,
-            fcf_to_debt: fcf_to_debt_at(results, "free_cash_flow", "total_debt", &period)?,
+            fcf_to_debt: fcf_to_debt_at(results, &period)?,
             free_cash_flow: crate::cell_value(results, "free_cash_flow", &period),
             total_liquidity: crate::cell_value(results, "total_liquidity", &period),
         })

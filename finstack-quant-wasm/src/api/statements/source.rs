@@ -83,7 +83,7 @@ pub fn source_table_from_markdown(
 /// `SourceTable::append`). Use it to combine the statements of one document
 /// into the one table an import takes. Neither input changes.
 /// @param table - `SourceTable` whose sections come first (object or JSON).
-/// @param other - `SourceTable` whose sections follow, in order (object or JSON). Its section ids must differ from `table`'s, ignoring case, punctuation and spacing.
+/// @param other - `SourceTable` whose sections follow, in order (object or JSON). Its section ids must differ from `table`'s, ignoring case and with punctuation read as a space.
 /// @returns The combined `SourceTable` plain object.
 ///
 /// # Errors
@@ -109,8 +109,9 @@ pub fn source_table_append(
 /// Free-function twin of Python `SourceMapping.diff` (Rust
 /// `SourceMapping::diff`). Nothing is imported. Rows and columns are matched
 /// exactly as `ModelBuilder.importMapped` matches them: a row by section,
-/// label and occurrence, a column by position or header, ignoring case,
-/// punctuation and spacing. Each entry of the result is a coverage problem
+/// label and occurrence, a column by position or header, ignoring case
+/// and with punctuation read as a space. A position entry that states a
+/// header matches only a column with that header. Each entry of the result is a coverage problem
 /// that import would reject, and a result with no entry means that import
 /// would raise none. No cell is read and no taxonomy is consulted, so a
 /// number that does not parse or a target that is not an item is not

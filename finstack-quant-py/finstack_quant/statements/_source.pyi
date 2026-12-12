@@ -198,8 +198,8 @@ class SourceTable(_FactoryOnly):
         ----------
         other:
             Table whose sections follow this table's, in order. Its section
-            ids must differ from this table's, ignoring case, punctuation
-            and spacing.
+            ids must differ from this table's, ignoring case and with
+            punctuation read as a space.
 
         Returns
         -------
@@ -312,7 +312,7 @@ class SourceMapping(_FactoryOnly):
                 {"header": "Q2 2025", "period": "2025Q2"},
                 {"header": "6M 2025", "period": "2025Q2", "basis": "ytd"},
                 {"header": "% change", "ignore": "a comparison, not a period"},
-                {"section": "income", "column": 5, "period": "2024Q2"},
+                {"section": "income", "column": 5, "header": "Q2 2024", "period": "2024Q2"},
             ],
             "rows": [
                 {"source": "Total net sales", "section": "income", "to": "revenue"},
@@ -340,7 +340,9 @@ class SourceMapping(_FactoryOnly):
     strictly. ``number_format`` is ``"comma_dot"`` (``1,234.56``, the
     default), ``"dot_comma"`` (``1.234,56``) or ``"space_comma"``
     (``1 234,56``). A number may carry a currency mark and a sign written
-    as a minus or as parentheses. An empty cell and ``n/a`` are missing. A
+    as a leading or trailing minus or as parentheses, and its thousands
+    separators must sit in groups of three. An empty cell and ``n/a``,
+    ``na``, ``n.a.``, ``nm``, ``n/m`` or ``n.m.`` are missing. A
     cell holding only a dash is ``"zero"`` or ``"missing"`` as ``dash``
     states; there is no default, and a dash rejects the import until it is
     stated. ``12.3%`` is the fraction ``0.123``, is never scaled, and is
@@ -353,17 +355,25 @@ class SourceMapping(_FactoryOnly):
 
     **Columns.** Each column that holds a cell needs an entry: a ``period``
     or an ``ignore`` reason. An entry names its column by ``header``
-    (compared ignoring case, punctuation and spacing; for every section
-    unless it gives a ``section``) or, for a header that is blank or
-    repeats, by ``section`` and ``column`` (position among the value
-    columns, from 1). A position wins over a header, and an entry with a
-    section over one without. ``basis`` is ``"period"`` (default), ``"ytd"``
+    (compared ignoring case, with punctuation read as a space, so
+    ``"Dec-24"`` is ``"dec 24"`` and ``"FY2024"`` is not ``"FY 2024"``; for
+    every section unless it gives a ``section``) or, for a header that is
+    blank or repeats, by ``section`` and ``column`` (position among the
+    value columns, from 1). A position entry should also state the
+    ``header`` it expects: it then matches only a column with that header,
+    so a later document with another column at that position is refused
+    and listed by :meth:`diff`, where a bare position would read it under
+    the old period. A position wins over a header, and an entry with a
+    section over one without. One header entry dates one column of a
+    section; an ``ignore`` entry covers every column with its header. ``basis`` is ``"period"`` (default), ``"ytd"``
     or ``"ltm"``; a cumulative column is imported on the sibling node
     ``<row id>.ytd`` or ``<row id>.ltm`` at the period it ends on. A
     period column may state its own ``available_on``.
 
-    **Rows.** A row is identified by ``section``, ``source`` (compared
-    ignoring case, punctuation, spacing and footnote marks) and, for a label
+    **Rows.** A row is identified by ``section`` (the name ``sections``
+    gives the section when it renames it, otherwise its id), ``source``
+    (compared ignoring case and footnote marks, with punctuation read as a
+    space) and, for a label
     the section repeats, ``occurrence`` counted from 1 over every row. Each
     row sets exactly one of ``to`` (a taxonomy item; several rows with one
     target sum into it), ``kind`` (``"flow"`` or ``"stock"``, for a row kept
@@ -372,16 +382,21 @@ class SourceMapping(_FactoryOnly):
     that reports it with the opposite sign. A row's own ``scale`` replaces
     the mapping's, and ``"unit": "scalar"`` imports a row as plain numbers
     although the mapping has a currency (headcount, a share count, a
-    percentage).
+    percentage). A scalar row is still multiplied by the mapping's
+    ``scale`` unless it states its own: give a headcount ``"scale": 1``.
+    A total row and a row it lists in ``total_of`` cannot map to the same
+    item, which would count the child twice.
 
     **Tie-outs.** ``total_of`` on a row lists the rows of its section it is
     the reported total of: a label, or ``{"source", "occurrence", "sign"}``
     for a repeated label or a row the total subtracts. Each child must be an
-    imported row of the total's unit and kind.
+    imported row of the total's unit and kind. The import records the
+    relation and compares nothing:
     :func:`finstack_quant.statements.taxonomy_checks` compares the total
     with their signed sum, and a mapped row with its item's derivation,
-    within ``tie_out_tolerance`` (in units of the document as reported;
-    ``1`` when absent). ``no_tie_out`` on a mapped row gives the reason its
+    within ``tie_out_tolerance`` (in units of the document as reported,
+    ``1`` when absent, multiplied by the row's scale; a row of percentages,
+    which are never scaled, should state ``"scale": 1``). ``no_tie_out`` on a mapped row gives the reason its
     item is not compared with its derivation, for an adjusted figure.
 
     Examples
@@ -431,8 +446,11 @@ class SourceMapping(_FactoryOnly):
 
         Nothing is imported. Rows and columns are matched exactly as
         :meth:`ModelBuilder.import_mapped` matches them: a row by section,
-        label and occurrence, a column by position or header, ignoring case,
-        punctuation and spacing. Each entry of the result is a coverage
+        label and occurrence, a column by position or header, ignoring case
+        and with punctuation read as a space. A position entry that states
+        a header matches only a column with that header, and a header entry
+        with a period matches one column of a section. Each entry of the
+        result is a coverage
         problem that import would reject, and an empty result means that
         import would raise none. No cell is read and no taxonomy is
         consulted, so a number that does not parse or a target that is not

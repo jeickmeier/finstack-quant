@@ -52,12 +52,20 @@ test('the fixture ties out where it can be checked', () => {
   assert.ok(!('tie_out.derived.ebitda' in byCheck));
 });
 
-test('a wrong sign fails the named derivation tie-out', () => {
+test('a wrong sign is listed by the named derivation tie-out', () => {
   const wrong = MAPPING.replace('"to": "cogs", "sign": -1 }', '"to": "cogs" }');
   assert.notEqual(wrong, MAPPING);
   const { report, byCheck } = run(model(DOCUMENT, wrong));
-  assert.equal(report.outcome, 'fail');
-  assert.equal(byCheck['tie_out.derived.gross_profit'], 'fail');
+  // A derivation difference is a warning: listed, and not a failure.
+  assert.notEqual(report.outcome, 'fail');
+  assert.equal(byCheck['tie_out.derived.gross_profit'], 'pass');
+  const listed = report.results
+    .find((result) => result.check_id === 'tie_out.derived.gross_profit')
+    .findings.map((finding) => [finding.period, finding.severity]);
+  assert.deepEqual(listed, [
+    ['2024Q2', 'warning'],
+    ['2025Q2', 'warning'],
+  ]);
   assert.equal(byCheck['tie_out.total.src.income.gross_profit'], 'pass');
 });
 

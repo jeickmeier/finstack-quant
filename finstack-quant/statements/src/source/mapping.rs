@@ -74,19 +74,24 @@ pub struct SourceMapping {
 /// What one column of the table is: a period, or ignored with a reason.
 ///
 /// The column is named by `header`, or by `section` and `column` for a
-/// header that is blank or repeats. Exactly one of `period` and `ignore` is
-/// set.
+/// header that is blank or repeats. A position entry may also state the
+/// `header` it expects, so that a later document with another column at that
+/// position is not read under this entry. Exactly one of `period` and
+/// `ignore` is set.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MappedColumn {
     /// The column's header as reported, compared after [`fold_label`]
     /// (`"Dec-24"` is `"Dec 24"`). Without `section` the entry applies to
-    /// that header in every section.
+    /// that header in every section. With `column`, the header the column at
+    /// that position must carry: a column with another header does not
+    /// match the entry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header: Option<String>,
 
     /// Position of the column among the section's value columns, counted
-    /// from 1. Needs `section`, and replaces `header`.
+    /// from 1. Needs `section`. Without `header` the position alone names
+    /// the column, whatever its header.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column: Option<u32>,
 
@@ -178,8 +183,8 @@ pub enum DashMeaning {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MappedRow {
-    /// The borrower's label. Compared after [`fold_label`], so case,
-    /// punctuation, spacing and footnote marks do not matter.
+    /// The borrower's label. Compared after [`fold_label`], so case and
+    /// footnote marks do not matter and punctuation is read as a space.
     pub source: String,
 
     /// Section the row is in: the section's id, or the name `sections`
@@ -216,7 +221,8 @@ pub struct MappedRow {
     /// `scalar` imports this row as plain numbers although the mapping has a
     /// currency, for a row that is not money (headcount, a share count, a
     /// percentage). Absent, the row follows the mapping. A percentage cell
-    /// is accepted only on a `scalar` row.
+    /// is accepted only on a `scalar` row. A scalar row is still multiplied
+    /// by the mapping's scale unless it states its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<RowUnit>,
 
@@ -246,16 +252,21 @@ pub enum TotalChild {
     /// A row of the total's section, by label, added to the sum.
     Label(String),
     /// A row of the total's section with an occurrence or a sign.
-    Row {
-        /// The child's label, compared after [`fold_label`].
-        source: String,
-        /// Which row of that label within the section, counted from 1.
-        #[serde(default = "first_occurrence", skip_serializing_if = "is_first")]
-        occurrence: u32,
-        /// `1` adds the child to the sum and `-1` subtracts it.
-        #[serde(default = "positive_sign", skip_serializing_if = "is_positive")]
-        sign: i8,
-    },
+    Row(TotalChildRow),
+}
+
+/// A child of a total row named with an occurrence or a sign.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TotalChildRow {
+    /// The child's label, compared after [`fold_label`].
+    pub source: String,
+    /// Which row of that label within the section, counted from 1.
+    #[serde(default = "first_occurrence", skip_serializing_if = "is_first")]
+    pub occurrence: u32,
+    /// `1` adds the child to the sum and `-1` subtracts it.
+    #[serde(default = "positive_sign", skip_serializing_if = "is_positive")]
+    pub sign: i8,
 }
 
 impl TotalChild {
@@ -263,11 +274,7 @@ impl TotalChild {
     pub(crate) fn parts(&self) -> (&str, u32, i8) {
         match self {
             Self::Label(source) => (source, 1, 1),
-            Self::Row {
-                source,
-                occurrence,
-                sign,
-            } => (source, *occurrence, *sign),
+            Self::Row(row) => (&row.source, row.occurrence, row.sign),
         }
     }
 }
@@ -352,7 +359,7 @@ impl MappedColumn {
     pub(crate) fn key(&self) -> Option<ColumnKey> {
         let section = self.section.as_deref().map(fold_label);
         match (&self.header, self.column, section) {
-            (None, Some(column), Some(section)) => Some(ColumnKey::Position(section, column)),
+            (_, Some(column), Some(section)) => Some(ColumnKey::Position(section, column)),
             (Some(header), None, section) => Some(ColumnKey::Header(section, fold_label(header))),
             _ => None,
         }
@@ -361,7 +368,8 @@ impl MappedColumn {
     /// The entry as an error message names it.
     pub(crate) fn describe(&self) -> String {
         let column = match (&self.header, self.column) {
-            (Some(header), _) => format!("'{header}'"),
+            (Some(header), Some(column)) => format!("{column} '{header}'"),
+            (Some(header), None) => format!("'{header}'"),
             (None, Some(column)) => format!("{column}"),
             (None, None) => "(unnamed)".to_string(),
         };
@@ -401,7 +409,7 @@ impl SourceMapping {
     ///   is not finite or is negative;
     /// - a section name with no letter or digit, or one two sections share;
     /// - no period column; a column entry that does not name its column by
-    ///   exactly one of `header` and `section` with `column`, that does not
+    ///   `header`, or by `section` with `column`, that does not
     ///   set exactly one of `period` and `ignore`, whose period is not a
     ///   period identifier, that states a basis without a period, whose
     ///   ignore reason is blank, or that repeats another entry;
@@ -660,7 +668,7 @@ mod tests {
             r#"{ "taxonomy": "corporate",
                  "sections": { "Operations": "income", "Income statement": "Income", "-": "x" },
                  "columns": [
-                   { "header": "FY2024", "column": 1, "section": "income", "period": "2024" },
+                   { "header": "FY2024", "column": 1, "period": "2024" },
                    { "column": 2, "period": "2024" },
                    { "header": " ", "period": "2024" },
                    { "section": "income", "column": 0, "period": "2024" },
@@ -676,8 +684,7 @@ mod tests {
         for message in [
             "two sections are named 'Income'",
             "section '-' named 'x': both need a letter or digit",
-            "column 'FY2024' (section 'income') must be named by 'header', or by 'section' and \
-             'column'",
+            "column 1 'FY2024' must be named by 'header', or by 'section' and 'column'",
             "column 2 must be named by",
             "column ' ': a blank header is addressed by 'section' and 'column'",
             "column 0 (section 'income'): 'column' counts from 1",

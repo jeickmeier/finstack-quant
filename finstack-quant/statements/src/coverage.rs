@@ -202,6 +202,10 @@ pub enum FindingCode {
     /// Two rows with the same label hold the same figures in every period:
     /// a row a parser may have repeated across a page break.
     RepeatedRow,
+    /// Two rows mapped to one item hold the same figures in every period,
+    /// so the item counts one reported figure twice: net income mapped from
+    /// the income statement and again from the cash flow statement.
+    DoubleCounted,
 }
 
 /// The wire name of a snake_case status or code.
@@ -236,13 +240,6 @@ fn table(columns: Vec<TableColumn>) -> TableEnvelope {
 }
 
 impl MappingReport {
-    /// Items the model has no node for.
-    pub fn missing(&self) -> impl Iterator<Item = &ItemCoverage> {
-        self.items
-            .iter()
-            .filter(|item| item.status == ItemStatus::Missing)
-    }
-
     /// Items that take their derivation in at least one period.
     pub fn derived(&self) -> impl Iterator<Item = &ItemCoverage> {
         self.items

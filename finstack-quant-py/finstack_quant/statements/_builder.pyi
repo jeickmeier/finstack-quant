@@ -909,7 +909,9 @@ class ModelBuilder:
 
         Every source row the mapping does not ignore becomes a value node
         ``src.<section>.<label>`` (``"Total net sales"`` becomes
-        ``src.income.total_net_sales``), holding the reported figures times the
+        ``src.income.total_net_sales``; a repeated label takes its occurrence,
+        ``src.income.other_2``, and a segment that does not start with a
+        letter a leading underscore, ``src.income._2024_bonus``), holding the reported figures times the
         scale, named with the borrower's label and carrying its position in
         ``meta["source"]``. The reported sign stays on the ``src.*`` node; the
         mapping's ``sign`` is applied where the row enters its item.
@@ -966,11 +968,16 @@ class ModelBuilder:
             mapping currency that differs from the currency the model already
             has; a section name the table does not have, or two sections with one
             name; a column that holds a cell and has no entry, a header
-            entry that names two columns of one section, a column entry the
-            table does not have, a period outside the timeline, or two
-            columns of one section with one period and basis; a source row
-            that holds a cell and is not listed, a mapping row the table
-            does not have, or a target that is not a taxonomy item; a text
+            entry with a period that names two columns of one section, a
+            column entry the table does not have (a position entry whose
+            stated header is not at that position among them), a period
+            outside the timeline, or two columns of one section with one
+            period and basis; a source row that holds a cell and is not
+            listed, a mapping row the table does not have, or a target that
+            is not a taxonomy item; a ``total_of`` child that is not a row
+            of the total's section, that the mapping ignores, that differs
+            from the total in unit or kind, or that maps to the total's own
+            item; a text
             cell that is not a number, a dash when the mapping states no
             ``dash``, or a percentage on a row that is not ``scalar``; two
             rows with one ``src.*`` id, a ``src.*`` id the model already

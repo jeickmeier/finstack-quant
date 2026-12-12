@@ -159,16 +159,26 @@ fn a_skipped_check_says_why_when_no_item_is_missing() {
     for (id, reason) in [
         ("capex_reconciliation", "neither 'ppe_additions' nor"),
         ("interest_expense_reconciliation", "no capital structure"),
+    ] {
+        assert!(missing(&report, id).is_empty(), "{id}");
+        let message = &result(&report, id).findings[0].message;
+        assert!(message.contains(reason), "{id}: {message}");
+    }
+    // The two roll-forwards are core: without a dated opening the suite is
+    // incomplete, and the finding says which opening is missing.
+    for (id, reason) in [
         ("cash_reconciliation", "no opening_cash"),
         (
             "retained_earnings_reconciliation",
             "no opening_retained_earnings",
         ),
     ] {
-        assert!(missing(&report, id).is_empty(), "{id}");
-        let message = &result(&report, id).findings[0].message;
+        let skipped = result(&report, id);
+        assert_eq!(skipped.outcome, CheckOutcome::Incomplete, "{id}");
+        let message = &skipped.findings[0].message;
         assert!(message.contains(reason), "{id}: {message}");
     }
+    assert_eq!(report.outcome, CheckOutcome::Incomplete);
 }
 
 #[test]
@@ -194,6 +204,33 @@ fn the_reconciliations_run_once_their_items_exist() {
         "dividend_reconciliation",
         "effective_tax_rate",
         "working_capital_consistency",
+    ] {
+        assert_eq!(result(&report, id).outcome, CheckOutcome::Pass, "{id}");
+    }
+}
+
+/// Retained earnings fall by the dividend declared, not the cash paid, and
+/// PP&E rises by its own additions, not by capex that includes intangibles.
+#[test]
+fn the_roll_forwards_read_the_declared_dividend_and_the_ppe_additions() {
+    let mut items = CORE.to_vec();
+    // Opening 180: plus 50 of income, less 10 declared, each period.
+    items[5] = ("retained_earnings", 220.0, 260.0);
+    items.extend([
+        ("dividends_declared", 10.0, 10.0),
+        ("dividends", 0.0, 10.0),
+        // PP&E 100 to 110: additions of 20 less depreciation of 10.
+        ("ppe", 100.0, 110.0),
+        ("depreciation", 10.0, 10.0),
+        ("ppe_additions", 20.0, 20.0),
+        ("intangible_additions", 5.0, 5.0),
+        ("capex", 25.0, 25.0),
+    ]);
+    let report = run_three_statement(&model(&items), policy());
+    for id in [
+        "retained_earnings_reconciliation",
+        "depreciation_reconciliation",
+        "capex_reconciliation",
     ] {
         assert_eq!(result(&report, id).outcome, CheckOutcome::Pass, "{id}");
     }
@@ -229,7 +266,12 @@ fn every_credit_check_is_listed_and_skips_name_their_items() {
 
     let results = Evaluator::new().evaluate(&model).unwrap();
     let report = suite.run(&model, &results).unwrap();
-    assert_eq!(missing(&report, "coverage_floor"), ["interest_expense"]);
+    // Coverage is a core credit check: without it the suite is incomplete.
+    let coverage = result(&report, "coverage_floor");
+    assert_eq!(coverage.outcome, CheckOutcome::Incomplete);
+    assert!(coverage.findings[0].coverage);
+    assert_eq!(coverage.findings[0].nodes[0].as_str(), "interest_expense");
+    assert_eq!(report.outcome, CheckOutcome::Incomplete);
     assert_eq!(missing(&report, "fcf_sign"), ["free_cash_flow"]);
     assert_eq!(missing(&report, "liquidity_runway"), ["cash", "cash_burn"]);
     assert_ne!(

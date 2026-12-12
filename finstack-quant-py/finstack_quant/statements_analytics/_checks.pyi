@@ -173,11 +173,11 @@ class ThreeStatementPolicy:
         Opening cash at the start of the first period, as
         ``{"date": "2025-01-01", "value": 80.0}`` (``value`` is a number, or
         ``{"amount", "currency"}`` for money). Without it the cash
-        roll-forward is reported as unevaluated.
+        roll-forward, and so the suite, is incomplete.
     opening_retained_earnings : DatedOpening | None
         Opening retained earnings at the start of the first period, in the
-        same form. Without it the retained-earnings reconciliation is
-        reported as unevaluated.
+        same form. Without it the retained-earnings reconciliation, and so
+        the suite, is incomplete.
     config : CheckConfig | dict | None
         Comparison and reporting policy of the suite. ``None`` compares
         identities exactly; state a tolerance for floating-point models.
@@ -223,7 +223,7 @@ class ThreeStatementPolicy:
         dict[str, Any] | None
             ``{"date", "value"}``: the ISO date of the balance and its value,
             a number or ``{"amount", "currency"}``. With ``None`` the cash
-            roll-forward is reported as unevaluated.
+            roll-forward, and so the suite, is incomplete.
         """
     @property
     def opening_retained_earnings(self) -> dict[str, Any] | None:
@@ -236,7 +236,8 @@ class ThreeStatementPolicy:
         -------
         dict[str, Any] | None
             ``{"date", "value"}`` as for :attr:`opening_cash`. With ``None``
-            the retained-earnings reconciliation is reported as unevaluated.
+            the retained-earnings reconciliation, and so the suite, is
+            incomplete.
         """
     def to_json(self) -> str:
         """
@@ -416,9 +417,11 @@ def run_credit_underwriting_checks(
     from ``total_debt`` and ``ebitda``, coverage from ``ebitda`` and
     ``interest_expense``, the cash-flow sign from ``free_cash_flow``, the
     liquidity runway from ``cash`` and ``cash_burn``, and trends in
-    ``ebitda`` and ``total_debt``. A check whose items the model lacks is
-    listed in the report as ``unevaluated``, with one informational finding
-    whose ``nodes`` are the missing ids; it does not change the report's
+    ``ebitda`` and ``total_debt``. Leverage and coverage are the core of
+    the suite: when the model lacks an item of either, that check and the
+    report are ``incomplete``. Any other check whose items the model lacks
+    is listed as ``unevaluated``, with one informational finding whose
+    ``nodes`` are the missing ids, and does not change the report's
     outcome.
 
     Parameters
@@ -444,7 +447,8 @@ def run_credit_underwriting_checks(
     KeyError
         If ``results`` is omitted and a model formula references a node that
         does not exist. A standard item missing from the model does not
-        raise: its check is reported as unevaluated.
+        raise: its check is reported as unevaluated, or as incomplete when
+        it is a core check.
 
     Examples
     --------
@@ -456,9 +460,11 @@ def run_credit_underwriting_checks(
     >>> _ = b.value("ebitda", [("2024Q1", 80.0), ("2024Q2", 84.0)])
     >>> import json
     >>> report = json.loads(run_credit_underwriting_checks(b.build()).to_json())
-    >>> skipped = {r["check_id"]: r for r in report["results"]}["coverage_floor"]
-    >>> skipped["outcome"], skipped["findings"][0]["nodes"]
-    ('unevaluated', ['interest_expense'])
+    >>> by_id = {r["check_id"]: r for r in report["results"]}
+    >>> by_id["fcf_sign"]["outcome"], by_id["fcf_sign"]["findings"][0]["nodes"]
+    ('unevaluated', ['free_cash_flow'])
+    >>> by_id["coverage_floor"]["outcome"], report["outcome"]
+    ('incomplete', 'incomplete')
     """
 
 def run_three_statement_checks(
@@ -474,10 +480,19 @@ def run_three_statement_checks(
     ``retained_earnings``, ``net_income``, ``dividends``, ``cash`` and
     ``net_change_in_cash`` with the policy's dated openings; and the
     depreciation, capex, dividend, interest, working-capital and tax-rate
-    checks from their own items. A check whose items the model lacks, or
-    whose opening the policy does not state, is listed in the report as
-    ``unevaluated``, with one informational finding whose ``nodes`` are the
-    missing ids; it does not change the report's outcome.
+    checks from their own items. The retained-earnings roll-forward
+    subtracts ``dividends_declared``, or the cash ``dividends`` when the
+    model has no declared figure; the PP&E roll-forward adds
+    ``ppe_additions``, or ``capex`` when the model has no such split.
+
+    The balance sheet identity and the two roll-forwards are the core of
+    the suite: when the model lacks an item of one, or the policy does not
+    state its opening, that check and the report are ``incomplete``. Any
+    other check that cannot run is listed as ``unevaluated``, with one
+    informational finding that says why (its ``nodes`` are the missing ids
+    when an item is missing, and empty when the reason is something else,
+    such as a model with no capital structure); it does not change the
+    report's outcome.
 
     Parameters
     ----------
@@ -486,7 +501,8 @@ def run_three_statement_checks(
         with ``ModelBuilder.import_mapped``.
     policy : ThreeStatementPolicy | dict | None
         Dated openings and comparison policy, typed or as a serde dict.
-        ``None`` states no opening, so both roll-forwards are unevaluated.
+        ``None`` states no opening, so both roll-forwards and the report
+        are incomplete.
     results : StatementResult | None
         Pre-computed evaluation results; skips re-evaluation when provided.
         Supplied accounting-node units must agree with the model's declarations
@@ -506,7 +522,8 @@ def run_three_statement_checks(
     KeyError
         If ``results`` is omitted and a model formula references a node that
         does not exist. A standard item missing from the model does not
-        raise: its check is reported as unevaluated.
+        raise: its check is reported as unevaluated, or as incomplete when
+        it is a core check.
 
     Examples
     --------

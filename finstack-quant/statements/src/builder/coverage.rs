@@ -430,6 +430,37 @@ impl ModelBuilder {
                     rows: coverage.rows.clone(),
                 });
             }
+
+            // Two rows of one item with the same figures are one figure
+            // reported twice, such as net income on the income statement and
+            // again on the cash flow statement.
+            let twice = term_nodes
+                .iter()
+                .enumerate()
+                .find_map(|(index, (sign, row))| {
+                    let values = row
+                        .values
+                        .as_ref()
+                        .filter(|values| values.values().any(|value| value.value() != 0.0))?;
+                    let (_, first) = term_nodes[..index].iter().find(|(other_sign, other)| {
+                        (*other_sign < 0.0) == (*sign < 0.0)
+                            && other.values.as_ref() == Some(values)
+                    })?;
+                    Some((source_row(first)?, source_row(row)?))
+                });
+            if let Some((first, second)) = twice {
+                findings.push(MappingFinding {
+                    code: FindingCode::DoubleCounted,
+                    message: format!(
+                        "rows '{}' (section '{}') and '{}' (section '{}') both map to '{}' and \
+                         hold the same figures in every period, so the item counts them twice; \
+                         ignore one",
+                        first.label, first.section, second.label, second.section, item.id
+                    ),
+                    item: Some(item.id.clone()),
+                    rows: vec![first, second],
+                });
+            }
             items.push(coverage);
         }
 

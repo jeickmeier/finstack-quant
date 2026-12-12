@@ -104,7 +104,7 @@
   {"label":"Capital expenditures","status":"exact","to":"capex"},
   {"label":"Purchases of property and equipment","status":"exact","to":"capex"},
   {"label":"Purchases of property, plant and equipment","status":"exact","to":"capex"},
-  {"candidates":[["capex",0.75],["ppe_additions",0.75],["ppe",0.67]],"label":"Additions to property and equipment","status":"ranked"},
+  {"candidates":[["capex",0.8],["ppe_additions",0.8],["ppe",0.5]],"label":"Additions to property and equipment","status":"ranked"},
   {"candidates":[["intangible_additions",0.75]],"label":"Capitalized software development costs","status":"ranked"},
   {"label":"Changes in working capital","status":"exact","to":"change_in_working_capital"},
   {"label":"Changes in operating assets and liabilities:","status":"exact","to":"change_in_working_capital"},

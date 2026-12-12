@@ -222,6 +222,11 @@ fn a_mapped_borrower_runs_every_consumer_with_no_node_argument() {
     assert!((assessment.leverage_ratio.expect("leverage") - 480.0 / 220.0).abs() < 1e-12);
     assert!((assessment.net_leverage.expect("net leverage") - 360.0 / 220.0).abs() < 1e-12);
     assert!((assessment.interest_coverage.expect("coverage") - 5.5).abs() < 1e-12);
+    // No cash interest is reported, so EBITDA less capex of 70 is over the
+    // interest expense.
+    let after_capex = assessment.ebitda_less_capex_coverage.expect("coverage");
+    assert!((after_capex - 150.0 / 40.0).abs() < 1e-12);
+    assert_eq!(assessment.cash_interest_coverage, None);
 
     let score =
         score_statement(&results, &year(2025), &CreditScoringModel::Zmijewski).expect("score");

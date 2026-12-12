@@ -643,7 +643,7 @@ pub fn evaluate_dcf_monte_carlo(
 /// @param request - Closing uses, cash sources, exit assumptions and elected check suite. The entry date is `cut.as_of`; the entry earnings come from an actual period that closed on or before it and was published by `cut.observed_through`, with no limit on the gap. The exit earnings come from the projected period closing on the exit date.
 /// @param market - Market data for any instruments linked to statement observations.
 /// @returns Reconciled sources and uses, signed exit bridge and any supportable sponsor returns.
-/// @throws If dates, dates of observation, monetary inputs, source data or required checks are invalid: among them an entry period that is not an actual period closed on or before the entry date, entry figures published after the observation cutoff, and an exit period that does not close on the exit date.
+/// @throws If dates, dates of observation, monetary inputs, source data or required checks are invalid: among them an entry period that is not an actual period closed on or before the entry date, entry figures published after the observation cutoff, an exit period that does not close on the exit date, a model with no `total_debt` or `cash` at the exit period, waterfall distributions with an entry date that is not a period's last day, and an LBO check suite whose two policies state different `config` values.
 #[wasm_bindgen(js_name = evaluateLbo, unchecked_return_type = "generated.statements_analytics.LboResult")]
 pub fn evaluate_lbo(
     #[wasm_bindgen(unchecked_param_type = "generated.statements.FinancialModelSpec | string")]

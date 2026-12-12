@@ -61,7 +61,10 @@ fn resolve_columns(
             roles.push(None);
             continue;
         };
-        if entry.header.is_some()
+        // One header entry dates one column; several ignored columns may
+        // share a header.
+        if entry.column.is_none()
+            && entry.period.is_some()
             && let Some(first) = by_header.insert(entry_index, position)
         {
             problems.push(format!(
@@ -107,6 +110,8 @@ struct CellReader<'a> {
 /// An imported row, as a total row's children are checked against it.
 struct KeptRow {
     node_id: NodeId,
+    /// The standard item the row maps to, when it maps to one.
+    item: Option<String>,
     unit: NodeValueType,
     rollup: Option<RollupMethod>,
 }
@@ -228,14 +233,17 @@ impl ModelBuilder {
     ///   already has;
     /// - a section name the table does not have, or two sections with one
     ///   name;
-    /// - a column that holds a cell and has no entry, a header entry that
-    ///   names two columns of one section, a column entry the table does not
-    ///   have, a period outside the timeline, or two columns of one section
-    ///   with one period and basis;
+    /// - a column that holds a cell and has no entry, a header entry with a
+    ///   period that names two columns of one section, a column entry the
+    ///   table does not have (a position entry whose stated header is not at
+    ///   that position among them), a period outside the timeline, or two
+    ///   columns of one section with one period and basis;
     /// - a source row that holds a cell and is not listed, a mapping row the
     ///   table does not have, or a target that is not a taxonomy item;
     /// - a `total_of` child that is not a row of the total's section, that
-    ///   the mapping ignores, or whose unit or kind differs from the total's;
+    ///   the mapping ignores, whose unit or kind differs from the total's,
+    ///   or that maps to the total's own item (the item would count it
+    ///   twice);
     /// - a text cell that is not a number, a dash when the mapping states no
     ///   `dash`, or a percentage on a row that is not `scalar`;
     /// - two rows with one `src.*` id (a label equal to another label and
@@ -423,6 +431,7 @@ impl ModelBuilder {
                     key,
                     KeptRow {
                         node_id: node_id.clone(),
+                        item: item.map(|item| item.id.clone()),
                         unit,
                         rollup,
                     },
@@ -472,6 +481,14 @@ impl ModelBuilder {
                         problems.push(format!(
                             "total row {} and its child {name} differ in unit or in kind",
                             row.describe()
+                        ));
+                    }
+                    Some(child) if total.item.is_some() && child.item == total.item => {
+                        problems.push(format!(
+                            "total row {} and its child {name} both map to '{}', which would \
+                             count the child twice; map the total or its children",
+                            row.describe(),
+                            total.item.as_deref().unwrap_or_default()
                         ));
                     }
                     Some(child) => children

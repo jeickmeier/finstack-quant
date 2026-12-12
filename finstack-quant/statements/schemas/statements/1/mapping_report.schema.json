@@ -12,6 +12,11 @@
           "const": "repeated_row",
           "description": "Two rows with the same label hold the same figures in every period:\na row a parser may have repeated across a page break.",
           "type": "string"
+        },
+        {
+          "const": "double_counted",
+          "description": "Two rows mapped to one item hold the same figures in every period,\nso the item counts one reported figure twice: net income mapped from\nthe income statement and again from the cash flow statement.",
+          "type": "string"
         }
       ]
     },
