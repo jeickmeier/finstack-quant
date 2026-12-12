@@ -1,0 +1,423 @@
+{
+  "$defs": {
+    "FindingCode": {
+      "description": "Kind of a [`MappingFinding`].",
+      "oneOf": [
+        {
+          "const": "negative_item",
+          "description": "An item whose normal sign is positive is negative in every period it\nis reported: a likely missed `\"sign\": -1` in the mapping.",
+          "type": "string"
+        },
+        {
+          "const": "repeated_row",
+          "description": "Two rows with the same label hold the same figures in every period:\na row a parser may have repeated across a page break.",
+          "type": "string"
+        }
+      ]
+    },
+    "ItemCoverage": {
+      "additionalProperties": false,
+      "description": "Where the figures of one taxonomy item come from.",
+      "properties": {
+        "blocks": {
+          "description": "For a `missing` item: the metrics that are blocked for want of it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cumulative": {
+          "description": "Nodes holding the mapped rows' cumulative figures (`.ytd`, `.ltm`),\nwhich the item does not read.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "derivation": {
+          "description": "The derivation formula the item falls back to, when all its inputs\nare defined.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "derived_periods": {
+          "description": "Periods in which the item takes its derivation: no reported figure\nand no forecast of its own applies. Whether the derivation has a\nvalue there depends on its inputs in that period.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "Item identifier, which is also the node id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Item display name.",
+          "type": "string"
+        },
+        "needs": {
+          "description": "For a `missing` item with a derivation: the undefined items the\nderivation chain bottoms out in. Defining them, or the item itself,\nmakes the item resolve.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reported_periods": {
+          "description": "Periods in which every mapped row holds a reported figure.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Source rows mapped to the item, in mapping order.",
+          "items": {
+            "$ref": "#/$defs/SourceRowRef"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/ItemStatus",
+          "description": "Where the item's figures come from."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status"
+      ],
+      "type": "object"
+    },
+    "ItemStatus": {
+      "description": "Where a taxonomy item's figures come from.",
+      "oneOf": [
+        {
+          "const": "reported",
+          "description": "Mapped from source rows that hold a figure in at least one period.",
+          "type": "string"
+        },
+        {
+          "const": "derived",
+          "description": "Not reported in any period; computed by the item's derivation.",
+          "type": "string"
+        },
+        {
+          "const": "defined",
+          "description": "A node the model defines itself under the item's id.",
+          "type": "string"
+        },
+        {
+          "const": "no_data",
+          "description": "The item resolves, but nothing it reads holds a figure in any\nperiod, as with a row reported only year to date.",
+          "type": "string"
+        },
+        {
+          "const": "missing",
+          "description": "The model has no node for the item.",
+          "type": "string"
+        }
+      ]
+    },
+    "MappingFinding": {
+      "additionalProperties": false,
+      "description": "A warning about imported rows.",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/FindingCode",
+          "description": "What was found."
+        },
+        "item": {
+          "description": "Taxonomy item concerned, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "The finding in words.",
+          "type": "string"
+        },
+        "rows": {
+          "description": "Source rows concerned.",
+          "items": {
+            "$ref": "#/$defs/SourceRowRef"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "MetricCoverage": {
+      "additionalProperties": false,
+      "description": "Whether a registry metric can be computed on the model.",
+      "properties": {
+        "id": {
+          "description": "Qualified metric identifier, such as `fin.gross_margin`.",
+          "type": "string"
+        },
+        "missing": {
+          "description": "For a `blocked` metric: every input its formula reads that the model\ndoes not define.",
+          "items": {
+            "$ref": "#/$defs/MissingInput"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Metric display name.",
+          "type": "string"
+        },
+        "no_data": {
+          "description": "For a `no_data` metric: the items or nodes it reads, directly or\nthrough other formulas, that hold no figure in any period.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/MetricStatus",
+          "description": "Whether the metric resolves and has figures to read."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status"
+      ],
+      "type": "object"
+    },
+    "MetricStatus": {
+      "description": "Whether a metric can be computed.",
+      "oneOf": [
+        {
+          "const": "available",
+          "description": "Every reference resolves. A period with a missing input still\nevaluates to no value.",
+          "type": "string"
+        },
+        {
+          "const": "no_data",
+          "description": "Every reference resolves, but an input holds no figure in any\nperiod, so the metric has no value anywhere.",
+          "type": "string"
+        },
+        {
+          "const": "blocked",
+          "description": "The formula reads something the model does not define.\n`add_available_metrics` leaves the metric out.",
+          "type": "string"
+        }
+      ]
+    },
+    "MissingInput": {
+      "additionalProperties": false,
+      "description": "One undefined input of a blocked metric.",
+      "properties": {
+        "id": {
+          "description": "The identifier the formula reads.",
+          "type": "string"
+        },
+        "needs": {
+          "description": "When `id` is a taxonomy item with a derivation, or another blocked\nmetric: the undefined identifiers that chain bottoms out in. Empty\nwhen `id` has no definition to fall back on and must be defined\nitself.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "SourceRowRef": {
+      "additionalProperties": false,
+      "description": "An imported source row and its position in the document.",
+      "properties": {
+        "label": {
+          "description": "The row's label as reported.",
+          "type": "string"
+        },
+        "node": {
+          "description": "Node holding the row's figures (`src.<section>.<label>`).",
+          "type": "string"
+        },
+        "row": {
+          "description": "Position of the row in its section, counted from 1.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "section": {
+          "description": "Section the row is in, under the name the mapping gives it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "section",
+        "label",
+        "row"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What a model covers: each taxonomy item's source, each metric as available, blocked or without data, unmapped rows and warnings.",
+  "examples": [
+    {
+      "findings": [
+        {
+          "code": "negative_item",
+          "item": "cogs",
+          "message": "'cogs' is negative in every period it is reported; its normal sign is positive, so a mapping row may need \"sign\": -1",
+          "rows": [
+            {
+              "label": "Cost of sales",
+              "node": "src.income.cost_of_sales",
+              "row": 2,
+              "section": "income"
+            }
+          ]
+        }
+      ],
+      "items": [
+        {
+          "derivation": "ebit + depreciation_amortization",
+          "derived_periods": [
+            "2025Q3",
+            "2025Q4"
+          ],
+          "id": "ebitda",
+          "name": "EBITDA",
+          "reported_periods": [
+            "2025Q1",
+            "2025Q2"
+          ],
+          "rows": [
+            {
+              "label": "Adjusted EBITDA",
+              "node": "src.income.adjusted_ebitda",
+              "row": 6,
+              "section": "income"
+            }
+          ],
+          "status": "reported"
+        },
+        {
+          "cumulative": [
+            "src.cash_flow.cash_from_operations.ytd"
+          ],
+          "id": "cfo",
+          "name": "Cash from operations",
+          "rows": [
+            {
+              "label": "Cash from operations",
+              "node": "src.cash_flow.cash_from_operations",
+              "row": 4,
+              "section": "cash_flow"
+            }
+          ],
+          "status": "no_data"
+        },
+        {
+          "blocks": [
+            "fin.gross_margin"
+          ],
+          "id": "gross_profit",
+          "name": "Gross profit",
+          "needs": [
+            "cogs"
+          ],
+          "status": "missing"
+        }
+      ],
+      "metrics": [
+        {
+          "id": "fin.ebitda_margin",
+          "name": "EBITDA Margin",
+          "status": "available"
+        },
+        {
+          "id": "fin.gross_margin",
+          "missing": [
+            {
+              "id": "gross_profit",
+              "needs": [
+                "cogs"
+              ]
+            }
+          ],
+          "name": "Gross Margin",
+          "status": "blocked"
+        },
+        {
+          "id": "fin.fcf_to_debt",
+          "name": "FCF to Debt",
+          "no_data": [
+            "cfo",
+            "capex"
+          ],
+          "status": "no_data"
+        }
+      ],
+      "taxonomy": "corporate",
+      "unmapped": [
+        {
+          "label": "Headcount",
+          "node": "src.income.headcount",
+          "row": 7,
+          "section": "income"
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "findings": {
+      "description": "Warnings about the imported rows. None changes a number.",
+      "items": {
+        "$ref": "#/$defs/MappingFinding"
+      },
+      "type": "array"
+    },
+    "items": {
+      "description": "Every item of the taxonomy, in taxonomy order.",
+      "items": {
+        "$ref": "#/$defs/ItemCoverage"
+      },
+      "type": "array"
+    },
+    "metrics": {
+      "description": "Every metric of the registry, in registry order.",
+      "items": {
+        "$ref": "#/$defs/MetricCoverage"
+      },
+      "type": "array"
+    },
+    "taxonomy": {
+      "description": "Identifier of the builder's taxonomy; absent when it has none, in\nwhich case `items` is empty.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "unmapped": {
+      "description": "Imported source rows kept with no standard item, in import order.",
+      "items": {
+        "$ref": "#/$defs/SourceRowRef"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "items",
+    "metrics",
+    "unmapped",
+    "findings"
+  ],
+  "title": "MappingReport",
+  "type": "object"
+}

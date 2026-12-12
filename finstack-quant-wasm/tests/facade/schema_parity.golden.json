@@ -2542,6 +2542,13 @@
             "bytes": 23106
           },
           {
+            "path": "schemas/statements/1/mapping_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
+            "type_name": "MappingReport",
+            "kind": "output",
+            "bytes": 12329
+          },
+          {
             "path": "schemas/statements/1/metric_registry.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements/1/metric_registry.schema.json",
             "type_name": "MetricRegistry",
@@ -5814,6 +5821,14 @@
             "type_name": "ForecastSpec",
             "kind": "input",
             "bytes": 23106
+          },
+          {
+            "domain": "statements",
+            "path": "schemas/statements/1/mapping_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
+            "type_name": "MappingReport",
+            "kind": "output",
+            "bytes": 12329
           },
           {
             "domain": "statements",

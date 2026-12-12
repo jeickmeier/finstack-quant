@@ -12,6 +12,7 @@ from finstack_quant.statements import CapitalStructureCashflows as _host_Capital
 from finstack_quant.statements import EcfSweepSpec as _host_EcfSweepSpec
 from finstack_quant.statements import FinancialModelSpec as _host_FinancialModelSpec
 from finstack_quant.statements import ForecastMethod as _host_ForecastMethod
+from finstack_quant.statements import MappingReport as _host_MappingReport
 from finstack_quant.statements import MetricDefinition as _host_MetricDefinition
 from finstack_quant.statements import MonteCarloBreachResult as _host_MonteCarloBreachResult
 from finstack_quant.statements import MonteCarloConfig as _host_MonteCarloConfig
@@ -1107,6 +1108,11 @@ converted to the canonical valuations registry only when a model is
 evaluated.
 """
 
+FindingCode: TypeAlias = Literal["negative_item", "repeated_row"]
+"""
+Kind of a [`MappingFinding`].
+"""
+
 FlowSign: TypeAlias = Literal["inflow_positive", "outflow_magnitude"]
 """
 What a positive amount of a statement node means at the pricing boundary.
@@ -1137,6 +1143,11 @@ The method tag of a forecast specification.
 ItemKind: TypeAlias = Literal["flow", "stock"]
 """
 Whether a line item accumulates over a period or is a level at its end.
+"""
+
+ItemStatus: TypeAlias = Literal["reported", "derived", "defined", "no_data", "missing"]
+"""
+Where a taxonomy item's figures come from.
 """
 
 class MappedColumn(TypedDict):
@@ -1177,6 +1188,28 @@ class MappedColumn(TypedDict):
     """
     Section the entry applies to. An entry with a section takes
     precedence over one without, and a position over a header.
+    """
+
+MetricStatus: TypeAlias = Literal["available", "no_data", "blocked"]
+"""
+Whether a metric can be computed.
+"""
+
+class MissingInput(TypedDict):
+    """
+    One undefined input of a blocked metric.
+    """
+
+    id: str
+    """
+    The identifier the formula reads.
+    """
+    needs: NotRequired[list[str]]
+    """
+    When `id` is a taxonomy item with a derivation, or another blocked
+    metric: the undefined identifiers that chain bottoms out in. Empty
+    when `id` has no definition to fall back on and must be defined
+    itself.
     """
 
 class ModelEditRemoveNode(TypedDict):
@@ -1847,6 +1880,28 @@ class SourceRow(TypedDict):
     blank.
     """
 
+class SourceRowRef(TypedDict):
+    """
+    An imported source row and its position in the document.
+    """
+
+    label: str
+    """
+    The row's label as reported.
+    """
+    node: str
+    """
+    Node holding the row's figures (`src.<section>.<label>`).
+    """
+    row: int
+    """
+    Position of the row in its section, counted from 1.
+    """
+    section: str
+    """
+    Section the row is in, under the name the mapping gives it.
+    """
+
 class SourceSection(TypedDict):
     """
     One reported table: column headers and labelled rows.
@@ -2344,6 +2399,58 @@ class EcfSweepSpecDict(TypedDict):
     Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).
     """
 
+class ItemCoverage(TypedDict):
+    """
+    Where the figures of one taxonomy item come from.
+    """
+
+    blocks: NotRequired[list[str]]
+    """
+    For a `missing` item: the metrics that are blocked for want of it.
+    """
+    cumulative: NotRequired[list[str]]
+    """
+    Nodes holding the mapped rows' cumulative figures (`.ytd`, `.ltm`),
+    which the item does not read.
+    """
+    derivation: NotRequired[str | None]
+    """
+    The derivation formula the item falls back to, when all its inputs
+    are defined.
+    """
+    derived_periods: NotRequired[list[str]]
+    """
+    Periods in which the item takes its derivation: no reported figure
+    and no forecast of its own applies. Whether the derivation has a
+    value there depends on its inputs in that period.
+    """
+    id: str
+    """
+    Item identifier, which is also the node id.
+    """
+    name: str
+    """
+    Item display name.
+    """
+    needs: NotRequired[list[str]]
+    """
+    For a `missing` item with a derivation: the undefined items the
+    derivation chain bottoms out in. Defining them, or the item itself,
+    makes the item resolve.
+    """
+    reported_periods: NotRequired[list[str]]
+    """
+    Periods in which every mapped row holds a reported figure.
+    """
+    rows: NotRequired[list[SourceRowRef]]
+    """
+    Source rows mapped to the item, in mapping order.
+    """
+    status: ItemStatus
+    """
+    Where the item's figures come from.
+    """
+
 class MappedRow(TypedDict):
     """
     What becomes of one source row: mapped to a standard item, kept as an
@@ -2400,6 +2507,56 @@ class MappedRow(TypedDict):
     currency, for a row that is not money (headcount, a share count, a
     percentage). Absent, the row follows the mapping. A percentage cell
     is accepted only on a `scalar` row.
+    """
+
+class MappingFinding(TypedDict):
+    """
+    A warning about imported rows.
+    """
+
+    code: FindingCode
+    """
+    What was found.
+    """
+    item: NotRequired[str | None]
+    """
+    Taxonomy item concerned, if any.
+    """
+    message: str
+    """
+    The finding in words.
+    """
+    rows: list[SourceRowRef]
+    """
+    Source rows concerned.
+    """
+
+class MetricCoverage(TypedDict):
+    """
+    Whether a registry metric can be computed on the model.
+    """
+
+    id: str
+    """
+    Qualified metric identifier, such as `fin.gross_margin`.
+    """
+    missing: NotRequired[list[MissingInput]]
+    """
+    For a `blocked` metric: every input its formula reads that the model
+    does not define.
+    """
+    name: str
+    """
+    Metric display name.
+    """
+    no_data: NotRequired[list[str]]
+    """
+    For a `no_data` metric: the items or nodes it reads, directly or
+    through other formulas, that hold no figure in any period.
+    """
+    status: MetricStatus
+    """
+    Whether the metric resolves and has figures to read.
     """
 
 class MetricDefinitionDict(TypedDict):
@@ -3046,6 +3203,33 @@ class FinancialModelSpecDict(TypedDict):
     a dated evaluation can replay the information set of its day.
     """
 
+class MappingReportDict(TypedDict):
+    """
+    What a model covers: each taxonomy item's source, each metric as available, blocked or without data, unmapped rows and warnings.
+    """
+
+    findings: list[MappingFinding]
+    """
+    Warnings about the imported rows. None changes a number.
+    """
+    items: list[ItemCoverage]
+    """
+    Every item of the taxonomy, in taxonomy order.
+    """
+    metrics: list[MetricCoverage]
+    """
+    Every metric of the registry, in registry order.
+    """
+    taxonomy: NotRequired[str | None]
+    """
+    Identifier of the builder's taxonomy; absent when it has none, in
+    which case `items` is empty.
+    """
+    unmapped: list[SourceRowRef]
+    """
+    Imported source rows kept with no standard item, in import order.
+    """
+
 class ModelEditAddNode(TypedDict):
     """
     Add a new node. The node's id must not already be defined.
@@ -3182,6 +3366,8 @@ CapitalStructureCashflows: TypeAlias = _host_CapitalStructureCashflows | Capital
 EcfSweepSpec: TypeAlias = _host_EcfSweepSpec | EcfSweepSpecDict
 
 FinancialModelSpec: TypeAlias = _host_FinancialModelSpec | FinancialModelSpecDict
+
+MappingReport: TypeAlias = _host_MappingReport | MappingReportDict
 
 MetricDefinition: TypeAlias = _host_MetricDefinition | MetricDefinitionDict
 
@@ -3340,6 +3526,7 @@ __all__ = [
     "FeeTier",
     "FinancialModelSpec",
     "FinancialStatementInstrument",
+    "FindingCode",
     "FiscalConfig",
     "FixedCouponSpec",
     "FixedLegSpec",
@@ -3365,7 +3552,9 @@ __all__ = [
     "InterestRateProcessSpec",
     "InterestRateSwap",
     "IssuePrice",
+    "ItemCoverage",
     "ItemKind",
+    "ItemStatus",
     "LcEvent",
     "LetterOfCreditSpec",
     "LevelPaymentResetPolicy",
@@ -3376,6 +3565,8 @@ __all__ = [
     "MakeWholeSpec",
     "MappedColumn",
     "MappedRow",
+    "MappingFinding",
+    "MappingReport",
     "MarginStep",
     "MarginTenor",
     "MarketQuoteOverrides",
@@ -3387,9 +3578,12 @@ __all__ = [
     "MertonMcCalibrationSpec",
     "MertonMcConfig",
     "MertonModel",
+    "MetricCoverage",
     "MetricDefinition",
     "MetricPricingOverrides",
     "MetricRegistry",
+    "MetricStatus",
+    "MissingInput",
     "MissingValueCheck",
     "ModelConfig",
     "ModelEdit",
@@ -3488,6 +3682,7 @@ __all__ = [
     "SourceCell",
     "SourceMapping",
     "SourceRow",
+    "SourceRowRef",
     "SourceSection",
     "SourceTable",
     "SpringingCondition",

@@ -46,6 +46,15 @@
       "type_name": "ForecastSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
+      "bytes": 12329,
+      "kind": "output",
+      "path": "schemas/statements/1/mapping_report.schema.json",
+      "summary": "What a model covers: each taxonomy item's source, each metric as available, blocked or without data, unmapped rows and warnings.",
+      "title": "MappingReport",
+      "type_name": "MappingReport"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/statements/1/metric_registry.schema.json",
       "bytes": 5912,
       "kind": "input",

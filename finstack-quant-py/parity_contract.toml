@@ -1349,6 +1349,7 @@ public = [
     "MixedNodeBuilder",
     "ModelBuilder",
     "MonteCarloBreachResult",
+    "MappingReport",
     "MonteCarloConfig",
     "MonteCarloResults",
     "NodeId",
@@ -1383,6 +1384,7 @@ error            = { python = "finstack_quant.statements.error",             sta
 evaluator        = { python = "finstack_quant.statements",                   status = "flattened", note = "Bindings are exported flat on finstack_quant.statements. Evaluator::prepare / evaluate_prepared are Rust-only performance seams; hosts use evaluate / evaluate_with_market" }
 registry         = { python = "finstack_quant.statements",                   status = "flattened", note = "Bindings are exported flat on finstack_quant.statements." }
 schema           = { python = "finstack_quant.statements.schema",            status = "exists", note = "Compiled-in JSON Schema accessors; bound in WASM as the `schema` sub-namespace (plain objects instead of JSON text)." }
+coverage         = { python = "finstack_quant.statements",                   status = "flattened", note = "Bindings are exported flat on finstack_quant.statements. MappingReport is a typed class in Python and a plain object of the schema-generated type in WASM; ItemCoverage, ItemStatus, MetricCoverage, MetricStatus, MissingInput, SourceRowRef, MappingFinding and FindingCode are read as the mappings of MappingReport.items, metrics, unmapped and findings. The report's table exports are Python Arrow tables; a JS host tabulates the plain lists." }
 source           = { python = "finstack_quant.statements",                   status = "flattened", note = "Bindings are exported flat on finstack_quant.statements. SourceTable and SourceMapping are typed classes in Python and plain objects of the schema-generated types in WASM; SourceSection, SourceRow, SourceCell, MappedColumn, MappedRow, ColumnBasis, NumberFormat, DashMeaning and RowUnit are read as the mappings of SourceTable.sections, SourceMapping.columns and SourceMapping.rows. SourceTable.from_dataframe is the Python frame route; a JS host passes its parsed rows to sourceTableFromRows." }
 taxonomy         = { python = "finstack_quant.statements",                   status = "flattened", note = "Bindings are exported flat on finstack_quant.statements. Taxonomy is a typed class in Python and a plain object of the schema-generated type in WASM; TaxonomyItem, Statement, ItemKind and NormalSign are read as the item mappings of Taxonomy.items. fold_label is Rust-only until the mapping suggestions that use it are bound." }
 types            = { python = "finstack_quant.statements",                   status = "flattened", note = "Bindings are exported flat on finstack_quant.statements." }
@@ -2341,7 +2343,7 @@ js = "schema"
 
 [parity.modules."finstack_quant.statements"]
 js = "statements"
-types = { Adjustment = "Adjustment", AppliedAdjustment = "AppliedAdjustment", CapitalStructureCashflows = "CapitalStructureCashflows", CheckConfig = "CheckConfig", CheckFinding = "CheckFinding", CheckReport = "CheckReport", CheckSuiteSpec = "CheckSuiteSpec", EcfSweepSpec = "EcfSweepSpec", FinancialModelSpec = "FinancialModelSpec", ForecastMethod = "ForecastMethod", ForecastSpec = "ForecastSpec", FormulaCheckSpec = "FormulaCheckSpec", MetricDefinition = "MetricDefinition", MonteCarloBreachResult = "MonteCarloBreachResult", MonteCarloConfig = "MonteCarloConfig", MonteCarloResults = "MonteCarloResults", NodeId = "Id", NodeSpec = "NodeSpec", NodeType = "NodeType", NormalizationConfig = "NormalizationConfig", NormalizationResult = "NormalizationResult", PaymentClassSpec = "PaymentClassSpec", PikToggleSpec = "PikToggleSpec", RollupSpec = "RollupSpec", SourceMapping = "SourceMapping", SourceTable = "SourceTable", StatementResult = "StatementResult", Taxonomy = "Taxonomy", WaterfallSpec = "WaterfallSpec" }
+types = { Adjustment = "Adjustment", AppliedAdjustment = "AppliedAdjustment", CapitalStructureCashflows = "CapitalStructureCashflows", CheckConfig = "CheckConfig", CheckFinding = "CheckFinding", CheckReport = "CheckReport", CheckSuiteSpec = "CheckSuiteSpec", EcfSweepSpec = "EcfSweepSpec", FinancialModelSpec = "FinancialModelSpec", ForecastMethod = "ForecastMethod", ForecastSpec = "ForecastSpec", FormulaCheckSpec = "FormulaCheckSpec", MappingReport = "MappingReport", MetricDefinition = "MetricDefinition", MonteCarloBreachResult = "MonteCarloBreachResult", MonteCarloConfig = "MonteCarloConfig", MonteCarloResults = "MonteCarloResults", NodeId = "Id", NodeSpec = "NodeSpec", NodeType = "NodeType", NormalizationConfig = "NormalizationConfig", NormalizationResult = "NormalizationResult", PaymentClassSpec = "PaymentClassSpec", PikToggleSpec = "PikToggleSpec", RollupSpec = "RollupSpec", SourceMapping = "SourceMapping", SourceTable = "SourceTable", StatementResult = "StatementResult", Taxonomy = "Taxonomy", WaterfallSpec = "WaterfallSpec" }
 
 [parity.modules."finstack_quant.statements.schema"]
 js = "statements.schema"
@@ -2892,6 +2894,9 @@ renames = { validate = { js = "statements.validatePikToggleSpecJson", reason = "
 
 [parity.members."finstack_quant.statements.RollupSpec"]
 renames = { declared_methods = { js = "statements.rollupSpecDeclaredMethods", reason = "WASM rollup specs are plain objects; the Rust RollupSpec::declared_methods associated function is a free function" } }
+
+[parity.members."finstack_quant.statements.MappingReport"]
+excluded = { to_findings_table = "arrow", to_items_table = "arrow", to_metrics_table = "arrow", to_unmapped_table = "arrow" }
 
 [parity.members."finstack_quant.statements.StatementResult"]
 # Wire projections. `eval_time_ms` reads `meta.eval_time_ms`, `num_periods` reads `meta.num_periods`, `parallel` reads `meta.parallel`, `warnings` reads `meta.warnings`.

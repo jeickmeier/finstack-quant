@@ -107,3 +107,5 @@ impl AllMetrics for finstack_quant_statements::evaluator::Evaluator {
         self.evaluate_monte_carlo(model, &config, None)
     }
 }
+#[path = "coverage.rs"]
+mod coverage;

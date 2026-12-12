@@ -36,6 +36,7 @@ from finstack_quant.statements._builder import MixedNodeBuilder as MixedNodeBuil
 from finstack_quant.statements._registry import MetricDefinition as MetricDefinition, Registry as Registry
 from finstack_quant.statements._source import SourceMapping as SourceMapping, SourceTable as SourceTable
 from finstack_quant.statements._taxonomy import Taxonomy as Taxonomy
+from finstack_quant.statements._coverage import MappingReport as MappingReport
 from finstack_quant.statements._evaluator import Evaluator as Evaluator, StatementResult as StatementResult
 from finstack_quant.statements._dsl import parse_and_compile as parse_and_compile, parse_formula as parse_formula
 from finstack_quant.statements._adjustments import (
@@ -78,6 +79,7 @@ __all__ = [
     "MetricDefinition",
     "MixedNodeBuilder",
     "ModelBuilder",
+    "MappingReport",
     "MonteCarloBreachResult",
     "MonteCarloConfig",
     "MonteCarloResults",

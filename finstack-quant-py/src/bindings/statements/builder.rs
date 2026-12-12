@@ -252,6 +252,20 @@ impl PyModelBuilder {
         Ok(slf)
     }
 
+    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.coverage")]
+    #[pyo3(text_signature = "($self, registry)")]
+    fn coverage(
+        &self,
+        registry: PyRef<'_, PyRegistry>,
+    ) -> PyResult<super::coverage::PyMappingReport> {
+        self.inner
+            .as_ref()
+            .ok_or_else(Self::consumed_error)?
+            .coverage(&registry.inner)
+            .map(super::coverage::PyMappingReport::from_inner)
+            .map_err(statements_to_py)
+    }
+
     #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.availability_dates")]
     #[pyo3(text_signature = "($self, node_id, availability_dates)")]
     fn availability_dates<'py>(

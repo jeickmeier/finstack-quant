@@ -15,7 +15,10 @@ use indexmap::{IndexMap, IndexSet};
 ///
 /// Uses the rule of the build-time reference check: a `cs.*` reference
 /// resolves against the capital structure and is never a missing node.
-fn missing_inputs(formula: &str, nodes: &IndexMap<NodeId, NodeSpec>) -> Result<Vec<String>> {
+pub(super) fn missing_inputs(
+    formula: &str,
+    nodes: &IndexMap<NodeId, NodeSpec>,
+) -> Result<Vec<String>> {
     Ok(crate::utils::formula::extract_all_identifiers(formula)?
         .into_iter()
         .filter(|identifier| {
@@ -50,6 +53,22 @@ fn reads(nodes: &IndexMap<NodeId, NodeSpec>, formula: &str, target: &str) -> Res
     Ok(false)
 }
 
+/// Key of the node `meta` entry that records how the taxonomy staged a node:
+/// `rows`, the signed `src.*` terms an item is mapped from, and `derivation`,
+/// the formula it falls back to. [`ModelBuilder::coverage`] reads it, also on
+/// a builder rebuilt from a built model.
+///
+/// [`ModelBuilder::coverage`]: super::ModelBuilder::coverage
+pub(super) const TAXONOMY_META: &str = "taxonomy";
+
+fn mapped_rows_meta(terms: &[(i8, NodeId)]) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = terms
+        .iter()
+        .map(|(sign, node_id)| serde_json::json!({ "node": node_id.as_str(), "sign": sign }))
+        .collect();
+    serde_json::json!({ "rows": rows })
+}
+
 /// The formula of an item mapped from source rows: its signed terms summed.
 fn mapped_formula(terms: &[(i8, NodeId)]) -> String {
     let mut formula = String::new();
@@ -65,12 +84,28 @@ fn mapped_formula(terms: &[(i8, NodeId)]) -> String {
     formula
 }
 
+/// Complete `nodes` from the taxonomy: mapped items, then derivations, then
+/// the derivation fallback of each mapped item. `build` and `coverage` both
+/// resolve through here.
+pub(super) fn stage_taxonomy(
+    nodes: &mut IndexMap<NodeId, NodeSpec>,
+    mapped: &IndexMap<String, Vec<(i8, NodeId)>>,
+    taxonomy: Option<&Taxonomy>,
+) -> Result<()> {
+    let Some(taxonomy) = taxonomy else {
+        return Ok(());
+    };
+    stage_mapped_items(nodes, mapped, taxonomy)?;
+    stage_derivations(nodes, taxonomy)?;
+    attach_mapped_derivations(nodes, mapped, taxonomy)
+}
+
 /// Give every item mapped from source rows its formula over those rows.
 ///
 /// A node of the item's id that holds only a forecast takes the formula; a
 /// node the caller defined with values or a formula is a conflict, because
 /// the item would then have two definitions.
-pub(super) fn stage_mapped_items(
+fn stage_mapped_items(
     nodes: &mut IndexMap<NodeId, NodeSpec>,
     mapped: &IndexMap<String, Vec<(i8, NodeId)>>,
     taxonomy: &Taxonomy,
@@ -92,12 +127,18 @@ pub(super) fn stage_mapped_items(
                     rows.join(", ")
                 ));
             }
-            Some(node) => node.formula_text = Some(formula),
+            Some(node) => {
+                node.formula_text = Some(formula);
+                node.meta
+                    .insert(TAXONOMY_META.to_string(), mapped_rows_meta(terms));
+            }
             None => {
                 let node_id = NodeId::new(item_id.as_str());
                 let mut node =
                     NodeSpec::new(node_id.clone(), NodeType::Calculated).with_formula(formula);
                 node.name = taxonomy.get_item(item_id).map(|item| item.name.clone());
+                node.meta
+                    .insert(TAXONOMY_META.to_string(), mapped_rows_meta(terms));
                 nodes.insert(node_id, node);
             }
         }
@@ -120,7 +161,7 @@ pub(super) fn stage_mapped_items(
 /// derivation is attached only when all its inputs exist, because a build
 /// checks every identifier of a formula, and only when it does not read the
 /// item itself.
-pub(super) fn attach_mapped_derivations(
+fn attach_mapped_derivations(
     nodes: &mut IndexMap<NodeId, NodeSpec>,
     mapped: &IndexMap<String, Vec<(i8, NodeId)>>,
     taxonomy: &Taxonomy,
@@ -137,6 +178,9 @@ pub(super) fn attach_mapped_derivations(
         }
         if let Some(node) = nodes.get_mut(item_id.as_str()) {
             node.formula_text = Some(format!("coalesce({}, {derivation})", mapped_formula(terms)));
+            let mut record = mapped_rows_meta(terms);
+            record["derivation"] = derivation.into();
+            node.meta.insert(TAXONOMY_META.to_string(), record);
         }
     }
     Ok(())
@@ -148,10 +192,7 @@ pub(super) fn attach_mapped_derivations(
 /// further item resolves; gives a forecast-only node of an item's id the
 /// derivation as its formula; and gives a node of an item's id the item's
 /// rollup method when it declares none.
-pub(super) fn stage_derivations(
-    nodes: &mut IndexMap<NodeId, NodeSpec>,
-    taxonomy: &Taxonomy,
-) -> Result<()> {
+fn stage_derivations(nodes: &mut IndexMap<NodeId, NodeSpec>, taxonomy: &Taxonomy) -> Result<()> {
     loop {
         let mut staged = false;
         for item in &taxonomy.items {
@@ -178,16 +219,19 @@ pub(super) fn stage_derivations(
             {
                 continue;
             }
+            let record = serde_json::json!({ "derivation": derivation });
             if forecast_only {
                 if let Some(node) = nodes.get_mut(item.id.as_str()) {
                     node.formula_text = Some(derivation.clone());
                     node.name.get_or_insert_with(|| item.name.clone());
+                    node.meta.insert(TAXONOMY_META.to_string(), record);
                 }
             } else {
                 let node_id = NodeId::new(item.id.as_str());
-                let node = NodeSpec::new(node_id.clone(), NodeType::Calculated)
+                let mut node = NodeSpec::new(node_id.clone(), NodeType::Calculated)
                     .with_name(item.name.clone())
                     .with_formula(derivation.clone());
+                node.meta.insert(TAXONOMY_META.to_string(), record);
                 nodes.insert(node_id, node);
             }
             staged = true;
@@ -208,11 +252,11 @@ pub(super) fn stage_derivations(
 ///
 /// Repeats until no further metric resolves, because a metric can read
 /// another metric. A node the model already defines under a metric's id is
-/// left as it is.
+/// left as it is. Returns the offered metrics that did not resolve.
 pub(super) fn stage_available_metrics(
     nodes: &mut IndexMap<NodeId, NodeSpec>,
     mut offered: IndexMap<NodeId, NodeSpec>,
-) -> Result<()> {
+) -> Result<IndexMap<NodeId, NodeSpec>> {
     offered.retain(|node_id, _| !nodes.contains_key(node_id));
     loop {
         let mut resolved = Vec::new();
@@ -223,7 +267,7 @@ pub(super) fn stage_available_metrics(
             }
         }
         if resolved.is_empty() {
-            return Ok(());
+            return Ok(offered);
         }
         for node_id in resolved {
             if let Some(node) = offered.shift_remove(&node_id) {
@@ -298,7 +342,7 @@ fn describe_missing(
 /// The undefined items a derivation chain bottoms out in.
 ///
 /// A validated taxonomy has no derivation cycle, so the walk terminates.
-fn collect_missing_leaves<'a>(
+pub(super) fn collect_missing_leaves<'a>(
     item_id: &'a str,
     nodes: &IndexMap<NodeId, NodeSpec>,
     taxonomy: &'a Taxonomy,

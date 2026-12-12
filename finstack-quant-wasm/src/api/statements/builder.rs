@@ -610,6 +610,56 @@ impl JsModelBuilder {
         Ok(())
     }
 
+    /// Report what the model covers, as it stands.
+    ///
+    /// Says where each item of the `taxonomy` gets its figures and which
+    /// metrics of `registry` can be computed. The report is resolved exactly
+    /// as `build` resolves the model, on a copy: mapped items, then
+    /// derivations, then metrics. It can be asked for at any point and does
+    /// not change the builder. It also answers when `build` would fail
+    /// because a metric added with `addMetricFromRegistry` is missing an
+    /// input; that metric is listed as blocked.
+    ///
+    /// An item's `status` is `"reported"`, `"derived"`, `"defined"` (the
+    /// model's own node), `"no_data"` or `"missing"`. A metric's is
+    /// `"available"`, `"blocked"` or `"no_data"`: it resolves, but an input
+    /// holds no figure in any period, such as a row reported only year to
+    /// date. `"available"` is about references, not values: a period with a
+    /// missing input still has no value. `"no_data"` is decided from the
+    /// model's definitions alone and errs towards `"available"`.
+    ///
+    /// Twin of Python `ModelBuilder.coverage` (Rust
+    /// `ModelBuilder::coverage`). The report is a plain object, so its lists
+    /// are filtered and tabulated in JavaScript.
+    ///
+    /// @param registry - `Registry` whose metrics are reported on, one entry each in registry order, e.g. `Registry.withBuiltins()`. They are resolved together with the metrics already offered through `addAvailableMetrics`; the registry itself is not added to the builder.
+    /// @returns `MappingReport` plain object: `items` (every taxonomy item with its status, source rows, `reported_periods`, `derivation` and `derived_periods`, and for a missing item `needs` and the metrics it `blocks`), `metrics` (every registry metric with its status, the `missing` inputs of a blocked one and what each `needs`, and the `no_data` inputs), `unmapped` (source rows kept with no standard item) and `findings` (`negative_item`, `repeated_row`).
+    /// @throws Error with kind `validation` if the builder was consumed, or an item is mapped from source rows and also defined by the model.
+    ///
+    /// @example
+    /// ```javascript
+    /// import init, { statements } from "finstack-quant-wasm";
+    /// await init();
+    /// const builder = new statements.ModelBuilder("acme");
+    /// builder.periods("2025Q1..Q2");
+    /// builder.taxonomy(statements.taxonomyLoad("corporate"));
+    /// builder.valueScalar("revenue", { "2025Q1": 100 });
+    /// const report = builder.coverage(statements.Registry.withBuiltins());
+    /// const margin = report.metrics.find((m) => m.id === "fin.gross_margin");
+    /// margin?.status;   // "blocked"
+    /// margin?.missing;  // [{ id: "gross_profit", needs: ["cogs"] }]
+    /// ```
+    #[wasm_bindgen(unchecked_return_type = "generated.statements.MappingReport")]
+    pub fn coverage(&self, registry: &JsRegistry) -> Result<JsValue, JsValue> {
+        let report = self
+            .inner
+            .as_ref()
+            .ok_or_else(consumed)?
+            .coverage(&registry.inner)
+            .map_err(to_js_err)?;
+        to_js_value(&report)
+    }
+
     /// Add every metric of a registry that the finished model can compute.
     ///
     /// The choice is made by `build`, on the complete model, so this can be

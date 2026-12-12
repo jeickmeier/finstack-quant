@@ -7,6 +7,7 @@ mod adjustments;
 pub(crate) mod builder;
 pub(crate) mod capital_structure;
 pub(crate) mod checks;
+pub(crate) mod coverage;
 mod dsl;
 pub(crate) mod evaluator;
 pub(crate) mod monte_carlo;
@@ -40,6 +41,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     registry::register(py, &m)?;
     taxonomy::register(py, &m)?;
     source::register(py, &m)?;
+    coverage::register(py, &m)?;
     evaluator::register(py, &m)?;
     monte_carlo::register(py, &m)?;
     rollup::register(py, &m)?;
@@ -67,6 +69,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "MetricDefinition",
             "MixedNodeBuilder",
             "ModelBuilder",
+            "MappingReport",
             "MonteCarloBreachResult",
             "MonteCarloConfig",
             "MonteCarloResults",

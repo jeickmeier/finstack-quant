@@ -14,6 +14,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import PeriodPlan
 from finstack_quant.core.money import Money
 from finstack_quant.statements._capital_structure import WaterfallSpec
+from finstack_quant.statements._coverage import MappingReport
 from finstack_quant.statements._registry import Registry
 from finstack_quant.statements._source import SourceMapping, SourceTable
 from finstack_quant.statements._taxonomy import Taxonomy
@@ -562,6 +563,62 @@ class ModelBuilder:
         ------
         ValueError
             If the builder has already been consumed.
+        """
+        ...
+
+    def coverage(self, registry: Registry) -> MappingReport:
+        """
+        Report what the model covers, as it stands.
+
+        Says where each item of the :meth:`taxonomy` gets its figures and
+        which metrics of ``registry`` can be computed. The report is resolved
+        exactly as :meth:`build` resolves the model, on a copy: mapped items,
+        then derivations, then metrics. It can be asked for at any point and
+        does not change the builder. It also answers when :meth:`build` would
+        fail because a metric added with :meth:`add_metric_from_registry` is
+        missing an input; that metric is listed as blocked.
+
+        A builder made with :meth:`from_spec` reports the same coverage as
+        the builder the model came from once the taxonomy is set again: a
+        built item node records its source rows and derivation in
+        ``meta["taxonomy"]``.
+
+        Parameters
+        ----------
+        registry:
+            Metrics to report on, one entry each in registry order, for
+            example ``Registry.with_builtins()``. They are resolved together
+            with the metrics already offered through
+            :meth:`add_available_metrics`; the registry itself is not added
+            to the builder.
+
+        Returns
+        -------
+        MappingReport
+            Every taxonomy item with its status, source rows and the periods
+            its derivation fills; every metric as ``"available"``,
+            ``"blocked"`` with all of its undefined inputs, or ``"no_data"``;
+            the source rows kept with no standard item; and findings about
+            the imported rows.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed, or an item is mapped
+            from source rows and also defined by the model.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import ModelBuilder, Registry, Taxonomy
+        >>> builder = ModelBuilder("acme").periods("2025Q1..Q2")
+        >>> _ = builder.taxonomy(Taxonomy.load("corporate"))
+        >>> _ = builder.value("revenue", [("2025Q1", 100.0)]).value("cogs", [("2025Q1", 60.0)])
+        >>> report = builder.coverage(Registry.with_builtins())
+        >>> gross_profit = next(item for item in report.items if item["id"] == "gross_profit")
+        >>> gross_profit["status"], gross_profit["derivation"]
+        ('derived', 'revenue - cogs')
+        >>> next(m["status"] for m in report.metrics if m["id"] == "fin.gross_margin")
+        'available'
         """
         ...
 

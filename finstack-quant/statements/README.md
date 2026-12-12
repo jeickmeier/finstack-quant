@@ -250,6 +250,46 @@ fn borrower_model() -> finstack_quant_statements::Result<FinancialModelSpec> {
 }
 ```
 
+`ModelBuilder::coverage(&registry)` then says what the model supports, as it
+stands and without changing it. It resolves a copy exactly as `build` does
+and returns a `MappingReport`:
+
+```rust,no_run
+# use finstack_quant_statements::builder::ModelBuilder;
+# use finstack_quant_statements::coverage::MetricStatus;
+# use finstack_quant_statements::registry::Registry;
+# fn example(builder: &ModelBuilder) -> finstack_quant_statements::Result<()> {
+let report = builder.coverage(&Registry::with_builtins()?)?;
+for metric in report.blocked() {
+    // Every undefined input, and what each would resolve from.
+    println!("{}: {:?}", metric.id, metric.missing);
+}
+let no_data = report.metrics.iter().filter(|m| m.status == MetricStatus::NoData);
+# let _ = no_data;
+# Ok(())
+# }
+```
+
+- `items`: every taxonomy item as `reported`, `derived`, `defined` (the
+  model's own node), `no_data` or `missing`, with its source rows, the
+  periods reported, the periods its derivation fills, the `.ytd` / `.ltm`
+  nodes beside its rows, and for a missing item what it needs and the
+  metrics it blocks.
+- `metrics`: every registry metric as `available`, `blocked` with every
+  undefined input, or `no_data` when it resolves but an input holds no
+  figure in any period (a row reported only year to date). `available` is
+  about references: a period with a missing input still has no value.
+  `no_data` is decided from definitions alone and errs towards `available`.
+- `unmapped`: source rows kept with no standard item.
+- `findings`: `negative_item` (an item with a positive normal sign is
+  negative in every reported period) and `repeated_row` (two rows of one section with one
+  label and the same figures). Neither changes a number.
+- `to_items_table`, `to_metrics_table`, `to_unmapped_table` and
+  `to_findings_table` give one table each.
+- The report works where `build` would fail on a metric added by name, and
+  on a builder rebuilt with `from_spec` once the taxonomy is set again: a
+  built item node records its rows and derivation in `meta["taxonomy"]`.
+
 - Each imported row is a value node `src.<section>.<label>` (`src.income.total_net_sales`)
   holding the reported figure times the scale, with the borrower's label as
   its name and its position in `meta["source"]`. The reported sign stays on

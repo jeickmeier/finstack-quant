@@ -532,11 +532,7 @@ impl ModelBuilder {
             return Err(rejected);
         }
         let mut nodes = self.nodes;
-        if let Some(taxonomy) = &self.taxonomy {
-            super::resolve::stage_mapped_items(&mut nodes, &self.mapped_items, taxonomy)?;
-            super::resolve::stage_derivations(&mut nodes, taxonomy)?;
-            super::resolve::attach_mapped_derivations(&mut nodes, &self.mapped_items, taxonomy)?;
-        }
+        super::resolve::stage_taxonomy(&mut nodes, &self.mapped_items, self.taxonomy.as_ref())?;
         super::resolve::stage_available_metrics(&mut nodes, self.available_metrics)?;
         super::resolve::check_requested_metrics(
             &nodes,

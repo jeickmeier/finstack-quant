@@ -2861,6 +2861,7 @@
     "forward_curve_id",
     "spread_bp"
   ],
+  "FindingCode": [],
   "FiniteOrNanWireForClosedUnitIntervalF64Wire": [],
   "FiniteOrNanWireForNonNegativeF64Wire": [],
   "FiniteOrNanWireFordouble": [],
@@ -3865,7 +3866,20 @@
   "IssuerBetas": ["levels", "pc"],
   "IssuerTagPanel": ["tags"],
   "IssuerTags": [],
+  "ItemCoverage": [
+    "blocks",
+    "cumulative",
+    "derivation",
+    "derived_periods",
+    "id",
+    "name",
+    "needs",
+    "reported_periods",
+    "rows",
+    "status"
+  ],
   "ItemKind": [],
+  "ItemStatus": [],
   "JsonInput": [],
   "KyleLambdaModel": ["lambda"],
   "LatentFactorKindClass": ["prototype"],
@@ -4123,6 +4137,8 @@
   "ManagementFeeType": [],
   "MappedColumn": ["basis", "column", "header", "ignore", "period", "section"],
   "MappedRow": ["ignore", "kind", "occurrence", "scale", "section", "sign", "source", "to", "unit"],
+  "MappingFinding": ["code", "item", "message", "rows"],
+  "MappingReport": ["findings", "items", "metrics", "taxonomy", "unmapped"],
   "MappingRule": ["attribute_filter", "dependency_filter", "factor_id"],
   "MarginCall": [
     "amount",
@@ -4330,6 +4346,7 @@
   "MetricAggregation": [],
   "MetricBasis": ["aggregation", "shock"],
   "MetricCoordinate": ["group", "value"],
+  "MetricCoverage": ["id", "missing", "name", "no_data", "status"],
   "MetricDefinition": [
     "category",
     "description",
@@ -4375,8 +4392,10 @@
     "theta_period_days",
     "total"
   ],
+  "MetricStatus": [],
   "MetricUnit": [],
   "MigrationSimulator": ["generator", "horizon"],
+  "MissingInput": ["id", "needs"],
   "MissingMetricPolicy": [],
   "MissingValueCheck": ["required_nodes", "scope"],
   "ModelConfig": [
@@ -6174,6 +6193,7 @@
     "taxonomy"
   ],
   "SourceRow": ["cells", "label"],
+  "SourceRowRef": ["label", "node", "row", "section"],
   "SourceSection": ["headers", "id", "rows"],
   "SourceTable": ["sections"],
   "SpecialServicingSpec": ["appraisal_reduction_pct"],

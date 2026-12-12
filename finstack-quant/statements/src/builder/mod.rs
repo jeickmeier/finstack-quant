@@ -1,5 +1,6 @@
 //! Fluent builder API for financial models.
 
+mod coverage;
 mod mapped;
 mod mixed;
 mod model_builder;

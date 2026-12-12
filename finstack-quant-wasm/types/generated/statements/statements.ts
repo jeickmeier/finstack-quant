@@ -670,6 +670,10 @@ export type NodeValueType =
       [k: string]: unknown;
     };
 /**
+ * Kind of a [`MappingFinding`].
+ */
+export type FindingCode = "negative_item" | "repeated_row";
+/**
  * What a positive amount of a statement node means at the pricing boundary.
  *
  * Serialized as `"inflow_positive"` / `"outflow_magnitude"`.
@@ -691,6 +695,10 @@ export type ForecastMethod =
   | "mean_reverting"
   | "bootstrap";
 /**
+ * Where a taxonomy item's figures come from.
+ */
+export type ItemStatus = "reported" | "derived" | "defined" | "no_data" | "missing";
+/**
  * Whether a line item accumulates over a period or is a level at its end.
  */
 export type ItemKind = "flow" | "stock";
@@ -698,6 +706,10 @@ export type ItemKind = "flow" | "stock";
  * Unit of one row, where it differs from the mapping's.
  */
 export type RowUnit = "scalar";
+/**
+ * Whether a metric can be computed.
+ */
+export type MetricStatus = "available" | "no_data" | "blocked";
 /**
  * Unit type for metric values.
  */
@@ -2092,6 +2104,78 @@ export interface NodeSpec {
   where_text?: string | null;
 }
 /**
+ * Where the figures of one taxonomy item come from.
+ */
+export interface ItemCoverage {
+  /**
+   * For a `missing` item: the metrics that are blocked for want of it.
+   */
+  blocks?: string[];
+  /**
+   * Nodes holding the mapped rows' cumulative figures (`.ytd`, `.ltm`),
+   * which the item does not read.
+   */
+  cumulative?: string[];
+  /**
+   * The derivation formula the item falls back to, when all its inputs
+   * are defined.
+   */
+  derivation?: string | null;
+  /**
+   * Periods in which the item takes its derivation: no reported figure
+   * and no forecast of its own applies. Whether the derivation has a
+   * value there depends on its inputs in that period.
+   */
+  derived_periods?: string[];
+  /**
+   * Item identifier, which is also the node id.
+   */
+  id: string;
+  /**
+   * Item display name.
+   */
+  name: string;
+  /**
+   * For a `missing` item with a derivation: the undefined items the
+   * derivation chain bottoms out in. Defining them, or the item itself,
+   * makes the item resolve.
+   */
+  needs?: string[];
+  /**
+   * Periods in which every mapped row holds a reported figure.
+   */
+  reported_periods?: string[];
+  /**
+   * Source rows mapped to the item, in mapping order.
+   */
+  rows?: SourceRowRef[];
+  /**
+   * Where the item's figures come from.
+   */
+  status: ItemStatus;
+}
+/**
+ * An imported source row and its position in the document.
+ */
+export interface SourceRowRef {
+  /**
+   * The row's label as reported.
+   */
+  label: string;
+  /**
+   * Node holding the row's figures (`src.<section>.<label>`).
+   */
+  node: string;
+  /**
+   * Position of the row in its section, counted from 1.
+   */
+  row: number;
+  /**
+   * Section the row is in, under the name the mapping gives it.
+   */
+  section: string;
+}
+/**
  * What one column of the table is: a period, or ignored with a reason.
  *
  * The column is named by `header`, or by `section` and `column` for a
@@ -2186,6 +2270,96 @@ export interface MappedRow {
    * is accepted only on a `scalar` row.
    */
   unit?: RowUnit | null;
+}
+/**
+ * A warning about imported rows.
+ */
+export interface MappingFinding {
+  /**
+   * What was found.
+   */
+  code: FindingCode;
+  /**
+   * Taxonomy item concerned, if any.
+   */
+  item?: string | null;
+  /**
+   * The finding in words.
+   */
+  message: string;
+  /**
+   * Source rows concerned.
+   */
+  rows: SourceRowRef[];
+}
+/**
+ * What a model covers: each taxonomy item's source, each metric as available, blocked or without data, unmapped rows and warnings.
+ */
+export interface MappingReport {
+  /**
+   * Warnings about the imported rows. None changes a number.
+   */
+  findings: MappingFinding[];
+  /**
+   * Every item of the taxonomy, in taxonomy order.
+   */
+  items: ItemCoverage[];
+  /**
+   * Every metric of the registry, in registry order.
+   */
+  metrics: MetricCoverage[];
+  /**
+   * Identifier of the builder's taxonomy; absent when it has none, in
+   * which case `items` is empty.
+   */
+  taxonomy?: string | null;
+  /**
+   * Imported source rows kept with no standard item, in import order.
+   */
+  unmapped: SourceRowRef[];
+}
+/**
+ * Whether a registry metric can be computed on the model.
+ */
+export interface MetricCoverage {
+  /**
+   * Qualified metric identifier, such as `fin.gross_margin`.
+   */
+  id: string;
+  /**
+   * For a `blocked` metric: every input its formula reads that the model
+   * does not define.
+   */
+  missing?: MissingInput[];
+  /**
+   * Metric display name.
+   */
+  name: string;
+  /**
+   * For a `no_data` metric: the items or nodes it reads, directly or
+   * through other formulas, that hold no figure in any period.
+   */
+  no_data?: string[];
+  /**
+   * Whether the metric resolves and has figures to read.
+   */
+  status: MetricStatus;
+}
+/**
+ * One undefined input of a blocked metric.
+ */
+export interface MissingInput {
+  /**
+   * The identifier the formula reads.
+   */
+  id: string;
+  /**
+   * When `id` is a taxonomy item with a derivation, or another blocked
+   * metric: the undefined identifiers that chain bottoms out in. Empty
+   * when `id` has no definition to fall back on and must be defined
+   * itself.
+   */
+  needs?: string[];
 }
 /**
  * Individual metric definition.

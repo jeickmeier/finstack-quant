@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::adjustments::{NormalizationConfig, NormalizationResult};
 use crate::checks::CheckSuiteSpec;
+use crate::coverage::MappingReport;
 use crate::evaluator::{
     DatedCell, MonteCarloBreachResult, MonteCarloBreachSpec, MonteCarloConfig, MonteCarloResults,
     PricingFlowSelection, RollupSpec, StatementResult,
@@ -256,6 +257,79 @@ fn source_table_examples() -> finstack_quant_core::Result<Vec<Value>> {
 }
 
 /// A mapping with a summed item, a sign flip, a kept line and an ignored one.
+fn mapping_report_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    finstack_quant_core::schema::example_from_json::<MappingReport>(serde_json::json!({
+        "taxonomy": "corporate",
+        "items": [
+            {
+                "id": "ebitda",
+                "name": "EBITDA",
+                "status": "reported",
+                "rows": [{
+                    "node": "src.income.adjusted_ebitda",
+                    "section": "income",
+                    "label": "Adjusted EBITDA",
+                    "row": 6
+                }],
+                "reported_periods": ["2025Q1", "2025Q2"],
+                "derivation": "ebit + depreciation_amortization",
+                "derived_periods": ["2025Q3", "2025Q4"]
+            },
+            {
+                "id": "cfo",
+                "name": "Cash from operations",
+                "status": "no_data",
+                "rows": [{
+                    "node": "src.cash_flow.cash_from_operations",
+                    "section": "cash_flow",
+                    "label": "Cash from operations",
+                    "row": 4
+                }],
+                "cumulative": ["src.cash_flow.cash_from_operations.ytd"]
+            },
+            {
+                "id": "gross_profit",
+                "name": "Gross profit",
+                "status": "missing",
+                "needs": ["cogs"],
+                "blocks": ["fin.gross_margin"]
+            }
+        ],
+        "metrics": [
+            { "id": "fin.ebitda_margin", "name": "EBITDA Margin", "status": "available" },
+            {
+                "id": "fin.gross_margin",
+                "name": "Gross Margin",
+                "status": "blocked",
+                "missing": [{ "id": "gross_profit", "needs": ["cogs"] }]
+            },
+            {
+                "id": "fin.fcf_to_debt",
+                "name": "FCF to Debt",
+                "status": "no_data",
+                "no_data": ["cfo", "capex"]
+            }
+        ],
+        "unmapped": [{
+            "node": "src.income.headcount",
+            "section": "income",
+            "label": "Headcount",
+            "row": 7
+        }],
+        "findings": [{
+            "code": "negative_item",
+            "message": "'cogs' is negative in every period it is reported; its normal sign is positive, so a mapping row may need \"sign\": -1",
+            "item": "cogs",
+            "rows": [{
+                "node": "src.income.cost_of_sales",
+                "section": "income",
+                "label": "Cost of sales",
+                "row": 2
+            }]
+        }]
+    }))
+}
+
 fn source_mapping_examples() -> finstack_quant_core::Result<Vec<Value>> {
     finstack_quant_core::schema::example_from_json::<SourceMapping>(serde_json::json!({
         "taxonomy": "corporate",
@@ -492,6 +566,14 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         "How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign."
     )
     .with_examples(source_mapping_examples),
+    finstack_quant_core::schema_artifact!(
+        MappingReport,
+        "statements",
+        "mapping_report",
+        Output,
+        "What a model covers: each taxonomy item's source, each metric as available, blocked or without data, unmapped rows and warnings."
+    )
+    .with_examples(mapping_report_examples),
     finstack_quant_core::schema_artifact!(
         MonteCarloConfig,
         "statements",

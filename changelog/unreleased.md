@@ -37,6 +37,20 @@
   `from_dataframe`, `append`), `statements.SourceMapping` and
   `ModelBuilder.import_mapped`; WASM `statements.sourceTableFromMarkdown`,
   `sourceTableFromRows`, `sourceTableAppend` and `ModelBuilder.importMapped`.
+- `ModelBuilder::coverage(&registry)` returns a `MappingReport` (new module
+  `statements::coverage`, schema `statements/mapping_report`): every taxonomy
+  item as `reported`, `derived`, `defined`, `no_data` or `missing`, with its
+  source rows, the periods reported and the periods its derivation fills;
+  every registry metric as `available`, `blocked` with all of its undefined
+  inputs and what each would resolve from, or `no_data` when an input holds
+  no figure in any period; the source rows kept with no standard item; and
+  the findings `negative_item` and `repeated_row`. It resolves a copy as
+  `build` does, answers where `build` fails on a metric added by name, and
+  gives a table per list. Python `ModelBuilder.coverage` returns
+  `statements.MappingReport`; WASM `ModelBuilder.coverage` returns the
+  report as a plain object of the schema-generated type.
+- A node the taxonomy stages at `build` records its source rows and its
+  derivation in `meta["taxonomy"]`.
 - A taxonomy derivation is no longer attached where it would read its own
   item through the model's formulas (a model that defines `ebit` from
   `ebitda` no longer gets `ebitda` derived from `ebit`).

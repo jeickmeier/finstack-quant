@@ -12,7 +12,7 @@ use indexmap::IndexMap;
 impl ModelBuilder {
     /// The model node a registered metric imports as: its pinned, qualified
     /// formula under its qualified identifier.
-    fn metric_node(qualified_id: &str, stored_metric: &StoredMetric) -> NodeSpec {
+    pub(super) fn metric_node(qualified_id: &str, stored_metric: &StoredMetric) -> NodeSpec {
         let mut node = NodeSpec::new(NodeId::new(qualified_id), NodeType::Calculated)
             .with_name(stored_metric.definition.name.clone())
             .with_formula(stored_metric.qualified_formula.clone());

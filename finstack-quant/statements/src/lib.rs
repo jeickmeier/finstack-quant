@@ -90,6 +90,8 @@ pub mod builder;
 pub mod capital_structure;
 /// Financial statement checks framework.
 pub mod checks;
+/// Coverage report: which items and metrics a model supports.
+pub mod coverage;
 /// Formula DSL parsing and compilation.
 pub mod dsl;
 /// Error types for statement modeling.
