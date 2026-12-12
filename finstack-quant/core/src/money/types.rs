@@ -234,20 +234,20 @@ impl Money {
             w.write_str(self.currency.code())?;
             w.write_char(' ')?;
         }
-        let Some(sep) = opts.group else {
-            return write!(w, "{rounded:.dp$}");
-        };
+        // Decimal's fixed-size formatter can overflow when padding a large
+        // integer. Render its own scale and pad the fraction on the output.
         let mut raw_buf = crate::decimal::StackBuf::<64>::new();
-        write!(raw_buf, "{rounded:.dp$}")?;
+        write!(raw_buf, "{rounded}")?;
         let raw = raw_buf.as_str()?;
-        match raw.split_once('.') {
-            Some((int_part, frac_part)) => {
-                write_grouped_int(w, int_part, sep)?;
-                w.write_char('.')?;
-                w.write_str(frac_part)
-            }
-            None => write_grouped_int(w, raw, sep),
+        let (integer, fraction) = raw.split_once('.').unwrap_or((raw, ""));
+        match opts.group {
+            Some(sep) => write_grouped_int(w, integer, sep)?,
+            None => w.write_str(integer)?,
         }
+        if dp > 0 {
+            write!(w, ".{fraction:0<dp$}")?;
+        }
+        Ok(())
     }
 
     /// Construct from a finite f64 without ingest rounding.

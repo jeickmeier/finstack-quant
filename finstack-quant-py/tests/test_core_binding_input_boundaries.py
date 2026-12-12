@@ -274,6 +274,10 @@ def test_real_inputs_reject_boolean_scalars(flag: bool | np.bool_) -> None:
     for call in [
         lambda: HazardCurve.flat("H", base, 0.02, flag, "act_365f"),
         lambda: HazardCurve.flat("H", base, flag, 0.4, "act_365f"),
+        lambda: HazardCurve.from_dates("H", base, [("2026-01-02", 0.02)], day_count="act_365f", recovery_rate=flag),
+        lambda: HazardCurve.from_dates("H", base, [("2026-01-02", flag)], day_count="act_365f", recovery_rate=0.4),
+        lambda: HazardCurve.from_survival_probs("H", base, [(1.0, 0.98)], flag, "act_365f"),
+        lambda: HazardCurve.from_survival_probs("H", base, [(1.0, flag)], 0.4, "act_365f"),
         lambda: hazard.with_recovery_rate(flag),
         lambda: ForwardCurve.from_zero_rates(
             "F", base, [(1.0, flag), (2.0, 0.04)], "continuous", "act_365f", "linear", "flat"
@@ -289,13 +293,39 @@ def test_real_inputs_reject_boolean_scalars(flag: bool | np.bool_) -> None:
     assert special_functions.norm_cdf(0) == special_functions.norm_cdf(np.float64(0)) == 0.5
 
 
-def test_nominal_dates_presence_and_price_calendar() -> None:
-    """Explicit wire boundaries must be valid and dated prices use the source clock."""
+@pytest.mark.parametrize("value", [1, 0.025, np.int64(1), np.float64(0.025)])
+def test_real_inputs_preserve_integer_and_fractional_values(value: float) -> None:
+    import math
+
+    from finstack_quant.core.cashflow import CashFlowAccrual
+    from finstack_quant.core.config import ToleranceConfig
+    from finstack_quant.core.dates import DayCount, DayCountContext
+    from finstack_quant.core.market_data import ForwardCurve, HazardCurve
+
+    base = "2025-01-02"
+    flat = HazardCurve.flat("H", base, value, 0.4, "act_365f")
+    assert flat.hazard_rate(1.0) == value
+    assert flat.with_recovery_rate(value).recovery_rate == value
+    dated = HazardCurve.from_dates("H", base, [("2026-01-02", value)], day_count="act_365f", recovery_rate=value)
+    assert dated.hazard_rate(1.0) == value
+    assert dated.recovery_rate == value
+    survival = HazardCurve.from_survival_probs("H", base, [(1.0, 0.98)], value, "act_365f")
+    assert survival.recovery_rate == value
+    forward = ForwardCurve.from_zero_rates(
+        "F", base, [(1.0, value), (2.0, value)], "continuous", "act_365f", "linear", "flat"
+    )
+    assert forward.df(1.0) == pytest.approx(math.exp(-value))
+    accrual = CashFlowAccrual(base, "2025-04-02", DayCount.ACT_360, DayCountContext(), value)
+    assert accrual.projected_index_rate == value
+    assert ToleranceConfig(value).generic_epsilon == value
+
+
+def test_nominal_dates_presence() -> None:
+    """Explicit wire boundaries must be valid for the accrual convention."""
     import json
 
     from finstack_quant.core.cashflow import CashFlowAccrual
     from finstack_quant.core.dates import DayCount, DayCountContext
-    from finstack_quant.core.market_data import PriceCurve
 
     base = "2025-01-02"
     row = CashFlowAccrual(base, "2025-04-02", DayCount.ACT_360, DayCountContext())
@@ -304,16 +334,29 @@ def test_nominal_dates_presence_and_price_calendar() -> None:
     for dates in (None, [], [base], [base, "2025-02-03", "2025-04-02"]):
         with pytest.raises(ValueError, match=r"nominal|sequence|array"):
             CashFlowAccrual.from_json(json.dumps({**wire, "nominal_dates": dates}))
-    curve = PriceCurve.from_dates(
+
+
+def test_dated_price_curve_requires_distinct_bus_252_times() -> None:
+    from functools import partial
+
+    from finstack_quant.core.market_data import PriceCurve
+
+    base = "2025-01-02"
+    from_dates = partial(
+        PriceCurve.from_dates,
         "WTI",
         base,
-        [(base, -1.0), ("2025-02-03", 2.0)],
         kind="price",
         day_count="bus_252",
-        calendar_id="nyse",
         interp="linear",
         extrapolation="flat",
     )
+    points = [(base, -1.0), ("2025-02-03", 2.0)]
+    with pytest.raises(ValueError, match="requires a holiday calendar"):
+        from_dates(points)
+    with pytest.raises(ValueError, match="strictly increasing"):
+        from_dates([("2025-01-04", 1.0), ("2025-01-05", 2.0)], calendar_id="nyse")
+    curve = from_dates(points, calendar_id="nyse")
     assert list(curve.knots) == [0.0, 20 / 252]
 
 

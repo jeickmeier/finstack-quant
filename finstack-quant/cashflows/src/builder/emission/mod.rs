@@ -10,13 +10,14 @@ mod coupons;
 mod fees;
 
 pub(crate) use coupons::{
-    PeriodCouponSummary, ProjectedPeriodRate, ResolvedFloatMarket, emit_fixed_coupons_on,
-    emit_float_coupons_on, project_coupon_period_rates,
+    PeriodCouponSummary, ProjectedPeriodRate, ResolvedFloatMarket, checked_fixed_coupon_amount,
+    emit_fixed_coupons_on, emit_float_coupons_on, project_coupon_period_rates,
 };
 
 pub(super) use amortization::{AmortizationContext, emit_amortization_on};
 
+pub(crate) use fees::checked_fee_amount;
 pub(super) use fees::emit_fees_on;
 
 use balances::accrual_context_state;
-pub(super) use balances::post_modelled_principal;
+pub(crate) use balances::post_modelled_principal;

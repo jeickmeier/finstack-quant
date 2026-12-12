@@ -110,7 +110,7 @@ pub(super) fn accrual_context_state(
 
 /// Close a model-generated stock change using Money's representational precision.
 /// Return the closing stock and the exact movement posted between the two stocks.
-pub(in crate::builder) fn post_modelled_principal(
+pub(crate) fn post_modelled_principal(
     opening: Money,
     change: Money,
 ) -> finstack_quant_core::Result<(Money, Money)> {

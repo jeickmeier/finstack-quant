@@ -186,9 +186,42 @@ def _amortizing() -> Any:
         .amortization(AmortizationSpec.linear_to(usd(400_000)))
         .fixed_cf(fixed())
         .fee(FeeSpec.fixed(dt.date(2025, 7, 15), usd(2500)))
-        .add_principal_event(dt.date(2025, 10, 15), dt.date(2025, 10, 17), usd(-100_000), "amortization")
+        .add_principal_event({
+            "date": "2025-10-15",
+            "payment_date": "2025-10-17",
+            "delta": usd(-100_000),
+            "kind": "amortization",
+        })
         .build()
     )
+
+
+def _prepayment_events() -> Any:
+    # The first prepayment reduces July's installment to 150k. The second can only repay 750k.
+    schedule = (
+        builder()
+        .amortization(AmortizationSpec.custom_principal([(dt.date(2025, 7, 15), usd(250_000))]))
+        .add_principal_event({
+            "date": "2025-04-15",
+            "payment_date": "2025-04-17",
+            "kind": "pre_payment",
+            "delta": usd(-100_000),
+            "application_order": "forward_order",
+        })
+        .add_principal_event({
+            "date": "2025-10-15",
+            "payment_date": "2025-10-17",
+            "kind": "pre_payment",
+            "delta": usd(-900_000),
+            "cash": usd(900_000),
+            "cap_to_outstanding": True,
+        })
+        .build()
+    )
+    return [
+        [f["kind"], f["principal_date"], f["date"], f["principal_delta"]["amount"], f["amount"]["amount"]]
+        for f in wire(schedule)["flows"]
+    ]
 
 
 def _step_up() -> Any:
@@ -462,6 +495,7 @@ CASES: dict[str, Callable[[], Any]] = {
     "builder.fixed_bond": lambda: wire(bond()),
     "builder.treasury_first_coupon": _treasury_first_coupon,
     "builder.amortizing_with_fee_and_event": _amortizing,
+    "builder.prepayment_events": _prepayment_events,
     "builder.step_up": _step_up,
     "builder.windows_and_pik_program": _windows,
     "builder.payment_window": lambda: wire(

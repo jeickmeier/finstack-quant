@@ -1430,10 +1430,10 @@ fn bench_build_structured(c: &mut Criterion) {
                 .fixed_cf(fixed.clone())
                 .fee(fee.clone());
             for event in draws {
-                let _ = builder.add_principal_event_spec(event.clone());
+                let _ = builder.add_principal_event(event.clone());
             }
             for event in prepays {
-                let _ = builder.add_principal_event_spec(event.clone());
+                let _ = builder.add_principal_event(event.clone());
             }
             builder.build(None).expect("valid DDTL schedule")
         };

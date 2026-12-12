@@ -362,7 +362,12 @@ fn tier1_accrual_segmented_balance_changes_and_empty_schedule() {
     let mut b = CashFlowSchedule::builder();
     let _ = b
         .principal(usd_i(100_000), issue, mat)
-        .add_principal_event(mid_draw, mid_draw, usd_i(100_000), None, CFKind::Notional)
+        .add_principal_event(PrincipalEventSpec::new(
+            mid_draw,
+            mid_draw,
+            usd_i(100_000),
+            CFKind::Notional,
+        ))
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
@@ -885,7 +890,7 @@ fn tier1_builder_amortization_all_variants_conservation() {
                 weights: vec![1.0, 2.0, 3.0, 4.0],
                 final_notional: Some(usd_i(0)),
             })
-            .add_principal_event_spec(PrincipalEventSpec {
+            .add_principal_event(PrincipalEventSpec {
                 date: d(2026, Month::July, 1),
                 payment_date: d(2026, Month::July, 1),
                 delta: usd_i(-200_000),
@@ -1228,7 +1233,12 @@ fn tier1_builder_fees_fixed_periodic_twa_undrawn_and_tiers() {
         let mut b = CashFlowSchedule::builder();
         let _ = b
             .principal(usd_i(400_000), issue, mat)
-            .add_principal_event(mid, mid, usd_i(400_000), None, CFKind::Notional)
+            .add_principal_event(PrincipalEventSpec::new(
+                mid,
+                mid,
+                usd_i(400_000),
+                CFKind::Notional,
+            ))
             .fee(FeeSpec::Fixed {
                 date: pre_issue,
                 amount: usd_i(1_500),

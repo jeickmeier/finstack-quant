@@ -134,29 +134,8 @@ impl RecoveryModelSpec {
                     "RecoveryModelSpec severity_vector must not be empty".to_string(),
                 ));
             }
-            validate_unit_slice(severities, "RecoveryModelSpec severity_vector")?;
+            super::vectors::check_unit_vector(severities, "RecoveryModelSpec severity_vector")?;
         }
         Ok(())
     }
-}
-
-#[inline(never)]
-fn validate_unit_slice(values: &[f64], name: &str) -> finstack_quant_core::Result<()> {
-    let mut ok = true;
-    let chunks = values.chunks_exact(4);
-    let rem = chunks.remainder();
-    for chunk in chunks {
-        let b0 = (0.0..=1.0).contains(&chunk[0]);
-        let b1 = (0.0..=1.0).contains(&chunk[1]);
-        let b2 = (0.0..=1.0).contains(&chunk[2]);
-        let b3 = (0.0..=1.0).contains(&chunk[3]);
-        ok &= b0 & b1 & b2 & b3;
-    }
-    for value in rem {
-        ok &= (0.0..=1.0).contains(value);
-    }
-    if !ok {
-        return super::check_unit_vector(values, name);
-    }
-    Ok(())
 }

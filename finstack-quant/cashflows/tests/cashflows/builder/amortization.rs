@@ -1451,7 +1451,7 @@ mod declining_and_dated_linear {
 
     #[test]
     fn weighted_schedule_seasonal_with_balloon_and_prepayment_orders() {
-        use finstack_quant_cashflows::builder::PrepaymentApplicationOrder;
+        use finstack_quant_cashflows::builder::{PrepaymentApplicationOrder, PrincipalEventSpec};
         let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
         let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
         let prepay_date = Date::from_calendar_date(2025, Month::February, 15).unwrap();
@@ -1480,13 +1480,12 @@ mod declining_and_dated_linear {
                 )
                 .amortization(weighted.clone())
                 .prepayment_application_order(order)
-                .add_principal_event(
+                .add_principal_event(PrincipalEventSpec::new(
                     prepay_date,
                     prepay_date,
                     Money::new(-250_000.0, Currency::USD).unwrap(),
-                    None,
                     CFKind::PrePayment,
-                )
+                ))
                 .fixed_cf(quarterly_spec());
             let sched = b.build(None).expect("prepaid weighted schedule");
             let amorts: Vec<f64> = sched

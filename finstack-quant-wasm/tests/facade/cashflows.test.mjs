@@ -530,6 +530,15 @@ test('cashflow accrual slices preserve the original coupon period', () => {
     context: { calendar_id: 'weekends_only', end_is_termination_date: false },
   };
   const slice = { ...parent, start: '2025-04-01' };
+  const withRate = (projected_index_rate) =>
+    core.cashFlowAccrualWithCouponPeriod({ ...slice, projected_index_rate }, parent);
+  for (const flag of [false, true]) {
+    assert.throws(
+      () => withRate(flag),
+      (error) => error.kind === 'validation'
+    );
+  }
+  for (const rate of [0, 0.035, 1]) assert.equal(withRate(rate).projected_index_rate, rate);
   for (const nominal_dates of [null, [], [parent.start], [parent.start, slice.start, parent.end]]) {
     assert.throws(() => core.cashFlowAccrualWithCouponPeriod({ ...slice, nominal_dates }, parent));
     assert.throws(() => core.cashFlowAccrualWithCouponPeriod(slice, { ...parent, nominal_dates }));

@@ -347,8 +347,8 @@ fn build_schedule(
         )
         .amortization(loan.amortization.clone())
         .prepayment_application_order(loan.prepayment_application_order);
-    for event in &principal_events {
-        let _ = builder.add_principal_event_spec(event.clone());
+    for event in principal_events {
+        let _ = builder.add_principal_event(event);
     }
 
     // Merge static covenant margin steps, dynamic adjustment margin steps

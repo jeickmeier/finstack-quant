@@ -302,6 +302,10 @@ month.toYearsWithContext(0, core.DayCount.act360(), null, 'unadjusted');
 month.addToDate(0, null);
 // @ts-expect-error An explicit convention is required.
 month.toYearsWithContext(0, core.DayCount.act360(), null);
+// @ts-expect-error Use null to omit the calendar.
+month.addToDate(0, undefined, 'unadjusted');
+// @ts-expect-error Use null to omit the calendar.
+month.toYearsWithContext(0, core.DayCount.act360(), undefined, 'unadjusted');
 const discountSource = core.DiscountCurve.flat('D', '2025-01-02', 0.04, 'act_365f');
 discountSource.zeroRate(1, core.compoundingPeriodic(2));
 const projectionMarket = new core.MarketContext();

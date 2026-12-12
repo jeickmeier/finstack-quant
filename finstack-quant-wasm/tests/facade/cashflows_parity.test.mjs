@@ -120,8 +120,47 @@ const cases = {
         .amortization({ linear_to: { final_notional: usd('400000') } })
         .fixedCf(fixedSpec)
         .fee({ fixed: { date: '2025-07-15', amount: usd('2500') } })
-        .addPrincipalEvent('2025-10-15', '2025-10-17', usd('-100000'), 'amortization')
+        .addPrincipalEvent({
+          date: '2025-10-15',
+          payment_date: '2025-10-17',
+          delta: usd('-100000'),
+          kind: 'amortization',
+        })
         .build()
+    ),
+  'builder.prepayment_events': () =>
+    withHandles(
+      () => [cashflows.CashFlowSchedule.builder()],
+      (builder) => {
+        const schedule = json(
+          builder
+            .principal(usd('1000000'), ISSUE, MATURITY)
+            .amortization({ custom_principal: { items: [['2025-07-15', usd('250000')]] } })
+            .addPrincipalEvent({
+              date: '2025-04-15',
+              payment_date: '2025-04-17',
+              kind: 'pre_payment',
+              delta: usd('-100000'),
+              application_order: 'forward_order',
+            })
+            .addPrincipalEvent({
+              date: '2025-10-15',
+              payment_date: '2025-10-17',
+              kind: 'pre_payment',
+              delta: usd('-900000'),
+              cash: usd('900000'),
+              cap_to_outstanding: true,
+            })
+            .build()
+        );
+        return schedule.flows.map((f) => [
+          f.kind,
+          f.principal_date,
+          f.date,
+          f.principal_delta.amount,
+          f.amount.amount,
+        ]);
+      }
     ),
   'builder.step_up': () =>
     json(
@@ -552,6 +591,15 @@ test('builder setters update the receiver in place; build does not consume it', 
   const builder = cashflows.CashFlowSchedule.builder();
   assert.equal(builder.principal(usd('1000'), ISSUE, MATURITY), builder);
   // A rejected argument throws and leaves the builder usable.
+  assert.throws(
+    () =>
+      builder.addPrincipalEvent({
+        date: '2025-04-15',
+        payment_date: '2025-04-17',
+        delta: usd('-100'),
+      }),
+    kind('validation', /missing field `kind`/)
+  );
   assert.throws(() => builder.fixedCf({ ...fixedSpec, bogus: 1 }));
   assert.equal(builder.fixedCf(fixedSpec), builder);
   const first = builder.build();

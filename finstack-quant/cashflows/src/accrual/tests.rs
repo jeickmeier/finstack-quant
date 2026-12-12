@@ -323,6 +323,47 @@ fn accrual_index_rejects_unsorted_schedule() {
 }
 
 #[test]
+fn same_day_groups_merge_nonadjacent_segments_across_the_inline_limit() {
+    let payment = make_date(2025, 7, 1);
+    let next = make_date(2025, 8, 1);
+    let schedule = make_test_schedule(
+        &[
+            (payment, 0.5),
+            (payment, 0.2),
+            (payment, 0.3),
+            (payment, 0.4),
+            (payment, 0.1),
+            (payment, 0.5),
+            (next, 0.5),
+        ],
+        DayCount::Thirty360,
+    );
+    let cfg = AccrualConfig::default();
+    let index = AccrualIndex::build(&schedule, &cfg).unwrap();
+    let groups: Vec<_> = index
+        .period_inputs
+        .iter()
+        .map(|p| (p.payment_date, p.total_yf, p.coupon_total))
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            (payment, 0.5, 50_000.0),
+            (payment, 0.2, 25_000.0),
+            (payment, 0.3, 25_000.0),
+            (payment, 0.4, 25_000.0),
+            (payment, 0.1, 25_000.0),
+            (next, 0.5, 25_000.0),
+        ]
+    );
+    let as_of = make_date(2025, 4, 1);
+    assert_eq!(
+        index.accrued_at(as_of).unwrap(),
+        accrued_interest_amount(&schedule, as_of, &cfg).unwrap()
+    );
+}
+
+#[test]
 fn same_date_distinct_accrual_identities_sum_independently() {
     let issue = make_date(2025, 1, 1);
     let second_start = make_date(2025, 2, 1);

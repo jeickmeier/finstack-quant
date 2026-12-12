@@ -887,10 +887,12 @@ class TestCashFlowBuilder:
         builder = CashFlowSchedule.builder().principal(
             Money(1_000_000.0, "USD"), dt.date(2025, 1, 15), dt.date(2026, 1, 15)
         )
-        # `kind` has no default in Rust (builder/principal.rs) or in the JSON
-        # spec (PrincipalEventSpec in json.rs); the binding must not invent one.
-        with pytest.raises(TypeError):
-            builder.add_principal_event(dt.date(2025, 6, 15), dt.date(2025, 6, 15), Money(-100_000.0, "USD"))
+        with pytest.raises(ValueError, match="missing field `kind`"):
+            builder.add_principal_event({
+                "date": "2025-06-15",
+                "payment_date": "2025-06-17",
+                "delta": Money(-100_000.0, "USD"),
+            })
 
     def test_add_principal_event_repayment_with_explicit_kind(self) -> None:
         from finstack_quant.cashflows.builder import CashFlowSchedule
@@ -900,13 +902,17 @@ class TestCashFlowBuilder:
             CashFlowSchedule
             .builder()
             .principal(Money(1_000_000.0, "USD"), dt.date(2025, 1, 15), dt.date(2026, 1, 15))
-            .add_principal_event(
-                dt.date(2025, 6, 15), dt.date(2025, 6, 15), Money(-100_000.0, "USD"), CFKind.AMORTIZATION
-            )
+            .add_principal_event({
+                "date": dt.date(2025, 6, 15),
+                "payment_date": dt.date(2025, 6, 17),
+                "delta": Money(-100_000.0, "USD"),
+                "kind": CFKind.AMORTIZATION,
+            })
             .build(None)
         )
         flows = schedule.get_flows()
-        repayment = next(f for f in flows if f.date == dt.date(2025, 6, 15))
+        repayment = next(f for f in flows if f.date == dt.date(2025, 6, 17))
+        assert repayment.balance_date == dt.date(2025, 6, 15)
         assert repayment.kind == CFKind.AMORTIZATION
         assert repayment.amount.amount == pytest.approx(100_000.0)
 

@@ -13,11 +13,14 @@ use finstack_quant_core::decimal::f64_to_decimal;
 /// Conversion factor from basis points to rate (1 bp = 0.0001).
 const BP_TO_RATE: Decimal = Decimal::from_parts(1, 0, 0, false, 4);
 
-fn checked_fee_amount(
+pub(crate) fn checked_fee_amount(
     base: Decimal,
     bp: Decimal,
     year_fraction: Decimal,
 ) -> finstack_quant_core::Result<Decimal> {
+    if base.is_zero() || bp.is_zero() || year_fraction.is_zero() {
+        return Ok(Decimal::ZERO);
+    }
     let mut factors = [base, bp, BP_TO_RATE, year_fraction];
     // Pair the largest and smallest magnitudes before each multiplication.
     // This avoids overflowing a large notional/quote product or rounding a
@@ -161,12 +164,7 @@ pub(in crate::builder) fn emit_fees_on(
                     }
                 };
 
-                let yf_dec = f64_to_decimal(yf)?;
-                let fee_amt_dec = if base_amt.is_zero() || pf.bp.is_zero() || yf_dec.is_zero() {
-                    Decimal::ZERO
-                } else {
-                    checked_fee_amount(base_amt, pf.bp, yf_dec)?
-                };
+                let fee_amt_dec = checked_fee_amount(base_amt, pf.bp, f64_to_decimal(yf)?)?;
 
                 if !fee_amt_dec.is_zero() {
                     let accrual = crate::builder::schedule_cashflow_accrual(

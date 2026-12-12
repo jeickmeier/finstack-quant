@@ -456,13 +456,12 @@ fn tier3_float_margin_steps_pik_split_normalize_public_and_table_roundtrip() {
     let mut b = CashFlowSchedule::builder();
     let _ = b
         .principal(usd_i(1_000_000), issue, mat)
-        .add_principal_event(
+        .add_principal_event(PrincipalEventSpec::new(
             d(2025, Month::April, 1),
             d(2025, Month::April, 1),
             usd_i(200_000),
-            None,
             CFKind::Notional,
-        )
+        ))
         .amortization(AmortizationSpec::LinearTo {
             final_notional: usd_i(400_000),
         })
@@ -960,9 +959,19 @@ fn tier3_ddtl_prepayment_orders_with_level_payment_weighted_and_undrawn_fees() {
                 .principal(Money::zero(Currency::USD), issue, mat)
                 .prepayment_application_order(order)
                 .amortization(amort)
-                .add_principal_event(draw1, draw1, usd_i(400_000), None, CFKind::Notional)
-                .add_principal_event(draw2, draw2, usd_i(600_000), None, CFKind::Notional)
-                .add_principal_event_spec(PrincipalEventSpec {
+                .add_principal_event(PrincipalEventSpec::new(
+                    draw1,
+                    draw1,
+                    usd_i(400_000),
+                    CFKind::Notional,
+                ))
+                .add_principal_event(PrincipalEventSpec::new(
+                    draw2,
+                    draw2,
+                    usd_i(600_000),
+                    CFKind::Notional,
+                ))
+                .add_principal_event(PrincipalEventSpec {
                     date: prepay,
                     payment_date: prepay,
                     delta: usd_i(-250_000),

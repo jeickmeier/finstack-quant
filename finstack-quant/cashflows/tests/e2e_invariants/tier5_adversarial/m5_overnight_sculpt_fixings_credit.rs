@@ -7,8 +7,8 @@ use finstack_quant_cashflows::builder::{
     CashFlowMeta, CashFlowSchedule, CouponType, DefaultModelSpec, FeeAccrualBasis, FeeBase,
     FeeSpec, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
     Notional, OvernightIndexConstraintApplication, OvernightObservationSchedule,
-    OvernightRateConstraints, PrepaymentModelSpec, RateSpec, RecoveryModelSpec, RollRule,
-    ScheduleParams, project_overnight_rate,
+    OvernightRateConstraints, PrepaymentModelSpec, PrincipalEventSpec, RateSpec, RecoveryModelSpec,
+    RollRule, ScheduleParams, project_overnight_rate,
 };
 use finstack_quant_cashflows::fixings::{
     ProjectedFixing, materialize_fixings, project_fixing_observations,
@@ -247,7 +247,12 @@ fn tier5_m5_gap4_overnight_curve_cache_fallbacks_and_weekend_leading_slices() {
         let mut b2 = CashFlowSchedule::builder();
         let _ = b2
             .principal(usd_i(100_000), sat_start, sun_end)
-            .add_principal_event(mid_draw, mid_draw, usd_i(50_000), None, CFKind::Notional)
+            .add_principal_event(PrincipalEventSpec::new(
+                mid_draw,
+                mid_draw,
+                usd_i(50_000),
+                CFKind::Notional,
+            ))
             .floating_cf(mk_spec());
         let s2 = b2
             .build_as_of(&market_lead, curve_base)

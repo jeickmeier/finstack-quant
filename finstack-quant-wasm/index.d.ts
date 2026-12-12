@@ -67,15 +67,19 @@ declare module './pkg/finstack_quant_wasm.js' {
     /**
      * Add a dated principal event (draw, repayment or other balance change).
      *
-     * @param date - ISO-8601 economic date on which the outstanding balance changes.
-     * @param paymentDate - ISO-8601 cash settlement date of the event.
-     * @param delta - `Money` wire object: change in outstanding balance (positive increases it, negative repays).
-     * @param kind - `CFKind` wire string of the emitted flow, for example `"amortization"` or `"revolving_draw"`.
-     * @param cash - Optional `Money` wire object: cash paid or received when it differs from `delta` (OID, fees); omitted means equal to `delta`.
+     * Use a positive `delta` for draws and a negative one for repayments.
+     * Before settlement sign handling, `cash` defaults to `-delta` for
+     * `"amortization"` and `"pre_payment"` and to `delta` otherwise.
+     * Set `cap_to_outstanding` (default false) to limit a repayment and its
+     * cash leg to the outstanding balance. For `"pre_payment"`, `application_order`
+     * overrides the builder's order with `"inverse_order"`, `"pro_rata"` or
+     * `"forward_order"`.
+     *
+     * @param spec - `PrincipalEventSpec` with ISO economic `date`, ISO settlement `payment_date`, flow `kind` and signed `delta` in major currency units. Supply all amounts in the principal currency.
      * @returns The builder, for chaining.
-     * @throws If an argument does not match its wire type (kind `invalid_type` or `validation`).
+     * @throws If `spec` is malformed (kind `invalid_type` or `validation`). Building the schedule rejects positive amortization deltas, negative notional draws, currency mismatches and negative closing balances.
      */
-    addPrincipalEvent(date: string, paymentDate: string, delta: MoneyValue, kind: generated.cashflows.CFKind, cash?: MoneyValue | null): this;
+    addPrincipalEvent(spec: generated.cashflows.PrincipalEventSpec): this;
     /**
      * Set the amortization rule of the principal.
      *
@@ -140,7 +144,7 @@ declare module './pkg/finstack_quant_wasm.js' {
      * Step dates cut the coupon horizon; see the window-boundary rule on
      * `CashFlowBuilder`.
      *
-     * @param steps - `[isoDate, CouponType]` pairs ordered by date: each split applies up to (not including) its date; periods after the last step pay cash.
+     * @param steps - `[isoDate, CouponType]` pairs in strictly increasing date order. Each split applies up to its exclusive end date. Periods after the last step inherit the base coupon's payment type.
      * @returns The builder, for chaining.
      * @throws If `steps` is not an array of `[isoDate, CouponType]` pairs (kind `validation`).
      */

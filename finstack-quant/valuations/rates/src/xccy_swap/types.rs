@@ -13,7 +13,9 @@
 //!   projector. Historical fixings are required once the fixing date is past.
 
 use crate::FloatLegSpec;
-use finstack_quant_cashflows::builder::{CashFlowSchedule, Notional, merge_cashflow_schedules};
+use finstack_quant_cashflows::builder::{
+    CashFlowSchedule, Notional, PrincipalEventSpec, merge_cashflow_schedules,
+};
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -781,27 +783,22 @@ impl XccySwap {
     fn leg_principal_schedule(&self, leg: &XccySwapLeg, anchor: Date) -> Result<CashFlowSchedule> {
         let start_date = self.adjusted_leg_start(leg)?;
         let end_date = self.adjusted_leg_end(leg)?;
+        let currency = leg.notional.currency();
+        let zero = Money::zero(currency);
         let mut builder = CashFlowSchedule::builder();
-        let _ = builder.principal(
-            Money::from((0_i64, leg.notional.currency())),
-            anchor,
-            end_date,
-        );
-        // MtmResetting also requires initial AND final exchange; this arm makes the helper non-panicky if accidentally called on an MtM swap. `base_value` dispatches MtmResetting to `pricing_mtm::pv_mtm_reset` before this method is reached.
+        let _ = builder.principal(zero, anchor, end_date);
+        // Exchanges settle cash without changing the leg's accrual balance.
+        // MtM swaps also exchange both ends, though their PV uses pv_mtm_reset.
         if matches!(
             self.notional_exchange,
             NotionalExchange::InitialAndFinal | NotionalExchange::MtmResetting { .. }
         ) {
             let initial_amount = initial_principal_sign(leg.side) * leg.notional.amount();
-            let _ = builder.add_principal_event(
-                start_date,
-                start_date,
-                Money::from((0_i64, leg.notional.currency())),
-                Some(Money::new(-initial_amount, leg.notional.currency())?),
-                CFKind::Notional,
-            );
+            let _ = builder.add_principal_event(PrincipalEventSpec {
+                cash: Some(Money::new(-initial_amount, currency)?),
+                ..PrincipalEventSpec::new(start_date, start_date, zero, CFKind::Notional)
+            });
         }
-        // MtmResetting also requires final exchange; same defensive note as above — the MtM live-pricing path dispatches before this method is reached.
         if matches!(
             self.notional_exchange,
             NotionalExchange::Final
@@ -809,18 +806,14 @@ impl XccySwap {
                 | NotionalExchange::MtmResetting { .. }
         ) {
             let final_amount = leg.side.sign() * leg.notional.amount();
-            let _ = builder.add_principal_event(
-                end_date,
-                end_date,
-                Money::from((0_i64, leg.notional.currency())),
-                Some(Money::new(-final_amount, leg.notional.currency())?),
-                CFKind::Notional,
-            );
+            let _ = builder.add_principal_event(PrincipalEventSpec {
+                cash: Some(Money::new(-final_amount, currency)?),
+                ..PrincipalEventSpec::new(end_date, end_date, zero, CFKind::Notional)
+            });
         }
-        builder.build(None)?.with_notional(Notional::par(
-            leg.notional.amount(),
-            leg.notional.currency(),
-        )?)
+        builder
+            .build(None)?
+            .with_notional(Notional::par(leg.notional.amount(), currency)?)
     }
 
     /// Calculate the present value of a leg and convert that PV at valuation-date spot.

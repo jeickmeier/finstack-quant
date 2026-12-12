@@ -47,6 +47,7 @@ mod credit_rates;
 pub(crate) mod date_generation;
 mod emission;
 mod floating_replay;
+pub(crate) mod index_conventions;
 mod orchestrator;
 mod overnight;
 pub(crate) mod periods;
@@ -60,9 +61,16 @@ pub use credit_rates::{
     monthly_to_annual, psa_cpr,
 };
 pub use date_generation::{icma_coupon_period, icma_reference_period, icma_year_fraction};
+pub(crate) use emission::{
+    checked_fee_amount, checked_fixed_coupon_amount, post_modelled_principal,
+};
 pub use floating_replay::{
     CompiledFloatingCoupon, FloatingCouponEconomics, FloatingCouponPeriod,
     FloatingCouponReplayState, FloatingCouponSettlement, FloatingRateObservation,
+};
+pub use index_conventions::{
+    RATE_INDEX_CONVENTIONS_JSON, rate_publication_date, term_index_interval, term_reset_date,
+    validate_projection_tenor,
 };
 pub use orchestrator::CashFlowBuilder;
 pub use overnight::{
@@ -72,12 +80,6 @@ pub use overnight::{
 pub use periods::{
     BuildPeriodsParams, SchedulePeriod, build_periods, build_single_period, compute_reset_date,
     contractual_accrual, period_accrual, schedule_cashflow_accrual, term_reset_starts,
-};
-mod index_conventions;
-pub(crate) use index_conventions::validate_term_fixing_key;
-pub use index_conventions::{
-    RATE_INDEX_CONVENTIONS_JSON, rate_publication_date, term_index_interval, term_reset_date,
-    validate_projection_tenor,
 };
 pub use pipeline::CompiledCashFlowPlan;
 pub use rate_helpers::{

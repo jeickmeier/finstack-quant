@@ -359,6 +359,8 @@ test('calendar-aware price dates, explicit tenor roll and typed compounding', ()
     () => tenor.toYearsWithContext(0, dc, null),
     (e) => e.kind === 'validation'
   );
+  assert.throws(() => tenor.addToDate(0, undefined, 'unadjusted'), TypeError);
+  assert.throws(() => tenor.toYearsWithContext(0, dc, undefined, 'unadjusted'), TypeError);
   tenor.free();
   dc.free();
   const period = core.compoundingPeriodic(2);
@@ -373,14 +375,48 @@ test('calendar-aware price dates, explicit tenor roll and typed compounding', ()
   f.free();
 });
 
-test('FX pair spelling and real scalar boundaries', () => {
+test('FX pair spelling follows the Rust parser', () => {
   const surface = (pair) =>
     new core.FxDeltaVolSurface('FX', pair, [1], [0.12], [0.01], [0.002], {});
   for (const pair of ['EURUSD', 'eur/Usd', ['EUR', 'USD'], { base: 'EUR', quote: 'USD' }])
     surface(pair).free();
   for (const pair of [' EUR/USD ', 'USD/USD', ['EUR', 'EUR'], { base: 'USD', quote: 'USD' }])
     assert.throws(() => surface(pair));
-  assert.throws(() => core.HazardCurve.flat('H', '2025-01-02', 0.02, true, 'act_365f'), TypeError);
+});
+
+test('hazard and tolerance inputs distinguish booleans from numbers', () => {
+  const base = '2025-01-02';
+  const dates = [
+    ['2026-01-02', 0.02],
+    ['2027-01-02', 0.03],
+  ];
+  const hazard = core.HazardCurve.flat('H', base, 0.02, 0.4, 'act_365f');
+  try {
+    for (const makeCurve of [
+      (r) => core.HazardCurve.flat('H', base, 0.02, r, 'act_365f'),
+      (r) => core.HazardCurve.fromDates('H', base, dates, 'act_365f', r),
+      (r) => core.HazardCurve.fromSurvivalProbs('H', base, [1, 0.98, 2, 0.96], r, 'act_365f'),
+      (r) => hazard.withRecoveryRate(r),
+    ]) {
+      for (const flag of [false, true]) assert.throws(() => makeCurve(flag), TypeError);
+      for (const recovery of [0, 0.25, 1]) {
+        const curve = makeCurve(recovery);
+        assert.equal(curve.recoveryRate, recovery);
+        curve.free();
+      }
+    }
+  } finally {
+    hazard.free();
+  }
+  for (const flag of [false, true]) {
+    assert.throws(() => core.HazardCurve.flat('H', base, flag, 0.4, 'act_365f'), TypeError);
+    assert.throws(() => core.toleranceConfigNew(flag), TypeError);
+  }
+  for (const epsilon of [1, 1e-8])
+    assert.equal(core.toleranceConfigNew(epsilon).generic_epsilon, epsilon);
+});
+
+test('zero-rate knots reject booleans', () => {
   assert.throws(
     () =>
       core.ForwardCurve.fromZeroRates(

@@ -1,6 +1,6 @@
 //! Prepayment model specifications for credit instruments.
 
-use super::vector_at;
+use super::vectors::{check_unit_vector, vector_at};
 
 /// Prepayment curve shape.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -164,22 +164,7 @@ impl PrepaymentModelSpec {
                         "monthly_cpr must hold at least one value".to_string(),
                     ));
                 }
-                let mut ok = true;
-                let chunks = monthly_cpr.chunks_exact(4);
-                let rem = chunks.remainder();
-                for chunk in chunks {
-                    let b0 = (0.0..=1.0).contains(&chunk[0]);
-                    let b1 = (0.0..=1.0).contains(&chunk[1]);
-                    let b2 = (0.0..=1.0).contains(&chunk[2]);
-                    let b3 = (0.0..=1.0).contains(&chunk[3]);
-                    ok &= b0 & b1 & b2 & b3;
-                }
-                for value in rem {
-                    ok &= (0.0..=1.0).contains(value);
-                }
-                if !ok {
-                    return super::check_unit_vector(monthly_cpr, "monthly_cpr");
-                }
+                check_unit_vector(monthly_cpr, "monthly_cpr")?;
             }
         }
         Ok(())

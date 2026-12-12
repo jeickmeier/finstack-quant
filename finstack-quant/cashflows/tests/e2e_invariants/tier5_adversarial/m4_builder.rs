@@ -8,9 +8,9 @@ use std::collections::BTreeSet;
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowSchedule, CouponType, FeeAccrualBasis, FeeBase, FeeSpec,
     FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
-    LevelPaymentResetPolicy, OvernightIndexConstraintApplication, RollRule, ScheduleParams,
-    StepUpCouponSpec, icma_coupon_period, icma_year_fraction, observed_published_fixing,
-    term_reset_date, term_reset_starts,
+    LevelPaymentResetPolicy, OvernightIndexConstraintApplication, PrincipalEventSpec, RollRule,
+    ScheduleParams, StepUpCouponSpec, icma_coupon_period, icma_year_fraction,
+    observed_published_fixing, term_reset_date, term_reset_starts,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -136,7 +136,12 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_128b_fixing_calendar_eviction_and_isma
     let _ = builder
         .principal(usd_i(1_000_000), y0, y4)
         // Intraperiod DDTL draw -> exercises `BalanceSegments::Many` across fees & coupons.
-        .add_principal_event(draw_date, draw_date, usd_i(250_000), None, CFKind::Notional)
+        .add_principal_event(PrincipalEventSpec::new(
+            draw_date,
+            draw_date,
+            usd_i(250_000),
+            CFKind::Notional,
+        ))
         // 4 floating windows exercising FloatInputs::Multi dedup + CalendarCache >=3 eviction:
         .add_floating_window(
             y0,
@@ -327,7 +332,12 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_128b_fixing_calendar_eviction_and_isma
         let mut single_b = CashFlowSchedule::builder();
         let _ = single_b
             .principal(usd_i(1_000_000), y0, y4)
-            .add_principal_event(draw_date, draw_date, usd_i(250_000), None, CFKind::Notional)
+            .add_principal_event(PrincipalEventSpec::new(
+                draw_date,
+                draw_date,
+                usd_i(250_000),
+                CFKind::Notional,
+            ))
             .fee(fs.clone());
         let s = single_b.build(None).expect("single fee build");
         expected_fee_total += s
@@ -469,13 +479,12 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
         let mut b = CashFlowSchedule::builder();
         let _ = b
             .principal(usd_i(100_000), y0, y2)
-            .add_principal_event(
+            .add_principal_event(PrincipalEventSpec::new(
                 d(2025, Month::March, 1),
                 d(2025, Month::March, 1),
                 usd_i(20_000),
-                None,
                 CFKind::Notional,
-            )
+            ))
             .amortization(AmortizationSpec::LevelPayment {
                 start: None,
                 end: None,
@@ -649,20 +658,18 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
             let mut b = CashFlowSchedule::builder();
             let _ = b
                 .principal(usd_i(100_000), y0, y2)
-                .add_principal_event(
+                .add_principal_event(PrincipalEventSpec::new(
                     d(2025, Month::March, 1),
                     d(2025, Month::March, 1),
                     usd_i(25_000),
-                    None,
                     CFKind::Notional,
-                )
-                .add_principal_event(
+                ))
+                .add_principal_event(PrincipalEventSpec::new(
                     d(2026, Month::June, 1),
                     d(2026, Month::June, 1),
                     usd_i(15_000),
-                    None,
                     CFKind::Notional,
-                )
+                ))
                 .amortization(AmortizationSpec::LevelPayment {
                     start: None,
                     end: None,
@@ -811,20 +818,18 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
         let mut b = CashFlowSchedule::builder();
         let _ = b
             .principal(usd_i(100_000), y0, y2)
-            .add_principal_event(
+            .add_principal_event(PrincipalEventSpec::new(
                 d(2025, Month::March, 1),
                 d(2025, Month::March, 1),
                 usd_i(25_000),
-                None,
                 CFKind::Notional,
-            )
-            .add_principal_event(
+            ))
+            .add_principal_event(PrincipalEventSpec::new(
                 d(2026, Month::June, 1),
                 d(2026, Month::June, 1),
                 usd_i(15_000),
-                None,
                 CFKind::Notional,
-            )
+            ))
             .amortization(AmortizationSpec::LevelPayment {
                 start: None,
                 end: None,
@@ -958,13 +963,12 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
     let mut b_step = CashFlowSchedule::builder();
     let _ = b_step
         .principal(usd_i(100_000), y0, y2)
-        .add_principal_event(
+        .add_principal_event(PrincipalEventSpec::new(
             d(2026, Month::March, 1),
             d(2026, Month::March, 1),
             usd_i(30_000),
-            None,
             CFKind::Notional,
-        )
+        ))
         .amortization(AmortizationSpec::LevelPayment {
             start: None,
             end: None,
@@ -1106,20 +1110,18 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
         let mut b_ddtl = CashFlowSchedule::builder();
         let _ = b_ddtl
             .principal(usd_i(0), y0, y2)
-            .add_principal_event(
+            .add_principal_event(PrincipalEventSpec::new(
                 d(2025, Month::March, 1),
                 d(2025, Month::March, 1),
                 usd_i(50_000),
-                None,
                 CFKind::Notional,
-            )
-            .add_principal_event(
+            ))
+            .add_principal_event(PrincipalEventSpec::new(
                 d(2026, Month::March, 1),
                 d(2026, Month::March, 1),
                 usd_i(50_000),
-                None,
                 CFKind::Notional,
-            )
+            ))
             .amortization(AmortizationSpec::LevelPayment {
                 start: None,
                 end: None,
@@ -1239,7 +1241,12 @@ fn tier5_m4_gap3_payoff_to_scale_loss_fallback_to_checked_sum_exact() {
     let mut b2 = CashFlowSchedule::builder();
     let _ = b2
         .principal(usd_dec(one_e20), issue, mat)
-        .add_principal_event(mat, mat, usd_dec(one_e_neg10), None, CFKind::Notional)
+        .add_principal_event(PrincipalEventSpec::new(
+            mat,
+            mat,
+            usd_dec(one_e_neg10),
+            CFKind::Notional,
+        ))
         .amortization(AmortizationSpec::LinearTo {
             final_notional: usd_i(0),
         })

@@ -753,7 +753,7 @@ fn abs_to_smm_follows_the_absolute_prepayment_ramp() {
 
 mod slice1_regressions {
     use finstack_quant_cashflows::builder::{
-        CashFlowSchedule, CouponType, FeeSpec, FixedCouponSpec, ScheduleParams,
+        CashFlowSchedule, CouponType, FeeSpec, FixedCouponSpec, PrincipalEventSpec, ScheduleParams,
     };
     use finstack_quant_core::cashflow::CFKind;
     use finstack_quant_core::currency::Currency;
@@ -853,13 +853,12 @@ mod slice1_regressions {
 
             let split = CashFlowSchedule::builder()
                 .principal(Money::from((500_000_i64, Currency::USD)), issue, maturity)
-                .add_principal_event(
+                .add_principal_event(PrincipalEventSpec::new(
                     mid_draw,
                     mid_draw,
                     Money::from((500_000_i64, Currency::USD)),
-                    None,
                     CFKind::Notional,
-                )
+                ))
                 .fixed_cf(FixedCouponSpec {
                     coupon_type: CouponType::Cash,
                     rate: dec!(0.06),
@@ -1032,7 +1031,8 @@ mod slice1_regressions {
 
 mod slice2_regressions {
     use finstack_quant_cashflows::builder::{
-        AmortizationSpec, CashFlowSchedule, CouponType, FixedCouponSpec, Notional, ScheduleParams,
+        AmortizationSpec, CashFlowSchedule, CouponType, FixedCouponSpec, Notional,
+        PrincipalEventSpec, ScheduleParams,
     };
     use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
     use finstack_quant_core::currency::Currency;
@@ -1101,13 +1101,12 @@ mod slice2_regressions {
             .amortization(AmortizationSpec::LinearTo {
                 final_notional: Money::from((400_000_i64, Currency::USD)),
             })
-            .add_principal_event(
+            .add_principal_event(PrincipalEventSpec::new(
                 prepay,
                 prepay,
                 Money::from((-400_000_i64, Currency::USD)),
-                None,
                 CFKind::Amortization,
-            )
+            ))
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: dec!(0.05),
@@ -1132,13 +1131,12 @@ mod slice2_regressions {
             .amortization(AmortizationSpec::LinearTo {
                 final_notional: Money::from((400_000_i64, Currency::USD)),
             })
-            .add_principal_event(
+            .add_principal_event(PrincipalEventSpec::new(
                 q1,
                 q1,
                 Money::from((-700_000_i64, Currency::USD)),
-                None,
                 CFKind::Amortization,
-            )
+            ))
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: dec!(0.05),
@@ -1166,13 +1164,12 @@ mod slice2_regressions {
                 start: issue,
                 end: maturity,
             })
-            .add_principal_event(
+            .add_principal_event(PrincipalEventSpec::new(
                 mid_prepay,
                 mid_prepay,
                 Money::from((-300_000_i64, Currency::USD)),
-                None,
                 CFKind::Amortization,
-            )
+            ))
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: dec!(0.04),
@@ -1205,20 +1202,18 @@ mod slice2_regressions {
         let sched = CashFlowSchedule::builder()
             .principal(Money::from((100_000_i64, Currency::USD)), issue, maturity)
             // Repay 150k first on roll_date, draw 200k second on same roll_date -> net +50k.
-            .add_principal_event(
+            .add_principal_event(PrincipalEventSpec::new(
                 roll_date,
                 roll_date,
                 Money::from((-150_000_i64, Currency::USD)),
-                None,
                 CFKind::Amortization,
-            )
-            .add_principal_event(
+            ))
+            .add_principal_event(PrincipalEventSpec::new(
                 roll_date,
                 roll_date,
                 Money::from((200_000_i64, Currency::USD)),
-                None,
                 CFKind::Notional,
-            )
+            ))
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: dec!(0.05),

@@ -72,17 +72,48 @@ Builder surface, grouped:
 
 | Group | Methods |
 |-------|---------|
-| Principal | `principal`, `principal_exchange`, `amortization`, `add_principal_event` |
+| Principal | `principal`, `principal_exchange`, `amortization`, `add_principal_event(spec)` |
 | Coupons | `fixed_cf`, `floating_cf`, `step_up_cf`, `fixed_to_float`, `add_fixed_window`, `add_floating_window`, `float_margin_steps` |
 | Fees | `fee` |
 | Payment split | `add_payment_window`, `payment_split_program` |
-| Terminal | `build(curves)` |
+| Build and projection | `build(curves)`, `build_as_of(curves, as_of)`, `compile_plan()` |
 
 Setters record deferred configuration errors rather than panicking; `build`
 returns the first one. `principal()` still defaults to issue funding plus
 maturity redemption (`PrincipalExchange::InitialAndFinal`). Vanilla IRS and
 basis swaps opt out with `PrincipalExchange::None` so coupon math keeps the
 notional outstanding without exchanging it.
+
+### Principal events
+
+Use `PrincipalEventSpec` for draws and repayments. Its economic date changes
+the interest base, while its payment date determines when cash settles.
+This example requests a repayment of 20,000 USD, capped at the balance
+outstanding on July 1. The payment settles on July 3.
+
+```rust
+use finstack_quant_cashflows::builder::{CashFlowSchedule, PrincipalEventSpec};
+use finstack_quant_core::{cashflow::CFKind, currency::Currency, money::Money};
+use time::macros::date;
+
+let usd = |amount: i64| Money::from((amount, Currency::USD));
+let mut repayment = PrincipalEventSpec::new(
+    date!(2026-07-01), date!(2026-07-03), usd(-20_000), CFKind::PrePayment,
+);
+repayment.cap_to_outstanding = true;
+let schedule = CashFlowSchedule::builder()
+    .principal(usd(15_000), date!(2026-01-01), date!(2027-01-01))
+    .add_principal_event(repayment)
+    .build(None)?;
+assert_eq!(schedule.outstanding_at_dates(&[date!(2026-07-01)])?, [usd(0)]);
+assert!(schedule.dated_flows()?.contains(&(date!(2026-07-03), usd(15_000))));
+# Ok::<(), finstack_quant_core::Error>(())
+```
+
+Python's `add_principal_event(spec)` and WASM's `addPrincipalEvent(spec)`
+take the same object as an entry in the schedule's `principal_events` array.
+The required fields are `date`, `payment_date`, `delta` and `kind`.
+Use `cash`, `cap_to_outstanding` and `application_order` for event overrides.
 
 ### Schedule conventions
 

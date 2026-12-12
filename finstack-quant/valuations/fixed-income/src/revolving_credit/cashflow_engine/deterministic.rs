@@ -746,7 +746,7 @@ impl<'a> CashflowEngine<'a> {
             .amortization(term_out.amortization.clone());
 
         for posting in phase2_postings {
-            let _ = builder.add_principal_event_spec(PrincipalEventSpec {
+            let _ = builder.add_principal_event(PrincipalEventSpec {
                 date: posting.effective_date,
                 payment_date: posting.effective_date,
                 delta: posting.delta,
@@ -758,7 +758,7 @@ impl<'a> CashflowEngine<'a> {
         }
         for event in phase2_repays {
             if !event.is_draw {
-                let _ = builder.add_principal_event_spec(PrincipalEventSpec {
+                let _ = builder.add_principal_event(PrincipalEventSpec {
                     date: event.date,
                     payment_date: event.date,
                     delta: event.amount.checked_neg(),

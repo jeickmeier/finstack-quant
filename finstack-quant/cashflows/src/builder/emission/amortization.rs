@@ -45,10 +45,6 @@ fn emit_principal_repayment(
     pay: Decimal,
     new_flows: &mut Vec<CashFlow>,
 ) -> finstack_quant_core::Result<()> {
-    if pay <= Decimal::ZERO {
-        return Ok(());
-    }
-
     let pay = pay.min(*outstanding);
     if pay <= Decimal::ZERO {
         return Ok(());
@@ -95,12 +91,7 @@ fn solve_exact_level_payment(
     if balance <= Decimal::ZERO {
         return Ok(Decimal::ZERO);
     }
-    let Some(first) = active_slice.first() else {
-        return Err(finstack_quant_core::Error::Validation(
-            "LevelPayment requires at least one remaining coupon period".into(),
-        ));
-    };
-    let Some(last) = active_slice.last() else {
+    let (Some(first), Some(last)) = (active_slice.first(), active_slice.last()) else {
         return Err(finstack_quant_core::Error::Validation(
             "LevelPayment requires at least one remaining coupon period".into(),
         ));
@@ -226,6 +217,7 @@ pub(in crate::builder) fn emit_amortization_on(
     let ccy = ctx.ccy;
     let setup = ctx.setup;
     let funded_today = ctx.funded_today;
+    let had_unscheduled_prepayment = !state.cumulative_prepaid.is_zero();
     let is_maturity = setup.final_amortization_date == Some(d);
     let boundary_payment_date = setup.payment_dates.get(&d).copied();
     let on_boundary = boundary_payment_date.is_some();
@@ -262,7 +254,7 @@ pub(in crate::builder) fn emit_amortization_on(
                 / Decimal::from(*total_boundaries as u64);
             let scaled = base_installment * state.pro_rata_scale;
             let raw_pay = if is_maturity {
-                if !state.had_unscheduled_prepayment && state.outstanding < *final_notional {
+                if !had_unscheduled_prepayment && state.outstanding < *final_notional {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "LinearTo maturity balance {} on {d} is below target final_notional {final_notional}",
                         state.outstanding
@@ -284,7 +276,7 @@ pub(in crate::builder) fn emit_amortization_on(
             if let Some(target) = map.get(&d) {
                 let target = target.amount_decimal();
                 if target > state.outstanding {
-                    if state.had_unscheduled_prepayment {
+                    if had_unscheduled_prepayment {
                         Decimal::ZERO
                     } else {
                         return Err(finstack_quant_core::Error::Validation(format!(
@@ -324,7 +316,7 @@ pub(in crate::builder) fn emit_amortization_on(
         }
         PreparedAmortization::CustomPrincipal(map) => {
             if let Some(amount) = map.get(&d).map(Money::amount_decimal) {
-                if !state.had_unscheduled_prepayment && amount > state.outstanding {
+                if !had_unscheduled_prepayment && amount > state.outstanding {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "CustomPrincipal repayment {amount} exceeds outstanding principal {} on {d}",
                         state.outstanding
@@ -353,7 +345,7 @@ pub(in crate::builder) fn emit_amortization_on(
                 let amortizable = (prior_funded - *final_notional).max(Decimal::ZERO);
                 let base = amortizable * normalized_weights[idx];
                 let raw_pay = if idx == *last_positive_idx
-                    && !state.had_unscheduled_prepayment
+                    && !had_unscheduled_prepayment
                     && prior_funded >= *final_notional
                 {
                     payoff_to(*final_notional, funded_today)?
@@ -403,19 +395,15 @@ pub(in crate::builder) fn emit_amortization_on(
                         (state.outstanding - funded_today - ctx.coupon_summary.pik_interest)
                             .max(Decimal::ZERO);
                     let non_prorata_prepaid = state.inverse_prepaid + state.prepayment_credit_pool;
-                    let b_open = if state.level_payment_runtime.is_none()
+                    let (b_open, solve_target) = if state.level_payment_runtime.is_none()
                         && non_prorata_prepaid > Decimal::ZERO
                     {
-                        b_open_live + non_prorata_prepaid
+                        (
+                            b_open_live + non_prorata_prepaid,
+                            *final_notional * state.pro_rata_scale,
+                        )
                     } else {
-                        b_open_live
-                    };
-                    let solve_target = if state.level_payment_runtime.is_none()
-                        && non_prorata_prepaid > Decimal::ZERO
-                    {
-                        *final_notional * state.pro_rata_scale
-                    } else {
-                        effective_final
+                        (b_open_live, effective_final)
                     };
                     let hold_current_rate = *reset_policy
                         == LevelPaymentResetPolicy::ReamortizeOnReset

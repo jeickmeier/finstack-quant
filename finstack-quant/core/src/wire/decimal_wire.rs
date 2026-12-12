@@ -155,7 +155,10 @@ mod tests {
         }
         let text = |value: Decimal| serde_json::to_string(&DecimalWire(value)).expect("json");
         assert_eq!(text(Decimal::new(150, 2)), "\"1.5\"");
-        assert_eq!(text(Decimal::new(-0, 3)), "\"0\"");
+        let mut negative_zero = Decimal::new(0, 3);
+        negative_zero.set_sign_negative(true);
+        assert!(negative_zero.is_sign_negative());
+        assert_eq!(text(negative_zero), "\"0\"");
         assert_eq!(
             text(Decimal::new(1, 28)),
             "\"0.0000000000000000000000000001\""

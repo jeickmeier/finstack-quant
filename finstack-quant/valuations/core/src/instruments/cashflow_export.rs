@@ -1118,7 +1118,7 @@ mod tests {
 
     #[test]
     fn fixed_fee_exports_outstanding_on_its_settlement_date() {
-        use finstack_quant_cashflows::builder::{CashFlowSchedule, FeeSpec};
+        use finstack_quant_cashflows::builder::{CashFlowSchedule, FeeSpec, PrincipalEventSpec};
         use finstack_quant_core::{cashflow::CFKind, money::Money};
         use time::macros::date;
 
@@ -1131,13 +1131,12 @@ mod tests {
                 date!(2025 - 01 - 01),
                 date!(2026 - 01 - 01),
             )
-            .add_principal_event(
+            .add_principal_event(PrincipalEventSpec::new(
                 economic,
                 date!(2025 - 02 - 14),
                 cash(-80_000_000),
-                None,
                 CFKind::Amortization,
-            );
+            ));
         for date in [date!(2025 - 02 - 07), economic, date!(2025 - 02 - 12)] {
             let _ = builder.fee(FeeSpec::Fixed {
                 date,

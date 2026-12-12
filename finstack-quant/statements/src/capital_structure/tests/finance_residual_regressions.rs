@@ -1,8 +1,9 @@
 //! Financial regressions for residual coupon and principal-date reconstruction.
 
 use finstack_quant_cashflows::CashflowScheduleSource;
-use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
-use finstack_quant_cashflows::builder::{CashFlowSchedule, CouponType};
+use finstack_quant_cashflows::builder::{
+    AmortizationSpec, CashFlowSchedule, CouponType, PrincipalEventSpec, RateSpec,
+};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, PeriodId, StubKind, Tenor};
@@ -206,13 +207,10 @@ fn newly_funded_balance_closes_on_economic_principal_dates() {
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
             .principal(usd(100.0), date!(2025 - 01 - 15), date!(2026 - 01 - 15))
-            .add_principal_event(
-                economic,
-                payment,
-                usd(-10.0),
-                Some(usd(10.0)),
-                CFKind::Amortization,
-            );
+            .add_principal_event(PrincipalEventSpec {
+                cash: Some(usd(10.0)),
+                ..PrincipalEventSpec::new(economic, payment, usd(-10.0), CFKind::Amortization)
+            });
         let instrument = ScheduleInstrument::new(builder.build(None).expect("schedule"));
         let (_, closing, funding) = calculate_period_flows(
             &instrument,

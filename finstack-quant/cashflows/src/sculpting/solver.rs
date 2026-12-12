@@ -7,22 +7,19 @@ use super::spec::{
 use crate::builder::{
     AmortizationSpec, CashFlowBuilder, CashFlowMeta, CashFlowSchedule, CouponType, FeeAccrualBasis,
     FeeBase, FeeSpec, FixedCouponSpec, FloatingCouponSpec, Notional, RateSpec, RollRule,
+    checked_fee_amount, checked_fixed_coupon_amount, post_modelled_principal,
 };
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext, StubKind};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::decimal::{f64_to_decimal, f64_to_decimal_model_value};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::solver::BrentSolver;
-use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
 use rust_decimal::Decimal;
-
-/// Conversion factor from basis points to rate (1 bp = 0.0001).
-const BP_TO_RATE: Decimal = Decimal::from_parts(1, 0, 0, false, 4);
 
 /// Prepared per-period sculpting inputs.
 struct PreparedPeriod {
@@ -77,6 +74,57 @@ struct DiagnosticsSummary {
     min_dscr: f64,
     total_cfads: f64,
     total_ds_all: f64,
+}
+
+impl DiagnosticsSummary {
+    fn with_capacity(capacity: usize) -> Self {
+        Self {
+            periods: Vec::with_capacity(capacity),
+            min_dscr: f64::INFINITY,
+            total_cfads: 0.0,
+            total_ds_all: 0.0,
+        }
+    }
+
+    fn push(
+        &mut self,
+        period: &PreparedPeriod,
+        opening: Money,
+        interest: Decimal,
+        fees: Decimal,
+        principal: Decimal,
+        closing: Decimal,
+    ) -> Result<()> {
+        let ccy = opening.currency();
+        let debt_service = interest + fees + principal;
+        let service_amount = debt_service.as_f64();
+        let actual_dscr = if service_amount > 1e-12 {
+            let ratio = period.cfads / service_amount;
+            self.min_dscr = self.min_dscr.min(ratio);
+            Some(ratio)
+        } else {
+            None
+        };
+        self.total_cfads += period.cfads;
+        self.total_ds_all += service_amount;
+        self.periods.push(SculptedPeriod {
+            accrual_start: period.accrual_start,
+            accrual_end: period.accrual_end,
+            payment_date: period.payment_date,
+            cfads: Money::from_decimal(f64_to_decimal_model_value(period.cfads)?, ccy),
+            target_dscr: period.target_dscr,
+            actual_dscr,
+            effective_rate: period.rate,
+            year_fraction: period.year_fraction,
+            opening_balance: opening,
+            interest: Money::from_decimal(interest, ccy),
+            fees: Money::from_decimal(fees, ccy),
+            scheduled_principal: Money::from_decimal(principal, ccy),
+            total_debt_service: Money::from_decimal(debt_service, ccy),
+            closing_balance: Money::from_decimal(closing, ccy),
+        });
+        Ok(())
+    }
 }
 
 fn validate_request(request: &SculptingRequest) -> Result<()> {
@@ -183,32 +231,6 @@ fn configure_rate_leg(builder: &mut CashFlowBuilder, request: &SculptingRequest)
         }
     }
     Ok(())
-}
-
-fn checked_fee_amount(base: Decimal, bp: Decimal, year_fraction: Decimal) -> Result<Decimal> {
-    let mut factors = [base, bp, BP_TO_RATE, year_fraction];
-    for remaining in (2..=factors.len()).rev() {
-        factors[..remaining].sort_by_key(|factor| factor.abs());
-        factors[0] = factors[0]
-            .checked_mul(factors[remaining - 1])
-            .ok_or_else(|| Error::Validation("periodic fee amount exceeds Decimal range".into()))?;
-    }
-    Ok(factors[0])
-}
-
-fn post_modelled_principal(opening: Money, change: Money) -> Result<(Money, Money)> {
-    let closing = opening.checked_add(change).map_err(|error| {
-        Error::Validation(format!(
-            "outstanding principal exceeds its supported precision: {error}"
-        ))
-    })?;
-    let posted = closing.checked_sum_exact([opening.checked_neg()])?;
-    if posted.amount_decimal().is_zero() && !change.amount_decimal().is_zero() {
-        return Err(Error::Validation(
-            "nonzero modelled principal movement is below the representable stock precision".into(),
-        ));
-    }
-    Ok((closing, posted))
 }
 
 fn strip_projected_index_rate(acc: &CashFlowAccrual) -> Result<CashFlowAccrual> {
@@ -324,51 +346,9 @@ fn extract_probe_periods(
             })?;
             let parent_acc = acc.get_coupon_period().unwrap_or(acc);
             let parent_yf = if parent_acc.get_day_count() == DayCount::ActActIsma {
-                let ctx = parent_acc.get_context().to_ctx()?;
-                if ctx.coupon_period.is_some() {
-                    let grid_anchor = match request.schedule.stub {
-                        StubKind::ShortFront | StubKind::LongFront => request.maturity,
-                        _ => request.issue_date,
-                    };
-                    crate::builder::date_generation::icma_sliced_year_fraction(
-                        parent_start,
-                        parent_end,
-                        ctx,
-                        Some(request.schedule.end_of_month),
-                        Some(grid_anchor),
-                    )?
-                } else {
-                    let nominal = parent_acc.get_nominal_dates();
-                    if nominal.len() >= 2 {
-                        let mut total = NeumaierAccumulator::new();
-                        for pair in nominal.windows(2) {
-                            let (g_start, g_end) = (pair[0], pair[1]);
-                            if g_end > parent_start && g_start < parent_end {
-                                total.add(DayCount::ActActIsma.year_fraction(
-                                    parent_start.max(g_start),
-                                    parent_end.min(g_end),
-                                    DayCountContext {
-                                        coupon_period: Some((g_start, g_end)),
-                                        ..ctx
-                                    },
-                                )?)?;
-                            }
-                        }
-                        total.get_total()?
-                    } else {
-                        let grid_anchor = match request.schedule.stub {
-                            StubKind::ShortFront | StubKind::LongFront => request.maturity,
-                            _ => request.issue_date,
-                        };
-                        crate::builder::date_generation::icma_sliced_year_fraction(
-                            parent_start,
-                            parent_end,
-                            ctx,
-                            Some(request.schedule.end_of_month),
-                            Some(grid_anchor),
-                        )?
-                    }
-                }
+                // The parent already retains the validated ICMA reference period
+                // or nominal grid for the entire coupon.
+                parent_acc.year_fraction()?
             } else {
                 crate::builder::contractual_accrual(
                     parent_acc.get_day_count(),
@@ -421,6 +401,27 @@ fn extract_probe_periods(
             redemption_effective_date,
         },
     ))
+}
+
+/// Accumulate sorted observations over each (accrual start, accrual end] interval.
+fn aggregate_cfads(
+    projected: &[ProbePeriod],
+    observations: impl Iterator<Item = (Date, f64)>,
+) -> Vec<f64> {
+    let mut observations = observations.peekable();
+    let mut totals = Vec::with_capacity(projected.len());
+    for period in projected {
+        let mut total = 0.0;
+        while let Some((date, amount)) =
+            observations.next_if(|&(date, _)| date <= period.accrual_end)
+        {
+            if date > period.accrual_start {
+                total += amount;
+            }
+        }
+        totals.push(total);
+    }
+    totals
 }
 
 fn align_cfads(request: &SculptingRequest, projected: &[ProbePeriod]) -> Result<Vec<f64>> {
@@ -484,42 +485,16 @@ fn align_cfads(request: &SculptingRequest, projected: &[ProbePeriod]) -> Result<
                 }
                 prev = Some((d, m));
             }
-            let mut out = Vec::with_capacity(projected.len());
+            let amounts = request
+                .cfads
+                .iter()
+                .map(|&(date, money)| (date, money.amount()));
             if is_sorted {
-                let mut cf_idx = 0usize;
-                for p in projected {
-                    while cf_idx < request.cfads.len() && request.cfads[cf_idx].0 <= p.accrual_start
-                    {
-                        cf_idx += 1;
-                    }
-                    let mut sum = 0.0_f64;
-                    while cf_idx < request.cfads.len() && request.cfads[cf_idx].0 <= p.accrual_end {
-                        sum += request.cfads[cf_idx].1.amount();
-                        cf_idx += 1;
-                    }
-                    out.push(sum);
-                }
-            } else {
-                let mut sorted: Vec<(Date, f64)> = request
-                    .cfads
-                    .iter()
-                    .map(|&(d, m)| (d, m.amount()))
-                    .collect();
-                sorted.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
-                let mut cf_idx = 0usize;
-                for p in projected {
-                    while cf_idx < sorted.len() && sorted[cf_idx].0 <= p.accrual_start {
-                        cf_idx += 1;
-                    }
-                    let mut sum = 0.0_f64;
-                    while cf_idx < sorted.len() && sorted[cf_idx].0 <= p.accrual_end {
-                        sum += sorted[cf_idx].1;
-                        cf_idx += 1;
-                    }
-                    out.push(sum);
-                }
+                return Ok(aggregate_cfads(projected, amounts));
             }
-            Ok(out)
+            let mut sorted: Vec<_> = amounts.collect();
+            sorted.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+            Ok(aggregate_cfads(projected, sorted.into_iter()))
         }
     }
 }
@@ -555,11 +530,8 @@ fn build_diagnostics_from_schedule(
         }
     }
 
-    let mut out_periods = Vec::with_capacity(periods.len());
+    let mut diagnostics = DiagnosticsSummary::with_capacity(periods.len());
     let mut opening = sized_dec;
-    let mut total_cfads = 0.0_f64;
-    let mut total_ds_all = 0.0_f64;
-    let mut min_dscr = f64::INFINITY;
     for p in periods {
         let interest_dec = interest_by_pay_date
             .get(&p.payment_date)
@@ -573,43 +545,18 @@ fn build_diagnostics_from_schedule(
             .get(&p.accrual_end)
             .copied()
             .unwrap_or(Decimal::ZERO);
-        let ds_dec = interest_dec + fee_dec + amort_dec;
         let closing = (opening - amort_dec).max(Decimal::ZERO);
-        let ds_f64 = ds_dec.as_f64();
-        let actual_dscr = if ds_f64 > 1e-12 {
-            let ratio = p.cfads / ds_f64;
-            min_dscr = min_dscr.min(ratio);
-            Some(ratio)
-        } else {
-            None
-        };
-        total_cfads += p.cfads;
-        total_ds_all += ds_f64;
-        out_periods.push(SculptedPeriod {
-            accrual_start: p.accrual_start,
-            accrual_end: p.accrual_end,
-            payment_date: p.payment_date,
-            cfads: Money::from_decimal(f64_to_decimal_model_value(p.cfads)?, ccy),
-            target_dscr: p.target_dscr,
-            actual_dscr,
-            effective_rate: p.rate,
-            year_fraction: p.year_fraction,
-            opening_balance: Money::from_decimal(opening, ccy),
-            interest: Money::from_decimal(interest_dec, ccy),
-            fees: Money::from_decimal(fee_dec, ccy),
-            scheduled_principal: Money::from_decimal(amort_dec, ccy),
-            total_debt_service: Money::from_decimal(ds_dec, ccy),
-            closing_balance: Money::from_decimal(closing, ccy),
-        });
+        diagnostics.push(
+            p,
+            Money::from_decimal(opening, ccy),
+            interest_dec,
+            fee_dec,
+            amort_dec,
+            closing,
+        )?;
         opening = closing;
     }
-
-    Ok(DiagnosticsSummary {
-        periods: out_periods,
-        min_dscr,
-        total_cfads,
-        total_ds_all,
-    })
+    Ok(diagnostics)
 }
 
 fn materialize_sculpted_direct(
@@ -671,15 +618,10 @@ fn materialize_sculpted_direct(
         );
     }
 
-    let mut out_periods = if distinct_pay_dates {
-        Vec::with_capacity(periods.len())
-    } else {
-        Vec::new()
-    };
+    // Tied payment dates require the canonical schedule's per-date totals.
+    let mut diagnostics =
+        distinct_pay_dates.then(|| DiagnosticsSummary::with_capacity(periods.len()));
     let mut opening = sized_dec;
-    let mut total_cfads = 0.0_f64;
-    let mut total_ds_all = 0.0_f64;
-    let mut min_dscr = f64::INFINITY;
 
     for (p, &sched_amort) in periods.iter().zip(period_amort) {
         let mut interest_dec = Decimal::ZERO;
@@ -692,13 +634,7 @@ fn materialize_sculpted_direct(
             let probe_cf = &probe.flows[r.flow_idx];
             let yf = probe_cf.get_accrual_factor();
             let coupon_dec = if let Some(rate_dec) = fixed_rate_dec {
-                let yf_dec = f64_to_decimal(yf)?;
-                opening
-                    .checked_mul(rate_dec)
-                    .and_then(|amt| amt.checked_mul(yf_dec))
-                    .ok_or_else(|| {
-                        Error::Validation("fixed coupon amount exceeds Decimal range".into())
-                    })?
+                checked_fixed_coupon_amount(opening, rate_dec, yf)?
             } else {
                 let all_in_rate = probe_cf.get_rate().unwrap_or(0.0);
                 let total_amount = opening_f64 * yf * all_in_rate;
@@ -710,27 +646,17 @@ fn materialize_sculpted_direct(
                 f64_to_decimal_model_value(total_amount)?
             };
             interest_dec += coupon_dec;
-            let mut cf_params = CashFlowParams::new(
-                probe_cf.get_date(),
-                probe_cf.get_reset_date(),
-                Money::from_decimal(coupon_dec, ccy),
-                probe_cf.get_kind(),
-                yf,
-                probe_cf.get_rate(),
-            );
-            if let Some(acc) = probe_cf.get_accrual() {
-                cf_params = cf_params.with_accrual(acc.clone());
-            }
+            let mut cf_params = CashFlowParams::from(probe_cf);
+            cf_params.amount = Money::from_decimal(coupon_dec, ccy);
             final_flows.push(cf_params.build()?);
         }
 
         let fee_dec = if has_fee {
-            let yf_dec = f64_to_decimal(p.year_fraction)?;
-            let amt = if opening.is_zero() || yf_dec.is_zero() {
-                Decimal::ZERO
-            } else {
-                checked_fee_amount(opening, request.periodic_fee_bp, yf_dec)?
-            };
+            let amt = checked_fee_amount(
+                opening,
+                request.periodic_fee_bp,
+                f64_to_decimal(p.year_fraction)?,
+            )?;
             if !amt.is_zero() {
                 let first_cf = &probe.flows[probe.coupon_refs[p.comp_start_idx].flow_idx];
                 let mut cf_params = CashFlowParams::new(
@@ -774,34 +700,15 @@ fn materialize_sculpted_direct(
             (Decimal::ZERO, opening)
         };
 
-        if distinct_pay_dates {
-            let ds_dec = interest_dec + fee_dec + amort_dec;
-            let ds_f64 = ds_dec.as_f64();
-            let actual_dscr = if ds_f64 > 1e-12 {
-                let ratio = p.cfads / ds_f64;
-                min_dscr = min_dscr.min(ratio);
-                Some(ratio)
-            } else {
-                None
-            };
-            total_cfads += p.cfads;
-            total_ds_all += ds_f64;
-            out_periods.push(SculptedPeriod {
-                accrual_start: p.accrual_start,
-                accrual_end: p.accrual_end,
-                payment_date: p.payment_date,
-                cfads: Money::from_decimal(f64_to_decimal_model_value(p.cfads)?, ccy),
-                target_dscr: p.target_dscr,
-                actual_dscr,
-                effective_rate: p.rate,
-                year_fraction: p.year_fraction,
-                opening_balance: Money::from_decimal(opening, ccy),
-                interest: Money::from_decimal(interest_dec, ccy),
-                fees: Money::from_decimal(fee_dec, ccy),
-                scheduled_principal: Money::from_decimal(amort_dec, ccy),
-                total_debt_service: Money::from_decimal(ds_dec, ccy),
-                closing_balance: Money::from_decimal(closing, ccy),
-            });
+        if let Some(summary) = &mut diagnostics {
+            summary.push(
+                p,
+                Money::from_decimal(opening, ccy),
+                interest_dec,
+                fee_dec,
+                amort_dec,
+                closing,
+            )?;
         }
         opening = closing;
     }
@@ -832,15 +739,9 @@ fn materialize_sculpted_direct(
         probe.meta,
     )?;
 
-    let diag = if distinct_pay_dates {
-        DiagnosticsSummary {
-            periods: out_periods,
-            min_dscr,
-            total_cfads,
-            total_ds_all,
-        }
-    } else {
-        build_diagnostics_from_schedule(&schedule, periods, sized_dec, ccy)?
+    let diag = match diagnostics {
+        Some(summary) => summary,
+        None => build_diagnostics_from_schedule(&schedule, periods, sized_dec, ccy)?,
     };
     Ok((schedule, diag))
 }
@@ -1145,26 +1046,20 @@ pub fn sculpt_debt(
     let mut period_amort = vec![Decimal::ZERO; periods.len()];
     let mut running_amort = Decimal::ZERO;
     for (idx, (&p_f64, period)) in raw_principals.iter().zip(&periods).enumerate() {
-        if Some(idx) == last_pos_idx {
-            let rem = (total_amort_target - running_amort).max(Decimal::ZERO);
-            if rem > Decimal::ZERO {
-                items.push((
-                    period.accrual_end,
-                    Money::from_decimal(rem, request.currency),
-                ));
-                period_amort[idx] = rem;
-                running_amort += rem;
-            }
+        let amount = if Some(idx) == last_pos_idx {
+            total_amort_target - running_amort
         } else if p_f64 > 1e-12 {
-            let p_dec = f64_to_decimal_model_value(p_f64)?.min(total_amort_target - running_amort);
-            if p_dec > Decimal::ZERO {
-                items.push((
-                    period.accrual_end,
-                    Money::from_decimal(p_dec, request.currency),
-                ));
-                period_amort[idx] = p_dec;
-                running_amort += p_dec;
-            }
+            f64_to_decimal_model_value(p_f64)?.min(total_amort_target - running_amort)
+        } else {
+            continue;
+        };
+        if amount > Decimal::ZERO {
+            items.push((
+                period.accrual_end,
+                Money::from_decimal(amount, request.currency),
+            ));
+            period_amort[idx] = amount;
+            running_amort += amount;
         }
     }
 
@@ -1246,7 +1141,7 @@ mod tests {
     use super::*;
     use crate::builder::{FloatingRateSpec, OvernightIndexConstraintApplication, ScheduleParams};
     use crate::sculpting::{SculptingConstraints, TargetDscrSpec};
-    use finstack_quant_core::dates::{BusinessDayConvention, Tenor};
+    use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
     use finstack_quant_core::market_data::scalars::{
         ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };

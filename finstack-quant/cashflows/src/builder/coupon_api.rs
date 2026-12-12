@@ -32,49 +32,31 @@ impl CashFlowBuilder {
         self
     }
 
-    /// Windows `[issue, d1), [d1, d2), …, [dn, maturity)` for dated steps.
-    ///
-    /// Returns `None` when an earlier call already failed, or records an error
-    /// and returns `None` when `dates` are not strictly increasing.
-    fn step_windows(&mut self, method: &str, dates: &[Date]) -> Option<Vec<ProgramWindow>> {
+    // Check the entire program before adding any windows. The builder reports
+    // the first configuration error when the caller builds the schedule.
+    fn valid_step_dates(&mut self, method: &str, dates: impl Iterator<Item = Date>) -> bool {
         if self.pending_error.is_some() {
-            return None;
+            return false;
         }
-        if let Some(w) = dates.windows(2).find(|w| w[0] >= w[1]) {
-            self.record_error(finstack_quant_core::Error::Validation(format!(
-                "{method} dates must be strictly increasing; found {} followed by {}",
-                w[0], w[1]
-            )));
-            return None;
+        let mut previous = None;
+        for date in dates {
+            if let Some(prev) = previous
+                && prev >= date
+            {
+                self.record_error(finstack_quant_core::Error::Validation(format!(
+                    "{method} dates must be strictly increasing; found {prev} followed by {date}"
+                )));
+                return false;
+            }
+            previous = Some(date);
         }
-        let bounds: Vec<WindowBound> = std::iter::once(WindowBound::Issue)
-            .chain(dates.iter().map(|&date| WindowBound::Date(date)))
-            .chain(std::iter::once(WindowBound::Maturity))
-            .collect();
-        Some(
-            bounds
-                .windows(2)
-                .map(|w| ProgramWindow {
-                    start: w[0],
-                    end: w[1],
-                })
-                .collect(),
-        )
+        true
     }
 
     fn push_payment_program(&mut self, window: ProgramWindow, split: CouponType) -> &mut Self {
         self.payment_program
             .push(PaymentProgramPiece { window, split });
         self
-    }
-
-    fn floating_spec_with_margin(
-        spec: &FloatingCouponSpec,
-        spread_bp: Decimal,
-    ) -> FloatingCouponSpec {
-        let mut next = spec.clone();
-        next.rate_spec.spread_bp = spread_bp;
-        next
     }
 
     /// Adds a fixed coupon over the half-open window `[start, end)`.
@@ -374,14 +356,22 @@ impl CashFlowBuilder {
     ///   [window boundaries](CashFlowBuilder#window-boundaries)
     #[must_use = "builder methods should be chained or terminated with .build(...)"]
     pub fn payment_split_program(&mut self, steps: &[(Date, CouponType)]) -> &mut Self {
-        let dates: Vec<Date> = steps.iter().map(|&(date, _)| date).collect();
-        let Some(windows) = self.step_windows("payment_split_program", &dates) else {
+        self.payment_steps(steps.iter().copied())
+    }
+
+    pub(crate) fn payment_steps(
+        &mut self,
+        steps: impl Iterator<Item = (Date, CouponType)> + Clone,
+    ) -> &mut Self {
+        if !self.valid_step_dates("payment_split_program", steps.clone().map(|(date, _)| date)) {
             return self;
-        };
-        // Each step's split runs up to its date; uncovered trailing windows
-        // inherit the base coupon's `coupon_type`.
-        for (window, &(_, split)) in windows.into_iter().zip(steps.iter()) {
-            let _ = self.push_payment_program(window, split);
+        }
+        // Each split ends at its date. The base coupon supplies the trailing split.
+        let mut start = WindowBound::Issue;
+        for (date, split) in steps {
+            let end = WindowBound::Date(date);
+            self.push_payment_program(ProgramWindow { start, end }, split);
+            start = end;
         }
         self
     }
@@ -514,20 +504,35 @@ impl CashFlowBuilder {
         steps: &[(Date, Decimal)],
         base_spec: FloatingCouponSpec,
     ) -> &mut Self {
-        let dates: Vec<Date> = steps.iter().map(|&(date, _)| date).collect();
-        let Some(windows) = self.step_windows("float_margin_steps", &dates) else {
+        self.margin_steps(steps.iter().copied(), base_spec)
+    }
+
+    pub(crate) fn margin_steps(
+        &mut self,
+        steps: impl Iterator<Item = (Date, Decimal)> + Clone,
+        mut spec: FloatingCouponSpec,
+    ) -> &mut Self {
+        if !self.valid_step_dates("float_margin_steps", steps.clone().map(|(date, _)| date)) {
             return self;
-        };
-        // The base spread runs until the first step; each step's spread runs from its date.
-        let spreads = std::iter::once(base_spec.rate_spec.spread_bp)
-            .chain(steps.iter().map(|&(_, spread_bp)| spread_bp));
-        for (window, spread_bp) in windows.into_iter().zip(spreads) {
-            let _ = self.push_coupon_program(
-                window,
-                CouponSpec::Float(Self::floating_spec_with_margin(&base_spec, spread_bp)),
-            );
         }
-        self
+        // Each new spread starts at its date. Move the last spec into the final window.
+        let mut start = WindowBound::Issue;
+        for (date, spread_bp) in steps {
+            let end = WindowBound::Date(date);
+            self.push_coupon_program(
+                ProgramWindow { start, end },
+                CouponSpec::Float(spec.clone()),
+            );
+            start = end;
+            spec.rate_spec.spread_bp = spread_bp;
+        }
+        self.push_coupon_program(
+            ProgramWindow {
+                start,
+                end: WindowBound::Maturity,
+            },
+            CouponSpec::Float(spec),
+        )
     }
 
     /// Convenience: fixed-to-float switch at `switch` date.
@@ -744,53 +749,29 @@ impl CashFlowBuilder {
         self
     }
 
-    /// Adds a single principal event.
-    ///
-    /// `delta` controls the outstanding balance change. The emitted cashflow
-    /// sign is derived from `kind`: `CFKind::Amortization` and
-    /// `CFKind::PrePayment` emit `cash` as a positive repayment, while all
-    /// other kinds emit `-cash` as a borrower draw/notional cashflow.
+    /// Add a draw, repayment, or other principal movement.
     ///
     /// # Arguments
     ///
-    /// * `date` - Economic date on which the principal delta changes interest accrual.
-    /// * `payment_date` - Cash settlement date; scheduled repayments may pay before
-    ///   or after their contractual balance-effective date.
-    /// * `delta` - Signed principal change in currency units; positive funds a draw.
-    /// * `cash` - Optional settlement amount in the same currency. When absent,
-    ///   repayments use `-delta` and draws use `delta` before cashflow sign handling.
-    /// * `kind` - Principal classification controlling settlement sign and validation.
-    ///
-    /// # Sign conventions
-    ///
-    /// * `CFKind::Amortization` (repayment): `delta` must be `<= 0` (the
-    ///   outstanding balance decreases). When `cash` is `None`, it defaults to
-    ///   `-delta` so the emitted flow is a positive cash repayment.
-    /// * `CFKind::Notional` (draw): `delta` must be `>= 0` (the outstanding
-    ///   balance increases). When `cash` is `None`, it defaults to `delta`,
-    ///   emitting a negative funding outflow.
-    /// * Other kinds: no sign requirement; `cash` defaults to `delta`.
+    /// * `spec` - Economic and settlement dates, signed change in outstanding
+    ///   principal, and cashflow kind. Amortization and prepayment use
+    ///   `-delta` as the default cash receipt. Other kinds pay out `delta`.
+    ///   The event may override the cash amount, cap a repayment at the
+    ///   outstanding balance, or select its own prepayment order.
     ///
     /// # Errors
     ///
-    /// Records a pending error — returned by `build(...)` — when:
-    /// * `cash` is provided with a different currency than `delta`, or
-    /// * `delta` violates the sign convention for `kind` (including NaN
-    ///   amounts, which never satisfy either sign requirement).
+    /// The builder defers currency mismatches, positive amortization deltas,
+    /// and negative notional draws until [`Self::build`].
     #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn add_principal_event(
-        &mut self,
-        date: Date,
-        payment_date: Date,
-        delta: Money,
-        cash: Option<Money>,
-        kind: CFKind,
-    ) -> &mut Self {
+    pub fn add_principal_event(&mut self, spec: PrincipalEventSpec) -> &mut Self {
         if self.pending_error.is_some() {
             return self;
         }
-        match kind {
-            CFKind::Amortization if delta.amount() > 0.0 || delta.amount().is_nan() => {
+        let date = spec.date;
+        let delta = spec.delta;
+        match spec.kind {
+            CFKind::Amortization if delta.amount_decimal() > Decimal::ZERO => {
                 self.record_error(finstack_quant_core::Error::Validation(format!(
                     "add_principal_event: CFKind::Amortization requires delta <= 0 \
                      (repayments reduce outstanding), got {} on {date}",
@@ -798,62 +779,9 @@ impl CashFlowBuilder {
                 )));
                 return self;
             }
-            CFKind::Notional if delta.amount() < 0.0 || delta.amount().is_nan() => {
+            CFKind::Notional if delta.amount_decimal() < Decimal::ZERO => {
                 self.record_error(finstack_quant_core::Error::Validation(format!(
                     "add_principal_event: CFKind::Notional requires delta >= 0 \
-                     (draws increase outstanding), got {} on {date}",
-                    delta.amount()
-                )));
-                return self;
-            }
-            _ => {}
-        }
-        let spec = PrincipalEventSpec {
-            date,
-            payment_date,
-            delta,
-            cash,
-            kind,
-            cap_to_outstanding: false,
-            application_order: None,
-        };
-        let cash_leg = spec.resolved_cash();
-        if cash_leg.currency() != delta.currency() {
-            self.record_error(finstack_quant_core::Error::CurrencyMismatch {
-                expected: delta.currency(),
-                actual: cash_leg.currency(),
-            });
-            return self;
-        }
-        self.principal_events.push(spec);
-        self
-    }
-
-    /// Adds a principal event from a complete [`PrincipalEventSpec`], including
-    /// optional live-balance capping via [`PrincipalEventSpec::cap_to_outstanding`].
-    ///
-    /// # Arguments
-    ///
-    /// * `spec` - Complete principal event specification.
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn add_principal_event_spec(&mut self, spec: PrincipalEventSpec) -> &mut Self {
-        if self.pending_error.is_some() {
-            return self;
-        }
-        let date = spec.date;
-        let delta = spec.delta;
-        match spec.kind {
-            CFKind::Amortization if delta.amount() > 0.0 || delta.amount().is_nan() => {
-                self.record_error(finstack_quant_core::Error::Validation(format!(
-                    "add_principal_event_spec: CFKind::Amortization requires delta <= 0 \
-                     (repayments reduce outstanding), got {} on {date}",
-                    delta.amount()
-                )));
-                return self;
-            }
-            CFKind::Notional if delta.amount() < 0.0 || delta.amount().is_nan() => {
-                self.record_error(finstack_quant_core::Error::Validation(format!(
-                    "add_principal_event_spec: CFKind::Notional requires delta >= 0 \
                      (draws increase outstanding), got {} on {date}",
                     delta.amount()
                 )));

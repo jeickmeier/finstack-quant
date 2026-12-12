@@ -1,5 +1,6 @@
 //! Default model specifications for credit instruments.
 
+use super::vectors::{check_unit_vector, vector_at};
 use finstack_quant_core::math::stats::exact::rational_to_f64;
 use num_rational::BigRational;
 
@@ -109,19 +110,6 @@ impl DefaultModelSpec {
     /// - `docs/REFERENCES.md#isda-cds-standard-model`
     /// - `docs/REFERENCES.md#tuckman-serrat-fixed-income`
     pub fn mdr(&self, seasoning_months: u32) -> finstack_quant_core::Result<f64> {
-        if let DefaultModelSpec::Timing {
-            cumulative_default_rate,
-            annual_weights,
-        } = self
-        {
-            return eval_timing_mdr(
-                *cumulative_default_rate,
-                annual_weights,
-                seasoning_months,
-                None,
-            );
-        }
-        self.validate()?;
         self.mdr_impl(seasoning_months, None)
     }
 
@@ -163,19 +151,6 @@ impl DefaultModelSpec {
                 "surviving_balance_fraction ({surviving_balance_fraction}) must be finite and non-negative"
             )));
         }
-        if let DefaultModelSpec::Timing {
-            cumulative_default_rate,
-            annual_weights,
-        } = self
-        {
-            return eval_timing_mdr(
-                *cumulative_default_rate,
-                annual_weights,
-                seasoning_months,
-                Some(surviving_balance_fraction),
-            );
-        }
-        self.validate()?;
         self.mdr_impl(seasoning_months, Some(surviving_balance_fraction))
     }
 
@@ -184,10 +159,14 @@ impl DefaultModelSpec {
         seasoning_months: u32,
         surviving_balance_fraction: Option<f64>,
     ) -> finstack_quant_core::Result<f64> {
-        if seasoning_months == 0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "seasoning_months must be >= 1".to_string(),
-            ));
+        // Timing validates weights while accumulating them, before checking the month.
+        if !matches!(self, Self::Timing { .. }) {
+            self.validate()?;
+            if seasoning_months == 0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "seasoning_months must be >= 1".to_string(),
+                ));
+            }
         }
         let cdr = match self {
             DefaultModelSpec::Constant { cdr } => *cdr,
@@ -215,13 +194,7 @@ impl DefaultModelSpec {
                 base * speed_multiplier
             }
             DefaultModelSpec::Vector { monthly_cdr } => {
-                let Some(last) = monthly_cdr.len().checked_sub(1) else {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "monthly_cdr must hold at least one value".into(),
-                    ));
-                };
-                let index = ((seasoning_months - 1) as usize).min(last);
-                monthly_cdr[index]
+                vector_at(monthly_cdr, seasoning_months, "monthly_cdr")?
             }
             DefaultModelSpec::Timing {
                 cumulative_default_rate,
@@ -317,16 +290,17 @@ impl DefaultModelSpec {
     /// # Errors
     ///
     /// Returns `Error::Validation` for a non-finite or negative constant CDR,
-    /// an invalid SDA multiplier, a vector curve that is empty or holds a
-    /// value outside `[0, 1]`, a cumulative-loss curve that is empty,
+    /// an invalid SDA multiplier, a vector entry outside `[0, 1]`,
+    /// a cumulative-loss curve that is empty,
     /// decreasing, negative, paired with a severity outside `(0, 1]`, or
     /// producing non-finite defaults. A timing curve requires finite nonnegative
     /// weights with a positive total and a lifetime default rate in `[0, 1]`.
+    /// An empty CDR vector passes this check but fails when a month is requested.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         let invalid = |msg: String| finstack_quant_core::Error::Validation(msg);
         match self {
             DefaultModelSpec::Vector { monthly_cdr } => {
-                validate_unit_slice(monthly_cdr, "monthly_cdr")?;
+                check_unit_vector(monthly_cdr, "monthly_cdr")?;
             }
             DefaultModelSpec::CumulativeLoss {
                 cumulative_net_loss_pct,
@@ -520,27 +494,6 @@ impl DefaultModelSpec {
             annual_weights,
         }
     }
-}
-
-#[inline]
-fn validate_unit_slice(values: &[f64], name: &str) -> finstack_quant_core::Result<()> {
-    let mut ok = true;
-    let chunks = values.chunks_exact(4);
-    let rem = chunks.remainder();
-    for chunk in chunks {
-        let b0 = (0.0..=1.0).contains(&chunk[0]);
-        let b1 = (0.0..=1.0).contains(&chunk[1]);
-        let b2 = (0.0..=1.0).contains(&chunk[2]);
-        let b3 = (0.0..=1.0).contains(&chunk[3]);
-        ok &= b0 & b1 & b2 & b3;
-    }
-    for value in rem {
-        ok &= (0.0..=1.0).contains(value);
-    }
-    if !ok {
-        return super::check_unit_vector(values, name);
-    }
-    Ok(())
 }
 
 #[inline]
@@ -1061,6 +1014,18 @@ fn timing_bigint_fallback(
 #[cfg(test)]
 mod tests {
     use super::DefaultModelSpec;
+
+    #[test]
+    fn monthly_rates_check_the_curve_before_the_month() {
+        let vector = DefaultModelSpec::vector(vec![0.01, 0.0, 1.1, 0.1, f64::NAN]);
+        let timing = DefaultModelSpec::timing(0.05, vec![0.0]);
+        for (curve, expected) in [(vector, "monthly_cdr[2]"), (timing, "positive total")] {
+            for rate in [curve.mdr(0), curve.mdr_with_survival(0, 0.5)] {
+                let error = rate.expect_err("invalid curve");
+                assert!(error.to_string().contains(expected), "{error}");
+            }
+        }
+    }
 
     #[test]
     fn cumulative_loss_preserves_defaults_after_par_build() {

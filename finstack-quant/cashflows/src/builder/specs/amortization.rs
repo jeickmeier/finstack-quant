@@ -334,15 +334,44 @@ impl Notional {
     ///
     /// Returns an error if any validation rule is violated.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        self.validate_with_funding(false)
+        self.validate_with_funding(|| false)
+    }
+
+    fn validate_final_notional(
+        &self,
+        rule: &str,
+        target: Money,
+        has_funding_events: impl FnOnce() -> bool,
+    ) -> finstack_quant_core::Result<()> {
+        if target.currency() != self.initial.currency() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{rule} final_notional currency ({}) must match initial currency ({})",
+                target.currency(),
+                self.initial.currency()
+            )));
+        }
+        let amount = target.amount();
+        if !amount.is_finite() || amount < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{rule} final_notional ({amount}) must be finite and non-negative"
+            )));
+        }
+        if amount > self.initial.amount() && !has_funding_events() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{rule} final_notional ({amount}) cannot exceed initial notional ({})",
+                self.initial.amount()
+            )));
+        }
+        Ok(())
     }
 
     /// Validates the notional and amortization spec, optionally permitting
     /// `final_notional > initial` when principal is funded via explicit
     /// `CFKind::Notional` events (such as `TermLoan` and DDTL schedules).
+    /// Only scan for funding when a target exceeds the opening balance.
     pub(crate) fn validate_with_funding(
         &self,
-        has_funding_events: bool,
+        has_funding_events: impl FnOnce() -> bool,
     ) -> finstack_quant_core::Result<()> {
         if !self.initial.amount().is_finite() {
             return Err(finstack_quant_core::Error::Validation(
@@ -360,27 +389,7 @@ impl Notional {
         match &self.amort {
             AmortizationSpec::None => Ok(()),
             AmortizationSpec::LinearTo { final_notional } => {
-                if final_notional.currency() != currency {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "LinearTo final_notional currency ({}) must match initial currency ({})",
-                        final_notional.currency(),
-                        currency
-                    )));
-                }
-                if !final_notional.amount().is_finite() || final_notional.amount() < 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "LinearTo final_notional ({}) must be finite and non-negative",
-                        final_notional.amount()
-                    )));
-                }
-                if !has_funding_events && final_notional.amount() > self.initial.amount() {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "LinearTo final_notional ({}) cannot exceed initial notional ({})",
-                        final_notional.amount(),
-                        self.initial.amount()
-                    )));
-                }
-                Ok(())
+                self.validate_final_notional("LinearTo", *final_notional, has_funding_events)
             }
             AmortizationSpec::StepRemaining { schedule } => {
                 let mut prev_date: Option<Date> = None;
@@ -476,34 +485,13 @@ impl Notional {
                             .into(),
                     ));
                 }
-                if let Some(periods) = amortization_periods
-                    && *periods == 0
-                {
+                if *amortization_periods == Some(0) {
                     return Err(finstack_quant_core::Error::Validation(
                         "LevelPayment amortization_periods must be strictly positive".into(),
                     ));
                 }
                 if let Some(target) = final_notional {
-                    if target.currency() != currency {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "LevelPayment final_notional currency ({}) must match initial currency ({})",
-                            target.currency(),
-                            currency
-                        )));
-                    }
-                    if !target.amount().is_finite() || target.amount() < 0.0 {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "LevelPayment final_notional ({}) must be finite and non-negative",
-                            target.amount()
-                        )));
-                    }
-                    if !has_funding_events && target.amount() > self.initial.amount() {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "LevelPayment final_notional ({}) cannot exceed initial notional ({})",
-                            target.amount(),
-                            self.initial.amount()
-                        )));
-                    }
+                    self.validate_final_notional("LevelPayment", *target, has_funding_events)?;
                 }
                 Ok(())
             }
@@ -540,26 +528,7 @@ impl Notional {
                     ));
                 }
                 if let Some(target) = final_notional {
-                    if target.currency() != currency {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "WeightedSchedule final_notional currency ({}) must match initial currency ({})",
-                            target.currency(),
-                            currency
-                        )));
-                    }
-                    if !target.amount().is_finite() || target.amount() < 0.0 {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "WeightedSchedule final_notional ({}) must be finite and non-negative",
-                            target.amount()
-                        )));
-                    }
-                    if !has_funding_events && target.amount() > self.initial.amount() {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "WeightedSchedule final_notional ({}) cannot exceed initial notional ({})",
-                            target.amount(),
-                            self.initial.amount()
-                        )));
-                    }
+                    self.validate_final_notional("WeightedSchedule", *target, has_funding_events)?;
                 }
                 Ok(())
             }

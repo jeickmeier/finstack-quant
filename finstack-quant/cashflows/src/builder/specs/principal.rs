@@ -92,6 +92,31 @@ pub struct PrincipalEventSpec {
 }
 
 impl PrincipalEventSpec {
+    /// Create an uncapped event with the standard settlement amount and the
+    /// builder's prepayment order. Set `cash`, `cap_to_outstanding`, or
+    /// `application_order` on the result to override those defaults.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Economic date when the change affects interest accrual.
+    /// * `payment_date` - Cash settlement date, which may differ from `date`.
+    /// * `delta` - Signed balance change in the loan currency. Draws increase
+    ///   principal and repayments decrease it.
+    /// * `kind` - Cashflow classification. Amortization and prepayment use
+    ///   `-delta` as the repayment amount. A notional draw pays out `delta`.
+    #[must_use]
+    pub fn new(date: Date, payment_date: Date, delta: Money, kind: CFKind) -> Self {
+        Self {
+            date,
+            payment_date,
+            delta,
+            kind,
+            cash: None,
+            cap_to_outstanding: false,
+            application_order: None,
+        }
+    }
+
     /// Settlement amount before classification-dependent sign handling.
     ///
     /// When `cash` is omitted, amortization and prepayment repayments use

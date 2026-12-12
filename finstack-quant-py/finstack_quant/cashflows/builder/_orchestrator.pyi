@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 from decimal import Decimal
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.core.cashflow import CFKind
+from finstack_quant._wire.cashflows import PrincipalEventSpec
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.cashflows.builder._schedule import CashFlowSchedule
@@ -189,33 +189,25 @@ class CashFlowBuilder(_FactoryOnly):
         """
         ...
 
-    def add_principal_event(
-        self,
-        date: datetime.date,
-        payment_date: datetime.date,
-        delta: Money,
-        kind: CFKind | str,
-        cash: Money | None = None,
-    ) -> CashFlowBuilder:
+    def add_principal_event(self, spec: PrincipalEventSpec) -> CashFlowBuilder:
         """
         Add a single principal event (draw, repayment, or exchange).
 
         Parameters
         ----------
-        date : datetime.date
-            Economic date from which principal changes interest accrual.
-        payment_date : datetime.date
-            Cash settlement date, independently adjusted from the economic date.
-        delta : Money
-            Outstanding delta; sign convention depends on *kind* (e.g.
-            ``CFKind.NOTIONAL`` draws require ``delta >= 0``).
-        kind : CFKind | str
-            Classification for the emitted cashflow. Required; matches the
-            Rust API, which has no default.
-        cash : Money, optional
-            Cash amount before the cashflow kind's sign handling. When omitted,
-            defaults to ``-delta`` for amortization and ``delta`` for draws;
-            emitted settlement cash then follows the kind's sign convention.
+        spec : PrincipalEventSpec
+            A dict with the economic ``date``, settlement ``payment_date``,
+            flow ``kind`` and signed balance change ``delta``. Dates accept
+            ``datetime.date`` or ISO strings. Use ``Money`` or its wire dict
+            in the principal currency, positive for draws and negative for
+            repayments. Before settlement sign handling, ``cash`` defaults
+            to ``-delta`` for ``"amortization"`` and ``"pre_payment"`` and
+            to ``delta`` otherwise.
+
+            Set ``cap_to_outstanding`` (default ``False``) to limit a repayment
+            and its cash leg to the outstanding balance. For ``"pre_payment"``,
+            ``application_order`` overrides the builder's order with
+            ``"inverse_order"``, ``"pro_rata"`` or ``"forward_order"``.
 
         Returns
         -------
@@ -225,9 +217,12 @@ class CashFlowBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If *delta* violates the sign convention for *kind*, or *cash*
-            is supplied in a different currency than *delta*. The error is
-            deferred and raised from :meth:`build`.
+            If the event is malformed or contains unknown fields. At
+            :meth:`build`, the builder rejects positive amortization deltas,
+            negative notional draws, currency mismatches and negative closing
+            balances.
+        TypeError
+            If a field cannot be converted to its wire representation.
         """
         ...
 
@@ -439,8 +434,9 @@ class CashFlowBuilder(_FactoryOnly):
         Parameters
         ----------
         steps : list[tuple[datetime.date, CouponType]]
-            Ordered ``(end_date, split)`` pairs: each split applies up to (not
-            including) its date, and periods after the last step pay cash.
+            Each ``(end_date, split)`` pair applies up to its exclusive end
+            date. Periods after the last step inherit the base coupon's
+            payment type.
             Step dates cut the coupon horizon; see the window-boundary rule
             on :class:`CashFlowBuilder`.
 
