@@ -1,0 +1,67 @@
+{
+  "taxonomy": "corporate",
+  "scale": 1000,
+  "currency": "USD",
+  "dash": "zero",
+  "sections": {
+    "Condensed Consolidated Statements of Operations": "income",
+    "Condensed Consolidated Balance Sheets": "balance",
+    "Condensed Consolidated Statements of Cash Flows": "cash_flow",
+    "Key metrics": "metrics"
+  },
+  "columns": [
+    { "header": "Q2 2025", "period": "2025Q2" },
+    { "header": "Q2 2024", "period": "2024Q2" },
+    { "header": "% change", "ignore": "a comparison, not a period" },
+    { "header": "6M 2025", "period": "2025Q2", "basis": "ytd" },
+    { "header": "LTM Jun-25", "period": "2025Q2", "basis": "ltm" },
+    { "header": "June 30, 2025", "period": "2025Q2" },
+    { "header": "December 31, 2024", "period": "2024Q4" },
+    { "header": "Six months ended June 30, 2025", "period": "2025Q2", "basis": "ytd" },
+    { "header": "Six months ended June 30, 2024", "period": "2024Q2", "basis": "ytd" }
+  ],
+  "rows": [
+    { "source": "Revenue", "section": "income", "to": "revenue" },
+    { "source": "Cost of sales", "section": "income", "to": "cogs", "sign": -1 },
+    { "source": "Gross profit", "section": "income", "to": "gross_profit" },
+    { "source": "Selling, general and administrative", "section": "income", "to": "opex", "sign": -1 },
+    { "source": "Research and development", "section": "income", "to": "opex", "sign": -1 },
+    { "source": "Other", "section": "income", "to": "opex", "sign": -1 },
+    { "source": "Operating income", "section": "income", "to": "operating_income" },
+    { "source": "Interest expense", "section": "income", "to": "interest_expense", "sign": -1 },
+    { "source": "Other", "section": "income", "occurrence": 2, "kind": "flow" },
+    { "source": "Income before taxes", "section": "income", "to": "ebt" },
+    { "source": "Income tax expense", "section": "income", "to": "tax_expense", "sign": -1 },
+    { "source": "Net income", "section": "income", "to": "net_income" },
+    { "source": "Gross margin", "section": "income", "kind": "stock", "scale": 1, "unit": "scalar" },
+    { "source": "Headcount (period end)", "section": "income", "kind": "stock", "scale": 1, "unit": "scalar" },
+
+    { "source": "Cash and cash equivalents", "section": "balance", "to": "cash" },
+    { "source": "Accounts receivable, net", "section": "balance", "to": "accounts_receivable" },
+    { "source": "Inventories", "section": "balance", "to": "inventory" },
+    { "source": "Total current assets", "section": "balance", "to": "current_assets" },
+    { "source": "Property and equipment, net", "section": "balance", "to": "ppe" },
+    { "source": "Total assets", "section": "balance", "to": "total_assets" },
+    { "source": "Accounts payable", "section": "balance", "to": "accounts_payable" },
+    { "source": "Current portion of long-term debt", "section": "balance", "to": "total_debt" },
+    { "source": "Long-term debt", "section": "balance", "to": "total_debt" },
+    { "source": "Total liabilities", "section": "balance", "to": "total_liabilities" },
+    { "source": "Total equity", "section": "balance", "to": "total_equity" },
+    { "source": "Total liabilities and equity", "section": "balance", "kind": "stock" },
+
+    { "source": "Net income", "section": "cash_flow", "ignore": "repeats the income statement" },
+    { "source": "Depreciation and amortization", "section": "cash_flow", "to": "depreciation_amortization" },
+    { "source": "Changes in working capital", "section": "cash_flow", "to": "change_in_working_capital" },
+    { "source": "Net cash provided by operating activities", "section": "cash_flow", "to": "cfo" },
+    { "source": "Capital expenditures", "section": "cash_flow", "to": "capex", "sign": -1 },
+    { "source": "Net cash used in investing activities", "section": "cash_flow", "to": "cfi" },
+    { "source": "Repayment of long-term debt", "section": "cash_flow", "kind": "flow" },
+    { "source": "Dividends paid", "section": "cash_flow", "to": "dividends", "sign": -1 },
+    { "source": "Net cash used in financing activities", "section": "cash_flow", "to": "cff" },
+    { "source": "Net increase in cash", "section": "cash_flow", "to": "net_change_in_cash" },
+
+    { "source": "Adjusted EBITDA", "section": "metrics", "to": "ebitda" },
+    { "source": "Adjusted EBITDA margin", "section": "metrics", "kind": "stock", "scale": 1, "unit": "scalar" },
+    { "source": "Net leverage", "section": "metrics", "ignore": "a multiple, written 4.3x" }
+  ]
+}

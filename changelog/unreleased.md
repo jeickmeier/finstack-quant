@@ -5,24 +5,38 @@
 ### Import a borrower's statements through a source mapping
 
 - New `statements::source`. `SourceTable` holds a borrower's statements as
-  reported: sections of column headers and labelled rows of numbers
-  (`SourceTable::from_rows`, `append`). `SourceMapping` is the saved record
-  of how that layout maps onto a taxonomy: the period of each column, and for
-  each row a standard item, a kind for a row kept unmapped, or a reason to
-  ignore it, with an explicit scale and sign, and a `scalar` unit for a row
-  that is not money. Schemas
+  reported: sections of column headers and labelled rows of cells.
+  `SourceTable::from_markdown` reads the pipe tables a document parser emits
+  and keeps every cell as text; `from_rows` takes a numeric table; `append`
+  combines sections. `SourceMapping` is the saved record of how that layout
+  maps onto a taxonomy: a short name for each section, the period of each
+  column or a reason to ignore it, and for each row a standard item, a kind
+  for a row kept unmapped, or a reason to ignore it, with an explicit scale
+  and sign, and a `scalar` unit for a row that is not money. Schemas
   `statements/1/source_table.schema.json` and `source_mapping.schema.json`.
+- Text cells are read strictly when a mapping is applied, in the mapping's
+  `number_format`: parentheses and minus signs, currency marks, `n/a`, and a
+  lone dash that is `zero` or `missing` as the mapping's `dash` states (no
+  default). `12.3%` is `0.123`, unscaled, on a `scalar` row only. Any other
+  text rejects the import and names the cell.
+- A column is named by its header, or by position for a header that is blank
+  or repeats. Its `basis` is `period`, `ytd` or `ltm`: a cumulative column is
+  imported on the sibling node `src.<section>.<label>.ytd` or `.ltm` at the
+  period it ends on, beside the discrete series.
+- Row labels and column headers compare ignoring case, punctuation, spacing
+  and footnote marks (`taxonomy::fold_label` now drops `(1)`, `[a]`, `¹` and
+  `<sup>` marks).
 - `ModelBuilder::import_mapped(&source, &mapping)` applies one to the other.
   Each imported row becomes a value node `src.<section>.<label>` with the borrower's
   label and position; each mapped item becomes a formula over its rows, and
   `coalesce(<rows>, <derivation>)` when the item is also derivable, so a
   reported subtotal is used where it exists and the derivation fills the
-  other periods. Every column and row must be covered, and one error lists
-  every problem.
-- Python `statements.SourceTable` (`from_rows`, `from_dataframe`, `append`),
-  `statements.SourceMapping` and `ModelBuilder.import_mapped`; WASM
-  `statements.sourceTableFromRows`, `sourceTableAppend` and
-  `ModelBuilder.importMapped`.
+  other periods. Every column and row that holds a cell must be covered, and
+  one error lists every problem.
+- Python `statements.SourceTable` (`from_markdown`, `from_rows`,
+  `from_dataframe`, `append`), `statements.SourceMapping` and
+  `ModelBuilder.import_mapped`; WASM `statements.sourceTableFromMarkdown`,
+  `sourceTableFromRows`, `sourceTableAppend` and `ModelBuilder.importMapped`.
 - A taxonomy derivation is no longer attached where it would read its own
   item through the model's formulas (a model that defines `ebit` from
   `ebitda` no longer gets `ebitda` derived from `ebit`).

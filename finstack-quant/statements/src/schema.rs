@@ -231,7 +231,8 @@ fn metric_registry_examples() -> finstack_quant_core::Result<Vec<Value>> {
     )
 }
 
-/// One income-statement section in thousands, with a missing cell.
+/// One income-statement section in thousands from a numeric frame, with a
+/// missing cell, and one section of text cells as a parsed document has them.
 fn source_table_examples() -> finstack_quant_core::Result<Vec<Value>> {
     finstack_quant_core::schema::example_from_json::<SourceTable>(serde_json::json!({
         "sections": [{
@@ -241,6 +242,14 @@ fn source_table_examples() -> finstack_quant_core::Result<Vec<Value>> {
                 { "label": "Total net sales", "cells": [1100.0, 1200.0] },
                 { "label": "Product costs", "cells": [-640.0, -700.0] },
                 { "label": "Adjusted EBITDA", "cells": [null, 310.0] }
+            ]
+        }, {
+            "id": "Consolidated Balance Sheets",
+            "headers": ["June 30, 2025", "December 31, 2024"],
+            "rows": [
+                { "label": "Current assets:", "cells": [null, null] },
+                { "label": "Cash and cash equivalents", "cells": ["$ 420", "$ 380"] },
+                { "label": "Bank overdraft", "cells": ["(12)", "-"] }
             ]
         }]
     }))
@@ -252,7 +261,15 @@ fn source_mapping_examples() -> finstack_quant_core::Result<Vec<Value>> {
         "taxonomy": "corporate",
         "scale": 1000.0,
         "currency": "USD",
-        "periods": { "FY2023": "2023", "FY2024": "2024" },
+        "dash": "zero",
+        "sections": { "Consolidated Statements of Operations": "income" },
+        "columns": [
+            { "header": "FY2023", "period": "2023" },
+            { "header": "FY2024", "period": "2024" },
+            { "header": "% change", "ignore": "a comparison, not a period" },
+            { "header": "LTM Jun-25", "period": "2025Q2", "basis": "ltm" },
+            { "section": "income", "column": 5, "period": "2025Q2" }
+        ],
         "rows": [
             { "source": "Total net sales", "section": "income", "to": "revenue" },
             { "source": "Product costs", "section": "income", "to": "cogs", "sign": -1 },

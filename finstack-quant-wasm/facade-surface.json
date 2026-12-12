@@ -3985,6 +3985,7 @@
       "rollupSpecDeclaredMethods",
       "schema",
       "sourceTableAppend",
+      "sourceTableFromMarkdown",
       "sourceTableFromRows",
       "statementResultAllPeriods",
       "statementResultGet",
@@ -4164,6 +4165,9 @@
     "kind": "function"
   },
   "statements.sourceTableFromRows": {
+    "kind": "function"
+  },
+  "statements.sourceTableFromMarkdown": {
     "kind": "function"
   },
   "statements.sourceTableAppend": {

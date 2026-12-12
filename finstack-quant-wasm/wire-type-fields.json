@@ -1415,6 +1415,7 @@
   "CollateralPiece": ["book_value", "collateral_type", "haircut"],
   "CollateralSpec": ["collateral_type", "instrument_id", "market_value_id", "quantity"],
   "CollateralType": [],
+  "ColumnBasis": [],
   "CommitmentFeeBase": [],
   "CommitmentStep": ["amount", "date", "reduction_fee_bp"],
   "CommodityAsianOption": [
@@ -2152,6 +2153,7 @@
   "CurvePctParams": ["curve", "max", "min", "start"],
   "CurveState": ["id", "type"],
   "CurveType": [],
+  "DashMeaning": [],
   "DateRange": ["end", "start"],
   "DateWire": [],
   "DatedCashflow": ["amount", "date"],
@@ -4119,6 +4121,7 @@
   "ManagementFeeBase": [],
   "ManagementFeeSpec": ["base", "rate"],
   "ManagementFeeType": [],
+  "MappedColumn": ["basis", "column", "header", "ignore", "period", "section"],
   "MappedRow": ["ignore", "kind", "occurrence", "scale", "section", "sign", "source", "to", "unit"],
   "MappingRule": ["attribute_filter", "dependency_filter", "factor_id"],
   "MarginCall": [
@@ -4617,6 +4620,7 @@
   "Notional": ["amort", "initial"],
   "NotionalExchange": [],
   "NsVariant": [],
+  "NumberFormat": [],
   "NumericArray": [],
   "NumericMatrix": [],
   "OasConfig": [
@@ -6157,8 +6161,18 @@
   "SnowballVariant": [],
   "SolverConfig": ["max_iterations", "tolerance"],
   "SolverMethod": [],
+  "SourceCell": [],
   "SourceLine": ["credit_part", "rates_part", "total"],
-  "SourceMapping": ["currency", "periods", "rows", "scale", "taxonomy"],
+  "SourceMapping": [
+    "columns",
+    "currency",
+    "dash",
+    "number_format",
+    "rows",
+    "scale",
+    "sections",
+    "taxonomy"
+  ],
   "SourceRow": ["cells", "label"],
   "SourceSection": ["headers", "id", "rows"],
   "SourceTable": ["sections"],

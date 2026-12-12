@@ -55,6 +55,15 @@ impl PySourceTable {
             .map_err(statements_to_py)
     }
 
+    #[doc = pydoc!("finstack_quant.statements._source", "SourceTable.from_markdown")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(text)")]
+    fn from_markdown(text: &str) -> PyResult<Self> {
+        SourceTable::from_markdown(text)
+            .map(|inner| Self { inner })
+            .map_err(statements_to_py)
+    }
+
     #[doc = pydoc!("finstack_quant.statements._source", "SourceTable.from_dataframe")]
     #[staticmethod]
     #[pyo3(signature = (df, section, label_column=None))]
@@ -138,7 +147,8 @@ serde_getters!(
     ) | s
         | {
             currency = &s.inner.currency;
-            periods = &s.inner.periods;
+            sections = &s.inner.sections;
+            columns = &s.inner.columns;
             rows = &s.inner.rows;
         }
 );

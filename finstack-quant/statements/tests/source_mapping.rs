@@ -52,7 +52,8 @@ fn income() -> SourceTable {
 fn income_mapping(extra: &str) -> SourceMapping {
     SourceMapping::from_json_str(&format!(
         r#"{{ "taxonomy": "corporate", "scale": 1000, {extra}
-              "periods": {{ "Q1 25": "2025Q1", "Q2 25": "2025Q2" }},
+              "columns": [ {{ "header": "Q1 25", "period": "2025Q1" }},
+                           {{ "header": "Q2 25", "period": "2025Q2" }} ],
               "rows": [
                 {{ "source": "Total net sales", "section": "income", "to": "revenue" }},
                 {{ "source": "Product costs", "section": "income", "to": "cogs", "sign": -1 }},
@@ -209,7 +210,8 @@ fn a_borrower_without_a_cost_split_builds_and_gets_leverage() {
     .expect("distinct sections");
     let mapping = SourceMapping::from_json_str(
         r#"{ "taxonomy": "corporate", "currency": "USD",
-             "periods": { "Q1": "2025Q1", "Q2": "2025Q2", "Q3": "2025Q3", "Q4": "2025Q4" },
+             "columns": [ { "header": "Q1", "period": "2025Q1" }, { "header": "Q2", "period": "2025Q2" },
+                          { "header": "Q3", "period": "2025Q3" }, { "header": "Q4", "period": "2025Q4" } ],
              "rows": [
                { "source": "ebitda", "section": "income", "to": "ebitda" },
                { "source": "D & A", "section": "income", "to": "depreciation_amortization" },
@@ -283,7 +285,7 @@ fn one_label_in_two_sections_is_two_nodes() {
         )
         .expect("distinct sections");
     let mapping = SourceMapping::from_json_str(
-        r#"{ "taxonomy": "corporate", "periods": { "Q1 25": "2025Q1" },
+        r#"{ "taxonomy": "corporate", "columns": [ { "header": "Q1 25", "period": "2025Q1" } ],
              "rows": [
                { "source": "Other", "section": "income", "kind": "flow" },
                { "source": "Other", "section": "Balance Sheet", "kind": "stock" } ] }"#,
@@ -378,7 +380,7 @@ fn an_import_lists_every_problem_and_changes_nothing() {
     mapping.rows.pop();
     mapping.rows.extend(
         SourceMapping::from_json_str(
-            r#"{ "taxonomy": "corporate", "periods": { "FY24": "2024" },
+            r#"{ "taxonomy": "corporate", "columns": [ { "header": "FY24", "period": "2024" } ],
                  "rows": [
                    { "source": "Total net sales", "section": "notes", "kind": "flow" },
                    { "source": "Other", "section": "notes", "kind": "flow" },
@@ -389,9 +391,15 @@ fn an_import_lists_every_problem_and_changes_nothing() {
         .expect("mapping")
         .rows,
     );
-    mapping
-        .periods
-        .insert("FY24".to_string(), "2024".to_string());
+    mapping.columns.extend(
+        SourceMapping::from_json_str(
+            r#"{ "taxonomy": "corporate", "rows": [],
+                 "columns": [ { "header": "FY24", "period": "2024" },
+                              { "header": "Budget", "ignore": "not reported" } ] }"#,
+        )
+        .expect("mapping")
+        .columns,
+    );
 
     let mut builder = builder();
     builder.value_scalar("cash", &[(quarter(1), 5.0)]);
@@ -402,7 +410,8 @@ fn an_import_lists_every_problem_and_changes_nothing() {
     for message in [
         "'Total net sales' (section 'income') maps to 'turnover', which is not an item",
         "source row 'Memo: bookings' (section 'income') is not in the mapping",
-        "column 'FY24' maps to 2024, which is not in the model timeline",
+        "column 1 'FY24' (section 'notes') maps to 2024, which is not in the model timeline",
+        "mapping column 'Budget' is not in the source table",
         "rows 'Other' (section 'notes', occurrence 2) and 'Other 2' (section 'notes') would \
          both be node 'src.notes.other_2'",
         "mapping row 'Gone' (section 'notes') is not in the source table",
@@ -430,7 +439,7 @@ fn an_import_needs_the_mapping_s_taxonomy_and_one_import_per_item() {
     let again = SourceTable::from_rows("restated", &["Q1 25"], &[("Revenues", vec![Some(1.0)])])
         .expect("table");
     let mapping = SourceMapping::from_json_str(
-        r#"{ "taxonomy": "corporate", "periods": { "Q1 25": "2025Q1" },
+        r#"{ "taxonomy": "corporate", "columns": [ { "header": "Q1 25", "period": "2025Q1" } ],
              "rows": [{ "source": "Revenues", "section": "restated", "to": "revenue" }] }"#,
     )
     .expect("mapping");
@@ -461,7 +470,8 @@ fn repeated_labels_other_scripts_and_blank_cells_import_as_stated() {
     .expect("valid table");
     let mapping = SourceMapping::from_json_str(
         r#"{ "taxonomy": "corporate",
-             "periods": { "Q1 25": "2025Q1", "Q2 25": "2025Q2" },
+             "columns": [ { "header": "Q1 25", "period": "2025Q1" },
+                          { "header": "Q2 25", "period": "2025Q2" } ],
              "rows": [
                { "source": "Umsatzerlöse", "section": "income", "to": "revenue" },
                { "source": "Other", "section": "income", "to": "cogs", "sign": -1 },

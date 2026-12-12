@@ -209,6 +209,13 @@ A borrower reports under its own labels, in its own units and signs.
 `source::SourceMapping` is the saved record of how that layout maps onto the
 taxonomy; `ModelBuilder::import_mapped` applies one to the other.
 
+A table comes from one of two readers. Neither reads a number's meaning.
+
+| Input | Reader | Cells |
+| --- | --- | --- |
+| The markdown a document parser emits | `SourceTable::from_markdown(text)` | Text, read strictly when the mapping is applied |
+| A numeric table (a CSV read by the host) | `SourceTable::from_rows`; Python `SourceTable.from_dataframe` | Numbers, taken as they are |
+
 ```rust
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::source::{SourceMapping, SourceTable};
@@ -216,23 +223,27 @@ use finstack_quant_statements::taxonomy::Taxonomy;
 use finstack_quant_statements::types::FinancialModelSpec;
 
 fn borrower_model() -> finstack_quant_statements::Result<FinancialModelSpec> {
-    let source = SourceTable::from_rows(
-        "income",
-        &["Q1 25"],
-        &[
-            ("Total net sales", vec![Some(1200.0)]),
-            ("Product costs", vec![Some(-700.0)]),
-        ],
+    let source = SourceTable::from_markdown(
+        "## Consolidated Statements of Operations\n\
+         | $ in thousands | Q1 25 | Q1 24 | % change | LTM Mar-25 |\n\
+         | --- | ---: | ---: | ---: | ---: |\n\
+         | **Total net sales** | 1,200 | 1,100 | 9.1% | 4,650 |\n\
+         | Product costs | (700) | - | n/m | (2,700) |\n",
     )?;
     let mapping = SourceMapping::from_json_str(
-        r#"{ "taxonomy": "corporate", "scale": 1000, "currency": "USD",
-             "periods": { "Q1 25": "2025Q1" },
+        r#"{ "taxonomy": "corporate", "scale": 1000, "currency": "USD", "dash": "missing",
+             "sections": { "Consolidated Statements of Operations": "income" },
+             "columns": [
+               { "header": "Q1 25", "period": "2025Q1" },
+               { "header": "Q1 24", "period": "2024Q1" },
+               { "header": "% change", "ignore": "a comparison, not a period" },
+               { "header": "LTM Mar-25", "period": "2025Q1", "basis": "ltm" } ],
              "rows": [
                { "source": "Total net sales", "section": "income", "to": "revenue" },
                { "source": "Product costs", "section": "income", "to": "cogs", "sign": -1 } ] }"#,
     )?;
     let mut builder = ModelBuilder::new("borrower");
-    builder.periods("2025Q1..Q4", Some("2025Q1"))?;
+    builder.periods("2024Q1..2025Q4", Some("2025Q1"))?;
     builder.taxonomy(Taxonomy::load("corporate")?)?;
     builder.import_mapped(&source, &mapping)?;
     builder.build()
@@ -251,10 +262,34 @@ fn borrower_model() -> finstack_quant_statements::Result<FinancialModelSpec> {
   `coalesce(<its rows>, <derivation>)`: the reported figure in every period
   that has one, the derivation in the rest, such as forecast periods. The
   derivation is attached only when the finished model has all its inputs.
-- Every column and every row must be covered: a row is mapped (`to`), kept as
-  an unmapped line with a stated `kind`, or ignored with a reason. Scale, sign
-  and periods are stated in the mapping and never inferred. The import is
-  atomic and reports every problem in one error.
+- Every column and every row that holds a cell must be covered. A column is
+  a `period` or ignored with a reason; a row is mapped (`to`), kept as an
+  unmapped line with a stated `kind`, or ignored with a reason. A heading row
+  with no figures needs no entry. Scale, sign, periods, number format and the
+  meaning of a dash are stated in the mapping and never inferred. The import
+  is atomic and reports every problem in one error.
+- A markdown section takes the heading above its table as its id, or
+  `table_<n>` without one; `sections` in the mapping gives it a short name,
+  which the rows, the columns and the node ids use.
+- A column is named by its header (compared ignoring case, punctuation and
+  spacing, for every section unless the entry gives one) or, for a header
+  that is blank or repeats, by `section` and `column` position.
+- A row is found by its label ignoring case, punctuation, spacing and
+  footnote marks (`"Revenue (1)"`, `"Revenue¹"`), and by `occurrence` for a
+  label the section repeats.
+- A text cell is read strictly, in the mapping's `number_format`
+  (`comma_dot` for `1,234.56`, the default; `dot_comma` for `1.234,56`;
+  `space_comma` for `1 234,56`): a number with an optional
+  currency mark and a sign written as a minus or as parentheses; an empty
+  cell or `n/a` is missing; a lone dash is `zero` or `missing` as the
+  mapping's `dash` states, with no default. `12.3%` is the fraction `0.123`,
+  is never scaled, and is accepted only on a `"unit": "scalar"` row. Any
+  other text rejects the import and names the cell. The cells of an ignored
+  row or column are not read.
+- A column with the basis `ytd` or `ltm` is kept beside the discrete series,
+  on the sibling node `src.<section>.<label>.ytd` or `.ltm` at the period the
+  column ends on. A row reported only that way has no discrete figure; the
+  item it maps to is unavailable until a discrete series is supplied.
 - With a `currency`, every row is money in it; a row that is not money
   (headcount, a share count) states `"unit": "scalar"`.
 

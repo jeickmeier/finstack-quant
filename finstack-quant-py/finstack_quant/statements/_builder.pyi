@@ -857,6 +857,12 @@ class ModelBuilder:
         ``meta["source"]``. The reported sign stays on the ``src.*`` node; the
         mapping's ``sign`` is applied where the row enters its item.
 
+        A column the mapping gives the basis ``"ytd"`` or ``"ltm"`` does not
+        enter that series. Its figures land on a sibling value node,
+        ``src.<section>.<label>.ytd`` or ``.ltm``, at the period the column
+        ends on. A row reported only in such columns still has its
+        ``src.<section>.<label>`` node, with no observation.
+
         Every mapped standard item becomes, at :meth:`build`, a formula over
         its rows (``cogs = -src.income.product_costs - src.income.service_costs``); a
         period in which one of those rows is blank has no sum, never a
@@ -873,12 +879,17 @@ class ModelBuilder:
         Parameters
         ----------
         source:
-            The reported document. Every column header and every row must be
-            covered by ``mapping``; nothing is dropped silently.
+            The reported document. Every column and every row that holds a
+            cell must be covered by ``mapping``; nothing is dropped silently.
+            A heading row or spacer column with no cell needs no entry.
+            Numeric cells are taken as they are; text cells, from
+            :meth:`SourceTable.from_markdown`, are read strictly in the
+            mapping's number format.
         mapping:
             Period of each column, and for each row its standard item, a
             kind for a row kept unmapped, or a reason to ignore it. Its
-            taxonomy must be the builder's.
+            taxonomy must be the builder's. :class:`SourceMapping` describes
+            how a text cell is read.
 
         Returns
         -------
@@ -889,13 +900,19 @@ class ModelBuilder:
         ------
         ValueError
             If the timeline is not set or the builder was consumed. Otherwise
-            one error lists every problem: no taxonomy or a different one, a
-            column with no period, a period outside the timeline or used by
-            two columns of one section, a source row the mapping does not
-            list, a mapping row the table does not have, a target that is
-            not a taxonomy item, two rows with one ``src.*`` id, a ``src.*``
-            id the model already defines, or an item an earlier import
-            already mapped. Rejected input leaves the builder unchanged.
+            one error lists every problem: no taxonomy or a different one; a
+            section name the table does not have, or two sections with one
+            name; a column that holds a cell and has no entry, a header
+            entry that names two columns of one section, a column entry the
+            table does not have, a period outside the timeline, or two
+            columns of one section with one period and basis; a source row
+            that holds a cell and is not listed, a mapping row the table
+            does not have, or a target that is not a taxonomy item; a text
+            cell that is not a number, a dash when the mapping states no
+            ``dash``, or a percentage on a row that is not ``scalar``; two
+            rows with one ``src.*`` id, a ``src.*`` id the model already
+            defines, or an item an earlier import already mapped. Rejected
+            input leaves the builder unchanged.
         """
         ...
 

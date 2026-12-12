@@ -138,22 +138,64 @@ pub enum NormalSign {
     Either,
 }
 
-/// Fold a source label for comparison with taxonomy aliases.
+/// Fold a source label for comparison with taxonomy aliases and with other
+/// source labels.
 ///
-/// Lowercases the label, turns every character that is not a letter or a
-/// digit into a space, and collapses runs of spaces. `"Rev."`, `"REV"` and
-/// `" rev "` all fold to `"rev"`; `"D&A"` folds to `"d a"`.
+/// Drops footnote marks, lowercases the label, turns every character that is
+/// not a letter or a digit into a space, and collapses runs of spaces.
+/// `"Rev."`, `"REV"` and `" rev "` all fold to `"rev"`; `"D&A"` folds to
+/// `"d a"`; `"Revenue (1)"`, `"Revenue¹"` and `"Revenue [a]"` fold to
+/// `"revenue"`.
+///
+/// A footnote mark is a superscript digit, a `<sup>` element, or a trailing
+/// `(n)`, `[n]` or `[^n]` where `n` is one or two digits or one letter. A
+/// label that is nothing but such a mark keeps it.
 ///
 /// # Arguments
 ///
 /// * `label` - A line-item label as a borrower or an alias list writes it.
 pub fn fold_label(label: &str) -> String {
-    let lowered: String = label
+    let lowered: String = without_footnote_marks(label)
         .chars()
         .flat_map(char::to_lowercase)
         .map(|c| if c.is_alphanumeric() { c } else { ' ' })
         .collect();
     lowered.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `label` without its footnote marks, as [`fold_label`] defines them.
+fn without_footnote_marks(label: &str) -> String {
+    const SUPERSCRIPTS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+    let mut text: String = label
+        .chars()
+        .filter(|c| !SUPERSCRIPTS.contains(c))
+        .collect();
+    while let Some(start) = text.find("<sup>") {
+        let Some(length) = text[start..].find("</sup>") else {
+            break;
+        };
+        text.replace_range(start..start + length + "</sup>".len(), "");
+    }
+    loop {
+        let trimmed = text.trim_end();
+        let mark = [('(', ')'), ('[', ']')]
+            .into_iter()
+            .find_map(|(open, close)| {
+                let body = trimmed.strip_suffix(close)?;
+                let start = body.rfind(open)?;
+                let inner = body[start + 1..].trim_start_matches('^');
+                let is_mark = match inner.len() {
+                    1 => inner.chars().all(|c| c.is_ascii_alphanumeric()),
+                    2 => inner.chars().all(|c| c.is_ascii_digit()),
+                    _ => false,
+                };
+                (is_mark && !body[..start].trim().is_empty()).then_some(start)
+            });
+        match mark {
+            Some(start) => text.truncate(start),
+            None => return text,
+        }
+    }
 }
 
 impl Taxonomy {
@@ -384,6 +426,22 @@ mod tests {
         assert_eq!(fold_label("Total  Net-Sales"), "total net sales");
         assert_eq!(fold_label("D&A"), "d a");
         assert_eq!(fold_label("—"), "");
+        for label in [
+            "Revenue (1)",
+            "Revenue¹",
+            "Revenue [a]",
+            "Revenue[^2]",
+            "Revenue<sup>3</sup>",
+            "Revenue (1)(2)",
+            "Revenue (12) [b]",
+        ] {
+            assert_eq!(fold_label(label), "revenue", "{label}");
+        }
+        // Not footnote marks: longer text in brackets, or nothing before it.
+        assert_eq!(fold_label("Loans (net)"), "loans net");
+        assert_eq!(fold_label("Tranche (AB)"), "tranche ab");
+        assert_eq!(fold_label("Notes (123)"), "notes 123");
+        assert_eq!(fold_label("(1)"), "1");
     }
 
     #[test]

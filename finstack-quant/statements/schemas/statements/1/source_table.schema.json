@@ -1,22 +1,39 @@
 {
   "$defs": {
+    "SourceCell": {
+      "anyOf": [
+        {
+          "description": "A figure a host has already read, from a numeric frame. A zero is a\nknown zero.",
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "description": "The cell as a parsed document writes it (`\"(1,234)\"`, `\"12.3%\"`,\n`\"-\"`). It is read when a mapping is applied, in the mapping's number\nformat.",
+          "type": "string"
+        }
+      ],
+      "description": "One reported cell."
+    },
     "SourceRow": {
       "additionalProperties": false,
       "description": "One reported row.",
       "properties": {
         "cells": {
-          "description": "One cell per header, in header order, in the document's own units and\nsigns. `null` is a missing observation; a zero is a known zero.",
+          "description": "One cell per header, in header order, in the document's own units and\nsigns. `null` is an empty cell: a missing observation.",
           "items": {
-            "format": "double",
-            "type": [
-              "number",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SourceCell"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "type": "array"
         },
         "label": {
-          "description": "The borrower's label, as reported.",
+          "description": "The borrower's label, as reported. A parsed document may leave it\nblank.",
           "type": "string"
         }
       },
@@ -31,14 +48,14 @@
       "description": "One reported table: column headers and labelled rows.",
       "properties": {
         "headers": {
-          "description": "Header of each value column, as reported (for example `\"FY2024\"`).",
+          "description": "Header of each value column, as reported (for example `\"FY2024\"`). A\nparsed document may leave a header blank or repeat one; a mapping\naddresses such a column by its position.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "id": {
-          "description": "Identifier of the table within the document (for example `\"income\"`).\nPart of a row's identity.",
+          "description": "Identifier of the table within the document (for example `\"income\"`,\nor the heading above a markdown table). Part of a row's identity. A\nmapping may give it a shorter name.",
           "type": "string"
         },
         "rows": {
@@ -93,13 +110,43 @@
               "label": "Adjusted EBITDA"
             }
           ]
+        },
+        {
+          "headers": [
+            "June 30, 2025",
+            "December 31, 2024"
+          ],
+          "id": "Consolidated Balance Sheets",
+          "rows": [
+            {
+              "cells": [
+                null,
+                null
+              ],
+              "label": "Current assets:"
+            },
+            {
+              "cells": [
+                "$ 420",
+                "$ 380"
+              ],
+              "label": "Cash and cash equivalents"
+            },
+            {
+              "cells": [
+                "(12)",
+                "-"
+              ],
+              "label": "Bank overdraft"
+            }
+          ]
         }
       ]
     }
   ],
   "properties": {
     "sections": {
-      "description": "The tables of the document, in document order. Section ids are unique.",
+      "description": "The tables of the document, in document order. Section ids are unique\nafter [`fold_label`].",
       "items": {
         "$ref": "#/$defs/SourceSection"
       },

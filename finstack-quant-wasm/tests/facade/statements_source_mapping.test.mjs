@@ -23,7 +23,10 @@ const ROWS = [
 const MAPPING = {
   taxonomy: 'corporate',
   scale: 1000,
-  periods: { 'Q1 25': '2025Q1', 'Q2 25': '2025Q2' },
+  columns: [
+    { header: 'Q1 25', period: '2025Q1' },
+    { header: 'Q2 25', period: '2025Q2' },
+  ],
   rows: [
     { source: 'Total net sales', section: 'income', to: 'revenue' },
     { source: 'Product costs', section: 'income', to: 'cogs', sign: -1 },
@@ -144,12 +147,17 @@ test('an import lists every problem and changes nothing', () => {
   const b = builder();
   b.valueScalar('cash', { '2025Q1': 5 });
   assert.throws(
-    () => b.importMapped(income(), { ...MAPPING, rows, periods: { 'Q1 25': '2025Q1' } }),
+    () =>
+      b.importMapped(income(), {
+        ...MAPPING,
+        rows,
+        columns: [{ header: 'Q1 25', period: '2025Q1' }],
+      }),
     (e) =>
       e.kind === 'validation' &&
       e.message.includes("maps to 'turnover', which is not an item of taxonomy 'corporate'") &&
       e.message.includes("source row 'Memo: bookings' (section 'income') is not in the mapping") &&
-      e.message.includes("column 'Q2 25' (section 'income') has no period in the mapping")
+      e.message.includes("column 2 'Q2 25' (section 'income') has no entry in the mapping")
   );
   assert.throws(
     () => b.importMapped(income(), { ...MAPPING, rows: [{ source: 'Sales', section: 'income' }] }),

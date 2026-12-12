@@ -10,10 +10,12 @@ from finstack_quant._factory_only import _FactoryOnly
 class SourceTable(_FactoryOnly):
     """A borrower's statements as reported: one section per table.
 
-    Each section holds its column headers and labelled rows of numbers, in
-    the document's own labels, units and signs. The table gives nothing a
-    meaning: a :class:`SourceMapping` says which column is which period and
-    which row is which standard item, and
+    Each section holds its column headers and labelled rows of cells, in
+    the document's own labels, units and signs. A numeric frame gives numeric
+    cells; :meth:`from_markdown` reads the pipe tables a document parser
+    emits and keeps every cell as text. The table gives nothing a meaning: a
+    :class:`SourceMapping` says which column is which period, which row is
+    which standard item and how a text cell is read, and
     :meth:`ModelBuilder.import_mapped` applies it.
 
     Examples
@@ -49,7 +51,8 @@ class SourceTable(_FactoryOnly):
             :class:`SourceMapping` and of its node id.
         headers:
             Header of each value column, as reported, such as ``"FY2024"``.
-            Not blank and unique within the section.
+            A header that is blank or repeats is named by its position in a
+            :class:`SourceMapping`.
         rows:
             One ``(label, cells)`` pair per row, in reported order. ``cells``
             has one entry per header, in the document's own units and signs.
@@ -63,9 +66,9 @@ class SourceTable(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the section or a header is blank, a header repeats, there is
-            no header, a label is blank, a row's cell count differs from the
-            header count, or a cell is NaN or infinite.
+            If the section has no letter or digit, there is no header, a
+            row's cell count differs from the header count, or a cell is NaN
+            or infinite.
 
         Examples
         --------
@@ -73,6 +76,64 @@ class SourceTable(_FactoryOnly):
         >>> table = SourceTable.from_rows("income", ["FY2024"], [("Sales", [1200.0]), ("Tax", [None])])
         >>> table.sections[0]["rows"][1]
         {'label': 'Tax', 'cells': [None]}
+        """
+        ...
+
+    @staticmethod
+    def from_markdown(text: str) -> SourceTable:
+        """Read the pipe tables of a markdown document, as a document parser emits them.
+
+        Structural only: every cell is kept as text, and no number, period,
+        scale or sign is read here. A :class:`SourceMapping` gives the cells
+        their meaning when :meth:`ModelBuilder.import_mapped` applies it.
+
+        Each table with at least one value column is a section; the first
+        column holds the labels. A section's id is the nearest heading above
+        its table since the table before it (a ``#`` heading or a line that
+        is wholly bold). A table with no such heading, or whose heading an
+        earlier section already took, is ``table_<n>``, counting sections
+        from 1. A mapping's ``sections`` gives a section a shorter name.
+
+        Cell text loses its emphasis marks, backslash escapes and line
+        breaks. An empty cell is ``None``. A row with nothing in any cell is
+        dropped; a row with a label and no figures (a heading row such as
+        "Current assets") is kept and needs no mapping entry.
+
+        Parameters
+        ----------
+        text:
+            Markdown text holding one or more pipe tables: a header row, a
+            delimiter row (``| --- | ---: |``), then one row per line. Pipes
+            at the edges are optional and a literal pipe is escaped with a
+            backslash.
+
+        Returns
+        -------
+        SourceTable
+            One section per table, with text cells.
+
+        Raises
+        ------
+        ValueError
+            If the cell count of a row or of a delimiter row differs from its
+            table's header (the error names the line), or the text holds no
+            table with a value column.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import SourceTable
+        >>> lines = [
+        ...     "## Income statement",
+        ...     "| $ in thousands | FY2024 | FY2023 |",
+        ...     "| --- | ---: | ---: |",
+        ...     "| **Total net sales** | 1,200 | 1,100 |",
+        ...     "| Product costs | (700) | - |",
+        ... ]
+        >>> table = SourceTable.from_markdown(chr(10).join(lines))
+        >>> table.sections[0]["id"], table.sections[0]["headers"]
+        ('Income statement', ['FY2024', 'FY2023'])
+        >>> table.sections[0]["rows"][1]
+        {'label': 'Product costs', 'cells': ['(700)', '-']}
         """
         ...
 
@@ -86,7 +147,9 @@ class SourceTable(_FactoryOnly):
 
         One frame is one section. The frame is taken as numbers: this is the
         route for a CSV read with the host's own reader. A file that stacks
-        several tables is split before it reaches this method.
+        several tables is split before it reaches this method. The text
+        forms of a parsed document (``"(1,200)"``, ``"12.3%"``) are not read
+        here; they enter through :meth:`from_markdown`.
 
         Parameters
         ----------
@@ -110,8 +173,8 @@ class SourceTable(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a cell is not numeric or is infinite, or the section, a
-            header or a label is blank.
+            If a cell is not numeric or is infinite, or the section has no
+            letter or digit.
         KeyError
             If label_column names an absent frame column.
 
@@ -135,7 +198,8 @@ class SourceTable(_FactoryOnly):
         ----------
         other:
             Table whose sections follow this table's, in order. Its section
-            ids must differ from this table's.
+            ids must differ from this table's, ignoring case, punctuation
+            and spacing.
 
         Returns
         -------
@@ -156,7 +220,8 @@ class SourceTable(_FactoryOnly):
 
         Each section is a mapping with ``id``, ``headers`` (one string per
         value column) and ``rows``; each row is a mapping with ``label`` and
-        ``cells`` (one number or ``None`` per header).
+        ``cells``, one per header: a number from a frame, the cell's text
+        from markdown, or ``None`` for an empty cell.
 
         This property does not raise.
 
@@ -203,7 +268,8 @@ class SourceTable(_FactoryOnly):
         ------
         ValueError
             If the payload is malformed or fails the checks of
-            :meth:`from_rows`, or two sections share an id.
+            :meth:`from_rows`, or two sections share an id, ignoring case,
+            punctuation and spacing.
 
         Examples
         --------
@@ -230,8 +296,8 @@ class SourceMapping(_FactoryOnly):
 
     The saved, reviewable record of a borrower's layout: the period of each
     column, and for each row the standard item it is part of, a kind for a
-    row kept without a target, or a reason to ignore it. Scale and sign are
-    stated here and never inferred.
+    row kept without a target, or a reason to ignore it. Scale, sign, number
+    format and the meaning of a dash are stated here and never inferred.
 
     A mapping is a JSON document::
 
@@ -239,37 +305,75 @@ class SourceMapping(_FactoryOnly):
             "taxonomy": "corporate",
             "scale": 1000,
             "currency": "USD",
-            "periods": {"FY2024": "2024"},
+            "number_format": "comma_dot",
+            "dash": "zero",
+            "sections": {"Consolidated Statements of Operations": "income"},
+            "columns": [
+                {"header": "Q2 2025", "period": "2025Q2"},
+                {"header": "6M 2025", "period": "2025Q2", "basis": "ytd"},
+                {"header": "% change", "ignore": "a comparison, not a period"},
+                {"section": "income", "column": 5, "period": "2024Q2"},
+            ],
             "rows": [
                 {"source": "Total net sales", "section": "income", "to": "revenue"},
                 {"source": "Product costs", "section": "income", "to": "cogs", "sign": -1},
                 {"source": "Other", "section": "income", "occurrence": 2, "kind": "flow"},
+                {"source": "Gross margin", "section": "income", "kind": "stock", "unit": "scalar"},
                 {"source": "Deferred comp", "section": "income", "ignore": "below the line"},
             ],
         }
 
-    ``scale`` (default ``1``) turns a reported figure into units. With
-    ``currency`` every observation is money in it; without, a plain number.
-    ``periods`` maps each column header to a period identifier. A row is
-    identified by ``section``, ``source`` (compared ignoring case,
-    punctuation and spacing) and, for a label the section repeats,
-    ``occurrence`` counted from 1. Each row sets exactly one of ``to`` (a
-    taxonomy item; several rows with one target sum into it), ``kind``
-    (``"flow"`` or ``"stock"``, for a row kept unmapped) and ``ignore`` (a
-    reason). ``sign`` of ``-1`` subtracts a mapped row from its item, for a
-    document that reports it with the opposite sign. A row's own ``scale``
-    replaces the mapping's, and ``"unit": "scalar"`` imports a row as plain
-    numbers although the mapping has a currency (headcount, a share count).
+    **Figures.** ``scale`` (default ``1``) turns a reported figure into
+    units. With ``currency`` every observation is money in it; without, a
+    plain number.
+
+    **Text cells** (from :meth:`SourceTable.from_markdown`) are read
+    strictly. ``number_format`` is ``"comma_dot"`` (``1,234.56``, the
+    default), ``"dot_comma"`` (``1.234,56``) or ``"space_comma"``
+    (``1 234,56``). A number may carry a currency mark and a sign written
+    as a minus or as parentheses. An empty cell and ``n/a`` are missing. A
+    cell holding only a dash is ``"zero"`` or ``"missing"`` as ``dash``
+    states; there is no default, and a dash rejects the import until it is
+    stated. ``12.3%`` is the fraction ``0.123``, is never scaled, and is
+    accepted only on a row with ``"unit": "scalar"``. Anything else rejects
+    the import and names the cell. Numeric cells are taken as they are.
+
+    **Sections.** ``sections`` gives a section a short name: section id as
+    the table has it to the name the rows, the columns and the ``src.*``
+    node ids use.
+
+    **Columns.** Each column that holds a cell needs an entry: a ``period``
+    or an ``ignore`` reason. An entry names its column by ``header``
+    (compared ignoring case, punctuation and spacing; for every section
+    unless it gives a ``section``) or, for a header that is blank or
+    repeats, by ``section`` and ``column`` (position among the value
+    columns, from 1). A position wins over a header, and an entry with a
+    section over one without. ``basis`` is ``"period"`` (default), ``"ytd"``
+    or ``"ltm"``; a cumulative column is imported on the sibling node
+    ``<row id>.ytd`` or ``<row id>.ltm`` at the period it ends on.
+
+    **Rows.** A row is identified by ``section``, ``source`` (compared
+    ignoring case, punctuation, spacing and footnote marks) and, for a label
+    the section repeats, ``occurrence`` counted from 1 over every row. Each
+    row sets exactly one of ``to`` (a taxonomy item; several rows with one
+    target sum into it), ``kind`` (``"flow"`` or ``"stock"``, for a row kept
+    unmapped) and ``ignore`` (a reason; the row's cells are not read).
+    ``sign`` of ``-1`` subtracts a mapped row from its item, for a document
+    that reports it with the opposite sign. A row's own ``scale`` replaces
+    the mapping's, and ``"unit": "scalar"`` imports a row as plain numbers
+    although the mapping has a currency (headcount, a share count, a
+    percentage).
 
     Examples
     --------
     >>> from finstack_quant.statements import SourceMapping
     >>> mapping = SourceMapping.from_json(
-    ...     '{"taxonomy": "corporate", "scale": 1000, "periods": {"FY2024": "2024"},'
+    ...     '{"taxonomy": "corporate", "scale": 1000,'
+    ...     ' "columns": [{"header": "FY2024", "period": "2024"}],'
     ...     ' "rows": [{"source": "Total net sales", "section": "income", "to": "revenue"}]}'
     ... )
-    >>> mapping.taxonomy, mapping.scale, mapping.periods
-    ('corporate', 1000.0, {'FY2024': '2024'})
+    >>> mapping.taxonomy, mapping.scale, mapping.columns
+    ('corporate', 1000.0, [{'header': 'FY2024', 'period': '2024'}])
 
     """
 
@@ -317,16 +421,35 @@ class SourceMapping(_FactoryOnly):
         ...
 
     @property
-    def periods(self) -> dict[str, str]:
+    def sections(self) -> dict[str, str]:
         """
-        Period of each column header.
+        Short names the mapping gives sections.
 
         This property does not raise.
 
         Returns
         -------
         dict[str, str]
-            Header as reported to period identifier.
+            Section id as the table has it to the name the rows, the columns
+            and the ``src.*`` node ids use. Empty when no section is renamed.
+        """
+        ...
+
+    @property
+    def columns(self) -> list[dict[str, object]]:
+        """
+        One entry per column: its period, or a reason to ignore it.
+
+        Each entry is a mapping with ``header``, or ``section`` and
+        ``column``; and ``period`` (with ``basis`` when it is ``"ytd"`` or
+        ``"ltm"``) or ``ignore``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        list[dict[str, object]]
+            One mapping per column entry.
         """
         ...
 
@@ -384,18 +507,23 @@ class SourceMapping(_FactoryOnly):
         ------
         ValueError
             If the payload is malformed. Otherwise one error lists every
-            problem: a scale that is zero or not finite, no period column, a
-            period that is not a period identifier, a blank label or section,
-            an occurrence of zero, a row that does not set exactly one of
-            ``to``, ``kind`` and ``ignore``, a sign other than ``1`` or
-            ``-1`` or a sign on an unmapped row, a unit or scale on an ignored
-            row, a blank ignore reason, or two entries for one row.
+            problem: a scale that is zero or not finite; a section name with
+            no letter or digit, or one two sections share; no period column,
+            or a column entry that is not named by exactly one of ``header``
+            and ``section`` with ``column``, does not set exactly one of
+            ``period`` and ``ignore``, has a period that is not a period
+            identifier, a basis without a period or a blank ignore reason,
+            or repeats another entry; a row with no section, an occurrence of
+            zero, a row that does not set exactly one of ``to``, ``kind`` and
+            ``ignore``, a sign other than ``1`` or ``-1`` or a sign on an
+            unmapped row, a unit or scale on an ignored row, a blank ignore
+            reason, or two entries for one row.
 
         Examples
         --------
         >>> from finstack_quant.statements import SourceMapping
         >>> SourceMapping.from_json(
-        ...     '{"taxonomy": "corporate", "periods": {"FY2024": "2024"},'
+        ...     '{"taxonomy": "corporate", "columns": [{"header": "FY2024", "period": "2024"}],'
         ...     ' "rows": [{"source": "Sales", "section": "income"}]}'
         ... )
         Traceback (most recent call last):

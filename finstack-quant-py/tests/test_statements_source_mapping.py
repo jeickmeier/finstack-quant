@@ -27,7 +27,7 @@ ROWS: list[tuple[str, list[float | None]]] = [
 MAPPING = {
     "taxonomy": "corporate",
     "scale": 1000,
-    "periods": {"Q1 25": "2025Q1", "Q2 25": "2025Q2"},
+    "columns": [{"header": "Q1 25", "period": "2025Q1"}, {"header": "Q2 25", "period": "2025Q2"}],
     "rows": [
         {"source": "Total net sales", "section": "income", "to": "revenue"},
         {"source": "Product costs", "section": "income", "to": "cogs", "sign": -1},
@@ -140,7 +140,7 @@ def test_a_frame_keeps_repeated_labels_in_order(frame: str) -> None:
         s.SourceMapping.from_json(
             json.dumps({
                 "taxonomy": "corporate",
-                "periods": {"Q1 25": "2025Q1"},
+                "columns": [{"header": "Q1 25", "period": "2025Q1"}],
                 "rows": [
                     {"source": "Sales", "section": "income", "to": "revenue"},
                     {"source": "Other", "section": "income", "to": "cogs", "sign": -1},
@@ -171,7 +171,8 @@ def test_tables_and_mappings_round_trip_and_combine() -> None:
     saved = mapping(currency="USD")
     assert s.SourceMapping.from_json(saved.to_json()).to_json() == saved.to_json()
     assert (saved.taxonomy, saved.scale, saved.currency) == ("corporate", 1000.0, "USD")
-    assert saved.periods == {"Q1 25": "2025Q1", "Q2 25": "2025Q2"}
+    assert saved.columns == [{"header": "Q1 25", "period": "2025Q1"}, {"header": "Q2 25", "period": "2025Q2"}]
+    assert saved.sections == {}
     assert saved.rows[1] == {"source": "Product costs", "section": "income", "to": "cogs", "sign": -1}
     with pytest.raises(ValueError, match="must set exactly one of"):
         mapping(rows=[{"source": "Sales", "section": "income"}])
@@ -183,11 +184,11 @@ def test_an_import_lists_every_problem_and_changes_nothing() -> None:
     b = builder()
     b.value_scalar("cash", [("2025Q1", 5.0)])
     with pytest.raises(ValueError, match="Cannot import") as raised:
-        b.import_mapped(income(), mapping(rows=rows, periods={"Q1 25": "2025Q1"}))
+        b.import_mapped(income(), mapping(rows=rows, columns=[{"header": "Q1 25", "period": "2025Q1"}]))
     message = str(raised.value)
     assert "maps to 'turnover', which is not an item of taxonomy 'corporate'" in message
     assert "source row 'Memo: bookings' (section 'income') is not in the mapping" in message
-    assert "column 'Q2 25' (section 'income') has no period in the mapping" in message
+    assert "column 2 'Q2 25' (section 'income') has no entry in the mapping" in message
     assert b.build().node_ids() == ["cash"]
 
     bare = s.ModelBuilder("bare")

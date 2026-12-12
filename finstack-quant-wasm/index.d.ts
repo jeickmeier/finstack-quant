@@ -9205,19 +9205,46 @@ export interface StatementsNamespace {
    * header is read as a period. A numeric frame, such as a parsed CSV, enters
    * through this function.
    * @param section - Identifier of the table, e.g. `"income"`, with at least one letter or digit. Part of each row's identity in a `SourceMapping` and of its node id.
-   * @param headers - Header of each value column, as reported, e.g. `"FY2024"`. Not blank and unique within the section.
+   * @param headers - Header of each value column, as reported, e.g. `"FY2024"`. A header that is blank or repeats is named by its position in a `SourceMapping`.
    * @param rows - One `[label, cells]` pair per row, in reported order. `cells` has one entry per header, in the document's own units and signs; `null` is a missing observation and `0` a known zero.
    * @returns `SourceTable` plain object with the one section.
    *
    * # Errors
    *
-   * Throws with kind `validation` if the section has no letter or digit, a
-   * header is blank, a
-   * header repeats, there is no header, a label is blank, a row's cell count
-   * differs from the header count or a cell is not finite, and a `TypeError`
-   * with kind `invalid_type` if an argument has the wrong shape.
+   * Throws with kind `validation` if the section has no letter or digit,
+   * there is no header, a row's cell count differs from the header count or a
+   * cell is not finite, and a `TypeError` with kind `invalid_type` if an
+   * argument has the wrong shape.
    */
   readonly sourceTableFromRows: typeof wasm.sourceTableFromRows;
+  /**
+   * Read the pipe tables of a markdown document, as a document parser emits
+   * them.
+   *
+   * Free-function twin of Python `SourceTable.from_markdown` (Rust
+   * `SourceTable::from_markdown`). Structural only: every cell is kept as
+   * text, and no number, period, scale or sign is read here. A `SourceMapping`
+   * gives the cells their meaning when `ModelBuilder.importMapped` applies it.
+   *
+   * Each table with at least one value column is a section; the first column
+   * holds the labels. A section's id is the nearest heading above its table
+   * since the table before it (a `#` heading or a line that is wholly bold). A
+   * table with no such heading, or whose heading an earlier section already
+   * took, is `table_<n>`, counting sections from 1. Cell text loses its
+   * emphasis marks, backslash escapes and line breaks; an empty cell is
+   * `null`. A row with nothing in any cell is dropped; a row with a label and
+   * no figures is kept and needs no mapping entry.
+   * @param text - Markdown text holding one or more pipe tables: a header row, a delimiter row (`| --- | ---: |`), then one row per line. Pipes at the edges are optional and a literal pipe is written `\|`.
+   * @returns `SourceTable` plain object with one section per table and text cells.
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if the cell count of a row or of a
+   * delimiter row differs from its table's header (the error names the line)
+   * or the text holds no table with a value column, and a `TypeError` with kind `invalid_type` if `text` is
+   * not a string.
+   */
+  readonly sourceTableFromMarkdown: typeof wasm.sourceTableFromMarkdown;
   /**
    * A source table followed by the sections of another.
    *
@@ -9225,7 +9252,7 @@ export interface StatementsNamespace {
    * `SourceTable::append`). Use it to combine the statements of one document
    * into the one table an import takes. Neither input changes.
    * @param table - `SourceTable` whose sections come first (object or JSON).
-   * @param other - `SourceTable` whose sections follow, in order (object or JSON). Its section ids must differ from `table`'s.
+   * @param other - `SourceTable` whose sections follow, in order (object or JSON). Its section ids must differ from `table`'s, ignoring case, punctuation and spacing.
    * @returns The combined `SourceTable` plain object.
    *
    * # Errors

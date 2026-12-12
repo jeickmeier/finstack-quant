@@ -44,6 +44,7 @@ export const statements = {
   taxonomyLoad: wasm.taxonomyLoad,
   taxonomyBuiltinIds: wasm.taxonomyBuiltinIds,
   sourceTableFromRows: wasm.sourceTableFromRows,
+  sourceTableFromMarkdown: wasm.sourceTableFromMarkdown,
   sourceTableAppend: wasm.sourceTableAppend,
   statementResultNumericSeries: wasm.statementResultNumericSeries,
   statementResultNodeIds: wasm.statementResultNodeIds,

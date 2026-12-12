@@ -137,7 +137,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
-      "bytes": 25555,
+      "bytes": 30617,
       "kind": "input",
       "path": "schemas/statements/1/source_mapping.schema.json",
       "summary": "How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.",
@@ -146,7 +146,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/source_table.schema.json",
-      "bytes": 2875,
+      "bytes": 4366,
       "kind": "input",
       "path": "schemas/statements/1/source_table.schema.json",
       "summary": "A borrower's statements as reported: sections of column headers and labelled rows of numbers.",

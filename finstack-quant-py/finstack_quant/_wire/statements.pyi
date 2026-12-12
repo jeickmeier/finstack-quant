@@ -781,6 +781,16 @@ CellStatus: TypeAlias = Literal["value", "missing", "masked", "unavailable"]
 Whether a cell has a value, and if not, which kind of absence it is.
 """
 
+ColumnBasis: TypeAlias = Literal["period", "ytd", "ltm"]
+"""
+What the figures of a period column cover.
+"""
+
+DashMeaning: TypeAlias = Literal["zero", "missing"]
+"""
+What a text cell holding only a dash means.
+"""
+
 class DistressCashflow(TypedDict):
     """
     One distress cash amount of a capital-structure instrument.
@@ -1129,6 +1139,46 @@ ItemKind: TypeAlias = Literal["flow", "stock"]
 Whether a line item accumulates over a period or is a level at its end.
 """
 
+class MappedColumn(TypedDict):
+    """
+    What one column of the table is: a period, or ignored with a reason.
+
+    The column is named by `header`, or by `section` and `column` for a
+    header that is blank or repeats. Exactly one of `period` and `ignore` is
+    set.
+    """
+
+    basis: NotRequired[ColumnBasis]
+    """
+    What the column's figures cover. Only with `period`.
+    """
+    column: NotRequired[int | None]
+    """
+    Position of the column among the section's value columns, counted
+    from 1. Needs `section`, and replaces `header`.
+    """
+    header: NotRequired[str | None]
+    """
+    The column's header as reported, compared after [`fold_label`]
+    (`"Dec-24"` is `"Dec 24"`). Without `section` the entry applies to
+    that header in every section.
+    """
+    ignore: NotRequired[str | None]
+    """
+    Why the column is not imported (`"% change"`, a budget column). Its
+    cells are not read.
+    """
+    period: NotRequired[str | None]
+    """
+    Period identifier the column reports (`"2024"`, `"2025Q2"`). For a
+    cumulative column, the period it ends on.
+    """
+    section: NotRequired[str | None]
+    """
+    Section the entry applies to. An entry with a section takes
+    precedence over one without, and a position over a header.
+    """
+
 class ModelEditRemoveNode(TypedDict):
     """
     Remove an existing node.
@@ -1406,6 +1456,12 @@ or scalar values (ratios, percentages, counts, etc.).
 NormalSign: TypeAlias = Literal["positive", "either"]
 """
 Sign a line item normally carries.
+"""
+
+NumberFormat: TypeAlias = Literal["comma_dot", "dot_comma", "space_comma"]
+"""
+How a text cell writes a number: the thousands separator and the decimal
+mark.
 """
 
 class PaymentClassSpecDict(TypedDict):
@@ -1770,19 +1826,25 @@ RowUnit: TypeAlias = Literal["scalar"]
 Unit of one row, where it differs from the mapping's.
 """
 
+SourceCell: TypeAlias = float | str
+"""
+One reported cell.
+"""
+
 class SourceRow(TypedDict):
     """
     One reported row.
     """
 
-    cells: list[float | None]
+    cells: list[SourceCell | None]
     """
     One cell per header, in header order, in the document's own units and
-    signs. `null` is a missing observation; a zero is a known zero.
+    signs. `null` is an empty cell: a missing observation.
     """
     label: str
     """
-    The borrower's label, as reported.
+    The borrower's label, as reported. A parsed document may leave it
+    blank.
     """
 
 class SourceSection(TypedDict):
@@ -1792,12 +1854,15 @@ class SourceSection(TypedDict):
 
     headers: list[str]
     """
-    Header of each value column, as reported (for example `"FY2024"`).
+    Header of each value column, as reported (for example `"FY2024"`). A
+    parsed document may leave a header blank or repeat one; a mapping
+    addresses such a column by its position.
     """
     id: str
     """
-    Identifier of the table within the document (for example `"income"`).
-    Part of a row's identity.
+    Identifier of the table within the document (for example `"income"`,
+    or the heading above a markdown table). Part of a row's identity. A
+    mapping may give it a shorter name.
     """
     rows: list[SourceRow]
     """
@@ -1811,7 +1876,8 @@ class SourceTableDict(TypedDict):
 
     sections: list[SourceSection]
     """
-    The tables of the document, in document order. Section ids are unique.
+    The tables of the document, in document order. Section ids are unique
+    after [`fold_label`].
     """
 
 Statement: TypeAlias = Literal["income", "balance", "cash_flow", "debt_service"]
@@ -2288,7 +2354,8 @@ class MappedRow(TypedDict):
 
     ignore: NotRequired[str | None]
     """
-    Why the row is not imported. An ignored row leaves no node.
+    Why the row is not imported. An ignored row leaves no node and its
+    cells are not read.
     """
     kind: NotRequired[ItemKind | None]
     """
@@ -2298,8 +2365,8 @@ class MappedRow(TypedDict):
     """
     occurrence: NotRequired[int]
     """
-    Which row of that label within the section, counted from 1, for a
-    label the section repeats (`"Other"`).
+    Which row of that label within the section, counted from 1 over
+    every row, for a label the section repeats (`"Other"`).
     """
     scale: NotRequired[float | None]
     """
@@ -2308,7 +2375,8 @@ class MappedRow(TypedDict):
     """
     section: str
     """
-    Identifier of the section the row is in.
+    Section the row is in: the section's id, or the name `sections`
+    gives it.
     """
     sign: NotRequired[int]
     """
@@ -2318,9 +2386,8 @@ class MappedRow(TypedDict):
     """
     source: str
     """
-    The borrower's label. Compared after
-    [`fold_label`], so case, punctuation and
-    spacing do not matter.
+    The borrower's label. Compared after [`fold_label`], so case,
+    punctuation, spacing and footnote marks do not matter.
     """
     to: NotRequired[str | None]
     """
@@ -2331,7 +2398,8 @@ class MappedRow(TypedDict):
     """
     `scalar` imports this row as plain numbers although the mapping has a
     currency, for a row that is not money (headcount, a share count, a
-    percentage). Absent, the row follows the mapping.
+    percentage). Absent, the row follows the mapping. A percentage cell
+    is accepted only on a `scalar` row.
     """
 
 class MetricDefinitionDict(TypedDict):
@@ -2664,24 +2732,42 @@ class SourceMappingDict(TypedDict):
     How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.
     """
 
+    columns: list[MappedColumn]
+    """
+    One entry per column: its period, or a reason to ignore it. Every
+    column that holds a cell must be covered.
+    """
     currency: NotRequired[Currency | None]
     """
     Currency of the reported figures. When given, every imported
-    observation is money in this currency; when absent, a plain number.
+    observation is money in this currency unless its row states
+    `"unit": "scalar"`; when absent, a plain number.
     """
-    periods: dict[str, str]
+    dash: NotRequired[DashMeaning | None]
     """
-    Period of each column header: header as reported to period identifier
-    (`"FY2024"` to `"2024"`). Every header of the table must be listed.
+    What a text cell holding only a dash means. There is no default: a
+    dash in an imported cell rejects the import until this is stated.
+    """
+    number_format: NotRequired[NumberFormat]
+    """
+    How a text cell writes a number. Numeric cells are not affected.
     """
     rows: list[MappedRow]
     """
-    One entry per source row. Every row of the table must be listed.
+    One entry per source row. Every row that holds a cell must be listed.
     """
     scale: NotRequired[float]
     """
     Factor that turns a reported figure into units: `1000` for a document
-    in thousands. Applies to every row without its own `scale`.
+    in thousands. Applies to every row without its own `scale`. A
+    percentage cell is never scaled.
+    """
+    sections: NotRequired[dict[str, str]]
+    """
+    Short names for sections: section id as the table has it (compared
+    after [`fold_label`]) to the name the rest of the mapping and the
+    `src.*` node ids use (`"Consolidated Statements of Operations"` to
+    `"income"`). A section not listed keeps its id.
     """
     taxonomy: str
     """
@@ -3197,6 +3283,7 @@ __all__ = [
     "ClearingStatus",
     "CollateralAssetClass",
     "CollateralEligibility",
+    "ColumnBasis",
     "CommitmentFeeBase",
     "CommitmentStep",
     "Compounding",
@@ -3221,6 +3308,7 @@ __all__ = [
     "CsaSpec",
     "Currency",
     "CurvePctParams",
+    "DashMeaning",
     "DateWire",
     "DatedCell",
     "DatedOpening",
@@ -3286,6 +3374,7 @@ __all__ = [
     "LoanCallSchedule",
     "LoanCallType",
     "MakeWholeSpec",
+    "MappedColumn",
     "MappedRow",
     "MarginStep",
     "MarginTenor",
@@ -3321,6 +3410,7 @@ __all__ = [
     "NormalizationConfig",
     "NormalizationResult",
     "Notional",
+    "NumberFormat",
     "ObservationCutoff",
     "OidEirSpec",
     "OidPolicy",
@@ -3395,6 +3485,7 @@ __all__ = [
     "SignConventionPolicy",
     "SimmCreditClassification",
     "SimmCreditSector",
+    "SourceCell",
     "SourceMapping",
     "SourceRow",
     "SourceSection",

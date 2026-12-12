@@ -2616,14 +2616,14 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
             "type_name": "SourceMapping",
             "kind": "input",
-            "bytes": 25555
+            "bytes": 30617
           },
           {
             "path": "schemas/statements/1/source_table.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements/1/source_table.schema.json",
             "type_name": "SourceTable",
             "kind": "input",
-            "bytes": 2875
+            "bytes": 4366
           },
           {
             "path": "schemas/statements/1/statement_result.schema.json",
@@ -5901,7 +5901,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
             "type_name": "SourceMapping",
             "kind": "input",
-            "bytes": 25555
+            "bytes": 30617
           },
           {
             "domain": "statements",
@@ -5909,7 +5909,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/source_table.schema.json",
             "type_name": "SourceTable",
             "kind": "input",
-            "bytes": 2875
+            "bytes": 4366
           },
           {
             "domain": "statements",

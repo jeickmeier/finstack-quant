@@ -1,5 +1,25 @@
 {
   "$defs": {
+    "ColumnBasis": {
+      "description": "What the figures of a period column cover.",
+      "oneOf": [
+        {
+          "const": "period",
+          "description": "The period itself: the discrete series.",
+          "type": "string"
+        },
+        {
+          "const": "ytd",
+          "description": "The fiscal year to date, ending on the period. Imported on the\nsibling node `<row id>.ytd`.",
+          "type": "string"
+        },
+        {
+          "const": "ltm",
+          "description": "The last twelve months, ending on the period. Imported on the sibling\nnode `<row id>.ltm`.",
+          "type": "string"
+        }
+      ]
+    },
     "Currency": {
       "description": "ISO 4217 currency enumeration",
       "oneOf": [
@@ -810,6 +830,21 @@
         }
       ]
     },
+    "DashMeaning": {
+      "description": "What a text cell holding only a dash means.",
+      "oneOf": [
+        {
+          "const": "zero",
+          "description": "A known zero.",
+          "type": "string"
+        },
+        {
+          "const": "missing",
+          "description": "No observation.",
+          "type": "string"
+        }
+      ]
+    },
     "ItemKind": {
       "description": "Whether a line item accumulates over a period or is a level at its end.",
       "oneOf": [
@@ -825,12 +860,60 @@
         }
       ]
     },
+    "MappedColumn": {
+      "additionalProperties": false,
+      "description": "What one column of the table is: a period, or ignored with a reason.\n\nThe column is named by `header`, or by `section` and `column` for a\nheader that is blank or repeats. Exactly one of `period` and `ignore` is\nset.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/ColumnBasis",
+          "description": "What the column's figures cover. Only with `period`."
+        },
+        "column": {
+          "description": "Position of the column among the section's value columns, counted\nfrom 1. Needs `section`, and replaces `header`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "header": {
+          "description": "The column's header as reported, compared after [`fold_label`]\n(`\"Dec-24\"` is `\"Dec 24\"`). Without `section` the entry applies to\nthat header in every section.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ignore": {
+          "description": "Why the column is not imported (`\"% change\"`, a budget column). Its\ncells are not read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "period": {
+          "description": "Period identifier the column reports (`\"2024\"`, `\"2025Q2\"`). For a\ncumulative column, the period it ends on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "section": {
+          "description": "Section the entry applies to. An entry with a section takes\nprecedence over one without, and a position over a header.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "MappedRow": {
       "additionalProperties": false,
       "description": "What becomes of one source row: mapped to a standard item, kept as an\nunmapped line, or ignored with a reason.\n\nExactly one of `to`, `kind` and `ignore` is set.",
       "properties": {
         "ignore": {
-          "description": "Why the row is not imported. An ignored row leaves no node.",
+          "description": "Why the row is not imported. An ignored row leaves no node and its\ncells are not read.",
           "type": [
             "string",
             "null"
@@ -848,7 +931,7 @@
           "description": "Whether a row kept without a target is a flow or a balance. Required\nfor such a row, because it sets how the line rolls up; a mapped row\ntakes the kind of its item."
         },
         "occurrence": {
-          "description": "Which row of that label within the section, counted from 1, for a\nlabel the section repeats (`\"Other\"`).",
+          "description": "Which row of that label within the section, counted from 1 over\nevery row, for a label the section repeats (`\"Other\"`).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -862,7 +945,7 @@
           ]
         },
         "section": {
-          "description": "Identifier of the section the row is in.",
+          "description": "Section the row is in: the section's id, or the name `sections`\ngives it.",
           "type": "string"
         },
         "sign": {
@@ -873,7 +956,7 @@
           "type": "integer"
         },
         "source": {
-          "description": "The borrower's label. Compared after\n[`fold_label`], so case, punctuation and\nspacing do not matter.",
+          "description": "The borrower's label. Compared after [`fold_label`], so case,\npunctuation, spacing and footnote marks do not matter.",
           "type": "string"
         },
         "to": {
@@ -892,7 +975,7 @@
               "type": "null"
             }
           ],
-          "description": "`scalar` imports this row as plain numbers although the mapping has a\ncurrency, for a row that is not money (headcount, a share count, a\npercentage). Absent, the row follows the mapping."
+          "description": "`scalar` imports this row as plain numbers although the mapping has a\ncurrency, for a row that is not money (headcount, a share count, a\npercentage). Absent, the row follows the mapping. A percentage cell\nis accepted only on a `scalar` row."
         }
       },
       "required": [
@@ -900,6 +983,26 @@
         "section"
       ],
       "type": "object"
+    },
+    "NumberFormat": {
+      "description": "How a text cell writes a number: the thousands separator and the decimal\nmark.",
+      "oneOf": [
+        {
+          "const": "comma_dot",
+          "description": "Comma groups, dot decimal: `1,234.56`.",
+          "type": "string"
+        },
+        {
+          "const": "dot_comma",
+          "description": "Dot groups, comma decimal: `1.234,56`.",
+          "type": "string"
+        },
+        {
+          "const": "space_comma",
+          "description": "Space groups (plain, no-break or thin), comma decimal: `1 234,56`.",
+          "type": "string"
+        }
+      ]
     },
     "RowUnit": {
       "const": "scalar",
@@ -913,11 +1016,32 @@
   "description": "How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.",
   "examples": [
     {
+      "columns": [
+        {
+          "header": "FY2023",
+          "period": "2023"
+        },
+        {
+          "header": "FY2024",
+          "period": "2024"
+        },
+        {
+          "header": "% change",
+          "ignore": "a comparison, not a period"
+        },
+        {
+          "basis": "ltm",
+          "header": "LTM Jun-25",
+          "period": "2025Q2"
+        },
+        {
+          "column": 5,
+          "period": "2025Q2",
+          "section": "income"
+        }
+      ],
       "currency": "USD",
-      "periods": {
-        "FY2023": "2023",
-        "FY2024": "2024"
-      },
+      "dash": "zero",
       "rows": [
         {
           "section": "income",
@@ -956,10 +1080,20 @@
         }
       ],
       "scale": 1000.0,
+      "sections": {
+        "Consolidated Statements of Operations": "income"
+      },
       "taxonomy": "corporate"
     }
   ],
   "properties": {
+    "columns": {
+      "description": "One entry per column: its period, or a reason to ignore it. Every\ncolumn that holds a cell must be covered.",
+      "items": {
+        "$ref": "#/$defs/MappedColumn"
+      },
+      "type": "array"
+    },
     "currency": {
       "anyOf": [
         {
@@ -969,17 +1103,25 @@
           "type": "null"
         }
       ],
-      "description": "Currency of the reported figures. When given, every imported\nobservation is money in this currency; when absent, a plain number."
+      "description": "Currency of the reported figures. When given, every imported\nobservation is money in this currency unless its row states\n`\"unit\": \"scalar\"`; when absent, a plain number."
     },
-    "periods": {
-      "additionalProperties": {
-        "type": "string"
-      },
-      "description": "Period of each column header: header as reported to period identifier\n(`\"FY2024\"` to `\"2024\"`). Every header of the table must be listed.",
-      "type": "object"
+    "dash": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DashMeaning"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What a text cell holding only a dash means. There is no default: a\ndash in an imported cell rejects the import until this is stated."
+    },
+    "number_format": {
+      "$ref": "#/$defs/NumberFormat",
+      "description": "How a text cell writes a number. Numeric cells are not affected."
     },
     "rows": {
-      "description": "One entry per source row. Every row of the table must be listed.",
+      "description": "One entry per source row. Every row that holds a cell must be listed.",
       "items": {
         "$ref": "#/$defs/MappedRow"
       },
@@ -987,9 +1129,16 @@
     },
     "scale": {
       "default": 1.0,
-      "description": "Factor that turns a reported figure into units: `1000` for a document\nin thousands. Applies to every row without its own `scale`.",
+      "description": "Factor that turns a reported figure into units: `1000` for a document\nin thousands. Applies to every row without its own `scale`. A\npercentage cell is never scaled.",
       "format": "double",
       "type": "number"
+    },
+    "sections": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Short names for sections: section id as the table has it (compared\nafter [`fold_label`]) to the name the rest of the mapping and the\n`src.*` node ids use (`\"Consolidated Statements of Operations\"` to\n`\"income\"`). A section not listed keeps its id.",
+      "type": "object"
     },
     "taxonomy": {
       "description": "Identifier of the taxonomy the `to` targets belong to (for example\n`\"corporate\"`).",
@@ -998,7 +1147,7 @@
   },
   "required": [
     "taxonomy",
-    "periods",
+    "columns",
     "rows"
   ],
   "title": "SourceMapping",
