@@ -21,7 +21,8 @@ umbrella crate as `finstack_quant::cashflows`.
 | Module | Contents |
 |--------|----------|
 | [`builder`](src/builder/mod.rs) | `CashFlowSchedule`, `CashFlowBuilder`, and every spec type (`ScheduleParams`, coupon/fee/amortization/credit specs) |
-| [`accrual`](src/accrual.rs) | `accrued_interest_amount`, `AccrualIndex`, `AccrualConfig`, `ExCouponRule` |
+| [`accrual`](src/accrual/mod.rs) | `accrued_interest_amount`, `AccrualIndex`, `AccrualConfig`, `ExCouponRule` |
+| [`sculpting`](src/sculpting/mod.rs) | `sculpt_debt`, replayable amortization terms and period coverage |
 | [`aggregation`](src/aggregation.rs) | Period bucketing, currency-checked totals, credit-adjusted PV, calendar-year ladders, the Act/365F WAL kernel |
 | [`fixings`](src/fixings.rs) | `ProjectedFixing` raw index observations retained for realized-forward scenario rolls |
 | [`schema`](src/schema.rs) | The JSON Schema registry (`ARTIFACTS`) of published cashflow schemas |
@@ -113,7 +114,13 @@ assert!(schedule.dated_flows()?.contains(&(date!(2026-07-03), usd(15_000))));
 Python's `add_principal_event(spec)` and WASM's `addPrincipalEvent(spec)`
 take the same object as an entry in the schedule's `principal_events` array.
 The required fields are `date`, `payment_date`, `delta` and `kind`.
-Use `cash`, `cap_to_outstanding` and `application_order` for event overrides.
+Use `settlement_cash` for signed settlement overrides. A receipt is positive
+and an outflow negative, so a discounted draw of 100 paying out 98 has
+`delta = 100` and `settlement_cash = -98`. Omitted cash defaults to `-delta`
+for cash settlements and zero for PIK and write-downs. Uncapped changes
+on each economic date precede repayments with `cap_to_outstanding`, which
+use the remaining balance in input order. Use `application_order` to direct
+how a prepayment reduces later installments.
 
 ### Schedule conventions
 
@@ -139,6 +146,30 @@ For US Treasury schedules, specify semiannual ACT/ACT ICMA and set
 `end_of_month` from the offering terms. Month-end notes roll to the last
 calendar day, while mid-month issues retain their stated day.
 
+## Debt sculpting
+
+`sculpt_debt` sizes a loan from cash available for debt service and a target
+coverage ratio. Interest belongs to the enclosing coupon period. Recurring
+fees settle on their own contractual dates and contribute to coverage as
+they accrue. Two coupons paid on one day still have separate coverage ratios.
+
+The default `non_negative_principal = true` limits the loan size so scheduled
+repayments stay nonnegative. Set it to `false` to allow unpaid coupon interest
+to increase outstanding principal. Fees must still be paid in cash, and
+interest-only grace periods cannot capitalize a shortfall.
+
+When capitalization occurs, the result carries `AmortizationSpec::Sculpted`.
+Positive installments repay principal and negative installments capitalize
+interest. Reuse the returned amortization rule with the same coupon terms
+and market to rebuild the schedule. Each period reports cash `interest` and
+`capitalized_interest` separately. Only cash interest, fees and scheduled
+principal enter debt service. The closing balance includes capitalized interest
+and precedes any final balloon redemption. When the final coupon is fully
+deferred, the reported balance keeps the exact posted principal. A rounding
+residual is accepted only if the balance and target balloon agree both at the
+solver's floating-point precision and when rounded to the currency's minor
+unit. This keeps cash service at zero for a fully deferred coupon.
+
 ## Accrual
 
 `accrued_interest_amount(&schedule, as_of, &AccrualConfig)` returns `Money` for
@@ -146,8 +177,10 @@ one date in the schedule's coupon currency (defaulting to
 `schedule.notional.initial.currency()` when no selected coupon flows exist).
 For many dates on the same schedule, build an `AccrualIndex` once and call
 `accrued_at` repeatedly. The index stores the original cash coupon and its
-contractual day-count period. Each quoted amount equals the full coupon in its
-native currency times the elapsed fraction of that period.
+contractual day-count period, including the coupon frequency for ICMA.
+Both paths sum each coupon's signed cash components exactly in the original
+currency before applying the elapsed fraction. An unrepresentable net amount
+returns an error. The optional configuration controls ex-coupon entitlement.
 
 `ExCouponRule::ex_date` gives the first ex-dividend settlement date. From that
 date until payment the buyer forfeits the coupon, so quoted accrued interest

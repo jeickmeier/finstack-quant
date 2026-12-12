@@ -34,8 +34,9 @@ class RecoveryModelSpec:
         Raises
         ------
         ValueError
-            If *rate* is not finite; range validation happens in
-            :meth:`validate`.
+            If the rate is nonfinite or outside ``[0, 1]``.
+        OverflowError
+            If ``recovery_lag`` is outside the unsigned 32-bit integer range.
         """
         ...
 
@@ -78,9 +79,9 @@ class RecoveryModelSpec:
         Parameters
         ----------
         severity_vector : list[float]
-            Loss given default as decimals in ``[0, 1]``, one entry per
-            seasoning month (the last entry extends); overrides ``1 - rate``
-            where present.
+            Nonempty sequence of loss severities in ``[0, 1]``, starting at
+            month one. The last entry extends to later months, overriding
+            the flat severity ``1 - rate``.
 
         Returns
         -------
@@ -90,7 +91,9 @@ class RecoveryModelSpec:
         Raises
         ------
         TypeError
-            If ``severity_vector`` is not a list of floats.
+            If ``severity_vector`` is not a sequence of numbers.
+        ValueError
+            If the sequence is empty or any severity is nonfinite or outside ``[0, 1]``.
 
         Examples
         --------
@@ -144,12 +147,13 @@ class RecoveryModelSpec:
 
     def validate(self) -> None:
         """
-        Validate that the rate is finite and in ``[0.0, 1.0]``.
+        Check the base recovery rate and the complete severity curve, if supplied.
 
         Raises
         ------
         ValueError
-            If the rate is not finite or falls outside ``[0.0, 1.0]``.
+            If a supplied curve is empty or any rate or severity is nonfinite
+            or outside ``[0, 1]``.
         """
         ...
 
@@ -193,7 +197,8 @@ class RecoveryModelSpec:
         Raises
         ------
         ValueError
-            If the JSON is malformed or carries unknown fields.
+            If the JSON is malformed, contains unknown fields or describes an
+            invalid recovery rate or severity vector.
 
         Examples
         --------

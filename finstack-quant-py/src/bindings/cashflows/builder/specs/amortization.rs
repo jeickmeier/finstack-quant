@@ -105,6 +105,17 @@ impl PyAmortizationSpec {
         })
     }
 
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.sculpted")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(items)")]
+    fn sculpted(items: DateMoneyRows<'_>) -> PyResult<Self> {
+        Ok(Self {
+            inner: AmortizationSpec::Sculpted {
+                items: extract_dated_flows(items)?,
+            },
+        })
+    }
+
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.level_payment")]
     #[staticmethod]
     #[pyo3(signature = (start=None, end=None, final_notional=None, amortization_periods=None, reset_policy="reamortize_on_reset"))]
@@ -161,7 +172,8 @@ py_py_getters!(PyAmortizationSpec("AmortizationSpec", module = "finstack_quant.c
         _ => Ok(None),
     };
     items -> PyResult<Option<DateMoneyRows<'py>>> = match &s.inner {
-        AmortizationSpec::CustomPrincipal { items } => date_money_to_py(py, items).map(Some),
+        AmortizationSpec::CustomPrincipal { items }
+        | AmortizationSpec::Sculpted { items } => date_money_to_py(py, items).map(Some),
         _ => Ok(None),
     };
 });
@@ -226,8 +238,7 @@ wire_methods!(
     PyNotional,
     Notional,
     "Notional",
-    module = "finstack_quant.cashflows.builder._specs.amortization",
-    validate
+    module = "finstack_quant.cashflows.builder._specs.amortization"
 );
 
 #[pymethods]
@@ -236,22 +247,21 @@ impl PyNotional {
     #[new]
     #[pyo3(signature = (initial, amort=None), text_signature = "(initial, amort=None)")]
     fn new(initial: PyMoney, amort: Option<PyRef<'_, PyAmortizationSpec>>) -> PyResult<Self> {
-        let inner = Notional {
-            initial: initial.inner,
-            amort: amort.map(|a| a.inner.clone()).unwrap_or_default(),
-        };
-        inner.validate().map_err(core_to_py)?;
-        Ok(Self { inner })
+        Notional::new(
+            initial.inner,
+            amort.map(|a| a.inner.clone()).unwrap_or_default(),
+        )
+        .map(Self::from_inner)
+        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.par")]
     #[staticmethod]
     #[pyo3(text_signature = "(amount, currency)")]
     fn par(amount: f64, currency: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let inner = Notional::par(amount, extract_currency(currency)?)
-            .map_err(crate::errors::core_to_py)?;
-        inner.validate().map_err(core_to_py)?;
-        Ok(Self { inner })
+        Notional::par(amount, extract_currency(currency)?)
+            .map(Self::from_inner)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.currency")]

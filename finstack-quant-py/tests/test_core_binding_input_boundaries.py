@@ -138,6 +138,16 @@ def test_statistics_keep_empty_and_non_finite_policies_in_rust() -> None:
         stats.realized_variance(np.array([1.0, np.nan]))
 
 
+def test_mean_preserves_small_terms_after_large_values_cancel() -> None:
+    for residual in (1e-20, -1e-12, 4.0):
+        sample = np.array([1e308, -1e308, residual])
+        for shift in range(3):
+            values = np.roll(sample, shift)
+            assert stats.mean(values) == residual / 3.0
+            assert stats.mean(values[::-1].tolist()) == residual / 3.0
+    assert stats.mean([1e308, 1e308]) == 1e308
+
+
 def test_expected_shortfall_weights_the_boundary_and_preserves_input() -> None:
     data = np.array([1.0, -4.0, -1.0, 2.0])
     assert stats.expected_shortfall(data, 0.625) == pytest.approx(-3.0)

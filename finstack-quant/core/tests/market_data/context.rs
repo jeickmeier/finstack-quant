@@ -1739,6 +1739,52 @@ fn curve_storage_arc_from_impls_and_curve_type_coverage() {
 }
 
 #[test]
+fn market_bump_filters_reject_typos_and_allow_intentional_omission() {
+    use serde_json::{from_value, json};
+
+    let mut input = json!({"type": "vol_bucket_pct", "vol_surface_id": "EQ-VOL", "pct": 10.0});
+    let all = from_value::<MarketBump>(input.clone()).unwrap();
+    for typo in ["expiry", "secondary_value"] {
+        let mut malformed = input.clone();
+        malformed[typo] = json!([1.0]);
+        let err = from_value::<MarketBump>(malformed).unwrap_err();
+        assert!(err.to_string().contains(typo), "{err}");
+    }
+    input["expiries"] = json!([1.0]);
+    let one_row = from_value::<MarketBump>(input).unwrap();
+    let ctx = MarketContext::new().insert_surface(sample_vol_surface());
+    for (bump, first_multiplier) in [(all, 1.1), (one_row, 1.0)] {
+        let bumped = ctx.bump([bump]).unwrap();
+        let surface = bumped.get_surface("EQ-VOL").unwrap();
+        assert!((surface_node(&surface, 0.5, 1.0) - 0.21 * first_multiplier).abs() < 1e-14);
+        assert!((surface_node(&surface, 1.0, 1.0) - 0.19 * 1.1).abs() < 1e-14);
+    }
+
+    let malformed = json!({
+        "type": "base_corr_bucket_pts", "surface_id": "CDX-BC",
+        "detachment": [3.0], "points": 0.01
+    });
+    assert!(
+        from_value::<MarketBump>(malformed)
+            .unwrap_err()
+            .to_string()
+            .contains("detachment")
+    );
+    let mut nested = serde_json::to_value(MarketBump::DiscountCurve {
+        id: "OIS".into(),
+        spec: BumpSpec::triangular_key_rate_bucket_bp(Some(1.0), 2.0, None, 1.0),
+    })
+    .unwrap();
+    nested["spec"]["bump_type"]["triangular_key_rate"]["next_buket"] = json!(3.0);
+    assert!(
+        from_value::<MarketBump>(nested)
+            .unwrap_err()
+            .to_string()
+            .contains("next_buket")
+    );
+}
+
+#[test]
 fn market_context_apply_bumps_additional_branches_and_errors() {
     let date = sample_base_date();
 
@@ -2095,6 +2141,27 @@ fn overnight_replacement_respects_explicit_and_conditioned_roles() {
             index_id: index.into(),
         })
     };
+    for alias in ["PROJ", "OIS"] {
+        let original = MarketContext::new().insert(linked(alias, "SOFR")).unwrap();
+        for days in [0, 30] {
+            let date = sample_base_date() + time::Duration::days(days);
+            let conditioned = original.condition(date).unwrap();
+            let source = conditioned.get_discount("OIS").unwrap();
+            assert_eq!(source.base_date(), date);
+            assert_eq!(source.rate_calibration().is_some(), days == 0);
+            assert_eq!(
+                conditioned.get_overnight_projection_source(&alias.into()),
+                Some(source.id())
+            );
+            if alias != "OIS" {
+                let projected = conditioned.get_forward(alias).unwrap();
+                assert_eq!(projected.base_date(), date);
+                assert_eq!(projected.rate_calibration(), source.rate_calibration());
+                let expected = (source.df(0.5).unwrap() / source.df(1.0).unwrap() - 1.0) / 0.5;
+                assert!((projected.rate_between(0.5, 1.0, 0.5).unwrap() - expected).abs() < 1e-14);
+            }
+        }
+    }
     let mut market = MarketContext::new()
         .insert(linked("PROJ", "SOFR"))
         .unwrap()

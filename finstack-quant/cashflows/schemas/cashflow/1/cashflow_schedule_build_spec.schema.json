@@ -181,6 +181,42 @@
         },
         {
           "additionalProperties": false,
+          "description": "Signed debt-service installments at coupon accrual boundaries.\nA positive installment repays principal in cash. A negative installment\nconverts that much of the current cash coupon into capitalized interest.",
+          "properties": {
+            "sculpted": {
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "description": "Strictly increasing economic dates and signed amounts in the loan currency.",
+                  "items": {
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                      },
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "sculpted"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Annuity / level total debt service (principal plus cash interest) over\nactive coupon accrual boundaries in `(start, end]`.\n\nComputes the periodic level payment using exact period accrual discount\nfactors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day\ncounts (`Act/360`, `Act/365F`) and stub periods without residual drift.\nSupports an optional interest-only grace period via `start`, an explicit\nballoon target via `final_notional`, or an amortization horizon longer\nthan loan maturity via `amortization_periods` (mutually exclusive with\n`final_notional`).",
           "properties": {
             "level_payment": {
@@ -1362,19 +1398,8 @@
           "description": "Optional per-event override for how a `CFKind::PrePayment` reduction\nadjusts subsequent scheduled amortization (`InverseOrder`, `ProRata`, or\n`ForwardOrder`). `None` inherits the builder's `prepayment_application_order`."
         },
         "cap_to_outstanding": {
-          "description": "When `true` and `delta < 0`, cap the repayment and its cash leg at the\nlive outstanding balance instead of failing if prior amortization or\nsweeps reduced the balance below `-delta`.",
+          "description": "When `true` and `delta < 0`, cap the repayment and its cash leg at the\nlive outstanding balance. Uncapped events on the same economic date\nsettle first, followed by capped repayments in input order. A smaller\ncash receipt is preserved, including zero.",
           "type": "boolean"
-        },
-        "cash": {
-          "anyOf": [
-            {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional settlement amount before classification-dependent sign handling.\nWhen omitted, amortization and prepayment repayments use `-delta` and\ndraws use `delta`. Amortization and prepayment emit this amount as a\nreceipt; other kinds negate it."
         },
         "date": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
@@ -1391,6 +1416,17 @@
         "payment_date": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
           "description": "Cash settlement date, independently adjusted from the economic event date."
+        },
+        "settlement_cash": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Signed cash in the principal currency, positive for receipts and\nnegative for outflows. Defaults to `-delta` for cash settlements and\nzero for PIK and write-downs. A zero delta permits cash-only exchanges."
         }
       },
       "required": [

@@ -113,8 +113,7 @@ wire_methods!(
     PyCashFlowAccrual,
     CashFlowAccrual,
     "CashFlowAccrual",
-    module = "finstack_quant.core.cashflow",
-    validate
+    module = "finstack_quant.core.cashflow"
 );
 
 impl PyCashFlowAccrual {
@@ -288,8 +287,7 @@ wire_methods!(
     PyCashFlow,
     CashFlow,
     "CashFlow",
-    module = "finstack_quant.core.cashflow",
-    validate
+    module = "finstack_quant.core.cashflow"
 );
 
 /// Register the `finstack_quant.core.cashflow` submodule.

@@ -387,11 +387,15 @@
       "calendarYearLadder",
       "couponTypeGetCashFraction",
       "couponTypeGetPikFraction",
+      "defaultModelSpecConstantCdr",
       "defaultModelSpecCumulativeDefaultFraction",
+      "defaultModelSpecCumulativeLoss",
       "defaultModelSpecMdr",
       "defaultModelSpecMdrWithSurvival",
+      "defaultModelSpecSda",
       "defaultModelSpecTiming",
       "defaultModelSpecValidate",
+      "defaultModelSpecVector",
       "exCouponRuleExDate",
       "exCouponRuleIsExCoupon",
       "feeSpecGetAccrualBasis",
@@ -406,14 +410,22 @@
       "materializeFixings",
       "mergeCashflowSchedules",
       "monthlyToAnnual",
+      "notionalNew",
       "notionalPar",
       "notionalValidate",
       "periodAggregationGetAmount",
       "periodAggregationGetPeriod",
+      "prepaymentModelSpecAbs",
+      "prepaymentModelSpecCmbsWithLockout",
+      "prepaymentModelSpecConstantCpr",
+      "prepaymentModelSpecPsa",
       "prepaymentModelSpecSmm",
       "prepaymentModelSpecValidate",
+      "prepaymentModelSpecVector",
       "recoveryModelSpecRecoveryRate",
       "recoveryModelSpecValidate",
+      "recoveryModelSpecWithLag",
+      "recoveryModelSpecWithSeverityVector",
       "scheduleParamsAnnualActact",
       "scheduleParamsEurEstrSwap",
       "scheduleParamsEurGovBond",
@@ -510,7 +522,13 @@
   "cashflows.couponTypeGetPikFraction": {
     "kind": "function"
   },
+  "cashflows.defaultModelSpecConstantCdr": {
+    "kind": "function"
+  },
   "cashflows.defaultModelSpecCumulativeDefaultFraction": {
+    "kind": "function"
+  },
+  "cashflows.defaultModelSpecCumulativeLoss": {
     "kind": "function"
   },
   "cashflows.defaultModelSpecMdr": {
@@ -519,10 +537,16 @@
   "cashflows.defaultModelSpecMdrWithSurvival": {
     "kind": "function"
   },
+  "cashflows.defaultModelSpecSda": {
+    "kind": "function"
+  },
   "cashflows.defaultModelSpecTiming": {
     "kind": "function"
   },
   "cashflows.defaultModelSpecValidate": {
+    "kind": "function"
+  },
+  "cashflows.defaultModelSpecVector": {
     "kind": "function"
   },
   "cashflows.exCouponRuleExDate": {
@@ -567,6 +591,9 @@
   "cashflows.monthlyToAnnual": {
     "kind": "function"
   },
+  "cashflows.notionalNew": {
+    "kind": "function"
+  },
   "cashflows.notionalPar": {
     "kind": "function"
   },
@@ -579,16 +606,37 @@
   "cashflows.periodAggregationGetPeriod": {
     "kind": "function"
   },
+  "cashflows.prepaymentModelSpecAbs": {
+    "kind": "function"
+  },
+  "cashflows.prepaymentModelSpecCmbsWithLockout": {
+    "kind": "function"
+  },
+  "cashflows.prepaymentModelSpecConstantCpr": {
+    "kind": "function"
+  },
+  "cashflows.prepaymentModelSpecPsa": {
+    "kind": "function"
+  },
   "cashflows.prepaymentModelSpecSmm": {
     "kind": "function"
   },
   "cashflows.prepaymentModelSpecValidate": {
     "kind": "function"
   },
+  "cashflows.prepaymentModelSpecVector": {
+    "kind": "function"
+  },
   "cashflows.recoveryModelSpecRecoveryRate": {
     "kind": "function"
   },
   "cashflows.recoveryModelSpecValidate": {
+    "kind": "function"
+  },
+  "cashflows.recoveryModelSpecWithLag": {
+    "kind": "function"
+  },
+  "cashflows.recoveryModelSpecWithSeverityVector": {
     "kind": "function"
   },
   "cashflows.scheduleParamsAnnualActact": {

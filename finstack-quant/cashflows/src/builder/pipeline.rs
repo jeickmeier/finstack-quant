@@ -13,13 +13,12 @@ use super::emission::{
 use super::orchestrator::{AmortizationSetup, BuildState, PreparedAmortization, coupon_periods};
 use super::schedule::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
 use super::specs::{LevelPaymentResetPolicy, PrepaymentApplicationOrder, PrincipalEventSpec};
-use crate::builder::{Notional, PrincipalExchange};
+use crate::builder::{AmortizationSpec, Notional, PrincipalExchange};
 use crate::fixings::ProjectedFixing;
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::fixings::{FIXING_PREFIX, fixing_series_id};
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::money::Money;
@@ -47,7 +46,7 @@ pub(in crate::builder) struct CouponEmitCtx {
     pub(in crate::builder) track_neg_amort: bool,
 }
 
-/// Pre-projected single-component rate data cached during `LevelPayment` setup
+/// Floating rate data cached during debt sculpting or level payment setup
 /// so `emit_float_coupons_on` reuses Pass-1 results without re-projecting.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::builder) struct CachedFloatComponent {
@@ -67,7 +66,8 @@ pub(in crate::builder) struct CachedFloatPeriod {
 
 /// Flat arena of Pass-1 floating projections indexed by `(schedule_idx, period_idx)`.
 #[derive(Debug, Default)]
-pub(in crate::builder) struct CachedFloatProjections {
+pub(crate) struct CachedFloatProjections {
+    pub(in crate::builder) projected_fixings: Vec<ProjectedFixing>,
     pub(in crate::builder) schedule_period_bases: Vec<usize>,
     pub(in crate::builder) periods: Vec<CachedFloatPeriod>,
     pub(in crate::builder) components: Vec<CachedFloatComponent>,
@@ -107,35 +107,35 @@ enum FloatInputs<'a> {
     },
 }
 
-impl<'a> FloatInputs<'a> {
-    #[inline]
-    fn as_slices(&self) -> (&[ResolvedFloatPair<'a>], &[usize]) {
-        match self {
+impl FloatInputs<'_> {
+    /// Use the same publication cutoff for sizing and cashflow emission.
+    fn market_view<'a>(
+        &'a self,
+        snapshot: Option<&'a MarketContext>,
+        observation_date: Option<Date>,
+    ) -> ResolvedFloatMarket<'a> {
+        let (entries, schedule_to_entry): (&[ResolvedFloatPair<'_>], &[usize]) = match self {
             Self::Empty => (&[], &[]),
-            Self::Single(one) => (one.as_slice(), &[]),
+            Self::Single(one) => (one, &[]),
             Self::Multi {
                 entries,
                 schedule_to_entry,
-            } => (entries.as_slice(), schedule_to_entry.as_slice()),
+            } => (entries, schedule_to_entry),
+        };
+        // Keep curve-base projection when the caller omitted an explicit valuation date.
+        let observation_date = observation_date.map(|as_of| {
+            snapshot
+                .and_then(MarketContext::get_fixings_known_through)
+                .map_or(as_of, |known| known.max(as_of))
+        });
+        ResolvedFloatMarket {
+            snapshot,
+            observation_date,
+            entries,
+            schedule_to_entry,
+            cached_projections: None,
         }
     }
-}
-
-fn lookup_fixing_series<'a>(
-    ctx: &'a MarketContext,
-    index_id: &str,
-) -> Option<&'a ScalarTimeSeries> {
-    let prefix = FIXING_PREFIX.as_bytes();
-    let total = prefix.len() + index_id.len();
-    if total <= 128 {
-        let mut buf = [0u8; 128];
-        buf[..prefix.len()].copy_from_slice(prefix);
-        buf[prefix.len()..total].copy_from_slice(index_id.as_bytes());
-        if let Ok(key) = std::str::from_utf8(&buf[..total]) {
-            return ctx.get_series(key).ok();
-        }
-    }
-    ctx.get_series(fixing_series_id(index_id)).ok()
 }
 
 fn align_level_payment_rates(
@@ -148,8 +148,8 @@ fn align_level_payment_rates(
         while j < projected_rates.len() && projected_rates[j].accrual_end < b {
             j += 1;
         }
-        if let Some(&rate) = projected_rates.get(j).filter(|p| p.accrual_end == b) {
-            active_rates.push(rate);
+        if let Some(rate) = projected_rates.get(j).filter(|p| p.accrual_end == b) {
+            active_rates.push(rate.clone());
         } else {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "LevelPayment missing projected coupon period for boundary {b}"
@@ -289,7 +289,7 @@ impl CompiledCashFlowPlan {
                 reset_policy: LevelPaymentResetPolicy::FixedPaymentNegativeAmort,
                 ..
             }
-        );
+        ) || matches!(self.notional.amort, AmortizationSpec::Sculpted { .. });
         let mut coupon_summary = PeriodCouponSummary::default();
         if has_fixed || has_float {
             let mut stock = Money::from_decimal(state.outstanding, ccy);
@@ -417,10 +417,15 @@ impl CompiledCashFlowPlan {
         let first_spec = &first_schedule.spec.rate_spec;
         let first_curve_id = first_spec.forward_curve_id.as_str();
         let first_index_id = first_spec.index_id.as_str();
-        let first_pair = (
-            ctx.get_forward(first_curve_id).ok(),
-            lookup_fixing_series(ctx, first_index_id),
-        );
+        let resolve = |schedule: &FloatSchedule| {
+            (
+                ctx.get_forward(schedule.spec.rate_spec.forward_curve_id.as_str())
+                    .ok(),
+                ctx.get_series(&schedule.term_conventions.fixing_series_id)
+                    .ok(),
+            )
+        };
+        let first_pair = resolve(first_schedule);
         let all_same = self.float_schedules[1..].iter().all(|s| {
             s.spec.rate_spec.forward_curve_id.as_str() == first_curve_id
                 && s.spec.rate_spec.index_id.as_str() == first_index_id
@@ -443,10 +448,7 @@ impl CompiledCashFlowPlan {
                 schedule_to_entry.push(idx);
             } else {
                 let idx = entries.len();
-                entries.push((
-                    ctx.get_forward(key.0).ok(),
-                    lookup_fixing_series(ctx, key.1),
-                ));
+                entries.push(resolve(schedule));
                 seen.insert(key, idx);
                 schedule_to_entry.push(idx);
             }
@@ -457,21 +459,14 @@ impl CompiledCashFlowPlan {
         }
     }
 
-    /// Project exact `(year_fraction, rate)` for every coupon period of this compiled plan.
-    pub(super) fn project_period_rates(
+    /// Project coupon rates and retain the components and fixing records for the sized loan.
+    pub(crate) fn project_period_rates(
         &self,
-        curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
+        curves: Option<&MarketContext>,
         observation_date: Option<Date>,
-    ) -> finstack_quant_core::Result<Vec<ProjectedPeriodRate>> {
+    ) -> finstack_quant_core::Result<(Vec<ProjectedPeriodRate>, CachedFloatProjections)> {
         let float_inputs = self.floating_market_inputs(curves);
-        let (entries, schedule_to_entry) = float_inputs.as_slices();
-        let market_view = ResolvedFloatMarket {
-            snapshot: curves,
-            observation_date,
-            entries,
-            schedule_to_entry,
-            cached_projections: None,
-        };
+        let market_view = float_inputs.market_view(curves, observation_date);
         project_coupon_period_rates(&self.fixed_schedules, &self.float_schedules, market_view)
     }
 
@@ -490,21 +485,15 @@ impl CompiledCashFlowPlan {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        self.project(Some(curves), Some(as_of))
+        self.project(Some(curves), Some(as_of), None)
     }
 
     pub(super) fn project(
         &self,
-        curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
+        curves: Option<&MarketContext>,
         observation_date: Option<Date>,
+        mut cached_float: Option<CachedFloatProjections>,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        // A market declaring its fixings known through a later date moves the
-        // publication cutoff there (period-cash replay at the horizon).
-        let observation_date = observation_date.map(|as_of| {
-            curves
-                .and_then(|market| market.get_fixings_known_through())
-                .map_or(as_of, |known| known.max(as_of))
-        });
         let accrual_start = self
             .fixed_schedules
             .iter()
@@ -535,26 +524,22 @@ impl CompiledCashFlowPlan {
         }
 
         let float_inputs = self.floating_market_inputs(curves);
-        let (entries, schedule_to_entry) = float_inputs.as_slices();
-        let base_market = ResolvedFloatMarket {
-            snapshot: curves,
-            observation_date,
-            entries,
-            schedule_to_entry,
-            cached_projections: None,
-        };
-        let (active_rates, cached_float) =
+        let base_market = float_inputs.market_view(curves, observation_date);
+        let active_rates =
             if let PreparedAmortization::LevelPayment { boundaries, .. } = &self.amort_setup.rule {
-                let (projected_rates, cached) = base_market.project_rates_with_cache(
+                let (projected_rates, cached) = project_coupon_period_rates(
                     &self.fixed_schedules,
                     &self.float_schedules,
-                    &mut state.projected_fixings,
+                    base_market,
                 )?;
-                let aligned = align_level_payment_rates(boundaries, &projected_rates)?;
-                (aligned, cached)
+                cached_float = Some(cached);
+                align_level_payment_rates(boundaries, &projected_rates)?
             } else {
-                (Vec::new(), None)
+                Vec::new()
             };
+        if let Some(cache) = &mut cached_float {
+            state.projected_fixings = std::mem::take(&mut cache.projected_fixings);
+        }
         let market_view = ResolvedFloatMarket {
             cached_projections: cached_float.as_ref(),
             ..base_market

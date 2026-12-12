@@ -180,7 +180,6 @@ fn tier1_accrual_ex_coupon_calendar_and_business_day_windows() {
 
     let cal_cfg = AccrualConfig {
         ex_coupon: Some(cal_rule),
-        frequency: None,
     };
     let cum = assert_accrual_bit_exact(&sched, &cal_cfg, d(2025, Month::June, 23));
     let ex = assert_accrual_bit_exact(&sched, &cal_cfg, cal_ex);
@@ -202,7 +201,6 @@ fn tier1_accrual_ex_coupon_calendar_and_business_day_windows() {
     );
     let biz_cfg = AccrualConfig {
         ex_coupon: Some(biz_rule),
-        frequency: None,
     };
     let pre_biz = assert_accrual_bit_exact(&sched, &biz_cfg, biz_ex - time::Duration::days(1));
     let on_biz = assert_accrual_bit_exact(&sched, &biz_cfg, biz_ex);
@@ -395,7 +393,6 @@ fn tier1_accrual_segmented_balance_changes_and_empty_schedule() {
             days_before_coupon: 7,
             calendar_id: None,
         }),
-        frequency: None,
     };
     let cum = assert_accrual_bit_exact(&seg_sched, &cfg, d(2025, Month::May, 1));
     let ex = assert_accrual_bit_exact(&seg_sched, &cfg, d(2025, Month::June, 26));
@@ -894,7 +891,7 @@ fn tier1_builder_amortization_all_variants_conservation() {
                 date: d(2026, Month::July, 1),
                 payment_date: d(2026, Month::July, 1),
                 delta: usd_i(-200_000),
-                cash: None,
+                settlement_cash: None,
                 kind: CFKind::PrePayment,
                 cap_to_outstanding: false,
                 application_order: None,

@@ -352,6 +352,12 @@ fn scaled_ratio(t: f64, tau: f64) -> (f64, i32) {
     (mt / m_tau, et - e_tau)
 }
 
+#[derive(Clone, Copy)]
+enum ForwardMeasure {
+    Integrated,
+    Instantaneous,
+}
+
 /// Accumulate degree-16 Taylor series for a single decay scale `(m_x, e_x)` with `x <= 0.5`.
 ///
 /// Combines primary `(b1, b2)` into `(b1 - n * b2)` (or secondary `(0, b3)` into `-n * b3`
@@ -362,56 +368,63 @@ fn accumulate_small_x_terms(
     e_x: i32,
     b1: f64,
     b2: f64,
-    k_acc: &mut NeumaierAccumulator,
-    f_acc: &mut NeumaierAccumulator,
+    measure: ForwardMeasure,
+    acc: &mut NeumaierAccumulator,
 ) -> crate::Result<()> {
     let mut fact_n = 1.0_f64;
     let mut pow_m = 1.0_f64;
-    let mut pow_e: i32 = 0;
 
-    for n in 1_usize..=16_usize {
-        let nf = n as f64;
+    // e_x >= -62 guarantees x >= 2^-63, so its first 16 powers are normal.
+    // For smaller exponents, keep the scale separate until after weighting.
+    let (base, shift) = if e_x >= -62 {
+        (ldexp(m_x, e_x), 0)
+    } else {
+        (m_x, e_x)
+    };
+    for n in 1..=16 {
+        let nf = f64::from(n);
         fact_n *= nf;
-        // (-x)^n power tracking via mantissa * 2^pow_e
-        pow_m *= -m_x;
-        pow_e = pow_e.saturating_add(e_x);
-        // Renormalize mantissa when needed to stay well within normal float range.
-        if !exact_f64_eq(pow_m, 0.0) {
-            let em = frexp_exp(pow_m);
-            pow_m = ldexp(pow_m, -em);
-            pow_e = pow_e.saturating_add(em);
-        }
+        pow_m *= -base;
 
         let combo = b1 - nf * b2;
         if exact_f64_eq(combo, 0.0) {
             continue;
         }
         // f_n = (combo / n!) * (-x)^n
-        let coeff_f = (combo / fact_n) * pow_m;
-        let term_f = if pow_e < -1100 {
-            0.0
-        } else if pow_e > 1020 {
-            return Err(crate::Error::Validation(
-                "parametric Taylor term overflowed f64".to_string(),
-            ));
+        let coeff_f = combo / fact_n;
+        let direct = coeff_f * pow_m;
+        let term_f = if shift == 0 && direct.is_normal() {
+            direct
         } else {
-            ldexp(coeff_f, pow_e)
+            let em = frexp_exp(pow_m);
+            ldexp(coeff_f * ldexp(pow_m, -em), n * shift + em)
         };
         if !term_f.is_finite() {
             return Err(crate::Error::Validation(
                 "parametric forward Taylor term overflowed f64".to_string(),
             ));
         }
-        f_acc.add(term_f)?;
-
-        // K_n = t * (combo / (n+1)!) * (-x)^n = (t / (n + 1)) * f_n (or scaled directly)
-        let term_k_raw = checked_scaled_product(t / (nf + 1.0), term_f)?;
-        k_acc.add(term_k_raw)?;
+        acc.add(match measure {
+            ForwardMeasure::Integrated => checked_scaled_product(t / (nf + 1.0), term_f)?,
+            ForwardMeasure::Instantaneous => term_f,
+        })?;
     }
     Ok(())
 }
 
 const LN_2000: f64 = 7.600_902_459_542_082;
+
+/// Ordinary decay is safe to evaluate directly away from cancellation and underflow.
+#[inline]
+fn ordinary_decay(t: f64, tau: f64) -> Option<(f64, f64)> {
+    if t >= 1e-290 && tau >= 1e-290 {
+        let x = t / tau;
+        if x > 0.5 && x < 700.0 {
+            return Some((x, (-x).exp()));
+        }
+    }
+    None
+}
 
 /// Add a single scale contribution to integrated forward `K(t)` for `t > 0`.
 #[inline]
@@ -422,20 +435,14 @@ fn add_scale_k(
     b2: f64,
     k_acc: &mut NeumaierAccumulator,
 ) -> crate::Result<()> {
-    if t >= 1e-290 && tau >= 1e-290 {
-        let x = t / tau;
-        if x > 0.5 && x < 700.0 {
-            let exp_neg_x = (-x).exp();
-            let em1 = 1.0 - exp_neg_x;
-            k_acc.add(checked_scaled_product((b1 + b2) * em1, tau)?)?;
-            if !exact_f64_eq(b2, 0.0) {
-                k_acc.add((-b2 * t) * exp_neg_x)?;
-            }
-            return Ok(());
+    if let Some((_, decay)) = ordinary_decay(t, tau) {
+        k_acc.add(checked_scaled_product((b1 + b2) * (1.0 - decay), tau)?)?;
+        if !exact_f64_eq(b2, 0.0) {
+            k_acc.add((-b2 * t) * decay)?;
         }
+        return Ok(());
     }
-    let mut f_unused = NeumaierAccumulator::new();
-    add_scale_contribution(t, tau, b1, b2, k_acc, &mut f_unused)
+    add_scaled_terms(t, tau, b1, b2, ForwardMeasure::Integrated, k_acc)
 }
 
 /// Add a single scale contribution to instantaneous forward `f(t)` for `t > 0`.
@@ -447,59 +454,37 @@ fn add_scale_f(
     b2: f64,
     f_acc: &mut NeumaierAccumulator,
 ) -> crate::Result<()> {
-    if t >= 1e-290 && tau >= 1e-290 {
-        let x = t / tau;
-        if x > 0.5 && x < 700.0 {
-            let exp_neg_x = (-x).exp();
-            if !exact_f64_eq(b1, 0.0) {
-                f_acc.add(b1 * exp_neg_x)?;
-            }
-            if !exact_f64_eq(b2, 0.0) {
-                f_acc.add((b2 * x) * exp_neg_x)?;
-            }
-            return Ok(());
+    if let Some((x, decay)) = ordinary_decay(t, tau) {
+        if !exact_f64_eq(b1, 0.0) {
+            f_acc.add(b1 * decay)?;
         }
+        if !exact_f64_eq(b2, 0.0) {
+            f_acc.add((b2 * x) * decay)?;
+        }
+        return Ok(());
     }
-    let mut k_unused = NeumaierAccumulator::new();
-    add_scale_contribution(t, tau, b1, b2, &mut k_unused, f_acc)
+    add_scaled_terms(t, tau, b1, b2, ForwardMeasure::Instantaneous, f_acc)
 }
 
-/// Add a single scale contribution to `(K(t), f(t))` for `t > 0`.
-fn add_scale_contribution(
+/// Use the scaled expansion for small arguments or exceptional magnitudes.
+fn add_scaled_terms(
     t: f64,
     tau: f64,
     b1: f64,
     b2: f64,
-    k_acc: &mut NeumaierAccumulator,
-    f_acc: &mut NeumaierAccumulator,
+    measure: ForwardMeasure,
+    acc: &mut NeumaierAccumulator,
 ) -> crate::Result<()> {
-    if t >= 1e-290 && tau >= 1e-290 {
-        let x = t / tau;
-        if x > 0.5 && x < 700.0 {
-            let exp_neg_x = (-x).exp();
-            let em1 = 1.0 - exp_neg_x;
-            k_acc.add(checked_scaled_product((b1 + b2) * em1, tau)?)?;
-            if !exact_f64_eq(b2, 0.0) {
-                k_acc.add((-b2 * t) * exp_neg_x)?;
-            }
-            if !exact_f64_eq(b1, 0.0) {
-                f_acc.add(b1 * exp_neg_x)?;
-            }
-            if !exact_f64_eq(b2, 0.0) {
-                f_acc.add((b2 * x) * exp_neg_x)?;
-            }
-            return Ok(());
-        }
-    }
     let (m_x, e_x) = scaled_ratio(t, tau);
     // Check whether x = m_x * 2^e_x <= 0.5 without overflowing t/tau:
     // If e_x <= -2: x < 2 * 0.25 = 0.5. If e_x in -1..=0: check ldexp(m_x, e_x) <= 0.5.
     let in_small = e_x <= -2 || (e_x <= 0 && ldexp(m_x, e_x) <= 0.5);
     if in_small {
-        f_acc.add(b1)?;
-        k_acc.add(checked_scaled_product(t, b1)?)?;
-        accumulate_small_x_terms(t, m_x, e_x, b1, b2, k_acc, f_acc)?;
-        return Ok(());
+        acc.add(match measure {
+            ForwardMeasure::Integrated => checked_scaled_product(t, b1)?,
+            ForwardMeasure::Instantaneous => b1,
+        })?;
+        return accumulate_small_x_terms(t, m_x, e_x, b1, b2, measure, acc);
     }
 
     // x > 0.5: compare against x >= 750 or asymptotic regimes via log or bounded ratio.
@@ -507,24 +492,24 @@ fn add_scale_contribution(
     if log_x >= LN_2000 {
         // x >= 2000: e^(-x) and x*e^(-x) are strictly below subnormals even times f64::MAX.
         // K contribution = (b1 + b2) * tau; f contribution = 0.
-        k_acc.add(checked_scaled_product(b1 + b2, tau)?)?;
+        if let ForwardMeasure::Integrated = measure {
+            acc.add(checked_scaled_product(b1 + b2, tau)?)?;
+        }
         return Ok(());
     }
 
     let x = ldexp(m_x, e_x);
-    if !x.is_finite() {
-        k_acc.add(checked_scaled_product(b1 + b2, tau)?)?;
-        return Ok(());
+    match measure {
+        ForwardMeasure::Integrated => {
+            let em1 = if x < 750.0 { -(-x).exp_m1() } else { 1.0 };
+            acc.add(checked_scaled_product((b1 + b2) * em1, tau)?)?;
+            acc.add(weighted_exp_decay(-b2 * t, x))
+        }
+        ForwardMeasure::Instantaneous => {
+            acc.add(weighted_exp_decay(b1, x))?;
+            acc.add(weighted_x_exp_decay(b2, x))
+        }
     }
-
-    // Standard / scaled evaluation for 0.5 < x < 2000.
-    let em1 = if x < 750.0 { -(-x).exp_m1() } else { 1.0 };
-    k_acc.add(checked_scaled_product((b1 + b2) * em1, tau)?)?;
-    k_acc.add(weighted_exp_decay(-b2 * t, x))?;
-
-    f_acc.add(weighted_exp_decay(b1, x))?;
-    f_acc.add(weighted_x_exp_decay(b2, x))?;
-    Ok(())
 }
 
 /// Evaluate integrated forward `K(t)` only for `t >= 0`.
@@ -627,64 +612,6 @@ fn eval_source_f(model: &NelsonSiegelModel, t: f64) -> crate::Result<f64> {
         )));
     }
     Ok(if exact_f64_eq(f, 0.0) { 0.0 } else { f })
-}
-
-/// Evaluate integrated forward `K(t)` and analytic instantaneous forward `f(t)` for `t >= 0`.
-fn eval_source_kernel(model: &NelsonSiegelModel, t: f64) -> crate::Result<(f64, f64)> {
-    if exact_f64_eq(t, 0.0) {
-        let short_rate = model.beta0() + model.beta1();
-        if !short_rate.is_finite() {
-            return Err(crate::Error::Validation(
-                "parametric origin short rate overflowed f64".to_string(),
-            ));
-        }
-        return Ok((0.0, short_rate));
-    }
-
-    let mut k_acc = NeumaierAccumulator::new();
-    let mut f_acc = NeumaierAccumulator::new();
-
-    match model.0 {
-        RawNelsonSiegelModel::Ns {
-            beta0,
-            beta1,
-            beta2,
-            tau,
-        } => {
-            f_acc.add(beta0)?;
-            k_acc.add(checked_scaled_product(beta0, t)?)?;
-            add_scale_contribution(t, tau, beta1, beta2, &mut k_acc, &mut f_acc)?;
-        }
-        RawNelsonSiegelModel::Nss {
-            beta0,
-            beta1,
-            beta2,
-            beta3,
-            tau1,
-            tau2,
-        } => {
-            f_acc.add(beta0)?;
-            k_acc.add(checked_scaled_product(beta0, t)?)?;
-            if tau1.to_bits() == tau2.to_bits() {
-                add_scale_contribution(t, tau1, beta1, beta2 + beta3, &mut k_acc, &mut f_acc)?;
-            } else {
-                add_scale_contribution(t, tau1, beta1, beta2, &mut k_acc, &mut f_acc)?;
-                add_scale_contribution(t, tau2, 0.0, beta3, &mut k_acc, &mut f_acc)?;
-            }
-        }
-    }
-
-    let k = k_acc.get_total()?;
-    let f = f_acc.get_total()?;
-    if !k.is_finite() || !f.is_finite() {
-        return Err(crate::Error::Validation(format!(
-            "parametric curve evaluation overflowed f64 at t={t}"
-        )));
-    }
-    Ok((
-        if exact_f64_eq(k, 0.0) { 0.0 } else { k },
-        if exact_f64_eq(f, 0.0) { 0.0 } else { f },
-    ))
 }
 
 /// Parametric yield curve based on Nelson-Siegel or Nelson-Siegel-Svensson models.
@@ -857,45 +784,10 @@ impl ParametricCurve {
         })
     }
 
-    fn eval_at_source_time(&self, source_time: f64) -> crate::Result<(f64, f64)> {
-        if !source_time.is_finite() || source_time < 0.0 {
-            return Err(crate::Error::Validation(format!(
-                "ParametricCurve query time must lie on original source domain t >= 0, got source_time={source_time}"
-            )));
-        }
-        let (k_src, f_src) = eval_source_kernel(&self.model, source_time)?;
-        let k_orig = if exact_f64_eq(self.offset, 0.0) {
-            0.0
-        } else {
-            eval_source_k(&self.model, self.offset)?
-        };
-        let adj_int = self.adjustment.checked_integral(self.offset, source_time)?;
-        let net_k = (k_src - k_orig) - adj_int;
-        let df = (-net_k).exp();
-        if !df.is_finite() || df <= 0.0 {
-            return Err(crate::Error::Validation(format!(
-                "ParametricCurve discount factor overflowed or underflowed at source_t={source_time}"
-            )));
-        }
-        let adj_deriv = self.adjustment.value_with_left_interior(source_time, 0.0);
-        let inst_fwd = f_src - adj_deriv;
-        if !inst_fwd.is_finite() {
-            return Err(crate::Error::Validation(format!(
-                "ParametricCurve instantaneous forward overflowed at source_t={source_time}"
-            )));
-        }
-        Ok((
-            if exact_f64_eq(source_time, self.offset) {
-                1.0
-            } else {
-                df
-            },
-            if exact_f64_eq(inst_fwd, 0.0) {
-                0.0
-            } else {
-                inst_fwd
-            },
-        ))
+    fn validate_at_source_time(&self, source_time: f64) -> crate::Result<()> {
+        self.eval_df_at_source_time(source_time)?;
+        self.eval_inst_forward_at_source_time(source_time)?;
+        Ok(())
     }
 
     /// Discount factor at non-negative time `t` (years from `base_date`).
@@ -1126,7 +1018,7 @@ impl ParametricCurve {
             {
                 let src_t = self.offset + rel_t;
                 if src_t >= 0.0 {
-                    let _ = next.eval_at_source_time(src_t)?;
+                    next.validate_at_source_time(src_t)?;
                 }
             }
         } else {
@@ -1186,7 +1078,7 @@ impl ParametricCurve {
                 "conditioned offset must be finite and non-negative".to_string(),
             ));
         }
-        let _ = self.eval_at_source_time(new_offset)?;
+        self.validate_at_source_time(new_offset)?;
         if reference_date == self.base_date {
             return Ok(self.clone());
         }
@@ -1340,7 +1232,7 @@ impl ParametricCurveBuilder {
             adjustment,
             offset,
         };
-        let _ = curve.eval_at_source_time(offset)?;
+        curve.validate_at_source_time(offset)?;
         Ok(curve)
     }
 }
@@ -1391,7 +1283,40 @@ mod tests {
             .model(NelsonSiegelModel::ns(0.04, -0.02, 0.015, 2.0).expect("ns"))
             .build()
             .expect("combined ns");
-        assert!((curve.df(3.0).expect("df") - combined.df(3.0).expect("df")).abs() < 1e-15);
+        for x in [0.5_f64, 1.5, 700.0] {
+            for ratio in [x.next_down(), x, x.next_up()] {
+                let t = 2.0 * ratio;
+                let df = curve.df(t).expect("discount");
+                let fwd = curve.instantaneous_forward(t).expect("forward");
+                assert_eq!(df.to_bits(), combined.df(t).unwrap().to_bits());
+                assert_eq!(
+                    fwd.to_bits(),
+                    combined.instantaneous_forward(t).unwrap().to_bits()
+                );
+
+                let decay = (-ratio).exp();
+                let k = 0.04 * t - 0.01 * (1.0 - decay) - 0.015 * t * decay;
+                assert!((df / (-k).exp() - 1.0).abs() < 1e-14);
+                assert!((fwd - (0.04 + (-0.02 + 0.015 * ratio) * decay)).abs() < 1e-15);
+            }
+        }
+    }
+
+    #[test]
+    fn small_decay_preserves_weighted_terms_across_the_scaling_boundary() {
+        // With beta2 == tau the first Taylor terms are t and t²/2.
+        // The remaining terms are below half an ulp in each of these cases.
+        for (tau, t) in [
+            (ldexp(1.0, 64), 4.0_f64.next_down()),
+            (ldexp(1.0, 64), 4.0),
+            (ldexp(1.0, 64), 4.0_f64.next_up()),
+            // t / tau underflows to zero, but the weighted term is representable.
+            (ldexp(1.0, 1000), ldexp(1.0, -130)),
+        ] {
+            let model = NelsonSiegelModel::ns(0.0, 0.0, tau, tau).expect("valid decay");
+            assert_eq!(eval_source_f(&model, t).unwrap(), t);
+            assert_eq!(eval_source_k(&model, t).unwrap(), (t / 2.0) * t);
+        }
     }
 
     #[test]

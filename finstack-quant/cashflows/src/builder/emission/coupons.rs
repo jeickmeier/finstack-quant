@@ -234,7 +234,7 @@ impl PeriodCouponSummary {
 /// [`crate::sculpting::sculpt_debt`] so annuity and sculpting math use the
 /// exact same day-count, fixing, forward-curve, cap/floor, and overnight
 /// compounding rules as coupon emission.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct ProjectedPeriodRate {
     /// Period accrual start date.
     pub(crate) accrual_start: Date,
@@ -246,8 +246,47 @@ pub(crate) struct ProjectedPeriodRate {
     pub(crate) year_fraction: f64,
     /// Contractual fixed rate or projected all-in floating rate (decimal, e.g., 0.05 = 5%).
     pub(crate) rate: f64,
-    /// `true` when this period belongs to a floating coupon schedule.
-    pub(crate) is_floating: bool,
+    coupon: ProjectedCoupon,
+}
+
+#[derive(Debug, Clone)]
+enum ProjectedCoupon {
+    Fixed(Decimal),
+    // Each reset settles separately. A blended rate loses the last digits
+    // that matter when the entire coupon is capitalized.
+    Floating(smallvec::SmallVec<[(f64, f64); 1]>),
+}
+
+impl ProjectedPeriodRate {
+    pub(super) fn is_floating(&self) -> bool {
+        matches!(self.coupon, ProjectedCoupon::Floating(_))
+    }
+
+    pub(crate) fn interest(&self, opening: Money) -> finstack_quant_core::Result<Decimal> {
+        match &self.coupon {
+            ProjectedCoupon::Fixed(rate) => {
+                checked_fixed_coupon_amount(opening.amount_decimal(), *rate, self.year_fraction)
+            }
+            ProjectedCoupon::Floating(components) => {
+                let notional = opening.amount_decimal().as_f64();
+                components
+                    .iter()
+                    .try_fold(Decimal::ZERO, |total, &(yf, rate)| {
+                        let cash =
+                            crate::builder::floating_replay::floating_interest(notional, yf, rate);
+                        total
+                            .checked_add(finstack_quant_core::decimal::f64_to_decimal_model_value(
+                                cash,
+                            )?)
+                            .ok_or_else(|| {
+                                finstack_quant_core::Error::Validation(
+                                    "projected interest exceeds Decimal range".into(),
+                                )
+                            })
+                    })
+            }
+        }
+    }
 }
 
 fn fixed_period_day_count_context(
@@ -322,7 +361,7 @@ fn fixed_accrual_fraction(
 }
 
 /// Contractual fixed interest for a constant balance over a year fraction.
-pub(crate) fn checked_fixed_coupon_amount(
+fn checked_fixed_coupon_amount(
     base: Decimal,
     rate: Decimal,
     yf: f64,
@@ -588,7 +627,7 @@ pub(crate) struct ResolvedFloatMarket<'a> {
     pub(crate) entries: &'a [ResolvedFloatPair<'a>],
     /// Maps schedule index to `entries` index; empty when all schedules share `entries[0]`.
     pub(crate) schedule_to_entry: &'a [usize],
-    /// Optional Pass-1 projection cache populated during `LevelPayment` setup.
+    /// Floating components already projected for level payments or debt sculpting.
     pub(crate) cached_projections: Option<&'a CachedFloatProjections>,
 }
 
@@ -607,41 +646,6 @@ impl<'a> ResolvedFloatMarket<'a> {
             Some((curve, fixings)) => (curve.as_deref(), *fixings),
             None => (None, None),
         }
-    }
-
-    /// Project all coupon period rates and cache floating component projections
-    /// so `emit_float_coupons_on` can reuse Pass-1 results without re-projecting.
-    pub(in crate::builder) fn project_rates_with_cache(
-        self,
-        fixed_schedules: &[FixedSchedule],
-        float_schedules: &[FloatSchedule],
-        projected_fixings: &mut Vec<crate::fixings::ProjectedFixing>,
-    ) -> finstack_quant_core::Result<(Vec<ProjectedPeriodRate>, Option<CachedFloatProjections>)>
-    {
-        if float_schedules.is_empty() {
-            let rates = project_coupon_period_rates_inner(
-                fixed_schedules,
-                float_schedules,
-                self,
-                None,
-                None,
-            )?;
-            return Ok((rates, None));
-        }
-        let total_float_periods: usize = float_schedules.iter().map(|s| s.periods.len()).sum();
-        let mut cache = CachedFloatProjections {
-            schedule_period_bases: Vec::with_capacity(float_schedules.len()),
-            periods: Vec::with_capacity(total_float_periods),
-            components: Vec::with_capacity(total_float_periods),
-        };
-        let rates = project_coupon_period_rates_inner(
-            fixed_schedules,
-            float_schedules,
-            self,
-            Some(&mut cache),
-            Some(projected_fixings),
-        )?;
-        Ok((rates, Some(cache)))
     }
 }
 
@@ -1466,19 +1470,21 @@ pub(crate) fn emit_float_coupons_on(
     Ok(summary)
 }
 
-fn project_coupon_period_rates_inner(
+/// Compute the contractual coupon rates and retain their projections for emission.
+pub(in crate::builder) fn project_coupon_period_rates(
     fixed_schedules: &[FixedSchedule],
     float_schedules: &[FloatSchedule],
     market: ResolvedFloatMarket<'_>,
-    mut cache: Option<&mut CachedFloatProjections>,
-    mut out_fixings: Option<&mut Vec<crate::fixings::ProjectedFixing>>,
-) -> finstack_quant_core::Result<Vec<ProjectedPeriodRate>> {
-    let total_periods: usize = fixed_schedules
-        .iter()
-        .map(|s| s.periods.len())
-        .chain(float_schedules.iter().map(|s| s.periods.len()))
-        .sum();
-    let mut out = Vec::with_capacity(total_periods);
+) -> finstack_quant_core::Result<(Vec<ProjectedPeriodRate>, CachedFloatProjections)> {
+    let fixed_periods: usize = fixed_schedules.iter().map(|s| s.periods.len()).sum();
+    let float_periods: usize = float_schedules.iter().map(|s| s.periods.len()).sum();
+    let mut out = Vec::with_capacity(fixed_periods + float_periods);
+    let mut cache = CachedFloatProjections {
+        schedule_period_bases: Vec::with_capacity(float_schedules.len()),
+        periods: Vec::with_capacity(float_periods),
+        components: Vec::with_capacity(float_periods),
+        projected_fixings: Vec::new(),
+    };
     for schedule in fixed_schedules {
         let rate = schedule.spec.rate.as_f64();
         for entry in &schedule.periods {
@@ -1497,7 +1503,7 @@ fn project_coupon_period_rates_inner(
                 payment_date: period.payment_date,
                 year_fraction,
                 rate,
-                is_floating: false,
+                coupon: ProjectedCoupon::Fixed(schedule.spec.rate),
             });
         }
     }
@@ -1508,9 +1514,7 @@ fn project_coupon_period_rates_inner(
             .rate_spec
             .compounding
             .is_some_and(|c| c.is_overnight());
-        if let Some(c) = cache.as_deref_mut() {
-            c.schedule_period_bases.push(c.periods.len());
-        }
+        cache.schedule_period_bases.push(cache.periods.len());
         let mut ov_resolver = None;
         for entry in &schedule.periods {
             let parent = &entry.period;
@@ -1525,7 +1529,8 @@ fn project_coupon_period_rates_inner(
                 parent.accrual_start,
                 parent.accrual_end,
             )?;
-            let comp_start = cache.as_deref().map_or(0, |c| c.components.len());
+            let comp_start = cache.components.len();
+            let mut components = smallvec::SmallVec::new();
             let mut project = |period: &SchedulePeriod, yf| -> finstack_quant_core::Result<f64> {
                 let component = project_component(
                     schedule,
@@ -1534,15 +1539,14 @@ fn project_coupon_period_rates_inner(
                     (curve, fixings),
                     (market.observation_date, market.snapshot),
                     &mut ov_resolver,
-                    out_fixings.as_deref_mut(),
+                    Some(&mut cache.projected_fixings),
                 )?;
                 let (_, _, economics) = coupon_economics(schedule, is_overnight)?;
                 let (index_rate, raw_rate) = component.single_segment_rates;
                 let settlement =
                     settle_floating_rate_amount(&economics, 1.0, index_rate, raw_rate, yf)?;
-                if let Some(c) = cache.as_deref_mut() {
-                    c.components.push(component);
-                }
+                cache.components.push(component);
+                components.push((yf, settlement.all_in_rate));
                 Ok(settlement.all_in_rate * yf)
             };
             let total_rate_accrual = if schedule.term_reset_starts.is_none() {
@@ -1573,14 +1577,11 @@ fn project_coupon_period_rates_inner(
                 }
                 accum
             };
-            if let Some(c) = cache.as_deref_mut() {
-                let comp_len = c.components.len() - comp_start;
-                c.periods.push(CachedFloatPeriod {
-                    parent_year_fraction: year_fraction,
-                    comp_start,
-                    comp_len,
-                });
-            }
+            cache.periods.push(CachedFloatPeriod {
+                parent_year_fraction: year_fraction,
+                comp_start,
+                comp_len: cache.components.len() - comp_start,
+            });
             out.push(ProjectedPeriodRate {
                 accrual_start: parent.accrual_start,
                 accrual_end: parent.accrual_end,
@@ -1591,23 +1592,14 @@ fn project_coupon_period_rates_inner(
                 } else {
                     0.0
                 },
-                is_floating: true,
+                coupon: ProjectedCoupon::Floating(components),
             });
         }
     }
     if !fixed_schedules.is_empty() && !float_schedules.is_empty() {
         out.sort_by_key(|p| p.accrual_end);
     }
-    Ok(out)
-}
-
-/// Determine each contractual coupon's accrual and annualized rate for annuities and sculpting.
-pub(crate) fn project_coupon_period_rates(
-    fixed_schedules: &[FixedSchedule],
-    float_schedules: &[FloatSchedule],
-    market: ResolvedFloatMarket<'_>,
-) -> finstack_quant_core::Result<Vec<ProjectedPeriodRate>> {
-    project_coupon_period_rates_inner(fixed_schedules, float_schedules, market, None, None)
+    Ok((out, cache))
 }
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ use finstack_quant_core::decimal::f64_to_decimal;
 /// Conversion factor from basis points to rate (1 bp = 0.0001).
 const BP_TO_RATE: Decimal = Decimal::from_parts(1, 0, 0, false, 4);
 
-pub(crate) fn checked_fee_amount(
+fn checked_fee_amount(
     base: Decimal,
     bp: Decimal,
     year_fraction: Decimal,
@@ -36,6 +36,110 @@ pub(crate) fn checked_fee_amount(
             })?;
     }
     Ok(factors[0])
+}
+
+impl PeriodicFee {
+    /// Use the same contractual denominator for sizing, attribution and emitted fees.
+    fn segment_accrual(
+        &self,
+        entry: &crate::builder::date_generation::CompiledPeriod,
+        start: Date,
+        end: Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::dates::DayCountContext<'static>)>
+    {
+        use crate::builder::periods::{AccrualConventions, period_day_count_context};
+        let period = &entry.period;
+        let icma = self.schedule.day_count == DayCount::ActActIsma;
+        let context = period_day_count_context(
+            period,
+            self.calendar,
+            AccrualConventions {
+                grid_anchor: icma.then_some(self.grid_anchor),
+                is_known_regular: !entry.is_stub
+                    && self.schedule.roll_rule == crate::builder::RollRule::None,
+                ..AccrualConventions::from_schedule(&self.schedule)
+            },
+            self.terminal_accrual_end == Some(end),
+        )?;
+        // Sizing can populate the fraction on this exact fee period. A
+        // skeletal period starts at zero. Recompute zero and partial slices
+        // using the original reference dates and termination convention.
+        let fraction = if start == period.accrual_start
+            && end == period.accrual_end
+            && period.accrual_year_fraction > 0.0
+        {
+            period.accrual_year_fraction
+        } else if icma {
+            crate::builder::date_generation::icma_sliced_year_fraction(
+                start,
+                end,
+                context,
+                Some(self.schedule.end_of_month),
+                Some(self.grid_anchor),
+            )?
+        } else {
+            crate::builder::contractual_accrual(
+                self.schedule.day_count,
+                (period.accrual_start, period.accrual_end),
+                start,
+                end,
+                context,
+            )?
+        };
+        Ok((fraction, context))
+    }
+}
+
+/// Portion of the contractual fee grid earned during one coupon period.
+pub(crate) struct ProjectedFeeSegment {
+    pub(crate) start: Date,
+    pub(crate) end: Date,
+    pub(crate) coupon: usize,
+    pub(crate) year_fraction: f64,
+}
+
+impl crate::builder::CompiledCashFlowPlan {
+    /// Sculpting has one drawn fee leg. Intersect its independent calendar with
+    /// coupon balance boundaries without moving any fee settlements.
+    pub(crate) fn sculpting_fee_segments(
+        &mut self,
+        coupons: &[super::ProjectedPeriodRate],
+    ) -> finstack_quant_core::Result<Vec<ProjectedFeeSegment>> {
+        let Some(fee) = self.periodic_fees.first_mut() else {
+            return Ok(Vec::new());
+        };
+        let mut segments = Vec::with_capacity(coupons.len());
+        let mut coupon = 0;
+        for i in 0..fee.periods.len() {
+            let entry = fee.periods[i];
+            let mut start = entry.period.accrual_start;
+            let fee_end = entry.period.accrual_end;
+            while start < fee_end {
+                let Some(period) = coupons.get(coupon) else {
+                    // The balance is zero after the final economic redemption.
+                    return Ok(segments);
+                };
+                let end = period.accrual_end.min(fee_end);
+                if start < end {
+                    let (year_fraction, _) = fee.segment_accrual(&entry, start, end)?;
+                    if start == entry.period.accrual_start && end == fee_end {
+                        fee.periods[i].period.accrual_year_fraction = year_fraction;
+                    }
+                    segments.push(ProjectedFeeSegment {
+                        start,
+                        end,
+                        coupon,
+                        year_fraction,
+                    });
+                    start = end;
+                }
+                if period.accrual_end <= start {
+                    coupon += 1;
+                }
+            }
+        }
+        Ok(segments)
+    }
 }
 
 /// Emit fee cashflows on a specific date.
@@ -86,20 +190,15 @@ pub(in crate::builder) fn emit_fees_on(
             *cursor += 1;
             let period = &entry.period;
             let segments = if pf.accrual_basis == FeeAccrualBasis::PointInTime {
-                if period.accrual_start < period.accrual_end {
-                    let bal = super::balances::balance_at(
-                        outstanding_history,
-                        period.accrual_start,
-                        outstanding,
-                    );
-                    super::balances::BalanceSegments::Single([(
-                        period.accrual_start,
-                        period.accrual_end,
-                        bal,
-                    )])
-                } else {
-                    super::balances::BalanceSegments::Empty
+                if period.accrual_start >= period.accrual_end {
+                    continue;
                 }
+                let bal = super::balances::balance_at(
+                    outstanding_history,
+                    period.accrual_start,
+                    outstanding,
+                );
+                smallvec::smallvec![(period.accrual_start, period.accrual_end, bal)]
             } else {
                 super::balances::balance_segments(
                     outstanding_history,
@@ -108,48 +207,9 @@ pub(in crate::builder) fn emit_fees_on(
                     outstanding,
                 )
             };
-            let seg_slice = segments.as_slice();
-            if seg_slice.is_empty() {
-                continue;
-            }
-            let is_known_regular =
-                !entry.is_stub && pf.schedule.roll_rule == crate::builder::specs::RollRule::None;
-            let base_ctx = crate::builder::periods::period_day_count_context(
-                period,
-                pf.calendar,
-                crate::builder::periods::AccrualConventions {
-                    grid_anchor: (pf.schedule.day_count == DayCount::ActActIsma)
-                        .then_some(pf.grid_anchor),
-                    is_known_regular,
-                    ..crate::builder::periods::AccrualConventions::from_schedule(&pf.schedule)
-                },
-                false,
-            )?;
-            let full_period = (period.accrual_start, period.accrual_end);
-            for &(accrual_start, accrual_end, effective_outstanding) in seg_slice {
+            for &(accrual_start, accrual_end, effective_outstanding) in &segments {
+                let (yf, day_count_ctx) = pf.segment_accrual(entry, accrual_start, accrual_end)?;
                 let is_termination_date = pf.terminal_accrual_end == Some(accrual_end);
-                let day_count_ctx = finstack_quant_core::dates::DayCountContext {
-                    end_is_termination_date: Some(is_termination_date),
-                    ..base_ctx
-                };
-                let yf = if pf.schedule.day_count == DayCount::ActActIsma {
-                    crate::builder::date_generation::icma_sliced_year_fraction(
-                        accrual_start,
-                        accrual_end,
-                        day_count_ctx,
-                        Some(pf.schedule.end_of_month),
-                        Some(pf.grid_anchor),
-                    )?
-                } else {
-                    crate::builder::periods::contractual_accrual(
-                        pf.schedule.day_count,
-                        full_period,
-                        accrual_start,
-                        accrual_end,
-                        day_count_ctx,
-                    )?
-                };
-
                 let base_amt = match &pf.base {
                     FeeBase::Drawn => effective_outstanding,
                     FeeBase::Undrawn { commitment } => {

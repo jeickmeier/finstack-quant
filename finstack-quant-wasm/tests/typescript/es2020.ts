@@ -28,14 +28,27 @@ const materializationParseNanos: number = materializationPhases.parse;
 const materializationTimingAvailable: boolean = materializationReport.timing_available;
 const materializationDependencies: number = materializationReport.dependencies;
 
-const discountFromArray = new core.DiscountCurve({
+const discountInputs = {
   id: 'USD-OIS',
   baseDate: '2025-01-01',
   knots: numberValues,
-  interp: 'monotone_convex',
-  extrapolation: 'extend',
-  dayCount: 'act_365f',
-});
+};
+const interp = 'monotone_convex';
+const extrapolation = 'extend';
+const dayCount = 'act_365f';
+const discountOptions = { ...discountInputs, interp, extrapolation, dayCount };
+const discountFromArray = new core.DiscountCurve(discountOptions);
+// @ts-expect-error A discount curve requires an interpolation style.
+new core.DiscountCurve({ ...discountInputs, extrapolation, dayCount });
+// @ts-expect-error A discount curve requires an extrapolation policy.
+new core.DiscountCurve({ ...discountInputs, interp, dayCount });
+// @ts-expect-error A discount curve requires a day count.
+new core.DiscountCurve({ ...discountInputs, interp, extrapolation });
+// @ts-expect-error The constructor rejects validation presets.
+new core.DiscountCurve({ ...discountOptions, validationMode: 'market_standard' });
+// @ts-expect-error The constructor rejects forward floors.
+new core.DiscountCurve({ ...discountOptions, forwardFloor: -0.01 });
+
 const discountFromTyped = new core.DiscountCurve({
   id: 'USD-OIS-TYPED',
   baseDate: '2025-01-01',
@@ -79,6 +92,9 @@ const cubeFromTyped = new core.VolCube(
   new Float64Array([0.04])
 );
 
+const context = new core.DayCountContext(null, null, null, [0, 90]);
+const period: readonly [number, number] | undefined = context.couponPeriod;
+new core.DayCountContext(null, null, null, period);
 const clock = new core.VolatilityClock(19723, 'act_365f');
 const fxVolFromArrays = new core.FxDeltaVolSurface(
   'EURUSD',
@@ -224,8 +240,25 @@ void [
 import type {
   AmortizationSpec,
   CashFlowAccrual,
+  DefaultModelSpec,
+  PrepaymentModelSpec,
+  RecoveryModelSpec,
   StepUpCouponSpec,
 } from '../../types/generated/cashflows/cashflows.js';
+const defaultModel: DefaultModelSpec = cashflows.defaultModelSpecVector(new Float64Array([0.02]));
+const prepaymentModel: PrepaymentModelSpec = cashflows.prepaymentModelSpecCmbsWithLockout(12, 0.1);
+const recoveryModel: RecoveryModelSpec = cashflows.recoveryModelSpecWithSeverityVector(
+  cashflows.recoveryModelSpecWithLag(0.4, 6),
+  [0.6]
+);
+cashflows.defaultModelSpecMdr(defaultModel, 1);
+cashflows.prepaymentModelSpecSmm(prepaymentModel, 1);
+cashflows.recoveryModelSpecRecoveryRate(recoveryModel, 1);
+// @ts-expect-error rate vectors require numbers
+cashflows.prepaymentModelSpecVector(['0.02']);
+// @ts-expect-error a default curve cannot replace the base recovery specification
+cashflows.recoveryModelSpecWithSeverityVector(defaultModel, [0.6]);
+
 type PrincipalDates = Extract<
   AmortizationSpec,
   { custom_principal: unknown }
@@ -265,6 +298,12 @@ declare const priced: ReturnType<typeof valuations.instruments.priceInstrument>;
 // @ts-expect-error `ValuationResult` declares no `notAField`
 void priced.notAField;
 declare const cashflowBuilder: ReturnType<typeof cashflows.CashFlowSchedule.builder>;
+declare const sculpted: ReturnType<typeof cashflows.sculptDebt>;
+const capitalizedAmount: string = sculpted.periods[0].capitalized_interest.amount;
+cashflowBuilder.amortization({
+  sculpted: { items: [['2026-01-01', { amount: '-10', currency: 'USD' }]] },
+});
+void capitalizedAmount;
 // @ts-expect-error the facade's `build(market?)` takes a `MarketContext`, not a string
 cashflowBuilder.build('USD-OIS');
 

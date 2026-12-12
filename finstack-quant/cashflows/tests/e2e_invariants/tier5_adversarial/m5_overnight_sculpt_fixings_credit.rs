@@ -1,5 +1,5 @@
 //! Tier 5 adversarial regression tests for M5 Overnight Curve Cache & Leading Slices,
-//! Debt Sculpting Non-Aligned Fee & Tied-Pay-Date Fallbacks, Fixings Safe-Range &
+//! Debt Sculpting Fee and Coupon Attribution, Fixings Safe-Range &
 //! Empty Windows, and Credit-Rate 4-Lane SIMD & `ScaledTimingU128` Spill/Subnormal/Ties,
 //! closing Challenger 2 `GAP-4`, `GAP-5`, `GAP-6`, and `GAP-7`.
 
@@ -14,7 +14,8 @@ use finstack_quant_cashflows::fixings::{
     ProjectedFixing, materialize_fixings, project_fixing_observations,
 };
 use finstack_quant_cashflows::sculpting::{
-    CfadsAlignment, SculptingConstraints, SculptingRequest, TargetDscrSpec, sculpt_debt,
+    CfadsAlignment, SculptedDebtResult, SculptingConstraints, SculptingRequest, TargetDscrSpec,
+    sculpt_debt,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -357,15 +358,17 @@ fn tier5_m5_gap4_overnight_curve_cache_fallbacks_and_weekend_leading_slices() {
 }
 
 // ---------------------------------------------------------------------------
-// GAP-5: sculpt_debt non-aligned fee fallback (all 4 triggers), tied pay dates,
+// GAP-5: sculpt_debt non-aligned fee schedules, tied pay dates,
 //        and SculptedDebtResult::to_table prev_closing cache-miss
 // ---------------------------------------------------------------------------
 
 #[test]
-fn tier5_m5_gap5_sculpt_non_aligned_fee_fallback_tied_pay_dates_and_table_cache_miss() {
-    let verify_sculpt_rebuild = |req: &SculptingRequest,
-                                 market: Option<&MarketContext>,
-                                 label: &str| {
+fn tier5_m5_gap5_sculpt_fee_attribution_tied_pay_dates_and_table_cache_miss() {
+    fn verify_sculpt_rebuild(
+        req: &SculptingRequest,
+        market: Option<&MarketContext>,
+        label: &str,
+    ) -> SculptedDebtResult {
         let res = sculpt_debt(req, market)
             .unwrap_or_else(|err| panic!("sculpt_debt ({label}) failed: {err}"));
         res.schedule.validate().expect("sculpt schedule validates");
@@ -422,62 +425,39 @@ fn tier5_m5_gap5_sculpt_non_aligned_fee_fallback_tied_pay_dates_and_table_cache_
             usd_i(0),
             "{label}: final balance must reach 0"
         );
+        // Reconcile each category independently of which dates are shared.
+        let mut reported = [Decimal::ZERO; 3];
         for p in &res.periods {
-            if let Some(dscr) = p.actual_dscr {
-                let expected_dscr = p.cfads.amount() / p.total_debt_service.amount();
-                assert!(
-                    (dscr - expected_dscr).abs() < 1e-12,
-                    "{label}: actual_dscr {dscr} != cfads/total_ds {expected_dscr}"
-                );
-                if label != "tied_pay_dates" {
-                    assert!(
-                        dscr + 1e-6 >= p.target_dscr,
-                        "{label}: actual_dscr {dscr} < target {}",
-                        p.target_dscr
-                    );
-                }
+            let dscr = p.actual_dscr.expect("positive service");
+            let expected_dscr = p.cfads.amount() / p.total_debt_service.amount();
+            assert!((dscr - expected_dscr).abs() < 1e-12, "{label}");
+            if req
+                .constraints
+                .grace_end
+                .is_some_and(|end| end >= p.accrual_end)
+            {
+                assert!(dscr >= p.target_dscr, "{label}");
+            } else {
+                assert!((dscr - p.target_dscr).abs() < 1e-9, "{label}");
             }
-        }
-        // Schedule must emit positive fees matching `rebuilt`, and each diagnostic
-        // period's `interest`, `fees`, and `scheduled_principal` must match the exact
-        // schedule flows attributed to its payment/economic date (`build_diagnostics_from_schedule`).
-        let sched_fees: Decimal = res
-            .schedule
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Fee)
-            .map(|f| f.get_amount().amount_decimal())
-            .sum();
-        assert!(
-            sched_fees > Decimal::ZERO,
-            "{label}: schedule must emit positive periodic fees"
-        );
-        for p in &res.periods {
-            let on_pay_date_interest: Decimal = res
-                .schedule
-                .coupons()
-                .filter(|f| f.get_date() == p.payment_date)
-                .map(|f| f.get_amount().amount_decimal())
-                .sum();
-            assert_eq!(
-                p.interest.amount_decimal(),
-                on_pay_date_interest,
-                "{label}: diagnostic interest on {} must match schedule coupons paid on that date",
-                p.payment_date
+            reported[0] += p.interest.amount_decimal();
+            reported[1] += p.fees.amount_decimal();
+            reported[2] += p.scheduled_principal.amount_decimal();
+            // The ACT/360 fixtures keep a constant drawn balance within each
+            // coupon, even when a contractual fee boundary falls inside it.
+            let days = (p.accrual_end - p.accrual_start).whole_days() as f64;
+            let exposure = p.opening_balance.amount() * days / 360.0;
+            let fee_rate = req.periodic_fee_bp.as_f64() / 10_000.0;
+            assert!(
+                (p.fees.amount() - exposure * fee_rate).abs() < 1e-9,
+                "{label}"
             );
-            let on_pay_date_fees: Decimal = res
-                .schedule
-                .get_flows()
-                .iter()
-                .filter(|f| f.get_kind() == CFKind::Fee && f.get_date() == p.payment_date)
-                .map(|f| f.get_amount().amount_decimal())
-                .sum();
-            assert_eq!(
-                p.fees.amount_decimal(),
-                on_pay_date_fees,
-                "{label}: diagnostic fee on {} must match schedule fees paid on that date",
-                p.payment_date
-            );
+            if let RateSpec::Fixed { rate } = &req.rate {
+                assert!(
+                    (p.interest.amount() - exposure * rate).abs() < 1e-9,
+                    "{label}"
+                );
+            }
             let on_econ_date_amort: Decimal = res
                 .schedule
                 .get_flows()
@@ -502,8 +482,22 @@ fn tier5_m5_gap5_sculpt_non_aligned_fee_fallback_tied_pay_dates_and_table_cache_
                 "{label}: total_debt_service conservation"
             );
         }
+        let mut emitted = [Decimal::ZERO; 3];
+        for f in rebuilt.get_flows() {
+            let amount = f.get_amount().amount_decimal();
+            match f.get_kind() {
+                CFKind::Fee => emitted[1] += amount,
+                CFKind::Amortization => emitted[2] += amount,
+                kind if kind.is_coupon() => emitted[0] += amount,
+                _ => {}
+            }
+        }
+        assert_eq!(
+            reported, emitted,
+            "{label}: reconcile coupons, fees, principal"
+        );
         res
-    };
+    }
 
     // 1a. end_of_month: true
     let req_eom = SculptingRequest {
@@ -565,7 +559,28 @@ fn tier5_m5_gap5_sculpt_non_aligned_fee_fallback_tied_pay_dates_and_table_cache_
         constraints: SculptingConstraints::default(),
         as_of: None,
     };
-    let _ = verify_sculpt_rebuild(&req_lag, None, "lag_fee");
+    let lagged = verify_sculpt_rebuild(&req_lag, None, "lag_fee");
+    let fees: Decimal = lagged.periods.iter().map(|p| p.fees.amount_decimal()).sum();
+    assert_eq!(fees.round_dp(2), dec!(273.96));
+    assert_eq!(
+        lagged.periods[0].fees.amount_decimal().round_dp(2),
+        dec!(107.65)
+    );
+    let fee_dates: Vec<_> = lagged
+        .schedule
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Fee)
+        .map(|f| f.get_date())
+        .collect();
+    assert_eq!(
+        fee_dates,
+        req_lag
+            .cfads
+            .iter()
+            .map(|(date, _)| *date)
+            .collect::<Vec<_>>()
+    );
 
     // 1c. adjust_accrual_dates: true on weekday maturity
     let req_adj = SculptingRequest {
@@ -608,11 +623,7 @@ fn tier5_m5_gap5_sculpt_non_aligned_fee_fallback_tied_pay_dates_and_table_cache_
         end_of_month: false,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    };
-    let imm_schedule = ScheduleParams {
         roll_rule: RollRule::Imm,
-        ..imm_schedule
     };
     let imm_cfads = vec![
         (d(2025, Month::June, 18), usd_i(50_000)),
@@ -634,6 +645,19 @@ fn tier5_m5_gap5_sculpt_non_aligned_fee_fallback_tied_pay_dates_and_table_cache_
         as_of: None,
     };
     let _ = verify_sculpt_rebuild(&req_imm_fix, None, "imm_fixed_fee");
+
+    // With no June repayment the same fee row earns on both sides of
+    // the June IMM boundary. Coverage must allocate the extra day to Q3.
+    let mut imm_grace = req_imm_fix;
+    let june = imm_cfads[0].0;
+    imm_grace.constraints.grace_end = Some(june);
+    let grace = verify_sculpt_rebuild(&imm_grace, None, "imm_fee_spans_coupons");
+    assert!(grace.schedule.get_flows().iter().any(|f| {
+        f.get_kind() == CFKind::Fee
+            && f.get_accrual()
+                .as_ref()
+                .is_some_and(|a| a.get_start() < june && june < a.get_end())
+    }));
 
     let fwd_3m = ForwardCurve::flat(
         "USD-SOFR-3M",
@@ -676,7 +700,7 @@ fn tier5_m5_gap5_sculpt_non_aligned_fee_fallback_tied_pay_dates_and_table_cache_
     };
     let _ = verify_sculpt_rebuild(&req_imm_flt, Some(&mkt_imm), "imm_float_fee");
 
-    // 2. Tied payment dates (`distinct_pay_dates == false`, `solver.rs:653-655, 845-847`).
+    // 2. The regular period and the short stub settle on the same Friday.
     let req_tied = SculptingRequest {
         issue_date: d(2025, Month::January, 4),
         maturity: d(2025, Month::April, 5),
@@ -710,7 +734,7 @@ fn tier5_m5_gap5_sculpt_non_aligned_fee_fallback_tied_pay_dates_and_table_cache_
         "both periods must share tied payment date 2025-04-04"
     );
 
-    // 3. `SculptedDebtResult::to_table` cache-miss path (`spec.rs:340-415`):
+    // 3. `SculptedDebtResult::to_table` cache-miss path.
     let req_grace = SculptingRequest {
         issue_date: d(2025, Month::January, 15),
         maturity: d(2026, Month::January, 15),

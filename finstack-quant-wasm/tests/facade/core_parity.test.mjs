@@ -1022,6 +1022,17 @@ test('hazard market restoration rejects a 10Y risk quote attached to the 5Y sour
   assert.throws(() => core.MarketContext.fromJson(JSON.stringify(state)));
 });
 
+test('mean preserves small terms after large values cancel', () => {
+  for (const residual of [1e-20, -1e-12, 4]) {
+    for (const large of [1e308, -1e308]) {
+      assert.equal(core.mean([large, -large, residual]), residual / 3);
+      assert.equal(core.mean([large, residual, -large]), residual / 3);
+      assert.equal(core.mean(new Float64Array([residual, large, -large])), residual / 3);
+    }
+  }
+  assert.equal(core.mean([1e308, 1e308]), 1e308);
+});
+
 test('expected shortfall weights the fractional boundary and leaves its sample unchanged', () => {
   const data = new Float64Array([1.0, -4.0, -1.0, 2.0]);
   assert.equal(core.expectedShortfall(data, 0.625), -3.0);

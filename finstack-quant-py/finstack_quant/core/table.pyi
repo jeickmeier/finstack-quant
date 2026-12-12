@@ -391,7 +391,7 @@ class LabeledSeries:
     (such as per-ticker analytics metrics on :class:`finstack_quant.analytics.Performance`,
     1-D cross-sectional feature vectors, and per-node default probabilities).
     Supports dict-like lookups (``s["FUND"]``, ``"FUND" in s``, ``s.get(...)``,
-    ``len(s)``, ``keys()``, ``values()``, ``items()``), iteration over labels,
+    ``len(s)``, ``keys()``, ``items()``), iteration over labels,
     NumPy conversion via :meth:`to_numpy`, host DataFrame/Series conversion via
     :meth:`to_pandas` / :meth:`to_polars` / :meth:`to_arrow`, and the Arrow
     PyCapsule protocol. Ordered exports preserve duplicate labels. Looking
@@ -404,8 +404,9 @@ class LabeledSeries:
         Ordered string labels naming each entry; must match the length of
         ``values``.
     values : Sequence[float | int | None] | numpy.ndarray | pandas.Series | polars.Series
-        One-dimensional numeric values matching ``index`` in length; ``None``
-        represents missing entries and booleans are rejected with ``TypeError``.
+        One-dimensional real values matching ``index`` in length. ``None``
+        represents a missing entry. Integer inputs retain their exact values
+        until the column's dtype is selected.
     name : str, default="value"
         Name of the metric column or resulting Series.
     index_name : str, default="label"
@@ -423,8 +424,11 @@ class LabeledSeries:
         If ``index`` and ``values`` differ in length or ``dtype`` is not one
         of ``None``, ``"float64"``, or ``"int64"``.
     TypeError
-        If ``values`` contains booleans, non-numeric values, or floats when
-        ``dtype="int64"``.
+        If ``values`` is text, bytes, a bytearray or a mapping, contains booleans,
+        complex or non-numeric values, or contains floats with ``dtype="int64"``.
+    OverflowError
+        If an integer exceeds the signed 64-bit range in an inferred or
+        explicit ``"int64"`` column, or cannot convert to the chosen float type.
 
     Examples
     --------

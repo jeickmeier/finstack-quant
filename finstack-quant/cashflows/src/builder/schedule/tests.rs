@@ -149,6 +149,42 @@ fn canonical_order_preserves_exact_decimal_values_and_representation() {
 }
 
 #[test]
+fn canonical_order_distinguishes_enclosing_coupons_on_same_component() {
+    use time::macros::date;
+
+    let accrual = |end| {
+        CashFlowAccrual::new(
+            date!(2025 - 01 - 15),
+            end,
+            DayCount::Act360,
+            None,
+            Default::default(),
+        )
+        .expect("valid period")
+    };
+    let component = accrual(date!(2025 - 02 - 15));
+    let row = |parent_end| {
+        flow_params(date!(2025 - 07 - 15), 1.0, CFKind::Floating)
+            .with_accrual(
+                component
+                    .clone()
+                    .with_coupon_period(&accrual(parent_end))
+                    .expect("enclosing coupon"),
+            )
+            .build()
+            .expect("valid component")
+    };
+    let short = row(date!(2025 - 04 - 15));
+    let long = row(date!(2025 - 07 - 15));
+    assert_every_row_order_is_canonical(vec![short.clone(), long.clone()]);
+
+    // Exercise the packed-key sort as well as the small schedule and merge paths.
+    let mut rows = [vec![long.clone(); 8], vec![short.clone(); 8]].concat();
+    sort_flows_canonical(&mut rows);
+    assert_eq!(rows, [vec![short; 8], vec![long; 8]].concat());
+}
+
+#[test]
 fn canonical_order_distinguishes_all_day_count_metadata() {
     let start = Date::from_calendar_date(2025, Month::March, 15).expect("start");
     let end = Date::from_calendar_date(2025, Month::June, 15).expect("end");

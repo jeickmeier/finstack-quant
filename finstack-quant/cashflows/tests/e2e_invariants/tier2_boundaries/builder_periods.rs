@@ -69,7 +69,7 @@ fn tier2_builder_deferred_error_stickiness_and_atomicity() {
 
     let mut b3 = CashFlowSchedule::builder();
     let _ = b3.add_principal_event(PrincipalEventSpec {
-        cash: Some(money_dec(dec!(100), Currency::EUR)),
+        settlement_cash: Some(money_dec(dec!(100), Currency::EUR)),
         ..PrincipalEventSpec::new(issue, issue, usd_i(-100), CFKind::Amortization)
     });
     assert_currency_mismatch(b3.build(None), Currency::USD, Currency::EUR);

@@ -620,9 +620,10 @@ fn bench_sculpting(c: &mut Criterion) {
         let table = res.to_table().expect("valid sculpted table");
         table.validate().expect("valid sculpted table");
         assert_eq!(table.row_count, 240);
-        assert_eq!(table.columns.len(), 15);
+        assert_eq!(table.columns.len(), 16);
         assert_eq!(table.columns[0].name, "accrual_start");
-        assert_eq!(table.columns[14].name, "currency");
+        assert_eq!(table.columns[10].name, "capitalized_interest");
+        assert_eq!(table.columns[15].name, "currency");
         drop((table, req));
         b.iter(|| black_box(black_box(&res).to_table().expect("valid sculpted table")));
     });

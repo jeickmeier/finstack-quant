@@ -14,13 +14,13 @@ use crate::dates::{BusinessDayConvention, Date, Tenor};
 /// grid or payment convention. Only the operation defaults remain: zero
 /// extra payment lag and no fixing series. A specification is validated when
 /// it is deserialized and again before generation, so a value assembled or
-/// mutated directly cannot bypass the rules. Build it with
-/// `ScheduleBuilder::from(spec).build()`.
+/// mutated directly cannot bypass the rules. Generate the schedule with
+/// [`Schedule::from_spec`].
 ///
 /// # Examples
 /// ```rust
 /// use finstack_quant_core::dates::{
-///     BusinessDayConvention, GridMode, ScheduleBuilder, ScheduleSpec, StubKind, Tenor,
+///     BusinessDayConvention, GridMode, Schedule, ScheduleSpec, StubKind, Tenor,
 /// };
 /// use time::macros::date;
 ///
@@ -35,7 +35,7 @@ use crate::dates::{BusinessDayConvention, Date, Tenor};
 ///     payment_lag_days: 0,
 ///     fixing_lag_business_days: None,
 /// };
-/// let schedule = ScheduleBuilder::from(spec).build()?;
+/// let schedule = Schedule::from_spec(spec)?;
 /// assert_eq!(schedule.get_dates().len(), 5);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```

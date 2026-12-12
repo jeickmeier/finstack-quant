@@ -24,6 +24,8 @@ def third_wednesday(month: int, year: int) -> datetime.date:
 
     Raises
     ------
+    TypeError
+        If *month* or *year* is boolean or lacks a valid integer index.
     ValueError
         If *month* is outside ``1..12`` or the year/date is outside
         Python years ``1..9999``.
@@ -55,6 +57,8 @@ def third_friday(month: int, year: int) -> datetime.date:
 
     Raises
     ------
+    TypeError
+        If *month* or *year* is boolean or lacks a valid integer index.
     ValueError
         If *month* is outside ``1..12`` or the year/date is outside
         Python years ``1..9999``.

@@ -208,7 +208,7 @@ fn newly_funded_balance_closes_on_economic_principal_dates() {
         let _ = builder
             .principal(usd(100.0), date!(2025 - 01 - 15), date!(2026 - 01 - 15))
             .add_principal_event(PrincipalEventSpec {
-                cash: Some(usd(10.0)),
+                settlement_cash: Some(usd(10.0)),
                 ..PrincipalEventSpec::new(economic, payment, usd(-10.0), CFKind::Amortization)
             });
         let instrument = ScheduleInstrument::new(builder.build(None).expect("schedule"));
@@ -469,6 +469,47 @@ fn semiannual_loan(coupon_type: CouponType) -> TermLoan {
     loan.amortization = AmortizationSpec::None;
     loan.coupon_type = coupon_type;
     loan
+}
+
+#[test]
+fn external_capitalization_moves_to_close_without_booking_another_coupon() {
+    use crate::capital_structure::residual_schedule::rebuild_from_adjustments;
+    use crate::capital_structure::{SuppliedSchedule, calculate_period_flows};
+    use finstack_quant_valuations::instruments::fixed_income::loan_terms::{
+        LoanScheduleAdjustments, PrincipalPosting,
+    };
+
+    let loan = semiannual_loan(CouponType::Cash);
+    let market = MarketContext::new();
+    let periods = finstack_quant_core::dates::build_periods("2025Q1..2025Q2", None)
+        .expect("valid periods")
+        .into_periods();
+    let schedule = rebuild_from_adjustments(
+        &loan,
+        &market,
+        loan.issue_date,
+        &LoanScheduleAdjustments {
+            postings: &[PrincipalPosting {
+                effective_date: date!(2025 - 04 - 01),
+                delta: usd(5.0),
+            }],
+            ..Default::default()
+        },
+    )
+    .expect("principal posting");
+    let (flows, closing, _) = calculate_period_flows(
+        &loan,
+        &periods[0],
+        usd(0.0),
+        &market,
+        loan.issue_date,
+        Some(SuppliedSchedule::holder(&schedule)),
+    )
+    .expect("first quarter");
+    assert_eq!(closing, usd(105.0));
+    assert_eq!(flows.funding_proceeds, Some(usd(100.0)));
+    assert_eq!(flows.interest_expense_pik, usd(0.0));
+    assert_close(flows.accrued_interest.amount(), 2.5);
 }
 
 fn prepay_then_equity(amount: &str) -> WaterfallSpec {

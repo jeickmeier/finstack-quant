@@ -505,7 +505,8 @@ class MarketContext:
             ``Decimal`` values keep full precision. Integer-like monetary inputs
             implementing ``__index__`` (including NumPy signed and unsigned
             integers) are also converted exactly, without a float round-trip.
-            Unitless scalars convert to ``float`` (``bool`` is rejected).
+            Unitless scalars convert to ``float``. Both forms reject boolean
+            and complex inputs, including NumPy scalars.
         currency : Currency or str, optional
             When given, the scalar is a monetary price in this currency (if
             ``value`` is ``Money``, ``currency`` must match its currency);
@@ -522,7 +523,7 @@ class MarketContext:
             If ``value`` is non-finite, cannot be parsed as a decimal price, or
             ``currency`` conflicts with a ``Money`` ``value``.
         TypeError
-            If ``value`` is ``bool`` or an unsupported type.
+            If ``value`` is boolean, complex or an unsupported type.
         """
         ...
 

@@ -148,7 +148,7 @@ const cases = {
               payment_date: '2025-10-17',
               kind: 'pre_payment',
               delta: usd('-900000'),
-              cash: usd('900000'),
+              settlement_cash: usd('900000'),
               cap_to_outstanding: true,
             })
             .build()
@@ -309,7 +309,6 @@ const cases = {
           cashflows.AccrualIndex.build(schedule),
           cashflows.AccrualIndex.build(schedule, {
             ex_coupon: { days_before_coupon: 7, calendar_id: null },
-            frequency: null,
           }),
         ],
         (linear, withExCoupon) => ({
@@ -474,12 +473,12 @@ const cases = {
   ],
   'specs.default_model': () => {
     const models = [
-      { curve: 'constant', cdr: 0.03 },
-      { curve: 'sda', speed_multiplier: 1.5 },
-      { curve: 'constant', cdr: 0.02 },
-      { curve: 'vector', monthly_cdr: [0.01, 0.02, 0.04] },
-      { curve: 'cumulative_loss', cumulative_net_loss_pct: [0.5, 1.5, 2.0], severity: 0.4 },
-      { curve: 'timing', cumulative_default_rate: 0.1, annual_weights: [15, 30, 30, 15, 10] },
+      cashflows.defaultModelSpecConstantCdr(0.03),
+      cashflows.defaultModelSpecSda(1.5),
+      cashflows.defaultModelSpecConstantCdr(0.02),
+      cashflows.defaultModelSpecVector(new Float64Array([0.01, 0.02, 0.04])),
+      cashflows.defaultModelSpecCumulativeLoss([0.5, 1.5, 2.0], 0.4),
+      cashflows.defaultModelSpecTiming(0.1, [15, 30, 30, 15, 10]),
     ];
     return {
       models,
@@ -490,12 +489,12 @@ const cases = {
   },
   'specs.prepayment_model': () => {
     const models = [
-      { curve: 'constant', cpr: 0.06 },
-      { curve: 'psa', speed_multiplier: 1.5 },
-      { curve: 'psa', speed_multiplier: 1.0 },
-      { curve: 'cmbs_lockout', lockout_months: 60, post_lockout_cpr: 0.1 },
-      { curve: 'abs', speed: 0.015 },
-      { curve: 'vector', monthly_cpr: [0.02, 0.05, 0.08] },
+      cashflows.prepaymentModelSpecConstantCpr(0.06),
+      cashflows.prepaymentModelSpecPsa(1.5),
+      cashflows.prepaymentModelSpecPsa(1.0),
+      cashflows.prepaymentModelSpecCmbsWithLockout(60, 0.1),
+      cashflows.prepaymentModelSpecAbs(0.015),
+      cashflows.prepaymentModelSpecVector([0.02, 0.05, 0.08]),
     ];
     return {
       models,
@@ -505,8 +504,8 @@ const cases = {
     };
   },
   'specs.recovery_model': () => {
-    const flat = { rate: 0.4, recovery_lag: 6 };
-    const vector = { ...flat, severity_vector: [0.7, 0.6, 0.55] };
+    const flat = cashflows.recoveryModelSpecWithLag(0.4, 6);
+    const vector = cashflows.recoveryModelSpecWithSeverityVector(flat, [0.7, 0.6, 0.55]);
     return {
       vector,
       recovery_rate: [flat, vector].map((model) =>
@@ -568,6 +567,77 @@ const kind = (expected, pattern) => (error) => {
   assert.match(error.message, pattern);
   return true;
 };
+
+test('standalone validation and funded balloons use exact principal', () => {
+  assert.throws(() => cashflows.notionalPar(-1, 'USD'), kind('validation', /non-negative/));
+  assert.deepEqual(cashflows.notionalNew(usd('100')), cashflows.notionalPar(100, 'USD'));
+  const exact = cashflows.notionalNew(usd('9007199254740992'), {
+    linear_to: { final_notional: usd('9007199254740993') },
+  });
+  assert.throws(() => cashflows.notionalValidate(exact), kind('validation', /cannot exceed/));
+
+  const funded = (target) =>
+    withHandles(
+      () => [cashflows.CashFlowSchedule.builder()],
+      (builder) =>
+        json(
+          builder
+            .principal(usd('100'), ISSUE, '2025-07-15')
+            .addPrincipalEvent({
+              date: '2025-03-15',
+              payment_date: '2025-03-17',
+              delta: usd('1'),
+              kind: 'notional',
+            })
+            .fixedCf(fixedSpec)
+            .amortization({ weighted_schedule: { weights: [1], final_notional: usd(target) } })
+            .build()
+        )
+    );
+  const schedule = funded('101');
+  assert.deepEqual(json(cashflows.CashFlowSchedule.fromJson(JSON.stringify(schedule))), schedule);
+  assert.throws(() => funded('200'), kind('validation', /final_notional/));
+});
+
+test('capped revolving settlement is signed', () => {
+  const event = {
+    date: '2025-06-15',
+    payment_date: '2025-06-17',
+    kind: 'revolving_repayment',
+    delta: usd('-150'),
+    cap_to_outstanding: true,
+  };
+  const schedule = (overrides) =>
+    withHandles(
+      () => [cashflows.CashFlowSchedule.builder()],
+      (builder) =>
+        json(
+          builder
+            .principal(usd('100'), ISSUE, MATURITY)
+            .addPrincipalEvent({ ...event, ...overrides })
+            .build()
+        )
+    );
+  for (const [override, expected] of [
+    [{}, '100'],
+    [{ settlement_cash: usd('90') }, '90'],
+  ]) {
+    const row = schedule(override).flows.find((f) => f.kind === event.kind);
+    assert.equal(row.principal_date, event.date);
+    assert.equal(row.date, event.payment_date);
+    assert.deepEqual(row.principal_delta, usd('-100'));
+    assert.deepEqual(row.amount, usd(expected));
+  }
+  assert.throws(() => schedule({ cash: usd('-150') }), kind('validation', /unknown field/));
+  assert.throws(
+    () => schedule({ settlement_cash: usd('-150') }),
+    kind('validation', /settlement_cash/)
+  );
+  assert.throws(
+    () => schedule({ kind: 'pre_payment', delta: usd('50') }),
+    kind('validation', /delta <= 0/)
+  );
+});
 
 test('typed and spec schedule builders agree', () => {
   const spec = {
@@ -847,6 +917,55 @@ test('CFCC-008: fromFlows validates every row in Rust', () => {
   );
 });
 
+test('credit factories and raw wire queries reject invalid rates even beyond the query month', () => {
+  const lockout = { curve: 'cmbs_lockout', lockout_months: 60, post_lockout_cpr: 1.2 };
+  assert.throws(
+    () => cashflows.prepaymentModelSpecCmbsWithLockout(60, 1.2),
+    kind('validation', /annual/)
+  );
+  assert.throws(() => cashflows.prepaymentModelSpecSmm(lockout, 1), kind('validation', /annual/));
+  for (const rates of [[], [0.1, -0.1]]) {
+    const prepay = { curve: 'vector', monthly_cpr: rates };
+    const defaults = { curve: 'vector', monthly_cdr: rates };
+    assert.throws(
+      () => cashflows.prepaymentModelSpecVector(rates),
+      kind('validation', /monthly_cpr/)
+    );
+    assert.throws(
+      () => cashflows.prepaymentModelSpecSmm(prepay, 1),
+      kind('validation', /monthly_cpr/)
+    );
+    assert.throws(() => cashflows.defaultModelSpecVector(rates), kind('validation', /monthly_cdr/));
+    assert.throws(
+      () => cashflows.defaultModelSpecValidate(defaults),
+      kind('validation', /monthly_cdr/)
+    );
+    assert.throws(
+      () => cashflows.defaultModelSpecMdr(defaults, 1),
+      kind('validation', /monthly_cdr/)
+    );
+    assert.throws(
+      () => cashflows.defaultModelSpecCumulativeDefaultFraction(defaults, 1),
+      kind('validation', /monthly_cdr/)
+    );
+    const flat = cashflows.recoveryModelSpecWithLag(0.4, 6);
+    assert.throws(
+      () => cashflows.recoveryModelSpecWithSeverityVector(flat, rates),
+      kind('validation', /severity_vector/)
+    );
+  }
+  assert.throws(() => cashflows.defaultModelSpecSda(167), kind('validation', /CDR/));
+  assert.throws(() => cashflows.defaultModelSpecConstantCdr(true), kind('invalid_type', /cdr/));
+  assert.throws(
+    () => cashflows.recoveryModelSpecWithLag(0.4, -1),
+    kind('invalid_type', /recoveryLag/)
+  );
+  assert.throws(
+    () => cashflows.prepaymentModelSpecVector(['0.5']),
+    kind('invalid_type', /monthlyCpr/)
+  );
+});
+
 test('CFCC-010: compounding presets and default-model survival helpers come from Rust', () => {
   const inArrears = { compounded_in_arrears: { lookback_days: 0 } };
   assert.deepEqual(cashflows.floatingLegCompoundingSofrObservationShift(), {
@@ -860,9 +979,6 @@ test('CFCC-010: compounding presets and default-model survival helpers come from
   assert.equal(cashflows.floatingLegCompoundingIsOvernight(inArrears), true);
 
   const timing = cashflows.defaultModelSpecTiming(0.1, [1, 1]);
-  assert.throws(() =>
-    cashflows.defaultModelSpecMdr({ curve: 'vector', monthly_cdr: [0.1, -0.1] }, 1)
-  );
   assert.throws(() =>
     cashflows.defaultModelSpecMdr(
       { curve: 'timing', cumulative_default_rate: 0.1, annual_pct: [100] },
@@ -940,6 +1056,31 @@ test('annual ICMA stub respects the contractual February roll', () => {
     ]);
     assert.equal(stub.accrual.context.coupon_period, null);
     assert.ok(Math.abs(Number(stub.amount.amount) - 5000000 * (1 + 243 / nominalDays)) < 0.005);
+  }
+});
+
+test('accrual nets signed components before proration', () => {
+  const coupon = withBond((schedule) => schedule.coupons()[0]);
+  for (const [amounts, expected] of [
+    [['-10000000000000000', '1', '10000000000000000'], 0.5],
+    [['-0.30', '0.10', '0.20'], 0],
+  ]) {
+    const flows = amounts.map((amount) => ({ ...coupon, amount: usd(amount) }));
+    const schedule = cashflows.CashFlowSchedule.fromFlows(
+      flows,
+      cashflows.notionalPar(1000, 'USD'),
+      '30_360'
+    );
+    withHandles(
+      () => [schedule, cashflows.AccrualIndex.build(schedule)],
+      (_, index) => {
+        assert.equal(
+          Number(cashflows.accruedInterestAmount(schedule, '2025-04-15').amount),
+          expected
+        );
+        assert.equal(Number(index.accruedAt('2025-04-15').amount), expected);
+      }
+    );
   }
 });
 

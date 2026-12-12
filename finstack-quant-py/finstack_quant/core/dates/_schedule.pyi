@@ -626,9 +626,12 @@ class ScheduleBuilder(_FactoryOnly):
         ScheduleBuilder
             Same builder instance after storing the payment lag.
 
-        Notes
-        -----
-        This method does not raise; validation happens in ``build()``.
+        Raises
+        ------
+        TypeError
+            If *lag* is boolean or lacks a valid integer index.
+        OverflowError
+            If *lag* lies outside the signed 32-bit range.
         """
         ...
 
@@ -650,9 +653,12 @@ class ScheduleBuilder(_FactoryOnly):
         ScheduleBuilder
             Same builder instance after storing the fixing lag.
 
-        Notes
-        -----
-        This method does not raise; validation happens in ``build()``.
+        Raises
+        ------
+        TypeError
+            If *lag* is boolean or lacks a valid integer index.
+        OverflowError
+            If *lag* lies outside the signed 32-bit range.
         """
         ...
 

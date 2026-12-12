@@ -357,8 +357,9 @@ class CreditIndexData:
             without ``issuer_curves``), or the weights lie outside ``[0, 1]``, do not
             cover every issuer or do not sum to ``1.0``.
         TypeError
-            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
-            If ``issuer_curves`` values are not :class:`HazardCurve` objects.
+            If ``num_constituents`` is a boolean or lacks an integer index, any
+            numeric input is boolean or complex, or ``issuer_curves`` contains
+            values other than :class:`HazardCurve` objects.
 
         Examples
         --------

@@ -493,21 +493,16 @@ impl InflationLinkedBond {
     }
 
     /// Real accrued interest at `as_of` on the real schedule, from the shared
-    /// schedule accrual engine (linear accrual; ACT/ACT ICMA uses the bond's
-    /// coupon frequency).
+    /// schedule accrual engine. ACT/ACT ICMA uses the coupon's own frequency.
     pub(super) fn real_accrued_from(
-        &self,
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
         as_of: Date,
     ) -> Result<f64> {
-        Ok(finstack_quant_cashflows::accrual::AccrualIndex::build(
+        Ok(finstack_quant_cashflows::accrual::accrued_interest_amount(
             schedule,
-            &finstack_quant_cashflows::accrual::AccrualConfig {
-                frequency: Some(self.frequency),
-                ..Default::default()
-            },
+            as_of,
+            &finstack_quant_cashflows::accrual::AccrualConfig::default(),
         )?
-        .accrued_at(as_of)?
         .amount())
     }
 
@@ -596,7 +591,7 @@ impl InflationLinkedBond {
 
         // 2. Calculate Real Accrued Interest
         // Needed to convert Clean Real Price -> Dirty Real Price
-        let real_accrued = self.real_accrued_from(&schedule, as_of)?;
+        let real_accrued = Self::real_accrued_from(&schedule, as_of)?;
 
         // 3. Calculate Target Dirty Real Price
         // Price is per 100 notional.

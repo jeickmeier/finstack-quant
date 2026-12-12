@@ -76,6 +76,29 @@ fn apply_forward_credit(raw_pay: Decimal, state: &mut BuildState) -> Decimal {
     raw_pay - credit
 }
 
+/// The last installment cannot draw on same-day funding. Forward-order
+/// prepayments that still have no installment to offset reduce the balloon.
+fn check_final_target(
+    state: &BuildState,
+    ctx: &AmortizationContext<'_>,
+    target: Decimal,
+) -> finstack_quant_core::Result<()> {
+    let required = (target - state.prepayment_credit_pool).max(Decimal::ZERO);
+    if required.is_zero() {
+        return Ok(());
+    }
+    let available = Money::from_decimal(state.outstanding, ctx.ccy)
+        .checked_sum_exact([Money::from_decimal(-ctx.funded_today, ctx.ccy)])?;
+    if available.amount_decimal() < required {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "available principal {} on {} is below target final_notional {required}",
+            available.amount_decimal(),
+            ctx.date
+        )));
+    }
+    Ok(())
+}
+
 /// Solve the exact accrual-factor level payment `A` from `balance` down to
 /// `target_balloon` over `active_slice` plus `tail_periods` synthetic periods.
 ///
@@ -151,8 +174,7 @@ fn solve_exact_level_payment(
     f64_to_decimal_model_value(pmt_f64)
 }
 
-/// Cap emitted cash coupon flows at `target_cash` and capitalize the shortfall
-/// as `CFKind::Pik` (negative amortization).
+/// Reduce cash coupons by the unpaid interest posted to the balance as PIK.
 fn apply_negative_amortization(
     d: Date,
     ccy: Currency,
@@ -160,11 +182,19 @@ fn apply_negative_amortization(
     summary: &PeriodCouponSummary,
     state: &mut BuildState,
 ) -> finstack_quant_core::Result<()> {
-    let (closing, capitalized) = super::post_modelled_principal(
-        Money::from_decimal(state.outstanding, ccy),
-        Money::from_decimal(shortfall, ccy),
-    )?;
-    let mut remaining = capitalized;
+    let opening = Money::from_decimal(state.outstanding, ccy);
+    let (closing, capitalized) =
+        super::post_modelled_principal(opening, Money::from_decimal(shortfall, ccy))?;
+    // A full coupon can carry more decimal places than the larger closing
+    // balance. Replay its posted delta, but extinguish the entire cash coupon.
+    let coupon = Money::from_decimal(summary.cash_interest, ccy);
+    let full = opening.checked_add(coupon).is_ok_and(|end| end == closing);
+    if shortfall > summary.cash_interest && !(full && shortfall == capitalized.amount_decimal()) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "negative amortization on {d} exceeds the net coupon available for capitalization"
+        )));
+    }
+    let mut remaining = if full { coupon } else { capitalized };
     for &idx in summary.cash_flow_indices.iter().rev() {
         if remaining.amount_decimal().is_zero() {
             break;
@@ -217,7 +247,6 @@ pub(in crate::builder) fn emit_amortization_on(
     let ccy = ctx.ccy;
     let setup = ctx.setup;
     let funded_today = ctx.funded_today;
-    let had_unscheduled_prepayment = !state.cumulative_prepaid.is_zero();
     let is_maturity = setup.final_amortization_date == Some(d);
     let boundary_payment_date = setup.payment_dates.get(&d).copied();
     let on_boundary = boundary_payment_date.is_some();
@@ -250,33 +279,23 @@ pub(in crate::builder) fn emit_amortization_on(
         } if on_boundary => {
             let effective_final =
                 (*final_notional * state.pro_rata_scale - state.inverse_prepaid).max(Decimal::ZERO);
-            let base_installment = (prior_funded - *final_notional).max(Decimal::ZERO)
-                / Decimal::from(*total_boundaries as u64);
-            let scaled = base_installment * state.pro_rata_scale;
-            let raw_pay = if is_maturity {
-                if !had_unscheduled_prepayment && state.outstanding < *final_notional {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "LinearTo maturity balance {} on {d} is below target final_notional {final_notional}",
-                        state.outstanding
-                    )));
-                }
-                if state.prepayment_credit_pool > Decimal::ZERO {
-                    scaled
-                } else {
-                    payoff_to(effective_final, funded_today)?
-                }
-            } else if state.prepayment_credit_pool > Decimal::ZERO {
-                scaled
+            if is_maturity {
+                check_final_target(state, ctx, effective_final)?;
+                // The closing balance already reflects every prepayment.
+                payoff_to(effective_final, funded_today)?
             } else {
-                scaled.min(payoff_to(effective_final, funded_today)?)
-            };
-            apply_forward_credit(raw_pay, state)
+                let base = (prior_funded - *final_notional).max(Decimal::ZERO)
+                    / Decimal::from(*total_boundaries as u64);
+                let available = payoff_to(effective_final, funded_today)?;
+                apply_forward_credit(base * state.pro_rata_scale, state).min(available)
+            }
         }
         PreparedAmortization::StepRemaining(map) => {
             if let Some(target) = map.get(&d) {
                 let target = target.amount_decimal();
                 if target > state.outstanding {
-                    if had_unscheduled_prepayment {
+                    if target - state.outstanding <= state.unapplied_prepaid {
+                        state.unapplied_prepaid = target - state.outstanding;
                         Decimal::ZERO
                     } else {
                         return Err(finstack_quant_core::Error::Validation(format!(
@@ -285,6 +304,7 @@ pub(in crate::builder) fn emit_amortization_on(
                         )));
                     }
                 } else {
+                    state.unapplied_prepaid = Decimal::ZERO;
                     payoff_to(target, Decimal::ZERO)?
                 }
             } else {
@@ -314,9 +334,14 @@ pub(in crate::builder) fn emit_amortization_on(
                 Decimal::ZERO
             }
         }
-        PreparedAmortization::CustomPrincipal(map) => {
+        PreparedAmortization::DatedInstallments(map) => {
             if let Some(amount) = map.get(&d).map(Money::amount_decimal) {
-                if !had_unscheduled_prepayment && amount > state.outstanding {
+                if amount < Decimal::ZERO {
+                    return apply_negative_amortization(d, ccy, -amount, ctx.coupon_summary, state);
+                }
+                if amount > state.outstanding
+                    && amount - state.outstanding > state.unapplied_prepaid
+                {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "CustomPrincipal repayment {amount} exceeds outstanding principal {} on {d}",
                         state.outstanding
@@ -324,6 +349,10 @@ pub(in crate::builder) fn emit_amortization_on(
                 }
                 let installment = apply_forward_credit(amount * state.pro_rata_scale, state)
                     .min(state.outstanding);
+                // A reduction of the scheduled amount uses up the corresponding
+                // prepayment. Later installments cannot claim the same credit.
+                state.unapplied_prepaid =
+                    (state.unapplied_prepaid - (amount - installment)).max(Decimal::ZERO);
                 if !installment.is_zero() {
                     opening.checked_sum_exact([Money::from_decimal(-installment, ccy)])?;
                 }
@@ -342,19 +371,15 @@ pub(in crate::builder) fn emit_amortization_on(
                 let effective_final = (*final_notional * state.pro_rata_scale
                     - state.inverse_prepaid)
                     .max(Decimal::ZERO);
-                let amortizable = (prior_funded - *final_notional).max(Decimal::ZERO);
-                let base = amortizable * normalized_weights[idx];
-                let raw_pay = if idx == *last_positive_idx
-                    && !had_unscheduled_prepayment
-                    && prior_funded >= *final_notional
-                {
-                    payoff_to(*final_notional, funded_today)?
-                } else if idx == *last_positive_idx && state.pro_rata_scale < Decimal::ONE {
+                if idx == *last_positive_idx {
+                    check_final_target(state, ctx, effective_final)?;
                     payoff_to(effective_final, funded_today)?
                 } else {
-                    base * state.pro_rata_scale
-                };
-                apply_forward_credit(raw_pay, state)
+                    let amortizable = (prior_funded - *final_notional).max(Decimal::ZERO);
+                    let base = amortizable * normalized_weights[idx] * state.pro_rata_scale;
+                    let available = payoff_to(effective_final, funded_today)?;
+                    apply_forward_credit(base, state).min(available)
+                }
             } else {
                 Decimal::ZERO
             }
@@ -366,7 +391,7 @@ pub(in crate::builder) fn emit_amortization_on(
             reset_policy,
         } => {
             if let Some(idx) = advance_boundary(boundaries, boundary_cursor, d) {
-                let Some(&current_period) = ctx.active_rates.get(idx) else {
+                let Some(current_period) = ctx.active_rates.get(idx) else {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "LevelPayment missing projected coupon period for boundary {d}"
                     )));
@@ -407,7 +432,7 @@ pub(in crate::builder) fn emit_amortization_on(
                     };
                     let hold_current_rate = *reset_policy
                         == LevelPaymentResetPolicy::ReamortizeOnReset
-                        || current_period.is_floating;
+                        || current_period.is_floating();
                     let pmt = solve_exact_level_payment(
                         b_open,
                         solve_target,
@@ -426,7 +451,13 @@ pub(in crate::builder) fn emit_amortization_on(
                     .level_payment_runtime
                     .map_or(Decimal::ZERO, |rt| rt.current_pmt);
 
-                let result_pay = if cash_interest > current_pmt {
+                let settle_target = idx + 1 == n_active
+                    && tail_periods == 0
+                    && *reset_policy == LevelPaymentResetPolicy::ReamortizeOnReset;
+                let result_pay = if settle_target {
+                    check_final_target(state, ctx, effective_final)?;
+                    payoff_to(effective_final, funded_today)?
+                } else if cash_interest > current_pmt {
                     match reset_policy {
                         LevelPaymentResetPolicy::FixedPaymentNegativeAmort => {
                             apply_negative_amortization(
@@ -442,15 +473,7 @@ pub(in crate::builder) fn emit_amortization_on(
                         | LevelPaymentResetPolicy::ReamortizeOnReset => Decimal::ZERO,
                     }
                 } else {
-                    let raw_pay = if idx + 1 == n_active
-                        && tail_periods == 0
-                        && *reset_policy == LevelPaymentResetPolicy::ReamortizeOnReset
-                        && state.prepayment_credit_pool <= Decimal::ZERO
-                    {
-                        payoff_to(effective_final, funded_today)?
-                    } else {
-                        (current_pmt - cash_interest).max(Decimal::ZERO)
-                    };
+                    let raw_pay = (current_pmt - cash_interest).max(Decimal::ZERO);
                     apply_forward_credit(raw_pay, state)
                 };
 

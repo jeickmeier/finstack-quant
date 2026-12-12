@@ -76,12 +76,12 @@ fn custom_float_spec(
 }
 
 // ---------------------------------------------------------------------------
-// GAP-1: FloatInputs::Multi, fee_overflow (>4), 128B fixing heap fallback,
+// GAP-1: FloatInputs::Multi, fee_overflow (>4), long fixing identifiers,
 //        CalendarCache eviction (>=3 cals), ActActIsma periodic fee, 0-bp undrawn
 // ---------------------------------------------------------------------------
 
 #[test]
-fn tier5_m4_gap1_multi_curve_fee_overflow_128b_fixing_calendar_eviction_and_isma_undrawn_fee() {
+fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_isma_undrawn_fee() {
     let y0 = d(2025, Month::January, 15);
     let y1 = d(2026, Month::January, 15);
     let y2 = d(2027, Month::January, 15);
@@ -89,7 +89,7 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_128b_fixing_calendar_eviction_and_isma
     let y4 = d(2029, Month::January, 15);
     let draw_date = d(2025, Month::March, 1);
 
-    // 121 chars + "FIXING:" (7) == 128 bytes exact stack cap; 122 chars + 7 == 129 bytes heap fallback.
+    // Distinct long identifiers must resolve to their own compiled fixing series.
     let idx_121 = "L".repeat(121);
     let idx_122 = "M".repeat(122);
     let series_121 = format!("FIXING:{idx_121}");
@@ -135,7 +135,7 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_128b_fixing_calendar_eviction_and_isma
     let mut builder = CashFlowSchedule::builder();
     let _ = builder
         .principal(usd_i(1_000_000), y0, y4)
-        // Intraperiod DDTL draw -> exercises `BalanceSegments::Many` across fees & coupons.
+        // The intraperiod draw splits both fees and coupons into balance segments.
         .add_principal_event(PrincipalEventSpec::new(
             draw_date,
             draw_date,
@@ -263,7 +263,7 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_128b_fixing_calendar_eviction_and_isma
     for f in q1_2025 {
         assert!((f.get_rate().expect("rate") - 0.0375).abs() < 1e-12);
     }
-    // Q1 2026 (122-char heap fallback) uses realized fixing 0.0475 + 0.0075 = 0.0550!
+    // Q1 2026 uses the second index's fixing, 0.0475 + 0.0075 = 0.0550.
     let q1_2026 = coupons
         .iter()
         .find(|f| f.get_date() == d(2026, Month::April, 15))

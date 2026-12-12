@@ -1,6 +1,6 @@
 //! Exact binary64 rational R-7 quantiles, quantile ratios and tail means.
 
-use super::exact::{rational as binary_rational, rational_to_f64};
+use super::exact::{dyadic_mean, rational as binary_rational, rational_to_f64};
 use super::numerics::pow2_normal;
 use super::{MAX_EXACT_COUNT, normalize_zero, validate_finite_slice};
 use crate::math::interp::exact_f64_eq;
@@ -112,7 +112,6 @@ fn exact_interpolate_r7_f64(
 fn try_certified_tail_mean(
     whole_vals: &[f64],
     extra: Option<f64>,
-    whole: usize,
     frac_num: u128,
     frac_shift: u32,
 ) -> Option<f64> {
@@ -124,7 +123,7 @@ fn try_certified_tail_mean(
         }
         (frac_num as f64) * pow2_normal(-(frac_shift as i32))?
     };
-    let (mass_hi, mass_lo) = two_sum(whole as f64, f);
+    let (mass_hi, mass_lo) = two_sum(whole_vals.len() as f64, f);
     let mut sum_hi = 0.0_f64;
     let mut sum_lo = 0.0_f64;
     let mut abs_sum = 0.0_f64;
@@ -172,89 +171,17 @@ fn try_certified_tail_mean(
     }
 }
 
-/// Exact dyadic `BigInt` tail mean with zero per-element GCDs.
-#[cold]
-fn exact_dyadic_tail_mean(
-    whole_vals: &[f64],
-    extra: Option<f64>,
-    whole: usize,
-    frac_num: u128,
-    frac_shift: u32,
-) -> crate::Result<f64> {
-    let mut min_exp: Option<i32> = None;
-    for &v in whole_vals {
-        if v != 0.0 {
-            let (_, exp, _) = Float::integer_decode(v);
-            let e = i32::from(exp);
-            min_exp = Some(min_exp.map_or(e, |cur| cur.min(e)));
-        }
-    }
-    if let Some(ex) = extra
-        && frac_num != 0
-        && ex != 0.0
-    {
-        let (_, exp, _) = Float::integer_decode(ex);
-        let e = i32::from(exp) - (frac_shift as i32);
-        min_exp = Some(min_exp.map_or(e, |cur| cur.min(e)));
-    }
-    let Some(base_exp) = min_exp else {
-        return Ok(0.0);
-    };
-
-    let mut total_num = BigInt::zero();
-    for &v in whole_vals {
-        if v != 0.0 {
-            let (mant, exp, sign) = Float::integer_decode(v);
-            let shift = (i32::from(exp) - base_exp) as usize;
-            let mut term = BigInt::from(mant) << shift;
-            if sign < 0 {
-                term = -term;
-            }
-            total_num += term;
-        }
-    }
-    if let Some(ex) = extra
-        && frac_num != 0
-        && ex != 0.0
-    {
-        let (mant, exp, sign) = Float::integer_decode(ex);
-        let e = i32::from(exp) - (frac_shift as i32);
-        let shift = (e - base_exp) as usize;
-        let prod = u128::from(mant) * frac_num;
-        let mut term = BigInt::from(prod) << shift;
-        if sign < 0 {
-            term = -term;
-        }
-        total_num += term;
-    }
-
-    if total_num.is_zero() {
-        return Ok(0.0);
-    }
-
-    // total = total_num * 2^base_exp; mass = (whole * 2^frac_shift + frac_num) / 2^frac_shift.
-    // total / mass = (total_num * 2^(base_exp + frac_shift)) / (whole * 2^frac_shift + frac_num).
-    let mass_num = (BigInt::from(whole) << (frac_shift as usize)) + BigInt::from(frac_num);
-    let net_exp = base_exp + (frac_shift as i32);
-    let ratio = if net_exp >= 0 {
-        BigRational::new(total_num << (net_exp as usize), mass_num)
-    } else {
-        BigRational::new(total_num, mass_num << ((-net_exp) as usize))
-    };
-    rational_to_f64(&ratio)
-}
-
 fn tail_mean_from_parts(
     whole_vals: &[f64],
     extra: Option<f64>,
-    whole: usize,
     frac_num: u128,
     frac_shift: u32,
 ) -> crate::Result<f64> {
-    if let Some(val) = try_certified_tail_mean(whole_vals, extra, whole, frac_num, frac_shift) {
+    if let Some(val) = try_certified_tail_mean(whole_vals, extra, frac_num, frac_shift) {
         return Ok(val);
     }
-    exact_dyadic_tail_mean(whole_vals, extra, whole, frac_num, frac_shift)
+    let boundary = extra.map(|x| (x, frac_num, frac_shift));
+    rational_to_f64(&dyadic_mean(whole_vals, boundary))
 }
 
 fn quantile_validated(data: &mut [f64], p: f64) -> crate::Result<Option<f64>> {
@@ -518,7 +445,7 @@ pub fn expected_shortfall(data: &[f64], confidence: f64) -> crate::Result<f64> {
     } else {
         None
     };
-    tail_mean_from_parts(&scratch[..whole], extra, whole, frac_num, frac_shift)
+    tail_mean_from_parts(&scratch[..whole], extra, frac_num, frac_shift)
 }
 
 /// Mean of exactly the lowest `p` mass of an equal-weight empirical sample.
@@ -565,7 +492,7 @@ pub fn empirical_tail_mean(sorted: &[f64], p: f64) -> crate::Result<f64> {
         return Ok(sorted[0]);
     }
     let extra = (frac_num != 0).then(|| sorted[whole]);
-    tail_mean_from_parts(&sorted[..whole], extra, whole, frac_num, frac_shift)
+    tail_mean_from_parts(&sorted[..whole], extra, frac_num, frac_shift)
 }
 
 /// Mean of exactly the highest `p` mass of an equal-weight empirical sample.
@@ -612,7 +539,7 @@ pub fn empirical_upper_tail_mean(sorted: &[f64], p: f64) -> crate::Result<f64> {
     }
     let tail_start = sorted.len() - whole;
     let extra = (frac_num != 0).then(|| sorted[tail_start - 1]);
-    tail_mean_from_parts(&sorted[tail_start..], extra, whole, frac_num, frac_shift)
+    tail_mean_from_parts(&sorted[tail_start..], extra, frac_num, frac_shift)
 }
 
 fn validate_sorted_sample(sorted: &[f64]) -> crate::Result<()> {

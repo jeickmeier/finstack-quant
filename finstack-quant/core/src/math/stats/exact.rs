@@ -2,13 +2,57 @@
 //!
 //! Ordinary kernels use shifted, power-of-two scaled floating-point arithmetic.
 //! These helpers retain binary64 observations as exact `BigRational` values
-//! when reconstructing near-cancelled covariances, quantiles, or quotients
+//! when reconstructing near-cancelled means, covariances, quantiles, or quotients
 //! before a single final rounding back to `f64`.
 
 use super::{ldexp, normalize_zero};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
+
+/// Exact mean with one integer accumulation and no per-observation GCDs.
+///
+/// # Arguments
+///
+/// * `whole` - Nonempty, validated finite observations of equal unit weight.
+/// * `boundary` - Optional additional observation and the numerator and binary
+///   shift of its fractional weight, `(value, numerator, shift)` for a weight
+///   of `numerator / 2^shift`.
+#[cold]
+pub(super) fn dyadic_mean(whole: &[f64], boundary: Option<(f64, u128, u32)>) -> BigRational {
+    use num_traits::Float;
+
+    let (extra, frac_num, frac_shift) = boundary.unwrap_or_default();
+    let Some(base_exp) = whole
+        .iter()
+        .copied()
+        .chain([extra])
+        .filter(|&x| x != 0.0)
+        .map(|x| Float::integer_decode(x).1)
+        .min()
+    else {
+        return BigRational::zero();
+    };
+
+    // Express all observations in units of 2^base_exp. Binary64 significands
+    // fit in 53 bits, but their products with a tail weight can exceed u128.
+    let units = |x: f64| {
+        if x == 0.0 {
+            return BigInt::zero();
+        }
+        let (mant, exp, sign) = Float::integer_decode(x);
+        BigInt::from((mant as i64) * i64::from(sign)) << ((exp - base_exp) as usize)
+    };
+    let sum: BigInt = whole.iter().copied().map(units).sum();
+    let fraction = BigInt::from(frac_num);
+    let numerator = (sum << frac_shift) + units(extra) * &fraction;
+    let denominator = (BigInt::from(whole.len()) << frac_shift) + fraction;
+    if base_exp >= 0 {
+        BigRational::new(numerator << (base_exp as usize), denominator)
+    } else {
+        BigRational::new(numerator, denominator << ((-base_exp) as usize))
+    }
+}
 
 /// Exact centered first and second moments of two equal-length series `(x, y)`.
 #[derive(Debug, Clone)]

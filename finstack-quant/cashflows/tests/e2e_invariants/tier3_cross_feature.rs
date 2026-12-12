@@ -368,7 +368,6 @@ fn tier3_act_act_isma_stubs_with_accrual_index_and_ex_coupon() {
             days_before_coupon: 6,
             calendar_id: Some("gblo".into()),
         }),
-        frequency: Some(Tenor::semi_annual()),
     };
 
     // Walk EVERY day across stub, regular, lag, and ex-coupon transitions asserting bit-exactness.
@@ -665,9 +664,8 @@ fn tier3_sculpt_aggregate_floating_fees_balloon_grace_llcr_brent() {
     );
     assert!((res.periods[9].closing_balance.amount() - 80.0).abs() < 1e-5);
 
-    let table = res.to_table().expect("15-col table");
-    assert_eq!(table.columns.len(), 15);
-    assert_eq!(table.row_count, 10);
+    let table = res.to_table().expect("debt-service table");
+    super::support::assert_sculpt_table_matches_periods(&table, &res.periods, "USD");
     res.schedule.validate().expect("sculpted schedule valid");
 }
 
@@ -975,7 +973,7 @@ fn tier3_ddtl_prepayment_orders_with_level_payment_weighted_and_undrawn_fees() {
                     date: prepay,
                     payment_date: prepay,
                     delta: usd_i(-250_000),
-                    cash: None,
+                    settlement_cash: None,
                     kind: CFKind::PrePayment,
                     cap_to_outstanding: true,
                     application_order: None,
@@ -1138,7 +1136,7 @@ fn tier3_json_spec_fixed_to_float_split_prepayment_and_table_lifecycle() {
             date: d(2026, Month::July, 1),
             payment_date: d(2026, Month::July, 1),
             delta: usd_i(-150_000),
-            cash: None,
+            settlement_cash: None,
             kind: CFKind::PrePayment,
             cap_to_outstanding: false,
             application_order: Some(PrepaymentApplicationOrder::ProRata),

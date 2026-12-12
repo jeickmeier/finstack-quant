@@ -191,7 +191,8 @@ fn identities(inputs: &[PeriodInputs], active: &[(&PeriodInputs, f64)]) -> Vec<(
 fn private_rows(inputs: &[PeriodInputs]) -> Vec<Value> {
     inputs.iter().enumerate().map(|(ordinal, p)| json!({
         "ordinal":ordinal, "payment_date":p.payment_date, "coupon_start":p.start,
-        "start":p.start, "end":p.end, "day_count":p.day_count, "calendar_id":p.calendar_id,
+        "start":p.start, "end":p.end, "day_count":p.day_count,
+        "calendar_id":p.calendar_id.as_ref().map(|slot| slot.as_str()),
         "coupon_period":p.coupon_period, "end_is_termination_date":p.end_is_termination_date,
         "coupon_total_bits":p.coupon_total.to_bits(), "total_yf_bits":p.total_yf.to_bits(),
     })).collect()

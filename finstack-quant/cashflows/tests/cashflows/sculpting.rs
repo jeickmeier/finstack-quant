@@ -326,4 +326,25 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
             .iter()
             .all(|p| (p.actual_dscr.unwrap() - 1.30).abs() < 1e-5)
     );
+
+    // Defer both reset components of the same coupon. USD 100 accrues
+    // USD 3 in the first quarter and USD 1 in the second.
+    request.constraints.non_negative_principal = false;
+    request.constraints.max_debt = Some(usd(100.0));
+    request.periodic_fee_bp = Decimal::ZERO;
+    request.cfads[0].1 = usd(0.0);
+    request.cfads[1].1 = usd(0.0);
+    let deferred = sculpt_debt(&request, Some(&market)).expect("capitalize both resets");
+    let first = &deferred.periods[0];
+    assert_eq!(first.interest, usd(0.0));
+    assert_eq!(first.actual_dscr, None);
+    assert!((first.capitalized_interest.amount() - 4.0).abs() < 1e-12);
+    assert_eq!(
+        first.closing_balance,
+        first
+            .opening_balance
+            .checked_sum_exact([first.capitalized_interest])
+            .unwrap()
+    );
+    assert_eq!(deferred.periods.last().unwrap().closing_balance, usd(0.0));
 }

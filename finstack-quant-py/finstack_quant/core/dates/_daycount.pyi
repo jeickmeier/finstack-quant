@@ -296,6 +296,8 @@ class DayCountContext:
 
         Raises
         ------
+        TypeError
+            If *bus_basis* is boolean or lacks a valid integer index.
         ValueError
             If *coupon_period* is supplied and its start is not before its
             end (validated in Rust), *frequency* does not parse, or

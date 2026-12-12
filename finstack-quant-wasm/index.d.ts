@@ -68,16 +68,20 @@ declare module './pkg/finstack_quant_wasm.js' {
      * Add a dated principal event (draw, repayment or other balance change).
      *
      * Use a positive `delta` for draws and a negative one for repayments.
-     * Before settlement sign handling, `cash` defaults to `-delta` for
-     * `"amortization"` and `"pre_payment"` and to `delta` otherwise.
+     * Optional `settlement_cash` is positive for receipts and negative for
+     * outflows. It defaults to `-delta` for draws and repayments. A zero
+     * balance change permits a cash-only exchange. PIK and write-downs
+     * require zero cash and equal economic and payment dates.
      * Set `cap_to_outstanding` (default false) to limit a repayment and its
-     * cash leg to the outstanding balance. For `"pre_payment"`, `application_order`
+     * cash leg to the outstanding balance. Uncapped changes on the same
+     * economic date precede capped repayments in input order.
+     * For `"pre_payment"`, `application_order`
      * overrides the builder's order with `"inverse_order"`, `"pro_rata"` or
      * `"forward_order"`.
      *
      * @param spec - `PrincipalEventSpec` with ISO economic `date`, ISO settlement `payment_date`, flow `kind` and signed `delta` in major currency units. Supply all amounts in the principal currency.
      * @returns The builder, for chaining.
-     * @throws If `spec` is malformed (kind `invalid_type` or `validation`). Building the schedule rejects positive amortization deltas, negative notional draws, currency mismatches and negative closing balances.
+     * @throws If `spec` is malformed (kind `invalid_type` or `validation`). Building the schedule rejects non-principal kinds, invalid balance or cash directions, invalid noncash dates, currency mismatches and negative closing balances.
      */
     addPrincipalEvent(spec: generated.cashflows.PrincipalEventSpec): this;
     /**
@@ -2852,9 +2856,9 @@ export interface CashflowsNamespace {
    *
    * @param schedule - `CashFlowSchedule` handle.
    * @param asOf - ISO-8601 accrual snapshot date; interest accrues through accrual end and stays accrued until payment.
-   * @param config - Optional cash-coupon quotation inputs (`ex_coupon`, `frequency`). Without an ex-coupon rule, entitlement is retained until payment.
+   * @param config - Optional ex-coupon settlement rule (`ex_coupon`). Entitlement defaults to the payment date. Each coupon supplies its own frequency.
    * @returns `Money` wire object in the indexed coupon currency (falling back to the schedule's notional currency when no matching coupon flows exist); negative inside an ex-coupon window.
-   * @throws If a cash coupon lacks contractual accrual metadata, the schedule fails validation or mixes coupon currencies, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or a day-count calculation fails (kind `validation`).
+   * @throws If a cash coupon lacks contractual accrual metadata, the schedule fails validation or mixes coupon currencies, a net coupon cannot be represented as Money, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or a day-count calculation fails (kind `validation`).
    */
   readonly accruedInterestAmount: typeof wasm.accruedInterestAmount;
   /**
@@ -2928,6 +2932,14 @@ export interface CashflowsNamespace {
    */
   readonly couponTypeGetPikFraction: typeof wasm.couponTypeGetPikFraction;
   /**
+   * Construct a constant annual default rate model.
+   *
+   * @param cdr - Annual default rate as a decimal in [0, 1].
+   * @returns A validated default model with the same rate at every seasoning month.
+   * @throws If the rate is nonnumeric, nonfinite or outside [0, 1].
+   */
+  readonly defaultModelSpecConstantCdr: typeof wasm.defaultModelSpecConstantCdr;
+  /**
    * Cumulative defaults through a seasoning month as a fraction of the original
    * balance (Rust `DefaultModelSpec::cumulative_default_fraction`).
    *
@@ -2937,6 +2949,15 @@ export interface CashflowsNamespace {
    * @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, or a positive timing target is too small to represent (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
    */
   readonly defaultModelSpecCumulativeDefaultFraction: typeof wasm.defaultModelSpecCumulativeDefaultFraction;
+  /**
+   * Derive defaults from cumulative net losses and a constant severity.
+   *
+   * @param cumulativeNetLossPct - Nondecreasing monthly losses in percent of original par, where 1.5 means 1.5%.
+   * @param severity - Loss given default as a decimal in (0, 1].
+   * @returns A validated default model that holds the last cumulative loss beyond the supplied months.
+   * @throws If the inputs have invalid types, losses are empty, negative, nonfinite or decreasing, severity is out of range, or implied defaults are nonfinite.
+   */
+  readonly defaultModelSpecCumulativeLoss: typeof wasm.defaultModelSpecCumulativeLoss;
   /**
    * Monthly default rate (MDR) of a default model at a seasoning month.
    *
@@ -2962,6 +2983,14 @@ export interface CashflowsNamespace {
    */
   readonly defaultModelSpecMdrWithSurvival: typeof wasm.defaultModelSpecMdrWithSurvival;
   /**
+   * Construct a Standard Default Assumption seasoning curve.
+   *
+   * @param speedMultiplier - Nonnegative multiple of the SDA curve, where 1 means 100% SDA.
+   * @returns A validated SDA model that peaks at month 30.
+   * @throws If the multiplier is nonnumeric, nonfinite, negative or implies a peak annual rate above 1.
+   */
+  readonly defaultModelSpecSda: typeof wasm.defaultModelSpecSda;
+  /**
    * Construct a default model with normalized yearly timing weights.
    *
    * @param cumulativeDefaultRate - Lifetime defaults as a fraction of original par in [0, 1].
@@ -2977,6 +3006,14 @@ export interface CashflowsNamespace {
    * @throws If `spec` is not a `DefaultModelSpec`, or its CDR, SDA multiplier, vector, cumulative-loss or timing parameters are out of range (kind `validation`).
    */
   readonly defaultModelSpecValidate: typeof wasm.defaultModelSpecValidate;
+  /**
+   * Construct a default curve from a sequence of annual default rates.
+   *
+   * @param monthlyCdr - Annual rates in [0, 1], starting with seasoning month one.
+   * @returns A validated default model that holds the final rate for later months.
+   * @throws If the sequence is empty or contains a nonnumeric, nonfinite or out-of-range rate.
+   */
+  readonly defaultModelSpecVector: typeof wasm.defaultModelSpecVector;
   /**
    * First settlement date on which the buyer forfeits the coupon.
    *
@@ -3109,16 +3146,25 @@ export interface CashflowsNamespace {
    */
   readonly monthlyToAnnual: typeof wasm.monthlyToAnnual;
   /**
+   * Construct a notional and check its terms independently of future funding.
+   *
+   * @param initial - Opening principal as nonnegative money in the leg currency.
+   * @param amort - Optional amortization rule in that currency, defaulting to a bullet. Schedule construction checks funding on each economic date.
+   * @returns Checked notional with exact decimal amounts, ready to use in a schedule specification.
+   * @throws If the balance is negative or the rule contains invalid amounts, currencies, weights or dates (kind `invalid_type` or `validation`).
+   */
+  readonly notionalNew: typeof wasm.notionalNew;
+  /**
    * Bullet notional of a given amount: no amortization.
    *
-   * @param amount - Finite initial outstanding balance in major currency units.
+   * @param amount - Finite, nonnegative opening balance in major currency units.
    * @param currency - ISO-4217 currency code such as `"USD"`.
    * @returns `Notional` wire object `{ initial, amort: "none" }`.
-   * @throws If `amount` is not a finite number or `currency` is not an ISO-4217 code (kind `invalid_type` or `validation`).
+   * @throws If `amount` is negative, non-finite or outside the decimal range, or `currency` is not an ISO-4217 code (kind `invalid_type` or `validation`).
    */
   readonly notionalPar: typeof wasm.notionalPar;
   /**
-   * Check a notional and its amortization rule for consistency.
+   * Check a standalone notional assuming no extra funding for its balloon.
    *
    * @param notional - `Notional` wire object.
    * @throws If `notional` is not a `Notional`, its initial balance is negative or non-finite, or its amortization rule mixes currencies, exceeds the initial balance, has a percentage outside `[0, 1]` or has dates out of order (kind `validation`).
@@ -3144,6 +3190,39 @@ export interface CashflowsNamespace {
    */
   readonly periodAggregationGetPeriod: typeof wasm.periodAggregationGetPeriod;
   /**
+   * Construct an ABS model that prepays a fixed share of original par each month.
+   *
+   * @param speed - Monthly prepayment as a decimal fraction of the original balance in [0, 1].
+   * @returns A validated ABS model with monthly mortality capped at 100%.
+   * @throws If the speed is nonnumeric, nonfinite or outside [0, 1].
+   */
+  readonly prepaymentModelSpecAbs: typeof wasm.prepaymentModelSpecAbs;
+  /**
+   * Apply zero prepayments during a CMBS lockout and a constant annual rate afterwards.
+   *
+   * @param lockoutMonths - Number of initial seasoning months without prepayments, a nonnegative integer.
+   * @param postLockoutCpr - Annual prepayment rate after the lockout as a decimal in [0, 1].
+   * @returns A validated prepayment model that applies the rate from the first month after lockout.
+   * @throws If the lockout is not an unsigned 32-bit integer or the rate is nonnumeric, nonfinite or outside [0, 1].
+   */
+  readonly prepaymentModelSpecCmbsWithLockout: typeof wasm.prepaymentModelSpecCmbsWithLockout;
+  /**
+   * Construct a constant annual prepayment rate model.
+   *
+   * @param cpr - Annual prepayment rate as a decimal in [0, 1].
+   * @returns A validated prepayment model with no seasoning adjustment.
+   * @throws If the rate is nonnumeric, nonfinite or outside [0, 1].
+   */
+  readonly prepaymentModelSpecConstantCpr: typeof wasm.prepaymentModelSpecConstantCpr;
+  /**
+   * Construct a PSA prepayment seasoning curve.
+   *
+   * @param speedMultiplier - Nonnegative multiple of the PSA ramp, where 1 reaches 6% CPR in month 30.
+   * @returns A validated PSA prepayment model with annual rates capped at 100%.
+   * @throws If the speed multiplier is nonnumeric, nonfinite or negative.
+   */
+  readonly prepaymentModelSpecPsa: typeof wasm.prepaymentModelSpecPsa;
+  /**
    * Single-month mortality (SMM) of a prepayment model at a seasoning month.
    *
    * @param spec - `PrepaymentModelSpec` wire object.
@@ -3160,6 +3239,14 @@ export interface CashflowsNamespace {
    */
   readonly prepaymentModelSpecValidate: typeof wasm.prepaymentModelSpecValidate;
   /**
+   * Construct a prepayment curve from a sequence of annual prepayment rates.
+   *
+   * @param monthlyCpr - Annual rates in [0, 1], starting with seasoning month one.
+   * @returns A validated prepayment model that holds the final rate for later months.
+   * @throws If the sequence is empty or contains a nonnumeric, nonfinite or out-of-range rate.
+   */
+  readonly prepaymentModelSpecVector: typeof wasm.prepaymentModelSpecVector;
+  /**
    * Recovery rate of a recovery model for a default in a seasoning month.
    *
    * @param spec - `RecoveryModelSpec` wire object.
@@ -3175,6 +3262,24 @@ export interface CashflowsNamespace {
    * @throws If `spec` is not a `RecoveryModelSpec`, its rate is outside `[0, 1]`, or its severity vector is empty or holds a value outside `[0, 1]` (kind `validation`).
    */
   readonly recoveryModelSpecValidate: typeof wasm.recoveryModelSpecValidate;
+  /**
+   * Construct a recovery model with a fixed payment lag.
+   *
+   * @param rate - Recovery as a decimal fraction of defaulted par in [0, 1].
+   * @param recoveryLag - Number of months between default and recovery payment, a nonnegative integer.
+   * @returns A validated recovery model with a constant recovery rate.
+   * @throws If the lag is not an unsigned 32-bit integer or the rate is nonnumeric, nonfinite or outside [0, 1].
+   */
+  readonly recoveryModelSpecWithLag: typeof wasm.recoveryModelSpecWithLag;
+  /**
+   * Replace a recovery model's loss severity curve by seasoning month of default.
+   *
+   * @param spec - Recovery model providing the base rate and payment lag.
+   * @param severityVector - Monthly loss severities as decimal fractions of defaulted par in [0, 1], month one first.
+   * @returns A validated copy using one minus the severity for recoveries, holding the last severity for later months.
+   * @throws If the model cannot be decoded, the base rate is invalid, or the sequence is empty or contains a nonnumeric, nonfinite or out-of-range severity.
+   */
+  readonly recoveryModelSpecWithSeverityVector: typeof wasm.recoveryModelSpecWithSeverityVector;
   /**
    * Annual ISDA Act/Act schedule with Following on a weekends-only calendar.
    *
@@ -3251,10 +3356,15 @@ export interface CashflowsNamespace {
   /**
    * Size debt capacity and sculpt a principal repayment schedule to target DSCR coverage.
    *
-   * @param request - `SculptingRequest` wire object or JSON specifying dates, CFADS, target DSCR, rate, schedule, and constraints.
+   * Periodic fees retain their contractual payment dates and count toward
+   * coverage in the periods that earn them. When interest capitalizes, the
+   * returned `sculpted` installments use positive amounts for repayments and
+   * negative amounts for payment in kind (PIK).
+   *
+   * @param request - Loan terms and CFADS as a wire object or JSON. Use decimal annual rates and annual fees in basis points. Set `constraints.non_negative_principal` to `false` to permit PIK (default `true`).
    * @param market - Optional `MarketContext` handle supplying forward curves, fixings, and optional LLCR discount curve.
-   * @returns `SculptedDebtResult` wire object with sized principal, binding constraint, amortization spec, schedule, and per-period DSCR diagnostics.
-   * @throws If `request` fails validation (kind `invalid_type` or `validation`) or a required curve is missing (kind `not_found`).
+   * @returns Sized principal, replayable amortization, cashflows and coverage by accrual period. Each period reports `capitalized_interest` separately from cash debt service.
+   * @throws If the request is malformed (kind `invalid_type`), a required curve is missing (kind `not_found`), or the terms are infeasible (kind `validation`), including a shortfall exceeding eligible coupon interest.
    */
   readonly sculptDebt: (request: generated.cashflows.SculptingRequest | string, market?: MarketContext | null) => generated.cashflows.SculptedDebtResult;
 }

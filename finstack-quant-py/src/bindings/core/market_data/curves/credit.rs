@@ -1,6 +1,6 @@
 //! Base-correlation curve and credit index data bindings.
 
-use crate::bindings::dataframe_utils::real;
+use crate::bindings::dataframe_utils::{integer, real};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -114,7 +114,7 @@ impl PyCreditIndexData {
     #[new]
     #[pyo3(signature = (num_constituents, recovery_rate, index_credit_curve, base_correlation_curve, *, issuer_curves=None, issuer_recovery_rates=None, issuer_weights=None))]
     fn new(
-        num_constituents: u16,
+        #[pyo3(from_py_with = integer)] num_constituents: u16,
         #[pyo3(from_py_with = real)] recovery_rate: f64,
         index_credit_curve: &PyHazardCurve,
         base_correlation_curve: &PyBaseCorrelationCurve,
@@ -149,12 +149,8 @@ impl PyCreditIndexData {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "CreditIndexData.get_issuer_curve")]
     #[pyo3(text_signature = "($self, issuer_id)")]
     fn get_issuer_curve(&self, issuer_id: &str) -> PyResult<PyHazardCurve> {
-        Ok(PyHazardCurve::from_inner(Arc::new(
-            self.inner
-                .get_issuer_curve(issuer_id)
-                .map_err(core_to_py)?
-                .clone(),
-        )))
+        let curve = self.inner.get_issuer_curve(issuer_id).map_err(core_to_py)?;
+        Ok(PyHazardCurve::from_inner(Arc::clone(curve)))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "CreditIndexData.has_issuer_curves")]

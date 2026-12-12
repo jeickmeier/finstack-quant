@@ -152,7 +152,8 @@ pub struct SculptingConstraints {
     pub llcr_discount_curve_id: Option<CurveId>,
     /// Enforce non-negative scheduled principal (`P_i >= 0`) in every period
     /// (default `true`). When `true`, CFADS dips clamp debt capacity so neither
-    /// negative amortization nor a DSCR breach occurs.
+    /// negative amortization nor a DSCR breach occurs. Set to `false` to capitalize
+    /// unpaid coupon interest as PIK during amortization. Fees remain payable in cash.
     #[serde(default = "default_true")]
     pub non_negative_principal: bool,
 }
@@ -256,20 +257,22 @@ pub struct SculptedPeriod {
     pub opening_balance: Money,
     /// Cash coupon interest for the period.
     pub interest: Money,
+    /// Unpaid coupon interest added to principal as PIK, excluded from cash debt service.
+    pub capitalized_interest: Money,
     /// Recurring balance-based fees for the period.
     pub fees: Money,
     /// Sculpted scheduled principal repayment (`CFKind::Amortization`).
     pub scheduled_principal: Money,
     /// Total scheduled debt service (`interest + fees + scheduled_principal`).
     pub total_debt_service: Money,
-    /// Closing principal balance after scheduled principal (before terminal balloon redemption).
+    /// Closing principal balance after capitalization and scheduled principal (before terminal balloon redemption).
     pub closing_balance: Money,
 }
 
 /// Complete output of [`super::sculpt_debt`].
 ///
 /// Carries the sized debt capacity, binding constraint, materialized
-/// [`CashFlowSchedule`], plug-and-play [`AmortizationSpec`] (`CustomPrincipal`),
+/// [`CashFlowSchedule`], plug-and-play [`AmortizationSpec`] (`CustomPrincipal` or `Sculpted`),
 /// and period-by-period DSCR diagnostics.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -288,7 +291,8 @@ pub struct SculptedDebtResult {
     pub average_dscr: f64,
     /// Realized Loan Life Coverage Ratio (`PV(CFADS) / sized_principal`), if `sized_principal > 0`.
     pub llcr: Option<f64>,
-    /// Ready-to-use [`AmortizationSpec::CustomPrincipal`] pluggable into `TermLoan`, `Bond`, or `CashFlowBuilder`.
+    /// Dated repayments for rebuilding the schedule. [`AmortizationSpec::Sculpted`]
+    /// retains negative installments when unpaid interest was capitalized.
     pub amortization: AmortizationSpec,
     /// Materialized and validated [`CashFlowSchedule`] matching `sized_principal` and `amortization`.
     pub schedule: CashFlowSchedule,
@@ -315,6 +319,7 @@ impl SculptedDebtResult {
         let mut year_fraction = Vec::with_capacity(n);
         let mut opening_balance = Vec::with_capacity(n);
         let mut interest = Vec::with_capacity(n);
+        let mut capitalized_interest = Vec::with_capacity(n);
         let mut fees = Vec::with_capacity(n);
         let mut scheduled_principal = Vec::with_capacity(n);
         let mut total_debt_service = Vec::with_capacity(n);
@@ -357,6 +362,7 @@ impl SculptedDebtResult {
             let interest_bytes = p.interest.amount_decimal().serialize();
             let interest_f64 = p.interest.amount();
             interest.push(interest_f64);
+            capitalized_interest.push(p.capitalized_interest.amount());
 
             let fees_bytes = p.fees.amount_decimal().serialize();
             let fees_f64 = match prev_fees {
@@ -410,6 +416,10 @@ impl SculptedDebtResult {
             TableColumn::new("year_fraction", TableColumnData::Float64(year_fraction)),
             TableColumn::new("opening_balance", TableColumnData::Float64(opening_balance)),
             TableColumn::new("interest", TableColumnData::Float64(interest)),
+            TableColumn::new(
+                "capitalized_interest",
+                TableColumnData::Float64(capitalized_interest),
+            ),
             TableColumn::new("fees", TableColumnData::Float64(fees)),
             TableColumn::new(
                 "scheduled_principal",

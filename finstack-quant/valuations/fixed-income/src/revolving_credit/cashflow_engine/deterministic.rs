@@ -139,7 +139,7 @@ impl<'a> CashflowEngine<'a> {
             draw_repay_events.push(DrawRepayEvent {
                 date: posting.effective_date,
                 amount: posting.delta.abs(),
-                is_draw: posting.delta.amount() > 0.0,
+                is_draw: posting.delta.amount_decimal() > Decimal::ZERO,
             });
         }
         draw_repay_events.extend(phase1_contract_events.iter().cloned());
@@ -626,7 +626,7 @@ impl<'a> CashflowEngine<'a> {
                     posting.effective_date,
                     None,
                     Money::from((0_i64, ccy)),
-                    CFKind::PrePayment,
+                    posting.get_kind(),
                     0.0,
                     None,
                 )
@@ -746,15 +746,7 @@ impl<'a> CashflowEngine<'a> {
             .amortization(term_out.amortization.clone());
 
         for posting in phase2_postings {
-            let _ = builder.add_principal_event(PrincipalEventSpec {
-                date: posting.effective_date,
-                payment_date: posting.effective_date,
-                delta: posting.delta,
-                cash: Some(Money::from((0_i64, ccy))),
-                kind: CFKind::PrePayment,
-                cap_to_outstanding: false,
-                application_order: None,
-            });
+            let _ = builder.add_principal_event(posting.principal_event());
         }
         for event in phase2_repays {
             if !event.is_draw {
@@ -762,7 +754,7 @@ impl<'a> CashflowEngine<'a> {
                     date: event.date,
                     payment_date: event.date,
                     delta: event.amount.checked_neg(),
-                    cash: Some(event.amount),
+                    settlement_cash: None,
                     kind: CFKind::PrePayment,
                     cap_to_outstanding: true,
                     application_order: None,

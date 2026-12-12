@@ -729,12 +729,7 @@ impl JsCreditIndexData {
     ) -> Result<JsHazardCurve, JsValue> {
         let issuer_id = js_string(&issuer_id, "issuerId")?;
         Ok(JsHazardCurve {
-            inner: Arc::new(
-                self.inner
-                    .get_issuer_curve(&issuer_id)
-                    .map_err(to_js_err)?
-                    .clone(),
-            ),
+            inner: Arc::clone(self.inner.get_issuer_curve(&issuer_id).map_err(to_js_err)?),
         })
     }
 

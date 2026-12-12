@@ -11,6 +11,45 @@ fn test_notional_par() {
     assert_eq!(notional.initial.amount(), 1_000_000.0);
     assert_eq!(notional.initial.currency(), Currency::USD);
     assert!(matches!(notional.amort, AmortizationSpec::None));
+    assert!(Notional::par(-1.0, Currency::USD).is_err());
+}
+
+#[test]
+fn exact_balloon_and_intrinsic_notional_checks_are_separate() {
+    let initial = Money::from((1_i64 << 53, Currency::USD));
+    let target = Money::from(((1_i64 << 53) + 1, Currency::USD));
+    let terms = Notional::new(
+        initial,
+        AmortizationSpec::LinearTo {
+            final_notional: target,
+        },
+    )
+    .expect("a draw could fund the extra unit");
+    assert!(terms.validate().is_err());
+    let json = serde_json::to_string(&terms).unwrap();
+    assert_eq!(serde_json::from_str::<Notional>(&json).unwrap(), terms);
+    let mut invalid = serde_json::to_value(&terms).unwrap();
+    invalid["initial"]["amount"] = serde_json::json!("-1");
+    assert!(serde_json::from_value::<Notional>(invalid).is_err());
+}
+
+#[test]
+fn nonfinite_amortization_values_cannot_serialize_to_null() {
+    for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for rule in [
+            AmortizationSpec::PercentOfOriginalPerPeriod { pct: invalid },
+            AmortizationSpec::PercentOfRemainingPerPeriod { pct: invalid },
+            AmortizationSpec::WeightedSchedule {
+                start: None,
+                end: None,
+                final_notional: None,
+                weights: vec![1.0, invalid],
+            },
+        ] {
+            assert!(serde_json::to_string(&rule).is_err());
+            assert!(serde_json::to_value(&rule).is_err());
+        }
+    }
 }
 
 #[test]
@@ -425,6 +464,119 @@ mod computation {
                 roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         }
+    }
+
+    #[test]
+    fn dated_installments_cannot_reuse_prepayment_credit() {
+        use finstack_quant_cashflows::builder::{PrepaymentApplicationOrder, PrincipalEventSpec};
+
+        let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+        let early = Date::from_calendar_date(2025, Month::March, 15).unwrap();
+        let first = Date::from_calendar_date(2025, Month::April, 15).unwrap();
+        let end = Date::from_calendar_date(2025, Month::July, 15).unwrap();
+        let usd = |n: i64| Money::from((n, Currency::USD));
+        for order in [
+            PrepaymentApplicationOrder::InverseOrder,
+            PrepaymentApplicationOrder::ForwardOrder,
+            PrepaymentApplicationOrder::ProRata,
+        ] {
+            let build = |last| {
+                CashFlowSchedule::builder()
+                    .principal(usd(100), issue, end)
+                    .prepayment_application_order(order)
+                    .add_principal_event(PrincipalEventSpec::new(
+                        early,
+                        early,
+                        usd(-30),
+                        CFKind::PrePayment,
+                    ))
+                    .amortization(AmortizationSpec::CustomPrincipal {
+                        items: vec![(first, usd(80)), (end, usd(last))],
+                    })
+                    .fixed_cf(standard_fixed_spec())
+                    .build(None)
+            };
+            let schedule = build(20).unwrap();
+            let paid: f64 = schedule
+                .get_flows()
+                .iter()
+                .filter(|flow| flow.get_kind() == CFKind::Amortization)
+                .map(|flow| flow.get_amount().amount())
+                .sum();
+            assert_eq!(paid, 70.0);
+            assert!(build(21).is_err());
+        }
+    }
+
+    #[test]
+    fn balloon_uses_funding_available_on_the_active_boundary() {
+        use finstack_quant_cashflows::builder::{LevelPaymentResetPolicy, PrincipalEventSpec};
+
+        let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+        let draw = Date::from_calendar_date(2025, Month::March, 15).unwrap();
+        let end = Date::from_calendar_date(2025, Month::April, 15).unwrap();
+        let usd = |n: i64| Money::from((n, Currency::USD));
+        let rules = |target| {
+            [
+                AmortizationSpec::LinearTo {
+                    final_notional: usd(target),
+                },
+                AmortizationSpec::WeightedSchedule {
+                    start: None,
+                    end: None,
+                    weights: vec![1.0],
+                    final_notional: Some(usd(target)),
+                },
+                AmortizationSpec::LevelPayment {
+                    start: None,
+                    end: None,
+                    final_notional: Some(usd(target)),
+                    amortization_periods: None,
+                    reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
+                },
+            ]
+        };
+        let build = |rule, date, kind| {
+            CashFlowSchedule::builder()
+                .principal(usd(100), issue, end)
+                .add_principal_event(PrincipalEventSpec::new(date, date, usd(1), kind))
+                .amortization(rule)
+                .fixed_cf(standard_fixed_spec())
+                .build(None)
+        };
+        for (feasible, impossible) in rules(101).into_iter().zip(rules(200)) {
+            let schedule = build(feasible.clone(), draw, CFKind::Notional).unwrap();
+            let wire = serde_json::to_string(&schedule).unwrap();
+            let restored: CashFlowSchedule = serde_json::from_str(&wire).unwrap();
+            assert_eq!(restored.get_notional(), schedule.get_notional());
+            let bad = Notional::new(usd(100), impossible.clone()).unwrap();
+            assert!(restored.with_notional(bad).is_err());
+            assert!(build(impossible, draw, CFKind::Notional).is_err());
+            assert!(build(feasible.clone(), end, CFKind::Notional).is_err());
+            assert!(build(feasible.clone(), draw, CFKind::RevolvingDraw).is_ok());
+            assert!(build(feasible, end, CFKind::Pik).is_ok());
+        }
+
+        // A trailing zero cannot postpone the date on which the balloon needs funding.
+        let maturity = Date::from_calendar_date(2025, Month::July, 15).unwrap();
+        let late = Date::from_calendar_date(2025, Month::May, 15).unwrap();
+        let invalid = CashFlowSchedule::builder()
+            .principal(usd(100), issue, maturity)
+            .add_principal_event(PrincipalEventSpec::new(
+                late,
+                late,
+                usd(1),
+                CFKind::Notional,
+            ))
+            .amortization(AmortizationSpec::WeightedSchedule {
+                start: None,
+                end: None,
+                weights: vec![1.0, 0.0],
+                final_notional: Some(usd(101)),
+            })
+            .fixed_cf(standard_fixed_spec())
+            .build(None);
+        assert!(invalid.is_err());
     }
 
     /// Golden value test: Linear amortization produces correct remaining balances

@@ -178,41 +178,41 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
 
 #[test]
 fn tier2_default_sda_cumulative_loss_and_recovery_validation_errors() {
-    // 1. ALL 5 PrepaymentModelSpec variants: BOTH .validate() AND .smm(...) checked!
-    let bad_prepays: Vec<(PrepaymentModelSpec, u32, &str)> = vec![
-        (PrepaymentModelSpec::constant_cpr(-0.1), 1, "annual"),
-        (PrepaymentModelSpec::constant_cpr(1.2), 1, "annual"),
-        (PrepaymentModelSpec::constant_cpr(f64::NAN), 1, "annual"),
-        (PrepaymentModelSpec::psa(-1.0), 1, "psa"),
-        (PrepaymentModelSpec::psa(f64::NAN), 1, "psa"),
-        (PrepaymentModelSpec::psa(f64::INFINITY), 1, "psa"),
-        (PrepaymentModelSpec::abs(-0.1), 1, "abs"),
-        (PrepaymentModelSpec::abs(1.2), 1, "abs"),
-        (PrepaymentModelSpec::abs(f64::NAN), 1, "abs"),
-        (PrepaymentModelSpec::vector(vec![]), 1, "monthly_cpr"),
-        (PrepaymentModelSpec::vector(vec![1.2, 0.05]), 1, "annual"),
-        (PrepaymentModelSpec::vector(vec![0.05, 1.2]), 2, "annual"),
+    // A query in month one still validates future rates and post-lockout terms.
+    let bad_prepays = [
+        (PrepaymentModelSpec::constant_cpr(-0.1), "annual"),
+        (PrepaymentModelSpec::constant_cpr(1.2), "annual"),
+        (PrepaymentModelSpec::constant_cpr(f64::NAN), "annual"),
+        (PrepaymentModelSpec::psa(-1.0), "psa"),
+        (PrepaymentModelSpec::psa(f64::NAN), "psa"),
+        (PrepaymentModelSpec::psa(f64::INFINITY), "psa"),
+        (PrepaymentModelSpec::abs(-0.1), "abs"),
+        (PrepaymentModelSpec::abs(1.2), "abs"),
+        (PrepaymentModelSpec::abs(f64::NAN), "abs"),
+        (PrepaymentModelSpec::vector(vec![]), "monthly_cpr"),
+        (
+            PrepaymentModelSpec::vector(vec![1.2, 0.05]),
+            "monthly_cpr[0]",
+        ),
+        (
+            PrepaymentModelSpec::vector(vec![0.05, 1.2]),
+            "monthly_cpr[1]",
+        ),
         (
             PrepaymentModelSpec::vector(vec![0.05, -0.1]),
-            2,
-            "monthly_cpr",
+            "monthly_cpr[1]",
         ),
+        (
+            PrepaymentModelSpec::cmbs_with_lockout(u32::MAX, 1.5),
+            "annual",
+        ),
+        (PrepaymentModelSpec::cmbs_with_lockout(0, 1.5), "annual"),
     ];
-    for (spec, month, smm_needle) in bad_prepays {
-        let val_needle = match &spec {
-            PrepaymentModelSpec::Vector { .. } => "monthly_cpr",
-            _ => smm_needle,
-        };
-        assert_validation_err_contains(spec.validate(), val_needle);
-        assert_validation_err_contains(spec.smm(month), smm_needle);
+    for (spec, needle) in bad_prepays {
+        assert_validation_err_contains(spec.validate(), needle);
+        assert_validation_err_contains(spec.smm(1), needle);
+        assert_validation_err_contains(spec.smm(2), needle);
     }
-    // CmbsLockout invalid post_lockout_cpr caught by validate() even during lockout (lockout_months = u32::MAX)!
-    let bad_cmbs = PrepaymentModelSpec::cmbs_with_lockout(u32::MAX, 1.5);
-    assert_validation_err_contains(bad_cmbs.validate(), "annual");
-    assert_validation_err_contains(
-        PrepaymentModelSpec::cmbs_with_lockout(0, 1.5).smm(1),
-        "annual",
-    );
     assert_validation_err_contains(PrepaymentModelSpec::constant_cpr(0.06).smm(0), "seasoning");
 
     // 2. ALL 5 DefaultModelSpec variants: BOTH .validate() AND evaluation (.mdr(1), .mdr_with_survival(1, 1.0),
@@ -231,6 +231,7 @@ fn tier2_default_sda_cumulative_loss_and_recovery_validation_errors() {
         (DefaultModelSpec::constant_cdr(f64::NAN), "annual"),
         (DefaultModelSpec::sda(-1.0), "sda"),
         (DefaultModelSpec::sda(f64::NAN), "sda"),
+        (DefaultModelSpec::vector(vec![]), "monthly_cdr"),
         // Month 1 is valid (0.02), month 2 is invalid (1.5 / -0.1) -> mdr(1) MUST still fail via validate()!
         (DefaultModelSpec::vector(vec![0.02, 1.5]), "monthly_cdr"),
         (DefaultModelSpec::vector(vec![0.02, -0.1]), "monthly_cdr"),
@@ -239,13 +240,9 @@ fn tier2_default_sda_cumulative_loss_and_recovery_validation_errors() {
         assert_validation_err_contains(spec.validate(), needle);
         assert_validation_err_contains(spec.mdr(1), needle);
         assert_validation_err_contains(spec.mdr_with_survival(1, 1.0), needle);
+        assert_validation_err_contains(spec.cumulative_default_fraction(0), needle);
+        assert_validation_err_contains(spec.cumulative_default_fraction(1), needle);
     }
-    // Empty DefaultModelSpec::Vector fails mdr(1) & mdr_with_survival(1, 1.0) via vector_at().
-    // (Note: pre-existing production gap where DefaultModelSpec::vector(vec![]).validate() returns Ok(())
-    //  is flagged separately for the M5 implementation track.)
-    let empty_def_vec = DefaultModelSpec::vector(vec![]);
-    assert_validation_err_contains(empty_def_vec.mdr(1), "monthly_cdr");
-    assert_validation_err_contains(empty_def_vec.mdr_with_survival(1, 1.0), "monthly_cdr");
 
     // CumulativeLoss & Timing: invalid curves MUST fail validate(), mdr(1), mdr_with_survival(1, 1.0),
     // AND cumulative_default_fraction(1)!

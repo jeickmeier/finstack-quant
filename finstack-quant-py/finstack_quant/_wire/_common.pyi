@@ -11009,6 +11009,21 @@ class AmortizationSpecCustomPrincipal(TypedDict):
 
     custom_principal: CustomPrincipal
 
+class Sculpted(TypedDict):
+    items: list[tuple[DateWire, Money] | list[DateWire | Money]]
+    """
+    Strictly increasing economic dates and signed amounts in the loan currency.
+    """
+
+class AmortizationSpecSculpted(TypedDict):
+    """
+    Signed debt-service installments at coupon accrual boundaries.
+    A positive installment repays principal in cash. A negative installment
+    converts that much of the current cash coupon into capitalized interest.
+    """
+
+    sculpted: Sculpted
+
 class LevelPayment(TypedDict):
     amortization_periods: NotRequired[int | None]
     """
@@ -11101,6 +11116,7 @@ AmortizationSpec: TypeAlias = (
     | AmortizationSpecPercentOfRemainingPerPeriod
     | AmortizationSpecLinearBetween
     | AmortizationSpecCustomPrincipal
+    | AmortizationSpecSculpted
     | AmortizationSpecLevelPayment
     | AmortizationSpecWeightedSchedule
 )

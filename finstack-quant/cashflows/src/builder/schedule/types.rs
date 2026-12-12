@@ -535,14 +535,7 @@ fn validate_parts(
     notional: &Notional,
     meta: &CashFlowMeta,
 ) -> finstack_quant_core::Result<()> {
-    notional.validate_with_funding(|| {
-        flows.iter().any(|flow| {
-            flow.get_kind() == CFKind::Notional
-                && flow
-                    .get_principal_delta()
-                    .is_some_and(|delta| delta.amount_decimal() > Decimal::ZERO)
-        })
-    })?;
+    notional.validate_structure()?;
 
     if !flows.is_sorted_by_key(CashFlow::get_date) {
         return Err(finstack_quant_core::Error::Validation(
@@ -551,8 +544,79 @@ fn validate_parts(
     }
     if !meta.untracked_principal {
         super::balances::validate_balances(flows, notional.initial)?;
+        validate_recorded_funding(flows, notional, meta.maturity)?;
     }
     validate_dates(flows, meta.issue_date)
+}
+
+/// Recorded schedules have principal movements but no original prepayment
+/// policy or complete coupon grid. Check necessary funding bounds here and
+/// leave installment-by-installment feasibility to the builder.
+fn validate_recorded_funding(
+    flows: &[CashFlow],
+    notional: &Notional,
+    maturity: Option<Date>,
+) -> finstack_quant_core::Result<()> {
+    // The opening balance is already included. Its cash exchange has zero
+    // delta, while a draw from an initially empty facility has positive delta.
+    let additions = flows.iter().filter_map(|flow| {
+        let delta = flow.get_principal_delta()?;
+        (delta.amount_decimal() > Decimal::ZERO).then_some((
+            flow.get_balance_date()?,
+            flow.get_kind(),
+            delta,
+        ))
+    });
+    if let AmortizationSpec::StepRemaining { schedule } = &notional.amort {
+        // Settlement order may differ from economic order. Consume each
+        // positive movement once, including draws on a step's effective date.
+        let mut funding: Vec<_> = additions.collect();
+        funding.sort_unstable_by_key(|&(date, _, _)| date);
+        let mut remaining = funding.as_slice();
+        let mut prior = notional.initial;
+        for &(date, target) in schedule {
+            let count = remaining.partition_point(|&(effective, _, _)| effective <= date);
+            let (current, later) = remaining.split_at(count);
+            let increases = current.iter().map(|&(_, _, amount)| amount);
+            if target.amount_decimal() > prior.amount_decimal()
+                && target.amount_decimal() > prior.checked_sum_exact(increases)?.amount_decimal()
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "StepRemaining target exceeds recorded funding on {date}"
+                )));
+            }
+            prior = target;
+            remaining = later;
+        }
+        return Ok(());
+    }
+    let Some(target) = notional.amort.final_target() else {
+        return Ok(());
+    };
+    if target.amount_decimal() <= notional.initial.amount_decimal() {
+        return Ok(());
+    }
+    let end = notional.amort.window_bounds().1.or_else(|| {
+        flows
+            .iter()
+            .filter(|flow| flow.get_kind().is_coupon() || flow.get_kind() == CFKind::Pik)
+            .filter_map(|flow| flow.get_accrual().as_ref().map(|a| a.get_end()))
+            .max()
+            .or(maturity)
+    });
+    let funding = additions.filter_map(|(date, kind, delta)| {
+        end.is_none_or(|d| date < d || (date == d && kind == CFKind::Pik))
+            .then_some(delta)
+    });
+    let funded = notional.initial.checked_sum_exact(funding)?;
+    if target.amount_decimal() > funded.amount_decimal() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "final_notional ({}) exceeds recorded funding ({})",
+            target.amount_decimal(),
+            funded.amount_decimal()
+        )));
+    }
+    Ok(())
 }
 
 // Validated schedules are in payment order, so only the outer rows can

@@ -1346,7 +1346,7 @@ fn bench_build_structured(c: &mut Criterion) {
                 date: Date::from_calendar_date(2025, Month::May, 15).expect("valid draw 1"),
                 payment_date: Date::from_calendar_date(2025, Month::May, 15).expect("valid draw 1"),
                 delta: Money::new(3_000_000.0, Currency::USD).expect("valid draw amount"),
-                cash: None,
+                settlement_cash: None,
                 kind: CFKind::Notional,
                 cap_to_outstanding: false,
                 application_order: None,
@@ -1356,7 +1356,7 @@ fn bench_build_structured(c: &mut Criterion) {
                 payment_date: Date::from_calendar_date(2025, Month::November, 15)
                     .expect("valid draw 2"),
                 delta: Money::new(3_000_000.0, Currency::USD).expect("valid draw amount"),
-                cash: None,
+                settlement_cash: None,
                 kind: CFKind::Notional,
                 cap_to_outstanding: false,
                 application_order: None,
@@ -1368,7 +1368,7 @@ fn bench_build_structured(c: &mut Criterion) {
                 payment_date: Date::from_calendar_date(2026, Month::August, 15)
                     .expect("valid prepay 1"),
                 delta: Money::new(-500_000.0, Currency::USD).expect("valid prepay amount"),
-                cash: None,
+                settlement_cash: None,
                 kind: CFKind::PrePayment,
                 cap_to_outstanding: false,
                 application_order: Some(PrepaymentApplicationOrder::InverseOrder),
@@ -1378,7 +1378,7 @@ fn bench_build_structured(c: &mut Criterion) {
                 payment_date: Date::from_calendar_date(2027, Month::August, 15)
                     .expect("valid prepay 2"),
                 delta: Money::new(-500_000.0, Currency::USD).expect("valid prepay amount"),
-                cash: None,
+                settlement_cash: None,
                 kind: CFKind::PrePayment,
                 cap_to_outstanding: false,
                 application_order: Some(PrepaymentApplicationOrder::ProRata),
@@ -1388,7 +1388,7 @@ fn bench_build_structured(c: &mut Criterion) {
                 payment_date: Date::from_calendar_date(2028, Month::August, 15)
                     .expect("valid prepay 3"),
                 delta: Money::new(-500_000.0, Currency::USD).expect("valid prepay amount"),
-                cash: None,
+                settlement_cash: None,
                 kind: CFKind::PrePayment,
                 cap_to_outstanding: false,
                 application_order: Some(PrepaymentApplicationOrder::ForwardOrder),
@@ -1857,7 +1857,6 @@ fn bench_accrued_variants(c: &mut Criterion) {
             };
             let cfg = AccrualConfig {
                 ex_coupon: Some(rule),
-                ..Default::default()
             };
             let preflight = accrued_interest_amount(&schedule, as_of, &cfg)
                 .unwrap()

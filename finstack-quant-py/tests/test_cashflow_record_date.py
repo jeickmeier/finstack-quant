@@ -57,7 +57,6 @@ def test_json_accrual_excludes_coupon_starting_on_ex_date() -> None:
     })
     config = json.dumps({
         "ex_coupon": {"days_before_coupon": 7, "calendar_id": "gblo"},
-        "frequency": {"count": 6, "unit": "months"},
     })
     assert accrued_interest(schedule, "2025-06-19", config) == pytest.approx(25_000 * 169 / 181)
     assert accrued_interest(schedule, "2025-06-20", config) < 0

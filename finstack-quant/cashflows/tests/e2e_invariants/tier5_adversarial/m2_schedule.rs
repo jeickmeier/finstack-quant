@@ -411,11 +411,11 @@ fn tier5_gap07_non_monotonic_balance_date_fallbacks_and_backward_cursor_reset() 
 }
 
 // ---------------------------------------------------------------------------
-// GAP-08: validate_parts 4-level precedence, funding flag, true i128 overflow
+// GAP-08: validation precedence, funding bounds, true i128 overflow
 // ---------------------------------------------------------------------------
 
 #[test]
-fn tier5_gap08_validate_parts_precedence_funding_flag_and_true_i128_overflow_replay() {
+fn tier5_gap08_validate_parts_precedence_funding_bounds_and_true_i128_overflow_replay() {
     // 1. Level 3 balance error beats Level 4 pre-issue interest-bearing error.
     let err_l3_vs_l4 = CashFlowSchedule::from_flows(
         vec![
@@ -473,13 +473,12 @@ fn tier5_gap08_validate_parts_precedence_funding_flag_and_true_i128_overflow_rep
     );
     assert_validation_err_contains(err_horizon, "month offset exceeds the supported date range");
 
-    // 3. `amort_needs_funding_flag` (`types.rs:990-997`) for BOTH `LevelPayment` and
-    //    `WeightedSchedule` when `final_notional: Some(200) > initial(100)`.
+    // 3. Both balloon rules require funding by their economic end date.
     let lp_notional = Notional {
         initial: usd_i(100),
         amort: AmortizationSpec::LevelPayment {
             start: None,
-            end: None,
+            end: Some(d(2025, Month::April, 1)),
             final_notional: Some(usd_i(200)),
             amortization_periods: None,
             reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
@@ -489,7 +488,7 @@ fn tier5_gap08_validate_parts_precedence_funding_flag_and_true_i128_overflow_rep
         initial: usd_i(100),
         amort: AmortizationSpec::WeightedSchedule {
             start: None,
-            end: None,
+            end: Some(d(2025, Month::April, 1)),
             weights: vec![1.0],
             final_notional: Some(usd_i(200)),
         },
@@ -507,9 +506,31 @@ fn tier5_gap08_validate_parts_precedence_funding_flag_and_true_i128_overflow_rep
         );
         assert_validation_err_contains(err_no_fund, "final_notional");
 
-        // With positive Notional funding draw (+500) -> accepted!
-        let draw_flow = CashFlowParams::new(
+        // A draw that settles in March but funds in May comes too late.
+        let late = CashFlowParams::new(
             d(2025, Month::March, 1),
+            None,
+            usd_i(-500),
+            CFKind::Notional,
+            0.0,
+            None,
+        )
+        .with_principal(usd_i(500), d(2025, Month::May, 1))
+        .build()
+        .expect("late draw");
+        assert_validation_err_contains(
+            CashFlowSchedule::from_flows(
+                vec![late],
+                notional.clone(),
+                DayCount::Act365F,
+                CashFlowMeta::default(),
+            ),
+            "final_notional",
+        );
+
+        // Funding in March is available even if cash settles in May.
+        let draw_flow = CashFlowParams::new(
+            d(2025, Month::May, 1),
             None,
             usd_i(-500),
             CFKind::Notional,

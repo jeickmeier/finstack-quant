@@ -72,7 +72,7 @@ impl JsSchedule {
             .map_err(to_js_err)
     }
 
-    /// Build a schedule from a persisted specification (Rust `ScheduleBuilder::build`).
+    /// Build a schedule from a persisted specification (Rust `Schedule::from_spec`).
     ///
     /// # Arguments
     ///
@@ -88,7 +88,7 @@ impl JsSchedule {
     /// `FinstackError` (kind `validation`) for an invalid spec (missing choice,
     /// a convention without a calendar) or a
     /// generation failure; kind `not_found` for an unknown calendar.
-    /// @param spec - `ScheduleSpec` JSON text or plain object, such as `ScheduleBuilder.toSpec()` output: ISO `start`/`end`, `frequency` (a `{ count, unit }` tenor), `stub`, `grid`, `cds_imm_mode`, `business_day_convention`, `calendar_id`, and the optional `payment_lag_days` and `fixing_lag_business_days`. Unknown fields are rejected.
+    /// @param spec - `ScheduleSpec` JSON text or plain object, such as `ScheduleBuilder.toSpec()` output with ISO `start`/`end`, `frequency` (a `{ count, unit }` tenor), `stub`, `grid`, `business_day_convention`, `calendar_id`, and the optional `payment_lag_days` and `fixing_lag_business_days`. Unknown fields are rejected.
     #[wasm_bindgen(js_name = fromSpec)]
     pub fn from_spec(
         #[wasm_bindgen(unchecked_param_type = "ScheduleSpec | string")] spec: JsValue,

@@ -193,9 +193,7 @@ impl DefaultModelSpec {
                 };
                 base * speed_multiplier
             }
-            DefaultModelSpec::Vector { monthly_cdr } => {
-                vector_at(monthly_cdr, seasoning_months, "monthly_cdr")?
-            }
+            DefaultModelSpec::Vector { monthly_cdr } => vector_at(monthly_cdr, seasoning_months),
             DefaultModelSpec::Timing {
                 cumulative_default_rate,
                 annual_weights,
@@ -263,12 +261,15 @@ impl DefaultModelSpec {
         &self,
         seasoning_months: u32,
     ) -> finstack_quant_core::Result<Option<f64>> {
+        // Timing validates weights while accumulating them, as in mdr_impl.
+        if !matches!(self, Self::Timing { .. }) {
+            self.validate()?;
+        }
         match self {
             DefaultModelSpec::CumulativeLoss {
                 cumulative_net_loss_pct,
                 severity,
             } => {
-                self.validate()?;
                 if seasoning_months == 0 {
                     return Ok(Some(0.0));
                 }
@@ -289,13 +290,12 @@ impl DefaultModelSpec {
     ///
     /// # Errors
     ///
-    /// Returns `Error::Validation` for a non-finite or negative constant CDR,
-    /// an invalid SDA multiplier, a vector entry outside `[0, 1]`,
-    /// a cumulative-loss curve that is empty,
+    /// Returns `Error::Validation` for a constant CDR outside `[0, 1]`,
+    /// an invalid SDA multiplier, an empty vector or an entry outside `[0, 1]`,
+    /// or a cumulative-loss curve that is empty,
     /// decreasing, negative, paired with a severity outside `(0, 1]`, or
     /// producing non-finite defaults. A timing curve requires finite nonnegative
     /// weights with a positive total and a lifetime default rate in `[0, 1]`.
-    /// An empty CDR vector passes this check but fails when a month is requested.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         let invalid = |msg: String| finstack_quant_core::Error::Validation(msg);
         match self {

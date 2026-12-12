@@ -295,9 +295,7 @@ def test_cashflows_reports_overlapping_payment_windows() -> None:
 def test_cashflows_accrued_interest_accepts_config_json() -> None:
     schedule_json = _schedule_json(_cashflow_spec())
 
-    config_json = json.dumps({
-        "frequency": {"count": 12, "unit": "months"},
-    })
+    config_json = json.dumps({"ex_coupon": {"days_before_coupon": 5, "calendar_id": None}})
 
     assert accrued_interest(schedule_json, "2025-02-28", config_json) > 0.0
 
@@ -413,11 +411,7 @@ def test_accrual_retains_contractual_day_count_context(
         stub="long_back",
     )
     raw = CashFlowSchedule.from_json(_schedule_json(json.dumps(spec))).to_json()
-    cfg = json.dumps({
-        "ex_coupon": None,
-        "frequency": {"count": 6, "unit": "months"},
-    })
-    assert accrued_interest(raw, as_of, cfg) == pytest.approx(expected, abs=1e-8)
+    assert accrued_interest(raw, as_of) == pytest.approx(expected, abs=1e-8)
 
 
 def test_icma_long_back_stub_preserves_february_roll_day_accrual() -> None:
@@ -431,13 +425,9 @@ def test_icma_long_back_stub_preserves_february_roll_day_accrual() -> None:
         stub="long_back",
     )
     raw = CashFlowSchedule.from_json(_schedule_json(json.dumps(spec))).to_json()
-    cfg = json.dumps({
-        "ex_coupon": None,
-        "frequency": {"count": 1, "unit": "months"},
-    })
     # [2025-01-30, 2025-02-28) = 1/12 year -> 10,000; [2025-02-28, 2025-03-15) inside
     # [2025-02-28, 2025-03-30) = 15/(12*30) = 1/24 year -> 5,000 (total coupon 15,000).
-    assert accrued_interest(raw, "2025-02-28", cfg) == pytest.approx(10_000.0, abs=1e-8)
+    assert accrued_interest(raw, "2025-02-28") == pytest.approx(10_000.0, abs=1e-8)
 
 
 def test_typed_accrual_reference_metadata_roundtrips() -> None:

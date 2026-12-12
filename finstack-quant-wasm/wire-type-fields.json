@@ -9,7 +9,7 @@
   ],
   "AblReserve": ["amount", "name"],
   "AccountType": [],
-  "AccrualConfig": ["ex_coupon", "frequency"],
+  "AccrualConfig": ["ex_coupon"],
   "AdderVolSource": [],
   "Adjustment": ["cap", "category", "id", "name", "value"],
   "AdjustmentBasketCap": ["cap", "id", "name", "selector"],
@@ -2308,11 +2308,9 @@
     "calendarId",
     "dayCount",
     "extrapolation",
-    "forwardFloor",
     "id",
     "interp",
-    "knots",
-    "validationMode"
+    "knots"
   ],
   "DiscountCurveParams": [
     "base_date",
@@ -2337,7 +2335,6 @@
     "weighting_scheme"
   ],
   "DiscountCurveTransform": ["adjustment", "source_base_date", "source_points"],
-  "DiscountCurveValidationMode": [],
   "DiscountObligationRule": ["price_threshold_pct"],
   "DiscountedCashFlow": [
     "attributes",
@@ -5253,11 +5250,11 @@
   "PrincipalEventSpec": [
     "application_order",
     "cap_to_outstanding",
-    "cash",
     "date",
     "delta",
     "kind",
-    "payment_date"
+    "payment_date",
+    "settlement_cash"
   ],
   "PrincipalExchange": [],
   "PriorMarketObject": ["kind"],
@@ -5985,6 +5982,7 @@
     "accrual_end",
     "accrual_start",
     "actual_dscr",
+    "capitalized_interest",
     "cfads",
     "closing_balance",
     "effective_rate",

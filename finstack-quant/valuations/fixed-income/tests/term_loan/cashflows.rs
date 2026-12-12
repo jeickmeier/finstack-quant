@@ -106,6 +106,79 @@ fn test_pik_interest_capitalization() {
     // PIK interest capitalizes, so fewer cash payments expected
 }
 
+#[test]
+fn sculpted_pik_terms_replay_cash_and_principal_after_serialization() {
+    use finstack_quant_cashflows::builder::ScheduleParams;
+    use finstack_quant_cashflows::sculpting::{
+        CfadsAlignment, SculptingConstraints, SculptingRequest, TargetDscrSpec, sculpt_debt,
+    };
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_valuations_core::metrics::returns::YieldBasis;
+
+    let usd = |amount: i64| Money::from((amount, Currency::USD));
+    let request = SculptingRequest {
+        issue_date: date!(2025 - 01 - 01),
+        maturity: date!(2029 - 01 - 01),
+        currency: Currency::USD,
+        cfads: vec![
+            (date!(2026 - 01 - 01), usd(20)),
+            (date!(2027 - 01 - 01), usd(200)),
+            (date!(2028 - 01 - 01), usd(200)),
+            (date!(2029 - 01 - 01), usd(200)),
+        ],
+        cfads_alignment: CfadsAlignment::Exact,
+        target_dscr: TargetDscrSpec::Constant { dscr: 1.30 },
+        rate: RateSpec::Fixed { rate: 0.07 },
+        schedule: ScheduleParams {
+            frequency: Tenor::annual(),
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            stub: StubKind::None,
+            ..ScheduleParams::semiannual_30360()
+        },
+        periodic_fee_bp: rust_decimal::Decimal::ZERO,
+        constraints: SculptingConstraints {
+            non_negative_principal: false,
+            ..Default::default()
+        },
+        as_of: None,
+    };
+    let result = sculpt_debt(&request, None).expect("sculpt a capitalizing loan");
+    let loan = TermLoan::builder()
+        .id("TL-SCULPTED-PIK".into())
+        .currency(request.currency)
+        .notional_limit(result.sized_principal)
+        .issue_date(request.issue_date)
+        .maturity(request.maturity)
+        .rate(request.rate)
+        .frequency(request.schedule.frequency)
+        .quote_compounding(Compounding::Periodic(std::num::NonZeroU32::MIN))
+        .day_count(request.schedule.day_count)
+        .yield_basis(YieldBasis::Act365F)
+        .business_day_convention(request.schedule.business_day_convention)
+        .stub(request.schedule.stub)
+        .discount_curve_id(CurveId::from("USD-OIS"))
+        .amortization(result.amortization)
+        .attributes(Default::default())
+        .build()
+        .expect("PIK funds repayments above initial principal");
+
+    let serialized = serde_json::to_vec(&loan).expect("serialize loan terms");
+    let restored: TermLoan = serde_json::from_slice(&serialized).expect("restore loan terms");
+    let replay = restored
+        .cashflow_schedule(&MarketContext::new(), request.issue_date)
+        .expect("rebuild from signed installments");
+    assert_eq!(
+        replay.dated_flows().unwrap(),
+        result.schedule.dated_flows().unwrap()
+    );
+    let dates: Vec<_> = result.periods.iter().map(|p| p.accrual_end).collect();
+    let balances = replay.outstanding_at_dates(&dates).unwrap();
+    assert!(balances[0].amount() > result.sized_principal.amount());
+    for (balance, period) in balances.iter().zip(&result.periods) {
+        assert_eq!(*balance, period.closing_balance);
+    }
+}
+
 /// Regression: a fixed-amount OID (`WithheldAmount`) applies ONCE per
 /// facility, pro-rated across draws by draw size. Previously the full amount
 /// was withheld from EVERY draw, over-withholding N× the contractual OID on a

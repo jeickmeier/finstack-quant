@@ -10,7 +10,7 @@
 //! the foreign operand to supply a reflected comparison.
 
 use super::config::PyFinstackConfig;
-use crate::bindings::dataframe_utils::real;
+use crate::bindings::dataframe_utils::{integer, real};
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::{core_to_py, index_error};
 use finstack_quant_core::rating_scales::{
@@ -134,7 +134,7 @@ impl PyScorecardScale {
         self.inner.get_ratings().len()
     }
 
-    fn __getitem__(&self, index: isize) -> PyResult<PyRatingLevel> {
+    fn __getitem__(&self, #[pyo3(from_py_with = integer)] index: isize) -> PyResult<PyRatingLevel> {
         let len = self.inner.get_ratings().len() as isize;
         let resolved = if index < 0 { index + len } else { index };
         if resolved < 0 || resolved >= len {

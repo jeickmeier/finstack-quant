@@ -91,6 +91,7 @@ impl PrepaymentModelSpec {
     ///
     /// - `docs/REFERENCES.md#tuckman-serrat-fixed-income`
     pub fn smm(&self, seasoning_months: u32) -> finstack_quant_core::Result<f64> {
+        self.validate()?;
         if seasoning_months == 0 {
             return Err(finstack_quant_core::Error::Validation(
                 "seasoning_months must be >= 1".to_string(),
@@ -114,9 +115,7 @@ impl PrepaymentModelSpec {
             PrepaymentModelSpec::Abs { speed } => {
                 return crate::builder::credit_rates::abs_to_smm(*speed, seasoning_months);
             }
-            PrepaymentModelSpec::Vector { monthly_cpr } => {
-                vector_at(monthly_cpr, seasoning_months, "monthly_cpr")?
-            }
+            PrepaymentModelSpec::Vector { monthly_cpr } => vector_at(monthly_cpr, seasoning_months),
         };
 
         use crate::builder::credit_rates::annual_to_monthly;
@@ -159,11 +158,6 @@ impl PrepaymentModelSpec {
                 }
             }
             Self::Vector { monthly_cpr } => {
-                if monthly_cpr.is_empty() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "monthly_cpr must hold at least one value".to_string(),
-                    ));
-                }
                 check_unit_vector(monthly_cpr, "monthly_cpr")?;
             }
         }

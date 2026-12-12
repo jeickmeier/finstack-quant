@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.cashflows import SculptingRequest
+from finstack_quant._wire.cashflows import SculptedPeriod, SculptingRequest
 from finstack_quant.cashflows.builder import AmortizationSpec, CashFlowSchedule
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
@@ -17,7 +17,7 @@ class SculptedDebtResult(_FactoryOnly):
 
     Returned by :func:`sculpt_debt` or deserialized via :meth:`from_json`.
     Provides typed accessors for the sized principal, binding constraint,
-    plug-and-play :class:`AmortizationSpec`, materialized
+    replayable :class:`AmortizationSpec`, materialized
     :class:`CashFlowSchedule`, and tabular exports of per-period DSCR metrics.
 
     Examples
@@ -228,12 +228,14 @@ class SculptedDebtResult(_FactoryOnly):
     @property
     def amortization(self) -> AmortizationSpec:
         """
-        Ready-to-use ``AmortizationSpec`` (``custom_principal``) pluggable into ``TermLoan``, ``Bond``, or ``CashFlowBuilder``.
+        Read the dated amortization rule for rebuilding this loan.
 
         Returns
         -------
         AmortizationSpec
-            Sculpted principal repayment schedule specification.
+            Ordinary repayments use ``custom_principal``. When the schedule
+            capitalizes interest, ``sculpted`` stores repayments as positive
+            installments and capitalized interest as negative installments.
 
         Notes
         -----
@@ -258,14 +260,18 @@ class SculptedDebtResult(_FactoryOnly):
         ...
 
     @property
-    def periods(self) -> list[dict[str, Any]]:
+    def periods(self) -> list[SculptedPeriod]:
         """
-        Per-period sculpted balances, debt service, and coverage diagnostics as serde dicts.
+        Read balances, debt service and coverage by contractual accrual period.
 
         Returns
         -------
-        list[dict[str, Any]]
-            Chronological period records matching the Rust ``SculptedPeriod`` schema.
+        list[SculptedPeriod]
+            Chronological records with ISO dates and amounts in the loan
+            currency. Cash debt service includes ``interest``, ``fees`` earned
+            during the period and ``scheduled_principal``. The noncash
+            ``capitalized_interest`` increases the closing balance. A terminal
+            balloon is redeemed separately after that balance is measured.
 
         Raises
         ------
@@ -374,7 +380,11 @@ def sculpt_debt(
         ``currency``, ``cfads``, ``target_dscr`` (``{"type": "constant", "dscr": ...}``
         or ``{"type": "stepped", "schedule": [...]}``), ``rate``, ``schedule``,
         and optional ``cfads_alignment``, ``periodic_fee_bp``, ``constraints``,
-        and ``as_of``.
+        and ``as_of``. Enter annual rates as decimals and fees in annual basis
+        points. Fees settle on their contractual dates and count toward coverage
+        in the periods that earn them. Set ``constraints.non_negative_principal``
+        to ``False`` to allow unpaid coupon interest to increase principal as
+        payment in kind (PIK). The default is ``True``.
     market : MarketContext | None, default None
         Optional market context supplying forward curves, historical fixings,
         and any optional ``llcr_discount_curve_id`` discount curve.
@@ -382,14 +392,18 @@ def sculpt_debt(
     Returns
     -------
     SculptedDebtResult
-        Sized principal, binding constraint, plug-and-play ``AmortizationSpec``,
+        Sized principal, binding constraint, replayable ``AmortizationSpec``,
         materialized ``CashFlowSchedule``, and per-period DSCR diagnostics.
 
     Raises
     ------
     ValueError
-        If the request fails validation, CFADS alignment fails, a required
-        market curve is missing, or ``target_balloon`` exceeds sculpted capacity.
+        If the terms are invalid, CFADS dates fail to align, the balloon
+        exceeds capacity or a shortfall exceeds eligible coupon interest.
+    KeyError
+        If a requested curve is absent from the supplied market.
+    RuntimeError
+        If the sizing solver fails to converge.
 
     Examples
     --------

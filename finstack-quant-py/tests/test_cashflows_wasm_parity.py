@@ -213,7 +213,7 @@ def _prepayment_events() -> Any:
             "payment_date": "2025-10-17",
             "kind": "pre_payment",
             "delta": usd(-900_000),
-            "cash": usd(900_000),
+            "settlement_cash": usd(900_000),
             "cap_to_outstanding": True,
         })
         .build()
@@ -222,6 +222,33 @@ def _prepayment_events() -> Any:
         [f["kind"], f["principal_date"], f["date"], f["principal_delta"]["amount"], f["amount"]["amount"]]
         for f in wire(schedule)["flows"]
     ]
+
+
+def test_capped_revolving_settlement_is_signed() -> None:
+    event: dict[str, Any] = {
+        "date": "2025-06-15",
+        "payment_date": "2025-06-17",
+        "kind": "revolving_repayment",
+        "delta": usd(-150),
+        "cap_to_outstanding": True,
+    }
+
+    def schedule(**overrides: Any) -> Any:
+        builder = CashFlowSchedule.builder().principal(usd(100), ISSUE, MATURITY)
+        return wire(builder.add_principal_event({**event, **overrides}).build())
+
+    for override, expected in [({}, 100), ({"settlement_cash": usd(90)}, 90)]:
+        row = next(f for f in schedule(**override)["flows"] if f["kind"] == "revolving_repayment")
+        assert row["principal_date"] == event["date"]
+        assert row["date"] == event["payment_date"]
+        assert row["principal_delta"]["amount"] == "-100"
+        assert row["amount"]["amount"] == str(expected)
+    with pytest.raises(ValueError, match="unknown field"):
+        schedule(cash=usd(-150))
+    with pytest.raises(ValueError, match="settlement_cash"):
+        schedule(settlement_cash=usd(-150))
+    with pytest.raises(ValueError, match="delta <= 0"):
+        schedule(kind="pre_payment", delta=usd(50))
 
 
 def _step_up() -> Any:
@@ -299,7 +326,6 @@ def _accrual() -> Any:
     ex_coupon = AccrualConfig.from_json(
         json.dumps({
             "ex_coupon": {"days_before_coupon": 7, "calendar_id": None},
-            "frequency": None,
         })
     )
     linear = AccrualIndex.build(schedule)
@@ -555,6 +581,24 @@ def test_python_cases_cover_the_golden_file() -> None:
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_python_matches_the_wasm_golden(name: str) -> None:
     assert_same(CASES[name](), GOLDEN[name])
+
+
+@pytest.mark.parametrize(
+    ("amounts", "expected"),
+    [
+        (["-10000000000000000", "1", "10000000000000000"], 0.5),
+        (["-0.30", "0.10", "0.20"], 0.0),
+    ],
+)
+def test_accrual_nets_signed_components_before_proration(amounts: list[str], expected: float) -> None:
+    coupon = wire(bond().coupons()[0])
+    flows = [
+        CashFlow.from_json(json.dumps({**coupon, "amount": {"amount": amount, "currency": "USD"}}))
+        for amount in amounts
+    ]
+    schedule = CashFlowSchedule.from_flows(flows, Notional.par(1000, "USD"), DayCount.THIRTY_360)
+    assert accrued_interest_amount(schedule, "2025-04-15").amount == expected
+    assert AccrualIndex.build(schedule).accrued_at("2025-04-15").amount == expected
 
 
 def test_period_aggregation_get_amount_is_the_rust_lookup() -> None:

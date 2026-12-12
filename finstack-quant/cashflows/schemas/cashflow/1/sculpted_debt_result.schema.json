@@ -181,6 +181,42 @@
         },
         {
           "additionalProperties": false,
+          "description": "Signed debt-service installments at coupon accrual boundaries.\nA positive installment repays principal in cash. A negative installment\nconverts that much of the current cash coupon into capitalized interest.",
+          "properties": {
+            "sculpted": {
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "description": "Strictly increasing economic dates and signed amounts in the loan currency.",
+                  "items": {
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                      },
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "sculpted"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Annuity / level total debt service (principal plus cash interest) over\nactive coupon accrual boundaries in `(start, end]`.\n\nComputes the periodic level payment using exact period accrual discount\nfactors `d_k = 1 / prod(1 + r_j * alpha_j)`, handling non-uniform day\ncounts (`Act/360`, `Act/365F`) and stub periods without residual drift.\nSupports an optional interest-only grace period via `start`, an explicit\nballoon target via `final_notional`, or an amortization horizon longer\nthan loan maturity via `amortization_periods` (mutually exclusive with\n`final_notional`).",
           "properties": {
             "level_payment": {
@@ -1276,13 +1312,17 @@
             "null"
           ]
         },
+        "capitalized_interest": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Unpaid coupon interest added to principal as PIK, excluded from cash debt service."
+        },
         "cfads": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
           "description": "Period CFADS aligned to this debt-service period."
         },
         "closing_balance": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
-          "description": "Closing principal balance after scheduled principal (before terminal balloon redemption)."
+          "description": "Closing principal balance after capitalization and scheduled principal (before terminal balloon redemption)."
         },
         "effective_rate": {
           "description": "Effective annual coupon rate (decimal).",
@@ -1334,6 +1374,7 @@
         "year_fraction",
         "opening_balance",
         "interest",
+        "capitalized_interest",
         "fees",
         "scheduled_principal",
         "total_debt_service",
@@ -1428,6 +1469,10 @@
           "accrual_end": "2025-07-15",
           "accrual_start": "2025-01-15",
           "actual_dscr": 1.3,
+          "capitalized_interest": {
+            "amount": "0",
+            "currency": "USD"
+          },
           "cfads": {
             "amount": "650000",
             "currency": "USD"
@@ -1465,6 +1510,10 @@
           "accrual_end": "2026-01-15",
           "accrual_start": "2025-07-15",
           "actual_dscr": 1.3000000000000005,
+          "capitalized_interest": {
+            "amount": "0",
+            "currency": "USD"
+          },
           "cfads": {
             "amount": "650000",
             "currency": "USD"
@@ -1655,7 +1704,7 @@
   "properties": {
     "amortization": {
       "$ref": "#/$defs/AmortizationSpec",
-      "description": "Ready-to-use [`AmortizationSpec::CustomPrincipal`] pluggable into `TermLoan`, `Bond`, or `CashFlowBuilder`."
+      "description": "Dated repayments for rebuilding the schedule. [`AmortizationSpec::Sculpted`]\nretains negative installments when unpaid interest was capitalized."
     },
     "average_dscr": {
       "description": "Total CFADS divided by total scheduled debt service over the loan life.",

@@ -123,18 +123,13 @@ impl ExCouponRule {
     }
 }
 
-/// Entitlement and reference-period inputs for cash-only linear quotation.
+/// Settlement entitlement for cash-only linear quotation.
+/// Each coupon carries its own day-count context, including its ICMA frequency.
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AccrualConfig {
     /// Optional ex-coupon rule applied to coupon dates.
     pub ex_coupon: Option<ExCouponRule>,
-    /// Coupon frequency used where the original context supplies none.
-    ///
-    /// If both frequency sources are absent, ACT/ACT ISMA returns
-    /// [`InputError::MissingFrequencyForActActIsma`](finstack_quant_core::InputError::MissingFrequencyForActActIsma);
-    /// Other day counts use their own contractual context.
-    pub frequency: Option<Tenor>,
 }
 
 /// Compute accrued interest as a scalar amount from a cashflow schedule.
@@ -149,7 +144,7 @@ pub struct AccrualConfig {
 ///   notional flows.
 /// * `as_of` - Accrual snapshot date. Interest earns through accrual end and
 ///   remains accrued until payment (exclusive), subject to ex-coupon entitlement.
-/// * `cfg` - Coupon frequency and ex-coupon terms.
+/// * `cfg` - Ex-coupon settlement terms.
 ///
 /// # Returns
 ///
@@ -166,6 +161,7 @@ pub struct AccrualConfig {
 /// - cash coupon flows mix currencies
 /// - a cash coupon lacks its contractual accrual dates or its day-count calculation fails
 /// - an ex-coupon calendar ID is configured but cannot be resolved
+/// - the exact net cash for a coupon cannot be represented as Money
 /// - the accrued-interest formula or accumulated result is non-finite
 ///
 /// # Examples
@@ -196,15 +192,7 @@ pub fn accrued_interest_amount(
     let currency = visit_coupons(schedule, |_, flow, original, accrual_factor| {
         let payment_date = flow.get_date();
         if original.get_start() <= as_of && as_of < payment_date {
-            merge_coupon(
-                &mut active,
-                CouponGroup {
-                    original,
-                    payment_date,
-                    cash_amount: flow.get_amount().amount(),
-                    accrual_factor,
-                },
-            );
+            merge_coupon(&mut active, flow, original, accrual_factor);
         }
         Ok(())
     })?;
@@ -212,9 +200,9 @@ pub fn accrued_interest_amount(
     let mut accrued = NeumaierAccumulator::default();
     let mut cached_ex_cal = None;
     for group in &active {
-        if !group.contributes()? {
+        let Some(cash) = group.net_cash()? else {
             continue;
-        }
+        };
         let original = group.original;
         let start = original.get_start();
         let end = original.get_end();
@@ -237,7 +225,7 @@ pub fn accrued_interest_amount(
         };
         let elapsed_yf = compute_period_elapsed(&eval, as_of, cfg, &mut cached_ex_cal)?;
         accrued.add(compute_period_accrual(
-            group.cash_amount,
+            cash.amount(),
             eval.total_yf,
             eval.end,
             elapsed_yf,
@@ -270,14 +258,14 @@ impl AccrualIndex {
     ///
     /// * `schedule` - Canonical cashflow schedule containing coupon, PIK, and
     ///   notional flows.
-    /// * `cfg` - Coupon frequency and ex-coupon terms bound into the
+    /// * `cfg` - Ex-coupon settlement terms bound into the
     ///   index. Build a separate index to accrue under a different config.
     ///
     /// # Errors
     ///
     /// Returns an error if the schedule fails validation, mixes currencies
-    /// across selected coupon flows, carries a non-finite accrual factor, or if
-    /// a required day-count calculation fails.
+    /// across selected coupon flows, the exact net cash for a coupon cannot be
+    /// represented as Money, or a required day-count calculation fails.
     pub fn build(
         schedule: &CashFlowSchedule,
         cfg: &AccrualConfig,
@@ -299,18 +287,10 @@ impl AccrualIndex {
                     period_inputs.reserve(schedule.get_flows().len() - idx + 1);
                 }
                 for group in pending.drain(..) {
-                    push_period_input(group, &mut period_inputs, &mut cal_cache)?;
+                    push_period_input(group, &mut period_inputs, &mut cal_cache, &mut dec_cache)?;
                 }
             }
-            merge_coupon(
-                &mut pending,
-                CouponGroup {
-                    original,
-                    payment_date,
-                    cash_amount: dec_cache.money_to_f64(flow.get_amount()),
-                    accrual_factor,
-                },
-            );
+            merge_coupon(&mut pending, flow, original, accrual_factor);
             Ok(())
         })?;
 
@@ -318,7 +298,7 @@ impl AccrualIndex {
             period_inputs.reserve(pending.len());
         }
         for group in pending {
-            push_period_input(group, &mut period_inputs, &mut cal_cache)?;
+            push_period_input(group, &mut period_inputs, &mut cal_cache, &mut dec_cache)?;
         }
         let suffix_min_coupon_start = build_suffix_min_coupon_start(&period_inputs);
 
@@ -438,7 +418,7 @@ impl CalendarSlot {
         Self(repr)
     }
 
-    fn as_str(&self) -> &str {
+    pub(super) fn as_str(&self) -> &str {
         match &self.0 {
             CalendarSlotRepr::Canonical(cal) => cal.metadata().map_or("", |meta| meta.id),
             CalendarSlotRepr::Other(other) => match other.as_ref() {
@@ -463,22 +443,6 @@ impl std::fmt::Debug for CalendarSlot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         std::fmt::Debug::fmt(self.as_str(), f)
     }
-}
-
-impl serde::Serialize for CalendarSlot {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
-    }
-}
-
-/// Cash payable for one original coupon with a single contractual clock.
-#[cfg(test)]
-#[derive(Debug, Clone)]
-pub(super) struct CouponPeriod {
-    pub(super) accrual: CashFlowAccrual,
-    pub(super) date: Date,
-    pub(super) cash_amount: f64,
-    pub(super) accrual_factor: f64,
 }
 
 /// Inputs required to apply the accrual formula for a single period.
@@ -626,43 +590,53 @@ fn coupon_accrual(flow: &CashFlow) -> finstack_quant_core::Result<(&CashFlowAccr
 struct CouponGroup<'a> {
     original: &'a CashFlowAccrual,
     payment_date: Date,
-    cash_amount: f64,
+    first: Money,
+    additional: Vec<Money>,
     accrual_factor: f64,
 }
 
 impl CouponGroup<'_> {
-    // Skip canceled or zero-length coupons before any calendar or entitlement lookup.
-    fn contributes(&self) -> finstack_quant_core::Result<bool> {
-        if !self.cash_amount.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "accrual: non-finite coupon total {} for period ending {}",
-                self.cash_amount,
-                self.original.get_end()
-            )));
+    // Offset amounts can exceed Decimal's range before the final sum. Net the
+    // whole group once, before converting to f64 or resolving any calendar.
+    fn net_cash(&self) -> finstack_quant_core::Result<Option<Money>> {
+        if self.accrual_factor == 0.0 {
+            return Ok(None);
         }
-        Ok(self.cash_amount != 0.0 && self.accrual_factor != 0.0)
+        let net = self
+            .first
+            .checked_sum_exact(self.additional.iter().copied())?;
+        Ok((!net.amount_decimal().is_zero()).then_some(net))
     }
 }
 
 // Keep the common case inline for both the active window and a single payment date.
 type CouponGroups<'a> = SmallVec<[CouponGroup<'a>; 4]>;
 
-fn merge_coupon<'a>(groups: &mut CouponGroups<'a>, coupon: CouponGroup<'a>) {
+fn merge_coupon<'a>(
+    groups: &mut CouponGroups<'a>,
+    flow: &CashFlow,
+    original: &'a CashFlowAccrual,
+    accrual_factor: f64,
+) {
+    let payment_date = flow.get_date();
     for group in groups.iter_mut().rev() {
-        if group.payment_date != coupon.payment_date {
+        if group.payment_date != payment_date {
             break;
         }
-        if group
-            .accrual_factor
-            .total_cmp(&coupon.accrual_factor)
-            .is_eq()
-            && (std::ptr::eq(group.original, coupon.original) || group.original == coupon.original)
+        if group.accrual_factor.total_cmp(&accrual_factor).is_eq()
+            && (std::ptr::eq(group.original, original) || group.original == original)
         {
-            group.cash_amount += coupon.cash_amount;
+            group.additional.push(flow.get_amount());
             return;
         }
     }
-    groups.push(coupon);
+    groups.push(CouponGroup {
+        original,
+        payment_date,
+        first: flow.get_amount(),
+        additional: Vec::new(),
+        accrual_factor,
+    });
 }
 
 /// Validate and append one finalized coupon period to `out`.
@@ -670,10 +644,11 @@ fn push_period_input<'a>(
     group: CouponGroup<'a>,
     out: &mut Vec<PeriodInputs>,
     cal_cache: &mut BuildCalendarCache<'a>,
+    dec_cache: &mut DecimalF64Cache,
 ) -> finstack_quant_core::Result<()> {
-    if !group.contributes()? {
+    let Some(cash) = group.net_cash()? else {
         return Ok(());
-    }
+    };
     let original = group.original;
     let start = original.get_start();
     let end = original.get_end();
@@ -690,7 +665,7 @@ fn push_period_input<'a>(
         start,
         end,
         day_count: original.get_day_count(),
-        coupon_total: group.cash_amount,
+        coupon_total: dec_cache.money_to_f64(cash),
         total_yf: group.accrual_factor,
     });
     Ok(())
@@ -710,28 +685,6 @@ fn build_suffix_min_coupon_start(period_inputs: &[PeriodInputs]) -> Vec<Date> {
         *slot = running;
     }
     suffix_min
-}
-
-/// Preserve each original coupon's boundaries and quoted full cash component.
-#[cfg(test)]
-pub(super) fn build_period_inputs(
-    periods: &[CouponPeriod],
-) -> finstack_quant_core::Result<Vec<PeriodInputs>> {
-    let mut result = Vec::with_capacity(periods.len());
-    let mut cal_cache = BuildCalendarCache::default();
-    for p in periods {
-        push_period_input(
-            CouponGroup {
-                original: &p.accrual,
-                payment_date: p.date,
-                cash_amount: p.cash_amount,
-                accrual_factor: p.accrual_factor,
-            },
-            &mut result,
-            &mut cal_cache,
-        )?;
-    }
-    Ok(result)
 }
 
 #[derive(Clone, Copy)]
@@ -820,33 +773,9 @@ fn evaluate_period_fractions(
         let dc_elapsed = raw_elapsed.max(0.0);
         let dc_total = if elapsed_end == end {
             raw_elapsed
-        } else if end == start {
-            0.0
         } else {
             accrual.subperiod(start, end)?.year_fraction()?
         };
-        return Ok((dc_elapsed, dc_total));
-    }
-
-    // Degenerate/inverted period bounds: delegate verbatim so exact subinterval
-    // validation errors fire before context validation.
-    if start >= end {
-        let full_period = act365l_full_period(eval);
-        let dc_elapsed = crate::builder::periods::contractual_accrual(
-            eval.day_count,
-            full_period,
-            start,
-            elapsed_end,
-            day_count_context,
-        )?
-        .max(0.0);
-        let dc_total = crate::builder::periods::contractual_accrual(
-            eval.day_count,
-            full_period,
-            start,
-            end,
-            day_count_context,
-        )?;
         return Ok((dc_elapsed, dc_total));
     }
 
@@ -973,7 +902,7 @@ fn compute_period_elapsed(
 
     let day_count_context = DayCountContext {
         calendar: eval.calendar.resolve()?,
-        frequency: eval.frequency.or(cfg.frequency),
+        frequency: eval.frequency,
         coupon_period: eval.coupon_period,
         end_is_termination_date: eval.end_is_termination_date,
         bus_basis: eval.bus_basis,

@@ -130,7 +130,7 @@ fn schedule_spec_examples() -> Result<Vec<Value>> {
 
 /// The schedule generated from [`schedule_spec_example`].
 fn schedule_examples() -> Result<Vec<Value>> {
-    example(&crate::dates::ScheduleBuilder::from(schedule_spec_example()?).build()?)
+    example(&crate::dates::Schedule::from_spec(schedule_spec_example()?)?)
 }
 
 /// A three-band illustrative scorecard scale covering `[0, 100]`; its numbers

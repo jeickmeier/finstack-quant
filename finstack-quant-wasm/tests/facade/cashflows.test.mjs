@@ -119,11 +119,15 @@ const EXPORTED_KEYS = [
   'calendarYearLadder',
   'couponTypeGetCashFraction',
   'couponTypeGetPikFraction',
+  'defaultModelSpecConstantCdr',
   'defaultModelSpecCumulativeDefaultFraction',
+  'defaultModelSpecCumulativeLoss',
   'defaultModelSpecMdr',
   'defaultModelSpecMdrWithSurvival',
+  'defaultModelSpecSda',
   'defaultModelSpecTiming',
   'defaultModelSpecValidate',
+  'defaultModelSpecVector',
   'exCouponRuleExDate',
   'exCouponRuleIsExCoupon',
   'feeSpecGetAccrualBasis',
@@ -138,14 +142,22 @@ const EXPORTED_KEYS = [
   'materializeFixings',
   'mergeCashflowSchedules',
   'monthlyToAnnual',
+  'notionalNew',
   'notionalPar',
   'notionalValidate',
   'periodAggregationGetAmount',
   'periodAggregationGetPeriod',
+  'prepaymentModelSpecAbs',
+  'prepaymentModelSpecCmbsWithLockout',
+  'prepaymentModelSpecConstantCpr',
+  'prepaymentModelSpecPsa',
   'prepaymentModelSpecSmm',
   'prepaymentModelSpecValidate',
+  'prepaymentModelSpecVector',
   'recoveryModelSpecRecoveryRate',
   'recoveryModelSpecValidate',
+  'recoveryModelSpecWithLag',
+  'recoveryModelSpecWithSeverityVector',
   'scheduleParamsAnnualActact',
   'scheduleParamsEurEstrSwap',
   'scheduleParamsEurGovBond',
@@ -564,7 +576,12 @@ test('cashflows quotes negative fixed cash interest and rejects obsolete options
   const schedule = buildScheduleJson(JSON.stringify(spec), null);
   const accrued = accruedInterest(schedule, '2025-04-01', null);
   assert.ok(Math.abs(accrued + 100000) < 1e-8);
-  for (const config of [{ method: 'compounded' }, { include_pik: true }]) {
+  for (const config of [
+    { method: 'compounded' },
+    { include_pik: true },
+    { frequency: null },
+    { frequency: { count: 6, unit: 'months' } },
+  ]) {
     assert.throws(
       () => accruedInterest(schedule, '2025-04-01', JSON.stringify(config)),
       /unknown field/
@@ -588,7 +605,7 @@ test('cashflows preserves principal deltas and accrual calendars through JSON', 
       payment_date: '2025-02-03',
       kind: 'notional',
       delta: { amount: '100', currency: 'USD' },
-      cash: { amount: '98', currency: 'USD' },
+      settlement_cash: { amount: '-98', currency: 'USD' },
     },
   ];
   const raw = buildScheduleJson(JSON.stringify(spec), null);
@@ -637,11 +654,7 @@ test('cashflows accrual preserves ICMA reference periods and ISDA termination da
       stub: 'long_back',
     });
     const raw = validateScheduleJson(buildScheduleJson(JSON.stringify(spec), null));
-    const cfg = JSON.stringify({
-      ex_coupon: null,
-      frequency: { count: 6, unit: 'months' },
-    });
-    assert.ok(Math.abs(accruedInterest(raw, asOf, cfg) - expected) < 1e-8);
+    assert.ok(Math.abs(accruedInterest(raw, asOf, null) - expected) < 1e-8);
   }
 });
 

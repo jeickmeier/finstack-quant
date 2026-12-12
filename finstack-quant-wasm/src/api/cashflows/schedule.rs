@@ -376,16 +376,20 @@ impl JsCashFlowBuilder {
     /// Add a dated principal event (draw, repayment or other balance change).
     ///
     /// Use a positive `delta` for draws and a negative one for repayments.
-    /// Before settlement sign handling, `cash` defaults to `-delta` for
-    /// `"amortization"` and `"pre_payment"` and to `delta` otherwise.
+    /// Optional `settlement_cash` is positive for receipts and negative for
+    /// outflows. It defaults to `-delta` for draws and repayments. A zero
+    /// balance change permits a cash-only exchange. PIK and write-downs
+    /// require zero cash and equal economic and payment dates.
     /// Set `cap_to_outstanding` (default false) to limit a repayment and its
-    /// cash leg to the outstanding balance. For `"pre_payment"`, `application_order`
+    /// cash leg to the outstanding balance. Uncapped changes on the same
+    /// economic date precede capped repayments in input order.
+    /// For `"pre_payment"`, `application_order`
     /// overrides the builder's order with `"inverse_order"`, `"pro_rata"` or
     /// `"forward_order"`.
     ///
     /// @param spec - `PrincipalEventSpec` with ISO economic `date`, ISO settlement `payment_date`, flow `kind` and signed `delta` in major currency units. Supply all amounts in the principal currency.
     /// @returns The builder, for chaining.
-    /// @throws If `spec` is malformed (kind `invalid_type` or `validation`). Building the schedule rejects positive amortization deltas, negative notional draws, currency mismatches and negative closing balances.
+    /// @throws If `spec` is malformed (kind `invalid_type` or `validation`). Building the schedule rejects non-principal kinds, invalid balance or cash directions, invalid noncash dates, currency mismatches and negative closing balances.
     #[wasm_bindgen(js_name = addPrincipalEvent)]
     pub fn add_principal_event(
         &mut self,

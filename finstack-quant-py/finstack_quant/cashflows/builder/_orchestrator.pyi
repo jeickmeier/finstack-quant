@@ -200,12 +200,15 @@ class CashFlowBuilder(_FactoryOnly):
             flow ``kind`` and signed balance change ``delta``. Dates accept
             ``datetime.date`` or ISO strings. Use ``Money`` or its wire dict
             in the principal currency, positive for draws and negative for
-            repayments. Before settlement sign handling, ``cash`` defaults
-            to ``-delta`` for ``"amortization"`` and ``"pre_payment"`` and
-            to ``delta`` otherwise.
+            repayments. Optional ``settlement_cash`` is positive for receipts
+            and negative for outflows. It defaults to ``-delta`` for draws
+            and repayments. PIK and write-downs require zero cash and equal
+            dates. A zero balance change permits a cash-only exchange.
 
             Set ``cap_to_outstanding`` (default ``False``) to limit a repayment
-            and its cash leg to the outstanding balance. For ``"pre_payment"``,
+            and its cash leg to the outstanding balance. Uncapped changes on
+            the same economic date precede capped repayments in input order.
+            For ``"pre_payment"``,
             ``application_order`` overrides the builder's order with
             ``"inverse_order"``, ``"pro_rata"`` or ``"forward_order"``.
 
@@ -218,9 +221,9 @@ class CashFlowBuilder(_FactoryOnly):
         ------
         ValueError
             If the event is malformed or contains unknown fields. At
-            :meth:`build`, the builder rejects positive amortization deltas,
-            negative notional draws, currency mismatches and negative closing
-            balances.
+            :meth:`build`, the builder rejects non-principal kinds, invalid
+            balance or settlement directions, invalid noncash dates, currency
+            mismatches and negative closing balances.
         TypeError
             If a field cannot be converted to its wire representation.
         """

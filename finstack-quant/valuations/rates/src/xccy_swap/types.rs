@@ -789,13 +789,16 @@ impl XccySwap {
         let _ = builder.principal(zero, anchor, end_date);
         // Exchanges settle cash without changing the leg's accrual balance.
         // MtM swaps also exchange both ends, though their PV uses pv_mtm_reset.
+        let final_cash = match leg.side {
+            PayReceive::Receive => leg.notional,
+            PayReceive::Pay => leg.notional.checked_neg(),
+        };
         if matches!(
             self.notional_exchange,
             NotionalExchange::InitialAndFinal | NotionalExchange::MtmResetting { .. }
         ) {
-            let initial_amount = initial_principal_sign(leg.side) * leg.notional.amount();
             let _ = builder.add_principal_event(PrincipalEventSpec {
-                cash: Some(Money::new(-initial_amount, currency)?),
+                settlement_cash: Some(final_cash.checked_neg()),
                 ..PrincipalEventSpec::new(start_date, start_date, zero, CFKind::Notional)
             });
         }
@@ -805,9 +808,8 @@ impl XccySwap {
                 | NotionalExchange::InitialAndFinal
                 | NotionalExchange::MtmResetting { .. }
         ) {
-            let final_amount = leg.side.sign() * leg.notional.amount();
             let _ = builder.add_principal_event(PrincipalEventSpec {
-                cash: Some(Money::new(-final_amount, currency)?),
+                settlement_cash: Some(final_cash),
                 ..PrincipalEventSpec::new(end_date, end_date, zero, CFKind::Notional)
             });
         }

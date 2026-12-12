@@ -17,6 +17,32 @@ use time::macros::date;
 use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
 
 #[test]
+fn loan_target_and_installments_preserve_the_last_integer_unit() {
+    let mut loan = TermLoan::example().unwrap();
+    let limit = Money::from((1_i64 << 53, Currency::USD));
+    let extra = Money::from(((1_i64 << 53) + 1, Currency::USD));
+    loan.notional_limit = limit;
+    for rule in [
+        AmortizationSpec::LinearTo {
+            final_notional: extra,
+        },
+        AmortizationSpec::CustomPrincipal {
+            items: vec![(loan.maturity, extra)],
+        },
+        AmortizationSpec::Sculpted {
+            items: vec![(loan.maturity, extra)],
+        },
+    ] {
+        loan.amortization = rule;
+        assert!(loan.validate().is_err());
+    }
+    loan.amortization = AmortizationSpec::LinearTo {
+        final_notional: limit,
+    };
+    loan.validate().expect("funded exact target");
+}
+
+#[test]
 fn test_zero_coupon_loan() {
     // Arrange
     let as_of = date!(2025 - 01 - 01);

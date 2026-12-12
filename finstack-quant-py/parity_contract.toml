@@ -113,7 +113,7 @@ public = [
     "FxPairConvention", "invert_fx_rate",
     "ScalarTimeSeries", "InflationIndex", "InflationObservation", "InflationExpectedRelease", "ConvertedMoney", "Discounting", "MarketContext",
 ]
-note = "Documented host flattening (both hosts): Rust market_data::{term_structures, surfaces, scalars, context} are mounted flat on core.market_data, and the five Rust money::fx names (FxConversionPolicy, FxRateResult, FxMatrix, FxPairConvention, invert_fx_rate) are bound here next to MarketContext.fx/convert_money rather than under core.money, which binds only Money. Moving them would change pickle class paths for no caller benefit. MarketContext.convert_money returns ConvertedMoney (Rust market_data::context::ConvertedMoney: amount + the applied FxRateResult, None for a same-currency input). Subset scope: Rust-only market_data extras — the dividends, fixings, hierarchy, bumps and diff submodules, curve/surface builders (DiscountCurveBuilder etc.), ValidationMode, and the ParametricCurve term structure — are deliberately unbound. Hosts construct curves through the bound constructors and apply bumps/diffs through the scenarios crate. Pass a null pivot to the FxMatrix constructor for an empty matrix with direct and reciprocal quotes. BaseCorrelationCurve.get_correlation maps to getCorrelation in WASM, using checked percentage detachments in [0, 100]. CreditIndexData: Python takes issuer-level curves/recoveries/weights as constructor keywords (a dict of HazardCurve handles); the WASM constructor is homogeneous because a map of borrowed handles cannot cross the wasm-bindgen boundary without consuming them, so WASM receives issuer-level data through MarketContext.fromJson (issuer_credit_curve_ids / issuer_recovery_rates / issuer_weights). Both hosts bind the five issuer accessors. Rust-only persistence integration: MarketContext::insert_credit_index_state restores one borrowed CreditIndexState after its referenced curves are loaded; both hosts reach this shared operation through existing MarketContext JSON restoration and calibration-envelope loading."
+note = "Documented host flattening (both hosts): Rust market_data::{term_structures, surfaces, scalars, context} are mounted flat on core.market_data, and the five Rust money::fx names (FxConversionPolicy, FxRateResult, FxMatrix, FxPairConvention, invert_fx_rate) are bound here next to MarketContext.fx/convert_money rather than under core.money, which binds only Money. Moving them would change pickle class paths for no caller benefit. MarketContext.convert_money returns ConvertedMoney (Rust market_data::context::ConvertedMoney: amount + the applied FxRateResult, None for a same-currency input). Subset scope: Rust-only market_data extras — the dividends, fixings, hierarchy, bumps and diff submodules, curve/surface builders (DiscountCurveBuilder etc.), and the ParametricCurve term structure — are deliberately unbound. Hosts construct curves through the bound constructors and apply bumps/diffs through the scenarios crate. Pass a null pivot to the FxMatrix constructor for an empty matrix with direct and reciprocal quotes. BaseCorrelationCurve.get_correlation maps to getCorrelation in WASM, using checked percentage detachments in [0, 100]. CreditIndexData: Python takes issuer-level curves/recoveries/weights as constructor keywords (a dict of HazardCurve handles); the WASM constructor is homogeneous because a map of borrowed handles cannot cross the wasm-bindgen boundary without consuming them, so WASM receives issuer-level data through MarketContext.fromJson (issuer_credit_curve_ids / issuer_recovery_rates / issuer_weights). Both hosts bind the five issuer accessors. Rust-only persistence integration: MarketContext::insert_credit_index_state restores one borrowed CreditIndexState after its referenced curves are loaded; both hosts reach this shared operation through existing MarketContext JSON restoration and calibration-envelope loading."
 
 [crates.core.module_symbols.rating_scales]
 public = [
@@ -286,7 +286,7 @@ sculpting   = { python = "finstack_quant.cashflows",             status = "flatt
 # (spec internals reachable through the spec types); and the
 # credit-rate helpers psa_cpr /
 # PSA_RAMP_MONTHS / PSA_TERMINAL_CPR / SDA_PEAK_CDR.
-note = "Typed CashFlowBuilder includes build_as_of / buildAsOf for explicit fixing cutoffs and matches the Rust coupon-program methods (including fixed_to_float and float_margin_steps). Its add_principal_event / addPrincipalEvent takes one PrincipalEventSpec dict or object, the same shape as an item in principal_events, including cap_to_outstanding and application_order. WASM binds CashFlowSchedule / CashFlowBuilder as classes, and the spec types cross as plain objects whose constructors and methods are free functions (see the [parity] ledger)."
+note = "Typed CashFlowBuilder includes build_as_of / buildAsOf for explicit fixing cutoffs and matches the Rust coupon-program methods (including fixed_to_float and float_margin_steps). Its add_principal_event / addPrincipalEvent takes one PrincipalEventSpec dict or object, the same shape as an item in principal_events, including signed settlement_cash, cap_to_outstanding and application_order. WASM binds CashFlowSchedule / CashFlowBuilder as classes, and the spec types cross as plain objects whose constructors and methods are free functions (see the [parity] ledger)."
 public = [
     "AmortizationSpec", "CashFlowBuilder", "CashFlowMeta", "CashFlowSchedule", "CouponType",
     "DefaultModelSpec", "FeeAccrualBasis", "FeeBase",
@@ -2118,6 +2118,7 @@ types = { PeriodAggregation = "PeriodAggregation" }
 
 [parity.modules."finstack_quant.cashflows.builder"]
 js = "cashflows"
+constructors = { Notional = "cashflows.notionalNew", RecoveryModelSpec = "cashflows.recoveryModelSpecWithLag" }
 types = { AmortizationSpec = "AmortizationSpec", CashFlowMeta = "CashFlowMeta", CouponType = "CouponType", DefaultModelSpec = "DefaultModelSpec", FeeAccrualBasis = "FeeAccrualBasis", FeeBase = "FeeBase", FeeSpec = "FeeSpec", FixedCouponSpec = "FixedCouponSpec", FloatingCouponSpec = "FloatingCouponSpec", FloatingLegCompounding = "FloatingLegCompounding", FloatingRateSpec = "FloatingRateSpec", Notional = "Notional", OvernightIndexConstraintApplication = "OvernightIndexConstraintApplication", PrepaymentModelSpec = "PrepaymentModelSpec", PrincipalExchange = "PrincipalExchange", RecoveryModelSpec = "RecoveryModelSpec", RollRule = "RollRule", ScheduleParams = "ScheduleParams", StepUpCouponSpec = "StepUpCouponSpec" }
 
 [parity.modules."finstack_quant.cashflows.fixings"]
@@ -2540,15 +2541,22 @@ renames = { get_amount = { js = "cashflows.periodAggregationGetAmount", reason =
 excluded = { periods = "literal" }
 
 [parity.members."finstack_quant.cashflows.builder.AmortizationSpec"]
-excluded = { custom_principal = "literal", level_payment = "literal", linear_between = "literal", linear_to = "literal", percent_of_original_per_period = "literal", percent_of_remaining_per_period = "literal", step_remaining = "literal", weighted_schedule = "literal", kind = "literal", window = "literal", final_notional = "literal", items = "literal", pct = "literal", schedule = "literal", amortization_periods = "literal", reset_policy = "literal", weights = "literal" }
+excluded = { custom_principal = "literal", level_payment = "literal", linear_between = "literal", linear_to = "literal", percent_of_original_per_period = "literal", percent_of_remaining_per_period = "literal", sculpted = "literal", step_remaining = "literal", weighted_schedule = "literal", kind = "literal", window = "literal", final_notional = "literal", items = "literal", pct = "literal", schedule = "literal", amortization_periods = "literal", reset_policy = "literal", weights = "literal" }
 
 [parity.members."finstack_quant.cashflows.builder.CouponType"]
 excluded = { split = "literal" }
 renames = { cash_fraction = { js = "cashflows.couponTypeGetCashFraction", reason = "WASM receives a wire value; the Rust getter resolves the cash share for each settlement variant" }, pik_fraction = { js = "cashflows.couponTypeGetPikFraction", reason = "WASM receives a wire value; the Rust getter resolves the capitalized share for each settlement variant" } }
 
-[parity.members."finstack_quant.cashflows.builder.DefaultModelSpec"]
-renames = { timing = { js = "cashflows.defaultModelSpecTiming", reason = "Validates the full relative-weight timing model in Rust" }, mdr = { js = "cashflows.defaultModelSpecMdr", reason = "WASM DefaultModelSpec values are plain objects; the Rust DefaultModelSpec::mdr function is a free function over the wire value" }, validate = { js = "cashflows.defaultModelSpecValidate", reason = "WASM DefaultModelSpec values are plain objects; the Rust DefaultModelSpec::validate function is a free function over the wire value" }, cumulative_default_fraction = { js = "cashflows.defaultModelSpecCumulativeDefaultFraction", reason = "WASM DefaultModelSpec values are plain objects; the Rust DefaultModelSpec::cumulative_default_fraction function is a free function over the wire value" }, mdr_with_survival = { js = "cashflows.defaultModelSpecMdrWithSurvival", reason = "WASM DefaultModelSpec values are plain objects; the Rust DefaultModelSpec::mdr_with_survival function is a free function over the wire value" } }
-excluded = { constant_cdr = "literal", cumulative_loss = "literal", sda = "literal", vector = "literal" }
+[parity.members."finstack_quant.cashflows.builder.DefaultModelSpec".renames]
+constant_cdr = { js = "cashflows.defaultModelSpecConstantCdr", reason = "Validates the annual CDR in Rust" }
+cumulative_loss = { js = "cashflows.defaultModelSpecCumulativeLoss", reason = "Validates the full cumulative loss curve and severity in Rust" }
+sda = { js = "cashflows.defaultModelSpecSda", reason = "Validates the SDA multiplier and peak annual rate in Rust" }
+timing = { js = "cashflows.defaultModelSpecTiming", reason = "Validates the full relative-weight timing model in Rust" }
+vector = { js = "cashflows.defaultModelSpecVector", reason = "Validates the full CDR vector in Rust" }
+mdr = { js = "cashflows.defaultModelSpecMdr", reason = "WASM calls DefaultModelSpec::mdr as a free function on the wire object" }
+mdr_with_survival = { js = "cashflows.defaultModelSpecMdrWithSurvival", reason = "WASM calls DefaultModelSpec::mdr_with_survival as a free function on the wire object" }
+cumulative_default_fraction = { js = "cashflows.defaultModelSpecCumulativeDefaultFraction", reason = "WASM calls DefaultModelSpec::cumulative_default_fraction as a free function on the wire object" }
+validate = { js = "cashflows.defaultModelSpecValidate", reason = "WASM calls DefaultModelSpec::validate as a free function on the wire object" }
 
 [parity.members."finstack_quant.cashflows.builder.FeeBase"]
 excluded = { undrawn = "literal", kind = "literal", commitment = "literal" }
@@ -2574,13 +2582,19 @@ renames = { euribor_3m = { js = "cashflows.floatingRateSpecEuribor3m", reason = 
 renames = { par = { js = "cashflows.notionalPar", reason = "WASM Notional values are plain objects; the Rust Notional::par function is a free function over the wire value" }, validate = { js = "cashflows.notionalValidate", reason = "WASM Notional values are plain objects; the Rust Notional::validate function is a free function over the wire value" } }
 excluded = { currency = "literal" }
 
-[parity.members."finstack_quant.cashflows.builder.PrepaymentModelSpec"]
-renames = { smm = { js = "cashflows.prepaymentModelSpecSmm", reason = "WASM PrepaymentModelSpec values are plain objects; the Rust PrepaymentModelSpec::smm function is a free function over the wire value" }, validate = { js = "cashflows.prepaymentModelSpecValidate", reason = "WASM PrepaymentModelSpec values are plain objects; the Rust PrepaymentModelSpec::validate function is a free function over the wire value" } }
-excluded = { abs = "literal", cmbs_with_lockout = "literal", constant_cpr = "literal", psa = "literal", vector = "literal" }
+[parity.members."finstack_quant.cashflows.builder.PrepaymentModelSpec".renames]
+abs = { js = "cashflows.prepaymentModelSpecAbs", reason = "Validates the monthly original-balance prepayment share in Rust" }
+cmbs_with_lockout = { js = "cashflows.prepaymentModelSpecCmbsWithLockout", reason = "Validates the post-lockout CPR in Rust" }
+constant_cpr = { js = "cashflows.prepaymentModelSpecConstantCpr", reason = "Validates the annual CPR in Rust" }
+psa = { js = "cashflows.prepaymentModelSpecPsa", reason = "Validates the PSA multiplier in Rust" }
+vector = { js = "cashflows.prepaymentModelSpecVector", reason = "Validates the full CPR vector in Rust" }
+smm = { js = "cashflows.prepaymentModelSpecSmm", reason = "WASM calls PrepaymentModelSpec::smm as a free function on the wire object" }
+validate = { js = "cashflows.prepaymentModelSpecValidate", reason = "WASM calls PrepaymentModelSpec::validate as a free function on the wire object" }
 
-[parity.members."finstack_quant.cashflows.builder.RecoveryModelSpec"]
-renames = { recovery_rate = { js = "cashflows.recoveryModelSpecRecoveryRate", reason = "WASM RecoveryModelSpec values are plain objects; the Rust RecoveryModelSpec::recovery_rate function is a free function over the wire value" }, validate = { js = "cashflows.recoveryModelSpecValidate", reason = "WASM RecoveryModelSpec values are plain objects; the Rust RecoveryModelSpec::validate function is a free function over the wire value" } }
-excluded = { with_severity_vector = "literal" }
+[parity.members."finstack_quant.cashflows.builder.RecoveryModelSpec".renames]
+with_severity_vector = { js = "cashflows.recoveryModelSpecWithSeverityVector", reason = "Validates the full replacement severity vector in Rust" }
+recovery_rate = { js = "cashflows.recoveryModelSpecRecoveryRate", reason = "WASM calls RecoveryModelSpec::recovery_rate as a free function on the wire object" }
+validate = { js = "cashflows.recoveryModelSpecValidate", reason = "WASM calls RecoveryModelSpec::validate as a free function on the wire object" }
 
 [parity.members."finstack_quant.cashflows.builder.StepUpCouponSpec"]
 excluded = { schedule = "literal" }

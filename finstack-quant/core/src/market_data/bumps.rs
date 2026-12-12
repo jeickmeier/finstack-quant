@@ -41,7 +41,7 @@ pub enum BumpMode {
 
 /// Type of bump to apply.
 #[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum BumpType {
     /// Parallel shift across all maturities.
     #[default]
@@ -571,7 +571,7 @@ impl MarketDataTarget {
 /// Every variant specifies the exact target family and subkind rather than
 /// probing multiple collections by bare identifier.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MarketBump {
     /// Discount curve bump.
     DiscountCurve {

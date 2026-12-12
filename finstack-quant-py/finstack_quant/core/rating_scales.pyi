@@ -253,6 +253,8 @@ class ScorecardScale:
 
         Raises
         ------
+        TypeError
+            If *index* is boolean or lacks a valid integer index.
         IndexError
             If *index* is out of range.
         """

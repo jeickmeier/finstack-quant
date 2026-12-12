@@ -5,7 +5,6 @@
 //! consumes that state — validation, compilation, date collection, and
 //! projection — lives in [`super::orchestrator`].
 
-use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
@@ -754,47 +753,22 @@ impl CashFlowBuilder {
     /// # Arguments
     ///
     /// * `spec` - Economic and settlement dates, signed change in outstanding
-    ///   principal, and cashflow kind. Amortization and prepayment use
-    ///   `-delta` as the default cash receipt. Other kinds pay out `delta`.
-    ///   The event may override the cash amount, cap a repayment at the
-    ///   outstanding balance, or select its own prepayment order.
+    ///   principal, and principal kind. Signed settlement cash defaults to
+    ///   `-delta` for draws and repayments and zero for noncash events.
+    ///   Repayments can be capped at outstanding. Prepayments may override
+    ///   the order used to reduce future installments.
     ///
     /// # Errors
     ///
-    /// The builder defers currency mismatches, positive amortization deltas,
-    /// and negative notional draws until [`Self::build`].
+    /// The builder defers invalid kinds, amounts, directions, dates and
+    /// currency mismatches until [`Self::build`].
     #[must_use = "builder methods should be chained or terminated with .build(...)"]
     pub fn add_principal_event(&mut self, spec: PrincipalEventSpec) -> &mut Self {
         if self.pending_error.is_some() {
             return self;
         }
-        let date = spec.date;
-        let delta = spec.delta;
-        match spec.kind {
-            CFKind::Amortization if delta.amount_decimal() > Decimal::ZERO => {
-                self.record_error(finstack_quant_core::Error::Validation(format!(
-                    "add_principal_event: CFKind::Amortization requires delta <= 0 \
-                     (repayments reduce outstanding), got {} on {date}",
-                    delta.amount()
-                )));
-                return self;
-            }
-            CFKind::Notional if delta.amount_decimal() < Decimal::ZERO => {
-                self.record_error(finstack_quant_core::Error::Validation(format!(
-                    "add_principal_event: CFKind::Notional requires delta >= 0 \
-                     (draws increase outstanding), got {} on {date}",
-                    delta.amount()
-                )));
-                return self;
-            }
-            _ => {}
-        }
-        let cash_leg = spec.resolved_cash();
-        if cash_leg.currency() != delta.currency() {
-            self.record_error(finstack_quant_core::Error::CurrencyMismatch {
-                expected: delta.currency(),
-                actual: cash_leg.currency(),
-            });
+        if let Err(error) = spec.validate() {
+            self.record_error(error);
             return self;
         }
         self.principal_events.push(spec);

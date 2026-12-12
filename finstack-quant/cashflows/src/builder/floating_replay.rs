@@ -53,6 +53,11 @@ pub struct FloatingCouponEconomics {
     pub rate_params: FloatingRateParams,
 }
 
+/// Keep the rounding order identical for rate projection and settlement.
+pub(super) fn floating_interest(notional: f64, accrual_factor: f64, all_in_rate: f64) -> f64 {
+    notional * accrual_factor * all_in_rate
+}
+
 pub(crate) fn settle_floating_rate_amount(
     economics: &FloatingCouponEconomics,
     notional: f64,
@@ -76,7 +81,7 @@ pub(crate) fn settle_floating_rate_amount(
         ));
     }
     let all_in_rate = calculate_floating_rate(constrained_index_rate, &economics.rate_params);
-    let total_amount = notional * accrual_factor * all_in_rate;
+    let total_amount = floating_interest(notional, accrual_factor, all_in_rate);
     let cash_amount = total_amount * economics.cash_fraction;
     let pik_amount = total_amount * economics.pik_fraction;
     if !all_in_rate.is_finite()

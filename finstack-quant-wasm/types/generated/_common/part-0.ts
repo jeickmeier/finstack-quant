@@ -681,6 +681,14 @@ export type AmortizationSpec =
       };
     }
   | {
+      sculpted: {
+        /**
+         * Strictly increasing economic dates and signed amounts in the loan currency.
+         */
+        items: [DateWire, Money][];
+      };
+    }
+  | {
       level_payment: {
         /**
          * Optional total amortization period count (must be at least the number

@@ -439,6 +439,55 @@ fn revolver(events: Vec<DrawRepayEvent>) -> RevolvingCredit {
     facility
 }
 
+#[test]
+fn external_capitalizations_are_zero_cash_balance_changes_on_both_loan_types() {
+    use finstack_quant_valuations_fixed_income::revolving_credit::RevolverTermOutSpec;
+
+    let market = MarketContext::new();
+    let loan = semiannual_loan(CouponType::Cash);
+    let mut facility = revolver(Vec::new());
+    facility.term_out = Some(RevolverTermOutSpec {
+        conversion_date: date!(2025 - 07 - 01),
+        amortization: AmortizationSpec::None,
+        term_out_fee_bp: dec!(0),
+        term_out_margin_step_bp: dec!(0),
+    });
+    let postings = [
+        posting(date!(2025 - 02 - 15), 5.0),
+        posting(date!(2025 - 08 - 15), 7.0),
+    ];
+    let adjustments = LoanScheduleAdjustments {
+        postings: &postings,
+        ..Default::default()
+    };
+    for schedule in [
+        loan.cashflow_schedule_with_adjustments(&market, loan.issue_date, &adjustments)
+            .unwrap(),
+        facility
+            .cashflow_schedule_with_adjustments(&market, facility.issue_date, &adjustments)
+            .unwrap(),
+    ] {
+        for event in postings {
+            let row = schedule
+                .get_flows()
+                .iter()
+                .find(|row| {
+                    row.get_balance_date() == Some(event.effective_date)
+                        && row.get_principal_delta() == Some(event.delta)
+                })
+                .expect("balance posting");
+            assert_eq!(row.get_kind(), CFKind::Notional);
+            assert_eq!(row.get_amount(), usd(0.0));
+        }
+        let redemption = schedule
+            .get_flows()
+            .iter()
+            .find(|row| row.get_kind() == CFKind::Notional && row.get_amount().amount() > 0.0)
+            .expect("redemption");
+        assert_eq!(redemption.get_amount(), usd(112.0));
+    }
+}
+
 fn quarter_rows(schedule: &CashFlowSchedule, on: Date) -> (f64, f64, f64) {
     (
         total(schedule, &[CFKind::Fixed], on),

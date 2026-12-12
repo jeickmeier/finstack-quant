@@ -63,7 +63,7 @@ pub(crate) fn coupon_period_starts(loan: &TermLoan) -> finstack_quant_core::Resu
 
 /// Generate the schedule of a term loan with dynamic schedule adjustments applied.
 ///
-/// Each posting is a zero-cash `PrePayment` principal row on its effective
+/// Each posting is a zero-cash principal row on its effective
 /// date. Coupons and balance-based fees accrue on the changed principal from
 /// that date, dynamic margin steps and PIK spread premiums update contractual
 /// rates, draw stops halt later DDTL draws, and an accelerated maturity
@@ -115,16 +115,7 @@ fn build_schedule(
                 loan.id, posting.effective_date, loan.issue_date, effective_maturity
             )));
         }
-        // The posting's cash settled outside the schedule.
-        principal_events.push(PrincipalEventSpec {
-            date: posting.effective_date,
-            payment_date: posting.effective_date,
-            delta: posting.delta,
-            cash: Some(Money::from((0_i64, loan.currency))),
-            kind: CFKind::PrePayment,
-            cap_to_outstanding: false,
-            application_order: None,
-        });
+        principal_events.push(posting.principal_event());
     }
     let mut fees: Vec<FeeSpec> = Vec::new();
 
@@ -198,22 +189,19 @@ fn build_schedule(
                 date: ev.date,
                 payment_date: ev.date,
                 delta: ev.amount,
-                cash: Some(cash_inflow),
+                settlement_cash: Some(cash_inflow.checked_neg()),
                 kind: CFKind::Notional,
                 cap_to_outstanding: false,
                 application_order: None,
             });
         }
     } else if loan.notional_limit.amount() != 0.0 {
-        principal_events.push(PrincipalEventSpec {
-            date: loan.issue_date,
-            payment_date: loan.issue_date,
-            delta: loan.notional_limit,
-            cash: Some(loan.notional_limit),
-            kind: CFKind::Notional,
-            cap_to_outstanding: false,
-            application_order: None,
-        });
+        principal_events.push(PrincipalEventSpec::new(
+            loan.issue_date,
+            loan.issue_date,
+            loan.notional_limit,
+            CFKind::Notional,
+        ));
     }
 
     // Upfront fee
@@ -238,8 +226,8 @@ fn build_schedule(
                 principal_events.push(PrincipalEventSpec {
                     date: sweep.date,
                     payment_date: sweep.date,
-                    delta: Money::new(-sweep.amount.amount(), sweep.amount.currency())?,
-                    cash: Some(sweep.amount),
+                    delta: sweep.amount.checked_neg(),
+                    settlement_cash: None,
                     kind: CFKind::PrePayment,
                     cap_to_outstanding: true,
                     application_order: None,
@@ -257,7 +245,7 @@ fn build_schedule(
                             date: due,
                             payment_date: due,
                             delta: sweep.checked_neg(),
-                            cash: Some(sweep),
+                            settlement_cash: None,
                             kind: CFKind::PrePayment,
                             cap_to_outstanding: true,
                             application_order: rule.application_order,
@@ -333,11 +321,8 @@ fn build_schedule(
         }
     }
 
-    // A posting was made at the prior day's close, so it precedes contractual
-    // events sharing its effective date.
-    principal_events
-        .sort_by_key(|e| (e.date, e.kind != CFKind::PrePayment || e.cap_to_outstanding));
-
+    // Postings were appended first. The builder preserves their priority
+    // over contractual events sharing the same effective date.
     let mut builder = CashFlowSchedule::builder();
     let _ = builder
         .principal(

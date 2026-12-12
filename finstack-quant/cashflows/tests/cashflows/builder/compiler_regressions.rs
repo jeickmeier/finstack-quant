@@ -202,7 +202,6 @@ fn ex_coupon_rebates_all_principal_segments_of_the_forfeited_payment() {
             days_before_coupon: 7,
             calendar_id: None,
         }),
-        ..Default::default()
     };
     let index = AccrualIndex::build(&schedule, &config).expect("segmented coupon index");
     let coupon = 0.12 * (100.0 * 178.0 + 200.0 * 3.0) / 360.0;
@@ -246,7 +245,6 @@ fn ex_coupon_future_segment_keeps_the_zero_balance_prefix_in_its_window() {
             days_before_coupon: 7,
             calendar_id: None,
         }),
-        ..Default::default()
     };
     close(
         finstack_quant_cashflows::accrual::accrued_interest_amount(

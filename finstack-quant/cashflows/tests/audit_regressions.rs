@@ -255,7 +255,7 @@ fn b14_midperiod_draw_accrues_from_its_event_date() {
     v["notional"]["initial"]["amount"] = json!("0");
     v["principal_events"] = json!([{
         "date":"2025-02-01", "payment_date": "2025-02-03", "delta":{"amount":"1000000","currency":"USD"},
-        "cash":{"amount":"1000000","currency":"USD"}, "kind":"notional"
+        "settlement_cash":{"amount":"-1000000","currency":"USD"}, "kind":"notional"
     }]);
     let schedule = build(v);
     let interest: f64 = schedule
@@ -375,7 +375,7 @@ fn discounted_draw_roundtrips_principal_independently_of_cash() {
     let mut v = spec("2025-01-01", "2026-01-01");
     v["notional"]["initial"]["amount"] = json!("1000");
     v["coupon_program"] = json!([]);
-    v["principal_events"] = json!([{"date":"2025-07-01", "payment_date": "2025-07-01","delta":{"amount":"100","currency":"USD"},"cash":{"amount":"98","currency":"USD"},"kind":"notional"}]);
+    v["principal_events"] = json!([{"date":"2025-07-01", "payment_date": "2025-07-01","delta":{"amount":"100","currency":"USD"},"settlement_cash":{"amount":"-98","currency":"USD"},"kind":"notional"}]);
     let s = build(v);
     let s: CashFlowSchedule =
         serde_json::from_str(&serde_json::to_string(&s).expect("encode")).expect("decode");
@@ -414,8 +414,7 @@ fn accrued_and_ex_coupon_follow_payment_date() {
         100000.0 * 181.0 / 360.0,
     );
     close(accrued_json(&raw, "2025-07-03", None).expect("AI"), 0.0);
-    let ex = json!({"ex_coupon":{"days_before_coupon":7,"calendar_id":null},"frequency":null})
-        .to_string();
+    let ex = json!({"ex_coupon":{"days_before_coupon":7,"calendar_id":null}}).to_string();
     close(
         accrued_json(&raw, "2025-06-25", Some(&ex)).expect("cum"),
         100000.0 * 175.0 / 360.0,
@@ -708,16 +707,12 @@ fn accrued_interest_preserves_icma_long_stub_reference_on_roundtrip() {
         v["coupon_program"][0]["spec"]["day_count"] = json!("act_act_isma");
         v["coupon_program"][0]["spec"]["stub"] = json!(stub);
         let raw = serde_json::to_string(&build(v)).expect("serialize");
-        let cfg = json!({ "ex_coupon":null,  "frequency":{"count":6,"unit":"months"}}).to_string();
         let expected = if stub == "long_back" {
             50_000.0
         } else {
             100_000.0 * 90.0 / 182.0 / 2.0
         };
-        close(
-            accrued_json(&raw, as_of, Some(&cfg)).expect("accrued"),
-            expected,
-        );
+        close(accrued_json(&raw, as_of, None).expect("accrued"), expected);
     }
 }
 

@@ -7,8 +7,8 @@
 //! here: constructors return the canonical wire value, and methods take it as
 //! their first argument.
 
-use crate::utils::input::{js_currency, js_f64, js_uint};
-use crate::utils::wire::{js_decimal, js_wire};
+use crate::utils::input::{js_currency, js_f64, js_f64_seq, js_uint};
+use crate::utils::wire::{js_decimal, js_opt_wire, js_wire};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_cashflows::builder::{
     CouponType, DefaultModelSpec, FeeSpec, FloatingLegCompounding, FloatingRateSpec, Notional,
@@ -148,7 +148,7 @@ validate_specs! {
     /// @throws If `spec` is not a `FloatingRateSpec`, its reset lag is negative, its index floor exceeds its index cap, or its all-in floor exceeds its all-in cap (kind `validation`).
     fn floating_rate_spec_validate(spec: FloatingRateSpec => "generated.cashflows.FloatingRateSpec") as floatingRateSpecValidate;
 
-    /// Check a notional and its amortization rule for consistency.
+    /// Check a standalone notional assuming no extra funding for its balloon.
     ///
     /// @param notional - `Notional` wire object.
     /// @throws If `notional` is not a `Notional`, its initial balance is negative or non-finite, or its amortization rule mixes currencies, exceeds the initial balance, has a percentage outside `[0, 1]` or has dates out of order (kind `validation`).
@@ -232,12 +232,29 @@ spread_float_specs! {
 
 // --- Notional ------------------------------------------------------------------
 
+/// Construct a notional and check its terms independently of future funding.
+///
+/// @param initial - Opening principal as nonnegative money in the leg currency.
+/// @param amort - Optional amortization rule in that currency, defaulting to a bullet. Schedule construction checks funding on each economic date.
+/// @returns Checked notional with exact decimal amounts, ready to use in a schedule specification.
+/// @throws If the balance is negative or the rule contains invalid amounts, currencies, weights or dates (kind `invalid_type` or `validation`).
+#[wasm_bindgen(js_name = notionalNew, unchecked_return_type = "generated.cashflows.Notional")]
+pub fn notional_new(
+    #[wasm_bindgen(unchecked_param_type = "MoneyValue")] initial: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "generated.cashflows.AmortizationSpec | null")]
+    amort: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let initial = js_wire(&initial, "initial")?;
+    let amort = js_opt_wire(amort.as_ref(), "amort")?.unwrap_or_default();
+    to_js_value(&Notional::new(initial, amort).map_err(to_js_err)?)
+}
+
 /// Bullet notional of a given amount: no amortization.
 ///
-/// @param amount - Finite initial outstanding balance in major currency units.
+/// @param amount - Finite, nonnegative opening balance in major currency units.
 /// @param currency - ISO-4217 currency code such as `"USD"`.
 /// @returns `Notional` wire object `{ initial, amort: "none" }`.
-/// @throws If `amount` is not a finite number or `currency` is not an ISO-4217 code (kind `invalid_type` or `validation`).
+/// @throws If `amount` is negative, non-finite or outside the decimal range, or `currency` is not an ISO-4217 code (kind `invalid_type` or `validation`).
 #[wasm_bindgen(js_name = notionalPar, unchecked_return_type = "generated.cashflows.Notional")]
 pub fn notional_par(
     #[wasm_bindgen(unchecked_param_type = "number")] amount: JsValue,
@@ -251,28 +268,162 @@ pub fn notional_par(
     to_js_value(&notional)
 }
 
-// --- DefaultModelSpec ------------------------------------------------------------
+// --- Credit model constructors ----------------------------------------------------
 
-/// Construct a default model with normalized yearly timing weights.
+macro_rules! credit_model_factories {
+    ($ty:ident, $ret_ty:literal => {
+        $(
+            $(#[$doc:meta])*
+            $method:ident as $fn_name:ident => $js_name:ident(
+                $($arg:ident : $label:literal => $convert:ident : $ts:literal),+ $(,)?
+            );
+        )+
+    }) => {
+        $(
+            #[finstack_quant_wasm_macros::plain_docs]
+            $(#[$doc])*
+            #[wasm_bindgen(js_name = $js_name, unchecked_return_type = $ret_ty)]
+            pub fn $fn_name(
+                $(#[wasm_bindgen(js_name = $label, unchecked_param_type = $ts)] $arg: JsValue),+
+            ) -> Result<JsValue, JsValue> {
+                let model = $ty::$method($($convert(&$arg, $label)?),+);
+                model.validate().map_err(to_js_err)?;
+                to_js_value(&model)
+            }
+        )+
+    };
+}
+
+credit_model_factories!(DefaultModelSpec, "generated.cashflows.DefaultModelSpec" => {
+    /// Construct a constant annual default rate model.
+    ///
+    /// @param cdr - Annual default rate as a decimal in [0, 1].
+    /// @returns A validated default model with the same rate at every seasoning month.
+    /// @throws If the rate is nonnumeric, nonfinite or outside [0, 1].
+    constant_cdr as default_model_spec_constant_cdr => defaultModelSpecConstantCdr(
+        cdr: "cdr" => js_f64: "number",
+    );
+
+    /// Construct a Standard Default Assumption seasoning curve.
+    ///
+    /// @param speedMultiplier - Nonnegative multiple of the SDA curve, where 1 means 100% SDA.
+    /// @returns A validated SDA model that peaks at month 30.
+    /// @throws If the multiplier is nonnumeric, nonfinite, negative or implies a peak annual rate above 1.
+    sda as default_model_spec_sda => defaultModelSpecSda(
+        speed_multiplier: "speedMultiplier" => js_f64: "number",
+    );
+
+    /// Construct a default curve from a sequence of annual default rates.
+    ///
+    /// @param monthlyCdr - Annual rates in [0, 1], starting with seasoning month one.
+    /// @returns A validated default model that holds the final rate for later months.
+    /// @throws If the sequence is empty or contains a nonnumeric, nonfinite or out-of-range rate.
+    vector as default_model_spec_vector => defaultModelSpecVector(
+        monthly_cdr: "monthlyCdr" => js_f64_seq: "number[] | Float64Array",
+    );
+
+    /// Derive defaults from cumulative net losses and a constant severity.
+    ///
+    /// @param cumulativeNetLossPct - Nondecreasing monthly losses in percent of original par, where 1.5 means 1.5%.
+    /// @param severity - Loss given default as a decimal in (0, 1].
+    /// @returns A validated default model that holds the last cumulative loss beyond the supplied months.
+    /// @throws If the inputs have invalid types, losses are empty, negative, nonfinite or decreasing, severity is out of range, or implied defaults are nonfinite.
+    cumulative_loss as default_model_spec_cumulative_loss => defaultModelSpecCumulativeLoss(
+        cumulative_net_loss_pct: "cumulativeNetLossPct" => js_f64_seq: "number[] | Float64Array",
+        severity: "severity" => js_f64: "number",
+    );
+
+    /// Construct a default model with normalized yearly timing weights.
+    ///
+    /// @param cumulativeDefaultRate - Lifetime defaults as a fraction of original par in [0, 1].
+    /// @param annualWeights - Finite nonnegative relative weights for consecutive seasoning years. At least one year must have positive weight.
+    /// @returns A validated default timing model with the original relative weights.
+    /// @throws If an input has the wrong type or any rate, weight or horizon is invalid.
+    timing as default_model_spec_timing => defaultModelSpecTiming(
+        cumulative_default_rate: "cumulativeDefaultRate" => js_f64: "number",
+        annual_weights: "annualWeights" => js_f64_seq: "number[] | Float64Array",
+    );
+});
+
+credit_model_factories!(PrepaymentModelSpec, "generated.cashflows.PrepaymentModelSpec" => {
+    /// Construct a constant annual prepayment rate model.
+    ///
+    /// @param cpr - Annual prepayment rate as a decimal in [0, 1].
+    /// @returns A validated prepayment model with no seasoning adjustment.
+    /// @throws If the rate is nonnumeric, nonfinite or outside [0, 1].
+    constant_cpr as prepayment_model_spec_constant_cpr => prepaymentModelSpecConstantCpr(
+        cpr: "cpr" => js_f64: "number",
+    );
+
+    /// Construct a PSA prepayment seasoning curve.
+    ///
+    /// @param speedMultiplier - Nonnegative multiple of the PSA ramp, where 1 reaches 6% CPR in month 30.
+    /// @returns A validated PSA prepayment model with annual rates capped at 100%.
+    /// @throws If the speed multiplier is nonnumeric, nonfinite or negative.
+    psa as prepayment_model_spec_psa => prepaymentModelSpecPsa(
+        speed_multiplier: "speedMultiplier" => js_f64: "number",
+    );
+
+    /// Apply zero prepayments during a CMBS lockout and a constant annual rate afterwards.
+    ///
+    /// @param lockoutMonths - Number of initial seasoning months without prepayments, a nonnegative integer.
+    /// @param postLockoutCpr - Annual prepayment rate after the lockout as a decimal in [0, 1].
+    /// @returns A validated prepayment model that applies the rate from the first month after lockout.
+    /// @throws If the lockout is not an unsigned 32-bit integer or the rate is nonnumeric, nonfinite or outside [0, 1].
+    cmbs_with_lockout as prepayment_model_spec_cmbs_with_lockout => prepaymentModelSpecCmbsWithLockout(
+        lockout_months: "lockoutMonths" => js_uint: "number",
+        post_lockout_cpr: "postLockoutCpr" => js_f64: "number",
+    );
+
+    /// Construct an ABS model that prepays a fixed share of original par each month.
+    ///
+    /// @param speed - Monthly prepayment as a decimal fraction of the original balance in [0, 1].
+    /// @returns A validated ABS model with monthly mortality capped at 100%.
+    /// @throws If the speed is nonnumeric, nonfinite or outside [0, 1].
+    abs as prepayment_model_spec_abs => prepaymentModelSpecAbs(
+        speed: "speed" => js_f64: "number",
+    );
+
+    /// Construct a prepayment curve from a sequence of annual prepayment rates.
+    ///
+    /// @param monthlyCpr - Annual rates in [0, 1], starting with seasoning month one.
+    /// @returns A validated prepayment model that holds the final rate for later months.
+    /// @throws If the sequence is empty or contains a nonnumeric, nonfinite or out-of-range rate.
+    vector as prepayment_model_spec_vector => prepaymentModelSpecVector(
+        monthly_cpr: "monthlyCpr" => js_f64_seq: "number[] | Float64Array",
+    );
+});
+
+credit_model_factories!(RecoveryModelSpec, "generated.cashflows.RecoveryModelSpec" => {
+    /// Construct a recovery model with a fixed payment lag.
+    ///
+    /// @param rate - Recovery as a decimal fraction of defaulted par in [0, 1].
+    /// @param recoveryLag - Number of months between default and recovery payment, a nonnegative integer.
+    /// @returns A validated recovery model with a constant recovery rate.
+    /// @throws If the lag is not an unsigned 32-bit integer or the rate is nonnumeric, nonfinite or outside [0, 1].
+    with_lag as recovery_model_spec_with_lag => recoveryModelSpecWithLag(
+        rate: "rate" => js_f64: "number",
+        recovery_lag: "recoveryLag" => js_uint: "number",
+    );
+});
+
+/// Replace a recovery model's loss severity curve by seasoning month of default.
 ///
-/// @param cumulativeDefaultRate - Lifetime defaults as a fraction of original par in [0, 1].
-/// @param annualWeights - Finite nonnegative relative weights for consecutive seasoning years. At least one year must have positive weight.
-/// @returns A validated default timing model with the original relative weights.
-/// @throws If an input has the wrong type or any rate, weight or horizon is invalid.
-#[wasm_bindgen(js_name = defaultModelSpecTiming, unchecked_return_type = "generated.cashflows.DefaultModelSpec")]
-pub fn default_model_spec_timing(
-    #[wasm_bindgen(js_name = "cumulativeDefaultRate", unchecked_param_type = "number")]
-    cumulative_default_rate: JsValue,
+/// @param spec - Recovery model providing the base rate and payment lag.
+/// @param severityVector - Monthly loss severities as decimal fractions of defaulted par in [0, 1], month one first.
+/// @returns A validated copy using one minus the severity for recoveries, holding the last severity for later months.
+/// @throws If the model cannot be decoded, the base rate is invalid, or the sequence is empty or contains a nonnumeric, nonfinite or out-of-range severity.
+#[wasm_bindgen(js_name = recoveryModelSpecWithSeverityVector, unchecked_return_type = "generated.cashflows.RecoveryModelSpec")]
+pub fn recovery_model_spec_with_severity_vector(
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.RecoveryModelSpec")] spec: JsValue,
     #[wasm_bindgen(
-        js_name = "annualWeights",
+        js_name = "severityVector",
         unchecked_param_type = "number[] | Float64Array"
     )]
-    annual_weights: JsValue,
+    severity_vector: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let model = DefaultModelSpec::timing(
-        js_f64(&cumulative_default_rate, "cumulativeDefaultRate")?,
-        crate::utils::input::js_f64_seq(&annual_weights, "annualWeights")?,
-    );
+    let model = js_wire::<RecoveryModelSpec>(&spec, "spec")?
+        .with_severity_vector(js_f64_seq(&severity_vector, "severityVector")?);
     model.validate().map_err(to_js_err)?;
     to_js_value(&model)
 }

@@ -56,10 +56,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
     fn contractual_accrual_config(
         &self,
     ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
-        Some(finstack_quant_cashflows::accrual::AccrualConfig {
-            ex_coupon: None,
-            frequency: Some(self.cashflow_spec.frequency()),
-        })
+        Some(finstack_quant_cashflows::accrual::AccrualConfig::default())
     }
 
     fn notional_draw_date(&self) -> Option<finstack_quant_core::dates::Date> {

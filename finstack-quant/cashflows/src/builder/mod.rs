@@ -61,9 +61,7 @@ pub use credit_rates::{
     monthly_to_annual, psa_cpr,
 };
 pub use date_generation::{icma_coupon_period, icma_reference_period, icma_year_fraction};
-pub(crate) use emission::{
-    checked_fee_amount, checked_fixed_coupon_amount, post_modelled_principal,
-};
+pub(crate) use emission::{ProjectedFeeSegment, ProjectedPeriodRate, post_modelled_principal};
 pub use floating_replay::{
     CompiledFloatingCoupon, FloatingCouponEconomics, FloatingCouponPeriod,
     FloatingCouponReplayState, FloatingCouponSettlement, FloatingRateObservation,

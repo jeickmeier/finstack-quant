@@ -442,11 +442,13 @@ fn cashflows_json_bridge_accepts_config_and_missing_quoted_clean_price_pct() {
     let schedule_json =
         build_schedule_json(&cashflow_spec_json(), None, None).expect("schedule should build");
     let config_json = serde_json::json!({
-        "frequency": {"count": 12, "unit": "months"},
+        "ex_coupon": {"days_before_coupon": 5},
     })
     .to_string();
 
     assert!(accrued_interest(&schedule_json, "2025-02-28", Some(&config_json)).unwrap() > 0.0);
+    assert!(accrued_interest(&schedule_json, "2025-08-29", Some(&config_json)).unwrap() < 0.0);
+    assert!(accrued_interest(&schedule_json, "2025-08-29", None).unwrap() > 0.0);
 
     let instrument_json = JsBond::from_cashflows(
         JsValue::from("CUSTOM-CF-NO-QUOTE"),
@@ -470,6 +472,8 @@ fn cashflows_json_bridge_rejects_bad_inputs() {
 
     assert!(validate_schedule_json("{not json").is_err());
     assert!(accrued_interest(&schedule_json, "2025-02-30", None).is_err());
+    let obsolete = r#"{"frequency":{"count":12,"unit":"months"}}"#;
+    assert!(accrued_interest(&schedule_json, "2025-02-28", Some(obsolete)).is_err());
 }
 
 #[wasm_bindgen_test]

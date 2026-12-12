@@ -383,11 +383,10 @@ impl TermLoan {
         field: &str,
         strictly_positive: bool,
     ) -> finstack_quant_core::Result<()> {
-        let amount = money.amount();
+        let amount = money.amount_decimal();
         if money.currency() != self.currency
-            || !amount.is_finite()
-            || (strictly_positive && amount <= 0.0)
-            || (!strictly_positive && amount < 0.0)
+            || (strictly_positive && amount <= Decimal::ZERO)
+            || (!strictly_positive && amount < Decimal::ZERO)
         {
             let sign = if strictly_positive {
                 "positive"
@@ -408,7 +407,7 @@ impl TermLoan {
             AmortizationSpec::None => {}
             AmortizationSpec::LinearTo { final_notional } => {
                 self.validate_money(*final_notional, "linear_to final_notional", false)?;
-                if final_notional.amount() > self.notional_limit.amount() + 1e-6 {
+                if final_notional.amount_decimal() > self.notional_limit.amount_decimal() {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "{context} linear_to final_notional cannot exceed notional_limit"
                     )));
@@ -444,22 +443,30 @@ impl TermLoan {
                     )));
                 }
             }
-            AmortizationSpec::CustomPrincipal { items } => {
-                let mut total = 0.0;
+            AmortizationSpec::CustomPrincipal { items } | AmortizationSpec::Sculpted { items } => {
+                let custom = matches!(self.amortization, AmortizationSpec::CustomPrincipal { .. });
+                let mut remaining = self.notional_limit;
                 for (date, amount) in items {
                     if *date <= self.issue_date || *date > self.maturity {
                         return Err(finstack_quant_core::Error::Validation(format!(
-                            "{context} custom amortization dates must lie in (issue, maturity]"
+                            "{context} dated amortization must lie in (issue, maturity]"
                         )));
                     }
-                    self.validate_money(*amount, "custom amortization", true)?;
-                    total += amount.amount();
+                    if custom {
+                        self.validate_money(*amount, "custom amortization", true)?;
+                    }
+                    // A signed sculpted installment can capitalize unpaid interest.
+                    // Later repayments may use that principal, never future PIK.
+                    remaining = remaining.checked_sum_exact([amount.checked_neg()])?;
+                    if remaining.amount_decimal() < Decimal::ZERO {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "{context} amortization cannot exceed funded principal on {date}"
+                        )));
+                    }
                 }
-                if items.windows(2).any(|items| items[0].0 >= items[1].0)
-                    || total > self.notional_limit.amount() + 1e-6
-                {
+                if items.windows(2).any(|items| items[0].0 >= items[1].0) {
                     return Err(finstack_quant_core::Error::Validation(format!(
-                        "{context} custom amortization must be strictly ordered and cannot exceed notional"
+                        "{context} amortization dates must be strictly ordered"
                     )));
                 }
             }
@@ -505,7 +512,7 @@ impl TermLoan {
                 }
                 if let Some(target) = final_notional {
                     self.validate_money(*target, "level_payment final_notional", false)?;
-                    if target.amount() > self.notional_limit.amount() + 1e-6 {
+                    if target.amount_decimal() > self.notional_limit.amount_decimal() {
                         return Err(finstack_quant_core::Error::Validation(format!(
                             "{context} level_payment final_notional cannot exceed notional_limit"
                         )));
@@ -549,7 +556,7 @@ impl TermLoan {
                 }
                 if let Some(target) = final_notional {
                     self.validate_money(*target, "weighted_schedule final_notional", false)?;
-                    if target.amount() > self.notional_limit.amount() + 1e-6 {
+                    if target.amount_decimal() > self.notional_limit.amount_decimal() {
                         return Err(finstack_quant_core::Error::Validation(format!(
                             "{context} weighted_schedule final_notional cannot exceed notional_limit"
                         )));
@@ -562,7 +569,7 @@ impl TermLoan {
 
     fn validate_ddtl(&self, ddtl: &DdtlSpec, context: &str) -> finstack_quant_core::Result<()> {
         self.validate_money(ddtl.commitment, "ddtl.commitment", true)?;
-        if self.notional_limit.amount() > ddtl.commitment.amount() {
+        if self.notional_limit.amount_decimal() > ddtl.commitment.amount_decimal() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "{context} notional_limit cannot exceed ddtl.commitment"
             )));
@@ -577,7 +584,7 @@ impl TermLoan {
                 "{context} DDTL availability must lie inside the loan life and fees cannot be negative"
             )));
         }
-        let mut cumulative_draws = 0.0;
+        let mut cumulative_draws = Money::zero(self.currency);
         for draw in &ddtl.draws {
             if draw.date < ddtl.availability_start || draw.date > ddtl.availability_end {
                 return Err(finstack_quant_core::Error::Validation(format!(
@@ -585,9 +592,9 @@ impl TermLoan {
                 )));
             }
             self.validate_money(draw.amount, "DDTL draw", true)?;
-            cumulative_draws += draw.amount.amount();
-            let effective_limit = ddtl.limit_in_force_at(draw.date).amount();
-            if cumulative_draws > effective_limit + 1e-6 {
+            cumulative_draws = cumulative_draws.checked_sum_exact([draw.amount])?;
+            let effective_limit = ddtl.limit_in_force_at(draw.date).amount_decimal();
+            if cumulative_draws.amount_decimal() > effective_limit {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "{context} cumulative DDTL draws exceed the effective commitment"
                 )));
@@ -602,7 +609,7 @@ impl TermLoan {
                 "{context} DDTL draw dates must be strictly increasing"
             )));
         }
-        let mut prior_limit = ddtl.commitment.amount();
+        let mut prior_limit = ddtl.commitment.amount_decimal();
         for step in &ddtl.commitment_steps {
             if step.date < ddtl.availability_start || step.date > ddtl.availability_end {
                 return Err(finstack_quant_core::Error::Validation(format!(
@@ -610,7 +617,7 @@ impl TermLoan {
                 )));
             }
             self.validate_money(step.amount, "ddtl.commitment_steps amount", false)?;
-            if step.amount.amount() > prior_limit {
+            if step.amount.amount_decimal() > prior_limit {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "{context} ddtl.commitment_steps amounts cannot increase"
                 )));
@@ -620,7 +627,7 @@ impl TermLoan {
                     "{context} ddtl.commitment_steps carry no reduction fee; reduction_fee_bp must be 0"
                 )));
             }
-            prior_limit = step.amount.amount();
+            prior_limit = step.amount.amount_decimal();
         }
         if ddtl
             .commitment_steps
@@ -971,15 +978,10 @@ impl TermLoan {
 
     /// Accrual configuration for settlement accrued-interest calculations.
     ///
-    /// Mirrors `Bond::accrual_config`: linear accrual with the loan's coupon
-    /// frequency (required for ACT/ACT ISMA day counts). PIK is excluded
-    /// because capitalized interest accretes to the outstanding balance rather
-    /// than being paid to the seller as cash accrued.
+    /// Loan settlement retains entitlement until payment. The cash coupon
+    /// supplies its own day-count context. PIK accrues to outstanding principal.
     pub fn accrual_config(&self) -> finstack_quant_cashflows::accrual::AccrualConfig {
-        finstack_quant_cashflows::accrual::AccrualConfig {
-            ex_coupon: None,
-            frequency: Some(self.frequency),
-        }
+        finstack_quant_cashflows::accrual::AccrualConfig::default()
     }
 }
 

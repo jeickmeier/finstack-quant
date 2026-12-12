@@ -100,8 +100,8 @@ pub(crate) fn validate_period(period: &Period) -> Result<()> {
 }
 
 /// Principal established by a funding flow, independently of cash proceeds.
-/// Explicit principal deltas own balance movements, including withheld OID.
-/// Raw funding rows without a delta use their cash amount's magnitude.
+/// The positive balance delta includes withheld OID and any external
+/// capitalization recorded as a zero-cash notional posting.
 ///
 /// # Arguments
 ///
@@ -114,7 +114,7 @@ pub(crate) fn funding_principal(flow: &CashFlow) -> Option<Money> {
     // New principal is the explicit positive delta, never the cash
     // (record CORE-CONVENTIONS-015 #4, #5).
     flow.get_principal_delta()
-        .filter(|delta| delta.amount() > 0.0)
+        .filter(|delta| delta.amount_decimal() > rust_decimal::Decimal::ZERO)
 }
 
 /// Half of `currency`'s minor unit (0.005 for USD, 0.5 for JPY): the bound
@@ -333,8 +333,7 @@ pub fn scheduled_opening_principal(
     // the opening is zero and the funding is booked in the period.
     let funding_at_start = schedule.get_meta().issue_date == Some(period_start)
         && schedule.get_flows().iter().any(|flow| {
-            flow.get_balance_date() == Some(period_start)
-                && funding_principal(flow).is_some_and(|principal| principal.amount() > 0.0)
+            flow.get_balance_date() == Some(period_start) && funding_principal(flow).is_some()
         });
     // A forward-dated instrument has no principal before issuance, including
     // a schedule that omits the issuance cash leg.
@@ -832,10 +831,7 @@ mod tests {
         fn contractual_accrual_config(
             &self,
         ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
-            Some(finstack_quant_cashflows::accrual::AccrualConfig {
-                frequency: Some(finstack_quant_core::dates::Tenor::quarterly()),
-                ..Default::default()
-            })
+            Some(finstack_quant_cashflows::accrual::AccrualConfig::default())
         }
     }
 

@@ -1,9 +1,11 @@
 //! Two-pass batch moments: mean, variance, covariance, correlation and beta.
 
+use super::exact::dyadic_mean;
 use super::numerics::pow2_normal;
 use super::{MAX_EXACT_COUNT, frexp_exp, ldexp, normalize_zero};
 use crate::math::interp::exact_f64_eq;
 use crate::math::summation::NeumaierAccumulator;
+use num_traits::ToPrimitive;
 
 #[inline]
 fn scale_by_neg_exp(x: f64, exp: i32, inv_scale: Option<f64>) -> f64 {
@@ -144,12 +146,26 @@ fn scaled_slice_moments_from_scan(
     })
 }
 
+#[cold]
+fn exact_mean(xs: &[f64]) -> crate::Result<f64> {
+    // The arithmetic mean allows a final rounding to zero, unlike tail means.
+    dyadic_mean(xs, None)
+        .to_f64()
+        .map(normalize_zero)
+        .ok_or_else(|| crate::Error::Internal("Arithmetic mean could not be reconstructed".into()))
+}
+
 fn mean_from_scan(xs: &[f64], max_abs: f64) -> crate::Result<f64> {
     let exp = frexp_exp(max_abs);
     let inv_scale = pow2_normal(-exp);
     let mut acc = NeumaierAccumulator::new();
     for &x in xs {
-        acc.add(scale_by_neg_exp(x, exp, inv_scale))?;
+        let scaled = scale_by_neg_exp(x, exp, inv_scale);
+        // Cancellation can expose even the lowest bit lost to scaling.
+        if scaled.abs() <= f64::MIN_POSITIVE && x != 0.0 && !exact_f64_eq(ldexp(scaled, exp), x) {
+            return exact_mean(xs);
+        }
+        acc.add(scaled)?;
     }
     let (sum, c) = acc.sum_and_compensation();
     let hi = sum + c;
@@ -165,6 +181,9 @@ fn mean_from_scan(xs: &[f64], max_abs: f64) -> crate::Result<f64> {
     };
     let n = xs.len() as f64;
     let q_hi = hi / n;
+    if q_hi.abs() <= f64::MIN_POSITIVE && hi != 0.0 {
+        return exact_mean(xs);
+    }
     let rem = (-q_hi).mul_add(n, hi) + lo;
     let m = ldexp(q_hi + rem / n, exp);
     if !m.is_finite() {
@@ -175,7 +194,8 @@ fn mean_from_scan(xs: &[f64], max_abs: f64) -> crate::Result<f64> {
     Ok(normalize_zero(m))
 }
 
-/// Arithmetic mean using shifted, power-of-two scaled Neumaier summation.
+/// Arithmetic mean using power-of-two scaled Neumaier summation with an exact
+/// fallback when scaling or division loses precision near underflow.
 ///
 /// Validates that all inputs are finite and that the slice length does not
 /// exceed the exact binary64 count limit (`2^53`). Returns `Ok(None)` when `xs`

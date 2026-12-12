@@ -311,7 +311,7 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
         res.dscr_uplift_factor
     );
 
-    let table = res.to_table().expect("40-row 15-col PF table");
+    let table = res.to_table().expect("40-row 16-col PF table");
     assert_sculpt_table_matches_periods(&table, &res.periods, "USD");
     // Verify exact balance conservation & continuity across all 40 periods (including USNY holiday payment_date != accrual_end)!
     assert!(
@@ -604,7 +604,6 @@ fn tier4_scenario4_callable_480_period_bond_accrual_index_sweep() {
             days_before_coupon: 6,
             calendar_id: Some("usny".into()),
         }),
-        frequency: Some(Tenor::monthly()),
     };
     let index = AccrualIndex::build(&bond, &cfg).expect("480-period AccrualIndex");
 

@@ -162,24 +162,6 @@ impl Schedule {
     }
 }
 
-/// A builder holding every choice of a complete [`ScheduleSpec`]; this is how
-/// a deserialized specification is built.
-impl From<ScheduleSpec> for ScheduleBuilder {
-    fn from(spec: ScheduleSpec) -> Self {
-        Self {
-            start: spec.start,
-            end: spec.end,
-            frequency: Some(spec.frequency),
-            stub: Some(spec.stub),
-            grid: Some(spec.grid),
-            business_day_convention: Some(spec.business_day_convention),
-            calendar_id: spec.calendar_id,
-            payment_lag_days: spec.payment_lag_days,
-            fixing_lag_business_days: spec.fixing_lag_business_days,
-        }
-    }
-}
-
 impl ScheduleBuilder {
     /// Set the regular period length.
     ///

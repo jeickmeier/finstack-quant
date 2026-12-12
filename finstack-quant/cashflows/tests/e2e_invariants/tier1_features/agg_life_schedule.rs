@@ -1401,7 +1401,7 @@ fn tier1_json_bridge_all_coupon_leg_variants_payment_program_and_dated_flow_json
                 date: mid,
                 payment_date: mid,
                 delta: usd_i(-1000),
-                cash: None,
+                settlement_cash: None,
                 kind: CFKind::PrePayment,
                 cap_to_outstanding: false,
                 application_order: Some(PrepaymentApplicationOrder::InverseOrder),

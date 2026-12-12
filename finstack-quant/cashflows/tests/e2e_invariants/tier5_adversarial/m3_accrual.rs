@@ -414,7 +414,6 @@ fn tier5_gap15_accrual_five_level_error_precedence_interactions() {
             days_before_coupon: 367,
             calendar_id: None,
         }),
-        frequency: None,
     };
     let bad_cal_ctx = DayCountContextState::new(Some("E2E-BAD-CAL".into()), None, None, None, None)
         .expect("bad cal ctx");
@@ -859,7 +858,6 @@ fn tier5_gap16_accrual_all_14_daycounts_bus252_recheck_multi_period_lag_and_ex_c
             days_before_coupon: 0,
             calendar_id: Some("BAD_EX_CAL".into()),
         }),
-        frequency: None,
     };
     let idx_zero_bad = AccrualIndex::build(&simple_sched, &cfg_zero_bad_cal).expect("lazy build");
     let err_zero_bad = assert_accrual_error_exact(
@@ -907,7 +905,6 @@ fn tier5_gap16_accrual_all_14_daycounts_bus252_recheck_multi_period_lag_and_ex_c
             days_before_coupon: 20,
             calendar_id: None,
         }),
-        frequency: None,
     };
     let idx_underflow = AccrualIndex::build(&min_sched, &cfg_underflow).expect("lazy build");
     let err_underflow = assert_accrual_error_exact(
@@ -961,7 +958,6 @@ fn tier5_gap16_accrual_all_14_daycounts_bus252_recheck_multi_period_lag_and_ex_c
             days_before_coupon: 6,
             calendar_id: Some("gblo".into()),
         }),
-        frequency: None,
     };
     let cum_val = assert_accrual_bit_exact(&multi_ex_sched, &cfg_gblo_ex, d(2025, Month::June, 10));
     assert!(

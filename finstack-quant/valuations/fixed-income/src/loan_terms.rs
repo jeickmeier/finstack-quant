@@ -30,6 +30,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use finstack_quant_cashflows::builder::PrincipalEventSpec;
+use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
@@ -344,6 +346,31 @@ pub struct PrincipalPosting {
     /// Signed change in outstanding principal, in the loan currency:
     /// negative for a repayment, positive for a capitalization.
     pub delta: Money,
+}
+
+impl PrincipalPosting {
+    /// Classification of the zero-cash balance change. An external
+    /// capitalization increases principal without booking coupon PIK again.
+    #[must_use]
+    pub fn get_kind(&self) -> CFKind {
+        if self.delta.amount_decimal() > Decimal::ZERO {
+            CFKind::Notional
+        } else {
+            CFKind::PrePayment
+        }
+    }
+
+    pub(crate) fn principal_event(&self) -> PrincipalEventSpec {
+        PrincipalEventSpec {
+            settlement_cash: Some(Money::zero(self.delta.currency())),
+            ..PrincipalEventSpec::new(
+                self.effective_date,
+                self.effective_date,
+                self.delta,
+                self.get_kind(),
+            )
+        }
+    }
 }
 
 /// A scheduled draw `{date, amount}` on a committed facility.

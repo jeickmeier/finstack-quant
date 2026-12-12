@@ -44,7 +44,7 @@ fn principal_events_after_maturity_rejected() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            cash: Some(draw),
+            settlement_cash: Some(draw.checked_neg()),
             ..PrincipalEventSpec::new(post_maturity, post_maturity, draw, CFKind::Notional)
         });
 
@@ -79,7 +79,7 @@ fn principal_events_at_maturity_accepted() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            cash: Some(draw),
+            settlement_cash: Some(draw.checked_neg()),
             ..PrincipalEventSpec::new(maturity, maturity, draw, CFKind::Notional)
         });
 
@@ -109,7 +109,7 @@ fn principal_events_before_issue_included_and_adjusts_outstanding() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            cash: Some(draw),
+            settlement_cash: Some(draw.checked_neg()),
             ..PrincipalEventSpec::new(pre_issue, pre_issue, draw, CFKind::Notional)
         });
 
@@ -155,7 +155,7 @@ fn principal_events_at_issue_accepted() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            cash: Some(draw),
+            settlement_cash: Some(draw.checked_neg()),
             ..PrincipalEventSpec::new(issue, issue, draw, CFKind::Notional)
         });
 
@@ -196,7 +196,7 @@ fn prepayment_order_applies_identically_before_on_and_after_issue() {
                 .add_principal_event(PrincipalEventSpec {
                     application_order: Some(order),
                     cap_to_outstanding: true,
-                    cash: Some(usd(30)),
+                    settlement_cash: Some(usd(30)),
                     ..PrincipalEventSpec::new(date, date, usd(-20), CFKind::PrePayment)
                 })
                 .build(None)
@@ -243,7 +243,7 @@ fn principal_events_currency_mismatch_rejected() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            cash: Some(eur_draw),
+            settlement_cash: Some(eur_draw.checked_neg()),
             ..PrincipalEventSpec::new(mid_date, mid_date, eur_draw, CFKind::Notional)
         });
 
@@ -269,7 +269,7 @@ fn principal_event_delta_cash_currency_mismatch_rejected() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            cash: Some(eur_cash),
+            settlement_cash: Some(eur_cash),
             ..PrincipalEventSpec::new(mid_date, mid_date, usd_delta, CFKind::Notional)
         });
 
@@ -300,11 +300,11 @@ fn multiple_principal_events_same_date_accepted() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            cash: Some(draw),
+            settlement_cash: Some(draw.checked_neg()),
             ..PrincipalEventSpec::new(mid_date, mid_date, draw, CFKind::Notional)
         })
         .add_principal_event(PrincipalEventSpec {
-            cash: Some(repay_cash),
+            settlement_cash: Some(repay_cash),
             ..PrincipalEventSpec::new(mid_date, mid_date, repay_delta, CFKind::Amortization)
         });
 
@@ -368,7 +368,7 @@ fn principal_event_draw_increases_outstanding() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            cash: Some(draw),
+            settlement_cash: Some(draw.checked_neg()),
             ..PrincipalEventSpec::new(mid_date, mid_date, draw, CFKind::Notional)
         });
 
@@ -443,7 +443,7 @@ fn principal_event_repay_effect_on_outstanding() {
     assert_eq!(
         mid_flows[0].get_amount().amount(),
         300_000.0,
-        "cash: None should default to -delta for Amortization events"
+        "settlement_cash: None should default to -delta for Amortization events"
     );
 
     // Outstanding should decrease by 300k
@@ -462,7 +462,7 @@ fn principal_event_repay_effect_on_outstanding() {
 }
 
 #[test]
-fn principal_event_emitted_cashflow_sign_follows_kind() {
+fn principal_event_preserves_explicit_signed_cash() {
     let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
     let draw_date = Date::from_calendar_date(2025, Month::April, 15).unwrap();
@@ -474,7 +474,9 @@ fn principal_event_emitted_cashflow_sign_follows_kind() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            cash: Some(Money::new(100_000.0, Currency::USD).expect("valid money fixture")),
+            settlement_cash: Some(
+                Money::new(-100_000.0, Currency::USD).expect("valid money fixture"),
+            ),
             ..PrincipalEventSpec::new(
                 draw_date,
                 draw_date,
@@ -483,7 +485,9 @@ fn principal_event_emitted_cashflow_sign_follows_kind() {
             )
         })
         .add_principal_event(PrincipalEventSpec {
-            cash: Some(Money::new(50_000.0, Currency::USD).expect("valid money fixture")),
+            settlement_cash: Some(
+                Money::new(50_000.0, Currency::USD).expect("valid money fixture"),
+            ),
             ..PrincipalEventSpec::new(
                 repay_date,
                 repay_date,
@@ -799,6 +803,155 @@ fn weekend_maturity_redemption_matches_final_coupon_date() {
 }
 
 // Principal Event Sign Conventions
+
+#[test]
+fn capped_repayments_resolve_signed_cash_on_both_sides_of_issue() {
+    use time::macros::date;
+
+    let usd = |amount: i64| Money::from((amount, Currency::USD));
+    let issue = date!(2025 - 01 - 15);
+    let maturity = date!(2026 - 01 - 15);
+    for date in [date!(2025 - 01 - 14), issue, date!(2025 - 06 - 15)] {
+        let pay = date.next_day().unwrap().next_day().unwrap();
+        for kind in [
+            CFKind::RevolvingRepayment,
+            CFKind::Amortization,
+            CFKind::PrePayment,
+        ] {
+            for (cash, expected) in [(None, 100), (Some(160), 100), (Some(80), 80), (Some(0), 0)] {
+                let event = PrincipalEventSpec {
+                    cap_to_outstanding: true,
+                    settlement_cash: cash.map(usd),
+                    ..PrincipalEventSpec::new(date, pay, usd(-150), kind)
+                };
+                let schedule = CashFlowSchedule::builder()
+                    .principal(usd(100), issue, maturity)
+                    .add_principal_event(event.clone())
+                    .add_principal_event(event)
+                    .build(None)
+                    .unwrap();
+                let mut rows = schedule
+                    .get_flows()
+                    .iter()
+                    .filter(|row| row.get_kind() == kind);
+                let row = rows.next().expect("repayment");
+                assert_eq!(row.get_balance_date(), Some(date));
+                assert_eq!(row.get_date(), pay);
+                assert_eq!(row.get_principal_delta(), Some(usd(-100)));
+                assert_eq!(row.get_amount(), usd(expected));
+                assert!(
+                    rows.next().is_none(),
+                    "the second sweep has no balance left"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn capped_events_share_the_balance_after_uncapped_changes_in_input_order() {
+    use time::macros::date;
+
+    let usd = |amount: i64| Money::from((amount, Currency::USD));
+    let date = date!(2025 - 06 - 15);
+    let capped = |kind| PrincipalEventSpec {
+        cap_to_outstanding: true,
+        ..PrincipalEventSpec::new(date, date, usd(-90), kind)
+    };
+    let schedule = CashFlowSchedule::builder()
+        .principal(usd(100), date!(2025 - 01 - 15), date!(2026 - 01 - 15))
+        .add_principal_event(capped(CFKind::RevolvingRepayment))
+        .add_principal_event(capped(CFKind::PrePayment))
+        .add_principal_event(PrincipalEventSpec::new(
+            date,
+            date,
+            usd(-30),
+            CFKind::Amortization,
+        ))
+        .add_principal_event(PrincipalEventSpec::new(
+            date,
+            date,
+            usd(40),
+            CFKind::RevolvingDraw,
+        ))
+        .build(None)
+        .unwrap();
+    for (kind, expected) in [
+        (CFKind::RevolvingDraw, -40),
+        (CFKind::Amortization, 30),
+        (CFKind::RevolvingRepayment, 90),
+        (CFKind::PrePayment, 20),
+    ] {
+        let flow = schedule
+            .get_flows()
+            .iter()
+            .find(|f| f.get_kind() == kind)
+            .unwrap();
+        assert_eq!(flow.get_amount(), usd(expected));
+        assert_eq!(flow.get_principal_delta(), Some(usd(-expected)));
+    }
+}
+
+#[test]
+fn principal_event_rejects_invalid_kinds_and_signs_before_capping() {
+    use time::macros::date;
+
+    let usd = |amount: i64| Money::from((amount, Currency::USD));
+    let date = date!(2025 - 06 - 15);
+    for (kind, delta, cash) in [
+        (CFKind::PrePayment, 50, None),
+        (CFKind::RevolvingRepayment, 50, None),
+        (CFKind::RevolvingDraw, -50, None),
+        (CFKind::Pik, -50, None),
+        (CFKind::DefaultedNotional, 50, None),
+        (CFKind::Fee, 50, None),
+        (CFKind::Notional, 50, Some(50)),
+        (CFKind::RevolvingRepayment, -50, Some(-50)),
+        (CFKind::Pik, 50, Some(-50)),
+        (CFKind::DefaultedNotional, -50, Some(50)),
+    ] {
+        let result = CashFlowSchedule::builder()
+            .principal(usd(0), date!(2025 - 01 - 15), date!(2026 - 01 - 15))
+            .add_principal_event(PrincipalEventSpec {
+                settlement_cash: cash.map(usd),
+                cap_to_outstanding: true,
+                ..PrincipalEventSpec::new(date, date, usd(delta), kind)
+            })
+            .build(None);
+        assert!(result.is_err(), "invalid {kind} accepted");
+    }
+}
+
+#[test]
+fn signed_cash_only_exchanges_are_independent_of_noncash_movements() {
+    use time::macros::date;
+
+    let usd = |amount: i64| Money::from((amount, Currency::USD));
+    let date = date!(2025 - 06 - 15);
+    let maturity = date!(2026 - 01 - 15);
+    let mut builder = CashFlowSchedule::builder();
+    let _ = builder
+        .principal(usd(100), date!(2025 - 01 - 15), maturity)
+        .add_principal_event(PrincipalEventSpec::new(date, date, usd(10), CFKind::Pik))
+        .add_principal_event(PrincipalEventSpec::new(
+            date,
+            date,
+            usd(-5),
+            CFKind::DefaultedNotional,
+        ));
+    for amount in [-98, 110] {
+        let _ = builder.add_principal_event(PrincipalEventSpec {
+            settlement_cash: Some(usd(amount)),
+            ..PrincipalEventSpec::new(date, date, usd(0), CFKind::Notional)
+        });
+    }
+    let schedule = builder.build(None).unwrap();
+    let flows = schedule.dated_flows().unwrap();
+    assert!(flows.contains(&(date, usd(-98))));
+    assert!(flows.contains(&(date, usd(110))));
+    assert!(flows.contains(&(maturity, usd(105))));
+    assert_eq!(flows.len(), 4);
+}
 
 #[test]
 fn amortization_event_with_positive_delta_rejected() {

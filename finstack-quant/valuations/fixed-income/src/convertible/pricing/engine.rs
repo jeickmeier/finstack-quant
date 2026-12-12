@@ -977,7 +977,7 @@ pub fn calculate_accrued_interest(
     let settle = settlement_date(bond, as_of)?;
 
     let schedule = build_convertible_schedule(bond, market)?;
-    Ok(accrual_index(bond, &schedule)?.accrued_at(settle)?.amount())
+    Ok(accrual_index(&schedule)?.accrued_at(settle)?.amount())
 }
 
 /// Reusable coupon-accrual state for a convertible's schedule.
@@ -985,16 +985,11 @@ pub fn calculate_accrued_interest(
 /// Accrual is linear, excludes PIK, and has no ex-coupon window; queries do
 /// not apply settlement lag.
 pub(super) fn accrual_index(
-    bond: &ConvertibleBond,
     schedule: &CashFlowSchedule,
 ) -> Result<finstack_quant_cashflows::accrual::AccrualIndex> {
-    let frequency = Some(bond.cashflow_spec.frequency());
     finstack_quant_cashflows::accrual::AccrualIndex::build(
         schedule,
-        &finstack_quant_cashflows::accrual::AccrualConfig {
-            ex_coupon: None,
-            frequency,
-        },
+        &finstack_quant_cashflows::accrual::AccrualConfig::default(),
     )
 }
 

@@ -363,6 +363,8 @@ class VolCube:
 
         Raises
         ------
+        TypeError
+            If *exp_idx* or *tenor_idx* is boolean or lacks a valid integer index.
         ValueError
             If an index is outside the grid (checked by Rust ``VolCube``).
         """
@@ -386,6 +388,8 @@ class VolCube:
 
         Raises
         ------
+        TypeError
+            If *exp_idx* or *tenor_idx* is boolean or lacks a valid integer index.
         ValueError
             If an index is outside the grid (checked by Rust ``VolCube``).
         """

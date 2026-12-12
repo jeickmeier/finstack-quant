@@ -55,6 +55,8 @@ class Rate:
     ------
     ValueError
         If *value* is not finite or the string cannot be parsed.
+    TypeError
+        If *value* is boolean, complex or neither a real number nor a quote string.
 
     Examples
     --------
@@ -83,7 +85,7 @@ class Rate:
         ValueError
             If *value* is not finite or the string cannot be parsed.
         TypeError
-            If *value* is neither a number nor a string.
+            If *value* is boolean, complex or neither a real number nor a quote string.
         """
         ...
 
