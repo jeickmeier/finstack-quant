@@ -190,14 +190,14 @@
       "sha256": "1adf00efd556b0e6ed4413a3f4ea82df0a4a56850925ecf2523f3fda668162a7"
     },
     {
-      "path": "finstack-quant/statements-analytics/src/analysis/checks/mappings.rs",
+      "path": "finstack-quant/statements-analytics/src/analysis/checks/policy.rs",
       "classification": "algorithm",
       "records": [
         "STATEMENTS-ANALYTICS-CREDIT-01",
         "STATEMENTS-ANALYTICS-CREDIT-07"
       ],
-      "reason": "Typed node mappings, material input defaults and all_nodes collection used to select plausibility/data-quality coverage.",
-      "sha256": "c9379528194b06857ca3cdda0e5b367f0e1127a3b9a93a5b6afb157f780ba544"
+      "reason": "Suite policies (dated openings, warning thresholds, comparison policy) and the standard taxonomy ids the suites read; no node mapping.",
+      "sha256": "71d25f68fee5584460281ff40dafc2561588a3aa8d3c31dd42d6f2ce2d89a5b3"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/mod.rs",
