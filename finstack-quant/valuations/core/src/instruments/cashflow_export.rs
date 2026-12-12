@@ -1216,8 +1216,7 @@ mod tests {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((-200_i64, Currency::USD)))
-        .with_principal_date(end)
+        .with_principal(Money::from((-200_i64, Currency::USD)), end)
         .build()
         .expect("notional flow");
         let corrupt = CashFlowSchedule::from_flows(

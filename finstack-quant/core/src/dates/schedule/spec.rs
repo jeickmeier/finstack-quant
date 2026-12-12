@@ -1,6 +1,5 @@
 //! Serializable schedule specification.
 
-use super::generation::BuilderInternal;
 use super::*;
 use crate::dates::{BusinessDayConvention, Date, Tenor};
 
@@ -62,7 +61,7 @@ pub struct ScheduleSpec {
     pub calendar_id: Option<String>,
     /// Business days after each adjusted period end for the payment date.
     pub payment_lag_days: i32,
-    /// T-minus business days from each period's raw start for the fixing
+    /// T-minus business days from each period's adjusted start for the fixing
     /// date, or `None` for no fixing series.
     pub fixing_lag_business_days: Option<i32>,
 }
@@ -117,7 +116,7 @@ impl ScheduleSpec {
         if self.start >= self.end {
             return Err(crate::InputError::InvalidDateRange.into());
         }
-        BuilderInternal::from(self).check_grid_anchor()?;
+        self.check_grid_anchor()?;
         for lag in [self.payment_lag_days]
             .into_iter()
             .chain(self.fixing_lag_business_days)

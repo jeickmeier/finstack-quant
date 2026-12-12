@@ -3641,7 +3641,7 @@
           "description": "FX delta-vol surface.",
           "properties": {
             "atm_vols": {
-              "description": "ATM delta-neutral straddle vols per expiry.",
+              "description": "Positive ATM delta-neutral-straddle volatilities per expiry (decimal).",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -3649,7 +3649,7 @@
               "type": "array"
             },
             "bf_10d": {
-              "description": "Optional 10-delta arithmetic smile butterfly per expiry.",
+              "description": "Optional 10-delta arithmetic smile butterflies per expiry; must be paired with `rr_10d`.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -3660,7 +3660,7 @@
               ]
             },
             "bf_25d": {
-              "description": "25-delta arithmetic smile butterfly per expiry.",
+              "description": "25-delta arithmetic smile butterflies per expiry (decimal).",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -3668,7 +3668,7 @@
               "type": "array"
             },
             "expiries": {
-              "description": "Expiry times in years.",
+              "description": "Strictly increasing positive expiry times in years.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -3685,11 +3685,11 @@
                 }
               ],
               "default": null,
-              "description": "Optional volatility clock translating calendar expiry dates to `expiries`."
+              "description": "Optional volatility clock translating calendar expiry dates into numeric expiry times."
             },
             "id": {
               "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-              "description": "Surface identifier."
+              "description": "Unique non-empty surface identifier."
             },
             "kind": {
               "const": "fx_vol_surface",
@@ -3697,10 +3697,10 @@
             },
             "pair": {
               "$ref": "#/$defs/CurrencyPair",
-              "description": "Currency pair (`base/quote`) matching quoted FX forward orientation."
+              "description": "Currency pair (`base/quote`) whose forward is expressed in quote units per base unit."
             },
             "rr_10d": {
-              "description": "Optional 10-delta risk reversal per expiry.",
+              "description": "Optional 10-delta risk reversals per expiry; must be paired with `bf_10d`.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -3711,7 +3711,7 @@
               ]
             },
             "rr_25d": {
-              "description": "25-delta risk reversal per expiry.",
+              "description": "25-delta risk reversals per expiry (`sigma_call - sigma_put`, decimal).",
               "items": {
                 "format": "double",
                 "type": "number"

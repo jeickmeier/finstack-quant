@@ -33,8 +33,7 @@ fn tied_custom_coupon_intervals_choose_shorter_frequency() {
     flows.push({
         let cash = Money::from((1000_i64, Currency::USD));
         CashFlowParams::new(dates[2], None, cash, CFKind::Notional, 0.0, None)
-            .with_principal_delta(cash.checked_neg())
-            .with_principal_date(dates[2])
+            .with_principal(cash.checked_neg(), dates[2])
             .build()
             .expect("valid cashflow")
     });

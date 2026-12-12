@@ -160,6 +160,7 @@ class VolSurface:
             If ``id`` is blank, ``vol`` is non-finite or negative, a label is
             unknown, or ``quote_type`` is ``"shifted_black_lognormal"``.
         TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
             If ``secondary_axis`` or ``quote_type`` is missing or not a string.
 
         Examples

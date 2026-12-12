@@ -34,6 +34,7 @@ mod conventions;
 mod matrix;
 mod provider;
 mod providers;
+mod store;
 mod types;
 
 pub use conventions::{FxPairConvention, invert_fx_rate};

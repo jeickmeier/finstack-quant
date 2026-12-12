@@ -63,8 +63,7 @@ fn emit_principal_repayment(
     let cash = movement.checked_neg();
     new_flows.push(
         CashFlowParams::new(payment_date, None, cash, CFKind::Amortization, 0.0, None)
-            .with_principal_delta(movement)
-            .with_principal_date(d)
+            .with_principal(movement, d)
             .build()?,
     );
     *outstanding = closing.amount_decimal();
@@ -206,8 +205,7 @@ fn apply_negative_amortization(
         summary.year_fraction.unwrap_or(0.0),
         summary.effective_rate,
     )
-    .with_principal_delta(capitalized)
-    .with_principal_date(d);
+    .with_principal(capitalized, d);
     if let Some(accrual) = &summary.last_accrual {
         params = params.with_accrual(accrual.clone());
     }

@@ -1,6 +1,5 @@
 //! Validated construction.
 
-use super::generation::BuilderInternal;
 use super::*;
 use crate::dates::{BusinessDayConvention, Date, DateExt, HolidayCalendar, Tenor, adjust};
 
@@ -240,16 +239,16 @@ impl ScheduleBuilder {
         self
     }
 
-    /// Set a T-minus fixing lag from each period's unadjusted accrual start.
+    /// Set a T-minus fixing lag from each period's adjusted reset date.
     ///
-    /// The fixing date is `accrual_start` minus `lag` business days. A lag of
-    /// zero stores the accrual start itself. A positive lag requires a
-    /// calendar from [`adjust_with`](Self::adjust_with).
+    /// The payment convention adjusts the accrual start before the fixing
+    /// lag is subtracted. A zero lag keeps that reset date. A positive lag
+    /// requires a calendar from [`adjust_with`](Self::adjust_with).
     ///
     /// # Arguments
     ///
-    /// * `lag` - Non-negative business-day lookback from each period's accrual
-    ///   start. Negative values are rejected at [`build`](Self::build).
+    /// * `lag` - Non-negative business-day lookback from each period's reset
+    ///   date. Negative values are rejected at [`build`](Self::build).
     #[must_use]
     pub fn fixing_lag_business_days(mut self, lag: i32) -> Self {
         self.fixing_lag_business_days = Some(lag);
@@ -316,27 +315,7 @@ impl ScheduleBuilder {
     /// stub, grid, payment convention), or the [`ScheduleSpec::validate`]
     /// error for an inconsistent combination.
     pub fn to_spec(&self) -> crate::Result<ScheduleSpec> {
-        let (Some(frequency), Some(stub), Some(grid), Some(business_day_convention)) = (
-            self.frequency,
-            self.stub,
-            self.grid,
-            self.business_day_convention,
-        ) else {
-            return Err(self.missing_choices_error());
-        };
-        let spec = ScheduleSpec {
-            start: self.start,
-            end: self.end,
-            frequency,
-            stub,
-            grid,
-            business_day_convention,
-            calendar_id: self.calendar_id.clone(),
-            payment_lag_days: self.payment_lag_days,
-            fixing_lag_business_days: self.fixing_lag_business_days,
-        };
-        spec.validate()?;
-        Ok(spec)
+        self.clone().into_spec()
     }
 
     fn missing_choices_error(&self) -> crate::Error {
@@ -414,7 +393,7 @@ fn build_spec(spec: &ScheduleSpec) -> crate::Result<Schedule> {
         .map(calendar_by_id_strict)
         .transpose()?;
 
-    let dates = BuilderInternal::from(spec).generate()?;
+    let dates = spec.generate_dates()?;
 
     let (payment_dates, fixing_dates) = build_payment_and_fixing_dates(
         &dates,

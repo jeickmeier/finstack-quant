@@ -666,8 +666,7 @@ fn materialize_sculpted_direct(
                 0.0,
                 None,
             )
-            .with_principal_delta(Money::zero(ccy))
-            .with_principal_date(request.issue_date)
+            .with_principal(Money::zero(ccy), request.issue_date)
             .build()?,
         );
     }
@@ -767,8 +766,7 @@ fn materialize_sculpted_direct(
             let cash = movement.checked_neg();
             final_flows.push(
                 CashFlowParams::new(p.payment_date, None, cash, CFKind::Amortization, 0.0, None)
-                    .with_principal_delta(movement)
-                    .with_principal_date(p.accrual_end)
+                    .with_principal(movement, p.accrual_end)
                     .build()?,
             );
             (cash.amount_decimal(), closing_money.amount_decimal())
@@ -819,8 +817,7 @@ fn materialize_sculpted_direct(
                 0.0,
                 None,
             )
-            .with_principal_delta(cash.checked_neg())
-            .with_principal_date(probe.redemption_effective_date)
+            .with_principal(cash.checked_neg(), probe.redemption_effective_date)
             .build()?,
         );
     }

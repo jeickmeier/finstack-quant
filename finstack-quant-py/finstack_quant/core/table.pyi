@@ -394,7 +394,9 @@ class LabeledSeries:
     ``len(s)``, ``keys()``, ``values()``, ``items()``), iteration over labels,
     NumPy conversion via :meth:`to_numpy`, host DataFrame/Series conversion via
     :meth:`to_pandas` / :meth:`to_polars` / :meth:`to_arrow`, and the Arrow
-    PyCapsule protocol.
+    PyCapsule protocol. Ordered exports preserve duplicate labels. Looking
+    up a repeated label or converting a series with duplicates to a mapping
+    or JSON raises ``ValueError``. Missing labels raise ``KeyError`` on indexing.
 
     Parameters
     ----------
@@ -510,9 +512,10 @@ class LabeledSeries:
             Associated value (or ``None`` if stored as null) when present,
             otherwise ``default``.
 
-        Notes
-        -----
-        This method does not raise.
+        Raises
+        ------
+        ValueError
+            The requested label occurs more than once.
         """
         ...
 
@@ -555,9 +558,10 @@ class LabeledSeries:
         dict[str, float | int | None]
             Mapping from index label to stored scalar or ``None``.
 
-        Notes
-        -----
-        This method does not raise.
+        Raises
+        ------
+        ValueError
+            A label occurs more than once and a mapping would lose rows.
         """
         ...
 

@@ -109,8 +109,7 @@ fn tier5_gap06_canonical_sort_large_cycle_permutation_bce_and_level4_to_10_ties(
             if j % 2 == 1 {
                 let p_params =
                     CashFlowParams::new(tie_dt, None, usd_dec(amt), CFKind::Notional, 0.0, None)
-                        .with_principal_delta(usd_dec(amounts[j % amounts.len()]))
-                        .with_principal_date(tie_dt);
+                        .with_principal(usd_dec(amounts[j % amounts.len()]), tie_dt);
                 base_flows.push(p_params.build().expect("principal tie flow"));
             }
         }
@@ -236,18 +235,15 @@ fn tier5_gap07_non_monotonic_balance_date_fallbacks_and_backward_cursor_reset() 
     let non_mono = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(mar1, None, usd_i(100), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_i(-100))
-                .with_principal_date(jun1)
+                .with_principal(usd_i(-100), jun1)
                 .build()
                 .expect("f0"),
             CashFlowParams::new(apr1, None, usd_i(-200), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_i(200))
-                .with_principal_date(feb1)
+                .with_principal(usd_i(200), feb1)
                 .build()
                 .expect("f1"),
             CashFlowParams::new(apr20, None, usd_i(40), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_i(-40))
-                .with_principal_date(apr15)
+                .with_principal(usd_i(-40), apr15)
                 .build()
                 .expect("f2"),
             CashFlowParams::new(may1, None, usd_i(5), CFKind::Fee, 0.0, None)
@@ -330,28 +326,23 @@ fn tier5_gap07_non_monotonic_balance_date_fallbacks_and_backward_cursor_reset() 
     let non_mono_intraday_neg = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(mar1, None, usd_i(100), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_i(-100))
-                .with_principal_date(jun1)
+                .with_principal(usd_i(-100), jun1)
                 .build()
                 .expect("g0"),
             CashFlowParams::new(apr1, None, usd_i(-200), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_i(200))
-                .with_principal_date(feb1)
+                .with_principal(usd_i(200), feb1)
                 .build()
                 .expect("g1"),
             CashFlowParams::new(apr15, None, usd_i(300), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_i(-300))
-                .with_principal_date(apr15)
+                .with_principal(usd_i(-300), apr15)
                 .build()
                 .expect("g2 amort"),
             CashFlowParams::new(apr15, None, usd_i(0), CFKind::Pik, 0.0, None)
-                .with_principal_delta(usd_i(300))
-                .with_principal_date(apr15)
+                .with_principal(usd_i(300), apr15)
                 .build()
                 .expect("g3 pik"),
             CashFlowParams::new(jul1, None, usd_i(50), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_i(-50))
-                .with_principal_date(jul1)
+                .with_principal(usd_i(-50), jul1)
                 .build()
                 .expect("g4"),
         ],
@@ -388,13 +379,11 @@ fn tier5_gap07_non_monotonic_balance_date_fallbacks_and_backward_cursor_reset() 
     let mono = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(feb1, None, usd_i(100), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_i(-100))
-                .with_principal_date(feb1)
+                .with_principal(usd_i(-100), feb1)
                 .build()
                 .expect("m0"),
             CashFlowParams::new(apr1, None, usd_i(100), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_i(-100))
-                .with_principal_date(apr1)
+                .with_principal(usd_i(-100), apr1)
                 .build()
                 .expect("m1"),
             CashFlowParams::new(may1, None, usd_i(5), CFKind::Fee, 0.0, None)
@@ -448,8 +437,7 @@ fn tier5_gap08_validate_parts_precedence_funding_flag_and_true_i128_overflow_rep
                 0.0,
                 None,
             )
-            .with_principal_delta(usd_i(-500))
-            .with_principal_date(d(2025, Month::June, 1))
+            .with_principal(usd_i(-500), d(2025, Month::June, 1))
             .build()
             .expect("over-amort"),
         ],
@@ -528,8 +516,7 @@ fn tier5_gap08_validate_parts_precedence_funding_flag_and_true_i128_overflow_rep
             0.0,
             None,
         )
-        .with_principal_delta(usd_i(500))
-        .with_principal_date(d(2025, Month::March, 1))
+        .with_principal(usd_i(500), d(2025, Month::March, 1))
         .build()
         .expect("draw");
         let ok_sched = CashFlowSchedule::from_flows(
@@ -552,13 +539,11 @@ fn tier5_gap08_validate_parts_precedence_funding_flag_and_true_i128_overflow_rep
     let ovf_sched = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(dt, None, usd_i(0), CFKind::Pik, 0.0, None)
-                .with_principal_delta(usd_dec(one_e_neg28))
-                .with_principal_date(dt)
+                .with_principal(usd_dec(one_e_neg28), dt)
                 .build()
                 .expect("pik 1e-28"),
             CashFlowParams::new(dt, None, usd_dec(one_e28), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_dec(-one_e28))
-                .with_principal_date(dt)
+                .with_principal(usd_dec(-one_e28), dt)
                 .build()
                 .expect("notional -1e28"),
         ],

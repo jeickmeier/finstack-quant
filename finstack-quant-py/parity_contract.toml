@@ -1973,12 +1973,9 @@ names = [
 # (fixed vocabulary); `wasm_only` lists WASM keys with no Python twin.
 # ===========================================================================
 [parity]
-# Host coercion of numeric inputs is not a parity gap. Python/PyO3 accepts
-# `bool` and `numpy.bool_` as 1.0/0.0 in `float` scalars and sequences. WASM
-# checks strings, booleans, integers, numbers and array elements at the
-# boundary (`finstack-quant-wasm/src/utils/input.rs`) and accepts only a
-# JavaScript `number` where Rust takes `f64` (booleans throw). NaN/Infinity
-# pass through both hosts; Rust validates finiteness and ranges for both.
+# Core real-valued arguments reject Python bool, numpy.bool_ and JavaScript
+# booleans, including sequence elements. Other namespaces can still use PyO3
+# numeric coercion. Rust validates finiteness and ranges after conversion.
 # `literal` is a member-only reason: the member only constructs or rebuilds a
 # plain data value, and in WASM the TypeScript object or string literal of the
 # class's schema-generated type is its twin. It may be used only on a class

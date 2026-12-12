@@ -129,15 +129,20 @@ fn build_fx_delta_fixture() -> (FxDeltaVolSurface, Vec<f64>, Vec<f64>) {
     let bf_10d = [
         0.0040, 0.0045, 0.0050, 0.0056, 0.0062, 0.0068, 0.0074, 0.0080,
     ];
-    let surface = FxDeltaVolSurface::builder("EURUSD-DELTA", pair)
-        .expiries(&expiries)
-        .atm_vols(&atm_vols)
-        .rr_25d(&rr_25d)
-        .bf_25d(&bf_25d)
-        .rr_10d(&rr_10d)
-        .bf_10d(&bf_10d)
-        .build()
-        .expect("valid FX delta vol surface");
+    let surface = FxDeltaVolSurface::from_params(
+        finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+            id: "EURUSD-DELTA".into(),
+            pair,
+            expiries: expiries.to_vec(),
+            atm_vols: atm_vols.to_vec(),
+            rr_25d: rr_25d.to_vec(),
+            bf_25d: bf_25d.to_vec(),
+            rr_10d: Some(rr_10d.to_vec()),
+            bf_10d: Some(bf_10d.to_vec()),
+            expiry_clock: None,
+        },
+    )
+    .expect("valid FX delta vol surface");
     let delivery_forwards: Vec<f64> = expiries
         .iter()
         .map(|&t| 1.10 * ((0.03_f64 - 0.01_f64) * t).exp())

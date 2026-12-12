@@ -1076,8 +1076,8 @@ mod tests {
                     0.0,
                     None,
                 )
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(
+                .with_principal(
+                    cash.checked_neg(),
                     Date::from_calendar_date(2025, Month::February, 15).expect("valid date"),
                 )
                 .build()
@@ -1154,8 +1154,7 @@ mod tests {
             flows.push({
                 let cash = Money::from((100_000_i64, Currency::USD));
                 CashFlowParams::new(q_start(q), None, cash, CFKind::Amortization, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(q_start(q))
+                    .with_principal(cash.checked_neg(), q_start(q))
                     .build()
                     .expect("valid cashflow")
             });
@@ -1282,10 +1281,10 @@ mod tests {
                 {
                     let cash = Money::from((-1_000_000_i64, Currency::USD));
                     CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
-                        .with_principal_delta(finstack_quant_core::money::Money::zero(
-                            cash.currency(),
-                        ))
-                        .with_principal_date(issue)
+                        .with_principal(
+                            finstack_quant_core::money::Money::zero(cash.currency()),
+                            issue,
+                        )
                         .build()
                         .expect("valid cashflow")
                 },
@@ -1312,8 +1311,7 @@ mod tests {
                 {
                     let cash = Money::from((100_000_i64, Currency::USD));
                     CashFlowParams::new(start, None, cash, CFKind::Amortization, 0.0, None)
-                        .with_principal_delta(cash.checked_neg())
-                        .with_principal_date(start)
+                        .with_principal(cash.checked_neg(), start)
                         .build()
                         .expect("valid cashflow")
                 },

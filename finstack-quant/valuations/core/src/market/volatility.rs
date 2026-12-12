@@ -82,13 +82,20 @@ mod tests {
 
     fn test_fx_delta_surface(id: &str) -> FxDeltaVolSurface {
         let pair = CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid pair");
-        FxDeltaVolSurface::builder(id, pair)
-            .expiries(&[0.25, 1.0])
-            .atm_vols(&[0.08, 0.09])
-            .rr_25d(&[0.01, 0.012])
-            .bf_25d(&[0.005, 0.006])
-            .build()
-            .expect("valid fx delta surface")
+        FxDeltaVolSurface::from_params(
+            finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: id.into(),
+                pair,
+                expiries: vec![0.25, 1.0],
+                atm_vols: vec![0.08, 0.09],
+                rr_25d: vec![0.01, 0.012],
+                bf_25d: vec![0.005, 0.006],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: None,
+            },
+        )
+        .expect("valid fx delta surface")
     }
 
     fn test_cube(id: &str) -> VolCube {

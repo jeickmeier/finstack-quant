@@ -1,6 +1,7 @@
 //! Price curve bindings.
 
-use finstack_quant_core::market_data::term_structures::PriceCurve;
+use crate::bindings::dataframe_utils::real;
+use finstack_quant_core::market_data::term_structures::{PriceCurve, PriceCurveConventions};
 
 use std::sync::Arc;
 
@@ -58,17 +59,20 @@ impl PyPriceCurve {
         let kind = options.required("kind", parse_option)?;
         options.finish()?;
         let points = dated_values_from_py(&points)?;
-        PriceCurve::builder(id)
-            .base_date(py_to_date(base_date)?)
-            .dated_points(points)
-            .kind(kind)
-            .day_count(source.day_count)
-            .calendar_id_opt(source.calendar_id)
-            .interp(source.interp)
-            .extrapolation(source.extrapolation)
-            .build()
-            .map(|curve| Self::from_inner(Arc::new(curve)))
-            .map_err(core_to_py)
+        PriceCurve::from_dates(
+            id,
+            py_to_date(base_date)?,
+            &points,
+            PriceCurveConventions {
+                kind,
+                day_count: source.day_count,
+                calendar_id: source.calendar_id,
+                interp: source.interp,
+                extrapolation: source.extrapolation,
+            },
+        )
+        .map(|curve| Self::from_inner(Arc::new(curve)))
+        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.__init__")]
@@ -101,7 +105,7 @@ impl PyPriceCurve {
     }
 
     #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.bump_parallel_pct")]
-    fn bump_parallel_pct(&self, pct: f64) -> PyResult<Self> {
+    fn bump_parallel_pct(&self, #[pyo3(from_py_with = real)] pct: f64) -> PyResult<Self> {
         self.inner
             .bump_parallel_pct(pct)
             .map(|curve| Self::from_inner(Arc::new(curve)))

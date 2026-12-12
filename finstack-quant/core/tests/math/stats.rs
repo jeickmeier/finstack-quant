@@ -120,3 +120,27 @@ fn realized_variance_ohlc_rejects_mismatched_lengths() {
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn regression_covariance_cancellation() {
+    let x = [2.0_f64.powi(54), 0., 1.];
+    let y = [0., 1., -1.];
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        assert_eq!(
+            covariance(&order.map(|i| x[i]), &order.map(|i| y[i])).unwrap(),
+            Some(-0.5)
+        );
+    }
+    assert_eq!(covariance(&[1., 2., 3.], &[1., 0., 1.]).unwrap(), Some(0.));
+    assert_eq!(covariance(&[1.], &[2.]).unwrap(), None);
+    for limit in [f64::MAX, f64::MIN_POSITIVE] {
+        assert!(covariance(&[0., limit], &[0., limit]).is_err());
+    }
+}

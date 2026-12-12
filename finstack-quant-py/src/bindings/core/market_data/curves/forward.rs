@@ -1,5 +1,6 @@
 //! Forward curve bindings.
 
+use crate::bindings::dataframe_utils::real;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 
 use std::sync::Arc;
@@ -115,7 +116,7 @@ impl PyForwardCurve {
     fn from_zero_rates(
         id: &str,
         base_date: &Bound<'_, PyAny>,
-        points: Vec<(f64, f64)>,
+        points: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
         compounding: &Bound<'_, PyAny>,
         day_count: &Bound<'_, PyAny>,
         interp: &str,
@@ -124,7 +125,7 @@ impl PyForwardCurve {
         ForwardCurve::from_zero_rates(
             id,
             py_to_date(base_date)?,
-            &points,
+            &extract_knots(points)?,
             extract_compounding(compounding)?,
             extract_day_count(day_count)?,
             interp.parse::<InterpStyle>().map_err(core_to_py)?,
@@ -187,7 +188,12 @@ impl PyForwardCurve {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.forward", "ForwardCurve.rate_between")]
     #[pyo3(text_signature = "($self, t1, t2, accrual_year_fraction)")]
-    fn rate_between(&self, t1: f64, t2: f64, accrual_year_fraction: f64) -> PyResult<f64> {
+    fn rate_between(
+        &self,
+        #[pyo3(from_py_with = real)] t1: f64,
+        #[pyo3(from_py_with = real)] t2: f64,
+        #[pyo3(from_py_with = real)] accrual_year_fraction: f64,
+    ) -> PyResult<f64> {
         self.inner
             .rate_between(t1, t2, accrual_year_fraction)
             .map_err(core_to_py)
@@ -199,7 +205,7 @@ impl PyForwardCurve {
         &self,
         start: &Bound<'_, PyAny>,
         end: &Bound<'_, PyAny>,
-        accrual_year_fraction: f64,
+        #[pyo3(from_py_with = real)] accrual_year_fraction: f64,
     ) -> PyResult<f64> {
         self.inner
             .rate_between_dates(py_to_date(start)?, py_to_date(end)?, accrual_year_fraction)
@@ -208,7 +214,7 @@ impl PyForwardCurve {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.forward", "ForwardCurve.instantaneous_forward")]
     #[pyo3(text_signature = "($self, t)")]
-    fn instantaneous_forward(&self, t: f64) -> PyResult<f64> {
+    fn instantaneous_forward(&self, #[pyo3(from_py_with = real)] t: f64) -> PyResult<f64> {
         self.inner.instantaneous_forward(t).map_err(core_to_py)
     }
 }

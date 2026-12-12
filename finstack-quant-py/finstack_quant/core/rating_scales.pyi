@@ -63,6 +63,8 @@ class RatingLevel:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If *name* is blank or reserved, a score is non-finite or outside
             ``[0, 100]``, or *score* is below *min_score*.
@@ -356,6 +358,8 @@ class ScorecardScale:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If *score* is non-finite or outside ``[0, 100]``.
         """

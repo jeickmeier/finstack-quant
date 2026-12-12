@@ -4540,6 +4540,7 @@
           "items": {
             "$ref": "#/$defs/DateWire"
           },
+          "minItems": 3,
           "type": "array"
         },
         "projected_index_rate": {

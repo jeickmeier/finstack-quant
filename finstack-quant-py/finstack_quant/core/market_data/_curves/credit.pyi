@@ -119,6 +119,8 @@ class BaseCorrelationCurve:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If the detachment is non-finite or outside ``[0, 100]``.
 
@@ -355,6 +357,7 @@ class CreditIndexData:
             without ``issuer_curves``), or the weights lie outside ``[0, 1]``, do not
             cover every issuer or do not sum to ``1.0``.
         TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
             If ``issuer_curves`` values are not :class:`HazardCurve` objects.
 
         Examples

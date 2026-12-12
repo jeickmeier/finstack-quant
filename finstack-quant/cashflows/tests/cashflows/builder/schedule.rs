@@ -657,8 +657,7 @@ fn outstanding_by_date_includes_prepayment() {
         vec![{
             let cash = Money::new(250.0, Currency::USD).expect("valid money fixture");
             CashFlowParams::new(prepay_date, None, cash, CFKind::PrePayment, 0.0, None)
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(prepay_date)
+                .with_principal(cash.checked_neg(), prepay_date)
                 .build()
                 .expect("valid cashflow")
         }],
@@ -696,8 +695,10 @@ fn outstanding_by_date_includes_defaulted_notional() {
                 0.0,
                 None,
             )
-            .with_principal_delta(Money::new(-300.0, Currency::USD).expect("valid money fixture"))
-            .with_principal_date(default_date)
+            .with_principal(
+                Money::new(-300.0, Currency::USD).expect("valid money fixture"),
+                default_date,
+            )
             .build()
             .expect("valid cashflow"),
             CashFlowParams::new(
@@ -774,8 +775,7 @@ fn outstanding_by_date_replays_explicit_deltas_without_an_issue_date() {
         vec![{
             let cash = Money::new(250.0, Currency::USD).expect("valid money fixture");
             CashFlowParams::new(prepay_date, None, cash, CFKind::PrePayment, 0.0, None)
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(prepay_date)
+                .with_principal(cash.checked_neg(), prepay_date)
                 .build()
                 .expect("valid cashflow")
         }],

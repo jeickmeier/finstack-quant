@@ -273,6 +273,8 @@ class CashFlowAccrual:
         ----------
         json : str
             Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+            Omit ``nominal_dates`` unless supplying at least three ordered ICMA
+            boundaries. An empty array or JSON null is invalid.
 
         Returns
         -------
@@ -359,6 +361,8 @@ class CashFlowAccrual:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         KeyError
             If ``day_count`` is ``DayCount.BUS_252`` and ``context.calendar_id``
             names an unknown holiday calendar.
@@ -499,6 +503,8 @@ class CashFlow:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If *kind* is a string that does not match a known label, a date
             cannot be parsed, or the row is invalid: a non-finite or negative

@@ -199,6 +199,8 @@ class ToleranceConfig:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If the supplied epsilon is non-finite or not strictly positive.
 

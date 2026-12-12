@@ -530,6 +530,10 @@ test('cashflow accrual slices preserve the original coupon period', () => {
     context: { calendar_id: 'weekends_only', end_is_termination_date: false },
   };
   const slice = { ...parent, start: '2025-04-01' };
+  for (const nominal_dates of [null, [], [parent.start], [parent.start, slice.start, parent.end]]) {
+    assert.throws(() => core.cashFlowAccrualWithCouponPeriod({ ...slice, nominal_dates }, parent));
+    assert.throws(() => core.cashFlowAccrualWithCouponPeriod(slice, { ...parent, nominal_dates }));
+  }
   const quoted = core.cashFlowAccrualWithCouponPeriod(slice, parent);
   assert.equal(quoted.start, '2025-04-01');
   assert.equal(quoted.coupon_period.start, '2025-01-01');
@@ -787,5 +791,24 @@ test('buildCashflowSchedule and buildCashflowScheduleJson accept asOf cutoff ove
     }
   } finally {
     market.free();
+  }
+});
+
+test('nominal ICMA dates are validated on slices and their parent periods', () => {
+  const dates = ['2025-01-15', '2025-07-15', '2026-01-15'];
+  const parent = {
+    start: dates[0],
+    end: '2025-10-15',
+    day_count: 'act_act_isma',
+    context: { frequency: { count: 6, unit: 'months' }, end_is_termination_date: true },
+    nominal_dates: dates,
+  };
+  const slice = { ...parent, start: '2025-03-15' };
+  const quoted = core.cashFlowAccrualWithCouponPeriod(slice, parent);
+  assert.deepEqual(quoted.nominal_dates, dates);
+  assert.deepEqual(quoted.coupon_period.nominal_dates, dates);
+  for (const nominal_dates of [null, [], dates.slice(0, 2), [dates[0], dates[2], dates[1]]]) {
+    assert.throws(() => core.cashFlowAccrualWithCouponPeriod({ ...slice, nominal_dates }, parent));
+    assert.throws(() => core.cashFlowAccrualWithCouponPeriod(slice, { ...parent, nominal_dates }));
   }
 });

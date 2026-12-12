@@ -20,25 +20,37 @@ fn build_surface_3pt(
     rr_25d: &[f64],
     bf_25d: &[f64],
 ) -> FxDeltaVolSurface {
-    FxDeltaVolSurface::builder(id, eurusd_pair())
-        .expiries(expiries)
-        .atm_vols(atm_vols)
-        .rr_25d(rr_25d)
-        .bf_25d(bf_25d)
-        .build()
-        .expect("3-point FX delta surface must validate")
+    FxDeltaVolSurface::from_params(
+        finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+            id: id.into(),
+            pair: eurusd_pair(),
+            expiries: expiries.to_vec(),
+            atm_vols: atm_vols.to_vec(),
+            rr_25d: rr_25d.to_vec(),
+            bf_25d: bf_25d.to_vec(),
+            rr_10d: None,
+            bf_10d: None,
+            expiry_clock: None,
+        },
+    )
+    .expect("3-point FX delta surface must validate")
 }
 
 fn delta_surface_5pt() -> FxDeltaVolSurface {
-    FxDeltaVolSurface::builder("EURUSD-VOL", eurusd_pair())
-        .expiries(&[0.5, 1.0])
-        .atm_vols(&[0.10, 0.11])
-        .rr_25d(&[0.01, 0.015])
-        .bf_25d(&[0.002, 0.003])
-        .rr_10d(&[0.02, 0.028])
-        .bf_10d(&[0.004, 0.006])
-        .build()
-        .expect("5-point FX delta surface must validate")
+    FxDeltaVolSurface::from_params(
+        finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+            id: "EURUSD-VOL".into(),
+            pair: eurusd_pair(),
+            expiries: vec![0.5, 1.0],
+            atm_vols: vec![0.10, 0.11],
+            rr_25d: vec![0.01, 0.015],
+            bf_25d: vec![0.002, 0.003],
+            rr_10d: Some(vec![0.02, 0.028]),
+            bf_10d: Some(vec![0.004, 0.006]),
+            expiry_clock: None,
+        },
+    )
+    .expect("5-point FX delta surface must validate")
 }
 
 #[test]

@@ -162,8 +162,7 @@ impl<'a> CashflowEngine<'a> {
     pub(super) fn notional_flow(date: Date, cash: Money) -> Result<CashFlow> {
         // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
         CashFlowParams::new(date, None, cash, CFKind::Notional, 0.0, None)
-            .with_principal_delta(cash.checked_neg())
-            .with_principal_date(date)
+            .with_principal(cash.checked_neg(), date)
             .build()
     }
 
@@ -190,8 +189,7 @@ impl<'a> CashflowEngine<'a> {
         };
         flows.push(
             CashFlowParams::new(row_date, None, cash, CFKind::Notional, 0.0, None)
-                .with_principal_delta(drawn.checked_neg())
-                .with_principal_date(terminal.accrual_end)
+                .with_principal(drawn.checked_neg(), terminal.accrual_end)
                 .build()?,
         );
         Ok(())

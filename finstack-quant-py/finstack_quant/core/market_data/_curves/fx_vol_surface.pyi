@@ -68,7 +68,8 @@ class FxDeltaVolSurface:
             Unique surface identifier.
         pair : str or tuple[Currency | str, Currency | str]
             Distinct currency pair (for example ``"EUR/USD"``, ``"EURUSD"``, or
-            ``(Currency.EUR, Currency.USD)``) defining base/quote order.
+            ``(Currency.EUR, Currency.USD)``) defining base/quote order. Surrounding
+            whitespace is invalid in either representation.
         expiries : Sequence[float]
             Strictly increasing positive expiry times in years.
         atm_vols : Sequence[float]

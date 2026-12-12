@@ -68,8 +68,7 @@ fn add_pik_flow_if_nonzero(
                 accrual_factor,
                 rate,
             )
-            .with_principal_delta(Money::from_decimal(pik_amt, ccy))
-            .with_principal_date(date)
+            .with_principal(Money::from_decimal(pik_amt, ccy), date)
             .with_accrual(accrual)
             .build()?,
         );
@@ -1068,8 +1067,10 @@ fn push_float_cash_and_pik(
             flow.year_fraction,
             Some(flow.all_in_rate),
         )
-        .with_principal_delta(Money::from_decimal(flow.pik_dec, ctx.ccy))
-        .with_principal_date(flow.parent_accrual_end);
+        .with_principal(
+            Money::from_decimal(flow.pik_dec, ctx.ccy),
+            flow.parent_accrual_end,
+        );
         if let Some(a) = accrual_slot.take() {
             params = params.with_accrual(a);
         }

@@ -244,8 +244,7 @@ fn tier5_gap10_to_table_byte_exact_wire_encoding_all_variants_and_escapes() {
                 0.0,
                 None,
             )
-            .with_principal_delta(money_dec(dec_val, Currency::EUR))
-            .with_principal_date(dt)
+            .with_principal(money_dec(dec_val, Currency::EUR), dt)
             .build()
             .expect("dec delta flow"),
         );
@@ -283,7 +282,7 @@ fn tier5_gap10_to_table_byte_exact_wire_encoding_all_variants_and_escapes() {
             } else {
                 usd_i(1 + i as i64)
             };
-            params = params.with_principal_delta(delta).with_principal_date(dt);
+            params = params.with_principal(delta, dt);
         }
         flows.push(params.build().expect("kind flow"));
     }

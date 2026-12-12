@@ -654,3 +654,10 @@ test('namespace results match their published result types', () => {
 
   typecheck(declarations);
 });
+
+test('portfolio materialization keeps the imported FX pair bound to its own currency', () => {
+  const { $defs } = schema.get('portfolio_materialization.schema.json', 'bundled');
+  assert.equal($defs.CompositeSpec.properties.fx01_pair.anyOf[0].$ref, '#/$defs/FxPair_');
+  assert.equal($defs.FxPair_.properties.base.$ref, '#/$defs/Currency_');
+  assert.equal($defs.FxPair.properties.base.$ref, '#/$defs/Currency');
+});

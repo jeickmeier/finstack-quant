@@ -141,6 +141,10 @@ def test_insert_discount_with_projection_sets_and_clears_the_role() -> None:
     market = MarketContext().insert_discount_with_projection(curve, link)
     assert sorted(market.curve_ids()) == ["OIS", "PROJ"]
     assert json.loads(market.to_json())["overnight_projections"] == {"OIS": link}
+    before = market.to_json()
+    with pytest.raises(TypeError):
+        market.insert_discount_with_projection(curve)  # type: ignore[call-arg]
+    assert market.to_json() == before
     market.insert_discount_with_projection(curve, None)
     assert market.curve_ids() == ["OIS"]
     assert not json.loads(market.to_json()).get("overnight_projections")

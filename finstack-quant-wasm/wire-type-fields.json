@@ -2160,6 +2160,16 @@
   "DatedFlowJson": ["amount", "date"],
   "DatedMetrics": ["date", "metrics"],
   "DatedOpening": ["date", "value"],
+  "DatedPriceCurveOptions": [
+    "baseDate",
+    "calendarId",
+    "dayCount",
+    "extrapolation",
+    "id",
+    "interp",
+    "kind",
+    "points"
+  ],
   "DatedSeries": ["dates", "value_column", "values"],
   "DayCount": [],
   "DayCountContextState": [

@@ -693,8 +693,12 @@ pub fn covariance(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
         return Ok(Some(0.0));
     };
     let p = paired_scaled_moments(x, y, (fx, mdx, ox), (fy, mdy, oy))?;
-    if p.cp_z == 0.0 {
-        return Ok(Some(0.0));
+    // A shifted product can cancel completely even for a nonzero covariance.
+    let denom = p.ss_zx.sqrt() * p.ss_zy.sqrt();
+    if !denom.is_finite() || denom <= 0.0 || p.cp_z.abs() <= f64::EPSILON.sqrt() * denom {
+        let sum = super::exact::exact_pair(x, y)?.sxy;
+        return super::exact::rational_to_f64(&(sum / num_bigint::BigInt::from(x.len() - 1)))
+            .map(Some);
     }
     let raw = p.cp_z / (x.len() - 1) as f64;
     let Some(exp_sum) = p.exp_x.checked_add(p.exp_y) else {

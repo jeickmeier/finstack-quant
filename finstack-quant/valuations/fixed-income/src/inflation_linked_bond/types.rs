@@ -475,8 +475,7 @@ impl InflationLinkedBond {
                     0.0,
                     None,
                 )
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(self.principal_payment_date()?)
+                .with_principal(cash.checked_neg(), self.principal_payment_date()?)
                 .build()?
             });
         }
@@ -934,8 +933,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationLinkedBond {
                     0.0,
                     None,
                 )
-                .with_principal_delta(self.notional.checked_neg())
-                .with_principal_date(principal_date)
+                .with_principal(self.notional.checked_neg(), principal_date)
                 .build()?
             });
         }

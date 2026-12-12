@@ -349,6 +349,15 @@ pub(crate) fn extract_real_f64(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<
     })
 }
 
+/// PyO3 scalar converter. PyO3 attaches the argument name to conversion errors.
+pub(crate) fn real(obj: &Bound<'_, PyAny>) -> PyResult<f64> {
+    extract_real_f64(obj, "value")
+}
+
+pub(crate) fn optional_real(obj: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
+    (!obj.is_none()).then(|| real(obj)).transpose()
+}
+
 /// Get a sequence iterator without silently iterating text or mapping keys.
 pub(crate) fn observation_iter<'py>(
     obj: &Bound<'py, PyAny>,

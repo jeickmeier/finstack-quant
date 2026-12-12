@@ -309,6 +309,7 @@ def realized_variance(
     RuntimeError
         If the annualized variance is outside the representable range.
     TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         If a series is not one-dimensional or contains values that cannot
         be converted to float.
 
@@ -372,6 +373,7 @@ def realized_variance_ohlc(
         If the four series differ in length, *method* is unknown, prices
         are invalid, the preceding close is missing or inappropriate, or *annualization_factor* is not positive.
     TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         If a series is not one-dimensional or contains values that cannot
         be converted to float.
 
@@ -591,6 +593,7 @@ def expected_shortfall(data: SeriesInput, confidence: float) -> float:
     Raises
     ------
     TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         If the observations cannot be read as a one-dimensional numeric series.
     ValueError
         If the confidence is out of range, or the sample is empty or non-finite.
@@ -626,6 +629,7 @@ def quantile(data: SeriesInput, q: float) -> float | None:
     Raises
     ------
     TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         If ``data`` is not a one-dimensional numeric sequence or contains
         values that cannot be converted to float, or ``q`` cannot be
         converted to float.

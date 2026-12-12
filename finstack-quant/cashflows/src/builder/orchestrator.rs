@@ -152,8 +152,10 @@ pub(super) fn apply_principal_event(
             0.0,
             None,
         )
-        .with_principal_delta(Money::from_decimal(eff_delta, event.delta.currency()))
-        .with_principal_date(event.date)
+        .with_principal(
+            Money::from_decimal(eff_delta, event.delta.currency()),
+            event.date,
+        )
         .build()?,
     );
     *outstanding = outstanding.checked_add(eff_delta).ok_or_else(|| {
@@ -423,8 +425,7 @@ pub(super) fn initialize_build_state(
                 0.0,
                 None,
             )
-            .with_principal_delta(Money::zero(notional.initial.currency()))
-            .with_principal_date(issue)
+            .with_principal(Money::zero(notional.initial.currency()), issue)
             .build()?,
         );
     }

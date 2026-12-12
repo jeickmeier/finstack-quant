@@ -597,15 +597,19 @@ fn semantic_restore_fixture() -> MarketContextState {
     let fx_delta_vol = {
         use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
         use finstack_quant_core::money::fx::CurrencyPair;
-        FxDeltaVolSurface::builder(
-            "EURUSD-DELTA-VOL",
-            CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid currency pair"),
+        FxDeltaVolSurface::from_params(
+            finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "EURUSD-DELTA-VOL".into(),
+                pair: CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid currency pair"),
+                expiries: vec![1.0],
+                atm_vols: vec![0.08],
+                rr_25d: vec![0.01],
+                bf_25d: vec![0.005],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: None,
+            },
         )
-        .expiries(&[1.0])
-        .atm_vols(&[0.08])
-        .rr_25d(&[0.01])
-        .bf_25d(&[0.005])
-        .build()
         .expect("FX delta vol surface")
     };
     let vol_cube = VolCube::from_grid(
@@ -1502,15 +1506,19 @@ fn forward_variance_curve_rejects_invalid_values_on_deserialize() {
 fn sample_fx_delta_surface() -> finstack_quant_core::market_data::surfaces::FxDeltaVolSurface {
     use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
     use finstack_quant_core::money::fx::CurrencyPair;
-    FxDeltaVolSurface::builder(
-        "EURUSD-DELTA-VOL",
-        CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+    FxDeltaVolSurface::from_params(
+        finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+            id: "EURUSD-DELTA-VOL".into(),
+            pair: CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+            expiries: vec![0.25, 0.5, 1.0],
+            atm_vols: vec![0.08, 0.085, 0.09],
+            rr_25d: vec![0.01, 0.012, 0.015],
+            bf_25d: vec![0.005, 0.006, 0.007],
+            rr_10d: None,
+            bf_10d: None,
+            expiry_clock: None,
+        },
     )
-    .expiries(&[0.25, 0.5, 1.0])
-    .atm_vols(&[0.08, 0.085, 0.09])
-    .rr_25d(&[0.01, 0.012, 0.015])
-    .bf_25d(&[0.005, 0.006, 0.007])
-    .build()
     .unwrap()
 }
 
@@ -1536,17 +1544,19 @@ fn fx_delta_vol_surface_rejects_invalid_data_on_deserialize() {
 fn fx_delta_vol_surface_requires_paired_wings_on_deserialize() {
     use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
     use finstack_quant_core::money::fx::CurrencyPair;
-    let surface = FxDeltaVolSurface::builder(
-        "EURUSD",
-        CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+    let surface = FxDeltaVolSurface::from_params(
+        finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+            id: "EURUSD".into(),
+            pair: CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+            expiries: vec![1.0],
+            atm_vols: vec![0.1],
+            rr_25d: vec![0.01],
+            bf_25d: vec![0.005],
+            rr_10d: Some(vec![0.02]),
+            bf_10d: Some(vec![0.01]),
+            expiry_clock: None,
+        },
     )
-    .expiries(&[1.0])
-    .atm_vols(&[0.1])
-    .rr_25d(&[0.01])
-    .bf_25d(&[0.005])
-    .rr_10d(&[0.02])
-    .bf_10d(&[0.01])
-    .build()
     .unwrap();
     let json = serde_json::to_value(&surface).unwrap();
     assert!(serde_json::from_value::<FxDeltaVolSurface>(json.clone()).is_ok());
@@ -1625,16 +1635,19 @@ fn fx_delta_vol_surface_requires_pair_and_roundtrips_clock() {
         DayCountContextState::default(),
     )
     .unwrap();
-    let with_clock = FxDeltaVolSurface::builder(
-        "EURUSD-CLOCK",
-        CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+    let with_clock = FxDeltaVolSurface::from_params(
+        finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+            id: "EURUSD-CLOCK".into(),
+            pair: CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+            expiries: vec![1.0],
+            atm_vols: vec![0.09],
+            rr_25d: vec![0.01],
+            bf_25d: vec![0.005],
+            rr_10d: None,
+            bf_10d: None,
+            expiry_clock: Some(clock.clone()),
+        },
     )
-    .expiries(&[1.0])
-    .atm_vols(&[0.09])
-    .rr_25d(&[0.01])
-    .bf_25d(&[0.005])
-    .expiry_clock(clock.clone())
-    .build()
     .unwrap();
     let encoded = serde_json::to_value(&with_clock).unwrap();
     let decoded: FxDeltaVolSurface = serde_json::from_value(encoded).unwrap();

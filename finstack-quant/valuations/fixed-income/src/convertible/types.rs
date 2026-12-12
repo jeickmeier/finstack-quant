@@ -944,8 +944,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
                         0.0,
                         None,
                     )
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(claim.delivery_date)
+                    .with_principal(cash.checked_neg(), claim.delivery_date)
                     .build()?
                 }]
             } else {

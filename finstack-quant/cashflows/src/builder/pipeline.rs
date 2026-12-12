@@ -354,8 +354,7 @@ impl CompiledCashFlowPlan {
                     0.0,
                     None,
                 )
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(d)
+                .with_principal(cash.checked_neg(), d)
                 .build()?,
             );
             state.outstanding = Decimal::ZERO;

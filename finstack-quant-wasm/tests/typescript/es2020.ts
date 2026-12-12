@@ -294,3 +294,35 @@ const rebuiltPosition = new portfolio.Position(
 );
 heldDeposit.free();
 rebuiltPosition.free();
+
+const month = core.Tenor.parse('1M');
+month.addToDate(0, null, 'unadjusted');
+month.toYearsWithContext(0, core.DayCount.act360(), null, 'unadjusted');
+// @ts-expect-error An explicit convention is required.
+month.addToDate(0, null);
+// @ts-expect-error An explicit convention is required.
+month.toYearsWithContext(0, core.DayCount.act360(), null);
+const discountSource = core.DiscountCurve.flat('D', '2025-01-02', 0.04, 'act_365f');
+discountSource.zeroRate(1, core.compoundingPeriodic(2));
+const projectionMarket = new core.MarketContext();
+projectionMarket.insertDiscountWithProjection(discountSource, null);
+// @ts-expect-error Only explicit null clears a projection.
+projectionMarket.insertDiscountWithProjection(discountSource);
+core.PriceCurve.fromDates({
+  id: 'P',
+  baseDate: '2025-01-02',
+  points: [
+    ['2025-01-02', 1],
+    ['2025-02-03', 2],
+  ],
+  kind: 'price',
+  dayCount: 'bus_252',
+  calendarId: 'nyse',
+  interp: 'linear',
+  extrapolation: 'flat',
+});
+
+// @ts-expect-error Dated curves require one named options object.
+core.PriceCurve.fromDates('P', '2025-01-02', [], 'price', 'act_365f', 'linear', 'flat');
+// @ts-expect-error The typed periodic frequency is numeric.
+discountSource.zeroRate(1, { periodic: '2' });

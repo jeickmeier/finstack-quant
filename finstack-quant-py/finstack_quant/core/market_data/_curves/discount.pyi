@@ -437,6 +437,8 @@ class DiscountCurve:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If the interval is empty, reversed or non-finite.
         """

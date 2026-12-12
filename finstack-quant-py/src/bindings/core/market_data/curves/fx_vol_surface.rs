@@ -61,7 +61,7 @@ impl PyFxDeltaVolSurface {
         use finstack_quant_core::types::CurveId;
 
         let parsed_pair = if let Ok(s) = pair.extract::<String>() {
-            s.trim().parse().map_err(core_to_py)?
+            s.parse().map_err(core_to_py)?
         } else if let Ok(items) = pair.extract::<Vec<Bound<'_, PyAny>>>() {
             if items.len() != 2 {
                 return Err(crate::errors::value_error(

@@ -1,5 +1,6 @@
 //! Base-correlation curve and credit index data bindings.
 
+use crate::bindings::dataframe_utils::real;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -50,7 +51,7 @@ impl PyBaseCorrelationCurve {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "BaseCorrelationCurve.get_correlation")]
     #[pyo3(text_signature = "($self, detachment_pct)")]
-    fn get_correlation(&self, detachment_pct: f64) -> PyResult<f64> {
+    fn get_correlation(&self, #[pyo3(from_py_with = real)] detachment_pct: f64) -> PyResult<f64> {
         self.inner
             .get_correlation(detachment_pct)
             .map_err(core_to_py)
@@ -114,12 +115,12 @@ impl PyCreditIndexData {
     #[pyo3(signature = (num_constituents, recovery_rate, index_credit_curve, base_correlation_curve, *, issuer_curves=None, issuer_recovery_rates=None, issuer_weights=None))]
     fn new(
         num_constituents: u16,
-        recovery_rate: f64,
+        #[pyo3(from_py_with = real)] recovery_rate: f64,
         index_credit_curve: &PyHazardCurve,
         base_correlation_curve: &PyBaseCorrelationCurve,
         issuer_curves: Option<BTreeMap<String, PyRef<'_, PyHazardCurve>>>,
-        issuer_recovery_rates: Option<BTreeMap<String, f64>>,
-        issuer_weights: Option<BTreeMap<String, f64>>,
+        issuer_recovery_rates: Option<BTreeMap<String, Bound<'_, PyAny>>>,
+        issuer_weights: Option<BTreeMap<String, Bound<'_, PyAny>>>,
     ) -> PyResult<Self> {
         let mut builder = CreditIndexData::builder()
             .num_constituents(num_constituents)
@@ -134,10 +135,10 @@ impl PyCreditIndexData {
             );
         }
         if let Some(rates) = issuer_recovery_rates {
-            builder = builder.issuer_recovery_rates(rates);
+            builder = builder.issuer_recovery_rates(extract_issuer_values(rates)?);
         }
         if let Some(weights) = issuer_weights {
-            builder = builder.issuer_weights(weights);
+            builder = builder.issuer_weights(extract_issuer_values(weights)?);
         }
         let data = builder.build().map_err(core_to_py)?;
         Ok(Self {
@@ -209,3 +210,12 @@ serde_getters!(
             correlation_bindings = &s.inner.correlation_bindings();
         }
 );
+
+fn extract_issuer_values(
+    values: BTreeMap<String, Bound<'_, PyAny>>,
+) -> PyResult<BTreeMap<String, f64>> {
+    values
+        .into_iter()
+        .map(|(id, value)| Ok((id, real(&value)?)))
+        .collect()
+}

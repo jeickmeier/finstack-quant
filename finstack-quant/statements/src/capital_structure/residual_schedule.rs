@@ -101,8 +101,7 @@ pub(crate) fn rebuild_from_adjustments(
                 ))
             })?;
         flows[index] = CashFlowParams::new(close, None, zero, CFKind::PrePayment, 0.0, None)
-            .with_principal_delta(posting.delta)
-            .with_principal_date(close)
+            .with_principal(posting.delta, close)
             .build()?;
         moved[index] = true;
     }

@@ -239,13 +239,13 @@ declare module './pkg/finstack_quant_wasm.js' {
      * * `projection` - `{ index_id, projection_curve_id }`: the exact overnight
      *   fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:`
      *   prefix) and the forward-curve id under which the projection derived
-     *   from `curve` is published; `null` or omitted removes the curve's
+     *   from `curve` is published; `null` removes the curve's
      *   projection and its derived forward curve. Unknown keys are rejected.
      *
      * @param curve - Discount curve stored under its own id, replacing any discount curve with that id.
-     * @param projection - `{ index_id, projection_curve_id }`: the exact overnight fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:` prefix) and the forward-curve id under which the projection derived from `curve` is published; `null` or omitted removes the projection and its derived forward curve. Unknown keys are rejected.
+     * @param projection - `{ index_id, projection_curve_id }`: the exact overnight fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:` prefix) and the forward-curve id under which the projection derived from `curve` is published; `null` removes the projection and its derived forward curve. Unknown keys are rejected.
      * @returns This context, updated in place, so calls can be chained.
-     * @throws `TypeError` (kind `invalid_type`) if `projection` is not a plain object or JSON string; `FinstackError` (kind `validation`) if `projection` is malformed, its `index_id` is empty or carries the `FIXING:` prefix, its `projection_curve_id` names another existing curve, it disagrees with the overnight role in `curve`'s calibration recipe, or the insert invalidates a bound credit index. The context is unchanged on error.
+     * @throws `TypeError` (kind `invalid_type`) if projection is omitted or is neither null, a plain object nor a JSON string; `FinstackError` (kind `validation`) if `projection` is malformed, its `index_id` is empty or carries the `FIXING:` prefix, its `projection_curve_id` names another existing curve, it disagrees with the overnight role in `curve`'s calibration recipe, or the insert invalidates a bound credit index. The context is unchanged on error.
      * @example
      * ```typescript
      * import init, { core } from "finstack-quant-wasm";
@@ -258,7 +258,7 @@ declare module './pkg/finstack_quant_wasm.js' {
      * console.log(market.curveIds()); // ["OIS"]
      * ```
      */
-    insertDiscountWithProjection(curve: DiscountCurve, projection?: OvernightProjection | string | null): this;
+    insertDiscountWithProjection(curve: DiscountCurve, projection: OvernightProjection | string | null): this;
     /**
      * Store historical observations under a contractual fixing identifier.
      *

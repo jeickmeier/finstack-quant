@@ -18,12 +18,18 @@ fn eurusd() -> CurrencyPair {
 
 #[test]
 fn rejects_quotes_with_non_positive_implied_wing_volatilities() {
-    let err = FxDeltaVolSurface::builder("EURUSD-VOL", eurusd())
-        .expiries(&[0.25, 1.0])
-        .atm_vols(&[0.08, 0.08])
-        .rr_25d(&[0.0, 0.0])
-        .bf_25d(&[-0.09, -0.02])
-        .build()
+    let err =
+        FxDeltaVolSurface::from_params(crate::market_data::surfaces::FxDeltaVolSurfaceParams {
+            id: "EURUSD-VOL".into(),
+            pair: eurusd(),
+            expiries: vec![0.25, 1.0],
+            atm_vols: vec![0.08, 0.08],
+            rr_25d: vec![0.0, 0.0],
+            bf_25d: vec![-0.09, -0.02],
+            rr_10d: None,
+            bf_10d: None,
+            expiry_clock: None,
+        })
         .expect_err("negative implied 25d wing vol should be rejected");
     assert!(matches!(
         err,
@@ -39,13 +45,18 @@ fn exposes_explicit_quote_delta_atm_butterfly_pair_and_clock_conventions() {
         DayCountContextState::default(),
     )
     .expect("clock");
-    let surface = FxDeltaVolSurface::builder("EURUSD-VOL", eurusd())
-        .expiries(&[0.25, 1.0])
-        .atm_vols(&[0.08, 0.09])
-        .rr_25d(&[0.01, 0.015])
-        .bf_25d(&[0.005, 0.007])
-        .expiry_clock(clock.clone())
-        .build()
+    let surface =
+        FxDeltaVolSurface::from_params(crate::market_data::surfaces::FxDeltaVolSurfaceParams {
+            id: "EURUSD-VOL".into(),
+            pair: eurusd(),
+            expiries: vec![0.25, 1.0],
+            atm_vols: vec![0.08, 0.09],
+            rr_25d: vec![0.01, 0.015],
+            bf_25d: vec![0.005, 0.007],
+            rr_10d: None,
+            bf_10d: None,
+            expiry_clock: Some(clock.clone()),
+        })
         .expect("valid FX delta vol surface");
 
     assert_eq!(surface.pair(), eurusd());

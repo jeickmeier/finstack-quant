@@ -1249,8 +1249,7 @@ mod slice2_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((-150_000_i64, Currency::USD)))
-        .with_principal_date(overpay_date)
+        .with_principal(Money::from((-150_000_i64, Currency::USD)), overpay_date)
         .build()
         .unwrap();
 
@@ -1633,8 +1632,7 @@ mod slice3_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((-150_i64, Currency::USD)))
-        .with_principal_date(d1)
+        .with_principal(Money::from((-150_i64, Currency::USD)), d1)
         .build()
         .unwrap();
         let subsequent_draw = CashFlowParams::new(
@@ -1645,8 +1643,7 @@ mod slice3_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((100_i64, Currency::USD)))
-        .with_principal_date(d2)
+        .with_principal(Money::from((100_i64, Currency::USD)), d2)
         .build()
         .unwrap();
         let error = CashFlowSchedule::from_flows(
@@ -1671,8 +1668,7 @@ mod slice3_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((-100_i64, Currency::EUR)))
-        .with_principal_date(d3)
+        .with_principal(Money::from((-100_i64, Currency::EUR)), d3)
         .build()
         .unwrap();
         let fx_usd = CashFlowParams::new(
@@ -1683,8 +1679,7 @@ mod slice3_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((-110_i64, Currency::USD)))
-        .with_principal_date(d3)
+        .with_principal(Money::from((-110_i64, Currency::USD)), d3)
         .build()
         .unwrap();
         let fx_src = StaticSource(
@@ -1717,8 +1712,7 @@ mod slice3_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((-100_i64, Currency::USD)))
-        .with_principal_date(d3)
+        .with_principal(Money::from((-100_i64, Currency::USD)), d3)
         .build()
         .unwrap();
         let tips_src = StaticSource(
@@ -1835,8 +1829,7 @@ mod slice5_regressions {
             1.0,
             Some(0.06),
         )
-        .with_principal_delta(Money::from((60_i64, Currency::USD)))
-        .with_principal_date(maturity)
+        .with_principal(Money::from((60_i64, Currency::USD)), maturity)
         .with_accrual(
             CashFlowAccrual::new(
                 issue,

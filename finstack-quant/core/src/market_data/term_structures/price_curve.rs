@@ -124,10 +124,6 @@ pub struct PriceCurve {
     day_count: DayCount,
     /// Resolved business-day calendar when required by the clock.
     calendar: Option<CurveCalendar>,
-    /// Knot times in **years** (strictly increasing and nonnegative).
-    knots: Box<[f64]>,
-    /// Forward prices at each knot.
-    prices: Box<[f64]>,
     /// Underlying interpolator.
     interp: Interp,
 }
@@ -159,9 +155,9 @@ struct RawPriceCurve {
 impl From<PriceCurve> for RawPriceCurve {
     fn from(curve: PriceCurve) -> Self {
         let knot_points: Vec<(f64, f64)> = curve
-            .knots
+            .knots()
             .iter()
-            .zip(curve.prices.iter())
+            .zip(curve.prices().iter())
             .map(|(&t, &price)| (t, price))
             .collect();
 
@@ -192,6 +188,21 @@ impl TryFrom<RawPriceCurve> for PriceCurve {
             .extrapolation(state.extrapolation)
             .build()
     }
+}
+
+/// Source conventions for converting dated price or volatility-index pillars.
+#[derive(Clone, Debug)]
+pub struct PriceCurveConventions {
+    /// Signed prices or nonnegative volatility-index points.
+    pub kind: PriceCurveKind,
+    /// Day count measuring pillar times from the base date.
+    pub day_count: DayCount,
+    /// Interpolation of native levels. Log-linear requires positive levels.
+    pub interp: InterpStyle,
+    /// Policy outside the pillar range.
+    pub extrapolation: ExtrapolationPolicy,
+    /// Registered calendar or joint identifier, required for Bus/252.
+    pub calendar_id: Option<String>,
 }
 
 impl PriceCurve {
@@ -227,7 +238,6 @@ impl PriceCurve {
             day_count: None,
             calendar_id: None,
             points: Vec::new(),
-            dated_points: None,
             style: None,
             extrapolation: None,
         }
@@ -240,12 +250,7 @@ impl PriceCurve {
     /// * `base_date` - Date at the origin of the curve's time axis.
     /// * `points` - Dated pillars ordered by increasing curve time, beginning
     ///   on or after the base date. Levels are in the curve's native quote unit.
-    /// * `kind` - Price allows signed levels under compatible interpolation;
-    ///   volatility index requires nonnegative levels.
-    /// * `day_count` - Explicit source clock. It must be usable without a holiday calendar;
-    ///   for calendar-dependent clocks, use [`Self::builder`] with [`PriceCurveBuilder::dated_points`].
-    /// * `interp` - Interpolation of levels. Log-linear requires positive levels.
-    /// * `extrapolation` - Policy before the first or after the last price pillar.
+    /// * `conventions` - Quote family, clock, interpolation and extrapolation.
     ///
     /// # Errors
     /// Rejects an unsupported clock, a malformed grid, or levels outside the
@@ -254,19 +259,23 @@ impl PriceCurve {
         id: impl Into<CurveId>,
         base_date: Date,
         points: &[(Date, f64)],
-        kind: PriceCurveKind,
-        day_count: DayCount,
-        interp: InterpStyle,
-        extrapolation: ExtrapolationPolicy,
+        conventions: PriceCurveConventions,
     ) -> crate::Result<Self> {
-        Self::builder(id)
-            .base_date(base_date)
-            .kind(kind)
-            .day_count(day_count)
-            .interp(interp)
-            .extrapolation(extrapolation)
-            .dated_points(points.iter().copied())
-            .build()
+        let id = id.into();
+        let calendar = validate_curve_clock(
+            "PriceCurve",
+            id.as_str(),
+            conventions.day_count,
+            conventions.calendar_id.as_deref(),
+        )?;
+        let knots = dated_points_to_knots(
+            "PriceCurve",
+            base_date,
+            points,
+            conventions.day_count,
+            calendar.as_ref(),
+        )?;
+        Self::from_knots(id, base_date, conventions, calendar, knots)
     }
 
     /// Forward price at time `t` (in years from base date).
@@ -347,13 +356,13 @@ impl PriceCurve {
     /// Raw knot times used to construct the curve.
     #[inline]
     pub fn knots(&self) -> &[f64] {
-        &self.knots
+        self.interp.knots()
     }
 
     /// Forward prices at each knot.
     #[inline]
     pub fn prices(&self) -> &[f64] {
-        &self.prices
+        self.interp.values()
     }
 
     /// Curve identifier.
@@ -384,14 +393,14 @@ impl PriceCurve {
     #[inline]
     #[must_use]
     pub fn len(&self) -> usize {
-        self.knots.len()
+        self.knots().len()
     }
 
     /// Returns `true` if the curve has no knot points.
     #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.knots.is_empty()
+        self.knots().is_empty()
     }
 
     /// Builder pre-populated with this curve's metadata (kind, base date,
@@ -456,7 +465,6 @@ pub struct PriceCurveBuilder {
     day_count: Option<DayCount>,
     calendar_id: Option<String>,
     points: Vec<(f64, f64)>,
-    dated_points: Option<Vec<(Date, f64)>>,
     style: Option<InterpStyle>,
     extrapolation: Option<ExtrapolationPolicy>,
 }
@@ -527,24 +535,6 @@ impl PriceCurveBuilder {
         self
     }
 
-    /// Supply dated pillar points `(date, forward_price)` mapped on the curve's clock.
-    ///
-    /// Mutually exclusive with [`Self::knots`]. Dates are converted to year fractions
-    /// from [`Self::base_date`] using [`Self::day_count`] and [`Self::calendar_id`]
-    /// during [`Self::build`].
-    ///
-    /// # Arguments
-    ///
-    /// * `pts` - Strictly increasing `(date, price)` pillars on or after the base
-    ///   date, with levels in the curve's native unit.
-    pub fn dated_points<I>(mut self, pts: I) -> Self
-    where
-        I: IntoIterator<Item = (Date, f64)>,
-    {
-        self.dated_points.get_or_insert_with(Vec::new).extend(pts);
-        self
-    }
-
     /// Select interpolation style for this curve.
     ///
     /// # Arguments
@@ -592,17 +582,37 @@ impl PriceCurveBuilder {
         let base = self
             .base
             .ok_or_else(|| crate::Error::Validation("PriceCurve requires base_date".to_string()))?;
-        let raw_points = match self.dated_points {
-            Some(dated) => {
-                if !self.points.is_empty() {
-                    return Err(crate::Error::Validation(
-                        "PriceCurve cannot specify both knots and dated_points".to_string(),
-                    ));
-                }
-                dated_points_to_knots("PriceCurve", base, &dated, day_count, calendar.as_ref())?
-            }
-            None => self.points,
-        };
+        PriceCurve::from_knots(
+            self.id,
+            base,
+            PriceCurveConventions {
+                kind,
+                day_count,
+                interp: style,
+                extrapolation,
+                calendar_id: self.calendar_id,
+            },
+            calendar,
+            self.points,
+        )
+    }
+}
+
+impl PriceCurve {
+    fn from_knots(
+        id: CurveId,
+        base: Date,
+        conventions: PriceCurveConventions,
+        calendar: Option<CurveCalendar>,
+        raw_points: Vec<(f64, f64)>,
+    ) -> crate::Result<Self> {
+        let PriceCurveConventions {
+            kind,
+            day_count,
+            interp: style,
+            extrapolation,
+            ..
+        } = conventions;
         let (kvec, pvec): (Vec<f64>, Vec<f64>) = raw_points.into_iter().unzip();
         crate::math::interp::validate_knots(&kvec)?;
 
@@ -631,16 +641,14 @@ impl PriceCurveBuilder {
                 "Discount-factor forward interpolation does not apply to price levels".to_string(),
             ));
         }
-        let interp = style.build_enum(knots.clone(), prices.clone(), extrapolation)?;
+        let interp = style.build_enum(knots, prices, extrapolation)?;
 
         Ok(PriceCurve {
-            id: self.id,
+            id,
             kind,
             base,
             day_count,
             calendar,
-            knots,
-            prices,
             interp,
         })
     }
@@ -703,7 +711,7 @@ impl Bumpable for PriceCurve {
         } else {
             0.0
         };
-        for (&time, &price) in self.knots.iter().zip(&self.prices) {
+        for (&time, &price) in self.knots().iter().zip(self.prices()) {
             let w = spec.bump_type.weight(time);
             supported |= w > 0.0;
             let candidate = if w == 0.0 || exact_f64_eq(spec.value, identity) {
@@ -1299,4 +1307,31 @@ mod tests {
         spec.units = BumpUnits::Percent;
         assert!(curve.apply_bump(spec).is_err());
     }
+}
+
+#[test]
+fn dated_price_curve_uses_calendar_clock() {
+    use time::macros::date;
+    let mut conventions = PriceCurveConventions {
+        kind: PriceCurveKind::Price,
+        day_count: DayCount::Bus252,
+        interp: InterpStyle::Linear,
+        extrapolation: ExtrapolationPolicy::Flat,
+        calendar_id: None,
+    };
+    let base = date!(2025 - 01 - 02);
+    let points = [(base, -1.), (date!(2025 - 02 - 03), 2.)];
+    assert!(PriceCurve::from_dates("WTI", base, &points, conventions.clone()).is_err());
+    conventions.calendar_id = Some("nyse".into());
+    let curve = PriceCurve::from_dates("WTI", base, &points, conventions.clone()).unwrap();
+    assert_eq!(curve.knots(), &[0., 20. / 252.]);
+    assert!(
+        PriceCurve::from_dates(
+            "WTI",
+            base,
+            &[(date!(2025 - 01 - 04), 1.), (date!(2025 - 01 - 05), 2.)],
+            conventions
+        )
+        .is_err()
+    );
 }

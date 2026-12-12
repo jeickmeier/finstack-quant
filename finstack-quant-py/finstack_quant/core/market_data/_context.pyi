@@ -54,6 +54,8 @@ class Discounting(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If the coordinate lies outside the source domain.
         """

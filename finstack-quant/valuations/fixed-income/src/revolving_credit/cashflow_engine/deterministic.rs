@@ -630,8 +630,7 @@ impl<'a> CashflowEngine<'a> {
                     0.0,
                     None,
                 )
-                .with_principal_delta(posting.delta)
-                .with_principal_date(posting.effective_date)
+                .with_principal(posting.delta, posting.effective_date)
                 .build()?,
             );
         }
@@ -653,8 +652,7 @@ impl<'a> CashflowEngine<'a> {
             if cure_date > self.as_of && !cure_amt.amount_decimal().is_zero() {
                 flows.push(
                     CashFlowParams::new(cure_date, None, cure_amt, CFKind::PrePayment, 0.0, None)
-                        .with_principal_delta(cure_amt.checked_neg())
-                        .with_principal_date(cure_date)
+                        .with_principal(cure_amt.checked_neg(), cure_date)
                         .build()?,
                 );
             }

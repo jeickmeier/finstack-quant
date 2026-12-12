@@ -41,6 +41,8 @@ class SabrParameterData:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If any value is non-finite or outside its range.
 

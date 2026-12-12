@@ -251,26 +251,9 @@ impl Default for MarketContext {
 impl Clone for MarketContext {
     fn clone(&self) -> Self {
         Self {
-            published_fixings: Arc::clone(&self.published_fixings),
-            fixings_known_through: self.fixings_known_through,
             curves: self.curves.clone(),
             curve_overlay: self.curve_overlay.clone(),
-            overnight_projections: Arc::clone(&self.overnight_projections),
-            fx: self.fx.clone(),
-            surfaces: self.surfaces.clone(),
-            prices: self.prices.clone(),
-            cap_floor_hw1f_models: Arc::clone(&self.cap_floor_hw1f_models),
-            student_t_fits: Arc::clone(&self.student_t_fits),
-            series: self.series.clone(),
-            inflation_indices: self.inflation_indices.clone(),
-            credit_indices: self.credit_indices.clone(),
-            dividends: self.dividends.clone(),
-            fx_delta_vol_surfaces: self.fx_delta_vol_surfaces.clone(),
-            vol_cubes: self.vol_cubes.clone(),
-            hierarchy: self.hierarchy.clone(),
-            context_id: next_context_id(),
-            next_scratch_token: 0,
-            active_scratch_tokens: Vec::new(),
+            ..self.clone_without_curves()
         }
     }
 }
@@ -454,6 +437,7 @@ impl MarketContext {
         map
     }
 
+    /// Cloning and conditioning both start with a fresh scratch-token owner.
     pub(super) fn clone_without_curves(&self) -> Self {
         Self {
             published_fixings: Arc::clone(&self.published_fixings),
@@ -608,11 +592,15 @@ impl MarketContext {
         self.active_scratch_tokens.clear();
     }
 
-    pub(super) fn allocate_scratch_token(&mut self) -> (u64, u64) {
+    pub(super) fn allocate_scratch_token(&mut self, state: ScratchBumpState) -> ContextScratchBump {
         let token_id = self.next_scratch_token;
         self.next_scratch_token = self.next_scratch_token.wrapping_add(1);
         self.active_scratch_tokens.push(token_id);
-        (self.context_id, token_id)
+        ContextScratchBump {
+            context_id: self.context_id,
+            token_id,
+            state,
+        }
     }
 
     pub(super) fn pop_scratch_token(

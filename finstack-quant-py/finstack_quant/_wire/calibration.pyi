@@ -962,40 +962,40 @@ class MarketDatumFxVolSurface(TypedDict):
 
     atm_vols: list[float]
     """
-    ATM delta-neutral straddle vols per expiry.
+    Positive ATM delta-neutral-straddle volatilities per expiry (decimal).
     """
     bf_10d: NotRequired[list[float] | None]
     """
-    Optional 10-delta arithmetic smile butterfly per expiry.
+    Optional 10-delta arithmetic smile butterflies per expiry; must be paired with `rr_10d`.
     """
     bf_25d: list[float]
     """
-    25-delta arithmetic smile butterfly per expiry.
+    25-delta arithmetic smile butterflies per expiry (decimal).
     """
     expiries: list[float]
     """
-    Expiry times in years.
+    Strictly increasing positive expiry times in years.
     """
     expiry_clock: NotRequired[VolatilityClock | None]
     """
-    Optional volatility clock translating calendar expiry dates to `expiries`.
+    Optional volatility clock translating calendar expiry dates into numeric expiry times.
     """
     id: Id
     """
-    Surface identifier.
+    Unique non-empty surface identifier.
     """
     kind: Literal["fx_vol_surface"]
     pair: CurrencyPair
     """
-    Currency pair (`base/quote`) matching quoted FX forward orientation.
+    Currency pair (`base/quote`) whose forward is expressed in quote units per base unit.
     """
     rr_10d: NotRequired[list[float] | None]
     """
-    Optional 10-delta risk reversal per expiry.
+    Optional 10-delta risk reversals per expiry; must be paired with `bf_10d`.
     """
     rr_25d: list[float]
     """
-    25-delta risk reversal per expiry.
+    25-delta risk reversals per expiry (`sigma_call - sigma_put`, decimal).
     """
 
 class MarketDatumVolCube(TypedDict):

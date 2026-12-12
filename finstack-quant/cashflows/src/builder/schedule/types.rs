@@ -452,8 +452,7 @@ impl CashFlowSchedule {
                             0.0,
                             None,
                         )
-                        .with_principal_delta(delta)
-                        .with_principal_date(date)
+                        .with_principal(delta, date)
                         .build()?,
                     );
                 }
@@ -493,8 +492,7 @@ impl CashFlowSchedule {
     ///     CashFlowParams::new(date, None, Money::from((50_000_i64, Currency::USD)), CFKind::Fixed, 0.5, Some(0.05))
     ///         .build()?,
     ///     CashFlowParams::new(date, None, Money::from((100_000_i64, Currency::USD)), CFKind::Amortization, 0.0, None)
-    ///         .with_principal_delta(Money::from((-100_000_i64, Currency::USD)))
-    ///         .with_principal_date(date)
+    ///         .with_principal(Money::from((-100_000_i64, Currency::USD)), date)
     ///         .build()?,
     /// ];
     /// let schedule = CashFlowSchedule::from_flows(

@@ -865,8 +865,7 @@ fn tier4_scenario6_360_month_mbs_abs_pool_credit_sweep_and_wal() {
     // Opening balance draw on as_of.
     flows.push(
         CashFlowParams::new(as_of, None, usd_i(-10_000_000), CFKind::Notional, 0.0, None)
-            .with_principal_delta(usd_i(10_000_000))
-            .with_principal_date(as_of)
+            .with_principal(usd_i(10_000_000), as_of)
             .build()
             .expect("opening"),
     );
@@ -932,8 +931,7 @@ fn tier4_scenario6_360_month_mbs_abs_pool_credit_sweep_and_wal() {
                     0.0,
                     None,
                 )
-                .with_principal_delta(usd_dec(-sched_dec))
-                .with_principal_date(dt)
+                .with_principal(usd_dec(-sched_dec), dt)
                 .build()
                 .expect("sched"),
             );
@@ -942,8 +940,7 @@ fn tier4_scenario6_360_month_mbs_abs_pool_credit_sweep_and_wal() {
         if prepay_dec > Decimal::ZERO {
             flows.push(
                 CashFlowParams::new(dt, None, usd_dec(prepay_dec), CFKind::PrePayment, 0.0, None)
-                    .with_principal_delta(usd_dec(-prepay_dec))
-                    .with_principal_date(dt)
+                    .with_principal(usd_dec(-prepay_dec), dt)
                     .build()
                     .expect("prepay"),
             );
@@ -959,8 +956,7 @@ fn tier4_scenario6_360_month_mbs_abs_pool_credit_sweep_and_wal() {
                     0.0,
                     None,
                 )
-                .with_principal_delta(usd_dec(-def_dec))
-                .with_principal_date(dt)
+                .with_principal(usd_dec(-def_dec), dt)
                 .build()
                 .expect("def"),
             );

@@ -350,15 +350,20 @@ mod tests {
     }
 
     fn flat_fx_delta_surface(clock: Option<VolatilityClock>) -> FxDeltaVolSurface {
-        let mut builder = FxDeltaVolSurface::builder("EURUSD-DELTA", fx_pair())
-            .expiries(&[0.05, 0.25, 1.0])
-            .atm_vols(&[0.20, 0.20, 0.20])
-            .rr_25d(&[0.0, 0.0, 0.0])
-            .bf_25d(&[0.0, 0.0, 0.0]);
-        if let Some(c) = clock {
-            builder = builder.expiry_clock(c);
-        }
-        builder.build().expect("valid fx delta surface")
+        FxDeltaVolSurface::from_params(
+            finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "EURUSD-DELTA".into(),
+                pair: fx_pair(),
+                expiries: vec![0.05, 0.25, 1.0],
+                atm_vols: vec![0.20, 0.20, 0.20],
+                rr_25d: vec![0.0, 0.0, 0.0],
+                bf_25d: vec![0.0, 0.0, 0.0],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: clock,
+            },
+        )
+        .expect("valid fx delta surface")
     }
 
     #[test]
@@ -408,16 +413,19 @@ mod tests {
         let good_clock =
             VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
                 .expect("clock");
-        let reversed_surface = FxDeltaVolSurface::builder(
-            "EURUSD-DELTA",
-            CurrencyPair::new(Currency::USD, Currency::EUR).expect("pair"),
+        let reversed_surface = FxDeltaVolSurface::from_params(
+            finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "EURUSD-DELTA".into(),
+                pair: CurrencyPair::new(Currency::USD, Currency::EUR).expect("pair"),
+                expiries: vec![0.05, 0.25, 1.0],
+                atm_vols: vec![0.20, 0.20, 0.20],
+                rr_25d: vec![0.0, 0.0, 0.0],
+                bf_25d: vec![0.0, 0.0, 0.0],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: Some(good_clock),
+            },
         )
-        .expiries(&[0.05, 0.25, 1.0])
-        .atm_vols(&[0.20, 0.20, 0.20])
-        .rr_25d(&[0.0, 0.0, 0.0])
-        .bf_25d(&[0.0, 0.0, 0.0])
-        .expiry_clock(good_clock)
-        .build()
         .expect("reversed");
         let market_reversed = MarketContext::new().insert_fx_delta_vol_surface(reversed_surface);
         assert!(

@@ -3,14 +3,10 @@
 //! This module provides reusable FX provider types that can be shared across
 //! bindings (Python, WASM, etc.) without duplication.
 
-use super::provider::{FxProviderSnapshot, directional_rate, validate_pinned_batch};
-use super::{FxConversionPolicy, FxProvider};
+use super::{FxConversionPolicy, FxProvider, FxProviderSnapshot, FxQuery, store::QuoteStore};
 use crate::InputError;
 use crate::currency::Currency;
 use crate::dates::Date;
-use crate::{FxHashMap, recover_lock};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, RwLock};
 
 /// Simple FX provider backed by an in-memory quote store.
 ///
@@ -41,14 +37,7 @@ use std::sync::{Mutex, RwLock};
 /// ```
 #[derive(Default)]
 pub struct SimpleFxProvider {
-    quotes: RwLock<FxHashMap<(Currency, Currency), f64>>,
-    pinned_quotes: RwLock<FxHashMap<(Currency, Currency, Date, FxConversionPolicy), f64>>,
-    has_quotes: AtomicBool,
-    has_pinned: AtomicBool,
-    revision: AtomicU64,
-    /// Serializes writers so the exhaustion check and the revision advance
-    /// cover one mutation at a time.
-    writer: Mutex<()>,
+    store: QuoteStore,
 }
 
 impl SimpleFxProvider {
@@ -101,22 +90,7 @@ impl SimpleFxProvider {
     /// ]).expect("valid quotes");
     /// ```
     pub fn set_quotes(&self, quotes: &[(Currency, Currency, f64)]) -> crate::Result<()> {
-        super::matrix::reject_repeated_pairs(quotes)?;
-        let validated: Vec<_> = quotes
-            .iter()
-            .map(|&(from, to, rate)| ((from, to), rate))
-            .collect();
-        let _writer = recover_lock(self.writer.lock());
-        self.ensure_revision_available()?;
-        let mut guard = recover_lock(self.quotes.write());
-        for (pair, rate) in validated {
-            guard.insert(pair, rate);
-        }
-        if !guard.is_empty() {
-            self.has_quotes.store(true, Ordering::Release);
-        }
-        self.advance_revision();
-        Ok(())
+        self.store.set_quotes(quotes)
     }
 
     /// Load date/policy-scoped provider state without promoting its authority
@@ -125,39 +99,14 @@ impl SimpleFxProvider {
         &self,
         quotes: &[(Currency, Currency, Date, FxConversionPolicy, f64)],
     ) -> crate::Result<()> {
-        let validated = validate_pinned_batch(quotes, "duplicate scoped provider quote for")?;
-        let _writer = recover_lock(self.writer.lock());
-        self.ensure_revision_available()?;
-        let mut quotes = recover_lock(self.pinned_quotes.write());
-        quotes.extend(validated);
-        if !quotes.is_empty() {
-            self.has_pinned.store(true, Ordering::Release);
-        }
-        self.advance_revision();
-        Ok(())
-    }
-
-    /// Fail before a mutation when no fresh revision remains to publish it.
-    /// Callers hold the writer lock, so the check and the advance pair up.
-    fn ensure_revision_available(&self) -> crate::Result<()> {
-        if self.revision.load(Ordering::Acquire) == u64::MAX {
-            return Err(crate::Error::Validation(
-                "FX provider revision exhausted; create a new provider".into(),
-            ));
-        }
-        Ok(())
-    }
-
-    /// Publish the next revision. `ensure_revision_available` ran under the
-    /// same writer lock, so the increment cannot wrap.
-    fn advance_revision(&self) {
-        self.revision.fetch_add(1, Ordering::AcqRel);
+        self.store
+            .set_pinned(quotes, "duplicate scoped provider quote for")
     }
 }
 
 impl FxProvider for SimpleFxProvider {
     fn get_revision(&self) -> Option<u64> {
-        Some(self.revision.load(Ordering::Acquire))
+        Some(self.store.revision())
     }
 
     /// Return an FX rate with automatic reciprocal fallback.
@@ -214,19 +163,8 @@ impl FxProvider for SimpleFxProvider {
         if from == to {
             return Ok(1.0);
         }
-        if self.has_pinned.load(Ordering::Acquire) {
-            let pinned = recover_lock(self.pinned_quotes.read());
-            if let Some(rate) =
-                directional_rate(|a, b| pinned.get(&(a, b, on, policy)).copied(), from, to)?
-            {
-                return Ok(rate);
-            }
-        }
-        if self.has_quotes.load(Ordering::Acquire) {
-            let quotes = recover_lock(self.quotes.read());
-            if let Some(rate) = directional_rate(|a, b| quotes.get(&(a, b)).copied(), from, to)? {
-                return Ok(rate);
-            }
+        if let Some(rate) = self.store.rate(FxQuery::new(from, to, on, policy))? {
+            return Ok(rate);
         }
         Err(InputError::NotFound {
             id: format!("FX:{from}->{to}"),
@@ -235,18 +173,7 @@ impl FxProvider for SimpleFxProvider {
     }
 
     fn snapshot(&self) -> crate::Result<Option<FxProviderSnapshot>> {
-        let quotes = recover_lock(self.quotes.read())
-            .iter()
-            .map(|(&(from, to), &rate)| (from, to, rate))
-            .collect();
-        let pinned_quotes = recover_lock(self.pinned_quotes.read())
-            .iter()
-            .map(|(&(from, to, on, policy), &rate)| (from, to, on, policy, rate))
-            .collect();
-        Ok(Some(FxProviderSnapshot {
-            quotes,
-            pinned_quotes,
-        }))
+        Ok(Some(self.store.snapshot()))
     }
 }
 
@@ -263,7 +190,7 @@ mod tests {
     #[test]
     fn exhausted_provider_revision_fails_before_mutation() {
         let provider = SimpleFxProvider::new();
-        provider.revision.store(u64::MAX, Ordering::Release);
+        provider.store.exhaust_revision();
         assert!(
             provider
                 .set_quotes(&[(Currency::EUR, Currency::USD, 1.1)])

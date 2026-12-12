@@ -279,7 +279,7 @@ pub(crate) fn mapping_to_market_bumps(
             tenor_weights,
         } => {
             // Bucketed bumps are always bp-scaled per
-            // `BumpSpec::triangular_key_rate_bp`.
+            // `BumpSpec::triangular_key_rate_bucket_bp`.
             if bump_units != BumpUnits::RateBp {
                 return Err(Error::Validation(format!(
                     "MarketMapping::CurveBucketed requires RateBp bump units, got {bump_units:?}"

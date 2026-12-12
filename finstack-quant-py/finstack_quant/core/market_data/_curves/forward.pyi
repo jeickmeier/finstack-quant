@@ -225,6 +225,8 @@ class ForwardCurve:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If ``points`` is empty, unsorted or non-finite, a label is
             unknown, or projection-factor construction fails.
@@ -436,6 +438,8 @@ class ForwardCurve:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If the interval is empty, reversed or non-finite, the accrual
             fraction is not finite and positive, or a factor or the rate cannot
@@ -472,6 +476,8 @@ class ForwardCurve:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If ``end <= start``, mapped coordinates reverse order, ``accrual_year_fraction``
             is not finite and positive, or a factor or the rate cannot be computed.
@@ -503,6 +509,8 @@ class ForwardCurve:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If ``t`` is non-finite, the factor at ``t`` cannot be evaluated, or
             the derivative overflows.

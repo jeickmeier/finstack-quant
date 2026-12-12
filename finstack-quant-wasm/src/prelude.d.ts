@@ -1064,6 +1064,12 @@ export interface InflationCurveOptions {
   extrapolation: string;
 }
 
+/** Dated source levels with the same conventions as a numeric price curve. */
+export interface DatedPriceCurveOptions extends Omit<PriceCurveOptions, 'knots'> {
+  /** Ordered ISO date and native level pairs on or after the base date. */
+  points: readonly (readonly [string, number])[];
+}
+
 /**
  * Named options for constructing a `PriceCurve`; unknown keys are rejected.
  */

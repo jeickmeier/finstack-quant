@@ -868,7 +868,7 @@ fn inflation_key_rate_bump_preserves_curve_metadata() {
         .expect("insert market curve")
         .bump([MarketBump::InflationCurve {
             id: CurveId::from("US-CPI"),
-            spec: BumpSpec::triangular_key_rate_bp(0.0, 1.0, 2.0, 25.0),
+            spec: BumpSpec::triangular_key_rate_bucket_bp(Some(0.0), 1.0, Some(2.0), 25.0),
         }])
         .unwrap();
 
@@ -1067,15 +1067,19 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
         &[0.03],
     )
     .unwrap();
-    let fx_delta = FxDeltaVolSurface::builder(
-        "EURUSD-DELTA-VOL",
-        CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+    let fx_delta = FxDeltaVolSurface::from_params(
+        finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+            id: "EURUSD-DELTA-VOL".into(),
+            pair: CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+            expiries: vec![0.25, 1.0],
+            atm_vols: vec![0.08, 0.09],
+            rr_25d: vec![0.01, 0.015],
+            bf_25d: vec![0.005, 0.007],
+            rr_10d: None,
+            bf_10d: None,
+            expiry_clock: None,
+        },
     )
-    .expiries(&[0.25, 1.0])
-    .atm_vols(&[0.08, 0.09])
-    .rr_25d(&[0.01, 0.015])
-    .bf_25d(&[0.005, 0.007])
-    .build()
     .unwrap();
 
     let mut ctx = MarketContext::new()
@@ -1130,15 +1134,19 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
         .replace_fx_delta_vol_surfaces_mut([(
             CurveId::from("GBPUSD-DELTA-VOL"),
             Arc::new(
-                FxDeltaVolSurface::builder(
-                    "GBPUSD-DELTA-VOL",
-                    CurrencyPair::new(Currency::GBP, Currency::USD).unwrap(),
+                FxDeltaVolSurface::from_params(
+                    finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                        id: "GBPUSD-DELTA-VOL".into(),
+                        pair: CurrencyPair::new(Currency::GBP, Currency::USD).unwrap(),
+                        expiries: vec![0.25, 1.0],
+                        atm_vols: vec![0.07, 0.08],
+                        rr_25d: vec![0.01, 0.012],
+                        bf_25d: vec![0.004, 0.006],
+                        rr_10d: None,
+                        bf_10d: None,
+                        expiry_clock: None,
+                    },
                 )
-                .expiries(&[0.25, 1.0])
-                .atm_vols(&[0.07, 0.08])
-                .rr_25d(&[0.01, 0.012])
-                .bf_25d(&[0.004, 0.006])
-                .build()
                 .unwrap(),
             ),
         )])
@@ -1352,7 +1360,7 @@ fn market_context_bumps_inflation_triangular_key_rate_branch() {
     let bumped = ctx
         .bump([MarketBump::InflationCurve {
             id: CurveId::from("USD-CPI"),
-            spec: BumpSpec::triangular_key_rate_bp(0.0, 1.0, 2.0, 1.0), // 1bp => +0.0001 fraction
+            spec: BumpSpec::triangular_key_rate_bucket_bp(Some(0.0), 1.0, Some(2.0), 1.0), // 1bp => +0.0001 fraction
         }])
         .unwrap();
     let bumped_inf = bumped.get_inflation_curve("USD-CPI").unwrap();
@@ -1661,7 +1669,7 @@ fn market_context_bump_more_curve_types_and_error_paths() {
     assert!(
         ctx.bump([MarketBump::VolSurface {
             id: CurveId::from("EQ-VOL"),
-            spec: BumpSpec::triangular_key_rate_bp(0.25, 0.5, 1.0, 1.0),
+            spec: BumpSpec::triangular_key_rate_bucket_bp(Some(0.25), 0.5, Some(1.0), 1.0),
         }])
         .is_err()
     );
@@ -1946,7 +1954,7 @@ fn inflation_bumps_match_direct_curve_and_context_entry_points() {
             );
         }
     }
-    let spec = BumpSpec::triangular_key_rate_bp(6.0, 5.0, 10.0, 100.0);
+    let spec = BumpSpec::triangular_key_rate_bucket_bp(Some(6.0), 5.0, Some(10.0), 100.0);
     assert!(curve.apply_bump(spec).is_err());
     assert!(
         context

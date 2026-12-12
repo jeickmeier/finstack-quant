@@ -449,8 +449,7 @@ fn no_funding_schedule(
                 0.0,
                 None,
             )
-            .with_principal_delta(cash.checked_neg())
-            .with_principal_date(date!(2027 - 01 - 01))
+            .with_principal(cash.checked_neg(), date!(2027 - 01 - 01))
             .build()
             .expect("valid cashflow")
         }]
@@ -889,10 +888,10 @@ fn oid_funding_preserves_custom_bond_face_with_separate_cash_dates() {
                 0.0,
                 None,
             )
-            .with_principal_delta(
+            .with_principal(
                 Money::new(100.0 - initial_face, Currency::USD).expect("funded face"),
+                issue,
             )
-            .with_principal_date(issue)
             .build()
             .expect("valid cashflow");
             let schedule = CashFlowSchedule::from_flows(
@@ -906,8 +905,7 @@ fn oid_funding_preserves_custom_bond_face_with_separate_cash_dates() {
                         0.0,
                         None,
                     )
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(date!(2027 - 01 - 01))
+                    .with_principal(cash.checked_neg(), date!(2027 - 01 - 01))
                     .build()
                     .expect("valid cashflow")
                 }],
@@ -1449,8 +1447,10 @@ fn newly_funded_balance_capitalizes_pik_on_its_effective_date() {
             0.0,
             None,
         )
-        .with_principal_delta(Money::new(5.0, Currency::USD).expect("valid PIK delta"))
-        .with_principal_date(date!(2025 - 03 - 31))
+        .with_principal(
+            Money::new(5.0, Currency::USD).expect("valid PIK delta"),
+            date!(2025 - 03 - 31),
+        )
         .build()
         .expect("valid cashflow"),
         {
@@ -1463,8 +1463,7 @@ fn newly_funded_balance_capitalizes_pik_on_its_effective_date() {
                 0.0,
                 None,
             )
-            .with_principal_delta(cash.checked_neg())
-            .with_principal_date(date!(2027 - 01 - 01))
+            .with_principal(cash.checked_neg(), date!(2027 - 01 - 01))
             .build()
             .expect("valid cashflow")
         },

@@ -107,7 +107,7 @@ impl ExplanationTrace {
         if let Some(max) = max_entries {
             if self.entries.len() < max {
                 self.entries.push(entry);
-            } else if self.truncated.is_none() {
+            } else {
                 self.truncated = Some(true);
             }
         } else {

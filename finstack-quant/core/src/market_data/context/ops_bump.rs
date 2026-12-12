@@ -6,6 +6,7 @@
 use crate::Result;
 use crate::market_data::bumps::{BumpSpec, Bumpable, MarketBump};
 use crate::market_data::fixings::FIXING_PREFIX;
+use crate::market_data::surfaces::VolSurface;
 use crate::market_data::term_structures::PriceCurveKind;
 use crate::types::CurveId;
 use std::sync::Arc;
@@ -53,25 +54,13 @@ impl MarketContext {
             )));
         }
         let key = CurveId::from(price_id);
-        let current = self
-            .prices
-            .as_deref()
-            .and_then(|m| m.get(price_id))
-            .cloned()
-            .ok_or_else(|| crate::InputError::NotFound {
-                id: price_id.to_string(),
-            })?;
+        let current = self.get_price(price_id)?.clone();
         let bumped = current.apply_bump(BumpSpec::multiplier(multiplier))?;
         super::market_context::opt_map_mut(&mut self.prices).insert(key.clone(), bumped);
-        let (context_id, token_id) = self.allocate_scratch_token();
-        Ok(ContextScratchBump {
-            context_id,
-            token_id,
-            state: ScratchBumpState::Price {
-                id: key,
-                previous: current,
-            },
-        })
+        Ok(self.allocate_scratch_token(ScratchBumpState::Price {
+            id: key,
+            previous: current,
+        }))
     }
 
     /// Apply an absolute parallel volatility bump in place and return a token
@@ -92,26 +81,8 @@ impl MarketContext {
         vol_surface_id: &str,
         spec: BumpSpec,
     ) -> Result<ContextScratchBump> {
-        if let Some(err) = self.unsupported_vol_surface_bump_error(vol_surface_id, "surface bump") {
-            return Err(err);
-        }
-        let key = CurveId::from(vol_surface_id);
-        let previous = self
-            .surfaces
-            .as_deref()
-            .and_then(|m| m.get(vol_surface_id))
-            .cloned()
-            .ok_or_else(|| crate::InputError::NotFound {
-                id: vol_surface_id.to_string(),
-            })?;
-        let bumped = previous.apply_bump(spec)?;
-        super::market_context::opt_map_mut(&mut self.surfaces)
-            .insert(key.clone(), Arc::new(bumped));
-        let (context_id, token_id) = self.allocate_scratch_token();
-        Ok(ContextScratchBump {
-            context_id,
-            token_id,
-            state: ScratchBumpState::Surface { id: key, previous },
+        self.bump_scratch_surface(vol_surface_id, "surface bump", |surface| {
+            surface.apply_bump(spec)
         })
     }
 
@@ -136,30 +107,28 @@ impl MarketContext {
                  secondary={secondary_value}, bump_abs={bump_abs}"
             )));
         }
-        if let Some(err) =
-            self.unsupported_vol_surface_bump_error(vol_surface_id, "absolute surface point bump")
-        {
+        self.bump_scratch_surface(vol_surface_id, "absolute surface point bump", |surface| {
+            let mut bumped = surface.clone();
+            bumped.bump_point_absolute_in_place(expiry, secondary_value, bump_abs)?;
+            Ok(bumped)
+        })
+    }
+
+    fn bump_scratch_surface(
+        &mut self,
+        vol_surface_id: &str,
+        operation: &str,
+        bump: impl FnOnce(&VolSurface) -> Result<VolSurface>,
+    ) -> Result<ContextScratchBump> {
+        if let Some(err) = self.unsupported_vol_surface_bump_error(vol_surface_id, operation) {
             return Err(err);
         }
         let key = CurveId::from(vol_surface_id);
-        let previous = self
-            .surfaces
-            .as_deref()
-            .and_then(|m| m.get(vol_surface_id))
-            .cloned()
-            .ok_or_else(|| crate::InputError::NotFound {
-                id: vol_surface_id.to_string(),
-            })?;
-        let mut bumped = (*previous).clone();
-        bumped.bump_point_absolute_in_place(expiry, secondary_value, bump_abs)?;
+        let previous = self.get_surface(vol_surface_id)?;
+        let bumped = bump(&previous)?;
         super::market_context::opt_map_mut(&mut self.surfaces)
             .insert(key.clone(), Arc::new(bumped));
-        let (context_id, token_id) = self.allocate_scratch_token();
-        Ok(ContextScratchBump {
-            context_id,
-            token_id,
-            state: ScratchBumpState::Surface { id: key, previous },
-        })
+        Ok(self.allocate_scratch_token(ScratchBumpState::Surface { id: key, previous }))
     }
 
     /// Apply a curve bump in place and return a token that restores the
@@ -254,17 +223,12 @@ impl MarketContext {
         };
 
         self.refresh_overnight_projection(curve_id);
-        let (context_id, token_id) = self.allocate_scratch_token();
-        Ok(ContextScratchBump {
-            context_id,
-            token_id,
-            state: ScratchBumpState::Curve {
-                id: curve_id.clone(),
-                previous,
-                was_overlay_insert,
-                previous_credit_indices,
-            },
-        })
+        Ok(self.allocate_scratch_token(ScratchBumpState::Curve {
+            id: curve_id.clone(),
+            previous,
+            was_overlay_insert,
+            previous_credit_indices,
+        }))
     }
 
     /// Revert a scratch bump token produced by one of the in-place bump helpers.
@@ -283,20 +247,10 @@ impl MarketContext {
         self.pop_scratch_token(bump.context_id, bump.token_id)?;
         match bump.state {
             ScratchBumpState::Price { id, previous } => {
-                let map = super::market_context::opt_map_mut(&mut self.prices);
-                if let Some(slot) = map.get_mut(id.as_str()) {
-                    *slot = previous;
-                } else {
-                    map.insert(id, previous);
-                }
+                super::market_context::opt_map_mut(&mut self.prices).insert(id, previous);
             }
             ScratchBumpState::Surface { id, previous } => {
-                let map = super::market_context::opt_map_mut(&mut self.surfaces);
-                if let Some(slot) = map.get_mut(id.as_str()) {
-                    *slot = previous;
-                } else {
-                    map.insert(id, previous);
-                }
+                super::market_context::opt_map_mut(&mut self.surfaces).insert(id, previous);
             }
             ScratchBumpState::Curve {
                 id,
@@ -652,7 +606,6 @@ mod tests {
     use crate::dates::Date;
     use crate::market_data::bumps::{BumpMode, BumpType, BumpUnits};
     use crate::market_data::scalars::{InflationIndex, MarketScalar};
-    use crate::market_data::surfaces::VolSurface;
     use crate::market_data::term_structures::{DiscountCurve, ForwardCurve, InflationCurve};
     use crate::math::interp::InterpStyle;
     use time::Month;
@@ -716,7 +669,7 @@ mod tests {
             .expect("insert market curve");
         let bumps = [
             BumpSpec::parallel_bp(10.0),
-            BumpSpec::triangular_key_rate_bp(3.0, 5.0, 7.0, 20.0),
+            BumpSpec::triangular_key_rate_bucket_bp(Some(3.0), 5.0, Some(7.0), 20.0),
             BumpSpec::parallel_bp(-4.0),
         ]
         .map(|spec| MarketBump::DiscountCurve {
@@ -863,7 +816,7 @@ mod tests {
             .expect("insert market curve")
             .bump([MarketBump::InflationCurve {
                 id: CurveId::new("US-CPI"),
-                spec: BumpSpec::triangular_key_rate_bp(0.0, 1.0, 2.0, 10.0),
+                spec: BumpSpec::triangular_key_rate_bucket_bp(Some(0.0), 1.0, Some(2.0), 10.0),
             }])
             .expect("inflation curve key-rate bump");
 
@@ -1032,6 +985,19 @@ mod tests {
             .expect("surface bump");
         let bumped = ctx.get_surface("VOL").expect("bumped surface");
         assert!((bumped.vols()[0] - 0.21).abs() < 1e-12);
+
+        let point = ctx
+            .apply_surface_point_absolute_bump_in_place("VOL", 0.5, 90.0, 0.02)
+            .expect("point bump");
+        let grid = ctx.get_surface("VOL").expect("point-bumped surface");
+        assert!((grid.vols()[0] - 0.23).abs() < 1e-12);
+        assert_eq!(&grid.vols()[1..], &bumped.vols()[1..]);
+
+        ctx.revert_scratch_bump(point).expect("revert point");
+        assert!(Arc::ptr_eq(
+            &ctx.get_surface("VOL").expect("restored grid"),
+            &bumped
+        ));
 
         ctx.revert_scratch_bump(token).expect("revert");
         let restored = ctx.get_surface("VOL").expect("restored surface");
@@ -1231,12 +1197,18 @@ mod tests {
             crate::currency::Currency::USD,
         )
         .expect("valid pair");
-        let fx_delta = FxDeltaVolSurface::builder("SHARED-ID", pair)
-            .expiries(&[1.0])
-            .atm_vols(&[0.09])
-            .rr_25d(&[0.01])
-            .bf_25d(&[0.005])
-            .build()
+        let fx_delta =
+            FxDeltaVolSurface::from_params(crate::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "SHARED-ID".into(),
+                pair,
+                expiries: vec![1.0],
+                atm_vols: vec![0.09],
+                rr_25d: vec![0.01],
+                bf_25d: vec![0.005],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: None,
+            })
             .expect("fx delta surface");
         let curve =
             DiscountCurve::flat("SHARED-ID", as_of(), 0.04, crate::dates::DayCount::Act365F)
@@ -1332,12 +1304,18 @@ mod tests {
             crate::currency::Currency::USD,
         )
         .expect("valid pair");
-        let fx_delta = FxDeltaVolSurface::builder("FXD-VOL", pair)
-            .expiries(&[1.0])
-            .atm_vols(&[0.09])
-            .rr_25d(&[0.01])
-            .bf_25d(&[0.005])
-            .build()
+        let fx_delta =
+            FxDeltaVolSurface::from_params(crate::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "FXD-VOL".into(),
+                pair,
+                expiries: vec![1.0],
+                atm_vols: vec![0.09],
+                rr_25d: vec![0.01],
+                bf_25d: vec![0.005],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: None,
+            })
             .expect("fx delta surface");
         let mut ctx = MarketContext::new()
             .insert_vol_cube(cube)

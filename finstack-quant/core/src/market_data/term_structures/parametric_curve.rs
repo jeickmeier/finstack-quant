@@ -1490,7 +1490,12 @@ mod tests {
         }
 
         let kr_bumped = curve
-            .apply_bump(BumpSpec::triangular_key_rate_bp(0.5, 1.0, 2.0, 10.0))
+            .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                Some(0.5),
+                1.0,
+                Some(2.0),
+                10.0,
+            ))
             .expect("key-rate bump");
         assert!(kr_bumped.df(1.0).expect("df") < curve.df(1.0).expect("df"));
     }

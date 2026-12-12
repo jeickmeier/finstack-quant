@@ -263,8 +263,7 @@ pub fn schedule_from_dated_flows(
 ///         .build()?,
 ///     // PIK carries zero cash; its capitalization is the explicit delta.
 ///     CashFlowParams::new(date, None, Money::zero(Currency::USD), CFKind::Pik, 0.5, Some(0.01))
-///         .with_principal_delta(Money::from((10_000_i64, Currency::USD)))
-///         .with_principal_date(date)
+///         .with_principal(Money::from((10_000_i64, Currency::USD)), date)
 ///         .build()?,
 /// ];
 /// let schedule = schedule_from_classified_flows(
@@ -324,8 +323,7 @@ mod tests {
                     0.0,
                     None,
                 )
-                .with_principal_delta(Money::from((-150_i64, Currency::USD)))
-                .with_principal_date(date)
+                .with_principal(Money::from((-150_i64, Currency::USD)), date)
                 .build()
                 .expect("valid cashflow"),
             ],
@@ -350,8 +348,7 @@ mod tests {
             .into_iter()
             .map(|(date, cash)| {
                 CashFlowParams::new(date, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(date)
+                    .with_principal(cash.checked_neg(), date)
                     .build()
                     .expect("valid cashflow")
             })
@@ -418,8 +415,7 @@ mod tests {
                     value.checked_neg()
                 };
                 CashFlowParams::new(date, None, Money::zero(Currency::USD), kind, 0.0, None)
-                    .with_principal_delta(delta)
-                    .with_principal_date(date)
+                    .with_principal(delta, date)
                     .build()
                     .expect("valid cashflow")
             }
@@ -524,8 +520,7 @@ mod tests {
                     0.0,
                     None,
                 )
-                .with_principal_delta(Money::from((40_i64, Currency::USD)))
-                .with_principal_date(future)
+                .with_principal(Money::from((40_i64, Currency::USD)), future)
                 .build()
                 .expect("valid cashflow"),
                 CashFlowParams::new(
@@ -556,8 +551,7 @@ mod tests {
                     0.0,
                     None,
                 )
-                .with_principal_delta(Money::from((-50_i64, Currency::USD)))
-                .with_principal_date(future)
+                .with_principal(Money::from((-50_i64, Currency::USD)), future)
                 .build()
                 .expect("valid cashflow"),
             ];
@@ -687,8 +681,7 @@ mod tests {
             {
                 let cash = Money::from((20_i64, Currency::USD));
                 CashFlowParams::new(date, None, cash, CFKind::PrePayment, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(date)
+                    .with_principal(cash.checked_neg(), date)
                     .build()
                     .expect("valid cashflow")
             },
@@ -700,8 +693,7 @@ mod tests {
                 0.0,
                 None,
             )
-            .with_principal_delta(Money::from((-5_i64, Currency::USD)))
-            .with_principal_date(date)
+            .with_principal(Money::from((-5_i64, Currency::USD)), date)
             .build()
             .expect("valid cashflow"),
         ];

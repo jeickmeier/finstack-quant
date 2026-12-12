@@ -4,7 +4,7 @@ use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DayCount;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump, MarketDataTarget};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, OvernightProjection};
 use finstack_quant_core::money::Money;
@@ -105,10 +105,9 @@ pub(crate) fn fixture() -> LinkedBook {
         strict_risk: true,
     };
     let bumped = market
-        .bump([MarketBump::from_target(
-            MarketDataTarget::DiscountCurve(source.clone()),
-            BumpSpec::parallel_bp(10.0),
-        )])
+        .bump([
+            MarketDataTarget::DiscountCurve(source.clone()).into_bump(BumpSpec::parallel_bp(10.0))
+        ])
         .expect("source shock");
     let changed = MarketFactorKey::curve(source, RatesCurveKind::Discount);
     let mut custom = FinstackConfig::default();

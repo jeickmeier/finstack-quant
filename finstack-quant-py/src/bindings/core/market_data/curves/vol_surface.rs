@@ -1,5 +1,6 @@
 //! Volatility surface Python wrapper and grid extraction helpers.
 
+use crate::bindings::dataframe_utils::real;
 use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
@@ -162,7 +163,12 @@ impl PyVolSurface {
         signature = (id, vol, *, secondary_axis, quote_type),
         text_signature = "(id, vol, *, secondary_axis, quote_type)"
     )]
-    fn flat(id: &str, vol: f64, secondary_axis: &str, quote_type: &str) -> PyResult<Self> {
+    fn flat(
+        id: &str,
+        #[pyo3(from_py_with = real)] vol: f64,
+        secondary_axis: &str,
+        quote_type: &str,
+    ) -> PyResult<Self> {
         let secondary_axis = parse_label::<VolSurfaceAxis>(secondary_axis, "secondary_axis")?;
         let quote_type = quote_type.parse::<VolQuoteType>().map_err(core_to_py)?;
         VolSurface::flat(id, vol, secondary_axis, quote_type)

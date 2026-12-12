@@ -639,8 +639,7 @@ fn residual_rebuild_reserves_due_principal_ahead_of_future_installments() {
                         0.0,
                         None,
                     )
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(date!(2025 - 04 - 02))
+                    .with_principal(cash.checked_neg(), date!(2025 - 04 - 02))
                     .build()
                     .expect("valid cashflow")
                 },
@@ -654,8 +653,7 @@ fn residual_rebuild_reserves_due_principal_ahead_of_future_installments() {
                         0.0,
                         None,
                     )
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(date!(2025 - 04 - 03))
+                    .with_principal(cash.checked_neg(), date!(2025 - 04 - 03))
                     .build()
                     .expect("valid cashflow")
                 },

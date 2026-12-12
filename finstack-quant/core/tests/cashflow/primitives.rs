@@ -663,6 +663,20 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
         vec![jan, jul, d(2026, 1, 15)],
     )
     .expect("two nominal periods");
+    let mut wire = serde_json::to_value(&stub).unwrap();
+    assert_eq!(
+        serde_json::from_value::<CashFlowAccrual>(wire.clone()).unwrap(),
+        stub
+    );
+    for bad in [
+        serde_json::json!(null),
+        serde_json::json!([]),
+        serde_json::json!([jan, jul]),
+        serde_json::json!([jul, jan, oct]),
+    ] {
+        wire["nominal_dates"] = bad;
+        assert!(serde_json::from_value::<CashFlowAccrual>(wire.clone()).is_err());
+    }
     assert_eq!(stub.year_fraction().expect("full accrual"), 0.75);
     assert_eq!(
         stub.subperiod(jan, jul)

@@ -1,5 +1,6 @@
 //! Python bindings for `finstack_quant_core::cashflow`.
 
+use crate::bindings::dataframe_utils::{optional_real, real};
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
@@ -133,7 +134,7 @@ impl PyCashFlowAccrual {
         end: &Bound<'_, PyAny>,
         day_count: PyRef<'_, PyDayCount>,
         context: PyRef<'_, PyDayCountContext>,
-        projected_index_rate: Option<f64>,
+        #[pyo3(from_py_with = optional_real)] projected_index_rate: Option<f64>,
         nominal_dates: Option<Vec<Bound<'_, PyAny>>>,
     ) -> PyResult<Self> {
         let start = py_to_date(start)?;
@@ -217,9 +218,9 @@ impl PyCashFlow {
         date: &Bound<'_, PyAny>,
         amount: PyMoney,
         kind: &Bound<'_, PyAny>,
-        accrual_factor: f64,
+        #[pyo3(from_py_with = real)] accrual_factor: f64,
         reset_date: Option<&Bound<'_, PyAny>>,
-        rate: Option<f64>,
+        #[pyo3(from_py_with = optional_real)] rate: Option<f64>,
         principal: Option<(PyMoney, Bound<'_, PyAny>)>,
     ) -> PyResult<Self> {
         let mut params = CashFlowParams::new(
@@ -231,9 +232,7 @@ impl PyCashFlow {
             rate,
         );
         if let Some((delta, balance_date)) = principal {
-            params = params
-                .with_principal_delta(delta.inner)
-                .with_principal_date(py_to_date(&balance_date)?);
+            params = params.with_principal(delta.inner, py_to_date(&balance_date)?);
         }
         Ok(Self::from_inner(params.build().map_err(core_to_py)?))
     }

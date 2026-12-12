@@ -20,37 +20,6 @@ pub struct DecimalWire(
     pub Decimal,
 );
 
-struct StackStr<const N: usize> {
-    buf: [u8; N],
-    len: usize,
-}
-
-impl<const N: usize> StackStr<N> {
-    fn new() -> Self {
-        Self {
-            buf: [0u8; N],
-            len: 0,
-        }
-    }
-
-    fn as_str(&self) -> Option<&str> {
-        std::str::from_utf8(&self.buf[..self.len]).ok()
-    }
-}
-
-impl<const N: usize> std::fmt::Write for StackStr<N> {
-    fn write_str(&mut self, s: &str) -> std::fmt::Result {
-        let bytes = s.as_bytes();
-        let next_len = self.len.checked_add(bytes.len()).ok_or(std::fmt::Error)?;
-        if next_len > N {
-            return Err(std::fmt::Error);
-        }
-        self.buf[self.len..next_len].copy_from_slice(bytes);
-        self.len = next_len;
-        Ok(())
-    }
-}
-
 impl Serialize for DecimalWire {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -61,14 +30,10 @@ impl Serialize for DecimalWire {
         }
         let normalized = self.0.normalize();
         // Maximum decimal text length is 31 bytes (e.g. "-0.000...0001" or "-7.922...0335").
-        let mut stack = StackStr::<40>::new();
-        if std::fmt::Write::write_fmt(&mut stack, format_args!("{normalized}")).is_ok()
-            && let Some(text) = stack.as_str()
-        {
-            serializer.serialize_str(text)
-        } else {
-            serializer.serialize_str(&normalized.to_string())
-        }
+        let mut stack = crate::decimal::StackBuf::<40>::new();
+        std::fmt::Write::write_fmt(&mut stack, format_args!("{normalized}"))
+            .map_err(serde::ser::Error::custom)?;
+        serializer.serialize_str(stack.as_str().map_err(serde::ser::Error::custom)?)
     }
 }
 

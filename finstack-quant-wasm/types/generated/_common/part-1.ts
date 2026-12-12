@@ -10002,39 +10002,39 @@ export interface FxConversionRecord {
  */
 export interface FxDeltaVolSurface {
   /**
-   * ATM delta-neutral straddle vols per expiry.
+   * Positive ATM delta-neutral-straddle volatilities per expiry (decimal).
    */
   atm_vols: number[];
   /**
-   * Optional 10-delta arithmetic smile butterfly per expiry.
+   * Optional 10-delta arithmetic smile butterflies per expiry; must be paired with `rr_10d`.
    */
   bf_10d?: number[] | null;
   /**
-   * 25-delta arithmetic smile butterfly per expiry.
+   * 25-delta arithmetic smile butterflies per expiry (decimal).
    */
   bf_25d: number[];
   /**
-   * Expiry times in years.
+   * Strictly increasing positive expiry times in years.
    */
   expiries: number[];
   /**
-   * Optional volatility clock translating calendar expiry dates to `expiries`.
+   * Optional volatility clock translating calendar expiry dates into numeric expiry times.
    */
   expiry_clock?: VolatilityClock | null;
   /**
-   * Surface identifier.
+   * Unique non-empty surface identifier.
    */
   id: Id;
   /**
-   * Currency pair (`base/quote`) matching quoted FX forward orientation.
+   * Currency pair (`base/quote`) whose forward is expressed in quote units per base unit.
    */
   pair: CurrencyPair;
   /**
-   * Optional 10-delta risk reversal per expiry.
+   * Optional 10-delta risk reversals per expiry; must be paired with `bf_10d`.
    */
   rr_10d?: number[] | null;
   /**
-   * 25-delta risk reversal per expiry.
+   * 25-delta risk reversals per expiry (`sigma_call - sigma_put`, decimal).
    */
   rr_25d: number[];
 }

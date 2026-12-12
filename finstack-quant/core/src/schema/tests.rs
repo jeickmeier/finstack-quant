@@ -1090,3 +1090,20 @@ fn bundle_rejects_what_it_cannot_inline_exactly() {
     let fragment = json!({"$ref": format!("{id}#/$defs/Inner")});
     assert!(super::bundle(&fragment, &no_resolver).is_err(), "fragment");
 }
+
+#[test]
+fn regression_bundle_preserves_local_refs_in_both_orders() {
+    let id = "https://finstack_quant.dev/schemas/common/1/money.schema.json";
+    for (leaf, parent) in [("A", "B"), ("B", "A")] {
+        let root = json!({"$ref":id,"$defs":{(leaf):{"type":"string"}}});
+        let imported = json!({"$ref":format!("#/$defs/{parent}"), "$defs":{
+            (leaf):{"type":"integer"}, (parent):{"type":"array","items":{"$ref":format!("#/$defs/{leaf}")}}
+        }});
+        let bundle = super::bundle(&root, &|_: &str| Some(imported.clone())).expect("bundle");
+        let canonical = jsonschema::validator_for(&imported).expect("canonical");
+        let validator = jsonschema::validator_for(&bundle).expect("bundled");
+        for value in [json!([42]), json!(["42"])] {
+            assert_eq!(validator.is_valid(&value), canonical.is_valid(&value));
+        }
+    }
+}

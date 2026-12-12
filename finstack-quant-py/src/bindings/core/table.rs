@@ -319,6 +319,19 @@ pub struct PyLabeledSeries {
 }
 
 impl PyLabeledSeries {
+    fn unique_index(&self, key: &str) -> PyResult<Option<usize>> {
+        let mut matches = self
+            .labels
+            .iter()
+            .enumerate()
+            .filter(|(_, label)| label.as_str() == key);
+        let first = matches.next();
+        if matches.next().is_some() {
+            return Err(value_error(format!("duplicate series label {key:?}")));
+        }
+        Ok(first.map(|(index, _)| index))
+    }
+
     /// Construct a non-nullable float64 [`PyLabeledSeries`] from Rust vectors.
     pub(crate) fn from_f64(
         name: impl Into<String>,
@@ -532,7 +545,7 @@ impl PyLabeledSeries {
         label: &Bound<'_, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
         if let Ok(key) = label.extract::<&str>()
-            && let Some(idx) = self.labels.iter().position(|item| item == key)
+            && let Some(idx) = self.unique_index(key)?
         {
             return self.py_value_at(py, idx);
         }
@@ -548,7 +561,7 @@ impl PyLabeledSeries {
         default: Option<Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         if let Ok(key) = label.extract::<&str>()
-            && let Some(idx) = self.labels.iter().position(|item| item == key)
+            && let Some(idx) = self.unique_index(key)?
         {
             return self.py_value_at(py, idx);
         }
@@ -580,6 +593,9 @@ impl PyLabeledSeries {
     fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let dict = PyDict::new(py);
         for (idx, label) in self.labels.iter().enumerate() {
+            if dict.contains(label.as_str())? {
+                return Err(value_error(format!("duplicate series label {label:?}")));
+            }
             dict.set_item(label.as_str(), self.py_value_at(py, idx)?)?;
         }
         Ok(dict)

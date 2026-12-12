@@ -278,8 +278,7 @@ fn tier1_calendar_year_ladder_free_fn_schedule_method_and_table() {
     let issue = d(2025, Month::January, 1);
     let flows = vec![
         CashFlowParams::new(issue, None, usd_i(-1000), CFKind::Notional, 0.0, None)
-            .with_principal_delta(usd_i(1000))
-            .with_principal_date(issue)
+            .with_principal(usd_i(1000), issue)
             .build()
             .expect("funding"),
         CashFlowParams::new(
@@ -310,8 +309,7 @@ fn tier1_calendar_year_ladder_free_fn_schedule_method_and_table() {
             0.5,
             Some(0.02),
         )
-        .with_principal_delta(usd_i(10))
-        .with_principal_date(d(2025, Month::July, 1))
+        .with_principal(usd_i(10), d(2025, Month::July, 1))
         .build()
         .expect("pik 2025"),
         CashFlowParams::new(
@@ -332,8 +330,7 @@ fn tier1_calendar_year_ladder_free_fn_schedule_method_and_table() {
             0.0,
             None,
         )
-        .with_principal_delta(usd_i(-200))
-        .with_principal_date(d(2026, Month::January, 1))
+        .with_principal(usd_i(-200), d(2026, Month::January, 1))
         .build()
         .expect("amort 2026"),
         CashFlowParams::new(
@@ -354,8 +351,7 @@ fn tier1_calendar_year_ladder_free_fn_schedule_method_and_table() {
             0.0,
             None,
         )
-        .with_principal_delta(usd_i(-50))
-        .with_principal_date(d(2027, Month::January, 1))
+        .with_principal(usd_i(-50), d(2027, Month::January, 1))
         .build()
         .expect("defaulted 2027"),
     ];
@@ -568,8 +564,7 @@ fn tier1_schedule_from_flows_validate_coupons_dates_and_dated_flows() {
 
     let flows = vec![
         CashFlowParams::new(issue, None, usd_i(-1000), CFKind::Notional, 0.0, None)
-            .with_principal_delta(usd_i(1000))
-            .with_principal_date(issue)
+            .with_principal(usd_i(1000), issue)
             .build()
             .expect("funding"),
         CashFlowParams::new(q1, None, usd_i(10), CFKind::Stub, 0.25, Some(0.04))
@@ -586,8 +581,7 @@ fn tier1_schedule_from_flows_validate_coupons_dates_and_dated_flows() {
             0.25,
             Some(0.02),
         )
-        .with_principal_delta(usd_i(20))
-        .with_principal_date(q1)
+        .with_principal(usd_i(20), q1)
         .build()
         .expect("pik"),
         // Zero-amount floored floating coupon MUST stay in dated_flows().
@@ -610,8 +604,7 @@ fn tier1_schedule_from_flows_validate_coupons_dates_and_dated_flows() {
             0.0,
             None,
         )
-        .with_principal_delta(usd_i(-20))
-        .with_principal_date(q2)
+        .with_principal(usd_i(-20), q2)
         .build()
         .expect("balance marker"),
         CashFlowParams::new(
@@ -622,16 +615,14 @@ fn tier1_schedule_from_flows_validate_coupons_dates_and_dated_flows() {
             0.0,
             None,
         )
-        .with_principal_delta(usd_i(-100))
-        .with_principal_date(q2)
+        .with_principal(usd_i(-100), q2)
         .build()
         .expect("defaulted"),
         CashFlowParams::new(mat, None, usd_i(15), CFKind::Fixed, 0.25, Some(0.06))
             .build()
             .expect("fixed"),
         CashFlowParams::new(mat, None, usd_i(900), CFKind::Amortization, 0.0, None)
-            .with_principal_delta(usd_i(-900))
-            .with_principal_date(mat)
+            .with_principal(usd_i(-900), mat)
             .build()
             .expect("amort"),
     ];
@@ -744,8 +735,7 @@ fn tier1_schedule_balance_views_outstanding_by_date_at_dates_on_and_balances_by_
 
     let flows = vec![
         CashFlowParams::new(issue, None, usd_i(-1000), CFKind::Notional, 0.0, None)
-            .with_principal_delta(usd_i(1000))
-            .with_principal_date(issue)
+            .with_principal(usd_i(1000), issue)
             .build()
             .expect("draw"),
         CashFlowParams::new(
@@ -756,22 +746,19 @@ fn tier1_schedule_balance_views_outstanding_by_date_at_dates_on_and_balances_by_
             0.5,
             Some(0.04),
         )
-        .with_principal_delta(usd_i(100))
-        .with_principal_date(mid)
+        .with_principal(usd_i(100), mid)
         .build()
         .expect("pik"),
         // Lagged amortization: economic balance drops on mid, cash paid on lag_pay.
         CashFlowParams::new(lag_pay, None, usd_i(300), CFKind::Amortization, 0.0, None)
-            .with_principal_delta(usd_i(-300))
-            .with_principal_date(mid)
+            .with_principal(usd_i(-300), mid)
             .build()
             .expect("lagged amort"),
         CashFlowParams::new(lag_pay, None, usd_i(5), CFKind::Fee, 0.0, None)
             .build()
             .expect("fee"),
         CashFlowParams::new(mat, None, usd_i(800), CFKind::Notional, 0.0, None)
-            .with_principal_delta(usd_i(-800))
-            .with_principal_date(mat)
+            .with_principal(usd_i(-800), mat)
             .build()
             .expect("redemption"),
     ];
@@ -840,8 +827,7 @@ fn tier1_schedule_provider_normalize_public_midlife_rebasing() {
 
     let flows = vec![
         CashFlowParams::new(issue, None, usd_i(-1000), CFKind::Notional, 0.0, None)
-            .with_principal_delta(usd_i(1000))
-            .with_principal_date(issue)
+            .with_principal(usd_i(1000), issue)
             .build()
             .expect("funding"),
         // Case C: balance_date < as_of <= payment_date -> future cash retained, delta zeroed!
@@ -853,8 +839,7 @@ fn tier1_schedule_provider_normalize_public_midlife_rebasing() {
             0.0,
             None,
         )
-        .with_principal_delta(usd_i(-200))
-        .with_principal_date(bal_before_pay_after_bal)
+        .with_principal(usd_i(-200), bal_before_pay_after_bal)
         .build()
         .expect("lagged past balance"),
         // Case D: payment_date < as_of <= balance_date -> emits zero-cash Notional balance marker!
@@ -866,13 +851,11 @@ fn tier1_schedule_provider_normalize_public_midlife_rebasing() {
             0.0,
             None,
         )
-        .with_principal_delta(usd_i(-100))
-        .with_principal_date(pay_before_bal_after_bal)
+        .with_principal(usd_i(-100), pay_before_bal_after_bal)
         .build()
         .expect("prepaid early cash"),
         CashFlowParams::new(mat, None, usd_i(700), CFKind::Notional, 0.0, None)
-            .with_principal_delta(usd_i(-700))
-            .with_principal_date(mat)
+            .with_principal(usd_i(-700), mat)
             .build()
             .expect("redemption"),
     ];

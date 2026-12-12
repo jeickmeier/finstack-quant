@@ -159,7 +159,7 @@ pub use hazard_curve::builder::HazardCurveBuilder;
 pub use hazard_curve::curve::{HazardCurve, Seniority};
 pub use inflation::{InflationCurve, InflationCurveBuilder};
 pub use parametric_curve::{NelsonSiegelModel, NsVariant, ParametricCurve, ParametricCurveBuilder};
-pub use price_curve::{PriceCurve, PriceCurveBuilder, PriceCurveKind};
+pub use price_curve::{PriceCurve, PriceCurveBuilder, PriceCurveConventions, PriceCurveKind};
 pub use rate_calibration::{
     OvernightProjection, RateCalibrationCurveRole, RateCalibrationExecution,
     RateCalibrationFutureContractId, RateCalibrationMethod, RateCalibrationOisCompounding,

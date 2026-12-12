@@ -146,15 +146,9 @@ impl CompiledExpr {
                     Ok(true)
                 }
             }
-            Function::Ln => {
-                Self::eval_checked_transcendental(node, func, data, has_nan, out, f64::ln)
-            }
-            Function::Exp => {
-                Self::eval_checked_transcendental(node, func, data, has_nan, out, f64::exp)
-            }
-            Function::Log10 => {
-                Self::eval_checked_transcendental(node, func, data, has_nan, out, f64::log10)
-            }
+            Function::Ln => Self::eval_checked_unary(node, func, data, has_nan, out, f64::ln),
+            Function::Exp => Self::eval_checked_unary(node, func, data, has_nan, out, f64::exp),
+            Function::Log10 => Self::eval_checked_unary(node, func, data, has_nan, out, f64::log10),
             _ => Err(eval_err(
                 node,
                 0,
@@ -164,13 +158,13 @@ impl CompiledExpr {
     }
 
     #[inline]
-    fn eval_checked_transcendental(
+    fn eval_checked_unary(
         node: u64,
         func: Function,
         data: &[f64],
         has_nan: bool,
         out: &mut [f64],
-        f: fn(f64) -> f64,
+        f: impl Fn(f64) -> f64,
     ) -> crate::Result<bool> {
         if !has_nan {
             for (row, (o, &x)) in out.iter_mut().zip(data).enumerate() {
@@ -214,54 +208,10 @@ impl CompiledExpr {
                 Ok(false)
             }
             (Operand::Slice { data: b, has_nan }, Operand::Scalar(e)) => {
-                if !has_nan {
-                    for (row, (o, &bv)) in out.iter_mut().zip(b).enumerate() {
-                        let value = bv.powf(e);
-                        if !value.is_finite() {
-                            return Err(nonfinite_fn_err(node, Function::Pow, row));
-                        }
-                        *o = value;
-                    }
-                    Ok(false)
-                } else {
-                    for (row, (o, &bv)) in out.iter_mut().zip(b).enumerate() {
-                        if bv.is_nan() {
-                            *o = f64::NAN;
-                            continue;
-                        }
-                        let value = bv.powf(e);
-                        if !value.is_finite() {
-                            return Err(nonfinite_fn_err(node, Function::Pow, row));
-                        }
-                        *o = value;
-                    }
-                    Ok(true)
-                }
+                Self::eval_checked_unary(node, Function::Pow, b, has_nan, out, |x| x.powf(e))
             }
             (Operand::Scalar(b), Operand::Slice { data: e, has_nan }) => {
-                if !has_nan {
-                    for (row, (o, &ev)) in out.iter_mut().zip(e).enumerate() {
-                        let value = b.powf(ev);
-                        if !value.is_finite() {
-                            return Err(nonfinite_fn_err(node, Function::Pow, row));
-                        }
-                        *o = value;
-                    }
-                    Ok(false)
-                } else {
-                    for (row, (o, &ev)) in out.iter_mut().zip(e).enumerate() {
-                        if ev.is_nan() {
-                            *o = f64::NAN;
-                            continue;
-                        }
-                        let value = b.powf(ev);
-                        if !value.is_finite() {
-                            return Err(nonfinite_fn_err(node, Function::Pow, row));
-                        }
-                        *o = value;
-                    }
-                    Ok(true)
-                }
+                Self::eval_checked_unary(node, Function::Pow, e, has_nan, out, |x| b.powf(x))
             }
             (
                 Operand::Slice {
