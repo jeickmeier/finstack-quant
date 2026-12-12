@@ -9250,6 +9250,71 @@ export interface StatementsNamespace {
    */
   readonly taxonomyBuiltinIds: typeof wasm.taxonomyBuiltinIds;
   /**
+   * Propose a standard item for each row of a reported table.
+   *
+   * Free-function twin of Python `Taxonomy.suggest` (Rust
+   * `Taxonomy::suggest`). A label is compared with every item's aliases, name
+   * and id as sets of words: case, punctuation and footnote marks are
+   * dropped, common abbreviations are written out (`D&A`, `SG&A`, `PP&E`,
+   * `Rev.`), connecting words are dropped and plurals made singular, so
+   * `"Revenues, net"` is `"net revenue"`. The score of an item is the share
+   * of the distinct words of the label and of its closest alias that both
+   * have.
+   *
+   * Nothing is applied, and no sign, scale, period or total is proposed: the
+   * analyst or agent who writes the `SourceMapping` states those, and
+   * `taxonomyChecks` judges the result.
+   *
+   * Each entry's `status` is `"exact"` when the label names exactly one item
+   * and no earlier row of the table does (`to` is that item); `"repeated"`
+   * when it names an item an earlier row already names, where mapping both
+   * rows would add them together; `"ranked"` when it only shares words with
+   * items, or names more than one; and `"none"` when no item shares enough
+   * words. `candidates` lists at most three items, best first, with a `score`
+   * from `0.5` to `1` (`1` means the same words) and the `alias` that scored;
+   * equal scores are in taxonomy order.
+   * @param taxonomy - `Taxonomy` whose items are proposed (object or JSON), e.g. from `taxonomyLoad` or `taxonomyWithAliases`.
+   * @param source - `SourceTable` holding the reported document (object or JSON). Each row that holds a cell gets one entry, in table order; a row with no cell at all (a heading row) gets none.
+   * @returns One `RowSuggestion` per row, carrying the `source`, `section` and `occurrence` a mapping row names the row by.
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if either argument is malformed.
+   *
+   * @example
+   * ```typescript
+   * import { statements } from "finstack-quant-wasm";
+   *
+   * const source = statements.sourceTableFromRows("income", ["FY2024"], [
+   *   ["Revenues, net", [1200]],
+   *   ["Adjusted EBITDA", [300]],
+   * ]);
+   * const rows = statements.taxonomySuggest(statements.taxonomyLoad("corporate"), source);
+   * console.log(rows[0].to, rows[1].status); // "revenue" "ranked"
+   * ```
+   */
+  readonly taxonomySuggest: typeof wasm.taxonomySuggest;
+  /**
+   * Return a taxonomy with a firm's extra aliases added to its items.
+   *
+   * Free-function twin of Python `Taxonomy.with_aliases` (Rust
+   * `Taxonomy::with_aliases`). Aliases feed `taxonomySuggest`, so the labels
+   * one borrower's confirmed mapping used can be proposed for the next
+   * borrower. The variant id, the items and their derivations do not change,
+   * so the result stands in for the original wherever a mapping names it. The
+   * input is not modified, and storing the aliases is the caller's job.
+   * @param taxonomy - `Taxonomy` to add to (object or JSON).
+   * @param aliases - Item id to the labels to add, as a borrower writes them, e.g. `{ revenue: ["Fee income"] }`. A label the item already has, ignoring case, punctuation and spacing, is skipped, so adding the same aliases twice changes nothing.
+   * @returns A new `Taxonomy` plain object with the labels added.
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if an id is not an item of the taxonomy, a
+   * label is blank, a label is already an alias of another item, or either
+   * argument is malformed.
+   */
+  readonly taxonomyWithAliases: typeof wasm.taxonomyWithAliases;
+  /**
    * Build a one-section source table from rows already split into cells.
    *
    * Free-function twin of Python `SourceTable.from_rows` (Rust
@@ -9313,6 +9378,46 @@ export interface StatementsNamespace {
    * section of the same id.
    */
   readonly sourceTableAppend: typeof wasm.sourceTableAppend;
+  /**
+   * Compare a saved mapping with a table, such as the next period's document.
+   *
+   * Free-function twin of Python `SourceMapping.diff` (Rust
+   * `SourceMapping::diff`). Nothing is imported. Rows and columns are matched
+   * exactly as `ModelBuilder.importMapped` matches them: a row by section,
+   * label and occurrence, a column by position or header, ignoring case,
+   * punctuation and spacing. Each entry of the result is a coverage problem
+   * that import would reject, and a result with no entry means that import
+   * would raise none. No cell is read and no taxonomy is consulted, so a
+   * number that does not parse or a target that is not an item is not
+   * reported here, and neither is what follows from a gone row, such as a
+   * total row that still names it in `total_of`.
+   *
+   * A renamed row is one gone row and one new row; `taxonomySuggest` on the
+   * same table proposes an item for the new one.
+   * @param mapping - `SourceMapping` saved for the borrower (object or JSON).
+   * @param source - `SourceTable` to compare with (object or JSON). A row or column with no cell at all (a heading row, a spacer column) is never new.
+   * @returns `MappingDiff` plain object with `new_rows`, `gone_rows`, `new_columns`, `gone_columns` and `gone_sections`; a list with nothing in it is left out, so a mapping that covers the table exactly gives `{}`.
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if either argument is malformed or two
+   * sections of the table would go by one name under the mapping.
+   *
+   * @example
+   * ```typescript
+   * import { statements } from "finstack-quant-wasm";
+   *
+   * const mapping = {
+   *   taxonomy: "corporate",
+   *   columns: [{ header: "Q2 2025", period: "2025Q2" }],
+   *   rows: [{ source: "Revenue", section: "income", to: "revenue" }],
+   * };
+   * const nextQuarter = statements.sourceTableFromRows("income", ["Q3 2025"], [["Revenue", [1300]]]);
+   * const diff = statements.sourceMappingDiff(mapping, nextQuarter);
+   * console.log(diff.new_columns?.[0].header, diff.gone_columns?.[0].header); // "Q3 2025" "Q2 2025"
+   * ```
+   */
+  readonly sourceMappingDiff: typeof wasm.sourceMappingDiff;
   /**
    * Period-to-value map of one node: the float view of its value cells.
    *

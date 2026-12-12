@@ -4,9 +4,10 @@ use super::model_builder::{ModelBuilder, observation_node};
 use super::validation::validate_node_id;
 use crate::error::{Error, Result};
 use crate::source::cell::{CellError, CellValue, read_cell};
+use crate::source::layout::{ColumnEntries, SectionNames, column_is_blank, row_keys};
 use crate::source::{
-    ColumnBasis, ColumnKey, MappedColumn, MappedRow, RowUnit, SourceCell, SourceMapping,
-    SourceSection, SourceTable, cell_is_blank, describe_row,
+    ColumnBasis, MappedRow, RowUnit, SourceCell, SourceMapping, SourceSection, SourceTable,
+    describe_row,
 };
 use crate::taxonomy::fold_label;
 use crate::types::{AmountOrScalar, NodeId, NodeSpec, NodeValueType, RollupMethod};
@@ -33,143 +34,63 @@ fn source_node_id(section: &str, label: &str, occurrence: u32) -> String {
     id
 }
 
-/// The name each section goes by: the mapping's name for it, or its own id.
-fn section_names(
-    source: &SourceTable,
-    mapping: &SourceMapping,
+/// The period and basis of each column of `section`, `None` for a column
+/// that is ignored, empty or in error.
+fn resolve_columns(
+    columns: &mut ColumnEntries<'_>,
+    section: &SourceSection,
+    name: &str,
+    plan_ids: &IndexSet<PeriodId>,
     problems: &mut Vec<String>,
-) -> Vec<String> {
-    let renames: IndexMap<String, (&String, &String)> = mapping
-        .sections
-        .iter()
-        .map(|(id, name)| (fold_label(id), (id, name)))
-        .collect();
-    let mut renamed = IndexSet::new();
-    let mut taken: IndexMap<String, &str> = IndexMap::new();
-    let mut names = Vec::with_capacity(source.sections.len());
-    for section in &source.sections {
-        let folded = fold_label(&section.id);
-        let name = match renames.get(&folded) {
-            Some((_, name)) => {
-                renamed.insert(folded);
-                (*name).clone()
+) -> Vec<Option<(PeriodId, ColumnBasis)>> {
+    let folded = fold_label(name);
+    let mut by_header: IndexMap<usize, usize> = IndexMap::new();
+    let mut seen = IndexSet::new();
+    let mut roles = Vec::with_capacity(section.headers.len());
+    for (index, header) in section.headers.iter().enumerate() {
+        let position = index + 1;
+        let label = format!("column {position} '{header}' (section '{name}')");
+        let Some((entry_index, entry)) = columns.find(&folded, position, header) else {
+            if !column_is_blank(section, index) {
+                problems.push(format!("{label} has no entry in the mapping"));
             }
-            None => section.id.clone(),
+            roles.push(None);
+            continue;
         };
-        if let Some(first) = taken.insert(fold_label(&name), &section.id) {
+        if entry.header.is_some()
+            && let Some(first) = by_header.insert(entry_index, position)
+        {
             problems.push(format!(
-                "sections '{first}' and '{}' would both be '{name}'",
-                section.id
+                "header '{header}' names columns {first} and {position} of section \
+                 '{name}'; name each by 'section' and 'column'"
             ));
+            roles.push(None);
+            continue;
         }
-        names.push(name);
-    }
-    for (folded, (id, _)) in &renames {
-        if !renamed.contains(folded) {
-            problems.push(format!("mapping section '{id}' is not in the source table"));
-        }
-    }
-    names
-}
-
-/// The mapping's column entries by key, and which of them a table used.
-struct ColumnEntries<'a> {
-    by_key: IndexMap<ColumnKey, (usize, &'a MappedColumn)>,
-    used: IndexSet<usize>,
-}
-
-impl<'a> ColumnEntries<'a> {
-    fn new(mapping: &'a SourceMapping) -> Self {
-        Self {
-            by_key: mapping
-                .columns
-                .iter()
-                .enumerate()
-                // `SourceMapping::validate` has checked every entry has a key.
-                .filter_map(|(index, column)| Some((column.key()?, (index, column))))
-                .collect(),
-            used: IndexSet::new(),
-        }
-    }
-
-    /// The period and basis of each column of `section`, `None` for a column
-    /// that is ignored, empty or in error. The most specific entry wins: a
-    /// position, then a header within the section, then a header anywhere.
-    fn resolve(
-        &mut self,
-        section: &SourceSection,
-        name: &str,
-        plan_ids: &IndexSet<PeriodId>,
-        problems: &mut Vec<String>,
-    ) -> Vec<Option<(PeriodId, ColumnBasis)>> {
-        let folded = fold_label(name);
-        let mut by_header: IndexMap<usize, usize> = IndexMap::new();
-        let mut seen = IndexSet::new();
-        let mut roles = Vec::with_capacity(section.headers.len());
-        for (index, header) in section.headers.iter().enumerate() {
-            let position = index + 1;
-            let label = format!("column {position} '{header}' (section '{name}')");
-            let header_key = fold_label(header);
-            let by_position = u32::try_from(position).ok().and_then(|position| {
-                self.by_key
-                    .get(&ColumnKey::Position(folded.clone(), position))
-            });
-            let found = by_position
-                .or_else(|| {
-                    self.by_key
-                        .get(&ColumnKey::Header(Some(folded.clone()), header_key.clone()))
-                })
-                .or_else(|| {
-                    self.by_key
-                        .get(&ColumnKey::Header(None, header_key.clone()))
-                });
-            let Some(&(entry_index, entry)) = found else {
-                if section
-                    .rows
-                    .iter()
-                    .any(|row| !cell_is_blank(&row.cells[index]))
-                {
-                    problems.push(format!("{label} has no entry in the mapping"));
-                }
-                roles.push(None);
-                continue;
-            };
-            self.used.insert(entry_index);
-            if entry.header.is_some()
-                && let Some(first) = by_header.insert(entry_index, position)
-            {
+        let role = entry
+            .period
+            .as_deref()
+            // `SourceMapping::validate` has parsed every period.
+            .and_then(|period| period.parse::<PeriodId>().ok())
+            .map(|period| (period, entry.basis));
+        if let Some((period, basis)) = role {
+            if !plan_ids.contains(&period) {
                 problems.push(format!(
-                    "header '{header}' names columns {first} and {position} of section \
-                     '{name}'; name each by 'section' and 'column'"
+                    "{label} maps to {period}, which is not in the model timeline"
                 ));
-                roles.push(None);
-                continue;
+            } else if !seen.insert((period, basis)) {
+                problems.push(format!(
+                    "two columns of section '{name}' map to {period}{}",
+                    basis
+                        .suffix()
+                        .map(|suffix| format!(" ({suffix})"))
+                        .unwrap_or_default()
+                ));
             }
-            let role = entry
-                .period
-                .as_deref()
-                // `SourceMapping::validate` has parsed every period.
-                .and_then(|period| period.parse::<PeriodId>().ok())
-                .map(|period| (period, entry.basis));
-            if let Some((period, basis)) = role {
-                if !plan_ids.contains(&period) {
-                    problems.push(format!(
-                        "{label} maps to {period}, which is not in the model timeline"
-                    ));
-                } else if !seen.insert((period, basis)) {
-                    problems.push(format!(
-                        "two columns of section '{name}' map to {period}{}",
-                        basis
-                            .suffix()
-                            .map(|suffix| format!(" ({suffix})"))
-                            .unwrap_or_default()
-                    ));
-                }
-            }
-            roles.push(role);
         }
-        roles
+        roles.push(role);
     }
+    roles
 }
 
 /// Reads the cells of one import and collects what it could not read.
@@ -338,7 +259,17 @@ impl ModelBuilder {
             Some(_) => {}
         }
 
-        let names = section_names(source, mapping, &mut problems);
+        let SectionNames {
+            names,
+            clashes,
+            absent,
+        } = SectionNames::new(source, mapping);
+        problems.extend(clashes);
+        problems.extend(
+            absent
+                .iter()
+                .map(|id| format!("mapping section '{id}' is not in the source table")),
+        );
         let mut columns = ColumnEntries::new(mapping);
         let mut reader = CellReader {
             mapping,
@@ -355,17 +286,17 @@ impl ModelBuilder {
         let tolerance = mapping.tie_out_tolerance.unwrap_or(1.0);
 
         for (section, section_name) in source.sections.iter().zip(&names) {
-            let roles = columns.resolve(section, section_name, &plan_ids, &mut problems);
-            let mut occurrences: IndexMap<String, u32> = IndexMap::new();
-            for (index, row) in section.rows.iter().enumerate() {
-                // Every row counts, so a row that is blank in this document
-                // does not renumber the rows after it.
-                let folded = fold_label(&row.label);
-                let occurrence = occurrences.entry(folded.clone()).or_insert(0);
-                *occurrence += 1;
-                let occurrence = *occurrence;
+            let roles = resolve_columns(
+                &mut columns,
+                section,
+                section_name,
+                &plan_ids,
+                &mut problems,
+            );
+            let keys = row_keys(section, section_name);
+            for (index, (row, key)) in section.rows.iter().zip(keys).enumerate() {
+                let occurrence = key.2;
                 let name = describe_row(&row.label, section_name, occurrence);
-                let key = (fold_label(section_name), folded, occurrence);
                 let Some(rule) = rows_by_key.get(&key) else {
                     if !row.is_blank() {
                         problems.push(format!("source row {name} is not in the mapping"));

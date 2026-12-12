@@ -12,6 +12,7 @@ from finstack_quant.statements import CapitalStructureCashflows as _host_Capital
 from finstack_quant.statements import EcfSweepSpec as _host_EcfSweepSpec
 from finstack_quant.statements import FinancialModelSpec as _host_FinancialModelSpec
 from finstack_quant.statements import ForecastMethod as _host_ForecastMethod
+from finstack_quant.statements import MappingDiff as _host_MappingDiff
 from finstack_quant.statements import MappingReport as _host_MappingReport
 from finstack_quant.statements import MetricDefinition as _host_MetricDefinition
 from finstack_quant.statements import MonteCarloBreachResult as _host_MonteCarloBreachResult
@@ -1460,6 +1461,50 @@ class MonteCarloIncomplete(TypedDict):
     unavailable cell gives (for example `missing_peer_shock`).
     """
 
+class NewColumn(TypedDict):
+    """
+    A table column the mapping has no entry for.
+    """
+
+    column: int
+    """
+    Position of the column among the section's value columns, counted
+    from 1.
+    """
+    header: str
+    """
+    The column's header as reported. May be blank.
+    """
+    section: str
+    """
+    Section the column is in, under the name the mapping gives it.
+    """
+
+class NewRow(TypedDict):
+    """
+    A table row the mapping has no entry for.
+
+    `source`, `section` and `occurrence` are the fields a
+    [`MappedRow`] names the row by.
+    """
+
+    occurrence: int
+    """
+    Which row of that label within the section, counted from 1.
+    """
+    row: int
+    """
+    Position of the row in its section, counted from 1.
+    """
+    section: str
+    """
+    Section the row is in, under the name the mapping gives it.
+    """
+    source: str
+    """
+    The row's label as reported.
+    """
+
 class NodeValueTypeMonetary(TypedDict):
     """
     Monetary value with a specific currency (e.g., revenue, costs, balance sheet items)
@@ -2003,6 +2048,32 @@ class StatementProceedsSweepSpec(TypedDict):
     de-minimis threshold, optional reinvestment window, optional order).
     """
 
+class SuggestedItem(TypedDict):
+    """
+    One item a label could be.
+    """
+
+    alias: str
+    """
+    The alias, name or id of the item that scored, as the taxonomy
+    writes it.
+    """
+    item: str
+    """
+    Taxonomy item id.
+    """
+    score: float
+    """
+    Share of the distinct words of the label and of the item's closest
+    alias that both have, from [`CANDIDATE_THRESHOLD`] to `1`. `1` means
+    the two are the same words.
+    """
+
+SuggestionStatus: TypeAlias = Literal["exact", "repeated", "ranked", "none"]
+"""
+How sure a [`RowSuggestion`] is.
+"""
+
 class TaxonomyItem(TypedDict):
     """
     One standard line item.
@@ -2545,6 +2616,38 @@ class MappedRow(TypedDict):
     is accepted only on a `scalar` row.
     """
 
+class MappingDiffDict(TypedDict):
+    """
+    How a newly reported table differs from a saved mapping: new and gone rows, columns and sections.
+    """
+
+    gone_columns: NotRequired[list[MappedColumn]]
+    """
+    Mapping entries whose column the table does not have, in mapping
+    order.
+    """
+    gone_rows: NotRequired[list[MappedRow]]
+    """
+    Mapping entries whose row the table does not have, in mapping order.
+    Each carries what the row was: its item, its kind or its ignore
+    reason.
+    """
+    gone_sections: NotRequired[list[str]]
+    """
+    Section ids the mapping gives a short name that the table does not
+    have, as the mapping writes them.
+    """
+    new_columns: NotRequired[list[NewColumn]]
+    """
+    Columns of the table that hold a cell and have no entry in the
+    mapping, in table order.
+    """
+    new_rows: NotRequired[list[NewRow]]
+    """
+    Rows of the table that hold a cell and have no entry in the mapping,
+    in table order.
+    """
+
 class MappingFinding(TypedDict):
     """
     A warning about imported rows.
@@ -2918,6 +3021,43 @@ class ResultCell(TypedDict):
     """
     The value of a `value` cell: a finite number for a scalar node, or
     exact tagged money for a monetary node. Absent otherwise.
+    """
+
+class RowSuggestion(TypedDict):
+    """
+    The standard item proposed for one reported row, or the ranked candidates when none is certain.
+    """
+
+    candidates: NotRequired[list[SuggestedItem]]
+    """
+    Items the label could be, best first, at most
+    [`MAX_CANDIDATES`] with a score of [`CANDIDATE_THRESHOLD`] or more.
+    An item with the label as an alias as written comes first; equal
+    scores are in taxonomy order.
+    """
+    occurrence: int
+    """
+    Which row of that label within the section, counted from 1.
+    """
+    row: int
+    """
+    Position of the row in its section, counted from 1.
+    """
+    section: str
+    """
+    Id of the section the row is in, as the table has it.
+    """
+    source: str
+    """
+    The row's label as reported.
+    """
+    status: SuggestionStatus
+    """
+    How sure the proposal is.
+    """
+    to: NotRequired[str | None]
+    """
+    The proposed item. Present only when `status` is `exact`.
     """
 
 class SourceMappingDict(TypedDict):
@@ -3410,6 +3550,8 @@ EcfSweepSpec: TypeAlias = _host_EcfSweepSpec | EcfSweepSpecDict
 
 FinancialModelSpec: TypeAlias = _host_FinancialModelSpec | FinancialModelSpecDict
 
+MappingDiff: TypeAlias = _host_MappingDiff | MappingDiffDict
+
 MappingReport: TypeAlias = _host_MappingReport | MappingReportDict
 
 MetricDefinition: TypeAlias = _host_MetricDefinition | MetricDefinitionDict
@@ -3608,6 +3750,7 @@ __all__ = [
     "MakeWholeSpec",
     "MappedColumn",
     "MappedRow",
+    "MappingDiff",
     "MappingFinding",
     "MappingReport",
     "MarginStep",
@@ -3636,6 +3779,8 @@ __all__ = [
     "MonteCarloConfig",
     "MonteCarloIncomplete",
     "MonteCarloResults",
+    "NewColumn",
+    "NewRow",
     "NodeSelection",
     "NodeSpec",
     "NodeType",
@@ -3707,6 +3852,7 @@ __all__ = [
     "RollupProvenance",
     "RollupSpec",
     "RoughHestonControls",
+    "RowSuggestion",
     "RowUnit",
     "RunProvenance",
     "SabrParameters",
@@ -3737,6 +3883,8 @@ __all__ = [
     "StochasticToggle",
     "StochasticUtilizationSpec",
     "StubKind",
+    "SuggestedItem",
+    "SuggestionStatus",
     "Swaption",
     "TableColumn",
     "TableColumnData",

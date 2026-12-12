@@ -854,6 +854,10 @@ export type NumberFormat = "comma_dot" | "dot_comma" | "space_comma";
  */
 export type PeriodDateConvention = "start" | "end";
 /**
+ * How sure a [`RowSuggestion`] is.
+ */
+export type SuggestionStatus = "exact" | "repeated" | "ranked" | "none";
+/**
  * One reported cell.
  */
 export type SourceCell = number | string;
@@ -2305,6 +2309,79 @@ export interface MappedRow {
   unit?: RowUnit | null;
 }
 /**
+ * How a newly reported table differs from a saved mapping: new and gone rows, columns and sections.
+ */
+export interface MappingDiff {
+  /**
+   * Mapping entries whose column the table does not have, in mapping
+   * order.
+   */
+  gone_columns?: MappedColumn[];
+  /**
+   * Mapping entries whose row the table does not have, in mapping order.
+   * Each carries what the row was: its item, its kind or its ignore
+   * reason.
+   */
+  gone_rows?: MappedRow[];
+  /**
+   * Section ids the mapping gives a short name that the table does not
+   * have, as the mapping writes them.
+   */
+  gone_sections?: string[];
+  /**
+   * Columns of the table that hold a cell and have no entry in the
+   * mapping, in table order.
+   */
+  new_columns?: NewColumn[];
+  /**
+   * Rows of the table that hold a cell and have no entry in the mapping,
+   * in table order.
+   */
+  new_rows?: NewRow[];
+}
+/**
+ * A table column the mapping has no entry for.
+ */
+export interface NewColumn {
+  /**
+   * Position of the column among the section's value columns, counted
+   * from 1.
+   */
+  column: number;
+  /**
+   * The column's header as reported. May be blank.
+   */
+  header: string;
+  /**
+   * Section the column is in, under the name the mapping gives it.
+   */
+  section: string;
+}
+/**
+ * A table row the mapping has no entry for.
+ *
+ * `source`, `section` and `occurrence` are the fields a
+ * [`MappedRow`] names the row by.
+ */
+export interface NewRow {
+  /**
+   * Which row of that label within the section, counted from 1.
+   */
+  occurrence: number;
+  /**
+   * Position of the row in its section, counted from 1.
+   */
+  row: number;
+  /**
+   * Section the row is in, under the name the mapping gives it.
+   */
+  section: string;
+  /**
+   * The row's label as reported.
+   */
+  source: string;
+}
+/**
  * A warning about imported rows.
  */
 export interface MappingFinding {
@@ -2858,6 +2935,62 @@ export interface RollupSpec {
   methods?: {
     [k: string]: RollupMethod;
   };
+}
+/**
+ * The standard item proposed for one reported row, or the ranked candidates when none is certain.
+ */
+export interface RowSuggestion {
+  /**
+   * Items the label could be, best first, at most
+   * [`MAX_CANDIDATES`] with a score of [`CANDIDATE_THRESHOLD`] or more.
+   * An item with the label as an alias as written comes first; equal
+   * scores are in taxonomy order.
+   */
+  candidates?: SuggestedItem[];
+  /**
+   * Which row of that label within the section, counted from 1.
+   */
+  occurrence: number;
+  /**
+   * Position of the row in its section, counted from 1.
+   */
+  row: number;
+  /**
+   * Id of the section the row is in, as the table has it.
+   */
+  section: string;
+  /**
+   * The row's label as reported.
+   */
+  source: string;
+  /**
+   * How sure the proposal is.
+   */
+  status: SuggestionStatus;
+  /**
+   * The proposed item. Present only when `status` is `exact`.
+   */
+  to?: string | null;
+}
+/**
+ * One item a label could be.
+ */
+export interface SuggestedItem {
+  /**
+   * The alias, name or id of the item that scored, as the taxonomy
+   * writes it.
+   */
+  alias: string;
+  /**
+   * Taxonomy item id.
+   */
+  item: string;
+  /**
+   * Share of the distinct words of the label and of the item's closest
+   * alias that both have, from [`CANDIDATE_THRESHOLD`] to `1`. `1` means
+   * the two are the same words.
+   */
+  score: number;
 }
 /**
  * How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.

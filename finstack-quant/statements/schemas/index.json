@@ -46,6 +46,15 @@
       "type_name": "ForecastSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_diff.schema.json",
+      "bytes": 11863,
+      "kind": "output",
+      "path": "schemas/statements/1/mapping_diff.schema.json",
+      "summary": "How a newly reported table differs from a saved mapping: new and gone rows, columns and sections.",
+      "title": "MappingDiff",
+      "type_name": "MappingDiff"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
       "bytes": 12329,
       "kind": "output",
@@ -143,6 +152,15 @@
       "summary": "Target frequency and per-node methods for rolling statement results up to coarser periods.",
       "title": "RollupSpec",
       "type_name": "RollupSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/row_suggestion.schema.json",
+      "bytes": 4207,
+      "kind": "output",
+      "path": "schemas/statements/1/row_suggestion.schema.json",
+      "summary": "The standard item proposed for one reported row, or the ranked candidates when none is certain.",
+      "title": "RowSuggestion",
+      "type_name": "RowSuggestion"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",

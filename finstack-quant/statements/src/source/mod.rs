@@ -48,14 +48,21 @@
 //! ```
 
 pub(crate) mod cell;
+mod diff;
+pub(crate) mod layout;
 mod mapping;
 mod markdown;
+mod suggest;
 mod table;
 
+pub use diff::{MappingDiff, NewColumn, NewRow};
 pub use mapping::{
     ColumnBasis, DashMeaning, MappedColumn, MappedRow, NumberFormat, RowUnit, SourceMapping,
     TotalChild,
 };
 pub(crate) use mapping::{ColumnKey, describe_row};
+pub use suggest::{
+    CANDIDATE_THRESHOLD, MAX_CANDIDATES, RowSuggestion, SuggestedItem, SuggestionStatus,
+};
 pub(crate) use table::cell_is_blank;
 pub use table::{SourceCell, SourceRow, SourceSection, SourceTable};

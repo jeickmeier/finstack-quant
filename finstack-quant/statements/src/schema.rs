@@ -10,7 +10,7 @@ use crate::evaluator::{
     PricingFlowSelection, RollupSpec, StatementResult,
 };
 use crate::registry::MetricRegistry;
-use crate::source::{SourceMapping, SourceTable};
+use crate::source::{MappingDiff, RowSuggestion, SourceMapping, SourceTable};
 use crate::taxonomy::Taxonomy;
 use crate::types::{FinancialModelSpec, ForecastMethod, ForecastSpec, ModelEdit};
 
@@ -330,6 +330,47 @@ fn mapping_report_examples() -> finstack_quant_core::Result<Vec<Value>> {
     }))
 }
 
+/// An exact proposal and a ranked near miss.
+fn row_suggestion_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    let mut examples =
+        finstack_quant_core::schema::example_from_json::<RowSuggestion>(serde_json::json!({
+            "source": "Total net sales",
+            "section": "Consolidated Statements of Operations",
+            "occurrence": 1,
+            "row": 1,
+            "status": "exact",
+            "to": "revenue",
+            "candidates": [{ "item": "revenue", "score": 1.0, "alias": "total net sales" }]
+        }))?;
+    examples.extend(finstack_quant_core::schema::example_from_json::<
+        RowSuggestion,
+    >(serde_json::json!({
+        "source": "Adjusted EBITDA",
+        "section": "Key metrics",
+        "occurrence": 1,
+        "row": 1,
+        "status": "ranked",
+        "candidates": [{ "item": "ebitda", "score": 0.5, "alias": "ebitda" }]
+    }))?);
+    Ok(examples)
+}
+
+/// A next-period document with a new column, a renamed row and a row no
+/// longer reported.
+fn mapping_diff_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    finstack_quant_core::schema::example_from_json::<MappingDiff>(serde_json::json!({
+        "new_rows": [
+            { "source": "Cost of revenue", "section": "income", "occurrence": 1, "row": 2 }
+        ],
+        "gone_rows": [
+            { "source": "Cost of sales", "section": "income", "to": "cogs", "sign": -1 },
+            { "source": "Inventories", "section": "balance", "to": "inventory" }
+        ],
+        "new_columns": [{ "header": "Q3 2025", "section": "income", "column": 1 }],
+        "gone_columns": [{ "header": "Q2 2025", "period": "2025Q2" }]
+    }))
+}
+
 fn source_mapping_examples() -> finstack_quant_core::Result<Vec<Value>> {
     finstack_quant_core::schema::example_from_json::<SourceMapping>(serde_json::json!({
         "taxonomy": "corporate",
@@ -566,6 +607,22 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         "How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign."
     )
     .with_examples(source_mapping_examples),
+    finstack_quant_core::schema_artifact!(
+        RowSuggestion,
+        "statements",
+        "row_suggestion",
+        Output,
+        "The standard item proposed for one reported row, or the ranked candidates when none is certain."
+    )
+    .with_examples(row_suggestion_examples),
+    finstack_quant_core::schema_artifact!(
+        MappingDiff,
+        "statements",
+        "mapping_diff",
+        Output,
+        "How a newly reported table differs from a saved mapping: new and gone rows, columns and sections."
+    )
+    .with_examples(mapping_diff_examples),
     finstack_quant_core::schema_artifact!(
         MappingReport,
         "statements",

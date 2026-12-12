@@ -3984,6 +3984,7 @@
       "parseFormula",
       "rollupSpecDeclaredMethods",
       "schema",
+      "sourceMappingDiff",
       "sourceTableAppend",
       "sourceTableFromMarkdown",
       "sourceTableFromRows",
@@ -4003,6 +4004,8 @@
       "taxonomyBuiltinIds",
       "taxonomyChecks",
       "taxonomyLoad",
+      "taxonomySuggest",
+      "taxonomyWithAliases",
       "validateCapitalStructureSpecJson",
       "validateCheckSuiteSpecJson",
       "validateEcfSweepSpecJson",
@@ -4169,6 +4172,12 @@
   "statements.taxonomyBuiltinIds": {
     "kind": "function"
   },
+  "statements.taxonomySuggest": {
+    "kind": "function"
+  },
+  "statements.taxonomyWithAliases": {
+    "kind": "function"
+  },
   "statements.sourceTableFromRows": {
     "kind": "function"
   },
@@ -4176,6 +4185,9 @@
     "kind": "function"
   },
   "statements.sourceTableAppend": {
+    "kind": "function"
+  },
+  "statements.sourceMappingDiff": {
     "kind": "function"
   },
   "statements.statementResultNumericSeries": {

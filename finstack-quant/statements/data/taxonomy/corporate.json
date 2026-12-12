@@ -20,7 +20,8 @@
         "net sales",
         "total net sales",
         "total sales",
-        "turnover"
+        "turnover",
+        "total net revenues"
       ]
     },
     {
@@ -50,7 +51,8 @@
       "aliases": [
         "gross profit",
         "gross margin",
-        "gross income"
+        "gross income",
+        "gross profit loss"
       ],
       "derivation": "revenue - cogs"
     },
@@ -68,7 +70,8 @@
         "operating costs",
         "sg&a",
         "sga",
-        "selling general and administrative"
+        "selling general and administrative",
+        "selling general and administrative expenses"
       ]
     },
     {
@@ -83,7 +86,9 @@
         "operating profit",
         "income from operations",
         "operating income loss",
-        "profit from operations"
+        "profit from operations",
+        "loss from operations",
+        "operating loss"
       ],
       "derivation": "gross_profit - opex"
     },
@@ -207,7 +212,9 @@
         "income taxes",
         "provision for income taxes",
         "income tax provision",
-        "taxation"
+        "taxation",
+        "income tax expense benefit",
+        "provision for benefit from income taxes"
       ]
     },
     {
@@ -313,7 +320,9 @@
         "property plant and equipment net",
         "net ppe",
         "fixed assets",
-        "tangible fixed assets"
+        "tangible fixed assets",
+        "property and equipment",
+        "property and equipment net"
       ]
     },
     {
@@ -414,7 +423,8 @@
         "stockholders equity",
         "total equity deficit",
         "net assets",
-        "book equity"
+        "book equity",
+        "total stockholders deficit"
       ]
     },
     {
@@ -471,7 +481,8 @@
         "net cash provided by operating activities",
         "net cash from operating activities",
         "cash flows from operating activities",
-        "operating cash flow"
+        "operating cash flow",
+        "net cash provided by used in operating activities"
       ]
     },
     {
@@ -486,7 +497,8 @@
         "cash from investing",
         "net cash used in investing activities",
         "net cash from investing activities",
-        "cash flows from investing activities"
+        "cash flows from investing activities",
+        "net cash provided by used in investing activities"
       ]
     },
     {
@@ -502,7 +514,8 @@
         "net cash used in financing activities",
         "net cash from financing activities",
         "net cash provided by financing activities",
-        "cash flows from financing activities"
+        "cash flows from financing activities",
+        "net cash provided by used in financing activities"
       ]
     },
     {
@@ -518,7 +531,10 @@
         "net increase in cash",
         "change in cash",
         "net cash flow",
-        "total cash flow"
+        "total cash flow",
+        "net increase decrease in cash and cash equivalents",
+        "net increase in cash and cash equivalents",
+        "net change in cash and cash equivalents"
       ],
       "derivation": "cfo + cfi + cff"
     },
@@ -634,7 +650,8 @@
         "cash taxes paid",
         "income taxes paid",
         "taxes paid",
-        "cash paid for income taxes"
+        "cash paid for income taxes",
+        "cash paid for income taxes net"
       ]
     },
     {

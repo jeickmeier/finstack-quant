@@ -4,7 +4,7 @@
 use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{statements_to_py, value_error};
-use finstack_quant_statements::source::{SourceMapping, SourceTable};
+use finstack_quant_statements::source::{MappingDiff, SourceMapping, SourceTable};
 use pyo3::prelude::*;
 
 #[doc = pydoc!("finstack_quant.statements._source", "SourceTable")]
@@ -156,9 +156,54 @@ serde_getters!(
 
 serde_repr!(PySourceMapping, "SourceMapping");
 
+#[pymethods]
+impl PySourceMapping {
+    #[doc = pydoc!("finstack_quant.statements._source", "SourceMapping.diff")]
+    #[pyo3(text_signature = "($self, source)")]
+    fn diff(&self, source: PyRef<'_, PySourceTable>) -> PyResult<PyMappingDiff> {
+        self.inner
+            .diff(&source.inner)
+            .map(|inner| PyMappingDiff { inner })
+            .map_err(statements_to_py)
+    }
+}
+
+#[doc = pydoc!("finstack_quant.statements._source", "MappingDiff")]
+#[pyclass(
+    name = "MappingDiff",
+    module = "finstack_quant.statements",
+    eq,
+    skip_from_py_object,
+    frozen
+)]
+#[derive(Clone, PartialEq)]
+pub struct PyMappingDiff {
+    pub(crate) inner: MappingDiff,
+}
+
+wire_methods!(
+    PyMappingDiff,
+    MappingDiff,
+    "MappingDiff",
+    module = "finstack_quant.statements._source"
+);
+
+serde_getters!(
+    PyMappingDiff("MappingDiff", module = "finstack_quant.statements._source") | s | {
+        new_rows = &s.inner.new_rows;
+        gone_rows = &s.inner.gone_rows;
+        new_columns = &s.inner.new_columns;
+        gone_columns = &s.inner.gone_columns;
+        gone_sections = &s.inner.gone_sections;
+    }
+);
+
+serde_repr!(PyMappingDiff, "MappingDiff");
+
 /// Register source table and mapping classes.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PySourceTable>()?;
     m.add_class::<PySourceMapping>()?;
+    m.add_class::<PyMappingDiff>()?;
     Ok(())
 }

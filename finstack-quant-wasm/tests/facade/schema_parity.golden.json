@@ -2542,6 +2542,13 @@
             "bytes": 23106
           },
           {
+            "path": "schemas/statements/1/mapping_diff.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_diff.schema.json",
+            "type_name": "MappingDiff",
+            "kind": "output",
+            "bytes": 11863
+          },
+          {
             "path": "schemas/statements/1/mapping_report.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
             "type_name": "MappingReport",
@@ -2617,6 +2624,13 @@
             "type_name": "RollupSpec",
             "kind": "input",
             "bytes": 4052
+          },
+          {
+            "path": "schemas/statements/1/row_suggestion.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/row_suggestion.schema.json",
+            "type_name": "RowSuggestion",
+            "kind": "output",
+            "bytes": 4207
           },
           {
             "path": "schemas/statements/1/source_mapping.schema.json",
@@ -5824,6 +5838,14 @@
           },
           {
             "domain": "statements",
+            "path": "schemas/statements/1/mapping_diff.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_diff.schema.json",
+            "type_name": "MappingDiff",
+            "kind": "output",
+            "bytes": 11863
+          },
+          {
+            "domain": "statements",
             "path": "schemas/statements/1/mapping_report.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
             "type_name": "MappingReport",
@@ -5909,6 +5931,14 @@
             "type_name": "RollupSpec",
             "kind": "input",
             "bytes": 4052
+          },
+          {
+            "domain": "statements",
+            "path": "schemas/statements/1/row_suggestion.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements/1/row_suggestion.schema.json",
+            "type_name": "RowSuggestion",
+            "kind": "output",
+            "bytes": 4207
           },
           {
             "domain": "statements",

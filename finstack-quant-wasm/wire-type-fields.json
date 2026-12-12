@@ -4149,6 +4149,7 @@
     "total_of",
     "unit"
   ],
+  "MappingDiff": ["gone_columns", "gone_rows", "gone_sections", "new_columns", "new_rows"],
   "MappingFinding": ["code", "item", "message", "rows"],
   "MappingReport": ["findings", "items", "metrics", "taxonomy", "unmapped"],
   "MappingRule": ["attribute_filter", "dependency_filter", "factor_id"],
@@ -4590,6 +4591,8 @@
     "total_margin",
     "variation_margin"
   ],
+  "NewColumn": ["column", "header", "section"],
+  "NewRow": ["occurrence", "row", "section", "source"],
   "NodeSelection": [],
   "NodeSpec": [
     "availability_dates",
@@ -5861,6 +5864,7 @@
   "RoundingConvention": [],
   "RoundingMode": [],
   "RoundingPolicy": ["ingest_scale", "mode", "output_scale"],
+  "RowSuggestion": ["candidates", "occurrence", "row", "section", "source", "status", "to"],
   "RowUnit": [],
   "RraoPosition": ["instrument_id", "is_exotic", "notional"],
   "RunMetadata": ["antithetic", "chunk_size", "num_steps", "seed", "use_parallel"],
@@ -6406,6 +6410,8 @@
     "notional",
     "tranche_instrument_id"
   ],
+  "SuggestedItem": ["alias", "item", "score"],
+  "SuggestionStatus": [],
   "SurfaceExtrapolationPolicy": [],
   "SviParams": ["a", "b", "m", "rho", "sigma"],
   "SviSurfaceParams": [

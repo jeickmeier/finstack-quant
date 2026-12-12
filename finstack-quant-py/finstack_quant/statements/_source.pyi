@@ -416,6 +416,56 @@ class SourceMapping(_FactoryOnly):
         """
         ...
 
+    def diff(self, source: SourceTable) -> MappingDiff:
+        """Compare this mapping with a table, such as the next period's document.
+
+        Nothing is imported. Rows and columns are matched exactly as
+        :meth:`ModelBuilder.import_mapped` matches them: a row by section,
+        label and occurrence, a column by position or header, ignoring case,
+        punctuation and spacing. Each entry of the result is a coverage
+        problem that import would reject, and an empty result means that
+        import would raise none. No cell is read and no taxonomy is
+        consulted, so a number that does not parse or a target that is not
+        an item is not reported here, and neither is what follows from a
+        gone row, such as a total row that still names it in ``total_of``.
+
+        Parameters
+        ----------
+        source : SourceTable
+            The reported document to compare with. A row or column with no
+            cell at all (a heading row, a spacer column) is never new.
+
+        Returns
+        -------
+        MappingDiff
+            The new and gone rows, columns and sections. A renamed row is
+            one gone row and one new row.
+
+        Raises
+        ------
+        ValueError
+            If two sections of the table would go by one name under this
+            mapping.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import SourceMapping, SourceTable
+        >>> mapping = SourceMapping.from_json(
+        ...     '{"taxonomy": "corporate", "columns": [{"header": "Q2 2025", "period": "2025Q2"}],'
+        ...     ' "rows": [{"source": "Revenue", "section": "income", "to": "revenue"},'
+        ...     ' {"source": "Cost of sales", "section": "income", "to": "cogs", "sign": -1}]}'
+        ... )
+        >>> next_quarter = SourceTable.from_rows(
+        ...     "income", ["Q3 2025"], [("Revenue", [1300.0]), ("Cost of revenue", [-730.0])]
+        ... )
+        >>> diff = mapping.diff(next_quarter)
+        >>> [row["source"] for row in diff.new_rows], [row["to"] for row in diff.gone_rows]
+        (['Cost of revenue'], ['cogs'])
+        >>> diff.new_columns, [column["header"] for column in diff.gone_columns]
+        ([{'header': 'Q3 2025', 'section': 'income', 'column': 1}], ['Q2 2025'])
+        """
+        ...
+
     @property
     def tie_out_tolerance(self) -> float | None:
         """
@@ -562,6 +612,169 @@ class SourceMapping(_FactoryOnly):
         """
         ...
 
+    def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
+class MappingDiff(_FactoryOnly):
+    """How a newly reported table differs from the layout a mapping records.
+
+    Returned by :meth:`SourceMapping.diff`. Every list is empty when the
+    mapping covers the table exactly. A renamed row is one gone row and one
+    new row; the two are not paired. :meth:`Taxonomy.suggest` on the same
+    table proposes an item for each new row.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements import SourceMapping, SourceTable
+    >>> mapping = SourceMapping.from_json(
+    ...     '{"taxonomy": "corporate", "columns": [{"header": "FY2024", "period": "2024"}],'
+    ...     ' "rows": [{"source": "Revenue", "section": "income", "to": "revenue"}]}'
+    ... )
+    >>> same = SourceTable.from_rows("income", ["FY2024"], [("Revenue", [1200.0])])
+    >>> mapping.diff(same).to_json()
+    '{}'
+    >>> more = SourceTable.from_rows("income", ["FY2024"], [("Revenue", [1200.0]), ("Fees", [10.0])])
+    >>> mapping.diff(more).new_rows
+    [{'source': 'Fees', 'section': 'income', 'occurrence': 1, 'row': 2}]
+
+    """
+
+    @property
+    def new_rows(self) -> list[dict[str, object]]:
+        """
+        Rows of the table that hold a cell and have no entry in the mapping.
+
+        Each entry is a mapping with ``source`` (the label as reported),
+        ``section`` (under the name the mapping gives it), ``occurrence``
+        and ``row`` (position in the section), both counted from 1. The
+        first three are the keys a mapping row names the row by. This
+        property does not raise.
+
+        Returns
+        -------
+        list[dict[str, object]]
+            One mapping per new row, in table order.
+        """
+        ...
+
+    @property
+    def gone_rows(self) -> list[dict[str, object]]:
+        """
+        Mapping entries whose row the table does not have.
+
+        Each entry is the mapping's own row entry, so it carries what the
+        row was: its ``to`` item, its ``kind`` or its ``ignore`` reason.
+        This property does not raise.
+
+        Returns
+        -------
+        list[dict[str, object]]
+            One mapping per gone row, in mapping order.
+        """
+        ...
+
+    @property
+    def new_columns(self) -> list[dict[str, object]]:
+        """
+        Columns of the table that hold a cell and have no entry in the mapping.
+
+        Each entry is a mapping with ``header`` (as reported, possibly
+        blank), ``section`` (under the name the mapping gives it) and
+        ``column`` (position among the section's value columns, from 1).
+        This property does not raise.
+
+        Returns
+        -------
+        list[dict[str, object]]
+            One mapping per new column, in table order.
+        """
+        ...
+
+    @property
+    def gone_columns(self) -> list[dict[str, object]]:
+        """
+        Mapping entries whose column the table does not have.
+
+        Each entry is the mapping's own column entry, with its ``period``
+        or ``ignore`` reason. This property does not raise.
+
+        Returns
+        -------
+        list[dict[str, object]]
+            One mapping per gone column, in mapping order.
+        """
+        ...
+
+    @property
+    def gone_sections(self) -> list[str]:
+        """
+        Section ids the mapping gives a short name that the table lacks.
+
+        This property does not raise.
+
+        Returns
+        -------
+        list[str]
+            Section ids as the mapping writes them.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize to canonical JSON.
+
+        Returns
+        -------
+        str
+            Payload accepted by :meth:`from_json`. A list that is empty is
+            left out, so a diff with nothing in it is ``{}``.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str, /) -> MappingDiff:
+        """
+        Load a diff from its JSON document.
+
+        Parameters
+        ----------
+        json : str
+            One diff, as :meth:`to_json` writes it. Unknown fields are
+            rejected.
+
+        Returns
+        -------
+        MappingDiff
+            The diff.
+
+        Raises
+        ------
+        ValueError
+            If the payload is malformed.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import MappingDiff
+        >>> MappingDiff.from_json('{"gone_sections": ["Key metrics"]}').gone_sections
+        ['Key metrics']
+
+        """
+        ...
+
+    def __eq__(self, other: object) -> bool: ...
     def __repr__(self) -> str: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the reconstruction callable and its arguments for pickle.

@@ -375,6 +375,52 @@ for finding in report.findings() {
 - With a `currency`, every row is money in it; a row that is not money
   (headcount, a share count) states `"unit": "scalar"`.
 
+### Drafting a mapping and applying it again
+
+`Taxonomy::suggest` proposes a standard item for each row of a table, and
+`SourceMapping::diff` compares a saved mapping with the next period's
+document. Neither changes a model.
+
+```rust
+# use finstack_quant_statements::source::{SourceMapping, SourceTable};
+# use finstack_quant_statements::taxonomy::Taxonomy;
+# fn example(source: &SourceTable, saved: &SourceMapping) -> finstack_quant_statements::Result<()> {
+let taxonomy = Taxonomy::load("corporate")?;
+for row in taxonomy.suggest(source) {
+    println!("{} -> {:?} ({:?})", row.source, row.to, row.status);
+}
+let diff = saved.diff(source)?;
+assert!(diff.is_empty(), "the layout changed: {diff:?}");
+# Ok(())
+# }
+```
+
+- A label is compared with every item's aliases, name and id as sets of
+  words, after folding, writing out common abbreviations (`D&A`, `SG&A`,
+  `PP&E`), dropping connecting words and making plurals singular. The score
+  is the share of the distinct words of the label and of the closest alias
+  that both have.
+- A row gets `to` only when its label names exactly one item (`exact`). A
+  label that names an item an earlier row already names is `repeated` and
+  gets no `to`, because mapping both rows would add them together. A label
+  that only shares words is `ranked`: up to three candidates of score `0.5`
+  or more, never applied. Anything else is `none`.
+- Nothing is applied, and no sign, scale, period or total is proposed. The
+  analyst or agent who writes the mapping states those; the tie-outs judge
+  the result.
+- `Taxonomy::with_aliases` adds a firm's own labels (`{"revenue": ["Fee
+  income"]}`) so one borrower's confirmed mapping informs the next
+  suggestion. The taxonomy id and its items do not change. Storing the
+  aliases is the host's job.
+- `diff` lists `new_rows`, `gone_rows`, `new_columns`, `gone_columns` and
+  `gone_sections`, matching rows and columns exactly as the import does. An
+  empty diff means the import raises no coverage problem. A renamed row is
+  one gone row and one new row; they are not paired.
+- Python `Taxonomy.suggest`, `Taxonomy.with_aliases` and
+  `SourceMapping.diff`; WASM `statements.taxonomySuggest`,
+  `taxonomyWithAliases` and `sourceMappingDiff`. Schemas
+  `statements/1/row_suggestion.schema.json` and `mapping_diff.schema.json`.
+
 ## Capital structure (`cs.*`)
 
 A model may carry typed debt instruments, built through their canonical

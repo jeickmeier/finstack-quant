@@ -70,6 +70,26 @@
 - A taxonomy derivation is no longer attached where it would read its own
   item through the model's formulas (a model that defines `ebit` from
   `ebitda` no longer gets `ebitda` derived from `ebit`).
+- `Taxonomy::suggest(&source)` proposes a standard item for each row of a
+  reported table: `exact` when the label names one item, `repeated` when an
+  earlier row already names it, `ranked` with up to three scored candidates
+  when it only shares words, `none` otherwise. Labels are compared as sets
+  of words after folding, abbreviation expansion and singularising. Nothing
+  is applied and no sign, scale, period or total is proposed. Python
+  `Taxonomy.suggest`; WASM `statements.taxonomySuggest`. Schema
+  `statements/1/row_suggestion.schema.json`.
+- `Taxonomy::with_aliases(&aliases)` returns the taxonomy with a firm's extra
+  labels (item id to labels) added, validated like bundled aliases. Python
+  `Taxonomy.with_aliases`; WASM `statements.taxonomyWithAliases`.
+- `SourceMapping::diff(&source)` compares a saved mapping with a table
+  without importing it and returns a `MappingDiff`: `new_rows`, `gone_rows`,
+  `new_columns`, `gone_columns`, `gone_sections`. It matches rows and columns
+  exactly as `import_mapped` does. Python `SourceMapping.diff`; WASM
+  `statements.sourceMappingDiff`. Schema
+  `statements/1/mapping_diff.schema.json`.
+- The `corporate` taxonomy gains 17 aliases for labels filings commonly use,
+  such as `net cash provided by (used in) operating activities`, `income tax
+  expense (benefit)` and `property and equipment, net`.
 
 ### Standard line-item taxonomy; earnings subtotals leave `fin.*`
 

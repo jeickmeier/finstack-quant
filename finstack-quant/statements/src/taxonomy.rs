@@ -247,6 +247,46 @@ impl Taxonomy {
         Ok(taxonomy)
     }
 
+    /// The taxonomy with a firm's extra aliases added to its items.
+    ///
+    /// Aliases feed [`Taxonomy::suggest`], so the labels one borrower's
+    /// confirmed mapping used can be proposed for the next borrower. The
+    /// variant id, the items and their derivations do not change, so the
+    /// result stands in for the original wherever a mapping names it.
+    ///
+    /// # Arguments
+    ///
+    /// * `aliases` - Item id to the labels to add, as a borrower writes
+    ///   them. A label the item already has, after [`fold_label`], is
+    ///   skipped, so adding the same aliases twice changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns a registry error when an id is not an item of this taxonomy,
+    /// a label is blank, or a label folds to an alias of another item.
+    pub fn with_aliases(mut self, aliases: &IndexMap<String, Vec<String>>) -> Result<Self> {
+        for (item_id, labels) in aliases {
+            let Some(index) = self.items.iter().position(|item| item.id == *item_id) else {
+                return Err(Error::registry(format!(
+                    "Taxonomy '{}' has no item '{item_id}' to add aliases to",
+                    self.id
+                )));
+            };
+            for label in labels {
+                let folded = fold_label(label);
+                let held = self.items[index]
+                    .aliases
+                    .iter()
+                    .any(|alias| fold_label(alias) == folded);
+                if !held {
+                    self.items[index].aliases.push(label.clone());
+                }
+            }
+        }
+        self.validate()?;
+        Ok(self)
+    }
+
     /// Look up an item by its identifier.
     ///
     /// # Arguments

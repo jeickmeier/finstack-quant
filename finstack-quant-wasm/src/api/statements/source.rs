@@ -1,4 +1,5 @@
-//! Free-function twins of the Python `SourceTable` methods.
+//! Free-function twins of the Python `SourceTable` and `SourceMapping`
+//! methods.
 //!
 //! A WASM source table and source mapping are plain objects of the
 //! schema-generated `SourceTable` and `SourceMapping` types;
@@ -6,7 +7,7 @@
 
 use crate::utils::input::{from_js_json, js_string, js_string_seq};
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_statements::source::SourceTable;
+use finstack_quant_statements::source::{SourceMapping, SourceTable};
 use wasm_bindgen::prelude::*;
 
 /// Build a one-section source table from rows already split into cells.
@@ -101,4 +102,53 @@ pub fn source_table_append(
     table.validate().map_err(to_js_err)?;
     other.validate().map_err(to_js_err)?;
     to_js_value(&table.append(other).map_err(to_js_err)?)
+}
+
+/// Compare a saved mapping with a table, such as the next period's document.
+///
+/// Free-function twin of Python `SourceMapping.diff` (Rust
+/// `SourceMapping::diff`). Nothing is imported. Rows and columns are matched
+/// exactly as `ModelBuilder.importMapped` matches them: a row by section,
+/// label and occurrence, a column by position or header, ignoring case,
+/// punctuation and spacing. Each entry of the result is a coverage problem
+/// that import would reject, and a result with no entry means that import
+/// would raise none. No cell is read and no taxonomy is consulted, so a
+/// number that does not parse or a target that is not an item is not
+/// reported here, and neither is what follows from a gone row, such as a
+/// total row that still names it in `total_of`.
+///
+/// A renamed row is one gone row and one new row; `taxonomySuggest` on the
+/// same table proposes an item for the new one.
+/// @param mapping - `SourceMapping` saved for the borrower (object or JSON).
+/// @param source - `SourceTable` to compare with (object or JSON). A row or column with no cell at all (a heading row, a spacer column) is never new.
+/// @returns `MappingDiff` plain object with `new_rows`, `gone_rows`, `new_columns`, `gone_columns` and `gone_sections`; a list with nothing in it is left out, so a mapping that covers the table exactly gives `{}`.
+///
+/// # Errors
+///
+/// Throws with kind `validation` if either argument is malformed or two
+/// sections of the table would go by one name under the mapping.
+///
+/// @example
+/// ```typescript
+/// import { statements } from "finstack-quant-wasm";
+///
+/// const mapping = {
+///   taxonomy: "corporate",
+///   columns: [{ header: "Q2 2025", period: "2025Q2" }],
+///   rows: [{ source: "Revenue", section: "income", to: "revenue" }],
+/// };
+/// const nextQuarter = statements.sourceTableFromRows("income", ["Q3 2025"], [["Revenue", [1300]]]);
+/// const diff = statements.sourceMappingDiff(mapping, nextQuarter);
+/// console.log(diff.new_columns?.[0].header, diff.gone_columns?.[0].header); // "Q3 2025" "Q2 2025"
+/// ```
+#[wasm_bindgen(js_name = sourceMappingDiff, unchecked_return_type = "generated.statements.MappingDiff")]
+pub fn source_mapping_diff(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.SourceMapping | string")]
+    mapping: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.SourceTable | string")]
+    source: JsValue,
+) -> Result<JsValue, JsValue> {
+    let mapping: SourceMapping = from_js_json(&mapping, "mapping")?;
+    let source: SourceTable = from_js_json(&source, "source")?;
+    to_js_value(&mapping.diff(&source).map_err(to_js_err)?)
 }

@@ -1,10 +1,12 @@
 //! Python wrapper for the standard line-item taxonomy
 //! (`finstack_quant_statements::taxonomy`).
 
+use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::statements_to_py;
 use finstack_quant_statements::taxonomy::Taxonomy;
+use indexmap::IndexMap;
 use pyo3::prelude::*;
 
 #[doc = pydoc!("finstack_quant.statements._taxonomy", "Taxonomy")]
@@ -55,6 +57,26 @@ impl PyTaxonomy {
     #[pyo3(text_signature = "()")]
     fn builtin_ids() -> Vec<&'static str> {
         Taxonomy::builtin_ids().collect()
+    }
+
+    #[doc = pydoc!("finstack_quant.statements._taxonomy", "Taxonomy.suggest")]
+    #[pyo3(text_signature = "($self, source)")]
+    fn suggest<'py>(
+        &self,
+        py: Python<'py>,
+        source: PyRef<'_, super::source::PySourceTable>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        serde_to_py(py, &self.inner.suggest(&source.inner))
+    }
+
+    #[doc = pydoc!("finstack_quant.statements._taxonomy", "Taxonomy.with_aliases")]
+    #[pyo3(text_signature = "($self, aliases)")]
+    fn with_aliases(&self, aliases: IndexMap<String, Vec<String>>) -> PyResult<Self> {
+        self.inner
+            .clone()
+            .with_aliases(&aliases)
+            .map(|inner| Self { inner })
+            .map_err(statements_to_py)
     }
 }
 
