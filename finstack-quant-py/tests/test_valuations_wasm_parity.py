@@ -708,7 +708,11 @@ def _assert_close(actual: Any, expected: Any, path: str) -> None:
         for index, value in enumerate(expected):
             _assert_close(actual[index], value, f"{path}[{index}]")
     elif isinstance(expected, float) and isinstance(actual, (int, float)) and not isinstance(actual, bool):
-        assert math.isclose(actual, expected, rel_tol=1e-12, abs_tol=1e-12), f"{path}: {actual} != {expected}"
+        # Recovery01 subtracts two repriced PVs. Allow a few ULPs of those
+        # multimillion-dollar PVs, not just of their much smaller difference.
+        recovery01 = path.startswith("golden.default_risk.cases.") and path.endswith(".recovery01")
+        abs_tol = 1e-8 if recovery01 else 1e-12
+        assert math.isclose(actual, expected, rel_tol=1e-12, abs_tol=abs_tol), f"{path}: {actual} != {expected}"
     else:
         assert actual == expected, path
 
@@ -718,6 +722,17 @@ def test_cross_host_comparison_accepts_roundoff_inside_json() -> None:
     expected = '{"id":"USD-OIS","knot_points":[[5.016438356164383,0.8002608829570502]]}'
     actual = '{"id":"USD-OIS","knot_points":[[5.016438356164383,0.8002608829570532]]}'
     _assert_close(actual, expected, "golden.credit.market")
+
+
+def test_cross_host_recovery01_accepts_pv_roundoff_only() -> None:
+    # Linux CI and the macOS golden differ by one ULP of the $1m bond notional.
+    actual, expected = 116.27898572722904, 116.27898572711263
+    path = "golden.default_risk.cases.Bond.recovery01"
+    _assert_close(actual, expected, path)
+    with pytest.raises(AssertionError, match="recovery01"):
+        _assert_close(expected + 1e-6, expected, path)
+    with pytest.raises(AssertionError, match="jump_to_default"):
+        _assert_close(actual, expected, "golden.default_risk.cases.Bond.jump_to_default")
 
 
 @pytest.mark.parametrize(
