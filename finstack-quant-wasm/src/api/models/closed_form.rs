@@ -6,8 +6,8 @@
 //! All rates (`rate`, `divYield`) are continuously compounded decimals; `vol`
 //! is annualized lognormal vol (decimal); `normalVol` is an absolute
 //! Bachelier vol in the forward's units; `expiry` is time to expiry in years.
-//! Greeks scale matches the Rust crate: `vega` and both rho values are per 1%
-//! move, `theta` is per-day under the `thetaDaysPerYear` day-count (ACT/365 by
+//! Black-Scholes vega and both rhos are per percentage point (0.01 absolute
+//! change in volatility or rate). Theta is per day under the `thetaDaysPerYear` day-count (ACT/365 by
 //! default). `bsGreeks` and the barrier, Asian, lookback and quanto prices
 //! take the shared `OptionMarketParams` object (`market`: `spot`, `strike`,
 //! `rate`, `dividend_yield`, `volatility`, `time_to_expiry`, `option_type`);
@@ -18,13 +18,13 @@
 //! `docs/REFERENCES.md#black-1976`.
 
 use crate::utils::input::{
-    from_js_json, js_bool, js_f64, js_opt_f64, js_opt_string, js_string, js_uint, opt_from_js_json,
+    from_js_json, js_bool, js_f64, js_opt_f64, js_opt_string, js_string, js_uint,
 };
 use crate::utils::to_js_err;
 use finstack_quant_core::wire::serde_parse;
 use finstack_quant_models::closed_form::{
     DEFAULT_ASIAN_AVERAGING, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR,
-    HestonFourierSettings, OptionCalculation, asian_option_price as asian_option_price_core,
+    OptionCalculation, asian_option_price as asian_option_price_core,
     bachelier_greeks as bachelier_greeks_core, bachelier_price as bachelier_price_core,
     barrier_option_price as barrier_option_price_core,
     black_shifted_price as black_shifted_price_core, black_shifted_vega as black_shifted_vega_core,
@@ -197,7 +197,8 @@ pub fn bs_price_many(
 /// @param spots - Positive spot quotes. Scalar and singleton inputs broadcast. Omit to use market.spot.
 /// @param strikes - Positive strikes in spot quote units. Omit to use market.strike.
 /// @param thetaDaysPerYear - Positive divisor for annual theta. Omitted uses 365 calendar days.
-/// @returns One fixed-shape BsGreeks row per pair, in input order. A zero volatility or expiry returns a null row.
+/// @returns One BsGreeks row per pair, in input order. Vega and both rhos are per percentage point
+/// (0.01 absolute change). Theta is per day. A zero volatility or expiry returns a null row.
 /// @throws TypeError for invalid input types or FinstackError for invalid or incompatible axes.
 #[wasm_bindgen(js_name = bsGreeksMany, unchecked_return_type = "(BsGreeks | null)[]")]
 pub fn bs_greeks_many(
@@ -301,7 +302,8 @@ pub fn vanilla_expiry_payoff_curve(
 /// Pass `252` for trading-day theta.
 /// @returns Object `{ delta, gamma, vega, theta, rho_r, rho_q }` (snake_case keys
 /// matching the Rust/Python canonical `BsGreeks` fields), or null at zero volatility or expiry. `vega` and
-/// both rho values are **per 1% move**; `theta` is **per day** under
+/// both rho values are **per percentage point** (0.01 absolute change in
+/// volatility or rate). `theta` is **per day** under
 /// `thetaDaysPerYear`.
 /// @throws `FinstackError` (kind `validation`) if `market` does not match `OptionMarketParams`, any input is non-finite, `spot` or `strike` is not positive, `volatility` or `time_to_expiry` is negative, `thetaDaysPerYear` is not positive, or a computed Greek is non-finite.
 ///
@@ -758,9 +760,8 @@ pub fn heston_params_satisfies_feller(
 /// Price a European option by Heston Fourier inversion.
 /// @param contract - Positive spot and strike in quote units, finite annual continuous rates, nonnegative expiry in years, and call or put payoff. A zero expiry returns intrinsic value.
 /// @param heston - Checked opening variance, mean reversion, long-run variance, vol-of-vol and spot/variance correlation.
-/// @param settings - Optional integration settings with positive upper frequency u_max, positive panel count panels and Gauss–Legendre order gl_order in {2, 4, 8, 16}. Omission selects a grid using maturity and variance.
 /// @returns Present value per unit of the underlying in its quote currency.
-/// @throws TypeError for non-JSON inputs and FinstackError for invalid parameters or unresolved integration.
+/// @throws TypeError for non-JSON inputs and FinstackError for invalid inputs, an unrepresentable price or a time value unresolved within 1,048,576 cumulative quadrature nodes, including deep in-the-money and out-of-the-money options.
 /// @example
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
@@ -775,15 +776,10 @@ pub fn heston_price(
     contract: JsValue,
     #[wasm_bindgen(unchecked_param_type = "generated.models.HestonParams | string")]
     heston: JsValue,
-    #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.models.HestonFourierSettings | string | null"
-    )]
-    settings: Option<JsValue>,
 ) -> Result<f64, JsValue> {
     let contract: OptionContractParams = from_js_json(&contract, "contract")?;
     let heston: HestonParams = from_js_json(&heston, "heston")?;
-    let settings: Option<HestonFourierSettings> = opt_from_js_json(settings.as_ref(), "settings")?;
-    heston_price_core(&contract, &heston, settings.as_ref()).map_err(to_js_err)
+    heston_price_core(&contract, &heston).map_err(to_js_err)
 }
 
 /// Whether a set of Black-Scholes Greeks is internally consistent: gamma and

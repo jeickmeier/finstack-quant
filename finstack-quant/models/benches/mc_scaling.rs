@@ -162,7 +162,6 @@ fn scaling_heston_paths(c: &mut Criterion) {
                         option_type: finstack_quant_models::types::OptionType::Call,
                     },
                     &dynamics.model,
-                    None,
                 )
             }
             .expect("converged Heston Fourier reference");

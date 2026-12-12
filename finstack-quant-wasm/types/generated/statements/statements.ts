@@ -284,19 +284,17 @@ export type AdjustmentValue =
         [k: string]: _common.AmountOrScalar;
       };
       type: "fixed";
-      [k: string]: unknown;
     }
   | {
+      /**
+       * Signed decimal fraction to apply (0.05 for 5%)
+       */
+      fraction: number;
       /**
        * Node ID to reference (e.g., "revenue")
        */
       node_id: string;
-      /**
-       * Signed decimal percentage to apply (0.05 for 5%)
-       */
-      percentage: number;
-      type: "percentage_of_node";
-      [k: string]: unknown;
+      type: "fraction_of_node";
     };
 /**
  * Selects which adjustments share an aggregate cap basket.
@@ -1332,7 +1330,7 @@ export interface PrepaymentOutcome {
   paid: _common.Money;
   /**
    * Amount the priority requested: the mandatory or voluntary amount, or
-   * the sweep percentage of positive excess cash flow.
+   * the sweep fraction of positive excess cash flow.
    */
   requested: _common.Money;
   /**
@@ -1564,7 +1562,7 @@ export interface DistributionGateSpec {
  *
  * ```text
  * ECF     = cash_measure - Σ deductions + Σ credits
- * request = sweep_percentage × ECF   when ECF is positive, otherwise zero
+ * request = sweep_fraction × ECF   when ECF is positive, otherwise zero
  * ```
  *
  * The request is paid at par from the cash the earlier priorities left, up
@@ -1607,14 +1605,14 @@ export interface EcfSweepSpec {
   /**
    * Optional metric-driven step-down schedule (for example 50% sweep
    * stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
-   * matching tier's percentage overrides `sweep_percentage`; values above
-   * every tier keep `sweep_percentage`.
+   * matching tier's fraction overrides `sweep_fraction`; values above
+   * every tier keep `sweep_fraction`.
    */
   step_down?: EcfStepDownSpec | null;
   /**
    * Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).
    */
-  sweep_percentage: number;
+  sweep_fraction: number;
 }
 /**
  * Metric-driven step-down schedule for an excess-cash-flow sweep.
@@ -1623,8 +1621,8 @@ export interface EcfSweepSpec {
  * or the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each
  * period and compared against `tiers` in ascending `max_threshold` order. The
  * first tier satisfying `metric <= tier.max_threshold` supplies the effective
- * sweep percentage; values strictly above the highest tier use
- * [`EcfSweepSpec::sweep_percentage`].
+ * sweep fraction; values strictly above the highest tier use
+ * [`EcfSweepSpec::sweep_fraction`].
  */
 export interface EcfStepDownSpec {
   /**
@@ -1678,7 +1676,7 @@ export interface EcfSweepTier {
    * Fraction of positive ECF to sweep when this tier matches: a decimal
    * in `[0, 1]` (`0.25` for 25%).
    */
-  sweep_percentage: number;
+  sweep_fraction: number;
 }
 /**
  * An at-par mandatory or voluntary prepayment.
@@ -1789,7 +1787,7 @@ export interface PikElectionSpec {
  * Evaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead
  * of) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`
  * (and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)
- * (`de_minimis_threshold`, `sweep_percentage`, `reinvestment_window_days`).
+ * (`de_minimis_threshold`, `sweep_fraction`, `reinvestment_window_days`).
  * When `rule.reinvestment_window_days` is set, un-reinvested proceeds become
  * dated obligations due `close + window_days`, paid in the period containing
  * their due date with unpaid arrears carried forward.
@@ -1810,7 +1808,7 @@ export interface StatementProceedsSweepSpec {
    */
   reinvestment_expression?: string | null;
   /**
-   * Contractual proceeds sweep rule (source, sweep percentage, optional
+   * Contractual proceeds sweep rule (source, sweep fraction, optional
    * de-minimis threshold, optional reinvestment window, optional order).
    */
   rule: _common.ProceedsSweepRule;
@@ -1860,7 +1858,7 @@ export interface CashTrapSpec {
    * Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.
    * Defaults to `1.0`.
    */
-  trap_percentage?: number;
+  trap_fraction?: number;
   /**
    * Trigger condition that activates cash trapping.
    */
@@ -2397,7 +2395,7 @@ export interface NormalizationResult {
    * (`total_applied_adjustments / final_value`) as a decimal fraction when
    * `final_value > 0`. `None` when unavailable or when `final_value <= 0`.
    */
-  addbacks_pct_of_adjusted?: number | null;
+  addbacks_share_of_adjusted?: number | null;
   /**
    * The bridge rows in declaration order. Empty when the period is
    * unavailable.
@@ -2437,7 +2435,7 @@ export interface NormalizationResult {
    */
   total_raw_adjustments?: _common.AmountOrScalar | null;
   /**
-   * Why the period has no adjusted value: the target, a percentage
+   * Why the period has no adjusted value: the target, a fraction
    * reference or a cap base is missing, masked or unavailable. Absent
    * when the period has a value.
    */

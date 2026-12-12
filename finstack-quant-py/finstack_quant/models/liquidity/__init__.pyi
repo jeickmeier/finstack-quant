@@ -1197,7 +1197,8 @@ class LvarBangiaScalar(_FactoryOnly):
 
     ``var`` and ``lvar`` are non-positive loss numbers with ``lvar <= var``,
     ``spread_cost`` is the non-negative liquidity add-on and ``lvar_ratio``
-    is ``lvar / var`` (``NaN`` when ``var == 0``).
+    is the unrounded adjusted VaR divided by base VaR. At zero base VaR
+    the ratio is ``None`` in Python and null in JSON and Arrow.
 
     Examples
     --------
@@ -1256,14 +1257,15 @@ class LvarBangiaScalar(_FactoryOnly):
         ...
 
     @property
-    def lvar_ratio(self) -> float:
+    def lvar_ratio(self) -> float | None:
         """
         Multiple by which liquidity inflates the market VaR.
 
         Returns
         -------
-        float
-            ``lvar / var``, at least ``1.0`` when both are non-zero; ``NaN`` when ``var`` is exactly zero.
+        float | None
+            Ratio of adjusted to base VaR before amount rounding, at least
+            ``1.0`` for every negative base VaR and ``None`` at exact zero.
 
         Notes
         -----
@@ -2036,11 +2038,14 @@ def lvar_bangia(
     LvarBangiaScalar
         ``var``, non-negative ``spread_cost``, adjusted ``lvar`` and
         ``lvar_ratio`` with ``to_series()`` / ``to_arrow()`` / ``to_pandas()`` / ``to_polars()`` exits.
+        Only an exactly zero base VaR leaves the ratio unavailable (``None``).
 
     Raises
     ------
     ValueError
         If an input violates the stated finiteness, sign, or range contract.
+    RuntimeError
+        If an amount or ratio overflows or a nonzero amount underflows to zero.
 
     Examples
     --------
@@ -2048,6 +2053,8 @@ def lvar_bangia(
     >>> result = lvar_bangia(-100.0, 0.01, 0.005, 0.99, 1_000_000)
     >>> round(result.lvar, 2)
     -10915.87
+    >>> lvar_bangia(0.0, 0.02, 0.0, 0.99, 100.0).lvar_ratio is None
+    True
     """
     ...
 

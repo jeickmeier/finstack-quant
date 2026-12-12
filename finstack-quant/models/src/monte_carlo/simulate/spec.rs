@@ -231,14 +231,14 @@ pub enum TimeGridSpec {
 }
 
 impl TimeGridSpec {
-    pub(super) fn num_steps(&self) -> usize {
+    pub(in crate::monte_carlo) fn num_steps(&self) -> usize {
         match self {
             Self::Uniform { num_steps, .. } => *num_steps,
             Self::Times { times } => times.len().saturating_sub(1),
         }
     }
 
-    pub(super) fn build(&self) -> Result<TimeGrid> {
+    pub(in crate::monte_carlo) fn build(&self) -> Result<TimeGrid> {
         match self {
             Self::Uniform { expiry, num_steps } => TimeGrid::uniform(*expiry, *num_steps),
             Self::Times { times } => TimeGrid::from_times(times.clone()),

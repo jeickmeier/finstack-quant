@@ -87,6 +87,8 @@ export const cashflows = {
   accruedInterestAmount: wasm.accruedInterestAmount,
   aggregateByPeriod: wasm.aggregateByPeriod,
   aggregateCashflowsChecked: wasm.aggregateCashflowsChecked,
+  amortizationSpecPercentOfOriginalPerPeriod: wasm.amortizationSpecPercentOfOriginalPerPeriod,
+  amortizationSpecPercentOfRemainingPerPeriod: wasm.amortizationSpecPercentOfRemainingPerPeriod,
   annualToMonthly: wasm.annualToMonthly,
   // wasm-bindgen cannot borrow the optional market: joins the None and Some(market) exports.
   /**

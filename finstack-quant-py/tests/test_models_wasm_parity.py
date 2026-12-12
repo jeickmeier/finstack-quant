@@ -704,19 +704,26 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
     european = lambda: monte_carlo.EuropeanPricer(2000, 42, False)  # noqa: E731
     asian = lambda: monte_carlo.PathDependentPricer(2000, 42, False)  # noqa: E731
     lsmc = lambda: monte_carlo.LsmcPricer(2000, 42, False, 20)  # noqa: E731
+    grid = {"type": "uniform", "expiry": 1.0, "num_steps": 252}
+    settings = {
+        "time_grid": {**grid, "num_steps": 12},
+        "averaging": "arithmetic",
+        "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
+        "history": [],
+    }
     fd = {"num_paths": 2000, "seed": "42"}
     return {
         "monte_carlo.european": lambda: [
-            _money(european().price_gbm(_gbm("call"))),
-            _money(european().price_gbm(_gbm("put"), 16, "EUR")),
+            _money(european().price_gbm(_gbm("call"), grid)),
+            _money(european().price_gbm(_gbm("put"), {**grid, "num_steps": 16}, "EUR")),
         ],
         "monte_carlo.asian": lambda: [
-            _money(asian().price_asian(_gbm("call"), 12)),
-            _money(asian().price_asian(_gbm("put"), 12)),
+            _money(asian().price_asian(_gbm("call"), settings)),
+            _money(asian().price_asian(_gbm("put"), settings)),
         ],
         "monte_carlo.lrm_greeks": lambda: [
-            _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("call"), 12).to_json())),
-            _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("put"), 12, "EUR").to_json())),
+            _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("call"), settings).to_json())),
+            _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("put"), settings, "EUR").to_json())),
         ],
         "monte_carlo.lsmc": lambda: [
             _money(lsmc().price_american(_gbm("put")).estimate),
@@ -741,8 +748,8 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
             models.HestonParams(v0=0.04, kappa=0.5, theta=0.04, vol_of_vol=0.5, rho=-0.7).satisfies_feller(),
         ],
         "monte_carlo.relative_stderr": lambda: [
-            european().price_gbm(_gbm("call")).relative_stderr(),
-            european().price_gbm(_gbm("call")).stderr / abs(european().price_gbm(_gbm("call")).mean.amount),
+            european().price_gbm(_gbm("call"), grid).relative_stderr(),
+            european().price_gbm(_gbm("call"), grid).stderr / abs(european().price_gbm(_gbm("call"), grid).mean.amount),
         ],
     }
 
@@ -788,7 +795,7 @@ def _rates_cases() -> dict[str, Callable[[], Any]]:
             list(model().forecast(1).yields),
             model().loading_matrix(),
             model().phi,
-            list(model().mu),
+            list(model().long_run_mean),
             model().factors.r_squared_avg,
             dtsm.DieboldLi().extract_factors(_panel()).factors.r_squared_avg,
             list(model().forecast(2).yields),
@@ -848,12 +855,20 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
             svi().durrleman_g(0.1),
             svi().implied_vol(0.1, 1.0),
         ],
-        "volatility.arbitrage": lambda: [
-            _json(volatility.check_surface_grid(EXPIRIES, STRIKES, VOLS, [100.0, 100.0])),
-            len(volatility.check_butterfly_grid(EXPIRIES, STRIKES, VOLS, [100.0, 100.0])),
-            len(volatility.check_calendar_spread_grid(EXPIRIES, STRIKES, VOLS, [100.0, 100.0])),
-            len(volatility.check_local_vol_density_grid(EXPIRIES, STRIKES, VOLS, [100.0, 100.0])),
-        ],
+        "volatility.arbitrage": lambda: _json(
+            volatility.check_surface(
+                VolSurface(
+                    "ARBITRAGE",
+                    EXPIRIES,
+                    STRIKES,
+                    VOLS,
+                    secondary_axis="strike",
+                    quote_type="black_lognormal",
+                    interpolation_mode="vol",
+                ),
+                {"forward_prices": [100.0, 100.0]},
+            )
+        ),
         "volatility.cube_slices": lambda: [
             _surface_vols(tenor_slice()),
             _surface_vols(volatility.materialize_cube_tenor_slice(_cube(), 5.0, [0.02, 0.03, 0.04], "normal", "vol")),
@@ -1125,6 +1140,15 @@ def test_bs_batch_pairs_strided_axes_and_broadcasts_scalar() -> None:
     ]
     with pytest.raises(ValueError, match="equal lengths"):
         bs_price_many(market, spots, strikes[:2])
+    with pytest.raises(ValueError, match="equal lengths"):
+        bs_greeks_many(market, spots, strikes[:2])
+    for zero in ("time_to_expiry", "volatility"):
+        boundary = {**market, zero: 0.0}
+        assert bs_greeks_many(boundary, strikes=strikes) == [None] * len(strikes)
+        np.testing.assert_array_equal(
+            bs_price_many(boundary, strikes=strikes),
+            [bs_price({**boundary, "strike": k}) for k in strikes],
+        )
     np.testing.assert_array_equal(
         bs_price_many(market, np.array(71.0), 115.0),
         [bs_price({**market, "spot": 71.0, "strike": 115.0})],

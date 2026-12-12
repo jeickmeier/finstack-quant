@@ -67,7 +67,7 @@ def test_statement_tearsheet_variance_section() -> None:
                 "baseline": 34.0,
                 "comparison": 31.5,
                 "abs_var": -2.5,
-                "pct_var": -0.0735,
+                "variance_fraction": -0.0735,
             },
         ]
     }

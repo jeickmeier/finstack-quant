@@ -27,17 +27,19 @@
         "asset_vol": {
           "description": "Annualised asset volatility for the nested GBM simulation.",
           "format": "double",
+          "minimum": 0.0,
           "type": "number"
         },
         "horizon": {
           "description": "Forward-looking horizon in years for the nested simulation (e.g. 1.0).",
+          "exclusiveMinimum": 0.0,
           "format": "double",
           "type": "number"
         },
         "nested_paths": {
           "description": "Number of nested Monte Carlo paths for continuation value estimation.\nRecommended range: 100–500.",
           "format": "uint",
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "risk_free_rate": {

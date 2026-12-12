@@ -2,12 +2,36 @@
 
 ## Itemized changes
 
+### Models and financial units (breaking)
+
+- Tranche strikes and base-correlation knots use percentage points. Calibration
+  quotes use decimal fractions and scenario selectors use basis points.
+  Loss statistics compare amounts before converting them to reported fractions.
+- Fractional shares, thresholds and proceeds use `fraction` or `share` names in
+  Rust, Python, WASM, tables and serialized values. Amortization fractions use
+  exact decimal strings on the wire. Liability terms depend on the transaction.
+- `clean_price` and `dirty_price` measure settlement cash. The corresponding
+  `_pct` keys quote per 100 of qualified face. Bonds expose
+  `embedded_option_vega` for a +0.01 model sigma move. Futures quote units
+  depend on the contract. See the [metric reference](../docs/INSTRUMENT_METRICS.md).
+- Monte Carlo convenience pricers require explicit grids. Asian pricers and
+  Greeks share fixing schedules, historical levels and averaging. Heston
+  Fourier pricing owns the integration controls. SABR requires an explicit
+  quote convention and a displacement when shifted. Surface checks require a
+  forward for every expiry.
+- Invalid stochastic credit inputs now return errors. Zero-VaR liquidity
+  ratios and benchmark-dependent Merton loss measures without a benchmark
+  are unavailable. Diebold–Li fitting requires six observations and full rank.
+- Statement percentage ranges require a matching, nonzero single-cell base.
+  Commodity factor shocks apply relative percentages.
+
 ### One declaration per metric key for position sizing
 
-- How a standard metric scales with a holding is declared once per key, in
-  Rust `MetricId::basis`, instead of on each instrument's registration. Two
-  registrations keep an explicit override: spot equity `delta` is a factor
-  quantity, and CDS option `theta` is position-only.
+- Rust `MetricId::basis` declares how a standard metric scales with a holding.
+  Spot equity `delta` is a factor quantity and CDS option `theta` is
+  position-only. The five cash producers of `expected_loss` scale with
+  holdings and stay separate because their loss horizons and bases differ.
+  The Merton bond's `expected_loss` remains a fraction of benchmark PV.
 - Rust `MetricRegistry::register_aggregate_metric` is replaced by
   `register_metric_as`, which takes the overriding aggregation as an option;
   `register_metric` now applies the key's declaration.
@@ -1069,15 +1093,17 @@ relative time-value tolerances in `model_config.rough_heston_fourier`. Heston an
 spot in `initial_state`; both derive opening variance from `v0`. Heston
 pricing uses `OptionContractParams` and separate `HestonParams` with
 `v0, kappa, theta, vol_of_vol, rho`. A non-finite number inside one of these objects is rejected
-when the object is read (Python `ValueError`, WASM `TypeError`). Prices are
-unchanged. Old → new (WASM: the camelCase twin with the same arguments):
+when the object is read (Python `ValueError`, WASM `TypeError`). Heston
+Fourier pricing resolves time value on three meshes at a fixed cutoff.
+It reports unresolved wings and exhausted work budgets as computation errors.
+The following changes also apply to the camelCase WASM functions.
 
 - `bs_greeks(spot, strike, rate, div_yield, vol, expiry, is_call, theta_days_per_year)` → `bs_greeks(market, theta_days_per_year)`
 - `barrier_option_price(spot, strike, barrier, rate, div_yield, vol, expiry, direction, knock, is_call)` → `barrier_option_price(market, barrier, direction, knock)`
 - `asian_option_price(spot, strike, rate, div_yield, vol, expiry, num_fixings, averaging, is_call)` → `asian_option_price(market, num_fixings, averaging)`
 - `lookback_option_price(spot, strike, rate, div_yield, vol, expiry, extremum, strike_type, is_call)` → `lookback_option_price(market, extremum, strike_type)`
 - `quanto_option_price(spot, strike, expiry, rate_domestic, rate_foreign, div_yield, vol_asset, vol_fx, correlation, is_call)` → `quanto_option_price(market, rate_foreign, vol_fx, correlation)`
-- `heston_price(spot, strike, expiry, rate, div_yield, kappa, theta, vol_of_vol, rho, v0, is_call)` → `heston_price(contract, heston, settings)`
+- `heston_price(spot, strike, expiry, rate, div_yield, kappa, theta, vol_of_vol, rho, v0, is_call)` → `heston_price(contract, heston)`
 - `bs_cos_price(spot, strike, rate, div_yield, vol, expiry, is_call, n_terms)` → `bs_cos_price(market, config)`
 - `vg_cos_price(spot, strike, rate, div_yield, sigma, theta, nu, expiry, is_call, n_terms)` → `vg_cos_price(contract, sigma, theta, nu, config)`
 - `merton_jump_cos_price(spot, strike, rate, div_yield, sigma, mu_jump, sigma_jump, lambda_, expiry, is_call, n_terms)` → `merton_jump_cos_price(contract, sigma, mu_jump, sigma_jump, lambda_, config)` (WASM `lambda`)
@@ -2481,7 +2507,7 @@ Breaking, with no compatibility path (STATEMENTS-CAPITAL-007).
   replaced by `mandatory_prepayment` and `voluntary_prepayment`, each
   `{"amount": <formula>, "facilities": ...}`. `facilities` is required:
   `"all_eligible"` or `{"named": ["TL-A", ...]}`.
-- `EcfSweepSpec` is `{cash_measure, deductions, credits, sweep_percentage,
+- `EcfSweepSpec` is `{cash_measure, deductions, credits, sweep_fraction,
   facilities}`. `ebitda_node`, `taxes_node`, `capex_node`,
   `working_capital_node`, `cash_interest_node` and `target_instrument_id` are
   removed. A deduction or credit is `{"type": "input", "expression": ...}`,

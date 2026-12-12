@@ -145,11 +145,12 @@ test('cdsQuoteUpfront validates typed parameters and preserves the quoted paymen
     convention: { currency: 'USD', doc_clause: 'isda_na' },
     pillar: { tenor: { count: 5, unit: 'years' } },
     coupon_bp: 100.0,
-    upfront_pct: 0.01,
+    upfront_fraction: 0.01,
     upfront_basis: 'clean',
     recovery_rate: 0.4,
   };
   assert.deepEqual(plain(calibration.cdsQuoteUpfront(params)), GOLDEN.quotes.upfront);
+  assert.throws(() => calibration.cdsQuoteUpfront({ ...params, upfront_pct: 0.01 }), validation);
   assert.throws(
     () => calibration.cdsQuoteUpfront(JSON.stringify(params)),
     (error) => error.name === 'TypeError' && error.kind === 'invalid_type'
@@ -158,11 +159,11 @@ test('cdsQuoteUpfront validates typed parameters and preserves the quoted paymen
   assert.throws(() => calibration.cdsQuoteUpfront({ ...params, coupon_bp: 125.0 }), validation);
   const paidAtSettlement = calibration.cdsQuoteUpfront({
     ...params,
-    upfront_pct: -0.01,
+    upfront_fraction: -0.01,
     upfront_basis: 'actual_cash',
   });
   assert.equal(paidAtSettlement.upfront_basis, 'actual_cash');
-  assert.equal(paidAtSettlement.upfront_pct, -0.01);
+  assert.equal(paidAtSettlement.upfront_fraction, -0.01);
 });
 
 test('volQuoteOptionVol matches the shared golden', () => {
@@ -741,6 +742,10 @@ test('checked quote constructors match Python and reject invalid fields', () => 
   const tranche = GOLDEN.quotes.cds_tranche;
   assert.deepEqual(plain(calibration.xccyQuote(xccy)), xccy);
   assert.deepEqual(plain(calibration.cdsTrancheQuote(tranche)), tranche);
+  const halfPercent = { ...tranche, attachment: 0, detachment: 0.005 };
+  assert.deepEqual(plain(calibration.cdsTrancheQuote(halfPercent)), halfPercent);
+  const senior = { ...tranche, attachment: 0.01, detachment: 1 };
+  assert.deepEqual(plain(calibration.cdsTrancheQuote(senior)), senior);
   const withoutSpot = { ...xccy };
   delete withoutSpot.spot_fx;
   assert.deepEqual(plain(calibration.xccyQuote(withoutSpot)), withoutSpot);
@@ -749,9 +754,10 @@ test('checked quote constructors match Python and reject invalid fields', () => 
   }
   for (const patch of [
     { attachment: -0.01 },
+    { attachment: 0.03, detachment: 0.030000000000000002 },
     { detachment: 1.01 },
     { attachment: 0.07 },
-    { upfront_pct: 4.25 },
+    { upfront_fraction: 4.25 },
     { coupon_bp: 0 },
     { convention: { currency: 'USD', doc_clause: 'bad_clause' } },
     { convention: { currency: 'NOT_CURRENCY', doc_clause: 'cr14' } },
@@ -769,7 +775,7 @@ test('checked quote constructors match Python and reject invalid fields', () => 
         (error) => error.name === 'TypeError' && error.kind === 'invalid_type'
       );
     }
-    for (const field of ['attachment', 'detachment', 'upfront_pct', 'coupon_bp']) {
+    for (const field of ['attachment', 'detachment', 'upfront_fraction', 'coupon_bp']) {
       assert.throws(
         () => calibration.cdsTrancheQuote({ ...tranche, [field]: value }),
         (error) => error.name === 'TypeError' && error.kind === 'invalid_type'
@@ -1037,7 +1043,7 @@ test('restored Student-t fit reprices the actual cash settlement', () => {
     const spec = wire.instrument.spec;
     const [settlement, cash] = spec.upfront;
     assert.equal(settlement, quote.settlement_date);
-    assert.equal(Number(cash.amount), quote.upfront_pct * Number(spec.notional.amount));
+    assert.equal(Number(cash.amount), quote.upfront_fraction * Number(spec.notional.amount));
     const price = () =>
       Number(
         valuations.instruments.priceInstrument(

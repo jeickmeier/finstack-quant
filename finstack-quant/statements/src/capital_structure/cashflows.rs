@@ -464,7 +464,7 @@ pub struct PrepaymentOutcome {
     /// or sweep.
     pub kind: crate::capital_structure::PaymentPriority,
     /// Amount the priority requested: the mandatory or voluntary amount, or
-    /// the sweep percentage of positive excess cash flow.
+    /// the sweep fraction of positive excess cash flow.
     pub requested: Money,
     /// Cash paid at par: the request limited by the cash the earlier
     /// priorities left and by the eligible principal net of reserves.

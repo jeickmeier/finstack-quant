@@ -280,7 +280,7 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxBar
                     self.spot_greek_spec(request.bumps.spot_bump_decimal),
                     as_of,
                     || crate::fx_barrier_option::pricer::resolve_fx_spot(self, market, as_of),
-                    |pct| self.spot_bumped_market(market, as_of, pct),
+                    |bump_fraction| self.spot_bumped_market(market, as_of, bump_fraction),
                 )?
             }
             finstack_quant_valuations_core::instruments::OptionGreekKind::Gamma => {
@@ -290,7 +290,7 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxBar
                     market,
                     as_of,
                     || crate::fx_barrier_option::pricer::resolve_fx_spot(self, market, as_of),
-                    |pct| self.spot_bumped_market(market, as_of, pct),
+                    |bump_fraction| self.spot_bumped_market(market, as_of, bump_fraction),
                 )?
             }
             finstack_quant_valuations_core::instruments::OptionGreekKind::Vega => {
@@ -338,7 +338,7 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxBar
                             as_of,
                             spot,
                             request.bumps.spot_bump_decimal,
-                            |pct| inst.spot_bumped_market(mkt, as_of, pct),
+                            |bump_fraction| inst.spot_bumped_market(mkt, as_of, bump_fraction),
                         )
                     },
                 )?
@@ -364,11 +364,11 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxBar
     }
 }
 impl FxBarrierOption {
-    fn spot_greek_spec(&self, bump_pct: f64) -> crate::market_inputs::FxSpotGreekSpec {
+    fn spot_greek_spec(&self, bump_fraction: f64) -> crate::market_inputs::FxSpotGreekSpec {
         crate::market_inputs::FxSpotGreekSpec {
             day_count: self.day_count,
             expiry: self.expiry,
-            bump_pct,
+            bump_fraction,
         }
     }
 
@@ -387,18 +387,20 @@ impl FxBarrierOption {
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
-        bump_pct: f64,
+        bump_fraction: f64,
     ) -> finstack_quant_core::Result<finstack_quant_core::market_data::context::MarketContext> {
         match self.fx_spot_id.as_ref() {
             Some(spot_id) => finstack_quant_valuations_core::metrics::bump_scalar_price(
-                market, spot_id, bump_pct,
+                market,
+                spot_id,
+                bump_fraction,
             ),
             None => crate::market_inputs::fx_matrix_bumped_market(
                 market,
                 self.base_currency,
                 self.quote_currency,
                 as_of,
-                bump_pct,
+                bump_fraction,
             ),
         }
     }

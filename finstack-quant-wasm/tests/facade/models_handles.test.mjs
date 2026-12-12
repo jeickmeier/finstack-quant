@@ -504,8 +504,8 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   const explicit = new monteCarlo.EuropeanPricer(500, '7', false);
   assert.equal(explicit.numPaths, 500);
   assert.equal(explicit.seed, '7');
-  // The default currency and step count come from the registry too.
-  const call = explicit.priceGbm({
+  const grid = { type: 'times', times: [0, 1] };
+  const market = {
     spot: 100,
     strike: 100,
     rate: 0.05,
@@ -513,42 +513,17 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     volatility: 0.2,
     time_to_expiry: 1,
     option_type: 'call',
-  });
+  };
+  const call = explicit.priceGbm(market, grid);
   assert.equal(typeof call.mean.currency, 'string');
   assert.equal(call.num_paths, 500);
-  assert.equal(
-    explicit.priceGbm(
-      {
-        spot: 100,
-        strike: 100,
-        rate: 0.05,
-        dividend_yield: 0,
-        volatility: 0.2,
-        time_to_expiry: 1,
-        option_type: 'call',
-      },
-      undefined,
-      'EUR'
-    ).mean.currency,
-    'EUR'
-  );
+  assert.equal(explicit.priceGbm(market, grid, 'EUR').mean.currency, 'EUR');
   assert.throws(() => new monteCarlo.EuropeanPricer(0), kind('validation'));
   assert.throws(() => new monteCarlo.EuropeanPricer('100'), invalidType);
+  assert.throws(() => explicit.priceGbm(market, grid, 'ZZZZ'), kind('validation'));
+  assert.throws(() => explicit.priceGbm(market), invalidType);
   assert.throws(
-    () =>
-      explicit.priceGbm(
-        {
-          spot: 100,
-          strike: 100,
-          rate: 0.05,
-          dividend_yield: 0,
-          volatility: 0.2,
-          time_to_expiry: 1,
-          option_type: 'call',
-        },
-        4,
-        'ZZZZ'
-      ),
+    () => explicit.priceGbm(market, { type: 'times', times: [0, 2] }),
     kind('validation')
   );
 
@@ -559,6 +534,10 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   assert.equal(typeof asian.useSobol, 'boolean');
   assert.equal(typeof asian.useBrownianBridge, 'boolean');
   assert.equal(asian.useParallel, false);
+  assert.throws(
+    () => new monteCarlo.PathDependentPricer(500, 7, false, false, false, true),
+    kind('validation')
+  );
 
   const lrmPricer = new monteCarlo.PathDependentPricer(20000, 7, false);
   const gbm = {
@@ -570,37 +549,74 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     time_to_expiry: 1,
     option_type: 'call',
   };
-  const greeks = lrmPricer.priceWithLrmGreeks(gbm, 12);
+  const settings = {
+    time_grid: { type: 'uniform', expiry: 1, num_steps: 12 },
+    averaging: 'arithmetic',
+    fixings: Array.from({ length: 12 }, (_, i) => ({ step: i + 1, multiplier: 1 })),
+    history: [],
+  };
+  const greeks = lrmPricer.priceWithLrmGreeks(gbm, settings);
   assert.deepEqual(Object.keys(greeks).sort(), ['delta', 'price', 'vega']);
-  assert.equal(greeks.price.mean.amount, lrmPricer.priceAsian(gbm, 12).mean.amount);
+  assert.equal(greeks.price.mean.amount, lrmPricer.priceAsian(gbm, settings).mean.amount);
   assert.equal(greeks.delta.num_paths, 20000);
   const bumpDelta =
-    (lrmPricer.priceAsian({ ...gbm, spot: 100.5 }, 12).mean.amount -
-      lrmPricer.priceAsian({ ...gbm, spot: 99.5 }, 12).mean.amount) /
+    (lrmPricer.priceAsian({ ...gbm, spot: 100.5 }, settings).mean.amount -
+      lrmPricer.priceAsian({ ...gbm, spot: 99.5 }, settings).mean.amount) /
     1.0;
   assert.ok(Math.abs(greeks.delta.mean - bumpDelta) < 5 * greeks.delta.stderr);
   assert.ok(greeks.vega.stderr > 0);
   assert.deepEqual(JSON.parse(JSON.stringify(greeks)), greeks);
   assert.equal(
-    lrmPricer.priceWithLrmGreeks({ ...gbm, option_type: 'put' }, 12, 'EUR').price.mean.currency,
+    lrmPricer.priceWithLrmGreeks({ ...gbm, option_type: 'put' }, settings, 'EUR').price.mean
+      .currency,
     'EUR'
   );
-  // The default step count keeps a default pricer under the path-capture cap.
-  assert.equal(
-    new monteCarlo.PathDependentPricer().priceWithLrmGreeks(gbm).price.num_paths,
-    100000
-  );
+  const streamed = new monteCarlo.PathDependentPricer().priceWithLrmGreeks(gbm, {
+    ...settings,
+    time_grid: { type: 'uniform', expiry: 1, num_steps: 40 },
+  });
+  assert.equal(streamed.price.num_paths, 100000);
   assert.throws(
-    () => new monteCarlo.PathDependentPricer().priceWithLrmGreeks(gbm, 252),
-    (e) => kind('validation')(e) && /must not exceed 4000000/.test(e.message)
-  );
-  assert.throws(
-    () => lrmPricer.priceWithLrmGreeks({ ...gbm, option_type: true }, 12),
+    () => lrmPricer.priceWithLrmGreeks({ ...gbm, option_type: true }, settings),
     kind('validation')
   );
-  assert.throws(() => lrmPricer.priceWithLrmGreeks(gbm, 1.5), invalidType);
-  assert.throws(() => lrmPricer.priceWithLrmGreeks({ ...gbm, spot: 0 }, 12), kind('validation'));
-  assert.throws(() => asian.priceWithLrmGreeks(gbm, 12), kind('validation'));
+  const invalid = { ...gbm, strike: -1 };
+  assert.throws(() => explicit.priceGbm(invalid, grid), kind('validation'));
+  for (const method of ['priceAsian', 'priceWithLrmGreeks']) {
+    assert.throws(() => asian[method](invalid, settings), kind('validation'));
+    assert.throws(() => asian[method](gbm, { time_grid: grid }), kind('validation'));
+    assert.throws(() => asian[method](gbm, 12), invalidType);
+  }
+  assert.throws(
+    () => new monteCarlo.EuropeanPricer(10_000_001).priceGbm(gbm, grid),
+    kind('validation')
+  );
+  assert.throws(
+    () => explicit.priceGbm(gbm, { type: 'uniform', expiry: 1, num_steps: 1_000_000_000 }),
+    kind('validation')
+  );
+  const fixed = { ...gbm, rate: 0, dividend_yield: 0, volatility: 0, strike: 90 };
+  const schedule = {
+    time_grid: { type: 'times', times: [0, 0.2, 0.9, 1] },
+    averaging: 'geometric',
+    fixings: [
+      { step: 2, multiplier: 1 },
+      { step: 2, multiplier: 2 },
+    ],
+    history: [80],
+  };
+  assert.ok(Math.abs(Number(explicit.priceGbm(fixed, grid).mean.amount) - 10) < 1e-10);
+  const known = Math.cbrt(100 * 200 * 80) - 90;
+  assert.ok(Math.abs(Number(asian.priceAsian(fixed, schedule).mean.amount) - known) < 1e-10);
+  assert.throws(() => asian.priceWithLrmGreeks(fixed, schedule), kind('validation'));
+  const paired = asian.priceWithLrmGreeks(gbm, schedule);
+  assert.equal(paired.price.num_paths, 500);
+  assert.equal(paired.price.num_simulated_paths, 1000);
+  assert.ok(
+    Math.abs(
+      Number(paired.price.mean.amount) - Number(asian.priceAsian(gbm, schedule).mean.amount)
+    ) < 1e-12
+  );
 
   const lsmc = new monteCarlo.LsmcPricer(500, 7, false, 10, 'polynomial', 3, false);
   assert.equal(lsmc.basis, 'polynomial');
@@ -763,7 +779,8 @@ test('rates handles expose their accessors and reject bad input', () => {
   const unfitted = new dtsm.DieboldLi();
   assert.equal(unfitted.factors, undefined);
   assert.equal(unfitted.phi, undefined);
-  assert.equal(unfitted.mu, undefined);
+  assert.equal(unfitted.intercept, undefined);
+  assert.equal(unfitted.longRunMean, undefined);
   assert.equal(unfitted.qCov, undefined);
   assert.equal(unfitted.tenors.length, 0);
   assert.throws(() => unfitted.forecast(1), kind('validation'));
@@ -812,22 +829,6 @@ test('volatility helpers take a VolSurface in its canonical wire form', () => {
     kind('validation')
   );
 
-  const strikes = [80, 90, 100, 110, 120];
-  const vols = [
-    [0.28, 0.24, 0.2, 0.21, 0.23],
-    [0.27, 0.235, 0.21, 0.215, 0.23],
-  ];
-  // An omitted tolerance is the Rust DEFAULT_ARBITRAGE_TOLERANCE (1e-10), the
-  // same default as every Rust arbitrage check.
-  assert.deepEqual(
-    volatility.checkSurfaceGrid([0.5, 1], strikes, vols, [100, 100]),
-    volatility.checkSurfaceGrid([0.5, 1], strikes, vols, [100, 100], 1e-10)
-  );
-  assert.throws(
-    () => volatility.checkButterflyGrid([0.5, 1], strikes, vols, [100, 100], -1),
-    kind('validation')
-  );
-  assert.throws(() => volatility.checkSurfaceGrid([0.5], strikes, vols, [100]), kind('validation'));
   assert.throws(
     () => volatility.sviTotalVariance({ a: 0.04, b: -1, rho: 0, m: 0, sigma: 0.2 }, 0),
     kind('validation')
@@ -859,15 +860,24 @@ test('checkSurface runs the Rust arbitrage suite on a VolSurface handle', () => 
     });
   const flat = surface([0.2, 0.2, 0.2, 0.2, 0.2, 0.2]);
   // Omitted config fields take the Rust `ArbitrageCheckConfig` defaults.
-  const report = volatility.checkSurface(flat, { forward_prices: [100] });
+  const report = volatility.checkSurface(flat, { forward_prices: [100, 100] });
   assert.equal(report.status, 'passed');
   assert.equal(report.vol_surface_id, 'SPX-VOL');
   assert.deepEqual(report.violations, []);
-  assert.deepEqual(volatility.checkSurface(flat, '{"forward_prices":[100]}'), report);
+  assert.deepEqual(volatility.checkSurface(flat, '{"forward_prices":[100,100]}'), report);
+  assert.deepEqual(
+    volatility.checkSurface(flat, { forward_prices: [100, 100], tolerance: 1e-10 }),
+    report
+  );
+  assert.throws(() => volatility.checkSurface(flat, { forward_prices: [100] }), kind('validation'));
+  assert.throws(
+    () => volatility.checkSurface(flat, { forward_prices: [100, 100], tolerance: -1 }),
+    kind('validation')
+  );
 
   const spiked = surface([0.2, 0.6, 0.2, 0.2, 0.6, 0.2]);
   const butterfly = volatility.checkSurface(spiked, {
-    forward_prices: [100],
+    forward_prices: [100, 100],
     check_calendar_spread: false,
     check_local_vol_density: false,
   });
@@ -893,12 +903,12 @@ test('checkSurface runs the Rust arbitrage suite on a VolSurface handle', () => 
 
   assert.throws(() => volatility.checkSurface(flat, {}), kind('validation'));
   assert.throws(
-    () => volatility.checkSurface(flat, { forward_prices: [100], forwards: [100] }),
+    () => volatility.checkSurface(flat, { forward_prices: [100, 100], forwards: [100] }),
     kind('validation')
   );
   const normal = surface([0.01, 0.01, 0.01, 0.01, 0.01, 0.01], { quoteType: 'normal' });
   assert.throws(
-    () => volatility.checkSurface(normal, { forward_prices: [100] }),
+    () => volatility.checkSurface(normal, { forward_prices: [100, 100] }),
     kind('validation')
   );
 });
@@ -1108,6 +1118,15 @@ test('BS batch pricing aligns spot and strike coordinates and broadcasts a scala
     Array.from(spots, (spot) => models.bsGreeks({ ...market, spot, strike: 115 }, 360))
   );
   assert.throws(() => models.bsPriceMany(market, spots, strikes.slice(0, 2)), /equal lengths/);
+  assert.throws(() => models.bsGreeksMany(market, spots, strikes.slice(0, 2)), /equal lengths/);
+  for (const zero of ['time_to_expiry', 'volatility']) {
+    const boundary = { ...market, [zero]: 0 };
+    assert.deepEqual(models.bsGreeksMany(boundary, null, strikes), [null, null, null]);
+    assert.deepEqual(
+      Array.from(models.bsPriceMany(boundary, null, strikes)),
+      strikes.map((strike) => models.bsPrice({ ...boundary, strike }))
+    );
+  }
 });
 
 test('changing-forward calibrated skew reprices every discounted market call', () => {

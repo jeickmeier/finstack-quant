@@ -431,7 +431,7 @@ impl MetricCalculator for Hurdle01Calculator {
 // for an unrealized fund). Contributions are unchanged.
 
 /// Standard NAV bump: 1% (0.01)
-const NAV_BUMP_PCT: f64 = 0.01;
+const NAV_BUMP_FRACTION: f64 = 0.01;
 
 /// Return a copy of the fund with all distribution/proceeds events and the
 /// stated `unrealized_nav` scaled by `1 + bump`.
@@ -468,10 +468,10 @@ impl MetricCalculator for Nav01Calculator {
         let fund: &PrivateMarketsFund = context.instrument_as()?;
         let as_of = context.as_of;
 
-        let pv_up = scaled_fund(fund, NAV_BUMP_PCT)?
+        let pv_up = scaled_fund(fund, NAV_BUMP_FRACTION)?
             .value(context.curves.as_ref(), as_of)?
             .amount();
-        let pv_down = scaled_fund(fund, -NAV_BUMP_PCT)?
+        let pv_down = scaled_fund(fund, -NAV_BUMP_FRACTION)?
             .value(context.curves.as_ref(), as_of)?
             .amount();
 

@@ -267,7 +267,7 @@ fn test_fixed_amount_oid_prorated_across_draws() {
     );
 }
 
-/// Property test: PercentOfRemainingPerPeriod with pct such that total amortization would exceed
+/// Property test: PercentOfRemainingPerPeriod with a fraction such that total amortization would exceed
 /// the notional should be capped so that outstanding never goes negative.
 ///
 /// Here we use bp=5000 (50% per quarter) over 4 quarters = 200% of notional.
@@ -290,7 +290,9 @@ fn test_over_amortization_is_capped() {
         .stub(StubKind::None)
         .discount_curve_id(CurveId::from("USD-OIS"))
         // 50% per quarter × 4 quarters = 200% → should be capped at 100%
-        .amortization(AmortizationSpec::PercentOfRemainingPerPeriod { pct: 0.5 })
+        .amortization(AmortizationSpec::PercentOfRemainingPerPeriod {
+            fraction: rust_decimal::Decimal::new(5, 1),
+        })
         .coupon_type(CouponType::Cash)
         .upfront_fee_opt(None)
         .ddtl_opt(None)
@@ -409,7 +411,7 @@ fn test_linear_amort_no_event_at_issue_date() {
     );
 }
 
-/// PercentOfRemainingPerPeriod with 100% (pct 1.0) should fully amortize the loan.
+/// PercentOfRemainingPerPeriod with 100% (fraction 1) should fully amortize the loan.
 /// After capping, total amortization equals the notional.
 #[test]
 fn test_percent_per_period_full_amort() {
@@ -429,7 +431,9 @@ fn test_percent_per_period_full_amort() {
         .stub(StubKind::None)
         .discount_curve_id(CurveId::from("USD-OIS"))
         // 100% per period should amortize everything in Q1
-        .amortization(AmortizationSpec::PercentOfRemainingPerPeriod { pct: 1.0 })
+        .amortization(AmortizationSpec::PercentOfRemainingPerPeriod {
+            fraction: rust_decimal::Decimal::ONE,
+        })
         .coupon_type(CouponType::Cash)
         .upfront_fee_opt(None)
         .ddtl_opt(None)
@@ -461,11 +465,11 @@ fn test_percent_per_period_full_amort() {
 }
 
 /// PercentOfOriginalPerPeriod produces flat dollar amortization each period.
-/// All payments should be equal (original_notional * pct).
+/// All payments should be equal (original_notional * fraction).
 #[test]
 fn test_percent_of_original_notional_flat_dollar() {
     let notional = 10_000_000.0;
-    let pct = 0.025; // 2.5% per period
+    let fraction = rust_decimal::Decimal::new(25, 3); // 2.5% per period
     let loan = TermLoan::builder()
         .id("TL-CF-FLAT-AMORT".into())
         .currency(Currency::USD)
@@ -481,7 +485,7 @@ fn test_percent_of_original_notional_flat_dollar() {
         .calendar_id_opt(None)
         .stub(StubKind::None)
         .discount_curve_id(CurveId::from("USD-OIS"))
-        .amortization(AmortizationSpec::PercentOfOriginalPerPeriod { pct })
+        .amortization(AmortizationSpec::PercentOfOriginalPerPeriod { fraction })
         .coupon_type(CouponType::Cash)
         .upfront_fee_opt(None)
         .ddtl_opt(None)
@@ -512,7 +516,7 @@ fn test_percent_of_original_notional_flat_dollar() {
     );
 
     // Each payment should be exactly notional * bp / 10000 = 10M * 0.025 = 250,000
-    let expected_payment = notional * pct;
+    let expected_payment = notional * 0.025;
     for (i, amt) in amort_amounts.iter().enumerate() {
         assert!(
             (*amt - expected_payment).abs() < 0.01,
@@ -525,7 +529,7 @@ fn test_percent_of_original_notional_flat_dollar() {
 #[test]
 fn test_flat_vs_geometric_amort_differ() {
     let notional = 10_000_000.0;
-    let pct = 0.025;
+    let fraction = rust_decimal::Decimal::new(25, 3);
     let make_loan = |amort: AmortizationSpec, id: &str| {
         TermLoan::builder()
             .id(id.into())
@@ -553,11 +557,11 @@ fn test_flat_vs_geometric_amort_differ() {
     };
 
     let loan_flat = make_loan(
-        AmortizationSpec::PercentOfOriginalPerPeriod { pct },
+        AmortizationSpec::PercentOfOriginalPerPeriod { fraction },
         "TL-FLAT",
     );
     let loan_geo = make_loan(
-        AmortizationSpec::PercentOfRemainingPerPeriod { pct },
+        AmortizationSpec::PercentOfRemainingPerPeriod { fraction },
         "TL-GEO",
     );
 
@@ -612,7 +616,7 @@ fn test_ddtl_partial_draw_amort_uses_funded_amount() {
     let issue = date!(2025 - 01 - 01);
     let commitment = 10_000_000.0;
     let drawn = 4_000_000.0; // Only 40% drawn
-    let pct = 0.025; // 2.5% per period
+    let fraction = rust_decimal::Decimal::new(25, 3); // 2.5% per period
 
     let loan = TermLoan::builder()
         .id("TL-DDTL-AMORT".into())
@@ -629,7 +633,7 @@ fn test_ddtl_partial_draw_amort_uses_funded_amount() {
         .calendar_id_opt(None)
         .stub(StubKind::None)
         .discount_curve_id(CurveId::from("USD-OIS"))
-        .amortization(AmortizationSpec::PercentOfOriginalPerPeriod { pct })
+        .amortization(AmortizationSpec::PercentOfOriginalPerPeriod { fraction })
         .coupon_type(CouponType::Cash)
         .upfront_fee_opt(None)
         .ddtl_opt(Some(DdtlSpec {
@@ -665,7 +669,7 @@ fn test_ddtl_partial_draw_amort_uses_funded_amount() {
 
     // Each payment should be based on drawn amount, not commitment limit:
     // drawn * bp / 10000 = 4M * 0.025 = 100,000 (not 250,000)
-    let expected_payment = drawn * pct;
+    let expected_payment = drawn * 0.025;
     for (i, amt) in amort_amounts.iter().enumerate() {
         assert!(
             (*amt - expected_payment).abs() < 0.01,
@@ -1128,7 +1132,9 @@ fn remaining_amortization_includes_same_date_pik() {
     loan.day_count = DayCount::Thirty360;
     loan.business_day_convention = BusinessDayConvention::Unadjusted;
     loan.coupon_type = CouponType::Pik;
-    loan.amortization = AmortizationSpec::PercentOfRemainingPerPeriod { pct: 0.5 };
+    loan.amortization = AmortizationSpec::PercentOfRemainingPerPeriod {
+        fraction: rust_decimal::Decimal::new(5, 1),
+    };
     let schedule = loan
         .cashflow_schedule(&build_market_context(), loan.issue_date)
         .unwrap();

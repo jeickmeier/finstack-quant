@@ -496,7 +496,7 @@ mod tests {
             attachment: 0.03,
             detachment: 0.07,
             maturity: Date::from_calendar_date(2030, Month::March, 20).expect("valid maturity"),
-            upfront_pct: -0.01,
+            upfront_fraction: -0.01,
             coupon_bp: 500.0,
             convention: CdsConventionKey {
                 currency: Currency::USD,
@@ -568,7 +568,7 @@ mod tests {
             attachment: 0.03,
             detachment: 0.07,
             maturity: Date::from_calendar_date(2030, Month::March, 20).expect("valid maturity"),
-            upfront_pct: -0.01,
+            upfront_fraction: -0.01,
             coupon_bp: 500.0,
             convention: CdsConventionKey {
                 currency: Currency::USD,

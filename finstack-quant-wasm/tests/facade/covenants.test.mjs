@@ -170,7 +170,7 @@ test('engine validation rejects overlapping amendments and invalid sweep fractio
       ),
     /overlapping waivers/
   );
-  spec.covenant.consequences = [{ cash_sweep: { sweep_percentage: 1.5 } }];
+  spec.covenant.consequences = [{ cash_sweep: { sweep_fraction: 1.5 } }];
   assert.throws(() => validateEngineJson(JSON.stringify({ specs: [spec] })), /sweep/);
 });
 

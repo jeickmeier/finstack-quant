@@ -262,7 +262,6 @@ impl RatesCreditTree {
                             interest_rate: Some(r_t),
                             hazard_rate: Some(h_eff),
                             df: Some(df),
-                            ..NodeState::default()
                         };
                         *dst_val = valuator.value_at_node(&state, cont, dt)?;
                     }
@@ -288,7 +287,6 @@ impl RatesCreditTree {
                             interest_rate: Some(r_t),
                             hazard_rate: Some(h_eff),
                             df: Some(df),
-                            ..NodeState::default()
                         };
                         *dst_val = valuator.value_at_node(&state, cont, dt)?;
                     }

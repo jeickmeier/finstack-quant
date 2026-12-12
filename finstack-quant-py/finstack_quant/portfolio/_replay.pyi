@@ -452,7 +452,7 @@ class ReplaySummary(_FactoryOnly):
         ...
 
     @property
-    def max_mtm_drawdown_pct(self) -> float:
+    def max_mtm_drawdown_fraction(self) -> float:
         """Largest marked-value decline as a fraction of a positive peak. Zero if there was no positive peak.
 
         Returns
@@ -499,7 +499,7 @@ class ReplaySummary(_FactoryOnly):
         ...
 
     @property
-    def max_mtm_drawdown_pct_peak_date(self) -> datetime.date | None:
+    def max_mtm_drawdown_fraction_peak_date(self) -> datetime.date | None:
         """Peak date for the largest fractional drawdown, or None if no positive peak produced a decline.
 
         Returns
@@ -515,7 +515,7 @@ class ReplaySummary(_FactoryOnly):
         ...
 
     @property
-    def max_mtm_drawdown_pct_trough_date(self) -> datetime.date | None:
+    def max_mtm_drawdown_fraction_trough_date(self) -> datetime.date | None:
         """Trough date for the largest fractional drawdown, or None if no positive peak produced a decline.
 
         Returns
@@ -612,7 +612,7 @@ class ReplayResult(_FactoryOnly):
     ...         "end_value": money,
     ...         "total_mtm_pnl": money,
     ...         "max_mtm_drawdown": money,
-    ...         "max_mtm_drawdown_pct": 0.0,
+    ...         "max_mtm_drawdown_fraction": 0.0,
     ...         "max_mtm_drawdown_peak_date": "2025-01-15",
     ...         "max_mtm_drawdown_trough_date": "2025-01-15",
     ...     },

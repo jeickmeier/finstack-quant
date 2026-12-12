@@ -11,7 +11,6 @@ use crate::bond::{Bond, CashflowSpec};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PricingOptions;
 use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
@@ -57,8 +56,7 @@ pub(crate) fn clear_price_driving_overrides(bond: &mut Bond) {
 /// A `BondQuoteSet` containing all computed price, yield, and spread metrics.
 /// Each yield and spread is the value of the metric of the same name on the bond
 /// at this clean price. A field is `None` when it does not apply to the bond or
-/// its metric has no finite value. An effectively zero notional returns zero
-/// prices and no quotes.
+/// its metric has no finite value. The per-100 quote needs a positive face.
 ///
 /// # Errors
 ///
@@ -132,28 +130,16 @@ pub fn compute_quotes(
     // Work on a local clone so we never mutate the caller's bond instance.
     let mut bond_for_metrics = bond.clone();
 
+    let notional = bond_for_metrics.notional.amount();
+    if !notional.is_finite() || notional <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "bond quote set requires finite positive quote face".into(),
+        ));
+    }
+
     // Quote normalization (clean/dirty conversion) must use accrued at quote/settlement date.
     let quote_ctx = QuoteDateContext::new(&bond_for_metrics, market, as_of)?;
     let accrued_currency = quote_ctx.accrued_at_quote_date;
-
-    let notional = bond_for_metrics.notional.amount();
-    if notional.abs() < ZERO_TOLERANCE {
-        return Ok(BondQuoteSet {
-            clean_price_currency: 0.0,
-            clean_price_pct: 0.0,
-            dirty_price_currency: 0.0,
-            ytm: None,
-            ytw: None,
-            z_spread: None,
-            discount_margin: None,
-            oas: None,
-            asw_par: None,
-            asw_market: None,
-            i_spread: None,
-            japanese_simple_yield: None,
-            moosmuller_ytm: None,
-        });
-    }
 
     // 1) Stamp the quote input into the corresponding settlement-price driver,
     //    validate it through the canonical bond boundary, and normalize it
@@ -190,7 +176,8 @@ pub fn compute_quotes(
         )
     })?;
     let clean_price_currency = dirty_price_currency - accrued_currency;
-    let clean_price_pct = clean_price_currency / notional * 100.0;
+    let clean_price_pct =
+        finstack_quant_valuations_core::metrics::price_per_100(clean_price_currency, notional)?;
 
     // Stamp the canonical clean price quote into instrument_pricing_overrides.market_quotes so that all
     // existing metric calculators interpret this as the market price.
@@ -228,7 +215,6 @@ pub fn compute_quotes(
     ctx.set_pricer_dispatch(pricing_dispatch);
     ctx.set_metric_pricing_overrides(bond_for_metrics.get_metric_pricing_overrides().cloned());
     bond_for_metrics.seed_metric_context(&mut ctx, market, as_of);
-    ctx.notional = Some(bond_for_metrics.notional);
 
     // Pre-populate accrued since we've already computed it.
     ctx.computed.insert(MetricId::Accrued, accrued_currency);

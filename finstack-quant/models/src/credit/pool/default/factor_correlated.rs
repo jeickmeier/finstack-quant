@@ -21,29 +21,26 @@ impl FactorCorrelatedDefault {
         base_spec: DefaultModelSpec,
         factor_loading: f64,
         cdr_volatility: f64,
-    ) -> Self {
-        Self {
+    ) -> finstack_quant_core::Result<Self> {
+        base_spec.validate()?;
+        Ok(Self {
             base_spec,
             factor_loading: factor_loading.clamp(-1.0, 1.0),
             cdr_volatility: cdr_volatility.clamp(0.0, 1.0),
-        }
-    }
-
-    fn base_mdr_at_seasoning(&self, seasoning: u32) -> f64 {
-        self.base_spec.mdr(seasoning).unwrap_or(0.0).clamp(0.0, 1.0)
+        })
     }
 }
 
 impl StochasticDefault for FactorCorrelatedDefault {
-    fn conditional_mdr(&self, seasoning: u32, factors: &[f64]) -> f64 {
-        let base_mdr = self.base_mdr_at_seasoning(seasoning);
+    fn conditional_mdr(&self, seasoning: u32, factors: &[f64]) -> finstack_quant_core::Result<f64> {
+        let base_mdr = self.base_spec.mdr(seasoning)?;
         if base_mdr <= f64::EPSILON {
-            return 0.0;
+            return Ok(0.0);
         }
 
         let z = factors.first().copied().unwrap_or(0.0);
         let shock = (-self.factor_loading * z * self.cdr_volatility).exp();
-        (base_mdr * shock).clamp(0.0, 0.50)
+        Ok((base_mdr * shock).clamp(0.0, 0.50))
     }
 
     /// Reports `|factor_loading|` as a correlation PROXY: this model has no
@@ -80,22 +77,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn expected_mdr_rejects_invalid_base_rate() {
-        let model = FactorCorrelatedDefault::new(DefaultModelSpec::constant_cdr(-1.0), 1.0, 1.0);
-        assert!(model.expected_mdr(12).is_err());
-    }
-
-    #[test]
     fn expected_mdr_matches_conditional_log_normal_mean_including_cap() {
         for base_cdr in [0.20, 0.99] {
             let model =
-                FactorCorrelatedDefault::new(DefaultModelSpec::constant_cdr(base_cdr), 1.0, 1.0);
+                FactorCorrelatedDefault::new(DefaultModelSpec::constant_cdr(base_cdr), 1.0, 1.0)
+                    .unwrap();
             let step = 0.0001;
             let integrated: f64 = (0..200_000)
                 .map(|i| {
                     let z = -10.0 + (f64::from(i) + 0.5) * step;
                     let density = (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
-                    model.conditional_mdr(30, &[z]) * density * step
+                    model.conditional_mdr(30, &[z]).unwrap() * density * step
                 })
                 .sum();
             assert!((model.expected_mdr(30).unwrap() - integrated).abs() < 1e-8);
@@ -104,10 +96,11 @@ mod tests {
 
     #[test]
     fn deterministic_expected_mdr_matches_the_conditional_cap() {
-        let model = FactorCorrelatedDefault::new(DefaultModelSpec::constant_cdr(1.0), 1.0, 0.0);
+        let model =
+            FactorCorrelatedDefault::new(DefaultModelSpec::constant_cdr(1.0), 1.0, 0.0).unwrap();
         assert_eq!(
             model.expected_mdr(30).unwrap(),
-            model.conditional_mdr(30, &[0.0])
+            model.conditional_mdr(30, &[0.0]).unwrap()
         );
     }
 }

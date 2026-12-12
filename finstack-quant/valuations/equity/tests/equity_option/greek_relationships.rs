@@ -25,7 +25,7 @@ use std::sync::Arc;
 use time::macros::date;
 
 const HIGHER_ORDER_GREEK_REL_TOLERANCE: f64 = 0.05;
-const SPOT_BUMP_PCT: f64 = 0.01;
+const SPOT_BUMP_FRACTION: f64 = 0.01;
 
 fn create_test_option(expiry: Date, strike: f64, option_type: OptionType) -> EquityOption {
     EquityOption {
@@ -231,7 +231,7 @@ fn test_speed_equals_gamma_convexity() {
     let option = create_test_option(expiry, strike, OptionType::Call);
     let market = create_market_context(as_of, spot, 0.25, 0.05, 0.02);
 
-    let spot_bump_decimal = SPOT_BUMP_PCT;
+    let spot_bump_decimal = SPOT_BUMP_FRACTION;
 
     // Compute gamma at spot + bump
     let spot_bump = spot * spot_bump_decimal;

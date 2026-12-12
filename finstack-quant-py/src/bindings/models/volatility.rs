@@ -1,25 +1,7 @@
 //! Product-independent volatility model and evaluator bindings.
 //!
-//! Units: SABR ``alpha`` is the initial (Black or normal, depending on
-//! ``beta``) volatility as a decimal, ``nu`` is vol-of-vol as a decimal,
-//! ``rho`` is a correlation in ``[-1, 1]`` and ``shift`` is a displacement in
-//! the forward's rate units. Normal (Bachelier) vols are absolute, in the
-//! forward's units; Black vols are decimals.
-//!
-//! Exposes three classes from `finstack_quant_models::volatility::sabr`:
-//!
-//! * [`SabrParameters`] — the four canonical parameters `(alpha, beta, nu, rho)`
-//!   plus an optional `shift` for negative-rate environments, with
-//!   `implied_vol(forward, strike, t)`.
-//! * [`SabrSmile`] — fixes a forward and expiry, provides `implied_vol(strike)`, bulk
-//!   smile generation, and optional no-arbitrage diagnostics.
-//! * [`SabrCalibrator`] — Levenberg-Marquardt calibration to market vols with
-//!   beta fixed (standard quant convention).
-//!
-//! # Naming note
-//!
-//! Rust and Python use the canonical PascalCase forms (`SabrParameters`,
-//! `SabrSmile`, `SabrCalibrator`).
+//! SABR `quote_type` determines the units of the implied volatilities.
+//! Normal quotes are absolute in forward units. Black quotes are relative decimals.
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
@@ -37,7 +19,7 @@ use finstack_quant_models::volatility as vol;
 use finstack_quant_models::volatility::VolatilityConvention;
 use finstack_quant_models::volatility::local_vol::LocalVolSurface;
 use finstack_quant_models::volatility::sabr::{
-    SabrCalibrationOutcome, SabrCalibrator, SabrParameters, SabrShift, SabrSmile,
+    SabrCalibrationOutcome, SabrCalibrator, SabrParameters, SabrSmile,
 };
 use finstack_quant_models::volatility::svi::{SviParams, calibrate_svi as rust_calibrate_svi};
 use pyo3::prelude::*;
@@ -256,9 +238,10 @@ impl PySabrSmile {
             None => String::new(),
         };
         format!(
-            "SabrSmile(forward={}, t={}, alpha={}, beta={}, nu={}, rho={}{})",
+            "SabrSmile(forward={}, t={}, quote_type='{}', alpha={}, beta={}, nu={}, rho={}{})",
             self.inner.forward(),
             self.inner.time_to_expiry(),
+            self.inner.quote_type(),
             p.alpha,
             p.beta,
             p.nu,
@@ -356,11 +339,15 @@ impl PySabrCalibrator {
 
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrator.with_shift")]
     #[pyo3(signature = (shift))]
-    fn with_shift(&self, py: Python<'_>, shift: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let shift: SabrShift = py_to_serde(py, shift, "shift")?;
-        Ok(Self {
-            inner: self.inner.clone().with_shift(shift),
-        })
+    fn with_shift(&self, shift: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+        let shift = shift
+            .map(|value| crate::bindings::extract::extract_f64(value, "shift"))
+            .transpose()?;
+        self.inner
+            .clone()
+            .with_shift(shift)
+            .map(|inner| Self { inner })
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrator.with_atm_pinning")]
@@ -371,11 +358,10 @@ impl PySabrCalibrator {
     }
 
     fn __repr__(&self) -> String {
-        let shift = match self.inner.shift() {
-            SabrShift::None => "None".to_string(),
-            SabrShift::Fixed(value) => value.to_string(),
-            SabrShift::Auto => format!("'{}'", SabrShift::Auto),
-        };
+        let shift = self
+            .inner
+            .shift()
+            .map_or_else(|| "None".to_owned(), |value| value.to_string());
         format!(
             "SabrCalibrator(tolerance={}, max_iterations={}, shift={}, atm_pinning={})",
             self.inner.tolerance(),
@@ -390,17 +376,8 @@ py_getters!(PySabrCalibrator("SabrCalibrator", module = "finstack_quant.models.v
     tolerance -> f64 = s.inner.tolerance();
     max_iterations -> usize = s.inner.max_iterations();
     atm_pinning -> bool = s.inner.atm_pinning();
+    shift -> Option<f64> = s.inner.shift();
 });
-
-serde_getters!(
-    PySabrCalibrator(
-        "SabrCalibrator",
-        module = "finstack_quant.models.volatility"
-    ) | s
-        | {
-            shift = &s.inner.shift();
-        }
-);
 
 #[doc = pydoc!("finstack_quant.models.volatility", "implied_vol_bachelier")]
 #[pyfunction]
@@ -832,11 +809,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
                 "SabrSmile",
                 "SviParams",
                 "calibrate_svi",
-                "check_butterfly_grid",
-                "check_calendar_spread_grid",
-                "check_local_vol_density_grid",
                 "check_surface",
-                "check_surface_grid",
                 "convert_atm_volatility",
                 "delta_to_strike",
                 "get_cube_expiry_slice_vol",

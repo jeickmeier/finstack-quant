@@ -357,14 +357,14 @@ fn term_loan_proceeds_sweeps_apply_de_minimis_reinvestment_window_and_order_over
         proceeds_rules: vec![
             ProceedsSweepRule {
                 source: ProceedsSource::AssetDisposal,
-                sweep_percentage: 1.0,
+                sweep_fraction: 1.0,
                 de_minimis_threshold: Some(usd(150_000.0)),
                 reinvestment_window_days: Some(30),
                 application_order: Some(PrepaymentApplicationOrder::ForwardOrder),
             },
             ProceedsSweepRule {
                 source: ProceedsSource::Insurance,
-                sweep_percentage: 0.5,
+                sweep_fraction: 0.5,
                 de_minimis_threshold: Some(usd(100_000.0)),
                 reinvestment_window_days: None,
                 application_order: None,

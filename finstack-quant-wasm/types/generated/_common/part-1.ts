@@ -1,6 +1,106 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FbmSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricId, MetricPricingOverrides, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathSamplingMethod, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProcessSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, ScenarioPricingOverrides, SchemaVersion, SchemeSpec, SeasonalMode, SeedWire, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TimeGridSpec, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VolInterpolationMode, VolModel, VolQuoteType, VolSurfaceAxis, WaterfallStyle, WeightingMethod } from './part-0.js';
+import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FbmSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathSamplingMethod, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProcessSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, ScenarioPricingOverrides, SchemaVersion, SchemeSpec, SeasonalMode, SeedWire, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TimeGridSpec, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VolInterpolationMode, VolModel, VolQuoteType, VolSurfaceAxis, WaterfallStyle, WeightingMethod } from './part-0.js';
 
+/**
+ * Interest Rate Future instrument.
+ *
+ * Position size, multiplier, entry price and lifecycle dates live in the
+ * shared [`ListedFutureTerms`]. `terms.multiplier` is the settlement-currency
+ * value of one full price point per contract (`tick_value / tick_size`, e.g.
+ * $2,500 for CME SR3), `terms.last_trading_date` is the last trading day and
+ * `terms.settlement_date` is the date after which the position carries no
+ * value (the last trading day for term-rate contracts, the reference-period
+ * end for in-arrears overnight contracts).
+ */
+export interface InterestRateFuture {
+  /**
+   * Attributes for scenario selection and tagging
+   */
+  attributes: Attributes;
+  /**
+   * Reference-rate method defined by the exchange contract: `simple` (one
+   * term fixing, e.g. EURIBOR / 3M Term), `simple_average` (calendar-day
+   * weighted arithmetic average of overnight fixings, e.g. CME 1M SOFR /
+   * Fed Funds) or `compounded_in_arrears` with zero lookback (daily
+   * compounded overnight fixings, e.g. CME 3M SOFR). Other variants are
+   * rejected by validation.
+   */
+  compounding: FloatingLegCompounding;
+  /**
+   * Contract specifications
+   */
+  contract_specs: FutureContractSpecs;
+  /**
+   * Day count convention
+   */
+  day_count: DayCount;
+  /**
+   * Discount curve identifier
+   */
+  discount_curve_id: Id;
+  /**
+   * Optional overnight fixing calendar identifier.
+   *
+   * Required only when the contract currency has no registered standard
+   * overnight calendar. Otherwise the currency standard is used.
+   */
+  fixing_calendar_id?: Id | null;
+  /**
+   * Underlying rate fixing date.
+   *
+   * Defaults to `terms.last_trading_date` when omitted.
+   */
+  fixing_date?: DateWire | null;
+  /**
+   * Forward curve identifier
+   */
+  forward_curve_id: Id;
+  /**
+   * Unique identifier
+   */
+  id: Id;
+  /**
+   * Optional rate-index identity keying the historical fixing series.
+   *
+   * When omitted, historical fixings use `forward_curve_id`. Fixing series
+   * are looked up strictly as `FIXING:{id}` without alias fallback.
+   */
+  index_id?: Id | null;
+  /**
+   * Instrument-owned pricing inputs.
+   */
+  instrument_pricing_overrides?: InstrumentPricingOverrides;
+  /**
+   * Metric-time pricing configuration.
+   */
+  metric_pricing_overrides?: MetricPricingOverrides;
+  /**
+   * Rate period end date.
+   *
+   * Defaults to `period_start + contract_specs.delivery_months` months when omitted.
+   */
+  period_end?: DateWire | null;
+  /**
+   * Rate period start date.
+   *
+   * Defaults to 2 calendar days after fixing date when omitted.
+   */
+  period_start?: DateWire | null;
+  /**
+   * Scenario-only pricing adjustments.
+   */
+  scenario_pricing_overrides?: ScenarioPricingOverrides;
+  /**
+   * Standard listed position, multiplier, price and lifecycle terms.
+   */
+  terms: ListedFutureTerms;
+  /**
+   * Normal-rate volatility surface for automatic term-rate convexity only.
+   * Overnight automatic convexity instead requires explicit Hull-White
+   * mean reversion and short-rate sigma in `instrument_pricing_overrides.model_config`.
+   */
+  vol_surface_id?: Id | null;
+}
 /**
  * Contract specifications for interest rate futures.
  *
@@ -1906,7 +2006,7 @@ export interface VarianceSwap {
    */
   metric_pricing_overrides?: MetricPricingOverrides;
   /**
-   * Variance notional (in variance units)
+   * Amount in settlement currency per 1.0 of annualized decimal variance.
    */
   notional: Money;
   /**
@@ -1960,7 +2060,7 @@ export interface VarianceSwap {
    */
   start_date: DateWire;
   /**
-   * Strike variance (annualized)
+   * Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
    */
   strike_variance: number;
   /**
@@ -2941,7 +3041,7 @@ export interface FxVarianceSwap {
    */
   metric_pricing_overrides?: MetricPricingOverrides;
   /**
-   * Variance notional (in quote currency units)
+   * Amount in quote currency per 1.0 of annualized decimal variance.
    */
   notional: Money;
   /**
@@ -2999,7 +3099,7 @@ export interface FxVarianceSwap {
    */
   start_date: DateWire;
   /**
-   * Strike variance (annualized)
+   * Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
    */
   strike_variance: number;
   /**
@@ -7371,11 +7471,11 @@ export interface BumpSizeConfig {
    */
   credit_bp?: number;
   /**
-   * Default equity spot bump in percent.
+   * Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).
    */
   equity_pct?: number;
   /**
-   * Default FX spot bump in percent.
+   * Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).
    */
   fx_pct?: number;
   /**
@@ -8603,7 +8703,7 @@ export interface FactorModelConfig {
   /**
    * Optional finite-difference bump overrides for sensitivity engines;
    * `None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %
-   * equity/FX, one vol point).
+   * equity/commodity/FX, one vol point).
    */
   bump_config?: BumpSizeConfig | null;
   /**
@@ -10725,6 +10825,24 @@ export interface MetricBasis {
    * Financial experiment that must agree before amounts can be combined.
    */
   shock: ShockBasis;
+}
+/**
+ * Economic interpretation owned by a metric calculator, independent of
+ * whether its output can be sized or aggregated in a portfolio.
+ */
+export interface MetricConvention {
+  /**
+   * Economic base used in normalization, if applicable.
+   */
+  denominator?: MetricDenominator | null;
+  /**
+   * Scale of a declared amount, quote or normalized ratio.
+   */
+  normalization?: MetricNormalization | null;
+  /**
+   * Native unit before any reporting conversion.
+   */
+  unit: MetricUnit;
 }
 /**
  * An isolated risk calculation failed after the canonical model admitted PV.

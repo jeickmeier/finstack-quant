@@ -77,7 +77,7 @@ impl CopulaBasedDefault {
             ))
         })?;
         let base_cdr = base_cdr.clamp(0.0, 1.0);
-        let base_mdr = capped_annual_to_monthly(base_cdr);
+        let base_mdr = capped_annual_to_monthly(base_cdr)?;
         let default_threshold =
             copula_spec.default_threshold(base_mdr.clamp(1e-10, 1.0 - 1e-10))?;
 
@@ -92,10 +92,15 @@ impl CopulaBasedDefault {
 }
 
 impl StochasticDefault for CopulaBasedDefault {
-    fn conditional_mdr(&self, _seasoning: u32, factors: &[f64]) -> f64 {
-        self.copula
+    fn conditional_mdr(
+        &self,
+        _seasoning: u32,
+        factors: &[f64],
+    ) -> finstack_quant_core::Result<f64> {
+        Ok(self
+            .copula
             .conditional_default_prob(self.default_threshold, factors, self.correlation)
-            .clamp(0.0, 1.0)
+            .clamp(0.0, 1.0))
     }
 
     fn correlation(&self) -> f64 {
@@ -124,7 +129,7 @@ mod tests {
     fn test_conditional_mdr_at_zero_factor() {
         let model = CopulaBasedDefault::new(0.02, CopulaSpec::Gaussian, 0.20)
             .expect("valid Gaussian copula");
-        let mdr = model.conditional_mdr(12, &[0.0]);
+        let mdr = model.conditional_mdr(12, &[0.0]).unwrap();
         let expected = model.expected_mdr(12).unwrap();
 
         // At Z=0 with correlation, conditional differs from unconditional
@@ -142,9 +147,9 @@ mod tests {
     fn test_negative_factor_increases_mdr() {
         let model = CopulaBasedDefault::new(0.02, CopulaSpec::Gaussian, 0.30)
             .expect("valid Gaussian copula");
-        let mdr_neg = model.conditional_mdr(12, &[-2.0]);
-        let mdr_zero = model.conditional_mdr(12, &[0.0]);
-        let mdr_pos = model.conditional_mdr(12, &[2.0]);
+        let mdr_neg = model.conditional_mdr(12, &[-2.0]).unwrap();
+        let mdr_zero = model.conditional_mdr(12, &[0.0]).unwrap();
+        let mdr_pos = model.conditional_mdr(12, &[2.0]).unwrap();
 
         // Negative factor (stress) should increase defaults
         assert!(mdr_neg > mdr_zero, "Negative factor should increase MDR");

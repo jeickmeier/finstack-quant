@@ -3,7 +3,7 @@
 //! These free functions own the `TimeGrid` + engine + QE-process + payoff
 //! composition that the Python and WASM bindings expose as
 //! `price_heston` (Python) / `priceHeston` (WASM), so the pipeline — including its
-//! registry-backed defaults for path count, seed, step count, currency, and
+//! registry-backed defaults for path count, seed, currency and
 //! parallelism — is defined once, in Rust. Both hosts are thin delegations.
 //!
 //! Paths are generated with the Quadratic-Exponential (QE) discretization of
@@ -33,31 +33,19 @@ use crate::monte_carlo::process::heston::{HestonProcess, HestonProcessParams};
 use crate::monte_carlo::registry;
 use crate::monte_carlo::results::MoneyEstimate;
 use crate::monte_carlo::rng::philox::PhiloxRng;
+use crate::monte_carlo::simulate::TimeGridSpec;
 use crate::types::OptionContractParams;
 use crate::volatility::heston::HestonParams;
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::flat_discount_factor;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::math::time_grid::TimeGrid;
 
 /// Monte Carlo run settings of [`price_heston`].
 ///
-/// Every field is optional; `None` takes the registry binding default
-/// (`convenience.european_pricer` and `convenience.default_currency`), so
-/// `HestonMcSettings::default()` reproduces the host defaults. The serde form
-/// is the host-facing `settings` object of `price_heston`; every key may be
-/// omitted.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Default,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(default, deny_unknown_fields)]
+/// The simulation grid is mandatory. Omitted path count, seed and currency
+/// use the convenience registry.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct HestonMcSettings {
     /// Independent path estimators in `2..=10_000_000`; each antithetic pair
     /// counts once.
@@ -67,17 +55,16 @@ pub struct HestonMcSettings {
     #[serde(default, with = "finstack_quant_core::wire::optional_seed")]
     #[schemars(with = "Option<finstack_quant_core::wire::SeedWire>")]
     pub seed: Option<u64>,
-    /// Uniform time steps per path between `0` and expiry.
-    pub num_steps: Option<usize>,
+    /// Uniform or explicit year fractions starting at zero and ending at contract expiry.
+    pub time_grid: TimeGridSpec,
     /// Currency stamped on the result.
     pub currency: Option<Currency>,
 }
 
 /// Price a European option under Heston stochastic volatility by Monte Carlo.
 ///
-/// Mirrors the Fourier entry point
-/// [`crate::closed_form::heston_price`]: same market and model inputs, with
-/// Monte Carlo settings in place of the Fourier settings.
+/// Uses the same contract and dynamics as [`crate::closed_form::heston_price`]
+/// with an explicit Monte Carlo simulation grid.
 ///
 /// # Arguments
 ///
@@ -86,8 +73,8 @@ pub struct HestonMcSettings {
 ///   or put payoff direction.
 /// * `heston` - Canonical opening variance and annual dynamics with the
 ///   spot/variance correlation in `(-1, 1)`.
-/// * `settings` - Optional path count, seed, step count and result
-///   currency. Omission uses registry defaults.
+/// * `settings` - Required simulation grid in model years and optional path
+///   count, seed and currency. Omitted controls use registry defaults.
 ///
 /// # Returns
 ///
@@ -104,6 +91,7 @@ pub struct HestonMcSettings {
 ///
 /// ```
 /// use finstack_quant_models::monte_carlo::pricer::heston::{price_heston, HestonMcSettings};
+/// use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
 /// use finstack_quant_models::types::{OptionContractParams, OptionType};
 /// use finstack_quant_models::volatility::heston::HestonParams;
 ///
@@ -113,26 +101,27 @@ pub struct HestonMcSettings {
 /// };
 /// let heston = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7)?;
 /// let settings = HestonMcSettings {
-///     num_paths: Some(2_000), seed: Some(42), num_steps: Some(16), currency: None,
+///     num_paths: Some(2_000),
+///     seed: Some(42),
+///     time_grid: TimeGridSpec::Uniform { expiry: 1.0, num_steps: 16 },
+///     currency: None,
 /// };
-/// let estimate = price_heston(&contract, &heston, Some(settings))?;
+/// let estimate = price_heston(&contract, &heston, &settings)?;
 /// assert!(estimate.mean.amount() > 0.0);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn price_heston(
     contract: &OptionContractParams,
     heston: &HestonParams,
-    settings: Option<HestonMcSettings>,
+    settings: &HestonMcSettings,
 ) -> Result<MoneyEstimate> {
     contract.validate()?;
     heston.validate()?;
-    let settings = settings.unwrap_or_default();
     let expiry = contract.time_to_expiry;
     let defaults = &registry::embedded_defaults()?.convenience;
     let pricer_defaults = &defaults.european_pricer;
     let num_paths = settings.num_paths.unwrap_or(pricer_defaults.num_paths);
     let seed = settings.seed.unwrap_or(pricer_defaults.seed);
-    let num_steps = settings.num_steps.unwrap_or(pricer_defaults.num_steps);
     let currency = crate::monte_carlo::convenience::resolve_currency(settings.currency)?;
     // Serial ≡ parallel by the determinism invariant, so the flag only sets
     // throughput. On wasm32 no thread pool exists, so force serial there.
@@ -141,7 +130,15 @@ pub fn price_heston(
     #[cfg(not(target_arch = "wasm32"))]
     let use_parallel = pricer_defaults.use_parallel;
 
-    let time_grid = TimeGrid::uniform(expiry, num_steps)?;
+    let time_grid = crate::monte_carlo::convenience::pricing_grid(
+        &settings.time_grid,
+        expiry,
+        num_paths,
+        false,
+        2,
+        0,
+    )?;
+    let num_steps = time_grid.num_steps();
     let engine = McEngine::new(McEngineConfig::new(num_paths, time_grid).parallel(use_parallel));
     let rng = PhiloxRng::new(seed);
     let process = HestonProcess::new(HestonProcessParams {
@@ -179,9 +176,33 @@ mod tests {
         HestonMcSettings {
             num_paths: Some(4_000),
             seed: Some(seed),
-            num_steps: Some(16),
+            time_grid: TimeGridSpec::Uniform {
+                expiry: 1.0,
+                num_steps: 16,
+            },
             currency: None,
         }
+    }
+
+    #[test]
+    fn heston_requires_an_explicit_grid_matching_expiry() {
+        assert!(serde_json::from_str::<HestonMcSettings>("{}").is_err());
+        assert!(serde_json::from_str::<HestonMcSettings>(r#"{"num_steps":12}"#).is_err());
+        let config: HestonMcSettings = serde_json::from_str(
+            r#"{"time_grid":{"type":"times","times":[0,0.1,1.0]},"num_paths":12}"#,
+        )
+        .unwrap();
+        let mut contract = OptionContractParams {
+            spot: 100.0,
+            strike: 100.0,
+            rate: 0.0,
+            dividend_yield: 0.0,
+            time_to_expiry: 2.0,
+            option_type: OptionType::Call,
+        };
+        assert!(price_heston(&contract, &params().model, &config).is_err());
+        contract.time_to_expiry = 1.0;
+        assert!(price_heston(&contract, &params().model, &config).is_ok());
     }
 
     fn atm_call(seed: u64) -> MoneyEstimate {
@@ -197,7 +218,7 @@ mod tests {
                     option_type: OptionType::Call,
                 },
                 &dynamics.model,
-                Some(settings(seed)),
+                &settings(seed),
             )
         }
         .expect("Heston call pricing should succeed")
@@ -215,16 +236,19 @@ mod tests {
         };
         let config = HestonMcSettings {
             num_paths: Some(8192),
-            num_steps: Some(1),
+            time_grid: TimeGridSpec::Uniform {
+                expiry: contract.time_to_expiry,
+                num_steps: 1,
+            },
             seed: Some(59),
             currency: None,
         };
         for sigma in [0.0, 1e-100, 1e-5] {
             let model = HestonParams::new(0.09, 2.0, 0.01, sigma, -0.7).expect("model");
             contract.option_type = OptionType::Call;
-            let call = price_heston(&contract, &model, Some(config)).expect("call");
+            let call = price_heston(&contract, &model, &config).expect("call");
             contract.option_type = OptionType::Put;
-            let put = price_heston(&contract, &model, Some(config)).expect("put");
+            let put = price_heston(&contract, &model, &config).expect("put");
             let parity = call.mean.amount() - put.mean.amount();
             assert!(
                 parity.abs() < 5.0 * (call.stderr + put.stderr),
@@ -278,7 +302,7 @@ mod tests {
                     option_type: OptionType::Put,
                 },
                 &dynamics.model,
-                Some(settings(42)),
+                &settings(42),
             )
         }
         .expect("Heston put pricing should succeed");

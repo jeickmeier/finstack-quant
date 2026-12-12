@@ -3,6 +3,7 @@
 //! Yield panel data, factor time series, and forecast results used by DTSM
 //! estimators.
 
+use finstack_quant_core::validation::validate_sorted_strict;
 use nalgebra::DMatrix;
 use serde::{Deserialize, Serialize};
 
@@ -166,7 +167,7 @@ impl YieldPanel {
     /// Returns a validation error if the rows are empty or ragged, there are fewer than two
     /// observations, a row width does not match the tenor count, a tenor is non-finite,
     /// non-positive, or not strictly ascending, a yield is non-finite, or the supplied date
-    /// count does not match the number of rows.
+    /// count does not match the number of rows or the dates fail to increase strictly.
     pub fn from_rows(
         tenors: Vec<f64>,
         yield_rows: Vec<Vec<f64>>,
@@ -186,7 +187,8 @@ impl YieldPanel {
     ///
     /// # Arguments
     ///
-    /// * `yields` - Yields used by the algorithm, subject to the enclosing type invariants and documented units.
+    /// * `yields` - Finite continuously compounded zero rates as annual decimals.
+    ///   Rows follow observation order and each column corresponds to one tenor.
     /// * `tenors` - Strictly ordered tenor coordinates in year-fraction units.
     /// * `dates` - Ascending observation dates aligned with the series or panel rows
     pub fn new(
@@ -218,6 +220,9 @@ impl YieldPanel {
             )));
         }
 
+        if let Some(dates) = &dates {
+            validate_sorted_strict(dates, "YieldPanel observation dates")?;
+        }
         for r in 0..yields.nrows() {
             for c in 0..yields.ncols() {
                 if !yields[(r, c)].is_finite() {
@@ -314,6 +319,9 @@ impl TryFrom<RawFactorTimeSeries> for FactorTimeSeries {
 impl FactorTimeSeries {
     pub(super) fn validate(&self) -> finstack_quant_core::Result<()> {
         let observations = self.factors.nrows();
+        if let Some(dates) = &self.dates {
+            validate_sorted_strict(dates, "FactorTimeSeries observation dates")?;
+        }
         if observations < 2
             || self.factors.ncols() != 3
             || self.residuals.nrows() != observations
@@ -387,6 +395,7 @@ impl TryFrom<RawYieldForecast> for YieldForecast {
         validate_tenors(&raw.tenors)?;
         let n = raw.tenors.len();
         if raw.horizon == 0
+            || u32::try_from(raw.horizon).is_err()
             || raw.yields.len() != n
             || raw.lower_95.len() != n
             || raw.upper_95.len() != n
@@ -535,6 +544,10 @@ mod tests {
         assert!(YieldPanel::new(one_row, vec![1.0, 2.0], None).is_err());
 
         assert!(YieldPanel::new(panel(), vec![1.0, 2.0], Some(vec![date(1)])).is_err());
+
+        for dates in [vec![date(1), date(1)], vec![date(2), date(1)]] {
+            assert!(YieldPanel::new(panel(), vec![1.0, 2.0], Some(dates)).is_err());
+        }
 
         let with_nan = DMatrix::from_row_slice(2, 2, &[0.01, f64::NAN, 0.011, 0.021]);
         assert!(YieldPanel::new(with_nan, vec![1.0, 2.0], None).is_err());

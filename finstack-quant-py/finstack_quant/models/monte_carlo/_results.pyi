@@ -293,15 +293,18 @@ class MoneyEstimate(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-    >>> r = EuropeanPricer(10_000, seed=42).price_gbm({
-    ...     "spot": 100,
-    ...     "strike": 100,
-    ...     "rate": 0.05,
-    ...     "dividend_yield": 0.0,
-    ...     "volatility": 0.2,
-    ...     "time_to_expiry": 1.0,
-    ...     "option_type": "call",
-    ... })
+    >>> r = EuropeanPricer(10_000, seed=42).price_gbm(
+    ...     {
+    ...         "spot": 100,
+    ...         "strike": 100,
+    ...         "rate": 0.05,
+    ...         "dividend_yield": 0.0,
+    ...         "volatility": 0.2,
+    ...         "time_to_expiry": 1.0,
+    ...         "option_type": "call",
+    ...     },
+    ...     {"type": "times", "times": [0.0, 1.0]},
+    ... )
     >>> r.num_paths
     10000
     """
@@ -329,15 +332,18 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer, MoneyEstimate
-        >>> priced = EuropeanPricer(10_000, seed=42).price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... })
+        >>> priced = EuropeanPricer(10_000, seed=42).price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... )
         >>> MoneyEstimate.from_json(priced.to_json()).num_paths
         10000
         """
@@ -377,15 +383,18 @@ class MoneyEstimate(_FactoryOnly):
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
         >>> pricer = EuropeanPricer(1000, seed=42)
-        >>> pricer.price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... }).mean.amount > 0
+        >>> pricer.price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... ).mean.amount > 0
         True
         """
         ...
@@ -408,15 +417,18 @@ class MoneyEstimate(_FactoryOnly):
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
         >>> pricer = EuropeanPricer(1000, seed=42)
-        >>> pricer.price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... }).stderr >= 0
+        >>> pricer.price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... ).stderr >= 0
         True
         """
         ...
@@ -454,15 +466,18 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> r = EuropeanPricer(2000, seed=42).price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... })
+        >>> r = EuropeanPricer(2000, seed=42).price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... )
         >>> r.ci_lower.amount <= r.mean.amount
         True
         """
@@ -485,15 +500,18 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> r = EuropeanPricer(2000, seed=42).price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... })
+        >>> r = EuropeanPricer(2000, seed=42).price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... )
         >>> r.ci_upper.amount >= r.mean.amount
         True
         """
@@ -519,15 +537,18 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> EuropeanPricer(1234, seed=42).price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... }).num_paths
+        >>> EuropeanPricer(1234, seed=42).price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... ).num_paths
         1234
         """
         ...
@@ -653,15 +674,18 @@ class MoneyEstimate(_FactoryOnly):
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
         >>> pricer = EuropeanPricer(5000, seed=42)
-        >>> pricer.price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... }).relative_stderr() >= 0
+        >>> pricer.price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... ).relative_stderr() >= 0
         True
         """
         ...
@@ -978,7 +1002,12 @@ class LrmGreeks(_FactoryOnly):
     ...         "time_to_expiry": 1.0,
     ...         "option_type": "call",
     ...     },
-    ...     num_steps=12,
+    ...     settings={
+    ...         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 12},
+    ...         "averaging": "arithmetic",
+    ...         "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
+    ...         "history": [],
+    ...     },
     ... )
     >>> (greeks.price.num_paths, greeks.delta.num_paths, greeks.vega.num_paths)
     (2000, 2000, 2000)
@@ -1020,7 +1049,12 @@ class LrmGreeks(_FactoryOnly):
         ...         "time_to_expiry": 1.0,
         ...         "option_type": "put",
         ...     },
-        ...     num_steps=12,
+        ...     settings={
+        ...         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 12},
+        ...         "averaging": "arithmetic",
+        ...         "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
+        ...         "history": [],
+        ...     },
         ... )
         >>> LrmGreeks.from_json(greeks.to_json()).delta.mean == greeks.delta.mean
         True
@@ -1144,7 +1178,12 @@ class LrmGreeks(_FactoryOnly):
         ...         "time_to_expiry": 1.0,
         ...         "option_type": "call",
         ...     },
-        ...     num_steps=12,
+        ...     settings={
+        ...         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 12},
+        ...         "averaging": "arithmetic",
+        ...         "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
+        ...         "history": [],
+        ...     },
         ... ).to_pandas()
         >>> list(frame.columns)
         ['mean', 'stderr', 'ci_lower', 'ci_upper']

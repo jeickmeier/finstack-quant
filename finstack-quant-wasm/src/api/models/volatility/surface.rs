@@ -7,7 +7,7 @@
 use crate::api::core::surfaces::{
     JsFxDeltaVolSurface, JsVolCube, JsVolCubeExpirySlice, JsVolSurface,
 };
-use crate::utils::input::{from_js_json, js_f64, js_f64_matrix, js_f64_seq, js_opt_f64};
+use crate::utils::input::{from_js_json, js_f64, js_f64_seq};
 use crate::utils::wire::js_wire;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_models::volatility as vol;
@@ -184,116 +184,6 @@ pub fn local_vol_value(
     Ok(local_vol.value(js_f64(&expiry, "expiry")?, js_f64(&strike, "strike")?))
 }
 
-fn grid_tolerance(tolerance: Option<&JsValue>) -> Result<f64, JsValue> {
-    Ok(js_opt_f64(tolerance, "tolerance")?.unwrap_or(model_arbitrage::DEFAULT_ARBITRAGE_TOLERANCE))
-}
-
-macro_rules! arbitrage_grid_check {
-    (
-        $(#[$doc:meta])*
-        $name:ident as $js_name:ident -> $ret_ts:literal
-    ) => {
-        #[finstack_quant_wasm_macros::plain_docs]
-        $(#[$doc])*
-        #[wasm_bindgen(js_name = $js_name, unchecked_return_type = $ret_ts)]
-        pub fn $name(
-            #[wasm_bindgen(unchecked_param_type = "NumericArray")] expiries: JsValue,
-            #[wasm_bindgen(unchecked_param_type = "NumericArray")] strikes: JsValue,
-            #[wasm_bindgen(unchecked_param_type = "NumericArray[]")] vols: JsValue,
-            #[wasm_bindgen(js_name = "forwardPrices", unchecked_param_type = "NumericArray")]
-            forward_prices: JsValue,
-            #[wasm_bindgen(unchecked_optional_param_type = "number")] tolerance: Option<JsValue>,
-        ) -> Result<JsValue, JsValue> {
-            let result = model_arbitrage::$name(
-                &js_f64_seq(&expiries, "expiries")?,
-                &js_f64_seq(&strikes, "strikes")?,
-                &js_f64_matrix(&vols, "vols")?,
-                js_f64_seq(&forward_prices, "forwardPrices")?,
-                grid_tolerance(tolerance.as_ref())?,
-            )
-            .map_err(to_js_err)?;
-            to_js_value(&result)
-        }
-    };
-}
-
-arbitrage_grid_check!(
-    /// Butterfly-arbitrage check on a strike by expiry volatility grid.
-    /// @param expiries - Strictly increasing expiries in years, one per row of `vols`.
-    /// @param strikes - Strictly increasing strike grid shared by every row.
-    /// @param vols - Implied volatilities as nested rows: one `number[]` per expiry, one decimal volatility per strike.
-    /// @param forwardPrices - One forward price to broadcast, or one per expiry.
-    /// @param tolerance - Optional non-negative violation tolerance; omitted uses the Rust `DEFAULT_ARBITRAGE_TOLERANCE` (1e-10).
-    /// @returns The `ArbitrageViolation` objects found (empty when the grid is clean).
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if the grid or forwards are invalid or the
-    /// tolerance is negative or non-finite.
-    check_butterfly_grid as checkButterflyGrid -> "generated.models.ArbitrageViolation[]"
-);
-
-arbitrage_grid_check!(
-    /// Calendar-spread arbitrage check on a strike by expiry volatility grid.
-    /// @param expiries - Strictly increasing expiries in years, one per row of `vols`.
-    /// @param strikes - Strictly increasing strike grid shared by every row.
-    /// @param vols - Implied volatilities as nested rows: one `number[]` per expiry, one decimal volatility per strike.
-    /// @param forwardPrices - One forward price to broadcast, or one per expiry.
-    /// @param tolerance - Optional non-negative violation tolerance; omitted uses the Rust `DEFAULT_ARBITRAGE_TOLERANCE` (1e-10).
-    /// @returns The `ArbitrageViolation` objects found (empty when the grid is clean).
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if the grid or forwards are invalid or the
-    /// tolerance is negative or non-finite.
-    check_calendar_spread_grid as checkCalendarSpreadGrid -> "generated.models.ArbitrageViolation[]"
-);
-
-/// Local-volatility density check (Dupire denominator positivity) on a volatility grid.
-/// @param expiries - Strictly increasing expiries in years, one per row of `vols`.
-/// @param strikes - Strictly increasing strike grid shared by every row.
-/// @param vols - Implied volatilities as nested rows: one `number[]` per expiry, one decimal volatility per strike.
-/// @param forwardPrices - One forward price per expiry.
-/// @returns The `ArbitrageViolation` objects found (empty when the grid is clean).
-///
-/// # Errors
-///
-/// Throws a `validation` error if the grid is invalid or the forwards do not
-/// match the expiries.
-#[wasm_bindgen(js_name = checkLocalVolDensityGrid, unchecked_return_type = "generated.models.ArbitrageViolation[]")]
-pub fn check_local_vol_density_grid(
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] expiries: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] strikes: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "NumericArray[]")] vols: JsValue,
-    #[wasm_bindgen(js_name = "forwardPrices", unchecked_param_type = "NumericArray")]
-    forward_prices: JsValue,
-) -> Result<JsValue, JsValue> {
-    let violations = model_arbitrage::check_local_vol_density_grid(
-        &js_f64_seq(&expiries, "expiries")?,
-        &js_f64_seq(&strikes, "strikes")?,
-        &js_f64_matrix(&vols, "vols")?,
-        js_f64_seq(&forward_prices, "forwardPrices")?,
-    )
-    .map_err(to_js_err)?;
-    to_js_value(&violations)
-}
-
-arbitrage_grid_check!(
-    /// Run every static-arbitrage check on a strike by expiry volatility grid.
-    /// @param expiries - Strictly increasing expiries in years, one per row of `vols`.
-    /// @param strikes - Strictly increasing strike grid shared by every row.
-    /// @param vols - Implied volatilities as nested rows: one `number[]` per expiry, one decimal volatility per strike.
-    /// @param forwardPrices - One forward price to broadcast, or one per expiry.
-    /// @param tolerance - Optional non-negative violation tolerance; omitted uses the Rust `DEFAULT_ARBITRAGE_TOLERANCE` (1e-10).
-    /// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations`, `status`, `coverage`, `calendar_coverage_gaps`, `counts_by_type`).
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if the grid or forwards are invalid or the
-    /// tolerance is negative or non-finite.
-    check_surface_grid as checkSurfaceGrid -> "generated.models.ArbitrageReport"
-);
-
 /// Report the requested arbitrage and volatility-bound checks on a volatility surface.
 /// @param surface - `core.VolSurface` handle. Forward-dependent checks require unshifted Black lognormal volatilities on a strike axis. Bounds-only checks accept all volatility quote conventions and secondary axes.
 /// @param config - Rust `ArbitrageCheckConfig` as a wire object or JSON text. Omitted fields use Rust defaults.
@@ -301,8 +191,7 @@ arbitrage_grid_check!(
 /// enables the Black premium checks. `calendar_probe_scope` selects earlier-row clamped probes
 /// or all knots from both rows inside their shared support. Missing shared support appears in
 /// `calendar_coverage_gaps` and marks the calendar check incomplete when no probe breaches.
-/// The common-overlap and call-price checks require one positive
-/// finite forward per expiry. Other forward-dependent checks can broadcast one forward.
+/// Supply exactly one finite positive forward per expiry in `forward_prices` for all forward-dependent checks.
 /// An optional `max_volatility` cap uses the surface’s native annualized quote units and needs no forward data. The
 /// non-negative `tolerance` sets the comparison threshold. Every breach determines the native verdict.
 /// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` in evaluation order, `status`, `coverage`, `calendar_coverage_gaps`, `counts_by_type`).

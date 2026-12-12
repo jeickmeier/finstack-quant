@@ -1,9 +1,310 @@
+use super::asian::{AsianFixing, AsianMcSettings};
 use super::config::*;
 use super::pricer::*;
 use super::sobol_bridge::*;
 
 mod unit_tests {
-    use super::{PathDependentPricer, PathDependentPricerConfig};
+    use super::{AsianFixing, AsianMcSettings, PathDependentPricer, PathDependentPricerConfig};
+    use crate::monte_carlo::simulate::TimeGridSpec;
+    use crate::types::OptionMarketParams;
+
+    fn daily_asian(num_steps: usize) -> AsianMcSettings {
+        AsianMcSettings {
+            time_grid: TimeGridSpec::Uniform {
+                expiry: 1.0,
+                num_steps,
+            },
+            averaging: AveragingMethod::Arithmetic,
+            fixings: (1..=num_steps)
+                .map(|step| AsianFixing {
+                    step,
+                    multiplier: 1.0,
+                })
+                .collect(),
+            history: vec![],
+        }
+    }
+
+    fn call_market() -> OptionMarketParams {
+        OptionMarketParams {
+            spot: 100.0,
+            strike: 90.0,
+            rate: 0.0,
+            dividend_yield: 0.0,
+            volatility: 0.2,
+            time_to_expiry: 1.0,
+            option_type: OptionType::Call,
+        }
+    }
+
+    #[test]
+    fn explicit_asian_schedule_keeps_history_ties_and_non_fixing_grid_nodes() {
+        let pricer =
+            PathDependentPricer::new(PathDependentPricerConfig::new(64).with_parallel(false));
+        let mut market = call_market();
+        market.volatility = 0.0;
+        let mut settings = AsianMcSettings {
+            time_grid: TimeGridSpec::Times {
+                times: vec![0.0, 0.2, 0.7, 1.0],
+            },
+            averaging: AveragingMethod::Arithmetic,
+            fixings: vec![
+                AsianFixing {
+                    step: 1,
+                    multiplier: 2.0,
+                },
+                AsianFixing {
+                    step: 1,
+                    multiplier: 0.5,
+                },
+            ],
+            history: vec![80.0],
+        };
+        let arithmetic = pricer.price_asian(&market, &settings, None).unwrap();
+        assert_eq!(arithmetic.mean.amount(), 20.0);
+        assert_eq!(arithmetic.stderr, 0.0);
+        assert!(
+            pricer
+                .price_with_lrm_greeks(&market, &settings, None)
+                .is_err()
+        );
+        settings.averaging = AveragingMethod::Geometric;
+        let geometric = pricer.price_asian(&market, &settings, None).unwrap();
+        assert!((geometric.mean.amount() - (800_000_f64.cbrt() - 90.0)).abs() < 1e-10);
+        market.volatility = 0.25;
+        for averaging in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
+            settings.averaging = averaging;
+            let price = pricer.price_asian(&market, &settings, None).unwrap();
+            let greeks = pricer
+                .price_with_lrm_greeks(&market, &settings, None)
+                .unwrap();
+            assert_eq!(price.mean, greeks.price.mean);
+            assert_eq!(price.stderr, greeks.price.stderr);
+        }
+        settings.fixings.clear();
+        settings.history = vec![115.0];
+        assert_eq!(
+            pricer
+                .price_asian(&market, &settings, None)
+                .unwrap()
+                .mean
+                .amount()
+                .round(),
+            25.0
+        );
+        assert!(
+            pricer
+                .price_with_lrm_greeks(&market, &settings, None)
+                .is_err()
+        );
+        settings.fixings.push(AsianFixing {
+            step: 0,
+            multiplier: 1.0,
+        });
+        assert!(pricer.price_asian(&market, &settings, None).is_ok());
+        assert!(
+            pricer
+                .price_with_lrm_greeks(&market, &settings, None)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn asian_overflow_cannot_turn_into_a_zero_payoff() {
+        let pricer =
+            PathDependentPricer::new(PathDependentPricerConfig::new(2).with_parallel(false));
+        let mut market = call_market();
+        market.volatility = 0.0;
+        let mut settings = daily_asian(2);
+        settings.fixings[0].multiplier = 1e308;
+        assert!(pricer.price_asian(&market, &settings, None).is_err());
+
+        // The individual products fit, but their arithmetic sum does not.
+        market.option_type = OptionType::Put;
+        settings.fixings[0].multiplier = 1e306;
+        settings.fixings[1].multiplier = 1e306;
+        assert!(pricer.price_asian(&market, &settings, None).is_err());
+
+        // A geometric sum of logs can be finite while the average overflows.
+        settings.averaging = AveragingMethod::Geometric;
+        settings.fixings[0].multiplier = 1e308;
+        settings.fixings[1].multiplier = 1e308;
+        assert!(pricer.price_asian(&market, &settings, None).is_err());
+        settings.history.push(0.0);
+        let zero_product = pricer.price_asian(&market, &settings, None).unwrap();
+        assert_eq!(zero_product.mean.amount(), market.strike);
+    }
+
+    #[test]
+    fn both_asian_routes_reject_invalid_markets_and_unbound_fixings() {
+        let pricer = PathDependentPricer::new(PathDependentPricerConfig::new(8));
+        let market = call_market();
+        let reject = |m: &OptionMarketParams, s: &AsianMcSettings| {
+            assert!(pricer.price_asian(m, s, None).is_err());
+            assert!(pricer.price_with_lrm_greeks(m, s, None).is_err());
+        };
+        let mut settings = daily_asian(2);
+        reject(
+            &OptionMarketParams {
+                strike: -1.0,
+                ..market
+            },
+            &settings,
+        );
+        reject(
+            &OptionMarketParams {
+                spot: 0.0,
+                ..market
+            },
+            &settings,
+        );
+        reject(
+            &OptionMarketParams {
+                time_to_expiry: 0.5,
+                ..market
+            },
+            &settings,
+        );
+        settings.fixings.reverse();
+        reject(&market, &settings);
+        settings.fixings.reverse();
+        settings.fixings[1].step = 3;
+        reject(&market, &settings);
+        settings.fixings[1].step = 2;
+        settings.fixings[0].multiplier = 0.0;
+        reject(&market, &settings);
+        settings.fixings.clear();
+        reject(&market, &settings);
+        settings.history.push(f64::NAN);
+        reject(&market, &settings);
+    }
+
+    #[test]
+    fn oversized_chunk_tables_and_sobol_dimensions_are_rejected_before_simulation() {
+        let mut config = PathDependentPricerConfig::new(10_000_000).with_parallel(true);
+        config.chunk_size = 1;
+        let pricer = PathDependentPricer::new(config);
+        let market = call_market();
+        let settings = daily_asian(1);
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(
+            pricer
+                .price_asian(&market, &settings, None)
+                .unwrap_err()
+                .to_string()
+                .contains("storage")
+        );
+        assert!(
+            pricer
+                .price_with_lrm_greeks(&market, &settings, None)
+                .unwrap_err()
+                .to_string()
+                .contains("storage")
+        );
+
+        let sobol = PathDependentPricer::new(
+            PathDependentPricerConfig::new(8)
+                .with_parallel(false)
+                .with_sobol(true),
+        );
+        let settings = AsianMcSettings {
+            time_grid: TimeGridSpec::Uniform {
+                expiry: 1.0,
+                num_steps: usize::MAX,
+            },
+            ..settings
+        };
+        assert!(
+            sobol
+                .price_asian(&market, &settings, None)
+                .unwrap_err()
+                .to_string()
+                .contains("Sobol dimension")
+        );
+    }
+
+    #[test]
+    fn paired_asian_scores_replay_the_same_discounted_price_as_plain_pricing() {
+        let mut market = call_market();
+        market.rate = 0.035;
+        let settings = daily_asian(7);
+        let config = PathDependentPricerConfig::new(1123)
+            .with_seed(13)
+            .with_antithetic(true);
+        let pricer = PathDependentPricer::new(config);
+        let price = pricer.price_asian(&market, &settings, None).unwrap();
+        let scored = pricer
+            .price_with_lrm_greeks(&market, &settings, None)
+            .unwrap()
+            .price;
+        assert_eq!(
+            price.mean.amount().to_bits(),
+            scored.mean.amount().to_bits()
+        );
+        assert_eq!(price.stderr.to_bits(), scored.stderr.to_bits());
+    }
+
+    #[test]
+    fn paired_scores_average_complete_leg_contributions_before_statistics() {
+        use crate::monte_carlo::rng::philox::PhiloxRng;
+        use crate::monte_carlo::traits::RandomStream;
+        use finstack_quant_core::math::stats::OnlineStats;
+        let config = PathDependentPricerConfig::new(32)
+            .with_seed(31)
+            .with_antithetic(true)
+            .with_parallel(false);
+        let result = PathDependentPricer::new(config)
+            .price_with_lrm_greeks(&call_market(), &daily_asian(1), None)
+            .unwrap();
+        let mut price = OnlineStats::new();
+        let mut delta = OnlineStats::new();
+        let mut vega = OnlineStats::new();
+        let rng = PhiloxRng::new(31);
+        for group in 0..32 {
+            let mut z = [0.0];
+            rng.substream(group).fill_std_normals(&mut z).unwrap();
+            let leg = |shock: f64| {
+                let pv = (100.0 * (-0.02 + 0.2 * shock).exp() - 90.0).max(0.0);
+                (
+                    pv,
+                    pv * shock / 20.0,
+                    pv * ((shock * shock - 1.0) / 0.2 - shock) * 0.01,
+                )
+            };
+            let (a, b, c) = leg(z[0]);
+            let (x, y, w) = leg(-z[0]);
+            price.update((a + x) / 2.0).unwrap();
+            delta.update((b + y) / 2.0).unwrap();
+            vega.update((c + w) / 2.0).unwrap();
+        }
+        for (mean, stderr, n, paths, stats) in [
+            (
+                result.price.mean.amount(),
+                result.price.stderr,
+                result.price.num_paths,
+                result.price.num_simulated_paths,
+                price,
+            ),
+            (
+                result.delta.mean,
+                result.delta.stderr,
+                result.delta.num_paths,
+                result.delta.num_simulated_paths,
+                delta,
+            ),
+            (
+                result.vega.mean,
+                result.vega.stderr,
+                result.vega.num_paths,
+                result.vega.num_simulated_paths,
+                vega,
+            ),
+        ] {
+            assert_eq!((n, paths), (32, 64));
+            assert!((mean - stats.get_mean().unwrap().unwrap()).abs() < 1e-11);
+            assert!((stderr - stats.get_stderr().unwrap().unwrap()).abs() < 1e-11);
+        }
+    }
 
     #[test]
     fn bridge_keeps_standardized_increments_when_levels_round_together() {
@@ -100,6 +401,15 @@ mod unit_tests {
     }
 
     #[test]
+    fn brownian_bridge_requires_sobol() {
+        let config = PathDependentPricerConfig::new(2)
+            .with_parallel(false)
+            .with_brownian_bridge(true);
+        assert!(config.validate().unwrap_err().to_string().contains("Sobol"));
+        config.with_sobol(true).validate().unwrap();
+    }
+
+    #[test]
     fn test_validate_requires_two_independent_estimators() {
         for antithetic in [false, true] {
             for num_paths in [0, 1] {
@@ -174,6 +484,32 @@ mod unit_tests {
                 .expect_err("specialized Sobol pricing must preserve engine validation");
             assert!(error.to_string().contains(message), "{error}");
         }
+    }
+
+    #[test]
+    fn lrm_from_payoff_requires_a_live_asian_fixing() {
+        let pricer =
+            PathDependentPricer::new(PathDependentPricerConfig::new(2).with_parallel(false));
+        let gbm = GbmProcess::new(GbmParams::new(0.0, 0.0, 0.2).unwrap());
+        let asian = Asian::with_history(
+            OptionType::Call,
+            90.0,
+            1.0,
+            AveragingMethod::Arithmetic,
+            vec![],
+            crate::monte_carlo::payoff::asian::AsianFixingHistory {
+                sum: 100.0,
+                count: 1,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let grid = TimeGrid::uniform(1.0, 1).unwrap();
+        assert!(
+            pricer
+                .price_with_lrm_greeks_from_payoff(&gbm, 100.0, grid, &asian, Currency::USD, 1.0)
+                .is_err()
+        );
     }
 
     #[test]
@@ -502,7 +838,7 @@ mod unit_tests {
     }
 
     #[test]
-    fn lrm_greeks_reject_degenerate_inputs_and_oversized_capture() {
+    fn lrm_greeks_reject_degenerate_inputs_and_impossible_allocations() {
         let pricer = PathDependentPricer::new(
             PathDependentPricerConfig::new(1_000)
                 .with_seed(42)
@@ -519,7 +855,10 @@ mod unit_tests {
                     volatility: vol,
                     time_to_expiry: expiry,
                 },
-                Some(num_steps),
+                &AsianMcSettings {
+                    time_grid: TimeGridSpec::Uniform { expiry, num_steps },
+                    ..daily_asian(1)
+                },
                 Some(Currency::USD),
             )
         };
@@ -535,15 +874,6 @@ mod unit_tests {
             assert!(result.is_err(), "{label} must be rejected");
         }
 
-        // 1,000 paths x 4,000 points is exactly the cap; one more step exceeds it.
-        let at_cap = super::MAX_LRM_CAPTURED_POINTS / 1_000 - 1;
-        let error = price(100.0, 0.2, 1.0, at_cap + 1)
-            .expect_err("capture above the cap must be rejected before simulating");
-        assert!(
-            error.to_string().contains("must not exceed 4000000"),
-            "{error}"
-        );
-        // A step count that overflows `num_steps + 1` is rejected the same way.
         assert!(price(100.0, 0.2, 1.0, usize::MAX).is_err());
     }
 
@@ -576,7 +906,7 @@ mod unit_tests {
                             volatility: vol,
                             time_to_expiry: expiry,
                         },
-                        Some(num_steps),
+                        &daily_asian(num_steps),
                         Some(Currency::USD),
                     )
                     .expect("plain Asian price")
@@ -594,12 +924,12 @@ mod unit_tests {
                         volatility: vol,
                         time_to_expiry: expiry,
                     },
-                    Some(num_steps),
+                    &daily_asian(num_steps),
                     Some(Currency::USD),
                 )
                 .expect("LRM Asian price");
 
-            // Capturing paths must not change the price estimate.
+            // Scoring the same paths must not change the price estimate.
             assert_eq!(
                 greeks.price.mean.amount().to_bits(),
                 plain(spot, vol).to_bits(),
@@ -907,7 +1237,7 @@ mod unit_tests {
                     volatility: 0.2,
                     time_to_expiry: 1.0,
                 },
-                Some(12),
+                &daily_asian(12),
                 Some(Currency::USD),
             )
             .expect("Asian call pricing should succeed");
@@ -932,7 +1262,7 @@ mod unit_tests {
                     volatility: 0.2,
                     time_to_expiry: 1.0,
                 },
-                Some(12),
+                &daily_asian(12),
                 Some(Currency::USD),
             )
             .expect("Asian put pricing should succeed");
@@ -1002,7 +1332,7 @@ mod unit_tests {
                             volatility: 0.25,
                             time_to_expiry: 1.0,
                         },
-                        Some(num_steps),
+                        &daily_asian(num_steps),
                         Some(Currency::USD),
                     )
                     .expect("call");
@@ -1017,7 +1347,7 @@ mod unit_tests {
                             volatility: 0.25,
                             time_to_expiry: 1.0,
                         },
-                        Some(num_steps),
+                        &daily_asian(num_steps),
                         Some(Currency::USD),
                     )
                     .expect("put");
@@ -1048,7 +1378,7 @@ mod unit_tests {
                         volatility: 0.25,
                         time_to_expiry: 1.0,
                     },
-                    Some(8),
+                    &daily_asian(8),
                     Some(Currency::USD),
                 )
                 .expect("lrm greeks");

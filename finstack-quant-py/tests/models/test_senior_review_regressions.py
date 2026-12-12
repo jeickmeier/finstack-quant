@@ -31,8 +31,8 @@ def test_yield_panel_snapshot_rejects_empty_observations() -> None:
 def test_diebold_li_snapshot_rejects_incomplete_fitted_state() -> None:
     """Partial VAR state fails while loading, before forecast can panic."""
     payload = json.loads(DieboldLi().to_json())
-    payload["mu"] = [[0.0, 0.0, 0.0], 3, None]
-    with pytest.raises(ValueError, match="fitted together"):
+    payload["dynamics"] = {"intercept": [[0.0, 0.0, 0.0], 3, None]}
+    with pytest.raises(ValueError, match="missing field"):
         DieboldLi.from_json(json.dumps(payload))
 
 

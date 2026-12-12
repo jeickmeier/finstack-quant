@@ -98,7 +98,7 @@ def statements_cases() -> dict[str, Any]:
     normalized = st.normalize(result, config)
 
     one_off = st.Adjustment.fixed("one_off", "One-off cost", {Q1: 5.0})
-    synergy = st.Adjustment.percentage("synergy", "Synergies", "revenue", 0.1)
+    synergy = st.Adjustment.fraction("synergy", "Synergies", "revenue", 0.1)
     extended = st.NormalizationConfig("profit", "adjusted_profit")
     extended.add_adjustment(one_off)
     extended.add_adjustment(synergy.with_cap({"type": "reference", "base_node": "revenue", "fraction": 0.05}))

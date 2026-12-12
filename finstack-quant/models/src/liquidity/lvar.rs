@@ -20,6 +20,7 @@ use finstack_quant_core::Result;
 
 use super::invalid_input;
 use finstack_quant_core::math::special_functions::standard_normal_inv_cdf;
+use finstack_quant_core::math::stats::exact::{rational, rational_to_f64};
 use serde::{Deserialize, Serialize};
 
 fn validate_lvar_confidence(confidence: f64) -> Result<()> {
@@ -36,6 +37,7 @@ fn validate_lvar_confidence(confidence: f64) -> Result<()> {
 /// `LiquidityProfile`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("required"=["var","spread_cost","lvar","lvar_ratio"]))]
 pub struct LvarBangiaScalar {
     /// Input VaR (non-positive loss number), echoed back for convenience.
     pub var: f64,
@@ -43,8 +45,9 @@ pub struct LvarBangiaScalar {
     pub spread_cost: f64,
     /// Bangia-adjusted LVaR (non-positive loss number, `lvar <= var <= 0`).
     pub lvar: f64,
-    /// Ratio `lvar / var`. `NaN` when `var == 0`.
-    pub lvar_ratio: f64,
+    /// Adjusted VaR divided by base VaR before amount rounding, null only at zero base VaR.
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+    pub lvar_ratio: Option<f64>,
 }
 
 impl LvarBangiaScalar {
@@ -69,7 +72,7 @@ impl LvarBangiaScalar {
                 TableColumn::new("lvar", TableColumnData::Float64(vec![self.lvar])),
                 TableColumn::new(
                     "lvar_ratio",
-                    TableColumnData::Float64(vec![self.lvar_ratio]),
+                    TableColumnData::NullableFloat64(vec![self.lvar_ratio]),
                 ),
             ],
             Default::default(),
@@ -98,10 +101,10 @@ impl LvarBangiaScalar {
                 ),
                 TableColumn::new(
                     "lvar",
-                    TableColumnData::Float64(vec![
-                        self.var,
-                        self.spread_cost,
-                        self.lvar,
+                    TableColumnData::NullableFloat64(vec![
+                        Some(self.var),
+                        Some(self.spread_cost),
+                        Some(self.lvar),
                         self.lvar_ratio,
                     ]),
                 ),
@@ -121,6 +124,9 @@ impl LvarBangiaScalar {
 /// lvar = var - spread_cost
 /// ```
 ///
+/// The ratio uses the unrounded adjusted and base VaR amounts. It is
+/// unavailable only when base VaR is exactly zero, including negative zero.
+///
 /// # Arguments
 ///
 /// * `var` - Market VaR in the library's loss-negative sign convention.
@@ -139,7 +145,8 @@ impl LvarBangiaScalar {
 /// Returns `finstack_quant_core::Error::Validation` if `var` is positive or non-finite, if
 /// `spread_mean` or `spread_vol` are negative or non-finite, if `confidence`
 /// is outside the open interval `(0.5, 1)`, or if `position_value` is
-/// non-finite.
+/// non-finite. Returns a computation error if a requested amount or ratio
+/// overflows or a nonzero amount underflows to zero.
 ///
 /// # References
 ///
@@ -167,27 +174,71 @@ pub fn lvar_bangia(
         return Err(invalid_input("position_value must be finite"));
     }
 
-    let pv = position_value.abs();
     let z_alpha = standard_normal_inv_cdf(confidence)?;
-    let spread_cost = (0.5 * spread_mean + 0.5 * z_alpha * spread_vol) * pv;
-    let lvar = var - spread_cost;
-    let lvar_ratio = if var.abs() > 1e-15 {
-        lvar / var
-    } else {
-        f64::NAN
-    };
+    // A subnormal half-spread can still produce a representable currency
+    // cost. Round each requested result once, after scaling by the position.
+    let spread = rational(spread_mean)? + rational(z_alpha)? * rational(spread_vol)?;
+    let cost = spread * rational(position_value.abs())? / rational(2.0)?;
+    let base = rational(var)?;
+    let adjusted = &base - &cost;
 
     Ok(LvarBangiaScalar {
         var,
-        spread_cost,
-        lvar,
-        lvar_ratio,
+        spread_cost: rational_to_f64(&cost)?,
+        lvar: rational_to_f64(&adjusted)?,
+        lvar_ratio: (var != 0.0)
+            .then(|| rational_to_f64(&(adjusted / base)))
+            .transpose()?,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zero_var_has_an_explicit_null_ratio_on_the_wire() {
+        for zero in [0.0, -0.0] {
+            let result = lvar_bangia(zero, 0.02, 0.0, 0.99, -100.0).expect("zero VaR");
+            assert_eq!(result.lvar, -1.0);
+            assert_eq!(result.lvar_ratio, None);
+            let mut json = serde_json::to_value(&result).expect("serialize");
+            assert_eq!(json.get("lvar_ratio"), Some(&serde_json::Value::Null));
+            assert_eq!(
+                serde_json::from_value::<LvarBangiaScalar>(json.clone()).expect("restore"),
+                result
+            );
+            json.as_object_mut().expect("object").remove("lvar_ratio");
+            assert!(serde_json::from_value::<LvarBangiaScalar>(json).is_err());
+        }
+    }
+
+    #[test]
+    fn nonzero_var_uses_unrounded_amounts_even_at_subnormal_scale() {
+        let u = f64::from_bits(1);
+        for var in [-1e-15, -1e-16, -u] {
+            let result = lvar_bangia(var, 0.0, 0.0, 0.99, 10.0).expect("zero cost");
+            assert_eq!(result.lvar_ratio, Some(1.0));
+        }
+        let result = lvar_bangia(-u, 3.0 * u, 0.0, 0.99, 1.0).expect("subnormal");
+        assert_eq!(result.lvar_ratio, Some(2.5));
+        let result = lvar_bangia(-u, u, 0.0, 0.99, 2.0).expect("scaled spread");
+        assert_eq!(result.spread_cost, u);
+        assert_eq!(result.lvar_ratio, Some(2.0));
+    }
+
+    #[test]
+    fn unrepresentable_adjustments_and_ratios_fail() {
+        let u = f64::from_bits(1);
+        for (var, mean, position) in [
+            (-u, 0.02, 100.0),
+            (-f64::MAX, 2.0, f64::MAX),
+            (-1.0, f64::MAX, 4.0),
+            (-1.0, u, 1.0),
+        ] {
+            assert!(lvar_bangia(var, mean, 0.0, 0.99, position).is_err());
+        }
+    }
 
     #[test]
     fn mo12_scalar_rejects_sub_median_confidence() {

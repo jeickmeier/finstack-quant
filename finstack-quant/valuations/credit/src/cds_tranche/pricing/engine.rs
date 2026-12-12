@@ -2,7 +2,7 @@
 //! settlement for `CdsTranchePricer`.
 
 use super::prepared::{PeriodTiming, PreparedProjection};
-use super::pricer::{CdsTranchePricer, EffectiveStructure, ProjectedDiscountedRow};
+use super::pricer::{CdsTranchePricer, ProjectedDiscountedRow};
 use crate::cds_tranche::CdsTranche;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::dates::Date;
@@ -257,7 +257,7 @@ impl CdsTranchePricer {
         coupon: f64,
         include_tiny_premiums: bool,
     ) -> Result<Vec<ProjectedDiscountedRow>> {
-        if tranche.fully_eroded() {
+        if tranche.erosion()?.exhausted() {
             return self.eroded_rows(tranche, as_of, coupon);
         }
         let inputs = self.prepare_projection_inputs(tranche, market_ctx, as_of)?;
@@ -511,70 +511,5 @@ impl CdsTranchePricer {
         let fraction = mean_offset / dt;
         // Analytically `fraction ∈ (0, 0.5)`; clamp to absorb fp residue.
         fraction.clamp(0.0, UNIFORM_MIDPOINT)
-    }
-
-    /// Calculate effective attachment/detachment points given realized
-    /// defaults (losses AND recoveries).
-    ///
-    /// Recognized pool loss erodes tranches from the bottom, while realized
-    /// recovered principal erodes them from the top. Both are dated original
-    /// pool principal fractions and are independent of future recovery assumptions.
-    ///
-    /// Strikes are re-normalized to the surviving pool.
-    ///
-    /// # Invariants
-    ///
-    /// - Realized loss is in [0, 1]
-    /// - Attachment <= Detachment (after percentage conversion)
-    /// - Results are always in [0, 1]
-    pub(super) fn calculate_effective_structure(&self, tranche: &CdsTranche) -> EffectiveStructure {
-        let l = tranche.recognized_loss();
-        let attach = tranche.attach_pct / 100.0;
-        let detach = tranche.detach_pct / 100.0;
-
-        // Debug assertions for invariants
-        debug_assert!((0.0..=1.0).contains(&l), "realized_loss must be in [0, 1]");
-        debug_assert!(attach <= detach, "attachment must not exceed detachment");
-        debug_assert!(
-            (0.0..=1.0).contains(&attach),
-            "attachment must be in [0, 1]"
-        );
-        debug_assert!(
-            (0.0..=1.0).contains(&detach),
-            "detachment must be in [0, 1]"
-        );
-
-        let (defaulted, recovered) = self.realized_default_state(tranche);
-
-        if defaulted >= 1.0 - 1e-9 {
-            return EffectiveStructure {
-                eff_attach: 0.0,
-                eff_detach: 0.0,
-                pool_factor: 0.0,
-            };
-        }
-
-        let pool_factor = 1.0 - defaulted;
-
-        // Bottom erosion by realized loss, top erosion by realized recovery.
-        let eroded_top = 1.0 - recovered;
-        let eff_attach = (attach.min(eroded_top) - l).max(0.0) / pool_factor;
-        let eff_detach = (detach.min(eroded_top) - l).max(0.0) / pool_factor;
-
-        let result = EffectiveStructure {
-            eff_attach: eff_attach.clamp(0.0, 1.0),
-            eff_detach: eff_detach.clamp(0.0, 1.0),
-            pool_factor,
-        };
-
-        // Post-condition assertions
-        debug_assert!(
-            result.eff_attach <= result.eff_detach,
-            "effective attach {} > effective detach {}",
-            result.eff_attach,
-            result.eff_detach
-        );
-
-        result
     }
 }

@@ -1,8 +1,7 @@
 //! Generic tree-based pricing framework for financial instruments.
 //!
-//! This module provides a lattice pricing engine that separates instrument
-//! payoff logic (`TreeValuator`) from lattice evolution (the tree types), so the
-//! same backward induction serves equity and short-rate trees.
+//! The rate and credit lattices use [`TreeValuator`] for instrument payoffs
+//! and share exercise-boundary resolution. Each tree owns its induction.
 //!
 //! ## Serialization Policy
 //!
@@ -20,11 +19,14 @@
 use crate::trees::kink_smoothing::{smoothed_call, smoothed_max};
 use finstack_quant_core::Result;
 use finstack_quant_core::math::Compounding;
-use smallvec::SmallVec;
 
 /// Trait for instrument-specific valuation logic on a tree
 pub trait TreeValuator: Send + Sync {
-    /// Calculate the instrument's value at a terminal node (maturity)
+    /// Calculate the instrument's value at a terminal node (maturity).
+    ///
+    /// # Arguments
+    ///
+    /// * `state` - Terminal step, node rates and any option-adjusted spread from the lattice.
     fn value_at_maturity(&self, state: &NodeState) -> Result<f64>;
 
     /// Hold-vs-exercise (or other) decision at an intermediate node, given
@@ -227,73 +229,14 @@ pub(crate) fn resolve_level_with_scratch(
 /// * `values` - Receives the resolved node values in the same order and
 ///   units; must have the same length as `claims`.
 pub fn resolve_level(claims: &[NodeClaim], values: &mut [f64]) {
-    debug_assert_eq!(claims.len(), values.len());
-    let mut any_floor = false;
-    let mut all_floor = !claims.is_empty();
-    let mut any_cap = false;
-    let mut all_cap = !claims.is_empty();
-    for claim in claims {
-        let has_floor = claim.floor.is_some();
-        let has_cap = claim.cap.is_some();
-        any_floor |= has_floor;
-        all_floor &= has_floor;
-        any_cap |= has_cap;
-        all_cap &= has_cap;
-    }
-    if !any_floor && !any_cap {
-        for (value, claim) in values.iter_mut().zip(claims) {
-            *value = claim.hold + claim.cashflow;
-        }
-        return;
-    }
-
-    for (value, claim) in values.iter_mut().zip(claims) {
-        *value = claim.hold;
-    }
-    if any_floor {
-        if all_floor {
-            let floors: SmallVec<[f64; 128]> = claims.iter().filter_map(|c| c.floor).collect();
-            smoothed_max(values, &floors);
-        } else {
-            for (value, claim) in values.iter_mut().zip(claims) {
-                if let Some(floor) = claim.floor {
-                    *value = value.max(floor);
-                }
-            }
-        }
-    }
-    if any_cap {
-        if all_cap {
-            let mut prices: SmallVec<[f64; 128]> = SmallVec::with_capacity(claims.len());
-            let mut frictions: SmallVec<[f64; 128]> = SmallVec::with_capacity(claims.len());
-            for claim in claims {
-                if let Some(cap) = claim.cap {
-                    prices.push(cap.price);
-                    frictions.push(cap.friction);
-                }
-            }
-            smoothed_call(values, &prices, &frictions);
-        } else {
-            for (value, claim) in values.iter_mut().zip(claims) {
-                if let Some(cap) = claim.cap
-                    && *value > cap.price + cap.friction
-                {
-                    *value = cap.price;
-                }
-            }
-        }
-    }
-    for (value, claim) in values.iter_mut().zip(claims) {
-        *value += claim.cashflow;
-    }
+    resolve_level_with_scratch(claims, values, &mut LevelResolveScratch::default());
 }
 
 /// State handed to a [`TreeValuator`] at one lattice node.
 ///
-/// Each tree fills the fields it models and leaves the rest `None`: equity
-/// trees set `spot`, short-rate trees set `interest_rate`, and the
-/// rates-credit tree sets `interest_rate`, `hazard_rate` and (at interior
-/// nodes) `df`.
+/// The short-rate tree supplies the rate at every node. The rates-credit
+/// tree supplies the rate, hazard and discount factor at interior nodes
+/// and only the step and spread at maturity.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct NodeState {
     /// Time step index (0 to N)
@@ -301,8 +244,6 @@ pub struct NodeState {
     /// Option-adjusted spread the tree is being priced at, in basis points
     /// (continuously compounded). Zero for trees priced without a spread.
     pub oas_bp: f64,
-    /// Underlying asset price at this node
-    pub spot: Option<f64>,
     /// Short rate at this node as a decimal annual rate
     pub interest_rate: Option<f64>,
     /// Hazard rate (default intensity) at this node as a decimal annual rate
@@ -399,154 +340,6 @@ pub fn tree_to_continuous(compounding: Compounding, rate: f64, dt: f64) -> f64 {
     }
 }
 
-/// Node values and discounting of the lattice driving the induction.
-#[cfg(test)]
-#[derive(Clone, Copy)]
-pub(crate) enum RecombiningLattice<'a> {
-    /// Multiplicative asset-price lattice discounted at a flat rate. Node
-    /// values reach the valuator as [`NodeState::spot`].
-    Spot {
-        /// Asset price at the root node
-        spot: f64,
-        /// Multiplicative factor for up move (e.g., exp(σ√dt))
-        up_factor: f64,
-        /// Multiplicative factor for down move (e.g., exp(-σ√dt))
-        down_factor: f64,
-        /// Continuously compounded risk-free rate per annum used for discounting
-        interest_rate: f64,
-    },
-    /// Calibrated short-rate lattice. Node values reach the valuator as
-    /// [`NodeState::interest_rate`].
-    ShortRate {
-        /// Short rate at `(step, node)`
-        node_rate: &'a dyn Fn(usize, usize) -> f64,
-        /// Continuously compounded discounting rate at `(step, node)`,
-        /// including any option-adjusted spread
-        discount_rate: &'a dyn Fn(usize, usize) -> f64,
-        /// Continuously compounded option-adjusted spread in basis points at
-        /// `(step, node)`, passed to the valuator as [`NodeState::oas_bp`]
-        oas_bp: &'a dyn Fn(usize, usize) -> f64,
-    },
-}
-
-/// Inputs for the shared binomial recombining engine.
-#[cfg(test)]
-#[derive(Clone)]
-pub(crate) struct RecombiningInputs<'a, V: TreeValuator> {
-    /// Number of time steps in the tree
-    pub(crate) steps: usize,
-    /// Time to maturity in years
-    pub(crate) time_to_maturity: f64,
-    /// Payoff valuator implementing TreeValuator trait
-    pub(crate) valuator: &'a V,
-    /// Risk-neutral probability of up move
-    pub(crate) prob_up: f64,
-    /// Risk-neutral probability of down move
-    pub(crate) prob_down: f64,
-    /// Node values and discounting
-    pub(crate) lattice: RecombiningLattice<'a>,
-}
-
-/// Price an instrument on a binomial recombining tree with backward induction.
-#[cfg(test)]
-pub(crate) fn price_recombining_tree<V: TreeValuator>(
-    inputs: RecombiningInputs<'_, V>,
-) -> Result<f64> {
-    if inputs.steps == 0 || !inputs.time_to_maturity.is_finite() || inputs.time_to_maturity <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "price_recombining_tree requires steps > 0 and finite positive time_to_maturity \
-             (got steps={}, time_to_maturity={})",
-            inputs.steps, inputs.time_to_maturity
-        )));
-    }
-    let dt = inputs.time_to_maturity / inputs.steps as f64;
-
-    // Constant discount factor of the flat-rate spot lattice.
-    let flat_df = match inputs.lattice {
-        RecombiningLattice::Spot { interest_rate, .. } => (-interest_rate * dt).exp(),
-        RecombiningLattice::ShortRate { .. } => 1.0,
-    };
-    let get_df = |step: usize, node: usize| -> f64 {
-        match inputs.lattice {
-            RecombiningLattice::Spot { .. } => flat_df,
-            RecombiningLattice::ShortRate { discount_rate, .. } => {
-                (-discount_rate(step, node) * dt).exp()
-            }
-        }
-    };
-
-    let state_for = |step: usize, node: usize, node_value: f64| -> NodeState {
-        match inputs.lattice {
-            RecombiningLattice::Spot { interest_rate, .. } => NodeState {
-                step,
-                spot: Some(node_value),
-                interest_rate: Some(interest_rate),
-                ..NodeState::default()
-            },
-            RecombiningLattice::ShortRate { oas_bp, .. } => NodeState {
-                step,
-                oas_bp: oas_bp(step, node),
-                interest_rate: Some(node_value),
-                ..NodeState::default()
-            },
-        }
-    };
-
-    // Node values for one level. The spot lattice is walked incrementally
-    // from `spot * d^step`, multiplying by `u/d` per node.
-    let level_values = |step: usize, out: &mut Vec<f64>| {
-        out.clear();
-        match inputs.lattice {
-            RecombiningLattice::ShortRate { node_rate, .. } => {
-                out.extend((0..=step).map(|i| node_rate(step, i)));
-            }
-            RecombiningLattice::Spot {
-                spot,
-                up_factor,
-                down_factor,
-                ..
-            } => {
-                let ud_ratio = up_factor / down_factor;
-                let mut value = spot * down_factor.powi(step as i32);
-                for i in 0..=step {
-                    out.push(value);
-                    if i < step {
-                        value *= ud_ratio;
-                    }
-                }
-            }
-        }
-    };
-
-    let mut level = Vec::with_capacity(inputs.steps + 1);
-    level_values(inputs.steps, &mut level);
-    let mut values = Vec::with_capacity(inputs.steps + 1);
-    for (i, &node_value) in level.iter().enumerate() {
-        let terminal_state = state_for(inputs.steps, i, node_value);
-        values.push(inputs.valuator.value_at_maturity(&terminal_state)?);
-    }
-
-    let mut claims = Vec::with_capacity(inputs.steps + 1);
-    for step in (0..inputs.steps).rev() {
-        level_values(step, &mut level);
-        claims.clear();
-        for (i, &node_value) in level.iter().enumerate() {
-            let continuation =
-                get_df(step, i) * (inputs.prob_up * values[i + 1] + inputs.prob_down * values[i]);
-            let node_state = state_for(step, i, node_value);
-            claims.push(
-                inputs
-                    .valuator
-                    .claim_at_node(&node_state, continuation, dt)?,
-            );
-        }
-        values.pop();
-        resolve_level(&claims, &mut values);
-    }
-
-    Ok(values[0])
-}
-
 /// Multiplicative factors and transition probabilities for a CRR equity step.
 #[derive(Debug, Clone)]
 pub struct EvolutionParams {
@@ -576,7 +369,7 @@ impl EvolutionParams {
     /// # Arguments
     ///
     /// * `volatility` - Annualized volatility in decimal units.
-    /// * `risk_free_rate` - Risk free rate used by the algorithm, subject to the enclosing type invariants and documented units.
+    /// * `risk_free_rate` - Continuously compounded annual decimal rate used to compute the risk-neutral drift.
     /// * `dividend_yield` - Continuously compounded annual dividend yield in decimal units.
     /// * `dt` - Positive time-step width in year-fraction units.
     pub fn equity_crr(
@@ -763,92 +556,6 @@ mod tests {
             msg.contains("degenerate"),
             "equity_crr degenerate error must mention 'degenerate', got: {msg}"
         );
-    }
-
-    /// Valuator recording the node state it is handed.
-    struct StateProbe {
-        seen: std::sync::Mutex<Vec<NodeState>>,
-    }
-
-    impl TreeValuator for StateProbe {
-        fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
-            self.record(state);
-            Ok(0.0)
-        }
-
-        fn value_at_node(
-            &self,
-            state: &NodeState,
-            continuation_value: f64,
-            _dt: f64,
-        ) -> Result<f64> {
-            self.record(state);
-            Ok(continuation_value)
-        }
-    }
-
-    impl StateProbe {
-        fn record(&self, state: &NodeState) {
-            if let Ok(mut seen) = self.seen.lock() {
-                seen.push(*state);
-            }
-        }
-
-        fn price(lattice: RecombiningLattice<'_>) -> Vec<NodeState> {
-            let probe = Self {
-                seen: std::sync::Mutex::new(Vec::new()),
-            };
-            price_recombining_tree(RecombiningInputs {
-                steps: 1,
-                time_to_maturity: 1.0,
-                valuator: &probe,
-                prob_up: 0.5,
-                prob_down: 0.5,
-                lattice,
-            })
-            .expect("price");
-            probe.seen.into_inner().expect("probe states")
-        }
-    }
-
-    #[test]
-    fn spot_lattice_hands_spot_and_flat_rate_to_the_valuator() {
-        let seen = StateProbe::price(RecombiningLattice::Spot {
-            spot: 100.0,
-            up_factor: 2.0,
-            down_factor: 0.5,
-            interest_rate: 0.03,
-        });
-        let node = |step: usize, spot: f64| NodeState {
-            step,
-            spot: Some(spot),
-            interest_rate: Some(0.03),
-            ..NodeState::default()
-        };
-        assert_eq!(seen, [node(1, 50.0), node(1, 200.0), node(0, 100.0)]);
-        assert_eq!(seen[0].spot, Some(50.0));
-        assert_eq!(seen[0].interest_rate, Some(0.03));
-        assert_eq!(seen[0].hazard_rate, None);
-        assert_eq!(seen[0].df, None);
-    }
-
-    #[test]
-    fn short_rate_lattice_hands_node_rate_and_oas_to_the_valuator() {
-        let node_rate = |step: usize, node: usize| 0.01 * (step + node) as f64;
-        let discount_rate = |_step: usize, _node: usize| 0.0;
-        let oas_bp = |_step: usize, _node: usize| 125.0;
-        let seen = StateProbe::price(RecombiningLattice::ShortRate {
-            node_rate: &node_rate,
-            discount_rate: &discount_rate,
-            oas_bp: &oas_bp,
-        });
-        let node = |step: usize, rate: f64| NodeState {
-            step,
-            oas_bp: 125.0,
-            interest_rate: Some(rate),
-            ..NodeState::default()
-        };
-        assert_eq!(seen, [node(1, 0.01), node(1, 0.02), node(0, 0.0)]);
     }
 
     #[test]

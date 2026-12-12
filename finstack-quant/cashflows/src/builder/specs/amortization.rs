@@ -9,11 +9,29 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 
-fn serialize_pct<S: serde::Serializer>(pct: &f64, serializer: S) -> Result<S::Ok, S::Error> {
-    if !pct.is_finite() {
-        return Err(serde::ser::Error::custom("amortization pct must be finite"));
+fn validate_fraction(fraction: Decimal) -> finstack_quant_core::Result<()> {
+    if !(Decimal::ZERO..=Decimal::ONE).contains(&fraction) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "amortization fraction must be in [0, 1], got {fraction}"
+        )));
     }
-    serializer.serialize_f64(*pct)
+    Ok(())
+}
+
+fn serialize_fraction<S: serde::Serializer>(
+    fraction: &Decimal,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    validate_fraction(*fraction).map_err(serde::ser::Error::custom)?;
+    finstack_quant_core::wire::decimal::serialize(fraction, serializer)
+}
+
+fn deserialize_fraction<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Decimal, D::Error> {
+    let fraction = finstack_quant_core::wire::decimal::deserialize(deserializer)?;
+    validate_fraction(fraction).map_err(serde::de::Error::custom)?;
+    Ok(fraction)
 }
 
 fn serialize_weights<S: serde::Serializer>(
@@ -130,24 +148,29 @@ pub enum AmortizationSpec {
         #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
         schedule: Vec<(Date, Money)>,
     },
-    /// Fixed percentage of **original** notional paid each period (capped by remaining outstanding).
-    ///
-    /// This is a sinking-fund style amortization where the payment amount is constant
-    /// across periods: `initial_notional * pct`. It does **not** compound (i.e., it is
-    /// NOT percentage-of-remaining / declining-balance / mortgage-style).
+    /// Pay a fixed share of original principal at each coupon accrual boundary,
+    /// capped by remaining outstanding principal.
     PercentOfOriginalPerPeriod {
-        /// Fraction of original notional paid per period (e.g., 0.05 = 5%).
-        #[serde(serialize_with = "serialize_pct")]
-        pct: f64,
+        /// Exact fraction in `[0, 1]`, encoded as a decimal string. `"0.05"` repays
+        /// 5% of original principal per boundary, with no annualization.
+        #[serde(
+            serialize_with = "serialize_fraction",
+            deserialize_with = "deserialize_fraction"
+        )]
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
+        fraction: Decimal,
     },
-    /// Fixed percentage of the **remaining** outstanding paid each period
-    /// (declining balance): the payment is `outstanding * pct`, so it falls
-    /// geometrically from period to period.
+    /// Pay a fixed share of outstanding principal at each coupon accrual boundary.
+    /// Payments decline geometrically when there are no other principal movements.
     PercentOfRemainingPerPeriod {
-        /// Fraction of the outstanding principal paid per period (e.g.,
-        /// 0.025 = 2.5%), in `[0, 1]`.
-        #[serde(serialize_with = "serialize_pct")]
-        pct: f64,
+        /// Exact fraction in `[0, 1]`, encoded as a decimal string. `"0.05"` repays
+        /// 5% of the remaining balance per boundary, with no annualization.
+        #[serde(
+            serialize_with = "serialize_fraction",
+            deserialize_with = "deserialize_fraction"
+        )]
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
+        fraction: Decimal,
     },
     /// Pay the current outstanding principal in equal installments over the
     /// remaining coupon accrual boundaries in `(start, end]`. Each boundary
@@ -251,7 +274,7 @@ pub enum AmortizationSpec {
     },
 }
 
-/// [`Hash`] is manual because the percentage and weight variants carry `f64`,
+/// [`Hash`] is manual because the schedule weights use `f64`,
 /// which cannot participate in a derived [`Eq`]/[`Hash`] impl.
 impl Hash for AmortizationSpec {
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -260,11 +283,8 @@ impl Hash for AmortizationSpec {
             Self::None => {}
             Self::LinearTo { final_notional } => final_notional.hash(state),
             Self::StepRemaining { schedule } => schedule.hash(state),
-            Self::PercentOfOriginalPerPeriod { pct }
-            | Self::PercentOfRemainingPerPeriod { pct } => {
-                // `f64` PartialEq treats `-0.0 == 0.0`; canonicalize before hashing.
-                (pct + 0.0).to_bits().hash(state);
-            }
+            Self::PercentOfOriginalPerPeriod { fraction }
+            | Self::PercentOfRemainingPerPeriod { fraction } => fraction.hash(state),
             Self::LinearBetween { start, end } => {
                 start.hash(state);
                 end.hash(state);
@@ -381,8 +401,8 @@ impl Notional {
     ///   non-negative and (when no external funding events exist) not exceed initial.
     /// - `StepRemaining`: Dates must be strictly increasing (sorted, no duplicates);
     ///   currencies must match; remaining amounts must be finite and non-negative.
-    /// - `PercentOfOriginalPerPeriod` / `PercentOfRemainingPerPeriod`: Percentage must
-    ///   be finite and in range `[0.0, 1.0]`.
+    /// - `PercentOfOriginalPerPeriod` / `PercentOfRemainingPerPeriod`: The exact
+    ///   fraction per boundary must be in `[0, 1]`.
     /// - `LinearBetween`: `start` must precede `end`.
     /// - `CustomPrincipal`: Amounts must be finite and non-negative; all
     ///   currencies must match initial. Repayment coverage depends on the live balance.
@@ -480,21 +500,9 @@ impl Notional {
                 }
                 Ok(())
             }
-            AmortizationSpec::PercentOfOriginalPerPeriod { pct }
-            | AmortizationSpec::PercentOfRemainingPerPeriod { pct } => {
-                if !pct.is_finite() {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "amortization pct must be finite; got {}",
-                        pct
-                    )));
-                }
-                if *pct < 0.0 || *pct > 1.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "amortization pct must be in [0.0, 1.0]; got {}",
-                        pct
-                    )));
-                }
-                Ok(())
+            AmortizationSpec::PercentOfOriginalPerPeriod { fraction }
+            | AmortizationSpec::PercentOfRemainingPerPeriod { fraction } => {
+                validate_fraction(*fraction)
             }
             AmortizationSpec::LinearBetween { start, end } => {
                 if start >= end {
@@ -610,6 +618,36 @@ impl Notional {
 }
 
 impl AmortizationSpec {
+    /// Construct a fixed share of original principal payable at each coupon boundary.
+    ///
+    /// # Arguments
+    ///
+    /// * `fraction` - Exact per-boundary share in `[0, 1]`. A value of `0.05`
+    ///   repays 5% of original principal, capped by the outstanding balance.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the fraction lies outside the closed unit interval.
+    pub fn percent_of_original_per_period(fraction: Decimal) -> finstack_quant_core::Result<Self> {
+        validate_fraction(fraction)?;
+        Ok(Self::PercentOfOriginalPerPeriod { fraction })
+    }
+
+    /// Construct a declining-balance rule payable at each coupon boundary.
+    ///
+    /// # Arguments
+    ///
+    /// * `fraction` - Exact per-boundary share in `[0, 1]`. A value of `0.05`
+    ///   repays 5% of the remaining outstanding principal.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the fraction lies outside the closed unit interval.
+    pub fn percent_of_remaining_per_period(fraction: Decimal) -> finstack_quant_core::Result<Self> {
+        validate_fraction(fraction)?;
+        Ok(Self::PercentOfRemainingPerPeriod { fraction })
+    }
+
     /// Explicit balance goal at the end of the active amortization window.
     pub(crate) fn final_target(&self) -> Option<Money> {
         match self {

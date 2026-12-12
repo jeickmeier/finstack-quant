@@ -181,7 +181,7 @@ test('capital-structure validators run the Rust validate()', () => {
   const invertedWaterfall = {
     priority_of_payments: ['fees', 'interest', 'amortization', 'equity', 'sweep'],
     available_cash_node: 'cash',
-    ecf_sweep: { cash_measure: 'cash', sweep_percentage: 0.5, facilities: 'all_eligible' },
+    ecf_sweep: { cash_measure: 'cash', sweep_fraction: 0.5, facilities: 'all_eligible' },
   };
   assert.throws(
     () => statements.validateCapitalStructureSpecJson({ waterfall: invertedWaterfall }),
@@ -191,10 +191,10 @@ test('capital-structure validators run the Rust validate()', () => {
     () =>
       statements.validateEcfSweepSpecJson({
         cash_measure: 'ebitda',
-        sweep_percentage: 5.0,
+        sweep_fraction: 5.0,
         facilities: 'all_eligible',
       }),
-    (e) => e.kind === 'validation' && /sweep_percentage/.test(e.message)
+    (e) => e.kind === 'validation' && /sweep_fraction/.test(e.message)
   );
   assert.throws(
     () =>
@@ -208,11 +208,11 @@ test('capital-structure validators run the Rust validate()', () => {
   const ok = JSON.parse(
     statements.validateEcfSweepSpecJson({
       cash_measure: 'ebitda',
-      sweep_percentage: 0.5,
+      sweep_fraction: 0.5,
       facilities: 'all_eligible',
     })
   );
-  assert.equal(ok.sweep_percentage, 0.5);
+  assert.equal(ok.sweep_fraction, 0.5);
 });
 
 test('computeMultiple treats a null metric as missing', () => {

@@ -1,8 +1,7 @@
 //! Individual arbitrage checks.
 //!
-//! Each check is a small config struct with a `check(&self, surface)` method
-//! that inspects a volatility surface for a specific class of arbitrage
-//! violation. They report sampled findings and never mutate input.
+//! The surface engine validates forward prices and tolerance before probing.
+//! Probes count evaluated nodes separately from violations for coverage reporting.
 //!
 //! ## Butterfly
 //!
@@ -78,224 +77,85 @@ use finstack_quant_core::market_data::surfaces::VolSurface;
 
 /// Checks that implied probability density is non-negative via Durrleman's
 /// g(k) condition in log-moneyness space.
-///
-/// Requires per-expiry forward prices to convert cash strikes to
-/// log-moneyness. When constructed via the orchestrator [`check_surface`],
-/// forwards are taken from [`ArbitrageCheckConfig::forward_prices`].
-///
-/// [`check_surface`]: crate::volatility::arbitrage::check_surface
-/// [`ArbitrageCheckConfig::forward_prices`]: crate::volatility::arbitrage::ArbitrageCheckConfig::forward_prices
-pub struct ButterflyCheck {
-    /// Per-expiry forward prices (must match the surface expiry count).
-    pub forwards: Vec<f64>,
-    /// Absolute tolerance in dimensionless density units for a negative g(k).
-    pub tolerance: f64,
-}
+pub(super) fn butterfly_violations(
+    surface: &VolSurface,
+    forwards: &[f64],
+    tolerance: f64,
+    evaluated: &mut usize,
+) -> Vec<ArbitrageViolation> {
+    let expiries = surface.expiries();
+    let strikes = surface.secondary_values();
+    let mut violations = Vec::new();
 
-impl Default for ButterflyCheck {
-    fn default() -> Self {
-        Self {
-            forwards: Vec::new(),
-            tolerance: crate::volatility::arbitrage::DEFAULT_ARBITRAGE_TOLERANCE,
-        }
-    }
-}
-
-impl ButterflyCheck {
-    /// Run the butterfly (Durrleman density) check and return every violation found.
-    ///
-    /// An empty vector contains no known breaches. The full report distinguishes incomplete coverage.
-    ///
-    /// # Arguments
-    ///
-    /// * `surface` - Implied-volatility surface on an expiry (years) by cash
-    ///   strike grid; expiries pair positionally with `self.forwards`.
-    pub fn check(&self, surface: &VolSurface) -> Vec<ArbitrageViolation> {
-        self.probe(surface, &mut 0)
+    if strikes.len() < 3 {
+        return violations;
     }
 
-    pub(super) fn probe(
-        &self,
-        surface: &VolSurface,
-        evaluated: &mut usize,
-    ) -> Vec<ArbitrageViolation> {
-        let expiries = surface.expiries();
-        let strikes = surface.secondary_values();
-        let mut violations = Vec::new();
+    for (&t, &fwd) in expiries.iter().zip(forwards) {
+        let log_moneyness: Vec<f64> = strikes.iter().map(|&k| (k / fwd).ln()).collect();
 
-        if strikes.len() < 3 || self.forwards.is_empty() {
-            return violations;
-        }
+        let ws: Vec<f64> = strikes
+            .iter()
+            .map(|&k| {
+                let v = crate::volatility::get_surface_vol_clamped(surface, t, k);
+                v * v * t
+            })
+            .collect();
 
-        for (ei, &t) in expiries.iter().enumerate() {
-            let fwd = if ei < self.forwards.len() {
-                self.forwards[ei]
-            } else {
-                *self.forwards.last().unwrap_or(&1.0)
-            };
+        for i in 1..strikes.len() - 1 {
+            let dk_minus = log_moneyness[i] - log_moneyness[i - 1];
+            let dk_plus = log_moneyness[i + 1] - log_moneyness[i];
 
-            if fwd <= 0.0 {
+            if dk_minus.abs() < 1e-14 || dk_plus.abs() < 1e-14 {
                 continue;
             }
 
-            let log_moneyness: Vec<f64> = strikes.iter().map(|&k| (k / fwd).ln()).collect();
+            let w = ws[i];
+            if w < 1e-14 {
+                continue;
+            }
 
-            let ws: Vec<f64> = strikes
-                .iter()
-                .map(|&k| {
-                    let v = crate::volatility::get_surface_vol_clamped(surface, t, k);
-                    v * v * t
-                })
-                .collect();
+            let dk_sum = dk_plus + dk_minus;
+            let w_prime = -dk_plus / (dk_minus * dk_sum) * ws[i - 1]
+                + (dk_plus - dk_minus) / (dk_minus * dk_plus) * ws[i]
+                + dk_minus / (dk_plus * dk_sum) * ws[i + 1];
 
-            for i in 1..strikes.len() - 1 {
-                let dk_minus = log_moneyness[i] - log_moneyness[i - 1];
-                let dk_plus = log_moneyness[i + 1] - log_moneyness[i];
+            let dk_avg = 0.5 * dk_sum;
+            let w_double_prime = (ws[i + 1] / dk_plus - ws[i] * (1.0 / dk_plus + 1.0 / dk_minus)
+                + ws[i - 1] / dk_minus)
+                / dk_avg;
 
-                if dk_minus.abs() < 1e-14 || dk_plus.abs() < 1e-14 {
-                    continue;
-                }
+            let k = log_moneyness[i];
+            let term1 = 1.0 - k * w_prime / (2.0 * w);
+            let g =
+                term1 * term1 - w_prime * w_prime / 4.0 * (1.0 / w + 0.25) + w_double_prime / 2.0;
 
-                let w = ws[i];
-                if w < 1e-14 {
-                    continue;
-                }
+            if !g.is_finite() {
+                continue;
+            }
+            *evaluated += 1;
+            if g < -tolerance {
+                let magnitude = -g;
 
-                let dk_sum = dk_plus + dk_minus;
-                let w_prime = -dk_plus / (dk_minus * dk_sum) * ws[i - 1]
-                    + (dk_plus - dk_minus) / (dk_minus * dk_plus) * ws[i]
-                    + dk_minus / (dk_plus * dk_sum) * ws[i + 1];
+                violations.push(ArbitrageViolation {
+                    violation_type: ArbitrageType::Butterfly,
+                    location: ViolationLocation {
+                        strike: strikes[i],
+                        expiry: t,
+                        adjacent_expiry: None,
+                    },
 
-                let dk_avg = 0.5 * dk_sum;
-                let w_double_prime = (ws[i + 1] / dk_plus
-                    - ws[i] * (1.0 / dk_plus + 1.0 / dk_minus)
-                    + ws[i - 1] / dk_minus)
-                    / dk_avg;
-
-                let k = log_moneyness[i];
-                let term1 = 1.0 - k * w_prime / (2.0 * w);
-                let g = term1 * term1 - w_prime * w_prime / 4.0 * (1.0 / w + 0.25)
-                    + w_double_prime / 2.0;
-
-                if !g.is_finite() {
-                    continue;
-                }
-                *evaluated += 1;
-                if g < -self.tolerance {
-                    let magnitude = -g;
-
-                    violations.push(ArbitrageViolation {
-                        violation_type: ArbitrageType::Butterfly,
-                        location: ViolationLocation {
-                            strike: strikes[i],
-                            expiry: t,
-                            adjacent_expiry: None,
-                        },
-
-                        magnitude,
-                        description: format!(
-                            "Butterfly arbitrage at T={t:.4}, K={:.2} (k={k:.4}): g(k) = {g:.2e}",
-                            strikes[i]
-                        ),
-                    });
-                }
+                    magnitude,
+                    description: format!(
+                        "Butterfly arbitrage at T={t:.4}, K={:.2} (k={k:.4}): g(k) = {g:.2e}",
+                        strikes[i]
+                    ),
+                });
             }
         }
-
-        violations
-    }
-}
-
-/// Checks that total variance is non-decreasing in expiry at each
-/// log-moneyness level.
-///
-/// Requires per-expiry forward prices. When forwards are flat, this reduces
-/// to the fixed-strike monotonicity check. When forwards differ across
-/// expiries, the check correctly re-maps strikes into a common
-/// log-moneyness grid.
-pub struct CalendarSpreadCheck {
-    /// Per-expiry forward prices (must match the surface expiry count).
-    pub forwards: Vec<f64>,
-    /// Absolute tolerated decrease in total implied variance.
-    pub tolerance: f64,
-}
-
-impl Default for CalendarSpreadCheck {
-    fn default() -> Self {
-        Self {
-            forwards: Vec::new(),
-            tolerance: crate::volatility::arbitrage::DEFAULT_ARBITRAGE_TOLERANCE,
-        }
-    }
-}
-
-impl CalendarSpreadCheck {
-    /// Run the calendar-spread check and return every violation found.
-    ///
-    /// An empty vector contains no known breaches. The full report distinguishes incomplete coverage.
-    ///
-    /// # Arguments
-    ///
-    /// * `surface` - Implied-volatility surface on an expiry (years) by cash
-    ///   strike grid; expiries pair positionally with `self.forwards`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the supplied grid cannot be evaluated finitely.
-    pub fn check(
-        &self,
-        surface: &VolSurface,
-    ) -> finstack_quant_core::Result<Vec<ArbitrageViolation>> {
-        self.check_with_scope(
-            surface,
-            CalendarProbeScope::EarlierClamped,
-            &mut CalendarCoverage::default(),
-        )
     }
 
-    pub(super) fn check_with_scope(
-        &self,
-        surface: &VolSurface,
-        scope: CalendarProbeScope,
-        coverage: &mut CalendarCoverage,
-    ) -> finstack_quant_core::Result<Vec<ArbitrageViolation>> {
-        calendar_decreases(surface, &self.forwards, self.tolerance, scope, coverage).map(
-            |decreases| {
-                decreases
-                    .into_iter()
-                    .map(|point| {
-                        let CalendarDecrease {
-                            k,
-                            strike,
-                            t1,
-                            t2,
-                            w1,
-                            w2,
-                        } = point;
-                        let decrease = w1 - w2;
-                        ArbitrageViolation {
-                            violation_type: ArbitrageType::CalendarSpread,
-                            location: ViolationLocation {
-                                strike,
-                                expiry: t2,
-                                adjacent_expiry: Some(t1),
-                            },
-                            magnitude: decrease,
-                            description: match scope {
-                                CalendarProbeScope::EarlierClamped => format!(
-                                    "Calendar spread arbitrage at k={k:.4} (K={strike:.2}): \
-                                 w(T={t2:.4}) = {w2:.6} < w(T={t1:.4}) = {w1:.6}"
-                                ),
-                                CalendarProbeScope::CommonOverlap => {
-                                    format!("k={k:.4}: w({t1:.4}y)={w1:.6} > w({t2:.4}y)={w2:.6}")
-                                }
-                            },
-                        }
-                    })
-                    .collect()
-            },
-        )
-    }
+    violations
 }
 
 /// Strike probes used for the fixed-forward-moneyness calendar check.
@@ -324,15 +184,6 @@ pub(super) struct CalendarCoverage {
     pub(super) evaluated: usize,
     pub(super) required: usize,
     pub(super) gaps: Vec<String>,
-}
-
-struct CalendarDecrease {
-    k: f64,
-    strike: f64,
-    t1: f64,
-    t2: f64,
-    w1: f64,
-    w2: f64,
 }
 
 /// Pair exact source knots at the union of normalized strikes. Reuse the
@@ -377,29 +228,22 @@ fn common_calendar_probes(
         .collect())
 }
 
-fn calendar_decreases(
+pub(super) fn calendar_violations(
     surface: &VolSurface,
     forwards: &[f64],
     tolerance: f64,
     scope: CalendarProbeScope,
     coverage: &mut CalendarCoverage,
-) -> finstack_quant_core::Result<Vec<CalendarDecrease>> {
+) -> finstack_quant_core::Result<Vec<ArbitrageViolation>> {
     let strikes = surface.secondary_values();
     let (Some(&lo), Some(&hi)) = (strikes.first(), strikes.last()) else {
-        return Ok(Vec::new());
-    };
-    let Some(&last_forward) = forwards.last() else {
         return Ok(Vec::new());
     };
     let mut violations = Vec::new();
 
     for (i, expiries) in surface.expiries().windows(2).enumerate() {
         let (t1, t2) = (expiries[0], expiries[1]);
-        let f1 = forwards.get(i).copied().unwrap_or(last_forward);
-        let f2 = forwards.get(i + 1).copied().unwrap_or(last_forward);
-        if f1 <= 0.0 || f2 <= 0.0 {
-            continue;
-        }
+        let (f1, f2) = (forwards[i], forwards[i + 1]);
         let probes = match scope {
             CalendarProbeScope::CommonOverlap => {
                 let probes = common_calendar_probes(strikes, f1, f2)?;
@@ -447,17 +291,27 @@ fn calendar_decreases(
                 "total variance",
             )?;
             if w2 < w1 - tolerance {
-                violations.push(CalendarDecrease {
-                    k,
-                    strike: if scope == CalendarProbeScope::CommonOverlap {
-                        k2
-                    } else {
-                        k1
+                let strike = if scope == CalendarProbeScope::CommonOverlap {
+                    k2
+                } else {
+                    k1
+                };
+                violations.push(ArbitrageViolation {
+                    violation_type: ArbitrageType::CalendarSpread,
+                    location: ViolationLocation {
+                        strike,
+                        expiry: t2,
+                        adjacent_expiry: Some(t1),
                     },
-                    t1,
-                    t2,
-                    w1,
-                    w2,
+                    magnitude: w1 - w2,
+                    description: match scope {
+                        CalendarProbeScope::EarlierClamped => format!(
+                            "Calendar spread arbitrage at k={k:.4} (K={strike:.2}): w(T={t2:.4}) = {w2:.6} < w(T={t1:.4}) = {w1:.6}"
+                        ),
+                        CalendarProbeScope::CommonOverlap => {
+                            format!("k={k:.4}: w({t1:.4}y)={w1:.6} > w({t2:.4}y)={w2:.6}")
+                        }
+                    },
                 });
             }
         }
@@ -465,77 +319,51 @@ fn calendar_decreases(
     Ok(violations)
 }
 
-/// Checks that the Dupire local variance is positive everywhere on the grid.
-pub struct LocalVolDensityCheck {
-    /// Finite positive forward prices, one per surface expiry, defining the
-    /// fixed-log-moneyness coordinates of the time derivative.
-    pub forwards: Vec<f64>,
-    /// Tolerance for density positivity.
-    pub tolerance: f64,
-}
-
-impl LocalVolDensityCheck {
-    /// Run the Dupire local-variance positivity check and return every violation found.
-    ///
-    /// An empty vector contains no known breaches. The full report distinguishes incomplete coverage.
-    ///
-    /// # Arguments
-    ///
-    /// * `surface` - Implied-volatility surface on an expiry (years) by cash
-    ///   strike grid; expiries pair positionally with `self.forwards`.
-    pub fn check(&self, surface: &VolSurface) -> Vec<ArbitrageViolation> {
-        self.probe(surface)
-            .into_iter()
-            .flat_map(|(_, findings)| findings)
-            .collect()
-    }
-
-    pub(super) fn probe(&self, surface: &VolSurface) -> [(usize, Vec<ArbitrageViolation>); 2] {
-        let expiries = surface.expiries();
-        let strikes = surface.secondary_values();
-        let mut results = [(0, Vec::new()), (0, Vec::new())];
-        if self.forwards.len() != expiries.len()
-            || self.forwards.iter().any(|f| !f.is_finite() || *f <= 0.0)
-        {
-            return results;
-        }
-        for (ei, &t) in expiries.iter().enumerate() {
-            for (si, &strike) in strikes.iter().enumerate() {
-                let density = node_density(surface, self.forwards[ei], ei, si);
-                let slope = finite_diff_time(
-                    surface,
-                    expiries,
-                    &self.forwards,
-                    ei,
-                    strike,
-                    MoneynessLookup::Strict,
-                );
-                for ((count, findings), (value, label)) in results
-                    .iter_mut()
-                    .zip([(density, "Dupire density"), (slope, "total variance slope")])
-                {
-                    if let Some(v) = value.filter(|v| v.is_finite()) {
-                        *count += 1;
-                        if v < -self.tolerance {
-                            findings.push(ArbitrageViolation {
-                                violation_type: ArbitrageType::LocalVolDensity,
-                                location: ViolationLocation {
-                                    strike,
-                                    expiry: t,
-                                    adjacent_expiry: None,
-                                },
-                                magnitude: -v,
-                                description: format!(
-                                    "Negative {label} at T={t:.4}, K={strike:.2}: {v:.2e}"
-                                ),
-                            });
-                        }
+/// Count sampled Dupire densities and time slopes independently.
+pub(super) fn local_vol_probes(
+    surface: &VolSurface,
+    forwards: &[f64],
+    tolerance: f64,
+) -> [(usize, Vec<ArbitrageViolation>); 2] {
+    let expiries = surface.expiries();
+    let strikes = surface.secondary_values();
+    let mut results = [(0, Vec::new()), (0, Vec::new())];
+    for (ei, &t) in expiries.iter().enumerate() {
+        for (si, &strike) in strikes.iter().enumerate() {
+            let density = node_density(surface, forwards[ei], ei, si);
+            let slope = finite_diff_time(
+                surface,
+                expiries,
+                forwards,
+                ei,
+                strike,
+                MoneynessLookup::Strict,
+            );
+            for ((count, findings), (value, label)) in results
+                .iter_mut()
+                .zip([(density, "Dupire density"), (slope, "total variance slope")])
+            {
+                if let Some(v) = value.filter(|v| v.is_finite()) {
+                    *count += 1;
+                    if v < -tolerance {
+                        findings.push(ArbitrageViolation {
+                            violation_type: ArbitrageType::LocalVolDensity,
+                            location: ViolationLocation {
+                                strike,
+                                expiry: t,
+                                adjacent_expiry: None,
+                            },
+                            magnitude: -v,
+                            description: format!(
+                                "Negative {label} at T={t:.4}, K={strike:.2}: {v:.2e}"
+                            ),
+                        });
                     }
                 }
             }
         }
-        results
     }
+    results
 }
 
 #[cfg(test)]
@@ -596,14 +424,16 @@ mod tests {
             .is_none(),
             "out-of-grid moneyness must not be replaced by a clamped cash strike"
         );
-        let violations = LocalVolDensityCheck {
-            forwards: forwards.to_vec(),
-            tolerance: crate::volatility::arbitrage::DEFAULT_ARBITRAGE_TOLERANCE,
-        }
-        .check(&surface);
+        let probes = local_vol_probes(
+            &surface,
+            &forwards,
+            crate::volatility::arbitrage::DEFAULT_ARBITRAGE_TOLERANCE,
+        );
         assert!(
-            violations.is_empty(),
-            "positive fixed-moneyness slopes must pass: {violations:?}"
+            probes
+                .iter()
+                .all(|(count, violations)| *count > 0 && violations.is_empty()),
+            "positive fixed-moneyness slopes must pass: {probes:?}"
         );
     }
 
@@ -657,12 +487,10 @@ mod tests {
             .build()
             .unwrap();
         let run = |surface: &VolSurface, forwards: &[f64], tolerance: f64| {
-            let violations = LocalVolDensityCheck {
-                forwards: forwards.to_vec(),
-                tolerance,
-            }
-            .check(surface);
-            violations.len()
+            local_vol_probes(surface, forwards, tolerance)
+                .iter()
+                .map(|(_, findings)| findings.len())
+                .sum::<usize>()
         };
         let actual = [
             run(&flat, &[100.0, 101.0, 102.0, 104.0], 1e-10),

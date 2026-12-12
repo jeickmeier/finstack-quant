@@ -270,7 +270,7 @@ py_getters!(PyLvarBangiaScalar("LvarBangiaScalar", module = "finstack_quant.mode
     var -> f64 = s.inner.var;
     spread_cost -> f64 = s.inner.spread_cost;
     lvar -> f64 = s.inner.lvar;
-    lvar_ratio -> f64 = s.inner.lvar_ratio;
+    lvar_ratio -> Option<f64> = s.inner.lvar_ratio;
 });
 
 impl PyLvarBangiaScalar {

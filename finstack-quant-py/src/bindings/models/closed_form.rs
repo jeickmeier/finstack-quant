@@ -23,7 +23,7 @@ use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
     extract_f64_vec, extract_real_f64, is_pandas_series, is_polars_series,
 };
-use crate::bindings::json_bridge::{extract_typed_or_serde, opt_py_to_serde};
+use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -31,11 +31,11 @@ use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::closed_form::{
     BsGreeks, DEFAULT_ASIAN_AVERAGING, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR,
-    ForwardGreeks, HestonFourierSettings, OptionCalculation, OptionCalculationResult, OptionGreeks,
-    asian_option_price, bachelier_greeks, bachelier_price, barrier_option_price,
-    black_shifted_price, black_shifted_vega, black76_greeks, black76_price, bs_greeks,
-    bs_implied_vol, bs_price, heston_price, lookback_option_price, option_calculation,
-    quanto_option_price, vanilla_expiry_payoff, vanilla_expiry_payoff_curve,
+    ForwardGreeks, OptionCalculation, OptionCalculationResult, OptionGreeks, asian_option_price,
+    bachelier_greeks, bachelier_price, barrier_option_price, black_shifted_price,
+    black_shifted_vega, black76_greeks, black76_price, bs_greeks, bs_implied_vol, bs_price,
+    heston_price, lookback_option_price, option_calculation, quanto_option_price,
+    vanilla_expiry_payoff, vanilla_expiry_payoff_curve,
 };
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::{OptionContractParams, OptionMarketParams, OptionType};
@@ -737,18 +737,15 @@ wire_methods!(
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "heston_price")]
 #[pyfunction(name = "heston_price")]
-#[pyo3(signature = (contract, heston, settings=None))]
+#[pyo3(signature = (contract, heston))]
 fn heston_price_wrapper(
     py: Python<'_>,
     contract: &Bound<'_, PyAny>,
     heston: &Bound<'_, PyAny>,
-    settings: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<f64> {
     let contract = option_contract(contract)?;
     let heston = heston_params(heston)?;
-    let settings: Option<HestonFourierSettings> =
-        opt_py_to_serde(py, settings, "HestonFourierSettings")?;
-    py.detach(move || heston_price(&contract, &heston, settings.as_ref()))
+    py.detach(move || heston_price(&contract, &heston))
         .map_err(core_to_py)
 }
 

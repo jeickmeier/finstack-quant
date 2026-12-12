@@ -202,13 +202,14 @@ they do not optimize production code or establish a timing improvement.
   single-curve semiannual schedules, 20 forwards, 2,048 estimators/4,096 physical
   paths, and includes schedule/parameter/grid construction inside pricing.
 
-Test-only original pairwise LMM drift/step and separate Heston probability-loop
-oracles live under `tests/performance`; no public diagnostic API is introduced.
+The original pairwise LMM drift/step oracle and the Heston inversion reference
+panel live under `tests/performance`. The Heston panel records cutoff, initial
+panel count, tail bound and deviations from independent inversion prices.
 Ignored numerical exporters use distinct `CCM_MODEL_NUMERICS_OUTPUT`,
 `CCM_HESTON_NUMERICS_OUTPUT` and `CCM_LMM_CONSUMER_NUMERICS_OUTPUT` file paths. They
 record seed/grid/reference/output fingerprints and numerical errors separately
 from benchmark timing. Preserve the existing exact LMM default-PV fingerprint,
-Heston tail/corruption/convergence failures and tighter model/product tests.
+Heston tail and convergence errors and tighter model/product tests.
 
 ## Running checks and measurements
 

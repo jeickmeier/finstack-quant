@@ -464,7 +464,6 @@ fn test_vol_models_quantlib_parity() {
                             option_type: finstack_quant_models::types::OptionType::Call,
                         },
                         &dynamics.model,
-                        None,
                     )
                 }
                 .expect("checked Heston price");
@@ -485,7 +484,6 @@ fn test_vol_models_quantlib_parity() {
                             option_type: finstack_quant_models::types::OptionType::Put,
                         },
                         &dynamics.model,
-                        None,
                     )
                 }
                 .expect("checked Heston price");

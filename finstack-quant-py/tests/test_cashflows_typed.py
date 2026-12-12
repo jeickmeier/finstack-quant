@@ -247,8 +247,8 @@ class TestBuilderSpecs:
 
         from finstack_quant.cashflows.builder import AmortizationSpec
 
-        pos_zero = AmortizationSpec.percent_of_original_per_period(0.0)
-        neg_zero = AmortizationSpec.percent_of_original_per_period(-0.0)
+        pos_zero = AmortizationSpec.percent_of_original_per_period("0.0")
+        neg_zero = AmortizationSpec.percent_of_original_per_period(Decimal("-0.00"))
         assert pos_zero == neg_zero
         assert hash(pos_zero) == hash(neg_zero)
 
@@ -303,19 +303,43 @@ class TestBuilderSpecs:
         with pytest.raises(ValueError, match="final_notional"):
             funded(200)
 
-    @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
-    def test_nonfinite_amortization_cannot_be_serialized(self, value: float) -> None:
+    @pytest.mark.parametrize("variant", ["percent_of_original_per_period", "percent_of_remaining_per_period"])
+    def test_exact_per_period_fraction(self, variant: str) -> None:
+        from decimal import Decimal
+
         from finstack_quant.cashflows.builder import AmortizationSpec
 
-        for rule in (
-            AmortizationSpec.percent_of_original_per_period(value),
-            AmortizationSpec.percent_of_remaining_per_period(value),
-            AmortizationSpec.weighted_schedule([1.0, value]),
-        ):
-            with pytest.raises(ValueError, match="finite"):
-                rule.to_json()
-            with pytest.raises(ValueError, match="finite"):
-                pickle.dumps(rule)
+        factory = getattr(AmortizationSpec, variant)
+        text = "0.1234567890123456789012345678"
+        rule = factory(fraction=Decimal(text))
+        assert rule.fraction == Decimal(text)
+        assert rule == factory(text)
+        assert json.loads(rule.to_json()) == {variant: {"fraction": text}}
+        assert AmortizationSpec.from_json(rule.to_json()) == rule
+        assert factory(0).fraction == Decimal(0)
+        assert factory(1).fraction == Decimal(1)
+        assert AmortizationSpec.NONE.fraction is None
+        with pytest.raises(TypeError):
+            factory(pct="0.05")
+        for invalid in (True, 0.05, math.nan, math.inf):
+            with pytest.raises(TypeError):
+                factory(invalid)
+        for invalid in ("5%", "-1e-28", "1e-29", 5, Decimal("1.0000000000000000000000000001")):
+            with pytest.raises(ValueError, match=r"(?i)fraction|decimal|amortization"):
+                factory(invalid)
+        for payload in ({"fraction": 0.05}, {"pct": 0.05}, {"fraction": text, "pct": 0.05}):
+            with pytest.raises(ValueError, match=r"(?i)fraction|decimal|pct|string"):
+                AmortizationSpec.from_json(json.dumps({variant: payload}))
+
+    @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+    def test_nonfinite_amortization_weights_cannot_be_serialized(self, value: float) -> None:
+        from finstack_quant.cashflows.builder import AmortizationSpec
+
+        rule = AmortizationSpec.weighted_schedule([1.0, value])
+        with pytest.raises(ValueError, match="finite"):
+            rule.to_json()
+        with pytest.raises(ValueError, match="finite"):
+            pickle.dumps(rule)
 
     def test_fee_spec_factories(self) -> None:
         from decimal import Decimal

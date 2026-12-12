@@ -58,6 +58,8 @@ struct QeHestonStepConstants {
 }
 
 impl QeHeston {
+    pub(in crate::monte_carlo) const STEP_BYTES: usize = size_of::<QeHestonStepConstants>();
+
     /// Create a new QE Heston discretization with default settings.
     pub fn new() -> Self {
         Self {

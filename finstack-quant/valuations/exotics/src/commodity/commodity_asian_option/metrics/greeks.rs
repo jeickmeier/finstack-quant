@@ -8,7 +8,7 @@
 //! Bump sizes resolve from `metric_pricing_overrides.bump_config` and the
 //! `valuations.sensitivities.v1` config extension.
 
-use crate::commodity::bump_price_curve_pct;
+use crate::commodity::bump_price_curve_fraction;
 use crate::commodity::commodity_asian_option::CommodityAsianOption;
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -38,19 +38,19 @@ impl MetricCalculator for AsianDeltaCalculator {
             return Ok(0.0);
         }
 
-        let bump_pct = bump_config::resolve(context)?.spot_bump_decimal;
+        let bump_fraction = bump_config::resolve(context)?.spot_bump_decimal;
 
         let (fwd_sum, fwd_count) = asian.future_forwards(&context.curves, context.as_of)?;
         let avg_fwd = fwd_sum / fwd_count as f64;
-        let bump_size = avg_fwd * bump_pct;
+        let bump_size = avg_fwd * bump_fraction;
         if bump_size <= 0.0 {
             return Ok(0.0);
         }
 
         let curve_id = asian.forward_curve_id.as_str();
-        let market_up = bump_price_curve_pct(&context.curves, curve_id, bump_pct)?;
+        let market_up = bump_price_curve_fraction(&context.curves, curve_id, bump_fraction)?;
         let pv_up = asian.value(&market_up, context.as_of)?.amount();
-        let market_down = bump_price_curve_pct(&context.curves, curve_id, -bump_pct)?;
+        let market_down = bump_price_curve_fraction(&context.curves, curve_id, -bump_fraction)?;
         let pv_down = asian.value(&market_down, context.as_of)?.amount();
 
         // Central difference: dPV / d(forward_price)

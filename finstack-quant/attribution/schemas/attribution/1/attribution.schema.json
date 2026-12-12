@@ -768,19 +768,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of **original** notional paid each period (capped by remaining outstanding).\n\nThis is a sinking-fund style amortization where the payment amount is constant\nacross periods: `initial_notional * pct`. It does **not** compound (i.e., it is\nNOT percentage-of-remaining / declining-balance / mortgage-style).",
+          "description": "Pay a fixed share of original principal at each coupon accrual boundary,\ncapped by remaining outstanding principal.",
           "properties": {
             "percent_of_original_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of original notional paid per period (e.g., 0.05 = 5%).",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "#/$defs/DecimalWire",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of original principal per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -792,19 +791,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of the **remaining** outstanding paid each period\n(declining balance): the payment is `outstanding * pct`, so it falls\ngeometrically from period to period.",
+          "description": "Pay a fixed share of outstanding principal at each coupon accrual boundary.\nPayments decline geometrically when there are no other principal movements.",
           "properties": {
             "percent_of_remaining_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of the outstanding principal paid per period (e.g.,\n0.025 = 2.5%), in `[0, 1]`.",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "#/$defs/DecimalWire",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of the remaining balance per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -2472,7 +2470,7 @@
           ]
         },
         "tolerance_pct": {
-          "description": "Percentage tolerance for residual validation (optional)",
+          "description": "Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).",
           "format": "double",
           "type": [
             "number",
@@ -2507,7 +2505,7 @@
           "type": "array"
         },
         "cap_level": {
-          "description": "Cap level for final payoff (maximum return)",
+          "description": "Positive cap on the final spot divided by the initial spot, applied before\nparticipation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.",
           "format": "double",
           "type": "number"
         },
@@ -4009,13 +4007,13 @@
         },
         "equity_pct": {
           "default": 1.0,
-          "description": "Default equity spot bump in percent.",
+          "description": "Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).",
           "format": "double",
           "type": "number"
         },
         "fx_pct": {
           "default": 1.0,
-          "description": "Default FX spot bump in percent.",
+          "description": "Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).",
           "format": "double",
           "type": "number"
         },
@@ -13953,7 +13951,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional finite-difference bump overrides for sensitivity engines;\n`None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %\nequity/FX, one vol point)."
+          "description": "Optional finite-difference bump overrides for sensitivity engines;\n`None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %\nequity/commodity/FX, one vol point)."
         },
         "covariance": {
           "$ref": "#/$defs/FactorCovarianceMatrix",
@@ -17140,7 +17138,7 @@
         },
         "notional": {
           "$ref": "#/$defs/Money",
-          "description": "Variance notional (in quote currency units)"
+          "description": "Amount in quote currency per 1.0 of annualized decimal variance."
         },
         "observation_business_day_convention": {
           "$ref": "#/$defs/BusinessDayConvention",
@@ -17224,7 +17222,7 @@
           "description": "Start date of observation period"
         },
         "strike_variance": {
-          "description": "Strike variance (annualized)",
+          "description": "Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.",
           "format": "double",
           "type": "number"
         },
@@ -21462,7 +21460,7 @@
                 },
                 "units": {
                   "$ref": "#/$defs/BumpUnits",
-                  "description": "Units used for the bump magnitude."
+                  "description": "Rate and credit factors use additive basis points. Commodity price\ncurves use relative percent (`5` moves a price of `80` to `84`)."
                 }
               },
               "required": [
@@ -21588,7 +21586,7 @@
               "properties": {
                 "units": {
                   "$ref": "#/$defs/BumpUnits",
-                  "description": "Units used for the bump magnitude."
+                  "description": "Volatility factors use `Percent` as absolute percentage points\n(`1` shifts decimal volatility from `0.20` to `0.21`)."
                 },
                 "vol_surface_ids": {
                   "description": "Volatility surfaces moved by the factor.",
@@ -22007,6 +22005,17 @@
           "$ref": "#/$defs/BarrierCrossing",
           "description": "Barrier-crossing policy used for `MertonBarrierType::FirstPassage`.\n\nDefault: `BrownianBridge` when the Merton model uses `FirstPassage`,\notherwise `Discrete`."
         },
+        "benchmark_pik_schedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PikSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Deterministic cash or PIK elections for toggle dates in the no-default\nbenchmark only. Fixed cash, PIK and split dates keep their contract.\nWithout these elections a live toggle leaves loss and spread unavailable."
+        },
         "calibration": {
           "anyOf": [
             {
@@ -22019,7 +22028,7 @@
           "description": "Optional market-calibration specification.\n\nWhen set, the pricer first calibrates a structural parameter\n(barrier or asset vol) to match a market quote using low-path MC\nwith common random numbers, then re-prices with full paths."
         },
         "cashflow_dfs": {
-          "description": "Pre-computed discount factors for term-structure cashflow discounting.\n\nEach entry is `(year_fraction, discount_factor)`, sorted by time.\nWhen set, cashflows are discounted using log-linear interpolation of\nthese factors instead of the flat `discount_rate`. The flat rate is\nstill used for the Merton risk-neutral drift.",
+          "description": "Pre-computed discount factors for term-structure cashflow discounting.\n\nEach entry is `(year_fraction, discount_factor)`, sorted by time.\nWhen set, cashflows are discounted using log-linear interpolation of\nthese factors instead of the flat `discount_rate`. The model's own\nrisk-free rate drives asset drift on either discount basis.",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -23100,17 +23109,19 @@
         "asset_vol": {
           "description": "Annualised asset volatility for the nested GBM simulation.",
           "format": "double",
+          "minimum": 0.0,
           "type": "number"
         },
         "horizon": {
           "description": "Forward-looking horizon in years for the nested simulation (e.g. 1.0).",
+          "exclusiveMinimum": 0.0,
           "format": "double",
           "type": "number"
         },
         "nested_paths": {
           "description": "Number of nested Monte Carlo paths for continuation value estimation.\nRecommended range: 100–500.",
           "format": "uint",
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "risk_free_rate": {
@@ -25018,7 +25029,7 @@
     },
     "ProceedsSweepRule": {
       "additionalProperties": false,
-      "description": "Contractual rule sizing and timing an event-driven mandatory prepayment\nsweep from extraordinary cash proceeds (asset sales, debt/equity issuance,\ninsurance/condemnation recoveries, extraordinary receipts).\n\nEligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.\nWhen `de_minimis_threshold` is configured, only the net excess strictly\nabove the basket is swept:\n`sweep = (eligible - threshold).max(0) * sweep_percentage`.",
+      "description": "Contractual rule sizing and timing an event-driven mandatory prepayment\nsweep from extraordinary cash proceeds (asset sales, debt/equity issuance,\ninsurance/condemnation recoveries, extraordinary receipts).\n\nEligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.\nWhen `de_minimis_threshold` is configured, only the net excess strictly\nabove the basket is swept:\n`sweep = (eligible - threshold).max(0) * sweep_fraction`.",
       "properties": {
         "application_order": {
           "anyOf": [
@@ -25055,7 +25066,7 @@
           "$ref": "#/$defs/ProceedsSource",
           "description": "Triggering proceeds source category (unique per rule list)."
         },
-        "sweep_percentage": {
+        "sweep_fraction": {
           "description": "Fraction of eligible excess net proceeds swept to mandatory prepayment,\nas a decimal in `[0, 1]` (for example `1.0` for 100%).",
           "format": "double",
           "type": "number"
@@ -25063,7 +25074,7 @@
       },
       "required": [
         "source",
-        "sweep_percentage"
+        "sweep_fraction"
       ],
       "type": "object"
     },
@@ -31306,7 +31317,7 @@
         },
         "notional": {
           "$ref": "#/$defs/Money",
-          "description": "Variance notional (in variance units)"
+          "description": "Amount in settlement currency per 1.0 of annualized decimal variance."
         },
         "observation_business_day_convention": {
           "$ref": "#/$defs/BusinessDayConvention",
@@ -31379,7 +31390,7 @@
           "description": "Start date of observation period"
         },
         "strike_variance": {
-          "description": "Strike variance (annualized)",
+          "description": "Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.",
           "format": "double",
           "type": "number"
         },

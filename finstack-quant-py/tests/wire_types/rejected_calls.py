@@ -143,7 +143,7 @@ def call_cds_upfront_with_an_unknown_field() -> None:
         "convention": {"currency": "USD", "doc_clause": "isda_na"},
         "pillar": {"tenor": {"count": 5, "unit": "years"}},
         "coupon_bp": 100.0,
-        "upfront_pct": -0.01,
+        "upfront_fraction": -0.01,
         "upfront_basis": "actual_cash",
         "recovery_rate": 0.4,
         "unrecognized": True,

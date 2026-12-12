@@ -64,8 +64,12 @@ export type {
   MaturityConstraints,
   MetricAggregation,
   MetricBasis,
+  MetricConvention,
+  MetricDenominator,
   MetricFailure,
   MetricId,
+  MetricNormalization,
+  MetricUnit,
   Money,
   MoveUnit,
   NettingSetId,
@@ -2936,6 +2940,12 @@ export interface PositionMetrics {
     [k: string]: _common.MetricBasis;
   };
   /**
+   * Original quote units and economic denominators declared by the producer.
+   */
+  metric_conventions?: {
+    [k: string]: _common.MetricConvention;
+  };
+  /**
    * Failed calculator or dependency and the requested keys withheld with it.
    * Present even if this position published no measures.
    */
@@ -3727,17 +3737,17 @@ export interface ReplaySummary {
    * ever existed: a percentage decline from a non-positive portfolio value
    * is not meaningful.
    */
-  max_mtm_drawdown_pct: number;
+  max_mtm_drawdown_fraction: number;
   /**
    * Date of the peak before the maximum percentage-selected drawdown.
    * `None` when no positive peak ever produced a decline.
    */
-  max_mtm_drawdown_pct_peak_date?: _common.DateWire | null;
+  max_mtm_drawdown_fraction_peak_date?: _common.DateWire | null;
   /**
    * Date of the trough of the maximum percentage-selected drawdown.
    * `None` when no positive peak ever produced a decline.
    */
-  max_mtm_drawdown_pct_trough_date?: _common.DateWire | null;
+  max_mtm_drawdown_fraction_trough_date?: _common.DateWire | null;
   /**
    * Date of the peak before the maximum (dollar-selected) drawdown.
    */
@@ -3762,7 +3772,6 @@ export interface ReplaySummary {
    * Total mark-to-market P&L (end PV minus start PV), excluding paid cashflows.
    */
   total_mtm_pnl: _common.Money;
-  [k: string]: unknown;
 }
 /**
  * Ordered portfolio scenario attribution and stressed revaluation.

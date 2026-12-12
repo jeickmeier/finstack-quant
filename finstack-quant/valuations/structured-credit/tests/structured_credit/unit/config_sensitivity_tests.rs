@@ -239,13 +239,15 @@ fn seasoned_note_prices_per_current_face() {
         aged.pv,
         fresh.pv
     );
+    let aged_quote = aged.clean_price_pct.expect("positive current face");
+    let fresh_quote = fresh.clean_price_pct.expect("positive original face");
     assert!(
-        (aged.clean_price_pct - fresh.clean_price_pct).abs() < 1e-6,
+        (aged_quote - fresh_quote).abs() < 1e-6,
         "price per current face is unchanged by seasoning: {} vs {}",
-        aged.clean_price_pct,
-        fresh.clean_price_pct
+        aged_quote,
+        fresh_quote
     );
-    assert!(aged.clean_price_pct > 95.0 && aged.clean_price_pct < 110.0);
+    assert!(aged_quote > 95.0 && aged_quote < 110.0);
 }
 
 /// Audit probe 2 — the loss-allocation policy reaches the notes: under

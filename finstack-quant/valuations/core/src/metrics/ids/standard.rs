@@ -21,6 +21,8 @@ impl MetricId {
         MetricId::ASWPar,
         MetricId::ASWMarket,
         MetricId::CleanPrice,
+        MetricId::CleanPricePct,
+        MetricId::DirtyPricePct,
         MetricId::DirtyPrice,
         MetricId::Accrued,
         MetricId::EmbeddedOptionValue,

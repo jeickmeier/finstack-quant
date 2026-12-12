@@ -105,12 +105,10 @@ pub fn liquidity_tier(
 /// @param spreadVol - Finite non-negative volatility of the relative spread.
 /// @param confidence - Confidence level strictly between 0.5 and 1.
 /// @param positionValue - Finite current market value; only its magnitude is used.
-/// @returns An object containing `var`, `spread_cost`, `lvar`, and `lvar_ratio`.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if an input violates the stated finiteness,
-/// sign, or range contract, or if the result cannot be converted.
+/// @returns The base `var`, `spread_cost`, adjusted `lvar`, and `lvar_ratio`
+/// computed before rounding the amounts. The ratio is null only at zero base VaR.
+/// @throws A validation error for invalid inputs or a computation error if a
+/// requested amount or ratio overflows or a nonzero amount underflows to zero.
 #[wasm_bindgen(js_name = lvarBangia, unchecked_return_type = "LvarBangiaScalar")]
 pub fn lvar_bangia(
     #[wasm_bindgen(js_name = "varValue", unchecked_param_type = "number")] var: JsValue,

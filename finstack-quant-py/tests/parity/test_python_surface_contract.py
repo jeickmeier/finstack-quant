@@ -15,7 +15,6 @@ from finstack_quant import finstack_quant as native
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.models import lookback_option_price
 from finstack_quant.models.factor.risk import evaluate_risk_budget
-from finstack_quant.models.volatility import check_butterfly_grid, check_calendar_spread_grid, check_surface_grid
 from finstack_quant.statements import CheckSuiteSpec, FinancialModelSpec, parse_and_compile, parse_formula
 from finstack_quant.statements_analytics import DcfInputs, evaluate_dcf
 
@@ -95,9 +94,6 @@ def test_signature_describes_keyword_input(callable_: Callable[..., object], par
     [
         (lookback_option_price, "strike_type", "fixed"),
         (evaluate_risk_budget, "utilization_threshold", 1.2),
-        (check_butterfly_grid, "tolerance", 1e-10),
-        (check_calendar_spread_grid, "tolerance", 1e-10),
-        (check_surface_grid, "tolerance", 1e-10),
         (DcfInputs, "ufcf_node", "ufcf"),
         (evaluate_dcf, "market", None),
     ],

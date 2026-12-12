@@ -26,8 +26,11 @@ def metric_metadata(keys: list[str]) -> list[dict[str, Any]]:
         the ``group`` and numeric ``value``, a tenor in years or a decimal
         strike, that order it on its axis), ``unit`` (canonical unit family
         string), ``group`` (native display group or ``None``) and
-        ``bucketed``. No prices are changed and a unit family does not imply
-        a bump size or FX conversion.
+        ``bucketed``. Declared ``normalization`` and ``denominator`` describe
+        the economic scale. Look up contract-specific overrides by instrument
+        type in ``by_instrument`` for ``futures_price`` and per-100 prices.
+        Bonds quote per 100 initial face and structured credit per 100 current face.
+        No price or FX conversion is applied.
 
     Raises
     ------

@@ -151,7 +151,7 @@ pub struct AttributionOptions {
     /// Absolute tolerance for residual validation (optional)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tolerance_abs: Option<f64>,
-    /// Percentage tolerance for residual validation (optional)
+    /// Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tolerance_pct: Option<f64>,
     /// Metrics to compute for metrics-based attribution (optional).

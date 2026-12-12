@@ -11,8 +11,8 @@
 //! - **`BsGreeks`**: Struct holding per-unit Greeks with both domestic and foreign rho
 //!
 //! [`bs_greeks`] computes every Greek in one pass and takes an explicit
-//! `theta_days_per_year` for day-count control. Vega is per 1% vol and rho
-//! is per 1% rate.
+//! `theta_days_per_year` for day-count control. Vega and rho are per percentage point
+//! (0.01 absolute change in volatility or rate).
 //!
 //! # Model
 //!
@@ -34,7 +34,7 @@
 //! | Volatility (σ) | Annualized | Decimal (0.20 = 20%) |
 //! | Time (T) | ACT/365-style | Years (1.0 = 1 year) |
 //! | Prices | Per unit of underlying | Currency units |
-//! | Greeks (vega, rho) | Per 1% move | Scaled by 0.01 |
+//! | Greeks (vega, rho) | Per percentage point | Scaled by 0.01 |
 //!
 //! # References
 //!
@@ -43,17 +43,15 @@
 //! - Garman, M. B., & Kohlhagen, S. W. (1983). "Foreign Currency Option Values." `docs/REFERENCES.md#garman-kohlhagen-1983`
 //!
 
-use crate::closed_form::d1_d2;
+use super::black::D1D2Terms;
 use crate::gaussian::{norm_cdf_or_nan, norm_pdf_or_nan};
 use crate::types::{OptionMarketParams, OptionType};
+use finstack_quant_core::math::units::DECIMAL_TO_PERCENT;
 use finstack_quant_core::validation::{
     validate_f64_finite, validate_f64_non_negative, validate_f64_positive,
 };
 use finstack_quant_core::{Error, Result};
 use std::fmt;
-
-/// Conversion constant for per-1% Greeks.
-pub const ONE_PERCENT: f64 = 100.0;
 
 /// Black–Scholes/Garman–Kohlhagen Greeks (per unit, not scaled by contract size).
 ///
@@ -76,13 +74,13 @@ pub struct BsGreeks {
     pub delta: f64,
     /// Gamma sensitivity per unit.
     pub gamma: f64,
-    /// Vega per 1% volatility move.
+    /// Vega per percentage point (0.01) of volatility.
     pub vega: f64,
     /// Theta per day (scaled by provided day-count basis).
     pub theta: f64,
-    /// Rho to the domestic/risk-free rate per 1%.
+    /// Rho per percentage point (0.01) of domestic risk-free rate.
     pub rho_r: f64,
-    /// Rho to the foreign/dividend yield per 1%.
+    /// Rho per percentage point (0.01) of foreign rate or dividend yield.
     pub rho_q: f64,
 }
 
@@ -293,36 +291,17 @@ pub fn bs_price_unchecked(
     if expiry <= 0.0 {
         return option_type.intrinsic(spot, strike);
     }
-    if vol <= 0.0 {
-        let discounted_spot = spot * (-div_yield * expiry).exp();
-        let discounted_strike = strike * (-rate * expiry).exp();
-        return option_type.intrinsic(discounted_spot, discounted_strike);
-    }
-
-    let (d1, d2) = d1_d2(spot, strike, rate, vol, expiry, div_yield);
-
-    let exp_q_t = (-div_yield * expiry).exp();
-    let exp_r_t = (-rate * expiry).exp();
-
-    let raw_price = match option_type {
-        OptionType::Call => {
-            let cdf_d1 = norm_cdf_or_nan(d1);
-            let cdf_d2 = norm_cdf_or_nan(d2);
-            spot * exp_q_t * cdf_d1 - strike * exp_r_t * cdf_d2
-        }
-        OptionType::Put => {
-            let cdf_m_d1 = norm_cdf_or_nan(-d1);
-            let cdf_m_d2 = norm_cdf_or_nan(-d2);
-            strike * exp_r_t * cdf_m_d2 - spot * exp_q_t * cdf_m_d1
-        }
+    let market = OptionMarketParams {
+        spot,
+        strike,
+        rate,
+        dividend_yield: div_yield,
+        volatility: vol,
+        time_to_expiry: expiry,
+        option_type,
     };
-
-    // Numerical cancellation can produce tiny negative values for deep OTM options.
-    if raw_price.is_finite() {
-        raw_price.max(0.0)
-    } else {
-        raw_price
-    }
+    let terms = BsTerms::new(&market);
+    terms.price(spot, strike, spot * terms.exp_q_t, strike * terms.exp_r_t)
 }
 
 /// Checked Black–Scholes / Garman–Kohlhagen price for host-language bindings.
@@ -345,153 +324,138 @@ pub fn bs_price_unchecked(
 ///   annualized decimal volatility, expiry in years and call/put direction.
 pub fn bs_price(market: &OptionMarketParams) -> Result<f64> {
     market.validate_allow_zero_vol()?;
-    let &OptionMarketParams {
-        spot,
-        strike,
-        rate,
-        dividend_yield: div_yield,
-        volatility: vol,
-        time_to_expiry: expiry,
-        option_type,
-    } = market;
-    // Validate discounted legs before the zero-volatility payoff clamp can
-    // hide overflow or an indeterminate infinity-minus-infinity result.
-    checked_closed_form_value(spot * (-div_yield * expiry).exp(), "discounted spot")?;
-    checked_closed_form_value(strike * (-rate * expiry).exp(), "discounted strike")?;
-    checked_closed_form_value(
-        bs_price_unchecked(spot, strike, rate, div_yield, vol, expiry, option_type),
-        "Black-Scholes price",
-    )
+    BsTerms::new(market).checked_price(market.spot, market.strike)
 }
 
-/// Black–Scholes / Garman–Kohlhagen Greeks (per unit, per-1% for vega and rhos).
-///
-/// Computes all first-order sensitivities for European vanilla options.
-///
-/// # Arguments
-///
-/// * `market` - Spot S, strike K (same units), continuously compounded
-///   domestic `rate` r and `dividend_yield` q (foreign rate for FX) as
-///   decimals, annualized decimal `volatility` σ, `time_to_expiry` T in years
-///   and the call/put `option_type` of the reported Greeks.
-/// * `theta_days_per_year` - Day-count basis for theta conversion (see below)
-///
-/// # Returns
-///
-/// [`BsGreeks`] struct with:
-/// - `delta`: ∂V/∂S (per unit)
-/// - `gamma`: ∂²V/∂S² (per unit)
-/// - `vega`: ∂V/∂σ per 1% vol change
-/// - `theta`: ∂V/∂t per day (using specified day-count basis)
-/// - `rho_r`: ∂V/∂r per 1% domestic rate change
-/// - `rho_q`: ∂V/∂q per 1% foreign/dividend rate change
-///
-/// # Theta Day-Count Conventions
-///
-/// The `theta_days_per_year` parameter converts annualized theta to per-day theta.
-/// Choose based on your market convention:
-///
-/// | Convention | Value | Use Case |
-/// |------------|-------|----------|
-/// | ACT/365 | 365.0 | UK Gilts, GBP options, equity options (US) |
-/// | ACT/365.25 | 365.25 | Leap year average, some academic models |
-/// | ACT/360 | 360.0 | Money market, most FX, EUR rates |
-/// | 30/360 | 360.0 | US corporate bonds, some swaps |
-/// | Business days | 252.0 | Trading days only (equity risk systems) |
-///
-/// **Common choices:**
-/// - Equity options: Use 365.0 (calendar days)
-/// - FX options: Use 365.0 or 360.0 depending on currency pair
-/// - IR options: Match the underlying swap's day count
-/// - Risk systems: Often use 252.0 (trading days) for consistency
-///
-/// # Theta Sign Convention
-///
-/// Theta is typically **negative** for long options (time decay hurts).
-/// The returned value represents the daily P&L impact:
-/// - Negative theta: option loses value as time passes
-/// - Positive theta: option gains value (rare, e.g., deep ITM puts with high rates)
-///
-#[must_use]
-#[inline]
-fn bs_greeks_unchecked(market: &OptionMarketParams, theta_days_per_year: f64) -> BsGreeks {
-    let &OptionMarketParams {
-        spot,
-        strike,
-        rate,
-        volatility: vol,
-        time_to_expiry: expiry,
-        dividend_yield: div_yield,
-        option_type,
-    } = market;
-    if !theta_days_per_year.is_finite() || theta_days_per_year <= 0.0 {
-        return BsGreeks {
-            delta: f64::NAN,
-            gamma: f64::NAN,
-            vega: f64::NAN,
-            theta: f64::NAN,
-            rho_r: f64::NAN,
-            rho_q: f64::NAN,
-        };
+/// Reuse the discount factors, drift and volatility terms across every row.
+/// The row supplies the effective spot and strike, including any overrides.
+struct BsTerms<'a> {
+    market: &'a OptionMarketParams,
+    exp_q_t: f64,
+    exp_r_t: f64,
+    d: D1D2Terms,
+}
+
+impl<'a> BsTerms<'a> {
+    #[inline]
+    fn new(market: &'a OptionMarketParams) -> Self {
+        let expiry = market.time_to_expiry;
+        Self {
+            market,
+            exp_q_t: (-market.dividend_yield * expiry).exp(),
+            exp_r_t: (-market.rate * expiry).exp(),
+            d: D1D2Terms::new(
+                market.rate,
+                market.dividend_yield,
+                market.volatility,
+                expiry,
+            ),
+        }
     }
 
-    let (d1, d2) = d1_d2(spot, strike, rate, vol, expiry, div_yield);
+    #[inline]
+    fn checked_price(&self, spot: f64, strike: f64) -> Result<f64> {
+        // Validate both legs before the deterministic payoff clamp can mask overflow.
+        let disc_spot = checked_closed_form_value(spot * self.exp_q_t, "discounted spot")?;
+        let disc_strike = checked_closed_form_value(strike * self.exp_r_t, "discounted strike")?;
+        checked_closed_form_value(
+            self.price(spot, strike, disc_spot, disc_strike),
+            "Black-Scholes price",
+        )
+    }
 
-    let exp_q_t = (-div_yield * expiry).exp();
-    let exp_r_t = (-rate * expiry).exp();
-    let sqrt_t = expiry.sqrt();
-
-    let pdf_d1 = norm_pdf_or_nan(d1);
-
-    let gamma = if spot <= 0.0 || vol <= 0.0 || sqrt_t <= 0.0 {
-        0.0
-    } else {
-        exp_q_t * pdf_d1 / (spot * vol * sqrt_t)
-    };
-
-    let vega = spot * exp_q_t * pdf_d1 * sqrt_t / ONE_PERCENT;
-
-    // Common annualized term: −S · φ(d1) · σ · e^(−qT) / (2√T)
-    let theta_common = if sqrt_t > 0.0 {
-        -spot * pdf_d1 * vol * exp_q_t / (2.0 * sqrt_t)
-    } else {
-        0.0
-    };
-
-    let (delta, theta, rho_r, rho_q) = match option_type {
-        OptionType::Call => {
-            let cdf_d1 = norm_cdf_or_nan(d1);
-            let cdf_d2 = norm_cdf_or_nan(d2);
-            let term2 = div_yield * spot * cdf_d1 * exp_q_t;
-            let term3 = -rate * strike * exp_r_t * cdf_d2;
-            (
-                exp_q_t * cdf_d1,
-                (theta_common + term2 + term3) / theta_days_per_year,
-                strike * expiry * exp_r_t * cdf_d2 / ONE_PERCENT,
-                -spot * expiry * exp_q_t * cdf_d1 / ONE_PERCENT,
-            )
+    #[inline]
+    fn price(&self, spot: f64, strike: f64, disc_spot: f64, disc_strike: f64) -> f64 {
+        if self.market.time_to_expiry == 0.0 || self.market.volatility <= 0.0 {
+            return self.market.option_type.intrinsic(disc_spot, disc_strike);
         }
-        OptionType::Put => {
-            let cdf_m_d1 = norm_cdf_or_nan(-d1);
-            let cdf_m_d2 = norm_cdf_or_nan(-d2);
-            let term2 = -div_yield * spot * cdf_m_d1 * exp_q_t;
-            let term3 = rate * strike * exp_r_t * cdf_m_d2;
-            (
-                -exp_q_t * cdf_m_d1,
-                (theta_common + term2 + term3) / theta_days_per_year,
-                -strike * expiry * exp_r_t * cdf_m_d2 / ONE_PERCENT,
-                spot * expiry * exp_q_t * cdf_m_d1 / ONE_PERCENT,
-            )
+        let (d1, d2) = self.d.evaluate(spot, strike);
+        let raw_price = match self.market.option_type {
+            OptionType::Call => disc_spot * norm_cdf_or_nan(d1) - disc_strike * norm_cdf_or_nan(d2),
+            OptionType::Put => {
+                disc_strike * norm_cdf_or_nan(-d2) - disc_spot * norm_cdf_or_nan(-d1)
+            }
+        };
+        // Numerical cancellation can produce tiny negative values for deep OTM options.
+        if raw_price.is_finite() {
+            raw_price.max(0.0)
+        } else {
+            raw_price
         }
-    };
+    }
 
-    BsGreeks {
-        delta,
-        gamma,
-        vega,
-        theta,
-        rho_r,
-        rho_q,
+    #[inline]
+    fn greeks(&self, spot: f64, strike: f64, theta_days_per_year: f64) -> Result<Option<BsGreeks>> {
+        let &OptionMarketParams {
+            rate,
+            volatility: vol,
+            time_to_expiry: expiry,
+            dividend_yield: div_yield,
+            option_type,
+            ..
+        } = self.market;
+        if vol == 0.0 || expiry == 0.0 {
+            return Ok(None);
+        }
+        let (d1, d2) = self.d.evaluate(spot, strike);
+        let exp_q_t = self.exp_q_t;
+        let exp_r_t = self.exp_r_t;
+        let sqrt_t = self.d.sqrt_t;
+        let pdf_d1 = norm_pdf_or_nan(d1);
+        // Keep the scalar multiplication order even though σ√T is precomputed.
+        let gamma = exp_q_t * pdf_d1 / (spot * vol * sqrt_t);
+        let vega = spot * exp_q_t * pdf_d1 * sqrt_t / DECIMAL_TO_PERCENT;
+        let theta_common = -spot * pdf_d1 * vol * exp_q_t / (2.0 * sqrt_t);
+        let (delta, theta, rho_r, rho_q) = match option_type {
+            OptionType::Call => {
+                let cdf_d1 = norm_cdf_or_nan(d1);
+                let cdf_d2 = norm_cdf_or_nan(d2);
+                let term2 = div_yield * spot * cdf_d1 * exp_q_t;
+                let term3 = -rate * strike * exp_r_t * cdf_d2;
+                (
+                    exp_q_t * cdf_d1,
+                    (theta_common + term2 + term3) / theta_days_per_year,
+                    strike * expiry * exp_r_t * cdf_d2 / DECIMAL_TO_PERCENT,
+                    -spot * expiry * exp_q_t * cdf_d1 / DECIMAL_TO_PERCENT,
+                )
+            }
+            OptionType::Put => {
+                let cdf_m_d1 = norm_cdf_or_nan(-d1);
+                let cdf_m_d2 = norm_cdf_or_nan(-d2);
+                let term2 = -div_yield * spot * cdf_m_d1 * exp_q_t;
+                let term3 = rate * strike * exp_r_t * cdf_m_d2;
+                (
+                    -exp_q_t * cdf_m_d1,
+                    (theta_common + term2 + term3) / theta_days_per_year,
+                    -strike * expiry * exp_r_t * cdf_m_d2 / DECIMAL_TO_PERCENT,
+                    spot * expiry * exp_q_t * cdf_m_d1 / DECIMAL_TO_PERCENT,
+                )
+            }
+        };
+
+        let greeks = BsGreeks {
+            delta,
+            gamma,
+            vega,
+            theta,
+            rho_r,
+            rho_q,
+        };
+        for (name, value) in [
+            ("delta", greeks.delta),
+            ("gamma", greeks.gamma),
+            ("vega", greeks.vega),
+            ("theta", greeks.theta),
+            ("rho_r", greeks.rho_r),
+            ("rho_q", greeks.rho_q),
+        ] {
+            if !value.is_finite() {
+                return Err(Error::Validation(format!(
+                    "Black-Scholes Greek '{name}' is non-finite for the supplied inputs"
+                )));
+            }
+        }
+        Ok(Some(greeks))
     }
 }
 
@@ -505,9 +469,13 @@ pub const DEFAULT_THETA_DAYS_PER_YEAR: f64 = finstack_quant_core::dates::CALENDA
 
 /// Checked Black–Scholes / Garman–Kohlhagen Greeks for host boundaries.
 ///
-/// Unlike the raw formula, this rejects non-finite or economically invalid
-/// inputs and verifies every returned sensitivity is finite. At zero volatility
-/// or expiry the Greek bundle is unavailable.
+/// Returns per-unit delta and gamma, daily theta, and vega and both rhos per
+/// one percentage point (0.01 absolute change in volatility or rate).
+/// At zero volatility or expiry the Greek bundle is unavailable.
+///
+/// # Errors
+/// Rejects invalid market inputs, a nonpositive or nonfinite theta basis,
+/// and nonfinite sensitivities.
 ///
 /// # Arguments
 ///
@@ -522,60 +490,9 @@ pub fn bs_greeks(
     market: &OptionMarketParams,
     theta_days_per_year: f64,
 ) -> Result<Option<BsGreeks>> {
-    let &OptionMarketParams {
-        spot,
-        strike,
-        rate,
-        volatility: vol,
-        time_to_expiry: expiry,
-        dividend_yield: div_yield,
-        ..
-    } = market;
-    for (name, value) in [
-        ("spot", spot),
-        ("strike", strike),
-        ("rate", rate),
-        ("div_yield", div_yield),
-        ("vol", vol),
-        ("expiry", expiry),
-        ("theta_days_per_year", theta_days_per_year),
-    ] {
-        if !value.is_finite() {
-            return Err(Error::Validation(format!(
-                "Black-Scholes Greeks input '{name}' must be finite, got {value}"
-            )));
-        }
-    }
-    if spot <= 0.0 || strike <= 0.0 {
-        return Err(Error::Validation(format!(
-            "Black-Scholes Greeks require positive spot and strike, got spot={spot}, strike={strike}"
-        )));
-    }
-    if vol < 0.0 || expiry < 0.0 || theta_days_per_year <= 0.0 {
-        return Err(Error::Validation(format!(
-            "Black-Scholes Greeks require non-negative vol and expiry and positive theta_days_per_year, got vol={vol}, expiry={expiry}, theta_days_per_year={theta_days_per_year}"
-        )));
-    }
-
-    if vol == 0.0 || expiry == 0.0 {
-        return Ok(None);
-    }
-    let greeks = bs_greeks_unchecked(market, theta_days_per_year);
-    for (name, value) in [
-        ("delta", greeks.delta),
-        ("gamma", greeks.gamma),
-        ("vega", greeks.vega),
-        ("theta", greeks.theta),
-        ("rho_r", greeks.rho_r),
-        ("rho_q", greeks.rho_q),
-    ] {
-        if !value.is_finite() {
-            return Err(Error::Validation(format!(
-                "Black-Scholes Greek '{name}' is non-finite for the supplied inputs"
-            )));
-        }
-    }
-    Ok(Some(greeks))
+    market.validate_allow_zero_vol()?;
+    validate_f64_positive(theta_days_per_year, "theta_days_per_year")?;
+    BsTerms::new(market).greeks(market.spot, market.strike, theta_days_per_year)
 }
 
 /// Price paired spot and strike coordinates with one set of BSM market conventions.
@@ -593,91 +510,9 @@ pub fn bs_price_many(
     spots: Option<&[f64]>,
     strikes: Option<&[f64]>,
 ) -> Result<Vec<f64>> {
-    let spots_slice = spots.unwrap_or_else(|| std::slice::from_ref(&market.spot));
-    let strikes_slice = strikes.unwrap_or_else(|| std::slice::from_ref(&market.strike));
-    let n = spots_slice.len().max(strikes_slice.len());
-    if spots_slice.is_empty()
-        || strikes_slice.is_empty()
-        || ![1, n].contains(&spots_slice.len())
-        || ![1, n].contains(&strikes_slice.len())
-    {
-        return Err(Error::Validation(
-            "BSM spot and strike axes must be nonempty and have equal lengths or length one".into(),
-        ));
-    }
-
-    let rate = market.rate;
-    let div_yield = market.dividend_yield;
-    let vol = market.volatility;
-    let expiry = market.time_to_expiry;
-    if !(rate.is_finite()
-        && div_yield.is_finite()
-        && vol.is_finite()
-        && vol > 0.0
-        && expiry.is_finite()
-        && expiry > 0.0)
-    {
-        return option_batch(market, spots, strikes)?
-            .map(|inputs| bs_price(&inputs))
-            .collect();
-    }
-
-    let exp_q_t = (-div_yield * expiry).exp();
-    let exp_r_t = (-rate * expiry).exp();
-    let sigma_sqrt_t = vol * expiry.sqrt();
-    let drift_t = (rate - div_yield + 0.5 * vol * vol) * expiry;
-    if !(exp_q_t.is_finite()
-        && exp_r_t.is_finite()
-        && sigma_sqrt_t.is_finite()
-        && sigma_sqrt_t > 0.0
-        && drift_t.is_finite())
-    {
-        return option_batch(market, spots, strikes)?
-            .map(|inputs| bs_price(&inputs))
-            .collect();
-    }
-
-    let spot_step = usize::from(spots_slice.len() > 1);
-    let strike_step = usize::from(strikes_slice.len() > 1);
-    let is_call = matches!(market.option_type, OptionType::Call);
-    let mut out = Vec::with_capacity(n);
-    for index in 0..n {
-        let spot = spots_slice[index * spot_step];
-        let strike = strikes_slice[index * strike_step];
-        let disc_spot = spot * exp_q_t;
-        let disc_strike = strike * exp_r_t;
-        if !(spot.is_finite()
-            && spot > 0.0
-            && strike.is_finite()
-            && strike > 0.0
-            && disc_spot.is_finite()
-            && disc_strike.is_finite())
-        {
-            out.push(bs_price(&OptionMarketParams {
-                spot,
-                strike,
-                ..market.clone()
-            })?);
-            continue;
-        }
-        let d1 = ((spot / strike).ln() + drift_t) / sigma_sqrt_t;
-        let d2 = d1 - sigma_sqrt_t;
-        let raw_price = if is_call {
-            disc_spot * norm_cdf_or_nan(d1) - disc_strike * norm_cdf_or_nan(d2)
-        } else {
-            disc_strike * norm_cdf_or_nan(-d2) - disc_spot * norm_cdf_or_nan(-d1)
-        };
-        if !raw_price.is_finite() {
-            out.push(bs_price(&OptionMarketParams {
-                spot,
-                strike,
-                ..market.clone()
-            })?);
-            continue;
-        }
-        out.push(raw_price.max(0.0));
-    }
-    Ok(out)
+    option_batch(market, spots, strikes, |terms, spot, strike| {
+        terms.checked_price(spot, strike)
+    })
 }
 
 /// Evaluate BSM Greeks on paired spot and strike coordinates.
@@ -697,134 +532,18 @@ pub fn bs_greeks_many(
     strikes: Option<&[f64]>,
     theta_days_per_year: f64,
 ) -> Result<Vec<Option<BsGreeks>>> {
-    let spots_slice = spots.unwrap_or_else(|| std::slice::from_ref(&market.spot));
-    let strikes_slice = strikes.unwrap_or_else(|| std::slice::from_ref(&market.strike));
-    let n = spots_slice.len().max(strikes_slice.len());
-    if spots_slice.is_empty()
-        || strikes_slice.is_empty()
-        || ![1, n].contains(&spots_slice.len())
-        || ![1, n].contains(&strikes_slice.len())
-    {
-        return Err(Error::Validation(
-            "BSM spot and strike axes must be nonempty and have equal lengths or length one".into(),
-        ));
-    }
-
-    let rate = market.rate;
-    let div_yield = market.dividend_yield;
-    let vol = market.volatility;
-    let expiry = market.time_to_expiry;
-    if !(rate.is_finite()
-        && div_yield.is_finite()
-        && vol.is_finite()
-        && vol > 0.0
-        && expiry.is_finite()
-        && expiry > 0.0
-        && theta_days_per_year.is_finite()
-        && theta_days_per_year > 0.0)
-    {
-        return option_batch(market, spots, strikes)?
-            .map(|inputs| bs_greeks(&inputs, theta_days_per_year))
-            .collect();
-    }
-
-    let exp_q_t = (-div_yield * expiry).exp();
-    let exp_r_t = (-rate * expiry).exp();
-    let sqrt_t = expiry.sqrt();
-    let sigma_sqrt_t = vol * sqrt_t;
-    let drift_t = (rate - div_yield + 0.5 * vol * vol) * expiry;
-    if !(exp_q_t.is_finite()
-        && exp_r_t.is_finite()
-        && sigma_sqrt_t.is_finite()
-        && sigma_sqrt_t > 0.0
-        && drift_t.is_finite())
-    {
-        return option_batch(market, spots, strikes)?
-            .map(|inputs| bs_greeks(&inputs, theta_days_per_year))
-            .collect();
-    }
-
-    let spot_step = usize::from(spots_slice.len() > 1);
-    let strike_step = usize::from(strikes_slice.len() > 1);
-    let is_call = matches!(market.option_type, OptionType::Call);
-    let mut out = Vec::with_capacity(n);
-    for index in 0..n {
-        let spot = spots_slice[index * spot_step];
-        let strike = strikes_slice[index * strike_step];
-        if !(spot.is_finite() && spot > 0.0 && strike.is_finite() && strike > 0.0) {
-            out.push(bs_greeks(
-                &OptionMarketParams {
-                    spot,
-                    strike,
-                    ..market.clone()
-                },
-                theta_days_per_year,
-            )?);
-            continue;
-        }
-        let d1 = ((spot / strike).ln() + drift_t) / sigma_sqrt_t;
-        let d2 = d1 - sigma_sqrt_t;
-        let pdf_d1 = norm_pdf_or_nan(d1);
-        let gamma = exp_q_t * pdf_d1 / (spot * sigma_sqrt_t);
-        let vega = spot * exp_q_t * pdf_d1 * sqrt_t / ONE_PERCENT;
-        let theta_common = -spot * pdf_d1 * vol * exp_q_t / (2.0 * sqrt_t);
-        let (delta, theta, rho_r, rho_q) = if is_call {
-            let cdf_d1 = norm_cdf_or_nan(d1);
-            let cdf_d2 = norm_cdf_or_nan(d2);
-            let term2 = div_yield * spot * cdf_d1 * exp_q_t;
-            let term3 = -rate * strike * exp_r_t * cdf_d2;
-            (
-                exp_q_t * cdf_d1,
-                (theta_common + term2 + term3) / theta_days_per_year,
-                strike * expiry * exp_r_t * cdf_d2 / ONE_PERCENT,
-                -spot * expiry * exp_q_t * cdf_d1 / ONE_PERCENT,
-            )
-        } else {
-            let cdf_m_d1 = norm_cdf_or_nan(-d1);
-            let cdf_m_d2 = norm_cdf_or_nan(-d2);
-            let term2 = -div_yield * spot * cdf_m_d1 * exp_q_t;
-            let term3 = rate * strike * exp_r_t * cdf_m_d2;
-            (
-                -exp_q_t * cdf_m_d1,
-                (theta_common + term2 + term3) / theta_days_per_year,
-                -strike * expiry * exp_r_t * cdf_m_d2 / ONE_PERCENT,
-                spot * expiry * exp_q_t * cdf_m_d1 / ONE_PERCENT,
-            )
-        };
-        if !(delta.is_finite()
-            && gamma.is_finite()
-            && vega.is_finite()
-            && theta.is_finite()
-            && rho_r.is_finite()
-            && rho_q.is_finite())
-        {
-            out.push(bs_greeks(
-                &OptionMarketParams {
-                    spot,
-                    strike,
-                    ..market.clone()
-                },
-                theta_days_per_year,
-            )?);
-            continue;
-        }
-        out.push(Some(BsGreeks {
-            delta,
-            gamma,
-            vega,
-            theta,
-            rho_r,
-            rho_q,
-        }));
-    }
-    Ok(out)
+    validate_f64_positive(theta_days_per_year, "theta_days_per_year")?;
+    option_batch(market, spots, strikes, |terms, spot, strike| {
+        terms.greeks(spot, strike, theta_days_per_year)
+    })
 }
 
-fn option_batch<'a>(
-    market: &'a OptionMarketParams,
-    spots: Option<&'a [f64]>,
-    strikes: Option<&'a [f64]>,
-) -> Result<impl Iterator<Item = OptionMarketParams> + 'a> {
+fn option_batch<T>(
+    market: &OptionMarketParams,
+    spots: Option<&[f64]>,
+    strikes: Option<&[f64]>,
+    evaluate: impl Fn(&BsTerms<'_>, f64, f64) -> Result<T>,
+) -> Result<Vec<T>> {
     let spots = spots.unwrap_or_else(|| std::slice::from_ref(&market.spot));
     let strikes = strikes.unwrap_or_else(|| std::slice::from_ref(&market.strike));
     let n = spots.len().max(strikes.len());
@@ -833,20 +552,126 @@ fn option_batch<'a>(
         || ![1, n].contains(&spots.len())
         || ![1, n].contains(&strikes.len())
     {
-        return Err(finstack_quant_core::Error::Validation(
+        return Err(Error::Validation(
             "BSM spot and strike axes must be nonempty and have equal lengths or length one".into(),
         ));
     }
-    Ok((0..n).map(move |index| OptionMarketParams {
-        spot: spots[index % spots.len()],
-        strike: strikes[index % strikes.len()],
+    // Validate shared inputs once, using the first effective row so an
+    // overridden market coordinate cannot invalidate the batch.
+    OptionMarketParams {
+        spot: spots[0],
+        strike: strikes[0],
         ..market.clone()
-    }))
+    }
+    .validate_allow_zero_vol()?;
+    let terms = BsTerms::new(market);
+    let spot_step = usize::from(spots.len() > 1);
+    let strike_step = usize::from(strikes.len() > 1);
+    let mut rows = Vec::with_capacity(n);
+    for index in 0..n {
+        let spot = spots[index * spot_step];
+        let strike = strikes[index * strike_step];
+        validate_f64_positive(spot, "OptionContractParams.spot")?;
+        validate_f64_positive(strike, "OptionContractParams.strike")?;
+        rows.push(evaluate(&terms, spot, strike)?);
+    }
+    Ok(rows)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn broadcast_rows_match_scalar_prices_and_greeks_exactly() {
+        // At S = 100, sigma = 0.2, T = 0.5, reassociating S * sigma * sqrt(T)
+        // changes the last bit of gamma.
+        for option_type in [OptionType::Call, OptionType::Put] {
+            for (volatility, time_to_expiry) in [(0.2, 0.5), (0.0, 0.5), (0.2, 0.0)] {
+                let market = OptionMarketParams {
+                    spot: 100.0,
+                    strike: 100.0,
+                    rate: -0.02,
+                    dividend_yield: 0.0,
+                    volatility,
+                    time_to_expiry,
+                    option_type,
+                };
+                let spots = &[100.0, 80.0, 125.0][..];
+                let strikes = &[100.0, 90.0, 120.0][..];
+                for (s, k) in [
+                    (None, None),
+                    (Some(spots), None),
+                    (None, Some(strikes)),
+                    (Some(spots), Some(strikes)),
+                    (Some(&spots[..1]), Some(strikes)),
+                    (Some(spots), Some(&strikes[..1])),
+                ] {
+                    let prices = bs_price_many(&market, s, k).unwrap();
+                    let greeks = bs_greeks_many(&market, s, k, 360.0).unwrap();
+                    let n = if s.is_none() && k.is_none() { 1 } else { 3 };
+                    assert_eq!(prices.len(), n);
+                    assert_eq!(greeks.len(), n);
+                    for i in 0..n {
+                        let row = OptionMarketParams {
+                            spot: s.map_or(market.spot, |v| v[i % v.len()]),
+                            strike: k.map_or(market.strike, |v| v[i % v.len()]),
+                            ..market.clone()
+                        };
+                        assert_eq!(prices[i], bs_price(&row).unwrap());
+                        assert_eq!(greeks[i], bs_greeks(&row, 360.0).unwrap());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn batches_reject_empty_mismatched_or_invalid_coordinates() {
+        let market = OptionMarketParams {
+            spot: 100.0,
+            strike: 100.0,
+            rate: 0.03,
+            dividend_yield: 0.01,
+            volatility: 0.2,
+            time_to_expiry: 1.0,
+            option_type: OptionType::Call,
+        };
+        let strikes = &[100.0, 101.0][..];
+        for spots in [
+            &[][..],
+            &[90.0, 95.0, 100.0],
+            &[90.0, 0.0],
+            &[90.0, f64::NAN],
+        ] {
+            for (s, k) in [(spots, strikes), (strikes, spots)] {
+                assert!(bs_price_many(&market, Some(s), Some(k)).is_err());
+                assert!(bs_greeks_many(&market, Some(s), Some(k), 365.0).is_err());
+            }
+        }
+        assert!(bs_greeks_many(&market, None, None, 0.0).is_err());
+        let overridden = OptionMarketParams {
+            spot: 0.0,
+            strike: 0.0,
+            ..market
+        };
+        let spots = Some(std::slice::from_ref(&market.spot));
+        let strikes = Some(std::slice::from_ref(&market.strike));
+        assert_eq!(
+            bs_price_many(&overridden, spots, strikes).unwrap(),
+            [bs_price(&market).unwrap()]
+        );
+        assert_eq!(
+            bs_greeks_many(&overridden, spots, strikes, 365.0).unwrap(),
+            [bs_greeks(&market, 365.0).unwrap()]
+        );
+        let overflow = OptionMarketParams {
+            volatility: 0.0,
+            rate: -710.0,
+            ..market
+        };
+        assert!(bs_price_many(&overflow, None, None).is_err());
+    }
 
     #[test]
     fn put_tail_price_and_greeks_retain_small_normal_probabilities() {
@@ -979,7 +804,7 @@ mod tests {
 
     #[test]
     fn test_bs_greeks_call() {
-        let greeks = bs_greeks_unchecked(
+        let greeks = bs_greeks(
             &OptionMarketParams {
                 spot: 100.0,
                 strike: 100.0,
@@ -990,7 +815,9 @@ mod tests {
                 option_type: OptionType::Call,
             },
             365.0,
-        );
+        )
+        .unwrap()
+        .unwrap();
         // ATM call delta should be around 0.5-0.6
         assert!(
             greeks.delta > 0.4 && greeks.delta < 0.7,
@@ -1005,7 +832,7 @@ mod tests {
 
     #[test]
     fn test_bs_greeks_put() {
-        let greeks = bs_greeks_unchecked(
+        let greeks = bs_greeks(
             &OptionMarketParams {
                 spot: 100.0,
                 strike: 100.0,
@@ -1016,7 +843,9 @@ mod tests {
                 option_type: OptionType::Put,
             },
             365.0,
-        );
+        )
+        .unwrap()
+        .unwrap();
         // ATM put delta should be negative, around -0.4 to -0.5
         assert!(
             greeks.delta < 0.0 && greeks.delta > -0.7,
@@ -1024,7 +853,7 @@ mod tests {
             greeks.delta
         );
         // Gamma same for calls and puts
-        let call_greeks = bs_greeks_unchecked(
+        let call_greeks = bs_greeks(
             &OptionMarketParams {
                 spot: 100.0,
                 strike: 100.0,
@@ -1035,13 +864,15 @@ mod tests {
                 option_type: OptionType::Call,
             },
             365.0,
-        );
+        )
+        .unwrap()
+        .unwrap();
         assert!((greeks.gamma - call_greeks.gamma).abs() < 1e-10);
     }
 
     #[test]
     fn test_bs_greeks_display() {
-        let greeks = bs_greeks_unchecked(
+        let greeks = bs_greeks(
             &OptionMarketParams {
                 spot: 100.0,
                 strike: 100.0,
@@ -1052,7 +883,9 @@ mod tests {
                 option_type: OptionType::Call,
             },
             365.0,
-        );
+        )
+        .unwrap()
+        .unwrap();
         let s = format!("{}", greeks);
         assert!(s.contains("Δ="));
         assert!(s.contains("Γ="));
@@ -1062,7 +895,7 @@ mod tests {
     #[test]
     fn test_bs_greeks_is_valid() {
         // Normal ATM call should be valid
-        let greeks = bs_greeks_unchecked(
+        let greeks = bs_greeks(
             &OptionMarketParams {
                 spot: 100.0,
                 strike: 100.0,
@@ -1073,11 +906,13 @@ mod tests {
                 option_type: OptionType::Call,
             },
             365.0,
-        );
+        )
+        .unwrap()
+        .unwrap();
         assert!(greeks.is_valid(), "ATM call Greeks should be valid");
 
         // Normal ATM put should be valid
-        let put_greeks = bs_greeks_unchecked(
+        let put_greeks = bs_greeks(
             &OptionMarketParams {
                 spot: 100.0,
                 strike: 100.0,
@@ -1088,11 +923,13 @@ mod tests {
                 option_type: OptionType::Put,
             },
             365.0,
-        );
+        )
+        .unwrap()
+        .unwrap();
         assert!(put_greeks.is_valid(), "ATM put Greeks should be valid");
 
         // Deep ITM call should still be valid
-        let deep_itm = bs_greeks_unchecked(
+        let deep_itm = bs_greeks(
             &OptionMarketParams {
                 spot: 200.0,
                 strike: 100.0,
@@ -1103,11 +940,13 @@ mod tests {
                 option_type: OptionType::Call,
             },
             365.0,
-        );
+        )
+        .unwrap()
+        .unwrap();
         assert!(deep_itm.is_valid(), "Deep ITM call Greeks should be valid");
 
         // Deep OTM put should still be valid
-        let deep_otm = bs_greeks_unchecked(
+        let deep_otm = bs_greeks(
             &OptionMarketParams {
                 spot: 200.0,
                 strike: 100.0,
@@ -1118,7 +957,9 @@ mod tests {
                 option_type: OptionType::Put,
             },
             365.0,
-        );
+        )
+        .unwrap()
+        .unwrap();
         assert!(deep_otm.is_valid(), "Deep OTM put Greeks should be valid");
     }
 
@@ -1134,7 +975,7 @@ mod tests {
             let p = |s: f64, r: f64, q: f64, sigma: f64, t: f64| {
                 bs_price_unchecked(s, k, r, q, sigma, t, option_type)
             };
-            let g = bs_greeks_unchecked(
+            let g = bs_greeks(
                 &OptionMarketParams {
                     spot: s,
                     strike: k,
@@ -1145,7 +986,9 @@ mod tests {
                     option_type,
                 },
                 365.0,
-            );
+            )
+            .unwrap()
+            .unwrap();
 
             // Delta: ∂V/∂S
             let hs = 1e-4 * s;
@@ -1215,7 +1058,7 @@ mod tests {
     /// outside them.
     #[test]
     fn hull_chapter19_worked_example_anchor() {
-        let g = bs_greeks_unchecked(
+        let g = bs_greeks(
             &OptionMarketParams {
                 spot: 49.0,
                 strike: 50.0,
@@ -1226,7 +1069,9 @@ mod tests {
                 option_type: OptionType::Call,
             },
             365.0,
-        );
+        )
+        .unwrap()
+        .unwrap();
 
         assert!((g.delta - 0.522).abs() < 0.001, "delta {}", g.delta);
         assert!((g.gamma - 0.066).abs() < 0.001, "gamma {}", g.gamma);
@@ -1267,7 +1112,7 @@ mod tests {
     #[test]
     fn negative_carry_delta_above_one_is_not_invalid() {
         // Deep ITM call, q = −5%, T = 2y: delta = e^{0.1}·N(d1) ≈ 1.105·~1.
-        let greeks = bs_greeks_unchecked(
+        let greeks = bs_greeks(
             &OptionMarketParams {
                 spot: 200.0,
                 strike: 100.0,
@@ -1278,7 +1123,9 @@ mod tests {
                 option_type: OptionType::Call,
             },
             365.0,
-        );
+        )
+        .unwrap()
+        .unwrap();
         assert!(
             greeks.delta > 1.0,
             "test premise: negative-carry deep-ITM call delta must exceed 1, got {}",
@@ -1303,7 +1150,7 @@ mod tests {
         ];
 
         for (spot, strike, opt_type, expected_sign) in cases {
-            let greeks = bs_greeks_unchecked(
+            let greeks = bs_greeks(
                 &OptionMarketParams {
                     spot,
                     strike,
@@ -1314,7 +1161,9 @@ mod tests {
                     option_type: opt_type,
                 },
                 365.0,
-            );
+            )
+            .unwrap()
+            .unwrap();
             assert!(
                 greeks.is_valid(),
                 "Greeks should be valid for spot={}, strike={}, type={:?}",
@@ -1368,7 +1217,7 @@ mod tests {
             }
         }
         assert!(
-            bs_greeks_unchecked(
+            bs_greeks(
                 &OptionMarketParams {
                     spot: 100.0,
                     strike: 100.0,
@@ -1380,6 +1229,8 @@ mod tests {
                 },
                 365.0
             )
+            .unwrap()
+            .unwrap()
             .vega
                 > 0.0
         );

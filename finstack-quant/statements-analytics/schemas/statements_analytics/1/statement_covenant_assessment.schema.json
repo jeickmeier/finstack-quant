@@ -206,14 +206,14 @@
             "cash_sweep": {
               "additionalProperties": false,
               "properties": {
-                "sweep_percentage": {
-                  "description": "Percentage of cash flow to sweep",
+                "sweep_fraction": {
+                  "description": "Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).",
                   "format": "double",
                   "type": "number"
                 }
               },
               "required": [
-                "sweep_percentage"
+                "sweep_fraction"
               ],
               "type": "object"
             }
@@ -293,7 +293,7 @@
                     "null"
                   ]
                 },
-                "trap_percentage": {
+                "trap_fraction": {
                   "default": 1.0,
                   "description": "Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.",
                   "format": "double",

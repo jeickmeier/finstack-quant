@@ -477,8 +477,8 @@ schema       = { python = "finstack_quant.models.schema", status = "missing", no
 # JSON text in WASM: `spot, strike, rate, dividend_yield, volatility,
 # time_to_expiry, option_type`). The BS COS method uses the same market shape.
 # Variance Gamma and Merton COS use OptionContractParams, with their dynamics
-# and optional term count supplied separately. Fourier and Monte Carlo Heston
-# use `OptionContractParams` plus validated `HestonParams` and numerical settings.
+# and COS controls supplied separately. Fourier Heston takes `OptionContractParams`
+# (including option_type) and `HestonParams`. Monte Carlo adds simulation settings.
 # `bs_greeks`
 # returns the typed `BsGreeks` (`rho_r`, not `rho`); `black76_greeks` /
 # `bachelier_greeks` return the typed `ForwardGreeks`. Each host function makes
@@ -493,10 +493,8 @@ schema       = { python = "finstack_quant.models.schema", status = "missing", no
 # `barrier_rebate` / `PayoutTiming` /
 # `BarrierParams` / `barrier_touch_probability`, `quanto_price` /
 # `quanto_drift_adjustment` (use `quanto_option_price`),
-# `HestonStripPricer` /
-# `heston_*_prices_fourier` strips, the `*_asian_price*`
-# leaves, `ExerciseStyle`, `OptionType` (hosts pass `is_call`
-# or the serde `option_type`), `ONE_PERCENT`, and the per-model COS
+# the `*_asian_price*` leaves, `ExerciseStyle`, and `OptionType` (hosts pass
+# `is_call` or the serde `option_type`).
 # COS pricing controls are schema values passed to `*_cos_price`.
 [crates.models.module_symbols.monte_carlo]
 # `finite_diff_delta` / `finite_diff_gamma` bind the Rust
@@ -513,12 +511,16 @@ schema       = { python = "finstack_quant.models.schema", status = "missing", no
 # data: `simulate_paths` takes the spec as a dict in Python and
 # as the schema-typed object in WASM, validated by the Rust deserializer),
 # the registry defaults module, and `monte_carlo::convenience` (the one place
-# that resolves an omitted pricer setting, step count or currency to its
+# that resolves an omitted pricer setting or currency to its
 # registry default; both hosts build their pricers through it). The pricer
 # methods (`price_gbm`, `price_asian`, `price_with_lrm_greeks`,
 # `price_american`, `price_american_unbiased`) take the serde form of the Rust
-# `OptionMarketParams` as one `market` argument. `price_heston` takes
-# `OptionContractParams`, `HestonParams` and optional `HestonMcSettings`.
+# `OptionMarketParams` as one `market` argument. `price_gbm` requires
+# `TimeGridSpec`. Both Asian methods take `AsianMcSettings` with a required
+# grid, averaging convention, `AsianFixing` rows and observed history.
+# `price_heston` takes `OptionContractParams`, `HestonParams` and
+# `HestonMcSettings` with a required grid. These settings use the same
+# Python dict / WASM schema-object convention as `PathSimulationSpec`.
 # Heston and rough Heston paths author `[spot]` and derive opening variance
 # from the process `v0` in both hosts.
 public = [
@@ -583,9 +585,8 @@ public = [
 ]
 
 [crates.models.module_symbols.volatility]
-# `check_surface` (on a core `VolSurface`) and `check_surface_grid` return the
-# typed `ArbitrageReport`; the per-check `check_*_grid` functions return serde
-# violation rows. `check_surface` takes the serde shape of the Rust
+# `check_surface` returns the typed `ArbitrageReport` for a core `VolSurface`
+# and takes one forward per expiry in the Rust
 # `ArbitrageCheckConfig` (a dict in Python, the schema-generated
 # object / JSON text in WASM; omitted fields take the Rust defaults), so the
 # config has no host class. `convert_atm_volatility`
@@ -596,16 +597,16 @@ public = [
 # `implied_vol_bachelier` are bound under their Rust names (undiscounted price
 # per unit annuity). `models.bs_implied_vol` takes a discounted spot premium.
 # Rust-only, deliberately not bound:
-# `local_vol` (Dupire surface construction), `heston` / `rough_heston` model
+# `heston` / `rough_heston` model
 # helpers (Heston pricing is `models.heston_price` / `models.monte_carlo`),
 # `source` (`VolSource`, `measure_vol_surface_shift`), the `black` helpers
-# (`d1` / `d1_d2` / `*_black76`), `vega_weight`,
+# (`d1` / `d1_d2` / `*_black76`),
 # `SabrParameters::quote_convention` (the hosts' `implied_vol` returns the
-# beta-dependent vol, documented on each method),
+# units explicitly selected through the quote type),
 # `SabrParameters::effective_rates` (the shift is on `SabrParameters.shift`),
 # and `SviParams::validate` (validation runs in the constructor). `LocalVolSurface` is a class in Python
 # and a plain object with `localVol*` free functions in WASM; the Dupire
-# density check stays reachable through `check_local_vol_density_grid`.
+# density check runs through `check_surface`.
 # `SabrCalibrator.calibrate` returns SabrCalibrationOutcome in both hosts;
 # WASM uses the schema-generated data object for parameters and diagnostics.
 public = [
@@ -617,11 +618,7 @@ public = [
     "SabrSmile",
     "SviParams",
     "calibrate_svi",
-    "check_butterfly_grid",
-    "check_calendar_spread_grid",
-    "check_local_vol_density_grid",
     "check_surface",
-    "check_surface_grid",
     "convert_atm_volatility",
     "delta_to_strike",
     "get_cube_expiry_slice_vol",
@@ -643,7 +640,9 @@ public = [
 # Diebold-Li is one typed pipeline in Rust and both hosts:
 # `DieboldLi(lambda_=None)` (Rust `DieboldLi::new(Option<f64>)`, default 0.7308)
 # `.extract_factors(panel)` / `.fit(panel)` / `.forecast(horizon)`, returning the
-# typed `FactorTimeSeries` / `YieldForecast`. `nelson_siegel_yields` is the one
+# typed `FactorTimeSeries` / `YieldForecast`. The fitted `intercept` is the
+# one-step constant. `long_run_mean` / `longRunMean` and `q_cov` / `qCov`
+# are derived from the same Rust dynamics. `nelson_siegel_yields` is the one
 # free function. Yield-curve PCA is reached through the bound `YieldPca` methods
 # (`fit_yield_changes(...).truncated(n_components)` returns a `YieldPcaView`,
 # `scenario(shocks)` shocks components); a fit from changes reports the column
@@ -2246,6 +2245,7 @@ types = { CollateralPiece = "CollateralPiece", WorkoutLgdResult = "WorkoutLgdRes
 
 [parity.modules."finstack_quant.models.credit.liability_management"]
 js = "models.credit.liabilityManagement"
+constructors = { LmeTerms = "models.credit.liabilityManagement.lmeTerms" }
 types = { ExchangeOffer = "ExchangeOffer", ExchangeOfferAnalysis = "ExchangeOfferAnalysis", LeverageImpact = "LeverageImpact", LmeAnalysis = "LmeAnalysis", LmeTerms = "LmeTerms" }
 
 [parity.modules."finstack_quant.models.credit.migration"]
@@ -2541,7 +2541,8 @@ renames = { get_amount = { js = "cashflows.periodAggregationGetAmount", reason =
 excluded = { periods = "literal" }
 
 [parity.members."finstack_quant.cashflows.builder.AmortizationSpec"]
-excluded = { custom_principal = "literal", level_payment = "literal", linear_between = "literal", linear_to = "literal", percent_of_original_per_period = "literal", percent_of_remaining_per_period = "literal", sculpted = "literal", step_remaining = "literal", weighted_schedule = "literal", kind = "literal", window = "literal", final_notional = "literal", items = "literal", pct = "literal", schedule = "literal", amortization_periods = "literal", reset_policy = "literal", weights = "literal" }
+excluded = { custom_principal = "literal", level_payment = "literal", linear_between = "literal", linear_to = "literal", sculpted = "literal", step_remaining = "literal", weighted_schedule = "literal", kind = "literal", window = "literal", final_notional = "literal", items = "literal", fraction = "literal", schedule = "literal", amortization_periods = "literal", reset_policy = "literal", weights = "literal" }
+renames = { percent_of_original_per_period = { js = "cashflows.amortizationSpecPercentOfOriginalPerPeriod", reason = "Rust checks the exact per-boundary fraction of original principal" }, percent_of_remaining_per_period = { js = "cashflows.amortizationSpecPercentOfRemainingPerPeriod", reason = "Rust checks the exact per-boundary fraction of remaining principal" } }
 
 [parity.members."finstack_quant.cashflows.builder.CouponType"]
 excluded = { split = "literal" }
@@ -2712,6 +2713,10 @@ excluded = { value = "literal" }
 renames = { cap_floor_vol = { js = "calibration.volQuoteCapFloorVol", reason = "WASM quotes are plain objects; the constructor is a free function returning the VolQuote object (Rust VolQuote::cap_floor_vol)" }, option_vol = { js = "calibration.volQuoteOptionVol", reason = "WASM quotes are plain objects; the constructor is a free function returning the VolQuote object (Rust VolQuote::option_vol)" }, swaption_vol = { js = "calibration.volQuoteSwaptionVol", reason = "WASM quotes are plain objects; the constructor is a free function returning the VolQuote object (Rust VolQuote::swaption_vol)" } }
 excluded = { id = "literal", type = "literal", volatility = "literal" }
 
+[parity.members."finstack_quant.models.credit.liability_management.LmeTerms"]
+# The union-wide field is lme_type. Branch-specific fields are literal wire data.
+excluded = { notional = "literal", participation_fraction = "literal", purchase_price_fraction = "literal", fee_fraction = "literal", ebitda = "literal", asset_basis = "literal", transfer_fraction = "literal" }
+
 [parity.members."finstack_quant.models.factor.MarketMapping".excluded]
 curve_parallel = "literal"
 curve_bucketed = "literal"
@@ -2847,7 +2852,7 @@ excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.statements.Adjustment"]
 # Wire projections. `value_type` reads `value.type`.
-excluded = { fixed = "literal", percentage = "literal", with_cap = "literal", with_category = "literal", value_type = "literal" }
+excluded = { fixed = "literal", fraction = "literal", with_cap = "literal", with_category = "literal", value_type = "literal" }
 renames = { has_cap = { js = "statements.adjustmentHasCap", reason = "The Rust Adjustment::has_cap accessor is a free function on the WASM wire value" } }
 
 [parity.members."finstack_quant.statements.CapitalStructureCashflows"]
@@ -3092,7 +3097,7 @@ excluded = { eligible_count = "literal" }
 renames = { bcbs_standard = { js = "margin.eligibleCollateralScheduleBcbsStandard", reason = "WASM EligibleCollateralSchedule values are plain objects; the Rust EligibleCollateralSchedule::bcbs_standard constructor is a free function returning the object" }, cash_only = { js = "margin.eligibleCollateralScheduleCashOnly", reason = "WASM EligibleCollateralSchedule values are plain objects; the Rust EligibleCollateralSchedule::cash_only constructor is a free function returning the object" }, check_concentration_limits = { js = "margin.eligibleCollateralScheduleCheckConcentrationLimits", reason = "WASM EligibleCollateralSchedule values are plain objects; the Rust EligibleCollateralSchedule::check_concentration_limits method is a free function taking the object" }, from_finstack_config = { js = "margin.eligibleCollateralScheduleFromFinstackConfig", reason = "WASM EligibleCollateralSchedule values are plain objects; the Rust EligibleCollateralSchedule::from_finstack_config constructor is a free function taking a FinstackConfig handle and returning the object" }, haircut_for = { js = "margin.eligibleCollateralScheduleHaircutFor", reason = "WASM EligibleCollateralSchedule values are plain objects; the Rust EligibleCollateralSchedule::haircut_for method is a free function taking the object" }, haircut_for_maturity = { js = "margin.eligibleCollateralScheduleHaircutForMaturity", reason = "WASM EligibleCollateralSchedule values are plain objects; the Rust EligibleCollateralSchedule::haircut_for_maturity method is a free function taking the object" }, is_eligible = { js = "margin.eligibleCollateralScheduleIsEligible", reason = "WASM EligibleCollateralSchedule values are plain objects; the Rust EligibleCollateralSchedule::is_eligible method is a free function taking the object" }, us_treasuries = { js = "margin.eligibleCollateralScheduleUsTreasuries", reason = "WASM EligibleCollateralSchedule values are plain objects; the Rust EligibleCollateralSchedule::us_treasuries constructor is a free function returning the object" } }
 
 [parity.members."finstack_quant.margin.ExcessCollateral"]
-renames = { excess_percentage = { js = "margin.excessCollateralExcessPercentage", reason = "WASM ExcessCollateral values are plain objects; the Rust ExcessCollateral::excess_percentage method is a free function taking the object" }, has_excess = { js = "margin.excessCollateralHasExcess", reason = "WASM ExcessCollateral values are plain objects; the Rust ExcessCollateral::has_excess method is a free function taking the object" }, has_shortfall = { js = "margin.excessCollateralHasShortfall", reason = "WASM ExcessCollateral values are plain objects; the Rust ExcessCollateral::has_shortfall method is a free function taking the object" } }
+renames = { excess_fraction = { js = "margin.excessCollateralExcessFraction", reason = "WASM ExcessCollateral values are plain objects; the Rust ExcessCollateral::excess_fraction method is a free function taking the object" }, has_excess = { js = "margin.excessCollateralHasExcess", reason = "WASM ExcessCollateral values are plain objects; the Rust ExcessCollateral::has_excess method is a free function taking the object" }, has_shortfall = { js = "margin.excessCollateralHasShortfall", reason = "WASM ExcessCollateral values are plain objects; the Rust ExcessCollateral::has_shortfall method is a free function taking the object" } }
 
 [parity.members."finstack_quant.margin.ExposureProfile"]
 renames = { validate = { js = "margin.exposureProfileValidate", reason = "WASM ExposureProfile values are plain objects; the Rust ExposureProfile::validate method is a free function taking the object" } }

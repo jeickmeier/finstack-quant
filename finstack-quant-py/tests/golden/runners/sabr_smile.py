@@ -1,6 +1,6 @@
 """SABR closed-form smile runner.
 
-Each fixture lists SABR parameters (alpha, beta, nu, rho), forward, expiry,
+Each fixture lists SABR parameters (alpha, beta, nu, rho), quote type, forward, expiry,
 and a list of strikes with output keys; expected outputs are SABR implied
 volatilities at those strikes. The runner instantiates `SabrSmile` and
 returns the implied vol per strike key.
@@ -22,9 +22,7 @@ def run(fixture: GoldenFixture) -> dict[str, float]:
         float(body["rho"]),
         shift=float(shift) if shift is not None else None,
     )
-    quote_type = (
-        "normal" if params.beta == 0.0 else "shifted_black_lognormal" if params.is_shifted() else "black_lognormal"
-    )
+    quote_type = body["quote_type"]
     smile = SabrSmile(params, float(body["forward"]), float(body["time_to_expiry"]), quote_type)
     strikes = body["strikes"]
     keys = [entry["key"] for entry in strikes]

@@ -171,9 +171,9 @@ impl PyCovenantConsequence {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.cash_sweep")]
     #[staticmethod]
-    #[pyo3(text_signature = "(sweep_percentage)")]
-    fn cash_sweep(sweep_percentage: f64) -> Self {
-        Self::from_inner(CovenantConsequence::CashSweep { sweep_percentage })
+    #[pyo3(text_signature = "(sweep_fraction)")]
+    fn cash_sweep(sweep_fraction: f64) -> Self {
+        Self::from_inner(CovenantConsequence::CashSweep { sweep_fraction })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.block_distributions")]
@@ -207,13 +207,13 @@ impl PyCovenantConsequence {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.cash_trap")]
     #[staticmethod]
     #[pyo3(
-        signature = (*, reserve_id=None, trap_percentage=1.0),
-        text_signature = "(*, reserve_id=None, trap_percentage=1.0)"
+        signature = (*, reserve_id=None, trap_fraction=1.0),
+        text_signature = "(*, reserve_id=None, trap_fraction=1.0)"
     )]
-    fn cash_trap(reserve_id: Option<String>, trap_percentage: f64) -> Self {
+    fn cash_trap(reserve_id: Option<String>, trap_fraction: f64) -> Self {
         Self::from_inner(CovenantConsequence::CashTrap {
             reserve_id,
-            trap_percentage,
+            trap_fraction,
         })
     }
 }

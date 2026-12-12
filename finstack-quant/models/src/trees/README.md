@@ -5,9 +5,8 @@ equity binomial trees, curve-calibrated short-rate trees, a Hull-White
 trinomial tree for Bermudan swaptions, and a two-factor correlated rate/hazard
 lattice for credit-risky callables.
 
-A shared backward-induction engine drives every recombining model, and
-instrument payoff logic is decoupled from lattice evolution through the
-`TreeValuator` trait.
+Each lattice owns its backward induction. The short-rate and credit trees
+use `TreeValuator` to supply the instrument payoff and exercise policy.
 
 ## Position in the stack
 
@@ -25,16 +24,11 @@ only through the instrument pricers.
 
 | Path | Contents |
 |------|----------|
-| [`tree_framework.rs`](tree_framework.rs) | `TreeValuator`, `NodeState`, `tree_df` / `tree_rate_from_df` / `tree_to_continuous`, evolution parameters, the crate-internal recombining engine |
+| [`tree_framework.rs`](tree_framework.rs) | `TreeValuator`, `NodeState`, `tree_df` / `tree_rate_from_df` / `tree_to_continuous`, evolution parameters, exercise-boundary resolution |
 | [`binomial_tree.rs`](binomial_tree.rs) | `BinomialTree` (Leisen-Reimer) with `price_american` and the node-level `price_at_nodes` |
 | [`short_rate_tree/`](short_rate_tree/) | `ShortRateTree`: Ho-Lee, Black-Derman-Toy, Black-Karasinski |
 | [`hull_white_tree.rs`](hull_white_tree.rs) | `HullWhiteTree`: 1-factor trinomial in auxiliary x-space |
 | [`two_factor_rates_credit/`](two_factor_rates_credit/) | `RatesCreditTree`: correlated rate + hazard 2D lattice (`calibration.rs`, `sampling.rs`, `pricing.rs`) |
-
-The shared `price_recombining_tree` engine is binomial. Trinomial lattices
-(the Black-Karasinski short-rate lattice, `HullWhiteTree`, and the
-convertible-bond Tsiveriotis-Zhang engine)
-carry their own backward induction.
 
 ## The valuator trait
 
@@ -50,7 +44,7 @@ Each tree owns its lattice — state evolution and backward-induction
 orchestration — and exposes its own inherent pricing methods; there is no
 trait over the trees.
 
-| Tree | Valuator-driven entry point |
+| Tree | Pricing entry point |
 |------|-----------------------------|
 | `ShortRateTree` | `price(oas_bp, oas_compounding, &valuator)` |
 | `RatesCreditTree` | `price_with_node_coupons(oas_bp, &valuator, &node_coupons)` |
@@ -79,19 +73,21 @@ lattice is O(N³) in time and O(N²) in memory.
 ## Binomial trees
 
 `BinomialTree` is a Leisen-Reimer lattice (Peizer-Pratt inversion, O(1/N²)
-convergence, odd step counts) on the shared `price_recombining_tree` engine.
+convergence, odd step counts) with a built-in vanilla payoff.
 
 ```rust
-use finstack_quant_valuations::instruments::{OptionMarketParams, OptionType};
+use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use finstack_quant_models::trees::binomial_tree::{BinomialTree, LatticeExercise};
 
-let params = OptionMarketParams { spot: 100.0, strike: // spot
-    100.0, rate: // strike
-    0.05, volatility: // rate
-    0.20, time_to_expiry: // volatility
-    1.0, dividend_yield: // time_to_expiry
-    0.02, option_type: // dividend_yield
-    OptionType::Put };
+let params = OptionMarketParams {
+    spot: 100.0,
+    strike: 100.0,
+    rate: 0.05,
+    volatility: 0.20,
+    time_to_expiry: 1.0,
+    dividend_yield: 0.02,
+    option_type: OptionType::Put,
+};
 
 // Leisen–Reimer takes the specified positive odd count.
 let tree = BinomialTree::new(201);
@@ -287,16 +283,15 @@ Other accessors: `max_feasible_correlation(ttm)`, `rate_at_node`,
 
 ## State variables
 
-Each node hands the valuator a `NodeState`, a small `Copy` struct of typed
-fields:
+The short-rate and rates-credit trees pass a `NodeState` to the valuator.
+The equity tree handles its own vanilla payoff directly.
 
 | Field | Meaning | Set by |
 |-------|---------|--------|
-| `step` | Time-step index | every tree |
+| `step` | Time-step index | `ShortRateTree`, `RatesCreditTree` |
 | `oas_bp` | Option-adjusted spread in basis points | `ShortRateTree`, `RatesCreditTree` |
-| `spot` | Underlying asset price | `BinomialTree` |
-| `interest_rate` | Short rate | every tree (flat rate on `BinomialTree`) |
-| `hazard_rate` | Default intensity | `RatesCreditTree` |
+| `interest_rate` | Short rate | `ShortRateTree` and interior nodes of `RatesCreditTree` |
+| `hazard_rate` | Default intensity | `RatesCreditTree` interior nodes |
 | `df` | Discount factor over the interval starting at the node | `RatesCreditTree` interior nodes |
 
 The optional fields are `Option<f64>`; a tree leaves the ones it does not
@@ -334,43 +329,25 @@ types non-serializable.
 ## Verification
 
 ```bash
-# Unit tests for this module (never `cargo test` — it would run doc tests).
-cargo nextest run -p finstack-quant-valuations --lib -E 'test(/models::trees/)'
+mise run rust-test-filter -- finstack-quant-models trees::
+mise run rust-lint-crate -- finstack-quant-models
 
-# One model at a time.
-cargo nextest run -p finstack-quant-valuations --lib -E 'test(/trees::short_rate_tree/)'
-cargo nextest run -p finstack-quant-valuations --lib -E 'test(/hull_white/)'
-
-mise run rust-test
-mise run rust-lint
-
-# Criterion suite. No bench targets these lattices directly; they are exercised
-# through the instrument benches (option_pricing, bond_pricing,
-# convertible_pricing, swaption_pricing).
-mise run rust-bench
+# Dedicated lattice benchmark.
+mise run rust-bench-crate -- finstack-quant-models tree_pricing
 ```
 
 ## Adding a tree model
 
-1. Add the file (or directory) and declare it as a `pub mod` in
-   [`mod.rs`](mod.rs); its items are reached at their child path
-   (`trees::<child>::Item`), with no flat re-export.
-2. Give the tree an inherent pricing method. The shortest path is to build a `RecombiningInputs`
-   and call `price_recombining_tree(inputs)` — note it takes the struct **by
-   value**. Fields: `steps`, `time_to_maturity`, `valuator`, `prob_up`,
-   `prob_down`, and `lattice` — a `RecombiningLattice::Spot` (multiplicative
-   factors and a flat rate) or `RecombiningLattice::ShortRate` (per-node rate
-   and discount-rate closures plus `oas_bp`).
-3. Implement `TreeValuator` for the instrument: terminal payoff in
-   `value_at_maturity`, the hold-vs-exercise decision in `value_at_node`.
-4. For calibrated trees, add a `calibrate()` that stores per-node state
-   privately and inject it through the `RecombiningLattice::ShortRate`
-   closures.
-5. Add a typed `NodeState` field for any new per-node datum a valuator reads.
-6. Derive binomial evolution parameters through `EvolutionParams::equity_crr` /
-   `with_drift` where possible — they validate that the
-   risk-neutral probabilities lie in `[0, 1]` and sum to one in release builds,
-   which is the guard against silent lattice arbitrage.
+1. Declare the module in [`mod.rs`](mod.rs). Give the tree a pricing
+   method that owns its lattice geometry, node evolution and discounting.
+2. For built-in vanilla exercise, see `BinomialTree::price_at_nodes` in
+   [`binomial_tree.rs`](binomial_tree.rs). For instrument-defined payoffs,
+   follow [`ShortRateTree::price`](short_rate_tree/pricing.rs). Construct a
+   `NodeState` at each node and pass it to the valuator.
+3. Keep calibrated node state private. Test calibration against the input
+   discount curve and test the actual pricing method with a known payoff.
+4. For CRR evolution, use `EvolutionParams::equity_crr` and `with_drift`
+   to check risk-neutral probabilities.
 
 ## References
 

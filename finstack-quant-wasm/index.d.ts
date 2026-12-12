@@ -2536,7 +2536,7 @@ export interface CalibrationNamespace {
    *   - `convention` (object): CDS convention key `{ currency, doc_clause }`; `currency` is an upper-case ISO-4217 code and `doc_clause` one of `"cr14"`, `"mr14"`, `"mm14"`, `"xr14"`, `"isda_na"`, `"isda_eu"`, `"isda_as"`, `"isda_au"`, `"isda_nz"` or `"custom"`.
    *   - `pillar` (object): Maturity pillar in its serde form, a tenor `{ tenor: { count: 5, unit: "years" } }` (units `"days"`, `"weeks"`, `"months"`, `"years"`) or a date `{ date: "2029-06-20" }`.
    *   - `coupon_bp` (number): Standard running coupon in basis points (for example `100.0`).
-   *   - `upfront_pct` (number): Signed quote as a decimal fraction of notional (`0.01` is 1%).
+   *   - `upfront_fraction` (number): Signed quote as a decimal fraction of notional (`0.01` is 1%).
    *   - `upfront_basis` (string): `"clean"` before the accrued rebate, or `"actual_cash"` for booked buyer cash.
    *   - `recovery_rate` (number): Assumed recovery rate as a decimal in `[0, 1)`.
    * @returns A validated `CdsQuote` object with `type: "cds_upfront"`.
@@ -2657,6 +2657,8 @@ export interface CalibrationNamespace {
   readonly xccyQuote: typeof wasm.xccyQuote;
   /**
    * Build a validated CDS index tranche quote from its serde fields (checked with `CdsTrancheQuote::validate`).
+   * Quote strikes are original-pool fractions. A detachment of 0.07 maps to
+   * the 7.0 percent curve knot and the 700 bp scenario bucket.
    *
    * # Arguments
    *
@@ -2668,7 +2670,8 @@ export interface CalibrationNamespace {
    *
    * Throws `TypeError` for non-JSON values including nonfinite numbers, or
    * `FinstackError` with kind `validation` for malformed fields, invalid dates or
-   * conventions, or violated tranche, upfront, or coupon bounds.
+   * conventions, or violated tranche, upfront, or coupon bounds. Both shortest
+   * decimal strikes must fit Decimal and remain distinct in percentage points.
    * @param fields - Quote fields including the index and series, ISO maturity date, decimal attachment and detachment in [0, 1] with attachment below detachment, decimal upfront in [-1, 1], positive running coupon in basis points and currency/documentation convention. Specify the published index_version, ISO settlement_date, upfront_basis (clean or actual_cash), dated credit_events with exited issuer IDs, and positive fit_tolerance in PV per original tranche notional.
    */
   readonly cdsTrancheQuote: typeof wasm.cdsTrancheQuote;
@@ -2879,6 +2882,22 @@ export interface CashflowsNamespace {
    * @throws If a flow is in another currency or the sum cannot be represented (kind `validation`), or an argument does not match its wire type.
    */
   readonly aggregateCashflowsChecked: typeof wasm.aggregateCashflowsChecked;
+  /**
+   * Repay a fixed share of original principal at every coupon accrual boundary.
+   *
+   * @param fraction - Exact decimal string in `[0, 1]`. `"0.05"` means 5% per boundary regardless of its length.
+   * @returns A `percent_of_original_per_period` rule with the fraction encoded as a canonical decimal string.
+   * @throws If `fraction` is not a string (kind `invalid_type`), is malformed, exceeds decimal precision or falls outside the allowed range (kind `validation`).
+   */
+  readonly amortizationSpecPercentOfOriginalPerPeriod: typeof wasm.amortizationSpecPercentOfOriginalPerPeriod;
+  /**
+   * Repay a fixed share of the remaining principal at every coupon accrual boundary.
+   *
+   * @param fraction - Exact decimal string in `[0, 1]`. `"0.05"` means 5% per boundary regardless of its length.
+   * @returns A `percent_of_remaining_per_period` rule with the fraction encoded as a canonical decimal string.
+   * @throws If `fraction` is not a string (kind `invalid_type`), is malformed, exceeds decimal precision or falls outside the allowed range (kind `validation`).
+   */
+  readonly amortizationSpecPercentOfRemainingPerPeriod: typeof wasm.amortizationSpecPercentOfRemainingPerPeriod;
   /**
    * Convert annual conditional prepayment or default mortality to monthly mortality.
    *
@@ -4057,24 +4076,19 @@ export interface ModelsCreditLiabilityManagementNamespace {
    */
   readonly analyzeExchangeOffer: typeof wasm.analyzeExchangeOffer;
   /**
-   * Compute discount capture and leverage impact for an LME transaction.
-   *
-   * Returns an object with `lme_type`, `cost`, `notional_reduction`,
-   * `discount_capture`, `discount_capture_pct`, `remaining_holder_impact_pct`
-   * and `leverage_impact` (null unless a positive EBITDA is supplied).
-   * @param terms - `LmeTerms` object or JSON text: `lme_type` (`open_market_repurchase`, `tender_offer`, `amend_and_extend` or `dropdown`), `notional` (positive), `repurchase_price_pct` (price as a fraction of par for repurchases and tenders, the extension fee for amend-and-extend, or the transferred-asset fraction for a dropdown), `opt_acceptance_pct` (in [0, 1]) and optional `ebitda` (a positive value adds the leverage_impact block).
-   * @returns Cash cost, par retired, discount captured, holder impact, and optional leverage analysis.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if the terms are malformed or have an unknown
-   * field or structure, `notional` is non-positive or non-finite,
-   * `opt_acceptance_pct` is outside `[0, 1]`, or `repurchase_price_pct` is
-   * outside the range accepted for the selected LME type: `(0, 1.5]` for
-   * repurchases and tenders, `[0, 0.1]` for amend-and-extend, and `[0, 1]` for
-   * dropdowns.
+   * Compute discount capture and target leverage for an issuer exercise.
+   * @param terms - Tagged `LmeTerms` object or JSON text as accepted by `lmeTerms`. Supply price, fee, transfer and participation in decimal fractions and monetary amounts in one currency.
+   * @returns Cash cost and par retired in that currency, signed `discount_capture_fraction` (null without retirement), `remaining_holder_impact_fraction` (asset share transferred for dropdowns), and optional leverage multiples.
+   * @throws FinstackError for malformed or invalid terms or unrepresentable results.
    */
   readonly analyzeLme: typeof wasm.analyzeLme;
+  /**
+   * Validate and return the transaction-specific terms of an issuer exercise.
+   * @param terms - A tagged exercise or JSON text. Repurchases and tenders require a positive `purchase_price_fraction`, extensions a nonnegative `fee_fraction`. Debt exercises require positive `notional` and `participation_fraction` in [0, 1], with optional positive `ebitda` in the same currency. Dropdowns require only `asset_basis` and `transfer_fraction` in [0, 1] alongside the tag.
+   * @returns The validated terms with the selected transaction's fields. All fractions are decimals, so 0.05 represents 5%.
+   * @throws FinstackError when fields are unknown, missing, inappropriate to the transaction or outside the accepted domain.
+   */
+  readonly lmeTerms: typeof wasm.lmeTerms;
   /**
    * Minimum NPV ratio at which a tender is recommended. Twin of the Rust and
    * Python constant `TENDER_RECOMMENDATION_HURDLE`: a holder is advised to
@@ -4529,7 +4543,7 @@ export interface ModelsFactorRiskNamespace {
    * `DEFAULT_UTILIZATION_THRESHOLD` path shared with the Python binding.
    * @param positionIds - Position identifiers, one per budget row.
    * @param actualVar - Actual component VaR per position, in portfolio currency (loss-signed as the engine reports it).
-   * @param targetVarPct - Target share of portfolio VaR per position; non-empty targets must sum to one.
+   * @param targetVarShare - Target share of portfolio VaR per position; non-empty targets must sum to one.
    * @param portfolioVar - Total portfolio VaR used to convert risk-budget shares into absolute amounts.
    * @param utilizationThreshold - Optional actual-to-target risk ratio that
    *   flags a budget breach; omit for the Rust default of 1.2.
@@ -4552,14 +4566,14 @@ export interface ModelsFactorRiskNamespace {
    * `evaluate_risk_budget_from_decomposition`): reads each position's component
    * VaR and the portfolio VaR from `decomp`. Rows keep the decomposition's order.
    * @param decomp - `PositionRiskDecomposition` object or JSON, such as a `positionRiskReport` result's `decomposition`.
-   * @param targetVarPct - Target fraction of portfolio VaR in `[0, 1]` per position, aligned with `decomp.var_contributions`; non-empty targets must sum to one within 0.05.
+   * @param targetVarShare - Target fraction of portfolio VaR in `[0, 1]` per position, aligned with `decomp.var_contributions`; non-empty targets must sum to one within 0.05.
    * @param utilizationThreshold - Optional actual-to-target ratio that flags a budget breach; omit for the Rust default of 1.2.
    * @returns The `RiskBudgetResult` with each position's threshold breach status, total excess and aggregate breach flag.
    *
    * # Errors
    *
    * Throws a `TypeError` if an argument has the wrong JavaScript type, and a
-   * `validation` error if `decomp` is malformed, `targetVarPct` does not have one
+   * `validation` error if `decomp` is malformed, `targetVarShare` does not have one
    * entry per position, targets are non-finite, outside [0, 1] or do not sum to
    * one, the threshold is non-positive, or nonzero component VaR is paired with
    * zero portfolio VaR.
@@ -4908,12 +4922,10 @@ export interface ModelsLiquidityNamespace {
    * @param spreadVol - Finite non-negative volatility of the relative spread.
    * @param confidence - Confidence level strictly between 0.5 and 1.
    * @param positionValue - Finite current market value; only its magnitude is used.
-   * @returns An object containing `var`, `spread_cost`, `lvar`, and `lvar_ratio`.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if an input violates the stated finiteness,
-   * sign, or range contract, or if the result cannot be converted.
+   * @returns The base `var`, `spread_cost`, adjusted `lvar`, and `lvar_ratio`
+   * computed before rounding the amounts. The ratio is null only at zero base VaR.
+   * @throws A validation error for invalid inputs or a computation error if a
+   * requested amount or ratio overflows or a nonzero amount underflows to zero.
    */
   readonly lvarBangia: typeof wasm.lvarBangia;
   /**
@@ -5099,6 +5111,7 @@ export interface ModelsLiquidityNamespace {
  * const contract = models.optionContractParams({ spot: 100, strike: 100, rate: 0.05, dividend_yield: 0, time_to_expiry: 1, option_type: "call" });
  * const heston = models.hestonParams({ v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 });
  * const estimate = models.monteCarlo.priceHeston(contract, heston, {
+ *   time_grid: { type: "uniform", expiry: 1, num_steps: 52 },
  *   num_paths: 5000,
  *   seed: "42",
  * });
@@ -5113,7 +5126,7 @@ export interface ModelsMonteCarloNamespace {
    * Price a European Heston option by quadratic-exponential Monte Carlo.
    * @param contract - Spot and strike in quote currency, positive expiry in years, annual continuous rates, and call or put payoff.
    * @param heston - Checked opening variance, mean reversion, long-run variance, vol-of-vol and spot/variance correlation.
-   * @param settings - Optional independent path estimator count, Philox seed, uniform step count, and ISO currency. Omitted values use the registry defaults.
+   * @param settings - Required `time_grid` in years ending at expiry (uniform or explicit times from zero). Optional `num_paths` from 2 to 10,000,000 independent groups, decimal string Philox seed and ISO currency use registry defaults.
    * @returns Discounted price, standard error, confidence interval, and path counts as MoneyEstimate.
    * @throws TypeError for non-JSON inputs and FinstackError for invalid dynamics, settings, or simulated discounted payoffs.
    * @example
@@ -5122,7 +5135,7 @@ export interface ModelsMonteCarloNamespace {
    * await init();
    * const contract = models.optionContractParams({ spot: 100, strike: 100, rate: 0.03, dividend_yield: 0, time_to_expiry: 1, option_type: "call" });
    * const model = models.hestonParams({ v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 });
-   * const estimate = models.monteCarlo.priceHeston(contract, model, { num_paths: 2000, seed: "42" });
+   * const estimate = models.monteCarlo.priceHeston(contract, model, { time_grid: { type: "uniform", expiry: 1, num_steps: 52 }, num_paths: 2000, seed: "42" });
    * console.log(estimate.mean.amount, estimate.stderr);
    * ```
    */
@@ -5747,50 +5760,6 @@ export interface ModelsVolatilityNamespace {
    */
   readonly sviDurrlemanG: typeof wasm.sviDurrlemanG;
   /**
-   * Butterfly-arbitrage check on a strike by expiry volatility grid.
-   * @param expiries - Strictly increasing expiries in years, one per row of `vols`.
-   * @param strikes - Strictly increasing strike grid shared by every row.
-   * @param vols - Implied volatilities as nested rows: one `number[]` per expiry, one decimal volatility per strike.
-   * @param forwardPrices - One forward price to broadcast, or one per expiry.
-   * @param tolerance - Optional non-negative violation tolerance; omitted uses the Rust `DEFAULT_ARBITRAGE_TOLERANCE` (1e-10).
-   * @returns The `ArbitrageViolation` objects found (empty when the grid is clean).
-   *
-   * # Errors
-   *
-   * Throws a `validation` error if the grid or forwards are invalid or the
-   * tolerance is negative or non-finite.
-   */
-  readonly checkButterflyGrid: typeof wasm.checkButterflyGrid;
-  /**
-   * Calendar-spread arbitrage check on a strike by expiry volatility grid.
-   * @param expiries - Strictly increasing expiries in years, one per row of `vols`.
-   * @param strikes - Strictly increasing strike grid shared by every row.
-   * @param vols - Implied volatilities as nested rows: one `number[]` per expiry, one decimal volatility per strike.
-   * @param forwardPrices - One forward price to broadcast, or one per expiry.
-   * @param tolerance - Optional non-negative violation tolerance; omitted uses the Rust `DEFAULT_ARBITRAGE_TOLERANCE` (1e-10).
-   * @returns The `ArbitrageViolation` objects found (empty when the grid is clean).
-   *
-   * # Errors
-   *
-   * Throws a `validation` error if the grid or forwards are invalid or the
-   * tolerance is negative or non-finite.
-   */
-  readonly checkCalendarSpreadGrid: typeof wasm.checkCalendarSpreadGrid;
-  /**
-   * Local-volatility density check (Dupire denominator positivity) on a volatility grid.
-   * @param expiries - Strictly increasing expiries in years, one per row of `vols`.
-   * @param strikes - Strictly increasing strike grid shared by every row.
-   * @param vols - Implied volatilities as nested rows: one `number[]` per expiry, one decimal volatility per strike.
-   * @param forwardPrices - One forward price per expiry.
-   * @returns The `ArbitrageViolation` objects found (empty when the grid is clean).
-   *
-   * # Errors
-   *
-   * Throws a `validation` error if the grid is invalid or the forwards do not
-   * match the expiries.
-   */
-  readonly checkLocalVolDensityGrid: typeof wasm.checkLocalVolDensityGrid;
-  /**
    * Report the requested arbitrage and volatility-bound checks on a volatility surface.
    * @param surface - `core.VolSurface` handle. Forward-dependent checks require unshifted Black lognormal volatilities on a strike axis. Bounds-only checks accept all volatility quote conventions and secondary axes.
    * @param config - Rust `ArbitrageCheckConfig` as a wire object or JSON text. Omitted fields use Rust defaults.
@@ -5798,8 +5767,7 @@ export interface ModelsVolatilityNamespace {
    * enables the Black premium checks. `calendar_probe_scope` selects earlier-row clamped probes
    * or all knots from both rows inside their shared support. Missing shared support appears in
    * `calendar_coverage_gaps` and marks the calendar check incomplete when no probe breaches.
-   * The common-overlap and call-price checks require one positive
-   * finite forward per expiry. Other forward-dependent checks can broadcast one forward.
+   * Supply exactly one finite positive forward per expiry in `forward_prices` for all forward-dependent checks.
    * An optional `max_volatility` cap uses the surface’s native annualized quote units and needs no forward data. The
    * non-negative `tolerance` sets the comparison threshold. Every breach determines the native verdict.
    * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` in evaluation order, `status`, `coverage`, `calendar_coverage_gaps`, `counts_by_type`).
@@ -5813,21 +5781,6 @@ export interface ModelsVolatilityNamespace {
    * shifted-Black or tenor-axis surface.
    */
   readonly checkSurface: typeof wasm.checkSurface;
-  /**
-   * Run every static-arbitrage check on a strike by expiry volatility grid.
-   * @param expiries - Strictly increasing expiries in years, one per row of `vols`.
-   * @param strikes - Strictly increasing strike grid shared by every row.
-   * @param vols - Implied volatilities as nested rows: one `number[]` per expiry, one decimal volatility per strike.
-   * @param forwardPrices - One forward price to broadcast, or one per expiry.
-   * @param tolerance - Optional non-negative violation tolerance; omitted uses the Rust `DEFAULT_ARBITRAGE_TOLERANCE` (1e-10).
-   * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations`, `status`, `coverage`, `calendar_coverage_gaps`, `counts_by_type`).
-   *
-   * # Errors
-   *
-   * Throws a `validation` error if the grid or forwards are invalid or the
-   * tolerance is negative or non-finite.
-   */
-  readonly checkSurfaceGrid: typeof wasm.checkSurfaceGrid;
   /**
    * Interpolate a volatility surface; coordinates outside the grid are rejected.
    *
@@ -6075,7 +6028,8 @@ export interface ModelsNamespace {
    * Pass `252` for trading-day theta.
    * @returns Object `{ delta, gamma, vega, theta, rho_r, rho_q }` (snake_case keys
    * matching the Rust/Python canonical `BsGreeks` fields), or null at zero volatility or expiry. `vega` and
-   * both rho values are **per 1% move**; `theta` is **per day** under
+   * both rho values are **per percentage point** (0.01 absolute change in
+   * volatility or rate). `theta` is **per day** under
    * `thetaDaysPerYear`.
    * @throws `FinstackError` (kind `validation`) if `market` does not match `OptionMarketParams`, any input is non-finite, `spot` or `strike` is not positive, `volatility` or `time_to_expiry` is negative, `thetaDaysPerYear` is not positive, or a computed Greek is non-finite.
    *
@@ -6095,7 +6049,8 @@ export interface ModelsNamespace {
    * @param spots - Positive spot quotes. Scalar and singleton inputs broadcast. Omit to use market.spot.
    * @param strikes - Positive strikes in spot quote units. Omit to use market.strike.
    * @param thetaDaysPerYear - Positive divisor for annual theta. Omitted uses 365 calendar days.
-   * @returns One fixed-shape BsGreeks row per pair, in input order. A zero volatility or expiry returns a null row.
+   * @returns One BsGreeks row per pair, in input order. Vega and both rhos are per percentage point
+   * (0.01 absolute change). Theta is per day. A zero volatility or expiry returns a null row.
    * @throws TypeError for invalid input types or FinstackError for invalid or incompatible axes.
    */
   readonly bsGreeksMany: typeof wasm.bsGreeksMany;
@@ -6327,9 +6282,8 @@ export interface ModelsNamespace {
    * Price a European option by Heston Fourier inversion.
    * @param contract - Positive spot and strike in quote units, finite annual continuous rates, nonnegative expiry in years, and call or put payoff. A zero expiry returns intrinsic value.
    * @param heston - Checked opening variance, mean reversion, long-run variance, vol-of-vol and spot/variance correlation.
-   * @param settings - Optional integration settings with positive upper frequency u_max, positive panel count panels and Gauss–Legendre order gl_order in {2, 4, 8, 16}. Omission selects a grid using maturity and variance.
    * @returns Present value per unit of the underlying in its quote currency.
-   * @throws TypeError for non-JSON inputs and FinstackError for invalid parameters or unresolved integration.
+   * @throws TypeError for non-JSON inputs and FinstackError for invalid inputs, an unrepresentable price or a time value unresolved within 1,048,576 cumulative quadrature nodes, including deep in-the-money and out-of-the-money options.
    * @example
    * ```typescript
    * import init, { models } from "finstack-quant-wasm";
@@ -6832,7 +6786,7 @@ export interface MarginNamespace {
    *
    * Throws if `excess_collateral` is malformed.
    */
-  readonly excessCollateralExcessPercentage: typeof wasm.excessCollateralExcessPercentage;
+  readonly excessCollateralExcessFraction: typeof wasm.excessCollateralExcessFraction;
   /**
    * Whether collateral exceeds the requirement.
    * @param excessCollateral - `ExcessCollateral` (object or JSON).
@@ -7707,7 +7661,7 @@ export interface ValuationsInstrumentsNamespace {
    *   key has a unit only when Rust declares one; one the standard registry holds gets the group
    *   `"Instrument Specific"`, any other gets no group; malformed or obsolete
    *   encodings are rejected.
-   * @returns Ordered metadata records preserving original keys, decoded components, the coordinates that order them, native unit families, display groups, and bucket eligibility.
+   * @returns Ordered records with original keys, decoded components, ordering coordinates, unit, display group and bucket eligibility. Optional normalization and denominator specify the economic scale. For futures_price, by_instrument supplies the quote convention by contract type.
    * @throws Error - Throws a validation error for malformed canonical metric keys or a serialization error when conversion fails.
    * @param keys - Canonical scalar or qualified wire keys in output order. A custom key has a unit only when Rust declares one; one the standard registry holds gets the group `"Instrument Specific"`, any other gets no group; malformed or obsolete encodings are rejected.
    *
@@ -7951,7 +7905,7 @@ export interface ValuationsInstrumentsNamespace {
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
    * @param marketPricePct - Optional clean settlement quote as a percentage of CURRENT balance; omit to use the deal quote, or its model clean price when no quote is supplied.
    * @param metrics - Optional registry metric ids to value on this note; omit or pass an empty array for none.
-   * @returns Typed `TrancheMetrics` object (PV, clean/dirty price, accrued, WAL, yield, z-spread, CS01, effective duration and convexity, requested registry metrics).
+   * @returns Typed `TrancheMetrics` with native PV, accrued, WAL, yield, spreads, risk and registry metrics. Per-100 clean and dirty quotes are null without positive current face. The target quote is null when no solve was performed.
    */
   readonly trancheMetrics: typeof wasm.trancheMetrics;
   readonly Deposit: typeof wasm.Deposit;
@@ -8748,7 +8702,7 @@ export interface ValuationsNamespace {
    *
    * Twin of Python `ValuationResult.metric_units` (Rust `ValuationResult::metric_units`).
    * @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
-   * @returns Map of metric key to its unit name (for example `"currency_per_bp"`), in measure order.
+   * @returns Metric keys and units in measure order. Percent values use 5.0 for 5%. Contract marks resolve to price_points, index_points, fx_rate or currency_per_unit according to the producer.
    * @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema.
    */
   readonly valuationResultMetricUnits: typeof wasm.valuationResultMetricUnits;
@@ -8925,11 +8879,11 @@ export interface StatementsNamespace {
    *
    * # Errors
    *
-   * Rejects malformed or schema-incompatible `json`, a `sweep_percentage`
+   * Rejects malformed or schema-incompatible `json`, a `sweep_fraction`
    * outside `[0.0, 1.0]`, an empty cash measure or input expression, an empty
    * or repeated named facility, or failure to serialize the validated
    * ECF-sweep specification.
-   * @param json - Canonical JSON string for an `EcfSweepSpec`: `cash_measure` (a formula in the pool currency), `deductions` and `credits` (lists of `{type: "input", expression}`, `{type: "paid_cash_interest"}`, `{type: "paid_fees"}` or `{type: "paid_scheduled_principal"}`), `sweep_percentage` (decimal fraction in `[0, 1]`) and `facilities` (`"all_eligible"` or `{named: [...]}`).
+   * @param json - Canonical JSON string for an `EcfSweepSpec`: `cash_measure` (a formula in the pool currency), `deductions` and `credits` (lists of `{type: "input", expression}`, `{type: "paid_cash_interest"}`, `{type: "paid_fees"}` or `{type: "paid_scheduled_principal"}`), `sweep_fraction` (decimal fraction in `[0, 1]`) and `facilities` (`"all_eligible"` or `{named: [...]}`).
    * @returns Canonical ECF-sweep JSON after schema validation.
    */
   readonly validateEcfSweepSpecJson: typeof wasm.validateEcfSweepSpecJson;
@@ -9729,7 +9683,7 @@ export interface StatementsAnalyticsNamespace {
    * non-finite values, missing model nodes or periods, model-evaluation failures,
    * or failure to serialize the sensitivity result to JavaScript.
    * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
-   * @param configJson - `SensitivityConfig` object or JSON text (`mode`, `parameters`, `target_metrics`).
+   * @param configJson - `SensitivityConfig` object or JSON text (`mode`, `parameters`, `target_metrics`). Supply exactly one of `perturbations` and `pct_range` per parameter. A range requires a single cell and a nonzero `base_value` matching its evaluated level.
    * @param market - Optional market context object or JSON text with curves, fixings, and FX shared across scenarios.
    * @param asOf - Optional ISO YYYY-MM-DD capital-structure pricing date.
    * @param observationCutoff - Optional ISO YYYY-MM-DD publication cutoff date or `"full_snapshot"`.
@@ -9795,7 +9749,8 @@ export interface StatementsAnalyticsNamespace {
    *
    * Takes two float arrays (actual, forecast) and returns the serde form of
    * the Rust `ForecastMetrics` (`mae`, `mape`, `mape_effective_n`, `smape`,
-   * `rmse`, `n`). Unavailable MAPE/sMAPE values are `null`, including both
+   * `rmse`, `n`). MAPE and sMAPE use percent (`5` means 5%).
+   * Unavailable MAPE/sMAPE values are `null`, including both
    * percentage metrics for a perfect forecast of an all-zero series.
    *
    * # Errors
@@ -10031,9 +9986,9 @@ export interface StatementsAnalyticsNamespace {
    * secondary prices are provided.
    * @param results - Evaluated `StatementResult` (object or JSON) containing `cs_cashflows` and configured EBITDA/cash nodes.
    * @param model - `FinancialModelSpec` (object or JSON) defining the capital structure, payment classes, and period plan.
-   * @param spec - `RecoveryWaterfallSpec` (object or JSON) naming `summary_config`, valuation `cases`, `admin_cost_pct`, `include_cash`, `include_accrued_interest`, `revolver_default_draw`, and optional `market_prices_pct`.
+   * @param spec - `RecoveryWaterfallSpec` (object or JSON) naming `summary_config`, valuation `cases`, `admin_cost_fraction`, `include_cash`, `include_accrued_interest`, `revolver_default_draw`, and optional `market_prices_pct`.
    * @returns `RecoveryWaterfallReport` plain object with sized `claims` and per-case APR recovery `cases`.
-   * @throws Error with kind `validation` if inputs are malformed, `cases` is empty, `admin_cost_pct` is outside `[0, 1]`, or EBITDA-multiple cases lack positive LTM EBITDA.
+   * @throws Error with kind `validation` if inputs are malformed, `cases` is empty, `admin_cost_fraction` is outside `[0, 1]`, or EBITDA-multiple cases lack positive LTM EBITDA.
    */
   readonly recoveryWaterfall: typeof wasm.recoveryWaterfall;
   /**
@@ -10041,7 +9996,7 @@ export interface StatementsAnalyticsNamespace {
    *
    * Twin of Python `RecoveryWaterfallReport.to_arrow` / `to_pandas`.
    * @param report - `RecoveryWaterfallReport` plain object or JSON string returned by `recoveryWaterfall`.
-   * @returns `TableEnvelope` with columns `case`, `id`, `rank`, `payment_class`, `claim`, `recovered`, `recovery_pct`, `shortfall`, `is_fulcrum`, `attachment_multiple`, `detachment_multiple`, and `equity_cushion_before_impairment`.
+   * @returns `TableEnvelope` with columns `case`, `id`, `rank`, `payment_class`, `claim`, `recovered`, `recovery_fraction`, `shortfall`, `is_fulcrum`, `attachment_multiple`, `detachment_multiple`, and `equity_cushion_before_impairment`.
    * @throws Error with kind `validation` if `report` does not match the `RecoveryWaterfallReport` schema.
    */
   readonly recoveryWaterfallTable: typeof wasm.recoveryWaterfallTable;
@@ -10077,12 +10032,12 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly statementCovenantForecastTable: typeof wasm.statementCovenantForecastTable;
   /**
-   * Compute per-period EBITDA percentage cushions, dollar EBITDA cushions, equity cures, and debt paydowns.
+   * Compute per-period EBITDA cushions as decimal fractions, dollar EBITDA cushions, equity cures, and debt paydowns.
    *
    * Twin of Python `compute_covenant_cushions` (Rust `compute_covenant_cushions`).
    * @param assessment - `StatementCovenantAssessment` returned by `assessStatementCovenants` (object or JSON).
    * @param results - Evaluated `StatementResult` (object or JSON) holding any monetary numerator/denominator nodes referenced in `bindings`.
-   * @param bindings - Optional array of `CovenantCushionBinding` objects (`covenant_id`, optional `numerator_node`, optional `denominator_node`); omitted computes percentage cushions only.
+   * @param bindings - Optional array of `CovenantCushionBinding` objects (`covenant_id`, optional `numerator_node`, optional `denominator_node`); omitted computes fractional cushions only.
    * @returns Array of `CovenantCushionRow` objects in period and covenant order.
    * @throws Error with kind `validation` if inputs are malformed, `bindings` duplicates a covenant ID, or bound nodes have mismatched currencies.
    */
@@ -10091,7 +10046,7 @@ export interface StatementsAnalyticsNamespace {
    * Export covenant cushion rows using the Rust `CovenantCushionRow::to_table` contract.
    *
    * @param rows - Array of `CovenantCushionRow` objects returned by `computeCovenantCushions` (or JSON).
-   * @returns `TableEnvelope` with period, date, covenant_id, passed, actual_value, threshold, ebitda_cushion_pct, dollar cushion, cure, paydown, and currency columns.
+   * @returns `TableEnvelope` with period, date, covenant_id, passed, actual_value, threshold, ebitda_cushion_fraction, dollar cushion, cure, paydown, and currency columns.
    * @throws Error with kind `validation` if `rows` does not decode or table construction fails.
    */
   readonly covenantCushionsTable: typeof wasm.covenantCushionsTable;
@@ -10241,7 +10196,7 @@ export interface StatementsAnalyticsNamespace {
    * `multiple` is not a supported canonical identifier, or the computed value
    * cannot be serialized. Missing, `null` or non-finite inputs and
    * non-positive denominators return `undefined`.
-   * @param companyMetrics - Canonical `CompanyMetrics` (object or JSON), with company id and numerator and denominator inputs in the same currency where monetary.
+   * @param companyMetrics - Canonical `CompanyMetrics` (object or JSON) with company id and monetary inputs in one currency. Supply `yield_pct` in percent (`5` means 5%) and `oas_bp` in basis points.
    * @param multiple - Supported valuation multiple identifier, such as `ev_ebitda` or `pe`.
    * @returns The requested multiple, or `undefined` when inputs are missing or the denominator is not positive.
    */
@@ -10707,7 +10662,7 @@ export interface StatementsAnalyticsNamespace {
    *
    * Free-function twin of Python `CompanyMetrics.get` (Rust
    * `CompanyMetrics::get`): a canonical named field first, then a custom metric.
-   * @param companyMetrics - `CompanyMetrics` (object or JSON).
+   * @param companyMetrics - `CompanyMetrics` (object or JSON). Use percent for `yield_pct` (`5` means 5%) and basis points for `oas_bp`.
    * @param name - Canonical snake_case field (e.g. `"ebitda"`, `"leverage"`) or a key of `custom`.
    * @returns The metric value in its own units, or `undefined` when it is absent.
    *
@@ -10824,7 +10779,7 @@ export interface StatementsAnalyticsNamespace {
    *
    * Free-function twin of Python `ForecastMetrics.summary` (Rust
    * `ForecastMetrics::summary`).
-   * @param metrics - `ForecastMetrics` returned by `backtestForecast`. Pass the JSON form (non-finite values as `"nan"`) when MAPE is undefined; a plain object holding `NaN` is rejected at the boundary.
+   * @param metrics - `ForecastMetrics` returned by `backtestForecast`. MAPE and sMAPE are percentages (`5` means 5%) or `null` when unavailable.
    * @returns Text such as `"MAE: 2.00, MAPE: 1.91% (eff_n=2), sMAPE: 1.91%, RMSE: 2.00 (n=2)"`.
    *
    * # Errors
@@ -10888,10 +10843,10 @@ export interface StatementsAnalyticsNamespace {
    *
    * @param nodeId - Exact statement node identifier whose input is shocked.
    * @param period - Forecast period identifier such as `"2025Q2"`.
-   * @param baseValue - Finite reference value in the node's units (for example a monetary amount or decimal rate).
-   * @param pctRange - Finite percentage shocks, where `10` means a 10% increase and `-10` a 10% decrease.
-   * @returns `ParameterSpec` with resolved absolute `perturbations` ready for `runSensitivity`.
-   * @throws Error with kind `invalid_type` when an argument has the wrong JS type, or `validation` when `period` does not parse, `baseValue` or any shock is non-finite, or a converted shock overflows.
+   * @param baseValue - Finite, nonzero value in node units. Each run checks it against the evaluated forecast cell.
+   * @param pctRange - Nonempty relative percentage shocks. A move of `10` takes `100` to `110` and a decimal rate of `0.05` to `0.055`.
+   * @returns Single-cell `ParameterSpec` retaining `pct_range` for `runSensitivity`.
+   * @throws Error with kind `invalid_type` for a wrong JS type, or `validation` for an invalid period, zero base, empty range, non-finite input or overflow.
    */
   readonly parameterSpecWithPercentages: typeof wasm.parameterSpecWithPercentages;
   /**
@@ -10900,7 +10855,7 @@ export interface StatementsAnalyticsNamespace {
    * Twin of Python `ParameterSpec.forecast_path` (Rust `ParameterSpec::forecast_path`).
    * @param nodeId - Statement node identifier whose forecast path is shocked.
    * @param mode - Shock mode: `"absolute"`, `"additive"`, or `"multiplicative_pct"`.
-   * @param perturbations - Ordered shock values applied one scenario at a time.
+   * @param perturbations - Direct shocks in node units for absolute and additive modes (`0.01` adds one percentage point to a decimal rate in additive mode). In multiplicative mode `10` scales each level by `1.10`.
    * @returns `ParameterSpec` ready for `runSensitivity`.
    * @throws Error with kind `invalid_type` or `validation` when arguments are invalid.
    */
@@ -10911,7 +10866,7 @@ export interface StatementsAnalyticsNamespace {
    * Twin of Python `ParameterSpec.curve_parallel_bp` (Rust `ParameterSpec::curve_parallel_bp`).
    * @param curveId - Forward or discount curve identifier in `MarketContext`.
    * @param curveKind - Curve target kind: `"forward"` or `"discount"`.
-   * @param perturbations - Ordered parallel shifts in basis points (e.g. `[-100, 0, 200]`).
+   * @param perturbations - Parallel shifts in basis points. A shift of `100` adds one percentage point (`0.01` in decimal rates).
    * @returns `ParameterSpec` ready for `runSensitivity` with a `market` context.
    * @throws Error with kind `invalid_type` or `validation` when arguments are invalid.
    */
@@ -11773,7 +11728,7 @@ export interface PortfolioNamespace {
    * @param factorsJson - `FactorDefinition` array (object or JSON text); every factor must map to market data, so credit hierarchy factors need `FactorModel.computeSensitivities`.
    * @param market - `core.MarketContext` handle bumped per factor, including FX for cross-currency positions.
    * @param asOf - ISO-8601 valuation date for pricing and spot FX.
-   * @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text); omit for 1 bp / 1 % per factor type.
+   * @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). Defaults to 1 bp for rates and credit, 1% relative for equities, commodities and FX, and one absolute volatility point.
    * @returns The `SensitivityMatrixJson` object.
    *
    * # Errors
@@ -11794,7 +11749,7 @@ export interface PortfolioNamespace {
    * @param factorsJson - `FactorDefinition` array (object or JSON text) to shock, in returned profile order.
    * @param market - `core.MarketContext` handle reused by every scenario.
    * @param asOf - ISO-8601 valuation date for pricing and spot FX.
-   * @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text); omit for 1 bp / 1 % per factor type.
+   * @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). The default step is 1 in factor units. `equity_pct` also sizes commodity shocks (`5` moves `80` to `84`), while one volatility point adds `0.01` to decimal volatility.
    * @param nPoints - Odd number of grid points in `3..=1001`; omit for 5 (shifts `[-2, -1, 0, 1, 2]`).
    * @returns The `FactorPnlProfile` array.
    *

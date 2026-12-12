@@ -9,14 +9,14 @@
           "format": "double",
           "type": "number"
         },
-        "pct_of_tail_loss": {
-          "description": "Fraction of total portfolio tail loss attributable to this position.",
-          "format": "double",
-          "type": "number"
-        },
         "position_id": {
           "description": "Position identifier.",
           "type": "string"
+        },
+        "tail_loss_share": {
+          "description": "Fraction of total portfolio tail loss attributable to this position.",
+          "format": "double",
+          "type": "number"
         },
         "worst_scenario_pnl": {
           "description": "Worst single-scenario P&L for this position.",
@@ -27,7 +27,7 @@
       "required": [
         "position_id",
         "avg_tail_pnl",
-        "pct_of_tail_loss",
+        "tail_loss_share",
         "worst_scenario_pnl"
       ],
       "type": "object"

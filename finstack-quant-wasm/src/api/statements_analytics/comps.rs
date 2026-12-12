@@ -120,7 +120,7 @@ pub fn regression_fair_value(
 /// `multiple` is not a supported canonical identifier, or the computed value
 /// cannot be serialized. Missing, `null` or non-finite inputs and
 /// non-positive denominators return `undefined`.
-/// @param companyMetrics - Canonical `CompanyMetrics` (object or JSON), with company id and numerator and denominator inputs in the same currency where monetary.
+/// @param companyMetrics - Canonical `CompanyMetrics` (object or JSON) with company id and monetary inputs in one currency. Supply `yield_pct` in percent (`5` means 5%) and `oas_bp` in basis points.
 /// @param multiple - Supported valuation multiple identifier, such as `ev_ebitda` or `pe`.
 /// @returns The requested multiple, or `undefined` when inputs are missing or the denominator is not positive.
 #[wasm_bindgen(js_name = computeMultiple, unchecked_return_type = "number | undefined")]

@@ -20,7 +20,7 @@ class StressPositionEntry(_FactoryOnly):
     --------
     >>> from finstack_quant.models.factor.risk import StressPositionEntry
     >>> item = StressPositionEntry.from_json(
-    ...     '{"position_id":"P1","avg_tail_pnl":-5.0,"pct_of_tail_loss":1.0,"worst_scenario_pnl":-10.0}'
+    ...     '{"position_id":"P1","avg_tail_pnl":-5.0,"tail_loss_share":1.0,"worst_scenario_pnl":-10.0}'
     ... )
     >>> (item.position_id, item.worst_scenario_pnl)
     ('P1', -10.0)
@@ -51,9 +51,9 @@ class StressPositionEntry(_FactoryOnly):
         --------
         >>> from finstack_quant.models.factor.risk import StressPositionEntry
         >>> item = StressPositionEntry.from_json(
-        ...     '{"position_id":"P1","avg_tail_pnl":-5.0,"pct_of_tail_loss":1.0,"worst_scenario_pnl":-10.0}'
+        ...     '{"position_id":"P1","avg_tail_pnl":-5.0,"tail_loss_share":1.0,"worst_scenario_pnl":-10.0}'
         ... )
-        >>> item.pct_of_tail_loss
+        >>> item.tail_loss_share
         1.0
         """
         ...
@@ -123,7 +123,7 @@ class StressPositionEntry(_FactoryOnly):
         ...
 
     @property
-    def pct_of_tail_loss(self) -> float:
+    def tail_loss_share(self) -> float:
         """
         Share of aggregate tail loss.
 
@@ -161,7 +161,7 @@ class StressPositionEntry(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            One row with columns ``position_id``, ``avg_tail_pnl``, ``pct_of_tail_loss``, ``worst_scenario_pnl``.
+            One row with columns ``position_id``, ``avg_tail_pnl``, ``tail_loss_share``, ``worst_scenario_pnl``.
 
         Raises
         ------
@@ -177,7 +177,7 @@ class StressPositionEntry(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            One row with columns ``position_id``, ``avg_tail_pnl``, ``pct_of_tail_loss``, ``worst_scenario_pnl``.
+            One row with columns ``position_id``, ``avg_tail_pnl``, ``tail_loss_share``, ``worst_scenario_pnl``.
 
         Raises
         ------
@@ -195,7 +195,7 @@ class StressPositionEntry(_FactoryOnly):
         Returns
         -------
         polars.DataFrame
-            One row with columns ``position_id``, ``avg_tail_pnl``, ``pct_of_tail_loss``, ``worst_scenario_pnl``.
+            One row with columns ``position_id``, ``avg_tail_pnl``, ``tail_loss_share``, ``worst_scenario_pnl``.
 
         Raises
         ------
@@ -213,7 +213,7 @@ class StressPositionEntry(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            One row with columns ``position_id``, ``avg_tail_pnl``, ``pct_of_tail_loss``, ``worst_scenario_pnl``.
+            One row with columns ``position_id``, ``avg_tail_pnl``, ``tail_loss_share``, ``worst_scenario_pnl``.
 
         Raises
         ------
@@ -671,7 +671,7 @@ class StressAttribution(_FactoryOnly):
         (largest-driver-first) order.
 
         Columns: ``position_id``, ``avg_tail_pnl`` (portfolio-currency average
-        across tail scenarios; a loss is negative), ``pct_of_tail_loss``
+        across tail scenarios; a loss is negative), ``tail_loss_share``
         (**fraction**, not percentage, of total portfolio tail loss),
         ``worst_scenario_pnl``.
 
@@ -691,7 +691,7 @@ class StressAttribution(_FactoryOnly):
         """
         Export the per-position tail-loss contributions as a pandas ``DataFrame`` (lazily imports ``pandas``).
 
-        Columns: ``position_id``, ``avg_tail_pnl``, ``pct_of_tail_loss``,
+        Columns: ``position_id``, ``avg_tail_pnl``, ``tail_loss_share``,
         ``worst_scenario_pnl``.
 
         Returns

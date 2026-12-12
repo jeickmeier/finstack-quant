@@ -128,7 +128,7 @@ pub(crate) struct Hw1fRuntimeDefaults {
     pub basis_degree: usize,
 }
 
-/// Pricer defaults with default time-grid step count.
+/// Pricer defaults shared by the explicit-grid convenience routes.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ConveniencePricerDefaults {
@@ -139,8 +139,6 @@ pub(crate) struct ConveniencePricerDefaults {
     pub seed: u64,
     /// Whether parallel execution is requested by default.
     pub use_parallel: bool,
-    /// Default number of time steps for GBM convenience pricing methods.
-    pub num_steps: usize,
 }
 
 /// LSMC pricer defaults.
@@ -175,11 +173,6 @@ pub(crate) struct ConvenienceGreekDefaults {
     pub seed: u64,
     /// Default number of time steps.
     pub num_steps: usize,
-    /// Default number of time steps (and averaging dates) of the
-    /// likelihood-ratio Greeks convenience. That estimator keeps every path
-    /// in memory, so the default must satisfy
-    /// `path_dependent_pricer.num_paths x (lrm_num_steps + 1) <= 4_000_000`.
-    pub lrm_num_steps: usize,
     /// Relative spot bump used as an MC finite-difference shock (e.g. `0.01`
     /// for a 1% of spot bump). This is a Monte Carlo differentiation step, not
     /// a closed-form local Greek step and not a desk reporting shock.
@@ -243,20 +236,22 @@ fn validate_file(file: &DefaultsFile) -> Result<()> {
         "convenience.path_dependent_pricer",
         &file.convenience.path_dependent_pricer,
     )?;
-    validate_python_lsmc("convenience.lsmc", &file.convenience.lsmc)?;
-    validate_python_greeks("convenience.greeks", &file.convenience.greeks)?;
+    validate_convenience_lsmc("convenience.lsmc", &file.convenience.lsmc)?;
+    validate_convenience_greeks("convenience.greeks", &file.convenience.greeks)?;
     Ok(())
 }
 
 fn validate_convenience_pricer(label: &str, defaults: &ConveniencePricerDefaults) -> Result<()> {
-    validate_positive_usize(&format!("{label}.num_paths"), defaults.num_paths)?;
-    validate_positive_usize(&format!("{label}.num_steps"), defaults.num_steps)?;
-    let _seed = defaults.seed;
-    let _parallel = defaults.use_parallel;
+    if !(2..=super::engine::MAX_NUM_PATHS).contains(&defaults.num_paths) {
+        return Err(Error::Validation(format!(
+            "{label}.num_paths must specify 2 through {} independent estimators",
+            super::engine::MAX_NUM_PATHS
+        )));
+    }
     Ok(())
 }
 
-fn validate_python_lsmc(label: &str, defaults: &ConvenienceLsmcDefaults) -> Result<()> {
+fn validate_convenience_lsmc(label: &str, defaults: &ConvenienceLsmcDefaults) -> Result<()> {
     validate_positive_usize(&format!("{label}.num_paths"), defaults.num_paths)?;
     validate_positive_usize(&format!("{label}.basis_degree"), defaults.basis_degree)?;
     validate_positive_usize(&format!("{label}.num_steps"), defaults.num_steps)?;
@@ -265,24 +260,17 @@ fn validate_python_lsmc(label: &str, defaults: &ConvenienceLsmcDefaults) -> Resu
             "{label}.basis must not be blank"
         )));
     }
-    let _seed = defaults.seed;
-    let _parallel = defaults.use_parallel;
-    let _antithetic = defaults.antithetic;
     Ok(())
 }
 
-fn validate_python_greeks(label: &str, defaults: &ConvenienceGreekDefaults) -> Result<()> {
+fn validate_convenience_greeks(label: &str, defaults: &ConvenienceGreekDefaults) -> Result<()> {
     validate_positive_usize(&format!("{label}.num_paths"), defaults.num_paths)?;
     validate_positive_usize(&format!("{label}.num_steps"), defaults.num_steps)?;
-    validate_positive_usize(&format!("{label}.lrm_num_steps"), defaults.lrm_num_steps)?;
     finstack_quant_core::validation::validate_f64_positive(
         defaults.bump_size,
         &format!("{label}.bump_size"),
     )?;
     validate_positive_usize(&format!("{label}.chunk_size"), defaults.chunk_size)?;
-    let _seed = defaults.seed;
-    let _parallel = defaults.use_parallel;
-    let _antithetic = defaults.antithetic;
     Ok(())
 }
 

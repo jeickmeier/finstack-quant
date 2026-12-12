@@ -129,6 +129,7 @@
       "description": "Defines how an adjustment value is derived.",
       "oneOf": [
         {
+          "additionalProperties": false,
           "description": "Signed fixed amount per period, in the target's units: a scalar for a\nscalar target, money in the target's currency for a monetary one. A\nperiod of the plan that is not listed adjusts by zero; a period\noutside the plan is rejected.",
           "properties": {
             "amounts": {
@@ -150,26 +151,27 @@
           "type": "object"
         },
         {
-          "description": "Signed decimal percentage of a reference node's reported value in the\nsame period. The reference must share the target's units.",
+          "additionalProperties": false,
+          "description": "Signed decimal fraction of a reference node's reported value in the\nsame period. The reference must share the target's units.",
           "properties": {
+            "fraction": {
+              "description": "Signed decimal fraction to apply (0.05 for 5%)",
+              "format": "double",
+              "type": "number"
+            },
             "node_id": {
               "description": "Node ID to reference (e.g., \"revenue\")",
               "type": "string"
             },
-            "percentage": {
-              "description": "Signed decimal percentage to apply (0.05 for 5%)",
-              "format": "double",
-              "type": "number"
-            },
             "type": {
-              "const": "percentage_of_node",
+              "const": "fraction_of_node",
               "type": "string"
             }
           },
           "required": [
             "type",
             "node_id",
-            "percentage"
+            "fraction"
           ],
           "type": "object"
         }
@@ -1118,9 +1120,9 @@
           "id": "run_rate_synergies",
           "name": "Run-rate cost synergies",
           "value": {
+            "fraction": 0.02,
             "node_id": "revenue",
-            "percentage": 0.02,
-            "type": "percentage_of_node"
+            "type": "fraction_of_node"
           }
         }
       ],

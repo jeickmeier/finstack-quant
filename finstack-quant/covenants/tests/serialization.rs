@@ -81,12 +81,26 @@ fn covenant_type_all_variants_roundtrip() {
 }
 
 #[test]
+fn cash_consequences_reject_percentage_keys_including_defaulted_traps() {
+    for (variant, key, stale) in [
+        ("cash_trap", "trap_fraction", "trap_percentage"),
+        ("cash_sweep", "sweep_fraction", "sweep_percentage"),
+    ] {
+        let wire = serde_json::json!({(variant): {(key): 0.05}});
+        let value: CovenantConsequence = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(value).unwrap(), wire);
+        let retired = serde_json::json!({(variant): {(stale): 0.05}});
+        assert!(serde_json::from_value::<CovenantConsequence>(retired).is_err());
+    }
+}
+
+#[test]
 fn covenant_consequence_all_variants_roundtrip() {
     let variants = vec![
         CovenantConsequence::Default,
         CovenantConsequence::RateIncrease { bp_increase: 150.0 },
         CovenantConsequence::CashSweep {
-            sweep_percentage: 0.75,
+            sweep_fraction: 0.75,
         },
         CovenantConsequence::BlockDistributions,
         CovenantConsequence::RequireCollateral {

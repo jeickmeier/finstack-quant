@@ -243,6 +243,22 @@ impl OperationSpec {
             } => {
                 check_id(surface_id.as_str(), "surface_id")?;
                 check_corr_delta(*points, "points")?;
+                if let OperationSpec::BaseCorrBucketPts {
+                    detachment_bp: Some(buckets),
+                    ..
+                } = self
+                {
+                    let mut seen = finstack_quant_core::FxHashSet::default();
+                    for &bp in buckets {
+                        finstack_quant_core::types::TrancheStrike::from_bp(bp)
+                            .map_err(map_core_validation)?;
+                        if !seen.insert(bp) {
+                            return Err(crate::error::Error::Validation(format!(
+                                "duplicate detachment_bp coordinate {bp}"
+                            )));
+                        }
+                    }
+                }
             }
             OperationSpec::VolSurfaceParallelPct {
                 vol_surface_id,

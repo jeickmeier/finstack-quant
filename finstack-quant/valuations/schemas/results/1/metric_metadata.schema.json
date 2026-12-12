@@ -1,5 +1,41 @@
 {
   "$defs": {
+    "MetricConvention": {
+      "additionalProperties": false,
+      "description": "Economic interpretation owned by a metric calculator, independent of\nwhether its output can be sized or aggregated in a portfolio.",
+      "properties": {
+        "denominator": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MetricDenominator"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Economic base used in normalization, if applicable."
+        },
+        "normalization": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MetricNormalization"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Scale of a declared amount, quote or normalized ratio."
+        },
+        "unit": {
+          "$ref": "#/$defs/MetricUnit",
+          "description": "Native unit before any reporting conversion."
+        }
+      },
+      "required": [
+        "unit"
+      ],
+      "type": "object"
+    },
     "MetricCoordinate": {
       "additionalProperties": false,
       "description": "Where one coordinate label sits on its axis.\n\nA host sorts by `group` and then by `value`, so maturity and strike order\nis not recovered by parsing label text.",
@@ -21,6 +57,116 @@
         "group"
       ],
       "type": "object"
+    },
+    "MetricDenominator": {
+      "description": "Quantity or reference level underlying a normalized metric.",
+      "oneOf": [
+        {
+          "const": "current_face",
+          "description": "Outstanding principal at the valuation date.",
+          "type": "string"
+        },
+        {
+          "const": "contract_face",
+          "description": "Face value specified by the listed bond contract.",
+          "type": "string"
+        },
+        {
+          "const": "rate_index",
+          "description": "Rate index convention of 100 minus the adjusted rate in percent.",
+          "type": "string"
+        },
+        {
+          "const": "equity_underlying",
+          "description": "Single stock or equity index quoted by the contract.",
+          "type": "string"
+        },
+        {
+          "const": "total_return_index",
+          "description": "Exchange total-return clearing index.",
+          "type": "string"
+        },
+        {
+          "const": "base_currency",
+          "description": "One unit of the FX pair's base currency.",
+          "type": "string"
+        },
+        {
+          "const": "commodity_unit",
+          "description": "One exchange-quoted commodity or price-index unit.",
+          "type": "string"
+        },
+        {
+          "const": "pool_balance",
+          "description": "Current balance of the receivables pool.",
+          "type": "string"
+        },
+        {
+          "const": "collateral_value",
+          "description": "Current collateral including funded accounts and claims.",
+          "type": "string"
+        },
+        {
+          "const": "short_rate_sigma",
+          "description": "Absolute 0.01 change in short-rate model sigma.",
+          "type": "string"
+        },
+        {
+          "const": "market_volatility",
+          "description": "Absolute 0.01 change in market volatility.",
+          "type": "string"
+        },
+        {
+          "const": "annualized_variance",
+          "description": "One unit of annualized variance in squared decimal returns.",
+          "type": "string"
+        },
+        {
+          "const": "no_default_pv",
+          "description": "Present value of the no-default benchmark.",
+          "type": "string"
+        },
+        {
+          "const": "initial_face",
+          "description": "Principal at issuance.",
+          "type": "string"
+        }
+      ]
+    },
+    "MetricNormalization": {
+      "description": "Scale of the value relative to its denominator. A quote or fraction\nremains unchanged when a portfolio sizes the holding.",
+      "oneOf": [
+        {
+          "const": "amount",
+          "description": "Full instrument amount in the stated currency.",
+          "type": "string"
+        },
+        {
+          "const": "fraction",
+          "description": "Ratio on the unit scale (0.05 is 5%).",
+          "type": "string"
+        },
+        {
+          "const": "per_hundred",
+          "description": "Ratio or quote scaled to a base of 100 (5.0 is 5%).",
+          "type": "string"
+        },
+        {
+          "const": "per_unit",
+          "description": "Quote per single unit of its denominator.",
+          "type": "string"
+        },
+        {
+          "const": "per_vol_point",
+          "description": "Value change for one absolute point of the specified volatility.",
+          "type": "string"
+        },
+        {
+          "const": "index_level",
+          "description": "Index level quoted by the exchange.",
+          "type": "string"
+        }
+      ]
     },
     "MetricUnit": {
       "description": "Unit family of a metric value.\n\nThe classification follows the unit documented on each `MetricId`\nconstant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are\nreported as [`MetricUnit::Currency`]: the value is a currency amount and\nthe bump is part of the metric's definition, not of its unit.",
@@ -48,6 +194,26 @@
         {
           "const": "percent",
           "description": "Percent or percentage-point value (`5.0` = 5%), such as a price quoted\nas a percentage of par.",
+          "type": "string"
+        },
+        {
+          "const": "price_points",
+          "description": "Exchange price points in the underlying quote convention.",
+          "type": "string"
+        },
+        {
+          "const": "index_points",
+          "description": "Exchange index points, including rate indices quoted as 100 minus rate.",
+          "type": "string"
+        },
+        {
+          "const": "fx_rate",
+          "description": "Quote currency per one unit of base currency.",
+          "type": "string"
+        },
+        {
+          "const": "currency_per_unit",
+          "description": "Currency for one unit of a quoted commodity or price index.",
           "type": "string"
         },
         {
@@ -95,6 +261,13 @@
       "description": "Whether this is a DV01/CS01 bucket with nonempty identifier and bucket coordinates.",
       "type": "boolean"
     },
+    "by_instrument": {
+      "additionalProperties": {
+        "$ref": "#/$defs/MetricConvention"
+      },
+      "description": "Producer-specific conventions keyed by canonical instrument type.",
+      "type": "object"
+    },
     "components": {
       "description": "Decoded coordinate labels in original order; empty for scalar metrics.",
       "items": {
@@ -108,6 +281,17 @@
         "$ref": "#/$defs/MetricCoordinate"
       },
       "type": "array"
+    },
+    "denominator": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MetricDenominator"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Reference quantity for the quote, ratio or sensitivity."
     },
     "group": {
       "description": "Native display group, the same name [`metrics_for_instrument`] lists the\nbase metric under; absent for a base metric the standard registry does\nnot hold.",
@@ -123,6 +307,17 @@
     "metric": {
       "description": "Base metric name without composite coordinates.",
       "type": "string"
+    },
+    "normalization": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MetricNormalization"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Scale applied to the economic denominator, when one is declared."
     },
     "unit": {
       "$ref": "#/$defs/MetricUnit",

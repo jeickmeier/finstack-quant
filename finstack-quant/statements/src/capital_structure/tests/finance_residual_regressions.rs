@@ -45,7 +45,9 @@ fn model_preserves_economic_amortization_across_quarter_end_with_optional_sweep(
     loan.day_count = DayCount::Act365F;
     loan.business_day_convention = BusinessDayConvention::Following;
     loan.calendar_id = Some("weekends_only".into());
-    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.10 };
+    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+        fraction: Decimal::new(1, 1),
+    };
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(issue)
         .knots([(0.0, 1.0), (2.0, 0.9)])
@@ -124,7 +126,7 @@ fn model_preserves_economic_amortization_across_quarter_end_with_optional_sweep(
                         crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
                     ],
                     credits: Vec::new(),
-                    sweep_percentage: 0.5,
+                    sweep_fraction: 0.5,
                     facilities: crate::capital_structure::FacilitySelection::Named(vec![
                         INSTRUMENT.into(),
                     ]),
@@ -261,7 +263,9 @@ fn loan_funded_inside_the_model_repays_its_face_once() {
         loan.stub = StubKind::ShortFront;
         loan.business_day_convention = BusinessDayConvention::Following;
         loan.calendar_id = Some("weekends_only".into());
-        loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.10 };
+        loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+            fraction: Decimal::new(1, 1),
+        };
         let schedule = loan
             .raw_cashflow_schedule(&market, as_of)
             .expect("loan cashflows");
@@ -846,7 +850,9 @@ fn arrears_and_a_later_sweep_repay_the_face_once() {
     loan.day_count = DayCount::Act365F;
     loan.business_day_convention = BusinessDayConvention::Following;
     loan.calendar_id = Some("weekends_only".into());
-    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.10 };
+    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+        fraction: Decimal::new(1, 1),
+    };
     // No cash in the second quarter, when the 30 June installment falls due;
     // a sweep of 20 in the third.
     let result = evaluate_2025_with(
@@ -1208,7 +1214,7 @@ fn a_lagged_sweep_is_paid_when_due_and_its_arrears_are_carried() {
             cash_measure: "request".into(),
             deductions: Vec::new(),
             credits: Vec::new(),
-            sweep_percentage: 0.5,
+            sweep_fraction: 0.5,
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: Some(45),
             step_down: None,
@@ -1307,7 +1313,9 @@ fn the_cash_and_debt_bridge_reconciles_across_periods() {
     loan.issue_date = date!(2024 - 12 - 31);
     loan.maturity = date!(2025 - 12 - 31);
     loan.rate = RateSpec::Fixed { rate: 0.10 };
-    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.10 };
+    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+        fraction: Decimal::new(1, 1),
+    };
     let evaluate = || {
         evaluate_2025_with(
             "2025Q1..2025Q4",

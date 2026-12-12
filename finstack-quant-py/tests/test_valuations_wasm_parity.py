@@ -524,6 +524,8 @@ def build_cases() -> dict[str, Any]:
         "config": _json(config),
         "clean_price_pct": merton_result.clean_price_pct,
         "expected_loss": merton_result.expected_loss,
+        "expected_shortfall_95": merton_result.expected_shortfall_95,
+        "path_pv_dispersion_fraction": merton_result.path_pv_dispersion_fraction,
         "num_paths": merton_result.num_paths,
         "default_rate": merton_result.path_statistics.default_rate,
         "calibrated_config": json.loads(

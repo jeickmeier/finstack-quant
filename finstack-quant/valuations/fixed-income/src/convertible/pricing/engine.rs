@@ -345,11 +345,11 @@ pub(super) fn spot_bump_prices(
     market: &MarketContext,
     inputs: &PricingInputs,
     spot: f64,
-    bump_pct: f64,
+    bump_fraction: f64,
     as_of: Date,
     model: ConvertibleModel,
 ) -> Result<Option<SpotBumpPrices>> {
-    let spot_bump = bump_pct * spot;
+    let spot_bump = bump_fraction * spot;
     if spot_bump <= 0.0 {
         return Ok(None);
     }
@@ -757,7 +757,7 @@ pub(crate) fn calculate_convertible_greeks_with_model(
             )));
         }
     }
-    let bump_pct = bumps.spot_bump_decimal;
+    let bump_fraction = bumps.spot_bump_decimal;
 
     // Resolve market data and compute base price in one pass.
     // The base price is computed inline to avoid a second prepare_for_pricing call
@@ -775,9 +775,15 @@ pub(crate) fn calculate_convertible_greeks_with_model(
     };
 
     // ---- Delta & Gamma: bump equity spot (central differences) ----
-    if let Some(bump) =
-        spot_bump_prices(bond, market, &inputs, inputs.spot, bump_pct, as_of, model)?
-    {
+    if let Some(bump) = spot_bump_prices(
+        bond,
+        market,
+        &inputs,
+        inputs.spot,
+        bump_fraction,
+        as_of,
+        model,
+    )? {
         greeks.delta = bump.delta();
         greeks.gamma = (bump.price_up - 2.0 * greeks.price + bump.price_down)
             / (bump.spot_bump * bump.spot_bump);

@@ -339,6 +339,29 @@ test('rating-factor tables come from the Rust registry', () => {
   );
 });
 
+test('optimal toggle validates both object and text inputs on load', () => {
+  const model = credit.ToggleExerciseModel.optimal(1, 0, -0.01, 1);
+  try {
+    for (const [field, value] of [
+      ['nested_paths', 0],
+      ['asset_vol', -0.1],
+      ['horizon', 0],
+      ['horizon', -1],
+    ]) {
+      const wire = JSON.parse(model.toJson());
+      wire.optimal_exercise[field] = value;
+      for (const input of [wire, JSON.stringify(wire)]) {
+        assert.throws(
+          () => credit.ToggleExerciseModel.fromJson(input),
+          (e) => e.kind === 'validation' && e.message.includes(field)
+        );
+      }
+    }
+  } finally {
+    model.free();
+  }
+});
+
 test('optimal toggle wire rejects the removed equity discount rate', () => {
   const model = credit.ToggleExerciseModel.optimal(100, 0.3, 0.03, 1);
   try {

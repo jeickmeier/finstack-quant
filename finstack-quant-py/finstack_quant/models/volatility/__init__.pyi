@@ -24,11 +24,7 @@ from finstack_quant.core.market_data import FxDeltaVolSurface, VolCube, VolCubeE
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.volatility._volatility_arbitrage import (
     ArbitrageReport as ArbitrageReport,
-    check_butterfly_grid as check_butterfly_grid,
-    check_calendar_spread_grid as check_calendar_spread_grid,
-    check_local_vol_density_grid as check_local_vol_density_grid,
     check_surface as check_surface,
-    check_surface_grid as check_surface_grid,
 )
 
 __all__ = [
@@ -40,11 +36,7 @@ __all__ = [
     "SabrSmile",
     "SviParams",
     "calibrate_svi",
-    "check_butterfly_grid",
-    "check_calendar_spread_grid",
-    "check_local_vol_density_grid",
     "check_surface",
-    "check_surface_grid",
     "convert_atm_volatility",
     "delta_to_strike",
     "get_cube_expiry_slice_vol",
@@ -426,12 +418,12 @@ class SabrParameters:
 
     def is_shifted(self) -> bool:
         """
-        ``True`` when parameters include a non-zero shift (negative-rate support).
+        ``True`` when parameters include a displacement, including explicit zero.
 
         Returns
         -------
         bool
-            ``True`` if a non-zero shift is present.
+            ``True`` if a displacement is present, including explicit zero.
 
         Notes
         -----
@@ -767,8 +759,8 @@ class SabrSmile:
         Returns
         -------
         ArrowTable
-            Columns ``strike``, ``vol`` (decimal Black vol, or absolute normal
-            vol when ``beta == 0``), and ``log_moneyness``.
+            Columns ``strike``, ``vol`` (relative decimal for Black or
+            absolute forward units for Normal, as selected by ``quote_type``), and ``log_moneyness``.
 
         Raises
         ------
@@ -790,8 +782,8 @@ class SabrSmile:
         Returns
         -------
         pandas.DataFrame
-            Columns ``strike``, ``vol`` (decimal Black vol, or absolute normal
-            vol when ``beta == 0``) and ``log_moneyness``
+            Columns ``strike``, ``vol`` (relative decimal for Black or
+            absolute forward units for Normal, as selected by ``quote_type``) and ``log_moneyness``
             (``ln((K + s) / (F + s))`` with the SABR shift ``s``, ``0`` when
             unshifted, computed in Rust; ``NaN`` when a shifted rate is not
             positive).
@@ -1227,36 +1219,34 @@ class SabrCalibrator:
         """
         ...
 
-    def with_shift(self, shift: float | str | None) -> SabrCalibrator:
+    def with_shift(self, shift: float | None) -> SabrCalibrator:
         """
-        Return a copy with an overridden displacement policy.
+        Return a copy with the specified model displacement.
 
         Parameters
         ----------
-        shift : float | str | None
-            ``None`` fits the quotes as-is; a float is a fixed additive shift in
-            the forward's units (decimal rate or price); ``"auto"`` picks the
-            smallest standardized shift (1-4%) that leaves 10bp of headroom above
-            the most negative forward or strike, or none when every input is
-            non-negative. The shift used is stored on the fitted
-            :class:`SabrParameters`.
+        shift : float | None
+            Finite signed displacement in the forward's units, or ``None`` to clear it.
+            Shifted Black requires a number, including explicit zero. Black requires
+            no displacement. Normal accepts either.
 
         Returns
         -------
         SabrCalibrator
-            New calibrator instance sharing other settings.
+            New calibrator retaining the other settings.
 
         Raises
         ------
+        TypeError
+            If ``shift`` is a boolean, a string, or another nonnumeric value.
         ValueError
-            If ``shift`` is neither ``None``, a float, nor ``"auto"`` (a
-            ``bool`` is rejected rather than read as a 0/1 shift).
+            If the displacement is non-finite.
 
         Examples
         --------
         >>> from finstack_quant.models.volatility import SabrCalibrator
-        >>> "shift='auto'" in repr(SabrCalibrator().with_shift("auto"))
-        True
+        >>> SabrCalibrator().with_shift(0.02).shift
+        0.02
         """
         ...
 
@@ -1267,7 +1257,7 @@ class SabrCalibrator:
         Parameters
         ----------
         atm_pinning : bool
-            When ``True``, ``alpha`` is solved analytically so the model
+            When ``True``, ``alpha`` is solved numerically so the model
             reproduces the ATM volatility interpolated from the quotes exactly,
             and only ``nu`` and ``rho`` are fitted to the smile.
 
@@ -1317,15 +1307,14 @@ class SabrCalibrator:
         ...
 
     @property
-    def shift(self) -> float | str | None:
+    def shift(self) -> float | None:
         """
-        Displacement policy applied before fitting.
+        Signed displacement applied to the model before fitting.
 
         Returns
         -------
-        float | str | None
-            ``None`` (no shift), a fixed shift in the forward's units, or
-            ``"auto"`` — the same forms :meth:`with_shift` accepts.
+        float | None
+            Displacement in the forward's units, including explicit zero, or ``None`` if absent.
 
         Notes
         -----

@@ -48,7 +48,7 @@
     },
     "forward_prices": {
       "default": null,
-      "description": "Optional per-expiry forward prices used by butterfly, calendar, and\nlocal-vol density checks.\n\nRequired for forward-dependent checks. Use one positive finite forward\nper expiry for call-price or overlap calendar checks. Other checks may\nbroadcast one forward to every expiry.",
+      "description": "One finite positive forward per expiry in surface order, in the strike's units.\nMay be omitted only when checking volatility bounds alone.",
       "items": {
         "format": "double",
         "type": "number"

@@ -33,8 +33,8 @@ bachelier_price_with_annuity}`.
 | [`implied.rs`](implied.rs) | `implied_vol_black`, `implied_vol_bachelier` (private, re-exported flat) |
 | [`convert.rs`](convert.rs) | `VolatilityConvention` and `convert_atm_volatility` (private, re-exported flat) |
 | [`dupire.rs`](dupire.rs) | Crate-private Dupire kernel shared by `local_vol` and the arbitrage density check |
-| [`sabr/`](sabr/) | `volatility::sabr::{SabrParameters, SabrCalibrator, SabrShift, SabrSmile, ...}`; children private |
-| [`arbitrage/`](arbitrage/) | `volatility::arbitrage::{check_surface, ButterflyCheck, ArbitrageReport, ...}`; children private |
+| [`sabr/`](sabr/) | `volatility::sabr::{SabrParameters, SabrCalibrator, SabrSmile, ...}`; children private |
+| [`arbitrage/`](arbitrage/) | `volatility::arbitrage::{check_surface, ArbitrageCheckConfig, ArbitrageReport, ...}`; children private |
 | [`heston.rs`](heston.rs), [`rough_heston.rs`](rough_heston.rs), [`local_vol.rs`](local_vol.rs), [`svi.rs`](svi.rs), [`variance_replication.rs`](variance_replication.rs) | Public submodules: stochastic/local volatility engines, fitting and variance replication |
 
 Every item has exactly one public path: items of a private child are reached
@@ -141,12 +141,11 @@ units) defines one:
 - `ν > 1.0`: extreme vol-of-vol.
 - Strikes 3+ standard deviations from ATM.
 
-β is snapped to exactly 0 or 1 within `BETA_SNAP_TOL` so the dedicated normal
-and lognormal branches engage and `powf` with a near-zero exponent is avoided.
+The expansion uses the supplied β without rounding near either endpoint.
 Near ATM the χ(z) ratio blends between a Taylor series and the exact form via a
 Hermite smoothstep, which keeps Greeks continuous. `implied_vol`
 validates inputs up front (positive expiry, positive effective forward and
-strike after any shift) and returns `Result<f64>`. `implied_vol_lognormal` and
+strike after any shift except for Normal quotes with β = 0) and returns `Result<f64>`. `implied_vol_lognormal` and
 `implied_vol_normal` evaluate one convention explicitly.
 
 ### `SabrCalibrator`
@@ -159,8 +158,8 @@ Levenberg-Marquardt on normalized vega-weighted squared relative quote errors ov
 | `new()` | tolerance 1e-4, max 2000 iterations |
 | `high_precision()` | tolerance 1e-8, max 200 iterations (Bloomberg VCUB territory) |
 | `with_tolerance` / `with_max_iterations` | Fluent overrides |
-| `with_shift(SabrShift)` | `None`, `Fixed(s)` for an explicit displacement, or `Auto` to pick a standardized shift when the forward or a strike is negative |
-| `with_atm_pinning(bool)` | Solves α analytically for an exact ATM match, then fits ν and ρ only |
+| `with_shift(Option<f64>)` | A signed displacement in forward units. Black requires `None`, shifted Black requires `Some(s)` including explicit zero, and Normal accepts either |
+| `with_atm_pinning(bool)` | Solves α numerically for an exact ATM match, then fits ν and ρ only |
 | `calibrate(F, &strikes, &vols, T, β, quote_type)` | LM under the configured shift/pinning settings, returning `SabrCalibrationOutcome` with parameters and solver statistics |
 
 The solve uses log(alpha), ensuring positive alpha without a quote-scale-dependent
@@ -180,16 +179,13 @@ outside this budget fails, including stalled and iteration-limited solves.
 | `implied_vol(strike)` | `-> Result<f64>`; one strike |
 | `generate_smile(&strikes)` | `-> Result<Vec<f64>>` |
 | `strike_from_delta(delta, is_call)` | Delta-to-strike inversion |
-| `validate_no_arbitrage(&strikes, r)` | `-> Result<ArbitrageReport>` |
+| `validate_no_arbitrage(&strikes, price_abs_tol)` | `-> Result<ArbitrageReport>` |
 | `repair_arbitrage(&strikes, price_abs_tol, max_abs_reduction)` | Down-only convex premium repair |
 
-`ArbitrageReport` carries a pass verdict, violations, and counts by type and
-severity. Smile violations have magnitudes in discounted premium units. The
-rate `r` discounts the forward-based call prices, with carry already included
-in the smile's forward.
-
-`SabrShift` parses the host keyword `"auto"` (`FromStr`) and displays as
-`none` / the fixed value / `auto`.
+`ArbitrageReport` carries a verdict, probe coverage, violations and counts by
+type. Smile price checks use an absolute tolerance in unit-forward premium.
+For a core volatility surface, use `arbitrage::check_surface` with one finite
+positive forward per expiry in surface order. Bounds-only checks need no forwards.
 
 ## Model ownership
 
@@ -249,7 +245,7 @@ let fitted = SabrCalibrator::high_precision()
 
 let smile = SabrSmile::new(fitted.parameters, 0.03, 1.0, quote_type);
 let vols = smile.generate_smile(&strikes)?;
-let report = smile.validate_no_arbitrage(&strikes, 0.03)?;
+let report = smile.validate_no_arbitrage(&strikes, 1e-8)?;
 if !report.passed {
     let _repaired = smile.repair_arbitrage(&strikes, 1e-8, 0.01)?;
 }
@@ -277,7 +273,7 @@ The SABR classes keep their Rust names on both hosts:
 **Python** — `finstack_quant.models.volatility`: `SabrParameters`,
 `SabrSmile`, `SabrCalibrator`. `SabrCalibrator` exposes `calibrate`, taking
 `(forward, strikes, market_vols, t, beta, quote_type)` with an explicit market quote convention, plus
-`high_precision()`, `with_tolerance()`, `with_shift(None | float | "auto")`
+`high_precision()`, `with_tolerance()`, `with_shift(None | float)`
 and `with_atm_pinning(bool)`.
 
 **WASM** — `models.volatility` namespace: `SabrParameters`, `SabrSmile`,

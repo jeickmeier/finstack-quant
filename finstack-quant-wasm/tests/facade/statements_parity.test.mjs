@@ -70,7 +70,7 @@ test('statements matches the cross-host golden', () => {
   const synergy = {
     id: 'synergy',
     name: 'Synergies',
-    value: { type: 'percentage_of_node', node_id: 'revenue', percentage: 0.1 },
+    value: { type: 'fraction_of_node', node_id: 'revenue', fraction: 0.1 },
   };
   let extended = { target_node: 'profit', output_node: 'adjusted_profit', adjustments: [] };
   extended = statements.normalizationConfigAddAdjustment(extended, oneOff);
@@ -541,7 +541,7 @@ test('statement spec predicates and ordered cashflow properties are Rust twins',
   assert.equal(statements.waterfallSpecHasPikToggle(spec), false);
   const ecf_sweep = {
     cash_measure: 'cash',
-    sweep_percentage: 0.5,
+    sweep_fraction: 0.5,
     facilities: 'all_eligible',
   };
   const pik_toggle = {

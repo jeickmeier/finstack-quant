@@ -11,11 +11,24 @@ from finstack_quant.models.correlation import (
     CorrelatedBernoulli,
     LatentFactorSpec,
     LatentMultiFactor,
+    PortfolioLossResult,
     cholesky_correlation,
     correlation_bounds,
     nearest_correlation,
     validate_correlation_matrix,
 )
+
+
+def test_tranche_percentage_points_and_amount_boundaries() -> None:
+    result = PortfolioLossResult.from_losses([30_000.0], 0.99)
+    equity = result.tranche_loss_statistics(0.0, 3.0, 1_000_000.0)
+    assert equity.detachment == 0.03
+    assert equity.tranche_notional == 30_000.0
+    assert equity.prob_full_writedown == 1.0
+    with pytest.raises(ValueError, match="pool"):
+        result.tranche_loss_statistics(0.0, 3.0, 29_999.0)
+    below = PortfolioLossResult.from_losses([0.03], 0.99)
+    assert below.tranche_loss_statistics(0.0, 3.0, 1.0).prob_full_writedown == 0.0
 
 
 class TestCopulaSpec:

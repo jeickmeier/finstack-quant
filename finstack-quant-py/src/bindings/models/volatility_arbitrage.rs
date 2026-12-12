@@ -1,12 +1,7 @@
 //! Python bindings for `finstack_quant_models::volatility::arbitrage`.
 //!
-//! Exposes a function-based API for model-free volatility surface arbitrage
-//! detection. `check_surface` runs the suite on a core `VolSurface` with the
-//! serde form of the Rust `ArbitrageCheckConfig`; the `*_grid` functions build
-//! the surface internally from flat arrays so callers can work directly with
-//! numpy-friendly inputs. The per-check functions return the serde rows of the
-//! Rust `ArbitrageViolation`; `check_surface` and `check_surface_grid` return
-//! a typed `ArbitrageReport`.
+//! `check_surface` runs the selected probes on a core `VolSurface` with
+//! the Rust `ArbitrageCheckConfig` wire form and returns an `ArbitrageReport`.
 
 use crate::bindings::core::market_data::curves::PyVolSurface;
 use crate::bindings::core::table::PyArrowTable;
@@ -21,8 +16,6 @@ use finstack_quant_models::volatility::arbitrage::{
 };
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
-
-use crate::bindings::json_bridge::serde_to_py;
 
 #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "ArbitrageReport")]
 #[pyclass(
@@ -76,100 +69,6 @@ wire_methods!(
     module = "finstack_quant.models.volatility._volatility_arbitrage"
 );
 
-#[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "check_butterfly_grid")]
-#[pyfunction]
-#[pyo3(signature = (expiries, strikes, vols, forward_prices, tolerance = model_arbitrage::DEFAULT_ARBITRAGE_TOLERANCE))]
-#[pyo3(text_signature = "(expiries, strikes, vols, forward_prices, tolerance=1e-10)")]
-fn check_butterfly_grid<'py>(
-    py: Python<'py>,
-    expiries: Vec<f64>,
-    strikes: Vec<f64>,
-    vols: Vec<Vec<f64>>,
-    forward_prices: Vec<f64>,
-    tolerance: f64,
-) -> PyResult<Bound<'py, PyAny>> {
-    let violations = py
-        .detach(|| {
-            model_arbitrage::check_butterfly_grid(
-                &expiries,
-                &strikes,
-                &vols,
-                forward_prices,
-                tolerance,
-            )
-        })
-        .map_err(core_to_py)?;
-    serde_to_py(py, &violations)
-}
-
-#[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "check_calendar_spread_grid")]
-#[pyfunction]
-#[pyo3(signature = (expiries, strikes, vols, forward_prices, tolerance = model_arbitrage::DEFAULT_ARBITRAGE_TOLERANCE))]
-#[pyo3(text_signature = "(expiries, strikes, vols, forward_prices, tolerance=1e-10)")]
-fn check_calendar_spread_grid<'py>(
-    py: Python<'py>,
-    expiries: Vec<f64>,
-    strikes: Vec<f64>,
-    vols: Vec<Vec<f64>>,
-    forward_prices: Vec<f64>,
-    tolerance: f64,
-) -> PyResult<Bound<'py, PyAny>> {
-    let violations = py
-        .detach(|| {
-            model_arbitrage::check_calendar_spread_grid(
-                &expiries,
-                &strikes,
-                &vols,
-                forward_prices,
-                tolerance,
-            )
-        })
-        .map_err(core_to_py)?;
-    serde_to_py(py, &violations)
-}
-
-#[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "check_local_vol_density_grid")]
-#[pyfunction]
-#[pyo3(signature = (expiries, strikes, vols, forward_prices))]
-fn check_local_vol_density_grid<'py>(
-    py: Python<'py>,
-    expiries: Vec<f64>,
-    strikes: Vec<f64>,
-    vols: Vec<Vec<f64>>,
-    forward_prices: Vec<f64>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let violations = py
-        .detach(|| {
-            model_arbitrage::check_local_vol_density_grid(
-                &expiries,
-                &strikes,
-                &vols,
-                forward_prices,
-            )
-        })
-        .map_err(core_to_py)?;
-    serde_to_py(py, &violations)
-}
-
-#[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "check_surface_grid")]
-#[pyfunction]
-#[pyo3(signature = (expiries, strikes, vols, forward_prices, tolerance = model_arbitrage::DEFAULT_ARBITRAGE_TOLERANCE))]
-#[pyo3(text_signature = "(expiries, strikes, vols, forward_prices, tolerance=1e-10)")]
-fn check_surface_grid(
-    py: Python<'_>,
-    expiries: Vec<f64>,
-    strikes: Vec<f64>,
-    vols: Vec<Vec<f64>>,
-    forward_prices: Vec<f64>,
-    tolerance: f64,
-) -> PyResult<PyArbitrageReport> {
-    py.detach(|| {
-        model_arbitrage::check_surface_grid(&expiries, &strikes, &vols, forward_prices, tolerance)
-    })
-    .map(|inner| PyArbitrageReport { inner })
-    .map_err(core_to_py)
-}
-
 #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "check_surface")]
 #[pyfunction]
 #[pyo3(text_signature = "(surface, config)")]
@@ -188,11 +87,7 @@ fn check_surface(
 /// Register volatility arbitrage functions on `finstack_quant.models.volatility`.
 pub fn register(_py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     parent.add_class::<PyArbitrageReport>()?;
-    parent.add_function(wrap_pyfunction!(check_butterfly_grid, parent)?)?;
-    parent.add_function(wrap_pyfunction!(check_calendar_spread_grid, parent)?)?;
-    parent.add_function(wrap_pyfunction!(check_local_vol_density_grid, parent)?)?;
     parent.add_function(wrap_pyfunction!(check_surface, parent)?)?;
-    parent.add_function(wrap_pyfunction!(check_surface_grid, parent)?)?;
 
     Ok(())
 }

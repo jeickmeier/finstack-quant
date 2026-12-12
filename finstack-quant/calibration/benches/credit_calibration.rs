@@ -284,7 +284,7 @@ fn bench_hazard_variants(c: &mut Criterion) {
                     object.remove("spread_bp");
                     object.insert("type".into(), "cds_upfront".into());
                     object.insert("coupon_bp".into(), 100.0.into());
-                    object.insert("upfront_pct".into(), (0.005 + 0.003 * i as f64).into());
+                    object.insert("upfront_fraction".into(), (0.005 + 0.003 * i as f64).into());
                 }
                 "long_tenor" => {
                     datum["pillar"] = serde_json::json!({"tenor": {"count": ([5,10,15,20,30][i]), "unit": "years"}})

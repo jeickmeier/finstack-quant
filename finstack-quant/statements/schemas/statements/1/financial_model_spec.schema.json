@@ -163,19 +163,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of **original** notional paid each period (capped by remaining outstanding).\n\nThis is a sinking-fund style amortization where the payment amount is constant\nacross periods: `initial_notional * pct`. It does **not** compound (i.e., it is\nNOT percentage-of-remaining / declining-balance / mortgage-style).",
+          "description": "Pay a fixed share of original principal at each coupon accrual boundary,\ncapped by remaining outstanding principal.",
           "properties": {
             "percent_of_original_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of original notional paid per period (e.g., 0.05 = 5%).",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "#/$defs/DecimalWire",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of original principal per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -187,19 +186,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of the **remaining** outstanding paid each period\n(declining balance): the payment is `outstanding * pct`, so it falls\ngeometrically from period to period.",
+          "description": "Pay a fixed share of outstanding principal at each coupon accrual boundary.\nPayments decline geometrically when there are no other principal movements.",
           "properties": {
             "percent_of_remaining_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of the outstanding principal paid per period (e.g.,\n0.025 = 2.5%), in `[0, 1]`.",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "#/$defs/DecimalWire",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of the remaining balance per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -1946,7 +1944,7 @@
       "additionalProperties": false,
       "description": "Cash-trap trigger attached to a waterfall reserve account.",
       "properties": {
-        "trap_percentage": {
+        "trap_fraction": {
           "default": 1.0,
           "description": "Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.\nDefaults to `1.0`.",
           "format": "double",
@@ -2886,14 +2884,14 @@
             "cash_sweep": {
               "additionalProperties": false,
               "properties": {
-                "sweep_percentage": {
-                  "description": "Percentage of cash flow to sweep",
+                "sweep_fraction": {
+                  "description": "Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).",
                   "format": "double",
                   "type": "number"
                 }
               },
               "required": [
-                "sweep_percentage"
+                "sweep_fraction"
               ],
               "type": "object"
             }
@@ -2973,7 +2971,7 @@
                     "null"
                   ]
                 },
-                "trap_percentage": {
+                "trap_fraction": {
                   "default": 1.0,
                   "description": "Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.",
                   "format": "double",
@@ -5141,7 +5139,7 @@
     },
     "EcfStepDownSpec": {
       "additionalProperties": false,
-      "description": "Metric-driven step-down schedule for an excess-cash-flow sweep.\n\nThe step-down metric (either an explicit pre-waterfall `metric` expression\nor the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each\nperiod and compared against `tiers` in ascending `max_threshold` order. The\nfirst tier satisfying `metric <= tier.max_threshold` supplies the effective\nsweep percentage; values strictly above the highest tier use\n[`EcfSweepSpec::sweep_percentage`].",
+      "description": "Metric-driven step-down schedule for an excess-cash-flow sweep.\n\nThe step-down metric (either an explicit pre-waterfall `metric` expression\nor the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each\nperiod and compared against `tiers` in ascending `max_threshold` order. The\nfirst tier satisfying `metric <= tier.max_threshold` supplies the effective\nsweep fraction; values strictly above the highest tier use\n[`EcfSweepSpec::sweep_fraction`].",
       "properties": {
         "metric": {
           "description": "Node reference or formula (for example `\"lag(first_lien_net_leverage, 1)\"`).\nMust evaluate to a finite number and may not depend on a same-period `cs`\ncomponent. Required unless `pre_sweep_leverage` is set; must be empty\nwhen `pre_sweep_leverage` is set.",
@@ -5174,7 +5172,7 @@
     },
     "EcfSweepSpec": {
       "additionalProperties": false,
-      "description": "Excess Cash Flow (ECF) sweep specification.\n\nThe agreement's formula is elected in full: a cash measure, each\ndeduction and each credit. Nothing is deducted automatically.\n\n```text\nECF     = cash_measure - Σ deductions + Σ credits\nrequest = sweep_percentage × ECF   when ECF is positive, otherwise zero\n```\n\nThe request is paid at par from the cash the earlier priorities left, up\nto the eligible principal net of reserves. It is sized, paid and applied\nto principal in the same reporting period.\n\n# References\n\n- Fixed-income and leverage context: `docs/REFERENCES.md#tuckman-serrat-fixed-income`",
+      "description": "Excess Cash Flow (ECF) sweep specification.\n\nThe agreement's formula is elected in full: a cash measure, each\ndeduction and each credit. Nothing is deducted automatically.\n\n```text\nECF     = cash_measure - Σ deductions + Σ credits\nrequest = sweep_fraction × ECF   when ECF is positive, otherwise zero\n```\n\nThe request is paid at par from the cash the earlier priorities left, up\nto the eligible principal net of reserves. It is sized, paid and applied\nto principal in the same reporting period.\n\n# References\n\n- Fixed-income and leverage context: `docs/REFERENCES.md#tuckman-serrat-fixed-income`",
       "properties": {
         "cash_measure": {
           "description": "Formula or node for the agreement's cash measure before deductions\n(for example `ebitda`), in the waterfall currency. Signed and finite.\nIt may not depend on a same-period `cs` component.",
@@ -5216,9 +5214,9 @@
               "type": "null"
             }
           ],
-          "description": "Optional metric-driven step-down schedule (for example 50% sweep\nstepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the\nmatching tier's percentage overrides `sweep_percentage`; values above\nevery tier keep `sweep_percentage`."
+          "description": "Optional metric-driven step-down schedule (for example 50% sweep\nstepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the\nmatching tier's fraction overrides `sweep_fraction`; values above\nevery tier keep `sweep_fraction`."
         },
-        "sweep_percentage": {
+        "sweep_fraction": {
           "description": "Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).",
           "format": "double",
           "type": "number"
@@ -5226,7 +5224,7 @@
       },
       "required": [
         "cash_measure",
-        "sweep_percentage",
+        "sweep_fraction",
         "facilities"
       ],
       "type": "object"
@@ -5240,7 +5238,7 @@
           "format": "double",
           "type": "number"
         },
-        "sweep_percentage": {
+        "sweep_fraction": {
           "description": "Fraction of positive ECF to sweep when this tier matches: a decimal\nin `[0, 1]` (`0.25` for 25%).",
           "format": "double",
           "type": "number"
@@ -5248,7 +5246,7 @@
       },
       "required": [
         "max_threshold",
-        "sweep_percentage"
+        "sweep_fraction"
       ],
       "type": "object"
     },
@@ -7415,6 +7413,17 @@
           "$ref": "#/$defs/BarrierCrossing",
           "description": "Barrier-crossing policy used for `MertonBarrierType::FirstPassage`.\n\nDefault: `BrownianBridge` when the Merton model uses `FirstPassage`,\notherwise `Discrete`."
         },
+        "benchmark_pik_schedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PikSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Deterministic cash or PIK elections for toggle dates in the no-default\nbenchmark only. Fixed cash, PIK and split dates keep their contract.\nWithout these elections a live toggle leaves loss and spread unavailable."
+        },
         "calibration": {
           "anyOf": [
             {
@@ -7427,7 +7436,7 @@
           "description": "Optional market-calibration specification.\n\nWhen set, the pricer first calibrates a structural parameter\n(barrier or asset vol) to match a market quote using low-path MC\nwith common random numbers, then re-prices with full paths."
         },
         "cashflow_dfs": {
-          "description": "Pre-computed discount factors for term-structure cashflow discounting.\n\nEach entry is `(year_fraction, discount_factor)`, sorted by time.\nWhen set, cashflows are discounted using log-linear interpolation of\nthese factors instead of the flat `discount_rate`. The flat rate is\nstill used for the Merton risk-neutral drift.",
+          "description": "Pre-computed discount factors for term-structure cashflow discounting.\n\nEach entry is `(year_fraction, discount_factor)`, sorted by time.\nWhen set, cashflows are discounted using log-linear interpolation of\nthese factors instead of the flat `discount_rate`. The model's own\nrisk-free rate drives asset drift on either discount basis.",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -8147,17 +8156,19 @@
         "asset_vol": {
           "description": "Annualised asset volatility for the nested GBM simulation.",
           "format": "double",
+          "minimum": 0.0,
           "type": "number"
         },
         "horizon": {
           "description": "Forward-looking horizon in years for the nested simulation (e.g. 1.0).",
+          "exclusiveMinimum": 0.0,
           "format": "double",
           "type": "number"
         },
         "nested_paths": {
           "description": "Number of nested Monte Carlo paths for continuation value estimation.\nRecommended range: 100–500.",
           "format": "uint",
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "risk_free_rate": {
@@ -8928,7 +8939,7 @@
     },
     "ProceedsSweepRule": {
       "additionalProperties": false,
-      "description": "Contractual rule sizing and timing an event-driven mandatory prepayment\nsweep from extraordinary cash proceeds (asset sales, debt/equity issuance,\ninsurance/condemnation recoveries, extraordinary receipts).\n\nEligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.\nWhen `de_minimis_threshold` is configured, only the net excess strictly\nabove the basket is swept:\n`sweep = (eligible - threshold).max(0) * sweep_percentage`.",
+      "description": "Contractual rule sizing and timing an event-driven mandatory prepayment\nsweep from extraordinary cash proceeds (asset sales, debt/equity issuance,\ninsurance/condemnation recoveries, extraordinary receipts).\n\nEligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.\nWhen `de_minimis_threshold` is configured, only the net excess strictly\nabove the basket is swept:\n`sweep = (eligible - threshold).max(0) * sweep_fraction`.",
       "properties": {
         "application_order": {
           "anyOf": [
@@ -8965,7 +8976,7 @@
           "$ref": "#/$defs/ProceedsSource",
           "description": "Triggering proceeds source category (unique per rule list)."
         },
-        "sweep_percentage": {
+        "sweep_fraction": {
           "description": "Fraction of eligible excess net proceeds swept to mandatory prepayment,\nas a decimal in `[0, 1]` (for example `1.0` for 100%).",
           "format": "double",
           "type": "number"
@@ -8973,7 +8984,7 @@
       },
       "required": [
         "source",
-        "sweep_percentage"
+        "sweep_fraction"
       ],
       "type": "object"
     },
@@ -10024,7 +10035,7 @@
     },
     "StatementProceedsSweepSpec": {
       "additionalProperties": false,
-      "description": "Statement-level event-driven mandatory proceeds sweep specification.\n\nEvaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead\nof) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`\n(and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)\n(`de_minimis_threshold`, `sweep_percentage`, `reinvestment_window_days`).\nWhen `rule.reinvestment_window_days` is set, un-reinvested proceeds become\ndated obligations due `close + window_days`, paid in the period containing\ntheir due date with unpaid arrears carried forward.",
+      "description": "Statement-level event-driven mandatory proceeds sweep specification.\n\nEvaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead\nof) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`\n(and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)\n(`de_minimis_threshold`, `sweep_fraction`, `reinvestment_window_days`).\nWhen `rule.reinvestment_window_days` is set, un-reinvested proceeds become\ndated obligations due `close + window_days`, paid in the period containing\ntheir due date with unpaid arrears carried forward.",
       "properties": {
         "facilities": {
           "$ref": "#/$defs/FacilitySelection",
@@ -10043,7 +10054,7 @@
         },
         "rule": {
           "$ref": "#/$defs/ProceedsSweepRule",
-          "description": "Contractual proceeds sweep rule (source, sweep percentage, optional\nde-minimis threshold, optional reinvestment window, optional order)."
+          "description": "Contractual proceeds sweep rule (source, sweep fraction, optional\nde-minimis threshold, optional reinvestment window, optional order)."
         }
       },
       "required": [

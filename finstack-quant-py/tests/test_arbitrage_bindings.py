@@ -3,16 +3,12 @@
 import pytest
 
 from finstack_quant.core.market_data import VolSurface
-from finstack_quant.models.volatility import ArbitrageReport, check_surface, check_surface_grid
+from finstack_quant.models.volatility import ArbitrageReport, check_surface
 
 
 def test_surface_report_keys_match_stub_contract() -> None:
-    report = check_surface_grid(
-        [0.5, 1.0],
-        [90.0, 100.0, 110.0],
-        vols=[[0.20, 0.19, 0.20], [0.21, 0.20, 0.21]],
-        forward_prices=[100.0],
-    )
+    surface = _surface([[0.20, 0.19, 0.20], [0.21, 0.20, 0.21]])
+    report = check_surface(surface, {"forward_prices": [100.0, 100.0]})
 
     assert report.status == "passed"
     assert report.total_violations == 0
@@ -20,14 +16,6 @@ def test_surface_report_keys_match_stub_contract() -> None:
     assert all(entry["status"] == "passed" for entry in report.coverage)
     assert report.counts_by_type == {}
 
-    # Violation rows are the serde form of the Rust `ArbitrageViolation`.
-    expected_violation_keys = {
-        "violation_type",
-        "location",
-        "magnitude",
-        "description",
-    }
-    assert all(set(violation) == expected_violation_keys for violation in report.violations)
     assert report.to_pandas().empty
     assert type(report).from_json(report.to_json()).status == "passed"
 
@@ -45,14 +33,14 @@ def _surface(vols: list[list[float]], **kwargs: str) -> VolSurface:
 def test_check_surface_passes_a_flat_surface_with_a_partial_config() -> None:
     surface = _surface([[0.2, 0.2, 0.2], [0.2, 0.2, 0.2]])
 
-    report = check_surface(surface, {"forward_prices": [100.0]})
+    report = check_surface(surface, {"forward_prices": [100.0, 100.0]})
 
     assert report.status == "passed"
     assert report.total_violations == 0
     assert report.vol_surface_id == "SPX-VOL"
     # JSON text of the same serde shape is refused.
     with pytest.raises(ValueError, match="invalid ArbitrageCheckConfig: invalid type: string"):
-        check_surface(surface, '{"forward_prices": [100.0]}')
+        check_surface(surface, '{"forward_prices": [100.0, 100.0]}')
 
 
 def test_check_surface_reports_a_butterfly_violation() -> None:
@@ -61,12 +49,14 @@ def test_check_surface_reports_a_butterfly_violation() -> None:
 
     report = check_surface(
         surface,
-        {"forward_prices": [100.0], "check_calendar_spread": False, "check_local_vol_density": False},
+        {"forward_prices": [100.0, 100.0], "check_calendar_spread": False, "check_local_vol_density": False},
     )
 
     assert report.status == "failed"
     assert report.counts_by_type.get("butterfly", 0) > 0
     assert set(report.counts_by_type) == {"butterfly"}
+    assert report.violations
+    assert all(set(row) == {"violation_type", "location", "magnitude", "description"} for row in report.violations)
 
 
 def test_known_vertical_breach_precedes_incomplete_density_and_calendar_coverage() -> None:
@@ -96,6 +86,18 @@ def test_check_surface_rejects_missing_forwards_normal_quotes_and_unknown_fields
     with pytest.raises(ValueError, match="forward prices are required"):
         check_surface(lognormal, {})
     with pytest.raises(ValueError, match="stores 'normal' quotes"):
-        check_surface(normal, {"forward_prices": [100.0]})
+        check_surface(normal, {"forward_prices": [100.0, 100.0]})
     with pytest.raises(ValueError, match="unknown field"):
-        check_surface(lognormal, {"forward_prices": [100.0], "forwards": [100.0]})
+        check_surface(lognormal, {"forward_prices": [100.0, 100.0], "forwards": [100.0]})
+
+
+@pytest.mark.parametrize("forward", [0.0, -100.0, float("nan"), float("inf")])
+def test_surface_rejects_invalid_forwards(forward: float) -> None:
+    with pytest.raises(ValueError, match=r"forward|finite|JSON"):
+        check_surface(_surface([[0.2] * 3] * 2), {"forward_prices": [100.0, forward]})
+
+
+def test_density_check_requires_one_forward_per_expiry() -> None:
+    surface = _surface([[0.2] * 3] * 2)
+    with pytest.raises(ValueError, match="one forward per expiry"):
+        check_surface(surface, {"forward_prices": [100.0], "check_butterfly": False, "check_calendar_spread": False})

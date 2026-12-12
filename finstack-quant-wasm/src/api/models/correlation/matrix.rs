@@ -169,26 +169,22 @@ impl JsPortfolioLossResult {
 
     /// Tranche loss statistics for one attachment/detachment pair.
     ///
-    /// `attachment` and `detachment` are **fractions** of pool notional in
-    /// `[0, 1]` — a 0-3% equity tranche is `(0.0, 0.03)`, not `(0.0, 3.0)`.
-    /// Each path's pool loss fraction `L = loss / poolNotional` maps through
-    /// `clamp(L - attachment, 0, width) / width`, and the resulting
-    /// distribution is aggregated at this result's own `confidence`.
+    /// Pass `(0, 3)` for a 0–3% tranche. The result reports the boundaries
+    /// as fractions `(0, 0.03)`. Each loss strictly above the exact amount
+    /// `poolNotional * attachPct / 100` breaches the tranche. A loss at or
+    /// above `poolNotional * detachPct / 100` fully writes it down.
     ///
     /// Returns an object with `attachment`, `detachment`, `tranche_notional`,
     /// `expected_loss_fraction`, `expected_loss_amount`, `var_fraction`,
     /// `var_amount`, `expected_shortfall_fraction`, `expected_shortfall_amount`,
     /// `prob_attachment_breached`, and `prob_full_writedown`.
-    /// @param attachPct - Lower tranche boundary in percentage points of pool notional from 0 through 100.
+    /// @param attachPct - Lower tranche boundary in percentage points of pool notional in [0, 100).
     /// @param detachPct - Upper tranche boundary in percentage points of pool notional, above attachPct and at most 100.
     /// @param poolNotional - Total pool notional, finite and strictly positive, in the same unit as the losses.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if the tranche boundaries are invalid,
-    /// `poolNotional` is not finite and positive, or a derived statistic is
-    /// non-finite.
     /// @returns The tranche notional, expected loss, VaR, expected shortfall, and breach probabilities.
+    /// @throws A validation error for invalid or indistinguishable boundaries,
+    /// invalid pool notional, or any loss above the pool amount. A computation
+    /// error indicates an unrepresentable result or a failed allocation.
     #[wasm_bindgen(js_name = trancheLossStatistics, unchecked_return_type = "TrancheLossStatistics")]
     pub fn tranche_loss_statistics(
         &self,

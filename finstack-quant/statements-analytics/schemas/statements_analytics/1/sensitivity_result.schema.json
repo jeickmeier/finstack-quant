@@ -2,17 +2,17 @@
   "$defs": {
     "ParameterSpec": {
       "additionalProperties": false,
-      "description": "Parameter to vary in sensitivity analysis.\n\nThe wire form carries `target` plus exactly one of `perturbations` (direct\nshock values in the target's units) or `pct_range` (percentage moves of\n`base_value`, converted on deserialization as by [`Self::with_percentages`]);\nit always serializes `perturbations`.",
+      "description": "Parameter to vary in sensitivity analysis.\n\nThe wire form carries `target` plus exactly one of `perturbations` (direct\nshock values in the target's units) or `pct_range` (relative percent moves\nof a single cell's nonzero `base_value`). Serialization preserves the choice\nso every run can check the base against the evaluated model.",
       "properties": {
         "base_value": {
           "default": 0.0,
-          "description": "Base value in target units (`0.0` default for relative shifts and curve bumps).",
+          "description": "Cell level in node units. Required, finite, nonzero and checked against\nthe evaluated cell for `pct_range`. Defaults to zero for direct shocks.",
           "format": "double",
           "type": "number"
         },
         "pct_range": {
           "default": null,
-          "description": "Percentage moves of `base_value` (`10.0` is a 10% increase), each\nconverted as `base_value * (1 + pct / 100)`; give exactly one of\n`perturbations` and `pct_range`.",
+          "description": "Single-cell relative moves (`10.0` is a 10% increase), each converted\nas `base_value * (1 + pct / 100)`. Mutually exclusive with `perturbations`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -24,7 +24,7 @@
         },
         "perturbations": {
           "default": null,
-          "description": "Direct shock values applied to `target`; give exactly one of\n`perturbations` and `pct_range`.",
+          "description": "Absolute cell levels, forecast shifts in the selected mode's units,\nor parallel curve shifts in basis points. Give exactly one of\n`perturbations` and `pct_range`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -54,12 +54,12 @@
         },
         {
           "const": "additive",
-          "description": "Add the shock value to every forecast period's baseline value (`base + shock`).",
+          "description": "Add in node units. On a decimal rate, `0.01` adds one percentage point.",
           "type": "string"
         },
         {
           "const": "multiplicative_pct",
-          "description": "Scale every forecast period's baseline value by percentage (`base * (1 + shock / 100)`).",
+          "description": "Relative percent per period (`base * (1 + shock / 100)`). A shock of `10` moves `100` to `110`.",
           "type": "string"
         }
       ]

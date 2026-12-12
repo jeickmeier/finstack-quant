@@ -38,9 +38,9 @@ def _debt_envelope_json(instrument_id: str) -> dict:
 
 class TestEcfSweepSpec:
     def test_construct_with_minimum_args(self) -> None:
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.5, facilities="all_eligible")
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible")
         assert ecf.cash_measure == "ebitda"
-        assert ecf.sweep_percentage == 0.5
+        assert ecf.sweep_fraction == 0.5
         assert ecf.deductions == []
         assert ecf.credits == []
         assert ecf.facilities == "all_eligible"
@@ -57,7 +57,7 @@ class TestEcfSweepSpec:
                 {"type": "paid_scheduled_principal"},
             ],
             credits=[{"type": "input", "expression": "asset_sale_proceeds"}],
-            sweep_percentage=0.75,
+            sweep_fraction=0.75,
             facilities={"named": ["TL-A"]},
         )
         assert ecf.facilities == {"named": ["TL-A"]}
@@ -66,10 +66,10 @@ class TestEcfSweepSpec:
 
     def test_rejects_unknown_fields(self) -> None:
         with pytest.raises(ValueError, match="ebitda_node"):
-            statements.EcfSweepSpec(ebitda_node="ebitda", sweep_percentage=0.5, facilities="all_eligible")
+            statements.EcfSweepSpec(ebitda_node="ebitda", sweep_fraction=0.5, facilities="all_eligible")
 
     def test_json_roundtrip(self) -> None:
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.5, facilities={"named": ["X"]})
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities={"named": ["X"]})
         restored = statements.EcfSweepSpec.from_json(ecf.to_json())
         assert restored.to_json() == ecf.to_json()
 
@@ -133,7 +133,7 @@ class TestWaterfallSpec:
             statements.WaterfallSpec(priority_of_payments=["nonexistent"])
 
     def test_with_ecf_and_pik(self) -> None:
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.5, facilities="all_eligible")
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible")
         pik = statements.PikToggleSpec(
             liquidity_metric="cash", threshold=1e6, elections=[{"instrument_id": "TL", "pik_fraction": "1"}]
         )
@@ -147,7 +147,7 @@ class TestWaterfallSpec:
 
     @pytest.mark.parametrize("percentage", [0.0, 0.5])
     def test_validate_requires_explicit_sweep_priority(self, percentage: float) -> None:
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=percentage, facilities="all_eligible")
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=percentage, facilities="all_eligible")
         ws = statements.WaterfallSpec(ecf_sweep=ecf, available_cash_node="cash")
         with pytest.raises(ValueError, match="requires the `Sweep` priority"):
             ws.validate()
@@ -158,7 +158,7 @@ class TestWaterfallSpec:
             ws.validate()
 
     def test_validate_rejects_sweep_after_equity(self) -> None:
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.5, facilities="all_eligible")
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible")
         ws = statements.WaterfallSpec(
             priority_of_payments=["fees", "interest", "amortization", "equity", "sweep"],
             ecf_sweep=ecf,
@@ -170,7 +170,7 @@ class TestWaterfallSpec:
             ws.validate()
 
     def test_json_roundtrip(self) -> None:
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.25, facilities="all_eligible")
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.25, facilities="all_eligible")
         ws = statements.WaterfallSpec(
             priority_of_payments=SWEEP_PRIORITIES,
             available_cash_node="free_cash_flow",
@@ -264,7 +264,7 @@ class TestModelBuilderCapitalStructure:
 
     def test_waterfall_attaches_to_model(self) -> None:
         loan = TermLoan.example()
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.5, facilities={"named": [loan.id]})
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities={"named": [loan.id]})
         first_lien = statements.PaymentClassSpec("1L", 0, [loan.id])
         ws = statements.WaterfallSpec(
             priority_of_payments=SWEEP_PRIORITIES,

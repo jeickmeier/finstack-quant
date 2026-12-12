@@ -469,7 +469,9 @@ class ToggleExerciseModel(_FactoryOnly):
         Raises
         ------
         ValueError
-            If JSON is invalid.
+            If the payload is malformed or the optimal exercise settings have
+            fewer than one path, negative volatility, a nonpositive horizon,
+            or a non-finite rate, volatility or horizon.
 
         Examples
         --------

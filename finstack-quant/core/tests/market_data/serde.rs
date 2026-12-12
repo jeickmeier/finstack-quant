@@ -767,6 +767,17 @@ fn market_context_restores_complete_calibrated_models_and_analytic_discounting()
 }
 
 #[test]
+fn fitted_student_t_rejects_distinct_fractional_strikes_that_share_a_percent_knot() {
+    let mut state = semantic_restore_fixture();
+    let fit = &mut state.student_t_fits[0];
+    fit.detachment = fit.attachment.next_up();
+    let mut market = MarketContext::new();
+    assert!(market.insert_student_t_fit_mut(fit.clone()).is_err());
+    let bytes = serde_json::to_vec(&state).expect("state JSON");
+    assert!(MarketContext::from_state_slice(&bytes, &LoadLimits::default()).is_err());
+}
+
+#[test]
 fn student_t_fit_insertion_and_state_restore_enforce_the_same_df_domain() {
     let mut state = semantic_restore_fixture();
     let mut market = MarketContext::new();

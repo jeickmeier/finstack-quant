@@ -20,7 +20,7 @@ use finstack_quant_core::money::Money;
 /// currencies, the period keys of fixed amounts and every number. Each
 /// period then starts from the reported target value and applies the
 /// adjustments in declaration order. A fixed adjustment that does not list
-/// the period adjusts by zero. A percentage adjustment multiplies its
+/// the period adjusts by zero. A fraction adjustment multiplies its
 /// reference node's reported value in the same period. Each cap limits its
 /// own adjustment's magnitude and keeps its sign; a reference cap is
 /// `fraction` times the positive part of its base, where a base equal to the
@@ -30,7 +30,7 @@ use finstack_quant_core::money::Money;
 /// sum; every row's raw amount, cap base, limit, applied amount and running
 /// value is checked. There is no currency conversion.
 ///
-/// A period whose target, percentage reference or cap base is missing,
+/// A period whose target, fraction reference or cap base is missing,
 /// masked or unavailable has no adjusted value: its result carries the
 /// reason and no rows. Nothing is written to `results`; use
 /// [`merge_into_results`] to publish the adjusted node.
@@ -203,14 +203,11 @@ fn validate(results: &StatementResult, config: &NormalizationConfig) -> Result<N
                     typed(*amount, &format!("Adjustment '{id}' amount for {period}"))?;
                 }
             }
-            AdjustmentValue::PercentageOfNode {
-                node_id,
-                percentage,
-            } => {
+            AdjustmentValue::FractionOfNode { node_id, fraction } => {
                 same_units(node_id, "reference")?;
-                if !percentage.is_finite() {
+                if !fraction.is_finite() {
                     return Err(Error::invalid_input(format!(
-                        "Adjustment '{id}' percentage must be finite"
+                        "Adjustment '{id}' fraction must be finite"
                     )));
                 }
             }
@@ -356,7 +353,7 @@ fn bridge(
         total_raw_adjustments: None,
         total_applied_adjustments: None,
         total_cap_haircut: None,
-        addbacks_pct_of_adjusted: None,
+        addbacks_share_of_adjusted: None,
         baskets: Vec::new(),
     };
     let base = match read(results, &config.target_node, period)? {
@@ -407,13 +404,12 @@ fn bridge(
             AdjustmentValue::Fixed { amounts } => {
                 amounts.get(&period).copied().unwrap_or(zero(value_type))
             }
-            AdjustmentValue::PercentageOfNode {
-                node_id,
-                percentage,
-            } => match read(results, node_id, period)? {
-                Ok(reference) => scale(reference, *percentage, &at("amount"))?,
-                Err(reason) => return Ok(unavailable(Some(base), reason)),
-            },
+            AdjustmentValue::FractionOfNode { node_id, fraction } => {
+                match read(results, node_id, period)? {
+                    Ok(reference) => scale(reference, *fraction, &at("amount"))?,
+                    Err(reason) => return Ok(unavailable(Some(base), reason)),
+                }
+            }
         };
         let (cap_base, cap_limit) = match &adjustment.cap {
             None => (None, None),
@@ -509,7 +505,7 @@ fn bridge(
     let total_applied_val =
         total_applied.value(&format!("total applied adjustments in {period}"))?;
     let total_haircut_val = total_haircut.value(&format!("total cap haircut in {period}"))?;
-    let addbacks_pct_of_adjusted = if final_value.value() > 0.0 {
+    let addbacks_share_of_adjusted = if final_value.value() > 0.0 {
         let ratio = total_applied_val.value() / final_value.value();
         ratio.is_finite().then_some(ratio)
     } else {
@@ -540,7 +536,7 @@ fn bridge(
         total_raw_adjustments: Some(total_raw_val),
         total_applied_adjustments: Some(total_applied_val),
         total_cap_haircut: Some(total_haircut_val),
-        addbacks_pct_of_adjusted,
+        addbacks_share_of_adjusted,
         baskets,
     })
 }

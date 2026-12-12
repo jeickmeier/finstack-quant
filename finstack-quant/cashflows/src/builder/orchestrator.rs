@@ -251,14 +251,14 @@ fn prepare_amortization_rule(
             total_boundaries: payment_dates.len(),
             final_notional: final_notional.amount_decimal(),
         },
-        AmortizationSpec::PercentOfOriginalPerPeriod { pct } => {
+        AmortizationSpec::PercentOfOriginalPerPeriod { fraction } => {
             PreparedAmortization::OriginalPercent {
-                fraction: f64_to_decimal(*pct)?.max(Decimal::ZERO),
+                fraction: *fraction,
             }
         }
-        AmortizationSpec::PercentOfRemainingPerPeriod { pct } => {
+        AmortizationSpec::PercentOfRemainingPerPeriod { fraction } => {
             PreparedAmortization::RemainingPercent {
-                fraction: f64_to_decimal(*pct)?.max(Decimal::ZERO),
+                fraction: *fraction,
             }
         }
         AmortizationSpec::LinearBetween { start, end } => PreparedAmortization::LinearBetween {
@@ -653,8 +653,10 @@ impl CashFlowBuilder {
     ///   follow the coupon window ending at maturity. Principal events must
     ///   occur on or before its effective terminal accrual boundary; when
     ///   accrual dates are adjusted with Preceding, this can precede raw maturity.
-    /// - **Amortization cadence:** `LinearTo` / `PercentOfOriginalPerPeriod`
-    ///   use all contractual coupon windows, including rate steps and fixed/float switches.
+    /// - **Amortization cadence:** `LinearTo` and both per-period percentage
+    ///   rules use all contractual coupon windows, including rate steps and
+    ///   fixed/float switches. An exact fraction of `0.05` repays 5% of the
+    ///   applicable principal at each distinct coupon accrual boundary.
     ///   `LinearBetween` uses economic coupon accrual boundaries in `(start, end]`;
     ///   `end` must be an actual boundary. Its equal installment is fixed from the
     ///   outstanding balance after all movements effective on `start`, including PIK.

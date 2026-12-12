@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+from decimal import Decimal
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
@@ -97,60 +98,70 @@ class AmortizationSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def percent_of_original_per_period(pct: float) -> AmortizationSpec:
+    def percent_of_original_per_period(fraction: Decimal | int | str) -> AmortizationSpec:
         """
-        Fixed percentage of original notional paid each period.
+        Repay a fixed share of original principal at each coupon accrual boundary.
 
         Parameters
         ----------
-        pct : float
-            Fraction of original notional paid per period (e.g. ``0.05``
-            for 5%); does not compound across periods.
+        fraction : decimal.Decimal | int | str
+            Exact share in ``[0, 1]``. Use ``"0.05"`` for 5% per boundary.
+            The share is independent of the length of the accrual period.
 
         Returns
         -------
         AmortizationSpec
-            A sinking-fund style amortization rule.
+            A fixed installment capped by the outstanding balance.
 
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+        Raises
+        ------
+        TypeError
+            If the input is a float, boolean or another unsupported type.
+        ValueError
+            If the fraction is malformed, outside ``[0, 1]`` or cannot be
+            represented exactly as a Rust decimal.
 
         Examples
         --------
+        >>> from decimal import Decimal
         >>> from finstack_quant.cashflows.builder import AmortizationSpec
-        >>> AmortizationSpec.percent_of_original_per_period(0.05) is not None
+        >>> rule = AmortizationSpec.percent_of_original_per_period(fraction="0.05")
+        >>> rule.fraction == Decimal("0.05")
         True
         """
         ...
 
     @staticmethod
-    def percent_of_remaining_per_period(pct: float) -> AmortizationSpec:
+    def percent_of_remaining_per_period(fraction: Decimal | int | str) -> AmortizationSpec:
         """
-        Fixed percentage of the remaining outstanding paid each period.
+        Repay a fixed share of the remaining balance at each coupon accrual boundary.
 
         Parameters
         ----------
-        pct : float
-            Fraction of the outstanding principal paid per period (e.g.
-            ``0.025`` for 2.5%), in ``[0, 1]``; the payment declines
-            geometrically (declining balance).
+        fraction : decimal.Decimal | int | str
+            Exact share in ``[0, 1]``. Use ``"0.05"`` for 5% per boundary.
+            The share is independent of the length of the accrual period.
 
         Returns
         -------
         AmortizationSpec
-            A declining-balance amortization rule.
+            A declining-balance rule whose payments decrease as principal falls.
 
-        Notes
-        -----
-        This method does not raise; the range is validated when a schedule
-        is built.
+        Raises
+        ------
+        TypeError
+            If the input is a float, boolean or another unsupported type.
+        ValueError
+            If the fraction is malformed, outside ``[0, 1]`` or cannot be
+            represented exactly as a Rust decimal.
 
         Examples
         --------
+        >>> from decimal import Decimal
         >>> from finstack_quant.cashflows.builder import AmortizationSpec
-        >>> AmortizationSpec.percent_of_remaining_per_period(0.025).kind
-        'percent_of_remaining_per_period'
+        >>> rule = AmortizationSpec.percent_of_remaining_per_period(fraction="0.05")
+        >>> rule.fraction == Decimal("0.05")
+        True
         """
         ...
 
@@ -415,14 +426,15 @@ class AmortizationSpec(_FactoryOnly):
         ...
 
     @property
-    def pct(self) -> float | None:
+    def fraction(self) -> Decimal | None:
         """
-        Per-period decimal percentage for ``percent_of_original_per_period`` and ``percent_of_remaining_per_period``, else ``None``.
+        Exact share of original or remaining principal repaid at each coupon boundary.
 
         Returns
         -------
-        float | None
-            Per-period decimal percentage for ``percent_of_original_per_period`` and ``percent_of_remaining_per_period``, else ``None``.
+        decimal.Decimal | None
+            Fraction in ``[0, 1]`` for either per-period percentage rule.
+            Other rules return ``None``.
 
         Notes
         -----
@@ -554,7 +566,8 @@ class AmortizationSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the JSON is malformed or carries unknown fields.
+            If the JSON is malformed, carries unknown fields or supplies a
+            per-period fraction other than an exact decimal string in ``[0, 1]``.
 
         Examples
         --------

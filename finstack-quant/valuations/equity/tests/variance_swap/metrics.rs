@@ -342,7 +342,7 @@ fn test_vega_and_variance_vega_satisfy_chain_rule_identity() {
     swap.observation_frequency = Tenor::weekly();
     let as_of = swap.start_date + time::Duration::days(21);
     // Forward implied vol deliberately different from the strike vol (0.20)
-    // so a forward-vol-anchored vega would break the identity.
+    // so using strike volatility for PV vega would break the identity.
     let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.35);
 
     let opts = finstack_quant_valuations_core::instruments::PricingOptions::default();

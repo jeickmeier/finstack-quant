@@ -11,7 +11,9 @@ use crate::monte_carlo::traits::Payoff;
 use crate::types::OptionType;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::validation::{require_finite_f64, validate_f64_finite};
 use finstack_quant_core::{Error, Result};
+use std::sync::Arc;
 
 fn validate_fixing_schedule(fixing_steps: &[usize], initial_count: usize) -> Result<()> {
     if fixing_steps.is_empty() && initial_count == 0 {
@@ -20,21 +22,6 @@ fn validate_fixing_schedule(fixing_steps: &[usize], initial_count: usize) -> Res
         ));
     }
     Ok(())
-}
-
-/// Default Asian fixing schedule for convenience pricers.
-///
-/// The engine emits an initial event at step `0` before any simulated move and
-/// then post-step events `1..=num_steps`. Binding-level convenience methods use
-/// the post-step schedule so the initial spot is not included as a fixing.
-///
-/// # Arguments
-///
-/// * `num_steps` - Number of simulated time-grid intervals; the returned
-///   fixing indices are `1..=num_steps` and exclude the time-zero spot.
-#[must_use]
-pub fn default_fixing_steps(num_steps: usize) -> Vec<usize> {
-    (1..=num_steps).collect()
 }
 
 /// Asian averaging method.
@@ -100,9 +87,11 @@ fn fixing_schedule(steps: &[usize], multipliers: &[f64]) -> Result<Vec<(usize, F
         .copied()
         .zip(multipliers.iter().copied())
         .collect();
-    pairs.sort_by_key(|&(step, _)| step);
+    if !steps.is_sorted() {
+        pairs.sort_by_key(|&(step, _)| step);
+    }
 
-    let mut schedule: Vec<(usize, FixingWeight)> = Vec::new();
+    let mut schedule: Vec<(usize, FixingWeight)> = Vec::with_capacity(steps.len());
     for (step, scale) in pairs {
         if let Some((last_step, weight)) = schedule.last_mut()
             && *last_step == step
@@ -165,9 +154,9 @@ pub struct Asian {
     /// Averaging method
     pub averaging: AveragingMethod,
     /// Fixing indices; each entry contributes one observation, including repeats.
-    pub fixing_steps: Vec<usize>,
+    fixing_steps: Arc<[usize]>,
     /// Sorted `(step, weight)` schedule for O(1) monotonic lookup without hashing.
-    fixing_schedule: Vec<(usize, FixingWeight)>,
+    fixing_schedule: Arc<[(usize, FixingWeight)]>,
     /// Cursor into `fixing_schedule` for monotonic engine stepping; reset before each path.
     next_fixing_idx: usize,
 
@@ -182,6 +171,12 @@ pub struct Asian {
 }
 
 impl Asian {
+    // Indices and multipliers plus the prepared schedule while its vector
+    // is transferred into shared storage. The temporary sorted pairs have
+    // already been dropped when this transfer occurs.
+    pub(in crate::monte_carlo) const PREPARATION_BYTES_PER_FIXING: usize =
+        size_of::<usize>() + size_of::<f64>() + 2 * size_of::<(usize, FixingWeight)>();
+
     /// Create an Asian option with at least one scheduled fixing and no history.
     ///
     /// Fixing indices may be unsorted or repeated. Each vector entry
@@ -265,20 +260,41 @@ impl Asian {
         fixing_steps: Vec<usize>,
         history: AsianFixingHistory,
     ) -> Result<Self> {
+        let multipliers = vec![1.0; fixing_steps.len()];
+        Self::with_weighted_history(
+            option_type,
+            strike,
+            notional,
+            averaging,
+            fixing_steps,
+            history,
+            &multipliers,
+        )
+    }
+
+    pub(in crate::monte_carlo) fn with_weighted_history(
+        option_type: OptionType,
+        strike: f64,
+        notional: f64,
+        averaging: AveragingMethod,
+        fixing_steps: Vec<usize>,
+        history: AsianFixingHistory,
+        multipliers: &[f64],
+    ) -> Result<Self> {
         let AsianFixingHistory {
             sum: initial_sum,
             log_sum: initial_product_log,
             count: initial_count,
         } = history;
         validate_fixing_schedule(&fixing_steps, initial_count)?;
-        let fixing_schedule = fixing_schedule(&fixing_steps, &vec![1.0; fixing_steps.len()])?;
+        let fixing_schedule = fixing_schedule(&fixing_steps, multipliers)?;
         Ok(Self {
             option_type,
             strike,
             notional,
             averaging,
-            fixing_steps,
-            fixing_schedule,
+            fixing_steps: fixing_steps.into(),
+            fixing_schedule: fixing_schedule.into(),
             next_fixing_idx: 0,
             sum_spots: initial_sum,
             kahan_comp: 0.0,
@@ -307,7 +323,7 @@ impl Asian {
     /// Returns an error for non-positive or non-finite multipliers, a length
     /// mismatch, or non-finite aggregated weights.
     pub fn with_fixing_multipliers(mut self, multipliers: &[f64]) -> Result<Self> {
-        self.fixing_schedule = fixing_schedule(&self.fixing_steps, multipliers)?;
+        self.fixing_schedule = fixing_schedule(&self.fixing_steps, multipliers)?.into();
         self.next_fixing_idx = 0;
         Ok(self)
     }
@@ -341,7 +357,7 @@ impl Asian {
     }
 
     #[inline]
-    fn observe_spot(&mut self, spot: f64, weight: FixingWeight) {
+    fn observe_spot(&mut self, spot: f64, weight: FixingWeight) -> Result<()> {
         let FixingWeight {
             count,
             total_multiplier,
@@ -349,8 +365,9 @@ impl Asian {
         } = weight;
         match self.averaging {
             AveragingMethod::Arithmetic => {
-                // Use Kahan summation for numerical stability
+                // This also catches overflow in the weighted observation.
                 self.kahan_add(spot * total_multiplier);
+                validate_f64_finite(self.sum_spots, "Asian arithmetic fixing sum")?;
             }
             AveragingMethod::Geometric => {
                 if spot <= 0.0 {
@@ -362,21 +379,23 @@ impl Asian {
             }
         }
         self.num_fixings_seen += count;
+        Ok(())
     }
 
     /// Compute the average based on accumulated samples.
-    fn compute_average(&self) -> f64 {
+    fn compute_average(&self) -> Result<f64> {
         if self.num_fixings_seen == 0 {
-            return 0.0;
+            return Ok(0.0);
         }
 
-        match self.averaging {
+        let average = match self.averaging {
             AveragingMethod::Arithmetic => self.sum_spots / self.num_fixings_seen as f64,
             AveragingMethod::Geometric => {
                 // exp(log-sum / n) = (product)^(1/n)
                 (self.product_spots / self.num_fixings_seen as f64).exp()
             }
-        }
+        };
+        require_finite_f64(average, "Asian fixing average")
     }
 
     /// Add a value using Kahan compensated summation.
@@ -397,31 +416,32 @@ impl Payoff for Asian {
     fn supports_lrm_greeks(&self) -> bool {
         self.fixing_schedule
             .first()
-            .is_none_or(|&(step, _)| step != 0)
+            .is_some_and(|&(step, _)| step != 0)
     }
 
     /// Accumulate the spot fixing when the current step is a fixing step.
     ///
     /// # Errors
-    /// Returns an error if `SPOT` is missing or non-finite at a fixing step.
+    /// Returns an error if `SPOT` is missing or non-finite at a fixing step
+    /// or the weighted arithmetic fixing sum overflows.
     #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if let Some(weight) = self.weight_at(state.step) {
             let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
-            self.observe_spot(spot, weight);
+            self.observe_spot(spot, weight)?;
         }
         Ok(())
     }
 
     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        let average = self.compute_average();
+        let average = self.compute_average()?;
         let intrinsic = self.option_type.intrinsic(average, self.strike);
         Money::from_model_value(intrinsic * self.notional, currency)
     }
 
     #[inline]
     fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        let average = self.compute_average();
+        let average = self.compute_average()?;
         let intrinsic = self.option_type.intrinsic(average, self.strike);
         super::model_value_amount(intrinsic * self.notional, currency)
     }
@@ -494,8 +514,8 @@ impl Payoff for AsianPair {
         // and forward the observation directly to both.
         if let Some(weight) = self.arithmetic.weight_at(state.step) {
             let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
-            self.arithmetic.observe_spot(spot, weight);
-            self.geometric.observe_spot(spot, weight);
+            self.arithmetic.observe_spot(spot, weight)?;
+            self.geometric.observe_spot(spot, weight)?;
         }
         Ok(())
     }
@@ -722,8 +742,8 @@ mod tests {
         )
         .expect("historical and future fixings");
 
-        assert_eq!(call.fixing_steps, fixing_steps);
-        assert_eq!(put.fixing_steps, fixing_steps);
+        assert_eq!(call.fixing_steps.as_ref(), fixing_steps.as_slice());
+        assert_eq!(put.fixing_steps.as_ref(), fixing_steps.as_slice());
         for _ in 0..2 {
             call.reset();
             put.reset();

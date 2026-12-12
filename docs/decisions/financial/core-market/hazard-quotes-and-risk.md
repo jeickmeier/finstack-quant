@@ -66,7 +66,7 @@ remain pending; observed implementation evidence stays separate below.
    date, discount and hazard sources, recovery and applicable conventions to
    CreditDefaultSwap::par_spread/the canonical pricer. That public entry point
    returns basis points. Typed par spreads and running coupons also use bp
-   (100 means1% annually); the existing upfront_pct field is a signed decimal
+   (100 means 1% annually). The `upfront_fraction` field is a signed decimal
    fraction of notional (.01 means1%), with payment orientation owned by the
    CDS contract. Convert units explicitly once. Upfront amounts, fixed running
    coupons, par spreads and native intensity units remain distinct.

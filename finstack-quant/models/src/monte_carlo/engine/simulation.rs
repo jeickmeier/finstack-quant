@@ -320,7 +320,7 @@ impl McEngine {
         Ok((payoff_value, simulated_path))
     }
 
-    /// Simulate one antithetic pair and return the average payoff (in amount).
+    /// Simulate both legs of one group and return their undiscounted payoff amounts.
     ///
     /// Uses separate work buffers for primary and antithetic paths to prevent
     /// state corruption in discretizations with stateful work buffers (e.g.,
@@ -340,7 +340,7 @@ impl McEngine {
         rng: &mut R,
         inputs: PathInputs<'_, P, D>,
         scratch: &mut PathScratch<F>,
-    ) -> Result<f64>
+    ) -> Result<(f64, f64)>
     where
         R: RandomStream,
         P: StochasticProcess,
@@ -438,6 +438,6 @@ impl McEngine {
 
         let v_p = payoff_p.value_amount(currency)?;
         let v_a = payoff_a.value_amount(currency)?;
-        Ok(0.5 * (v_p + v_a))
+        Ok((v_p, v_a))
     }
 }

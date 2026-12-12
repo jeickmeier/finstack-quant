@@ -390,8 +390,11 @@ py_getters!(PyDieboldLi("DieboldLi", module = "finstack_quant.models.rates.dtsm"
         .cloned()
         .map(PyFactorTimeSeries::from_inner);
     phi -> Option<Vec<Vec<f64>>> = s.inner.phi().map(rows_of);
-    mu -> Option<Vec<f64>> = s.inner.mu().map(|v| v.as_slice().to_vec());
-    q_cov -> Option<Vec<Vec<f64>>> = s.inner.q_cov().map(rows_of);
+    intercept -> Option<Vec<f64>> = s.inner.intercept().map(|v| v.as_slice().to_vec());
+    long_run_mean -> PyResult<Option<Vec<f64>>> = s.inner.long_run_mean()
+        .map(|mean| mean.map(|v| v.as_slice().to_vec())).map_err(core_to_py);
+    q_cov -> PyResult<Option<Vec<Vec<f64>>>> = s.inner.q_cov()
+        .map(|matrix| matrix.as_ref().map(rows_of)).map_err(core_to_py);
 });
 
 wire_methods!(

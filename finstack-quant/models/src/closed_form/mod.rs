@@ -185,9 +185,6 @@ pub use forward::{
     black76_greeks, black76_price,
 };
 pub use heston::fourier_prices::heston_price;
-pub use heston::params::HestonFourierSettings;
-#[cfg(test)]
-pub(crate) use heston::{heston_call_prices_fourier, heston_put_price_fourier};
 pub use implied_vol::bs_implied_vol;
 pub use lookback::{
     fixed_strike_lookback_call, fixed_strike_lookback_put, floating_strike_lookback_call,
@@ -195,7 +192,7 @@ pub use lookback::{
 };
 pub use quanto::quanto_price;
 pub use vanilla::{
-    BsGreeks, DEFAULT_THETA_DAYS_PER_YEAR, ONE_PERCENT, bs_greeks, bs_greeks_many, bs_price,
-    bs_price_many, bs_price_unchecked, checked_closed_form_value, vanilla_expiry_payoff,
+    BsGreeks, DEFAULT_THETA_DAYS_PER_YEAR, bs_greeks, bs_greeks_many, bs_price, bs_price_many,
+    bs_price_unchecked, checked_closed_form_value, vanilla_expiry_payoff,
     vanilla_expiry_payoff_curve,
 };

@@ -93,15 +93,19 @@ def test_monte_carlo_pricers_resolve_defaults_in_rust() -> None:
     assert default.num_paths > 0
     explicit = monte_carlo.EuropeanPricer(500, 7, False)
     assert (explicit.num_paths, explicit.seed, explicit.use_parallel) == (500, 7, False)
-    call = explicit.price_gbm({
-        "spot": 100.0,
-        "strike": 100.0,
-        "rate": 0.05,
-        "dividend_yield": 0.0,
-        "volatility": 0.2,
-        "time_to_expiry": 1.0,
-        "option_type": "call",
-    })
+    grid = {"type": "times", "times": [0.0, 1.0]}
+    call = explicit.price_gbm(
+        {
+            "spot": 100.0,
+            "strike": 100.0,
+            "rate": 0.05,
+            "dividend_yield": 0.0,
+            "volatility": 0.2,
+            "time_to_expiry": 1.0,
+            "option_type": "call",
+        },
+        grid,
+    )
     assert call.num_paths == 500
     assert (
         str(
@@ -115,6 +119,7 @@ def test_monte_carlo_pricers_resolve_defaults_in_rust() -> None:
                     "time_to_expiry": 1.0,
                     "option_type": "call",
                 },
+                grid,
                 currency="EUR",
             ).mean.currency
         )
@@ -143,7 +148,7 @@ def test_monte_carlo_pricers_resolve_defaults_in_rust() -> None:
     assert (asian.num_paths, asian.seed, asian.antithetic) == (500, 7, True)
     # A standard error needs two independent estimators: Rust rejects 0 and 1 paths.
     for num_paths in (0, 1):
-        with pytest.raises(ValueError, match="EuropeanPricer requires at least two independent path estimators"):
+        with pytest.raises(ValueError, match="num_paths must provide at least two independent estimators"):
             monte_carlo.EuropeanPricer(num_paths)
 
 

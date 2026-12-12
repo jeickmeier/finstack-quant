@@ -14,9 +14,9 @@ pub struct CdsTrancheParams {
     pub series: u16,
     /// Published version of this index series, starting at one.
     pub index_version: u16,
-    /// Attachment point as percentage
+    /// Attachment in percentage points of original pool notional (0.5 for 0.5%).
     pub attach_pct: f64,
-    /// Detachment point as percentage
+    /// Detachment in percentage points of original pool notional (3.0 for 3%).
     pub detach_pct: f64,
     /// Notional amount
     pub notional: Money,
@@ -129,17 +129,10 @@ impl CdsTrancheParams {
                 "Index version must be positive".into(),
             ));
         }
-        if !self.attach_pct.is_finite()
-            || !self.detach_pct.is_finite()
-            || self.attach_pct < 0.0
-            || self.attach_pct >= self.detach_pct
-            || self.detach_pct > 100.0
-        {
-            return Err(Error::Validation(format!(
-                "attach_pct ({}) and detach_pct ({}) must be finite with 0 <= attach_pct < detach_pct <= 100",
-                self.attach_pct, self.detach_pct
-            )));
-        }
+        finstack_quant_core::types::TrancheInterval::from_percent(
+            self.attach_pct,
+            self.detach_pct,
+        )?;
         if !self.coupon_bp.is_finite() {
             return Err(Error::Validation(format!(
                 "coupon_bp must be finite, got {}",

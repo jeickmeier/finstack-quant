@@ -121,12 +121,14 @@ def test_clean_dirty_settlement_target_and_typed_date() -> None:
         market,
         as_of,
         "discounting",
-        ["accrued", "clean_price", "dirty_price"],
+        ["accrued", "clean_price", "dirty_price", "clean_price_pct", "dirty_price_pct"],
     )
     accrued = 100_000_000 * 0.06 * 44 / 360
     assert base.get_metric("accrued") == pytest.approx(accrued, abs=1e-6)
-    clean = base.get_metric("clean_price")
-    dirty = base.get_metric("dirty_price") * 1_000_000
+    clean = base.get_metric("clean_price_pct")
+    dirty = base.get_metric("dirty_price")
+    assert base.get_metric("clean_price") == pytest.approx(clean * 1_000_000, abs=1e-6)
+    assert base.get_metric("dirty_price_pct") == pytest.approx(dirty / 1_000_000, abs=1e-10)
     assert clean * 1_000_000 + accrued == pytest.approx(dirty, abs=1e-6)
     tranche_id = spec["tranches"]["tranches"][0]["id"]
     metrics = tranche_metrics(deal, tranche_id, market, as_of, clean)
@@ -159,3 +161,19 @@ def test_clean_dirty_settlement_target_and_typed_date() -> None:
         assert priced.get_metric("spread_duration") == pytest.approx(
             -priced.get_metric("cs01") / (dirty * 1e-4), abs=1e-10
         )
+
+
+def test_paid_down_note_keeps_cash_and_null_quotes() -> None:
+    from finstack_quant.valuations.instruments import tranche_metrics
+
+    f = fixture()
+    note = f["instrument"]["instrument"]["spec"]["tranches"]["tranches"][0]
+    note["current_balance"]["amount"] = "0"
+    market = MarketContext.from_json(json.dumps(f["market"]))
+    deal = StructuredCredit.from_json(json.dumps(f["instrument"]))
+    result = tranche_metrics(deal, note["id"], market, f["as_of"])
+    assert math.isfinite(result.pv)
+    assert result.clean_price_pct is None
+    assert result.dirty_price_pct is None
+    assert result.target_price_pct is None
+    assert json.loads(result.to_json())["dirty_price_pct"] is None

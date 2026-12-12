@@ -200,6 +200,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         self.default_pricing_model()
     }
 
+    fn seed_metric_context(
+        &self,
+        context: &mut finstack_quant_valuations_core::metrics::MetricContext,
+        _market: &MarketContext,
+        _as_of: Date,
+    ) {
+        context.notional = Some(self.notional);
+    }
+
     fn metric_basis(
         &self,
         registry: &finstack_quant_valuations_core::metrics::MetricRegistry,
@@ -465,9 +474,9 @@ impl Bond {
     ///   `instrument_pricing_overrides.model_config` (`mc_paths`,
     ///   `mc_antithetic`, `mc_seed_scenario`), with the registry
     ///   `merton_pik_bond` defaults.
-    /// * `discount_rate` - Flat annual continuously compounded risk-free rate
-    ///   as a decimal. It drives risk-neutral asset drift and discounts cashflows
-    ///   when `config.cashflow_dfs` is absent.
+    /// * `discount_rate` - Flat annual continuously compounded decimal rate
+    ///   for path and benchmark discounting when `config.cashflow_dfs` is absent.
+    ///   The Merton model supplies its own drift rate.
     /// * `as_of` - Valuation date from which remaining maturity and coupon times
     ///   are measured under the bond cashflow day-count convention.
     ///

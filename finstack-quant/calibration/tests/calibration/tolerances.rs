@@ -18,7 +18,7 @@
 //!   relative — Bloomberg/Markit-grade tight.
 //!
 //! - **Base correlation adapter**: residual = complete quote-built tranche NPV /
-//!   tranche notional. The quoted `upfront_pct` is already a decimal fraction of
+//!   tranche notional. The quoted `upfront_fraction` is already a decimal fraction of
 //!   tranche notional, and its cashflow is discounted at contractual settlement.
 //!
 //! - **Swaption vol adapter**: residual = |model_vol - market_vol| in **decimal** units.

@@ -187,7 +187,7 @@ test('waterfall validation requires funded prepayment and sweep priorities', () 
     /MandatoryPrepayment|mandatory_prepay/i
   );
   delete waterfall.mandatory_prepayment;
-  waterfall.ecf_sweep = { sweep_percentage: 0.5, cash_measure: 'cash', facilities: 'all_eligible' };
+  waterfall.ecf_sweep = { sweep_fraction: 0.5, cash_measure: 'cash', facilities: 'all_eligible' };
   assert.throws(
     () => statements.validateWaterfallSpecJson(JSON.stringify(waterfall)),
     /Sweep|sweep/i

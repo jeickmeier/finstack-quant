@@ -99,7 +99,7 @@ fn recovery_spec() -> Result<RecoveryWaterfallSpec> {
                 valuation: ValuationInput::EbitdaMultiple { multiple: 3.0 },
             },
         ],
-        admin_cost_pct: 0.05,
+        admin_cost_fraction: 0.05,
         include_cash: false,
         include_accrued_interest: false,
         revolver_default_draw: RevolverDefaultDrawPolicy::DrawnOnly,

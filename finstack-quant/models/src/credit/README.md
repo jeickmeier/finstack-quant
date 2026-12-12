@@ -228,10 +228,12 @@ Constructors `ToggleExerciseModel::threshold(variable, threshold, direction)`,
 `::stochastic(variable, intercept, sensitivity)` and
 `::optimal(nested_paths, asset_vol, risk_free_rate, horizon)` return `Result` and reject non-finite parameters (and, for
 `optimal`, zero paths, a negative volatility or a non-positive horizon).
+Deserializing an `OptimalToggle` directly or inside a `ToggleExerciseModel`
+applies the same checks. The four parameters are read-only after construction.
 `CreditState::new(...)` likewise rejects non-finite values.
 
-Decision entry point: `should_pik(&CreditState, u) -> bool`, a pure function
-of the state and one uniform draw `u` in `[0, 1)`.
+`should_pik(&CreditState, u) -> Result<bool>` uses the state and one uniform
+draw `u` in `[0, 1)` to make the decision.
 
 `CreditStateVariable` is `HazardRate`, `DistanceToDefault`, or `Leverage`;
 `ThresholdDirection` is `Above` or `Below`. Both implement `FromStr` over the

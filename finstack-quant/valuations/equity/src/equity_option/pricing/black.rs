@@ -9,6 +9,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::units::DECIMAL_TO_PERCENT;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::{bs_greeks, bs_price_unchecked};
 use finstack_quant_models::trees::binomial_tree::{BinomialTree, LatticeExercise};
@@ -251,9 +252,8 @@ pub(crate) fn compute_greeks(
             // `bs_greeks` computes rho holding `S*` fixed, so it misses the
             // `∂V/∂S* · ∂S*/∂r` chain-rule term. Total rho is
             // rho_total = rho_BS(S*) + delta(S*) · ∂S*/∂r,
-            // expressed per 1% rate move (hence the `ONE_PERCENT` factor:
-            // `greeks_unit.rho_r` is per-1%, while `delta` and `∂S*/∂r` are
-            // per-unit). The result is rescaled to per 1bp below.
+            // Convert the chain-rule term from a unit rate move to one
+            // percentage point to match rho_r, then quote total rho per bp.
             let (rho_pct, theta) = {
                 let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
                 let future_divs = future_dividends(inst, disc_curve.as_ref(), as_of)?;
@@ -262,8 +262,8 @@ pub(crate) fn compute_greeks(
                 } else {
                     // `future_divs` already contains each dividend's PV.
                     let ds_star_dr = escrowed_spot_drho(0.0, &future_divs);
-                    const ONE_PERCENT: f64 = 0.01;
-                    let rho_pct = greeks_unit.rho_r + greeks_unit.delta * ds_star_dr * ONE_PERCENT;
+                    let rho_pct = greeks_unit.rho_r
+                        + greeks_unit.delta * ds_star_dr * DECIMAL_TO_PERCENT.recip();
 
                     // Smooth calendar theta also differentiates S* = S - PV(D).
                     // Hold each dividend's own zero yield fixed as its remaining

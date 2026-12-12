@@ -1118,8 +1118,17 @@ fn computed_probabilities_sum_to_one_in_release_builds() {
 /// Valuator reading every node datum a short-rate tree hands to valuators.
 struct NodeProbeValuator;
 
+impl NodeProbeValuator {
+    fn check_state(state: &NodeState) {
+        assert!(state.interest_rate.is_some_and(f64::is_finite));
+        assert!((state.oas_bp - 125.0).abs() < 1e-10);
+        assert_eq!((state.hazard_rate, state.df), (None, None));
+    }
+}
+
 impl TreeValuator for NodeProbeValuator {
     fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
+        Self::check_state(state);
         let rate = state
             .interest_rate
             .ok_or_else(|| Error::Internal("probe node missing interest rate".into()))?;
@@ -1128,15 +1137,10 @@ impl TreeValuator for NodeProbeValuator {
     }
 
     fn value_at_node(&self, state: &NodeState, continuation_value: f64, dt: f64) -> Result<f64> {
+        Self::check_state(state);
         let rate = state.interest_rate.unwrap_or(0.0);
         let oas_bp = state.oas_bp;
-        Ok(continuation_value
-            + 1e-3 * rate * dt
-            + 1e-6 * oas_bp
-            + 1e-9 * state.step as f64
-            + state.hazard_rate.unwrap_or(0.0)
-            + state.spot.unwrap_or(0.0)
-            + state.df.unwrap_or(0.0))
+        Ok(continuation_value + 1e-3 * rate * dt + 1e-6 * oas_bp + 1e-9 * state.step as f64)
     }
 }
 

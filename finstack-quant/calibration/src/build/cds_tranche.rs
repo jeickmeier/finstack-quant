@@ -68,18 +68,16 @@ pub(crate) fn build_cds_tranche_instrument(
     overrides: &CdsTrancheBuildOverrides,
 ) -> Result<CdsTranche> {
     tracing::debug!(quote_id = %quote.id(), "building CDS tranche instrument");
-    quote.validate()?;
+    let (interval, width) = quote.validated_interval()?;
     let registry = ConventionRegistry::try_global()?;
 
     let id = &quote.id;
     let convention_key = &quote.convention;
     let index = &quote.index;
     let series = quote.series;
-    let attachment = quote.attachment;
-    let detachment = quote.detachment;
     let maturity = quote.maturity;
     let coupon_bp = quote.coupon_bp;
-    let upfront_pct = quote.upfront_pct;
+    let upfront_fraction = quote.upfront_fraction;
 
     let conv = registry.resolve_cds(convention_key)?;
     let discount_id = ctx.require_curve_id("discount")?.to_string();
@@ -87,8 +85,13 @@ pub(crate) fn build_cds_tranche_instrument(
     // Index curve ID: usually defaulted to index name if not mapped
     let credit_id = ctx.require_curve_id("credit")?.to_string();
 
-    let normalization_factor = detachment - attachment;
-    let notional_amt = ctx.notional() * normalization_factor;
+    let pool = Money::new(ctx.notional(), convention_key.currency)?;
+    if pool.amount_decimal() <= rust_decimal::Decimal::ZERO {
+        return Err(Error::Validation(
+            "tranche pool notional must be positive".into(),
+        ));
+    }
+    let notional = pool.checked_mul(width)?;
 
     if quote.settlement_date < ctx.as_of() {
         return Err(Error::Validation(format!(
@@ -122,9 +125,9 @@ pub(crate) fn build_cds_tranche_instrument(
     let mut tranche_params = CdsTrancheParams::gaussian(
         index.clone(),
         series,
-        attachment * 100.0,
-        detachment * 100.0,
-        Money::new(notional_amt, convention_key.currency)?,
+        interval.attachment_pct(),
+        interval.detachment_pct(),
+        notional,
         maturity,
         coupon_bp,
     )?
@@ -166,16 +169,13 @@ pub(crate) fn build_cds_tranche_instrument(
     instrument.start_date = Some(effective_date);
     let elapsed = instrument.clean_quote_accrual(ctx.as_of())?;
     let cash = match quote.upfront_basis {
-        crate::quotes::CdsUpfrontBasis::Clean => upfront_pct - coupon_bp / 10_000.0 * elapsed,
-        crate::quotes::CdsUpfrontBasis::ActualCash => upfront_pct,
+        crate::quotes::CdsUpfrontBasis::Clean => upfront_fraction - coupon_bp / 10_000.0 * elapsed,
+        crate::quotes::CdsUpfrontBasis::ActualCash => upfront_fraction,
     };
     instrument.upfront = if cash == 0.0 {
         None
     } else {
-        Some((
-            quote.settlement_date,
-            Money::new(notional_amt * cash, convention_key.currency)?,
-        ))
+        Some((quote.settlement_date, notional.checked_mul_f64(cash)?))
     };
 
     Ok(instrument)
@@ -220,7 +220,7 @@ mod tests {
             attachment: 0.03,
             detachment: 0.07,
             maturity,
-            upfront_pct: -0.025, // -2.5% as decimal fraction
+            upfront_fraction: -0.025, // -2.5% as decimal fraction
             coupon_bp: 500.0,
             convention: convention_key.clone(),
         };
@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(tranche.maturity, maturity);
     }
 
-    /// Regression test: verify upfront_pct uses decimal fraction semantics.
+    /// Regression test: verify upfront_fraction uses decimal fraction semantics.
     /// `-0.025` should produce an upfront payment of -2.5% of tranche notional.
     #[test]
     fn test_upfront_decimal_fraction_semantics() {
@@ -277,7 +277,7 @@ mod tests {
             attachment: 0.03,
             detachment: 0.07,
             maturity,
-            upfront_pct: -0.025, // -2.5% as decimal fraction
+            upfront_fraction: -0.025, // -2.5% as decimal fraction
             coupon_bp: 500.0,
             convention: convention_key,
         };
@@ -289,24 +289,43 @@ mod tests {
 
         // Tranche notional = 100M * 0.04 = 4M
         // Upfront = 4M * (-0.025) = -100,000 USD
-        let (_, upfront_money) = tranche.upfront.expect("should have upfront payment");
-        let upfront_amount = upfront_money.amount();
-
-        // Verify sign is negative (protection buyer receives upfront)
-        assert!(upfront_amount < 0.0, "Upfront should be negative");
-
-        // Verify magnitude: 4M * 0.025 = 100,000
-        let expected_amount = -100_000.0;
-        let tolerance = 1.0; // Allow for minor floating point differences
-        assert!(
-            (upfront_amount - expected_amount).abs() < tolerance,
-            "Upfront amount should be ~{}, got {}",
-            expected_amount,
-            upfront_amount
+        assert_eq!((tranche.attach_pct, tranche.detach_pct), (3.0, 7.0));
+        assert_eq!(
+            tranche.notional,
+            Money::from((4_000_000_i64, Currency::USD))
         );
+        let (_, upfront_money) = tranche.upfront.expect("should have upfront payment");
+        assert_eq!(upfront_money, Money::from((-100_000_i64, Currency::USD)));
+
+        let first_loss = CdsTrancheQuote {
+            attachment: 0.0,
+            detachment: 0.005,
+            ..quote.clone()
+        };
+        let small = build_cds_tranche_instrument(&first_loss, &ctx, &overrides)
+            .expect("half-percent first loss");
+        assert_eq!((small.attach_pct, small.detach_pct), (0.0, 0.5));
+        assert_eq!(small.notional, Money::from((500_000_i64, Currency::USD)));
+
+        let thin = CdsTrancheQuote {
+            detachment: 0.0300000005,
+            ..quote.clone()
+        };
+        let thin =
+            build_cds_tranche_instrument(&thin, &ctx, &overrides).expect("resolvable thin layer");
+        assert_eq!(
+            thin.notional,
+            Money::from_decimal_str("0.05", Currency::USD).expect("amount")
+        );
+        let collapsed = CdsTrancheQuote {
+            detachment: 0.03_f64.next_up(),
+            ..quote
+        };
+        assert!(collapsed.validate().is_err());
+        assert!(build_cds_tranche_instrument(&collapsed, &ctx, &overrides).is_err());
     }
 
-    /// Regression test: verify that upfront_pct > 1.0 is rejected (prevents old percentage-point notation)
+    /// Regression test: verify that upfront_fraction > 1.0 is rejected (prevents old percentage-point notation)
     #[test]
     fn test_upfront_rejects_percentage_point_notation() {
         let as_of = Date::from_calendar_date(2024, Month::January, 2).expect("valid date");
@@ -334,7 +353,7 @@ mod tests {
             attachment: 0.03,
             detachment: 0.07,
             maturity,
-            upfront_pct: -2.5, // WRONG: this is percentage-point notation
+            upfront_fraction: -2.5, // WRONG: this is percentage-point notation
             coupon_bp: 500.0,
             convention: convention_key,
         };
@@ -342,11 +361,14 @@ mod tests {
         let overrides = CdsTrancheBuildOverrides::for_regime(CdsDateRegime::Standard);
         let result = build_cds_tranche_instrument(&quote, &ctx, &overrides);
 
-        assert!(result.is_err(), "Should reject upfront_pct with abs > 1.0");
+        assert!(
+            result.is_err(),
+            "Should reject upfront_fraction with abs > 1.0"
+        );
 
         let err_str = result.expect_err("should be error").to_string();
         assert!(
-            err_str.contains("decimal fraction") || err_str.contains("upfront_pct"),
+            err_str.contains("decimal fraction") || err_str.contains("upfront_fraction"),
             "Error should mention decimal fraction format: {}",
             err_str
         );
@@ -379,7 +401,7 @@ mod tests {
             attachment: 0.03,
             detachment: 0.07,
             maturity,
-            upfront_pct: 0.0, // No upfront
+            upfront_fraction: 0.0, // No upfront
             coupon_bp: 500.0,
             convention: convention_key,
         };

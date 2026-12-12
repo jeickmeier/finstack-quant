@@ -236,7 +236,7 @@ struct Cap {
 }
 
 fn caps(pricer: &CdsTranchePricer, index: &CreditIndexData, tranche: &CdsTranche) -> [Cap; 4] {
-    let effective = pricer.calculate_effective_structure(tranche);
+    let effective = tranche.erosion().expect("valid tranche geometry");
     let attach = pricer.smooth_correlation_boundary(
         index
             .base_correlation_curve()
@@ -303,9 +303,9 @@ fn conditional_cap_values(
                 PoolExposure::Loss => 1.0 - pool.recoveries[0],
                 PoolExposure::Recovery => pool.recoveries[0],
             };
-            pricer.conditional_equity_tranche_capped(
+            pricer.conditional_pool_expectation(
                 probabilities.len(),
-                strike,
+                super::pool::PoolPayoff::Cap(strike),
                 probabilities[0],
                 exposure,
             )
@@ -409,8 +409,8 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
             .all(|pair| pair[1].el_fraction >= pair[0].el_fraction - 1e-12
                 && pair[1].wd_fraction >= pair[0].wd_fraction - 1e-12)
     );
-    let effective = pricer.calculate_effective_structure(tranche);
-    let width = (tranche.detach_pct - tranche.attach_pct) / 100.0;
+    let effective = tranche.erosion().expect("valid tranche geometry");
+    let width = effective.interval.width();
     let cap_budget = if matches!(case.copula, CopulaSpec::StudentT { .. }) {
         STUDENT_CAP_BUDGET
     } else {
@@ -544,8 +544,8 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
         "student_accumulation_allowance": student_accumulation_allowance,
         "student_accumulation_operation_budget": if student_accumulation_allowance.is_some() { Some(student_operations) } else { None },
         "pv_coefficient_sum": coefficients, "absolute_cashflow_scale": absolute_cashflow_scale,
-        "prior_el": pricer.calculate_prior_tranche_loss(tranche),
-        "prior_wd": pricer.calculate_prior_tranche_writedown(tranche),
+        "prior_el": effective.prior_loss,
+        "prior_wd": effective.prior_wd,
         "notional": notional, "coupon_decimal": coupon,
         "pool_factor": effective.pool_factor, "original_tranche_width": width,
         "premium_sign": tranche.side.sign(), "protection_sign": -tranche.side.sign(),

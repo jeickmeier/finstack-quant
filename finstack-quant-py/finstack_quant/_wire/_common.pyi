@@ -371,39 +371,6 @@ class AmortizationEventExcessSpread(TypedDict):
     Excess-spread floor as an annual decimal (`0.01` = 1%).
     """
 
-class PercentOfOriginalPerPeriod(TypedDict):
-    pct: float
-    """
-    Fraction of original notional paid per period (e.g., 0.05 = 5%).
-    """
-
-class AmortizationSpecPercentOfOriginalPerPeriod(TypedDict):
-    """
-    Fixed percentage of **original** notional paid each period (capped by remaining outstanding).
-
-    This is a sinking-fund style amortization where the payment amount is constant
-    across periods: `initial_notional * pct`. It does **not** compound (i.e., it is
-    NOT percentage-of-remaining / declining-balance / mortgage-style).
-    """
-
-    percent_of_original_per_period: PercentOfOriginalPerPeriod
-
-class PercentOfRemainingPerPeriod(TypedDict):
-    pct: float
-    """
-    Fraction of the outstanding principal paid per period (e.g.,
-    0.025 = 2.5%), in `[0, 1]`.
-    """
-
-class AmortizationSpecPercentOfRemainingPerPeriod(TypedDict):
-    """
-    Fixed percentage of the **remaining** outstanding paid each period
-    (declining balance): the payment is `outstanding * pct`, so it falls
-    geometrically from period to period.
-    """
-
-    percent_of_remaining_per_period: PercentOfRemainingPerPeriod
-
 AntiDilutionPolicy: TypeAlias = Literal["none", "full_ratchet", "weighted_average"]
 """
 Anti-dilution protection applied to conversion terms.
@@ -1264,11 +1231,11 @@ class BumpSizeConfig(TypedDict):
     """
     equity_pct: NotRequired[float]
     """
-    Default equity spot bump in percent.
+    Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).
     """
     fx_pct: NotRequired[float]
     """
-    Default FX spot bump in percent.
+    Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).
     """
     overrides: NotRequired[dict[str, float]]
     """
@@ -1965,9 +1932,9 @@ class CovenantConsequenceRateIncrease(TypedDict):
     rate_increase: RateIncrease
 
 class CashSweep(TypedDict):
-    sweep_percentage: float
+    sweep_fraction: float
     """
-    Percentage of cash flow to sweep
+    Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).
     """
 
 class CovenantConsequenceCashSweep(TypedDict):
@@ -2000,7 +1967,7 @@ class CashTrap(TypedDict):
     """
     Optional reserve account id in a waterfall; falls back to retained cash when omitted.
     """
-    trap_percentage: NotRequired[float]
+    trap_fraction: NotRequired[float]
     """
     Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
     """
@@ -5275,7 +5242,8 @@ class CurveParallel(TypedDict):
     """
     units: BumpUnits
     """
-    Units used for the bump magnitude.
+    Rate and credit factors use additive basis points. Commodity price
+    curves use relative percent (`5` moves a price of `80` to `84`).
     """
 
 class MarketMappingCurveParallel(TypedDict):
@@ -5335,7 +5303,8 @@ class MarketMappingFxRate(TypedDict):
 class VolShift(TypedDict):
     units: BumpUnits
     """
-    Units used for the bump magnitude.
+    Volatility factors use `Percent` as absolute percentage points
+    (`1` shifts decimal volatility from `0.20` to `0.21`).
     """
     vol_surface_ids: list[str]
     """
@@ -5622,6 +5591,26 @@ MetricAggregation: TypeAlias = Literal["native_money", "theta_period_money", "fa
 Linear measure basis declared by the instrument's metric owner.
 """
 
+MetricDenominator: TypeAlias = Literal[
+    "current_face",
+    "contract_face",
+    "rate_index",
+    "equity_underlying",
+    "total_return_index",
+    "base_currency",
+    "commodity_unit",
+    "pool_balance",
+    "collateral_value",
+    "short_rate_sigma",
+    "market_volatility",
+    "annualized_variance",
+    "no_default_pv",
+    "initial_face",
+]
+"""
+Quantity or reference level underlying a normalized metric.
+"""
+
 MetricId: TypeAlias = str
 """
 Strongly-typed metric identifier.
@@ -5630,6 +5619,36 @@ Provides compile-time validation, autocomplete support, and safe refactoring
 when metric names change. Covers bond, IRS, deposit, and risk metrics.
 
 See unit tests and `examples/` for usage.
+"""
+
+MetricNormalization: TypeAlias = Literal[
+    "amount", "fraction", "per_hundred", "per_unit", "per_vol_point", "index_level"
+]
+"""
+Scale of the value relative to its denominator. A quote or fraction
+remains unchanged when a portfolio sizes the holding.
+"""
+
+MetricUnit: TypeAlias = Literal[
+    "currency",
+    "decimal",
+    "basis_points",
+    "years",
+    "percent",
+    "price_points",
+    "index_points",
+    "fx_rate",
+    "currency_per_unit",
+    "dimensionless",
+    "unknown",
+]
+"""
+Unit family of a metric value.
+
+The classification follows the unit documented on each `MetricId`
+constant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are
+reported as [`MetricUnit::Currency`]: the value is a currency amount and
+the bump is part of the metric's definition, not of its unit.
 """
 
 class ModificationSpec(TypedDict):
@@ -6822,7 +6841,7 @@ class ProceedsSweepRule(TypedDict):
     Eligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.
     When `de_minimis_threshold` is configured, only the net excess strictly
     above the basket is swept:
-    `sweep = (eligible - threshold).max(0) * sweep_percentage`.
+    `sweep = (eligible - threshold).max(0) * sweep_fraction`.
     """
 
     application_order: NotRequired[PrepaymentApplicationOrder | None]
@@ -6847,7 +6866,7 @@ class ProceedsSweepRule(TypedDict):
     """
     Triggering proceeds source category (unique per rule list).
     """
-    sweep_percentage: float
+    sweep_fraction: float
     """
     Fraction of eligible excess net proceeds swept to mandatory prepayment,
     as a decimal in `[0, 1]` (for example `1.0` for 100%).
@@ -10968,6 +10987,36 @@ class AmortizationSpecStepRemaining(TypedDict):
 
     step_remaining: StepRemaining
 
+class PercentOfOriginalPerPeriod(TypedDict):
+    fraction: DecimalWire
+    """
+    Exact fraction in `[0, 1]`, encoded as a decimal string. `"0.05"` repays
+    5% of original principal per boundary, with no annualization.
+    """
+
+class AmortizationSpecPercentOfOriginalPerPeriod(TypedDict):
+    """
+    Pay a fixed share of original principal at each coupon accrual boundary,
+    capped by remaining outstanding principal.
+    """
+
+    percent_of_original_per_period: PercentOfOriginalPerPeriod
+
+class PercentOfRemainingPerPeriod(TypedDict):
+    fraction: DecimalWire
+    """
+    Exact fraction in `[0, 1]`, encoded as a decimal string. `"0.05"` repays
+    5% of the remaining balance per boundary, with no annualization.
+    """
+
+class AmortizationSpecPercentOfRemainingPerPeriod(TypedDict):
+    """
+    Pay a fixed share of outstanding principal at each coupon accrual boundary.
+    Payments decline geometrically when there are no other principal movements.
+    """
+
+    percent_of_remaining_per_period: PercentOfRemainingPerPeriod
+
 class LinearBetween(TypedDict):
     end: DateWire
     """
@@ -14685,6 +14734,12 @@ class MertonMcConfigDict(TypedDict):
     Default: `BrownianBridge` when the Merton model uses `FirstPassage`,
     otherwise `Discrete`.
     """
+    benchmark_pik_schedule: NotRequired[PikSchedule | None]
+    """
+    Deterministic cash or PIK elections for toggle dates in the no-default
+    benchmark only. Fixed cash, PIK and split dates keep their contract.
+    Without these elections a live toggle leaves loss and spread unavailable.
+    """
     calibration: NotRequired[MertonMcCalibrationSpec | None]
     """
     Optional market-calibration specification.
@@ -14699,8 +14754,8 @@ class MertonMcConfigDict(TypedDict):
 
     Each entry is `(year_fraction, discount_factor)`, sorted by time.
     When set, cashflows are discounted using log-linear interpolation of
-    these factors instead of the flat `discount_rate`. The flat rate is
-    still used for the Merton risk-neutral drift.
+    these factors instead of the flat `discount_rate`. The model's own
+    risk-free rate drives asset drift on either discount basis.
     """
     dynamic_recovery: NotRequired[DynamicRecoverySpec | None]
     """
@@ -14755,6 +14810,25 @@ class MetricBasis(TypedDict):
     shock: ShockBasis
     """
     Financial experiment that must agree before amounts can be combined.
+    """
+
+class MetricConvention(TypedDict):
+    """
+    Economic interpretation owned by a metric calculator, independent of
+    whether its output can be sized or aggregated in a portfolio.
+    """
+
+    denominator: NotRequired[MetricDenominator | None]
+    """
+    Economic base used in normalization, if applicable.
+    """
+    normalization: NotRequired[MetricNormalization | None]
+    """
+    Scale of a declared amount, quote or normalized ratio.
+    """
+    unit: MetricUnit
+    """
+    Native unit before any reporting conversion.
     """
 
 class MetricFailure(TypedDict):
@@ -20686,7 +20760,7 @@ class VarianceSwapDict(TypedDict):
     """
     notional: Money
     """
-    Variance notional (in variance units)
+    Amount in settlement currency per 1.0 of annualized decimal variance.
     """
     observation_business_day_convention: NotRequired[BusinessDayConvention]
     """
@@ -20740,7 +20814,7 @@ class VarianceSwapDict(TypedDict):
     """
     strike_variance: float
     """
-    Strike variance (annualized)
+    Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
     """
     trading_days_per_year: NotRequired[float]
     """
@@ -21442,7 +21516,8 @@ class AutocallableDict(TypedDict):
     """
     cap_level: float
     """
-    Cap level for final payoff (maximum return)
+    Positive cap on the final spot divided by the initial spot, applied before
+    participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
     """
     coupon_barriers: list[float]
     """
@@ -25995,7 +26070,7 @@ class FxVarianceSwapDict(TypedDict):
     """
     notional: Money
     """
-    Variance notional (in quote currency units)
+    Amount in quote currency per 1.0 of annualized decimal variance.
     """
     observation_business_day_convention: NotRequired[BusinessDayConvention]
     """
@@ -26053,7 +26128,7 @@ class FxVarianceSwapDict(TypedDict):
     """
     strike_variance: float
     """
-    Strike variance (annualized)
+    Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
     """
     trading_days_per_year: NotRequired[float]
     """
@@ -28769,7 +28844,7 @@ class FactorModelConfigDict(TypedDict):
     """
     Optional finite-difference bump overrides for sensitivity engines;
     `None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %
-    equity/FX, one vol point).
+    equity/commodity/FX, one vol point).
     """
     covariance: FactorCovarianceMatrix
     """
@@ -30450,9 +30525,13 @@ __all__ = [
     "Metadata",
     "MetricAggregation",
     "MetricBasis",
+    "MetricConvention",
+    "MetricDenominator",
     "MetricFailure",
     "MetricId",
+    "MetricNormalization",
     "MetricPricingOverrides",
+    "MetricUnit",
     "MissingValueCheck",
     "ModelConfig",
     "ModificationSpec",

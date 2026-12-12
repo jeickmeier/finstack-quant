@@ -24,6 +24,7 @@ use indexmap::IndexMap;
 /// - [`SensitivityTarget::Cell`]: point override of a single forecast cell
 ///   under `Value > Forecast > Formula` precedence (does not re-anchor later
 ///   periods of the node's own forecast, while downstream formulas move).
+///   A `pct_range` requires its finite nonzero base to match the evaluated cell.
 /// - [`SensitivityTarget::ForecastPath`]: uniform shock applied across every
 ///   forecast period (`!period.is_actual`) relative to the baseline evaluation
 ///   (`Absolute`, `Additive`, or `MultiplicativePct`), upgrading `Calculated`
@@ -176,21 +177,19 @@ impl<'a> SensitivityAnalyzer<'a> {
                     "CurveParallelBp sensitivity requires market, as_of, and observation_cutoff",
                 ));
             }
+            let size = parameter.perturbations().len();
             if !parameter.base_value.is_finite()
-                || parameter.perturbations.is_empty()
-                || parameter
-                    .perturbations
-                    .iter()
-                    .any(|value| !value.is_finite())
+                || size == 0
+                || parameter.perturbations().any(|value| !value.is_finite())
             {
                 return Err(Error::invalid_input(
                     "Sensitivity base values and perturbations must be finite, with at least one perturbation per parameter",
                 ));
             }
             count = if config.mode == SensitivityMode::FullGrid {
-                count.checked_mul(parameter.perturbations.len())
+                count.checked_mul(size)
             } else {
-                count.checked_add(parameter.perturbations.len())
+                count.checked_add(size)
             }
             .ok_or_else(|| Error::invalid_input("Sensitivity scenario count overflow"))?;
             if count > MAX_SCENARIOS {
@@ -241,23 +240,30 @@ impl<'a> SensitivityAnalyzer<'a> {
         }
     }
 
+    fn evaluate_baseline(
+        &self,
+        config: &SensitivityConfig,
+        evaluator: &mut Evaluator,
+        prepared: &finstack_quant_statements::evaluator::PreparedEvaluation,
+    ) -> Result<StatementResult> {
+        let baseline = self.evaluate_trial(evaluator, self.model, Some(prepared), &[])?;
+        for parameter in &config.parameters {
+            parameter.validate_base(&baseline)?;
+        }
+        Ok(baseline)
+    }
+
     /// Run diagonal sensitivity (one-at-a-time).
     fn run_diagonal(&self, config: &SensitivityConfig) -> Result<SensitivityResult> {
         let work: Vec<(&ParameterSpec, f64)> = config
             .parameters
             .iter()
-            .flat_map(|param| {
-                param
-                    .perturbations
-                    .iter()
-                    .map(move |perturbation| (param, *perturbation))
-            })
+            .flat_map(|param| param.perturbations().map(move |shock| (param, shock)))
             .collect();
 
         let mut base_evaluator = Evaluator::new();
         let prepared = base_evaluator.prepare(self.model)?;
-        let baseline =
-            self.evaluate_trial(&mut base_evaluator, self.model, Some(&prepared), &[])?;
+        let baseline = self.evaluate_baseline(config, &mut base_evaluator, &prepared)?;
 
         let scenarios: Vec<SensitivityScenario> =
             finstack_quant_core::parallel::try_map_ordered(&work, |(param, perturbation)| {
@@ -301,7 +307,7 @@ impl<'a> SensitivityAnalyzer<'a> {
     ) -> Result<SensitivityResult> {
         let mut evaluator = Evaluator::new();
         let prepared = evaluator.prepare(self.model)?;
-        let baseline = self.evaluate_trial(&mut evaluator, self.model, Some(&prepared), &[])?;
+        let baseline = self.evaluate_baseline(config, &mut evaluator, &prepared)?;
 
         let mut grid_plan = None;
         let mut scenarios = Vec::with_capacity(scenario_count);
@@ -312,7 +318,9 @@ impl<'a> SensitivityAnalyzer<'a> {
             let mut parameter_values = IndexMap::new();
 
             for (param, &index) in config.parameters.iter().zip(&indices) {
-                let perturbation = param.perturbations[index];
+                let perturbation = param.perturbations().nth(index).ok_or_else(|| {
+                    Error::eval("Sensitivity grid index exceeds the configured range")
+                })?;
                 self.apply_shock(
                     &mut local_model,
                     &baseline,
@@ -339,7 +347,7 @@ impl<'a> SensitivityAnalyzer<'a> {
             });
             for (index, parameter) in indices.iter_mut().zip(&config.parameters).rev() {
                 *index += 1;
-                if *index < parameter.perturbations.len() {
+                if *index < parameter.perturbations().len() {
                     break;
                 }
                 *index = 0;
@@ -1359,7 +1367,7 @@ mod tests {
         let mut config = SensitivityConfig::new(SensitivityMode::Diagonal);
         config.add_parameter(ParameterSpec::new("revenue", period, 100.0, vec![f64::NAN]));
         assert!(run_sensitivity(&model, &config, None, None, None).is_err());
-        config.parameters[0].perturbations = vec![90.0];
+        config.parameters[0] = ParameterSpec::new("revenue", period, 100.0, vec![90.0]);
         config.add_parameter(config.parameters[0].clone());
         assert!(run_sensitivity(&model, &config, None, None, None).is_err());
     }

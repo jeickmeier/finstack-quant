@@ -149,7 +149,7 @@ fn closed_risk_wires_reject_unknown_fields() {
         "position_contributions": [{
             "position_id": "A",
             "avg_tail_pnl": -1.0,
-            "pct_of_tail_loss": 1.0,
+            "tail_loss_share": 1.0,
             "worst_scenario_pnl": -1.0
         }],
         "tail_scenarios": [{

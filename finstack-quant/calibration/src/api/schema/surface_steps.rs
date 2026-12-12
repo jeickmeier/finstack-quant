@@ -175,10 +175,8 @@ pub struct BaseCorrelationParams {
     pub discount_curve_id: CurveId,
     /// Currency used for synthetic tranche pricing.
     pub currency: Currency,
-    /// Notional used to price synthetic tranches during calibration.
-    ///
-    /// Calibration can be expressed in upfront % terms, so this is typically left
-    /// as unit-notional unless you have a specific reason to change it.
+    /// Positive original pool notional in the pool currency, defaulting to one.
+    /// Each tranche receives the pool amount times its exact fractional width.
     #[serde(default = "default_unit_notional")]
     pub notional: f64,
     /// Payment frequency for synthetic tranches (e.g., quarterly).
@@ -193,16 +191,31 @@ pub struct BaseCorrelationParams {
     /// Optional calendar identifier for schedule generation and date adjustments.
     #[serde(default)]
     pub calendar_id: Option<String>,
-    /// Expected tranche detachment points as decimals in `(0, 1]` (e.g. `0.03`
-    /// for 3%), the same unit as `CdsTrancheQuote.detachment`. When non-empty,
-    /// every quote must match one point and every point must be quoted.
-    #[serde(default)]
+    /// Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.
+    /// `0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,
+    /// every quote must match one point and every point must be quoted. Distinct
+    /// fractions must also resolve to distinct percentage-point curve knots.
+    #[serde(default, deserialize_with = "deserialize_fitted_detachments")]
+    #[schemars(with = "Vec<finstack_quant_core::wire::OpenUnitIntervalF64Wire>")]
     pub detachment_points: Vec<f64>,
     /// Contractual date regime of the synthetic tranches (record
     /// CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
     /// Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
     /// frequency and stub. Required; there is no default regime.
     pub date_regime: finstack_quant_valuations_credit::CdsDateRegime,
+}
+
+fn deserialize_fitted_detachments<'de, D>(deserializer: D) -> Result<Vec<f64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use finstack_quant_core::wire::OpenUnitIntervalF64Wire;
+    let strikes = Vec::<OpenUnitIntervalF64Wire>::deserialize(deserializer)
+        .map_err(|err| serde::de::Error::custom(format!("invalid detachment_points: {err}")))?;
+    Ok(strikes
+        .into_iter()
+        .map(OpenUnitIntervalF64Wire::into_inner)
+        .collect())
 }
 
 /// Parameters for Student-t copula degrees of freedom calibration.

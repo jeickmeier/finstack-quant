@@ -10,9 +10,12 @@
       "type": "number"
     },
     "lvar_ratio": {
-      "description": "Ratio `lvar / var`. `NaN` when `var == 0`.",
+      "description": "Adjusted VaR divided by base VaR before amount rounding, null only at zero base VaR.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "spread_cost": {
       "description": "Non-negative magnitude of the Bangia spread-cost add-on.",

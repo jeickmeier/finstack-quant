@@ -32,7 +32,7 @@ pub fn valuation_result_get_metric(
 ///
 /// Twin of Python `ValuationResult.metric_units` (Rust `ValuationResult::metric_units`).
 /// @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
-/// @returns Map of metric key to its unit name (for example `"currency_per_bp"`), in measure order.
+/// @returns Metric keys and units in measure order. Percent values use 5.0 for 5%. Contract marks resolve to price_points, index_points, fx_rate or currency_per_unit according to the producer.
 /// @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema.
 #[wasm_bindgen(js_name = valuationResultMetricUnits, unchecked_return_type = "Record<string, string>")]
 pub fn valuation_result_metric_units(

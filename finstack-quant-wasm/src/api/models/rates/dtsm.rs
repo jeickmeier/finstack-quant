@@ -106,12 +106,12 @@ impl JsYieldPanel {
     /// Panel from tenors and yield rows.
     /// @param tenors - Maturities in years, strictly increasing and positive, one per column.
     /// @param yields - Yields as nested rows: one `number[]` per date, each with one decimal yield per tenor.
-    /// @param dates - Optional observation dates as ISO-8601 strings, ascending, one per row.
+    /// @param dates - Optional observation dates as strictly increasing ISO-8601 strings, one per row.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error if the rows are ragged, the dimensions do
-    /// not match, a value is non-finite, or a date does not parse.
+    /// not match, a value is non-finite, or dates fail to parse or increase strictly.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] tenors: JsValue,
@@ -177,14 +177,16 @@ wasm_getters!(JsDieboldLi, DieboldLi |s| {
         Some(factors) => to_js_value(factors),
         None => Ok(JsValue::UNDEFINED),
     };
-    /// VAR(1) intercept `[level, slope, curvature]`, or `undefined` before `fitVar`.
-    mu -> Option<Box<[f64]>> = s
-        .inner
-        .mu()
-        .map(|mu| mu.iter().copied().collect::<Vec<f64>>().into_boxed_slice());
-    /// VAR(1) innovation covariance as 3 by 3 nested rows, or `undefined` before `fitVar`.
-    q_cov as qCov returns "number[][] | undefined" -> Result<JsValue, JsValue> = match s.inner.q_cov() {
-        Some(q_cov) => to_js_value(&rows_of(q_cov)),
+    /// One-step VAR intercept in decimal yield units, ordered level, slope, curvature, or `undefined` before fitting.
+    intercept -> Option<Box<[f64]>> = s.inner.intercept().map(|v| v.as_slice().into());
+    /// Stationary factor mean in decimal yield units solving (I − Phi) mean = intercept, or `undefined` before fitting.
+    /// @throws A `computation` error if the mean is unrepresentable.
+    long_run_mean as longRunMean -> Result<Option<Box<[f64]>>, JsValue> = Ok(s.inner.long_run_mean()
+        .map_err(to_js_err)?.map(|v| v.as_slice().into()));
+    /// One-step innovation covariance in squared decimal yields as three nested rows, or `undefined` before fitting.
+    /// @throws A `computation` error if the covariance cannot be represented.
+    q_cov as qCov returns "number[][] | undefined" -> Result<JsValue, JsValue> = match s.inner.q_cov().map_err(to_js_err)? {
+        Some(q_cov) => to_js_value(&rows_of(&q_cov)),
         None => Ok(JsValue::UNDEFINED),
     };
 });
@@ -223,7 +225,8 @@ impl JsDieboldLi {
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if the panel has too few tenors or dates.
+    /// Throws a `validation` error for fewer than three tenors or a rank-deficient design
+    /// and a `computation` error if the decomposition fails.
     #[wasm_bindgen(js_name = extractFactors)]
     pub fn extract_factors(&self, panel: &JsYieldPanel) -> Result<JsDieboldLi, JsValue> {
         self.inner
@@ -234,13 +237,13 @@ impl JsDieboldLi {
     }
 
     /// Fit the VAR(1) dynamics of the extracted factors.
-    /// @returns A new model carrying `phi`, `mu` and `qCov`.
+    /// @returns A new stable model with `phi`, `intercept` and an innovation root.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if factors have not been extracted or there
-    /// are too few observations, and a `computation` error if the regression
-    /// is singular.
+    /// Throws a `validation` error for missing factors, fewer than six observations,
+    /// deficient rank or an unstable transition, and a `computation` error for
+    /// decomposition or numerical range failures.
     #[wasm_bindgen(js_name = fitVar)]
     pub fn fit_var(&self) -> Result<JsDieboldLi, JsValue> {
         self.inner
@@ -251,13 +254,13 @@ impl JsDieboldLi {
     }
 
     /// Extract the factors and fit their VAR(1) dynamics in one call.
-    /// @param panel - `YieldPanel` handle of observed yields.
-    /// @returns A new fully fitted model.
+    /// @param panel - At least six successive observations at three or more tenors.
+    /// @returns A new fully fitted model with a strictly stable transition.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if the panel is too small, and a
-    /// `computation` error if the regression is singular.
+    /// Throws a `validation` error for insufficient data, rank deficiency or instability
+    /// and a `computation` error for decomposition or numerical range failures.
     pub fn fit(&self, panel: &JsYieldPanel) -> Result<JsDieboldLi, JsValue> {
         self.inner
             .clone()
@@ -267,12 +270,14 @@ impl JsDieboldLi {
     }
 
     /// Forecast the yield curve a number of periods ahead.
-    /// @param horizon - Forecast horizon in observation periods; a positive safe integer.
+    /// @param horizon - Forecast horizon from 1 to 4294967295 observation periods.
     /// @returns The `YieldForecast` object (`horizon`, `yields`, `tenors`, `factors`, `lower_95`, `upper_95`).
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if the model is not fitted or `horizon` is zero.
+    /// Throws a `TypeError` for a noninteger or out-of-range unsigned input,
+    /// a `validation` error for an unfitted model or a zero horizon, and a
+    /// `computation` error for an unrepresentable forecast or interval.
     #[wasm_bindgen(unchecked_return_type = "generated.models.YieldForecast")]
     pub fn forecast(
         &self,

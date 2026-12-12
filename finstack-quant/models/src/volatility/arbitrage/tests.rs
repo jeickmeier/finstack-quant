@@ -1,4 +1,3 @@
-use super::engine::{expand_forward_prices, local_vol_density_violations};
 use super::*;
 use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
 
@@ -144,71 +143,39 @@ fn calendar_coverage_counts_each_expiry_pair_and_preserves_gap_diagnostics() {
 }
 
 #[test]
-fn expand_forward_prices_broadcasts_single_value() {
-    assert_eq!(
-        expand_forward_prices(3, vec![100.0]).expect("broadcast forwards"),
-        vec![100.0, 100.0, 100.0]
-    );
-    assert!(expand_forward_prices(3, vec![100.0, 101.0]).is_err());
+fn every_forward_check_requires_exactly_one_price_per_expiry() {
+    let surface = clean_smile_surface();
+    for family in 0..4 {
+        for forwards in [
+            vec![],
+            vec![100.0],
+            vec![100.0; 2],
+            vec![100.0; 4],
+            vec![100.0, 0.0, 100.0],
+        ] {
+            let config = ArbitrageCheckConfig {
+                check_butterfly: family == 0,
+                check_calendar_spread: family == 1,
+                check_local_vol_density: family == 2,
+                check_call_price_spreads: family == 3,
+                forward_prices: Some(forwards),
+                ..Default::default()
+            };
+            assert!(check_surface(&surface, &config).is_err());
+        }
+    }
 }
 
 #[test]
-fn check_surface_grid_runs_standard_suite() {
-    let strikes = vec![80.0, 90.0, 100.0, 110.0, 120.0];
-    let expiries = vec![0.25, 0.5, 1.0, 2.0];
-    let vols = vec![
-        vec![0.20, 0.20, 0.20, 0.20, 0.20],
-        vec![0.20, 0.20, 0.20, 0.20, 0.20],
-        vec![0.20, 0.20, 0.20, 0.20, 0.20],
-        vec![0.20, 0.20, 0.20, 0.20, 0.20],
-    ];
-
-    let report = check_surface_grid(
-        &expiries,
-        &strikes,
-        &vols,
-        vec![100.0, 101.0, 102.0, 103.0],
-        1e-6,
-    )
-    .expect("grid arbitrage check");
-
-    assert_eq!(report.status, ArbitrageStatus::Incomplete);
-    assert_eq!(report.vol_surface_id, "surface-grid");
-}
-
-#[test]
-fn check_surface_uses_forward_prices_for_local_vol_check() {
+fn check_surface_preserves_per_expiry_local_vol_behavior() {
     let surface = calendar_spread_violation_surface();
-    let forwards = vec![100.0, 101.0, 102.0];
-    let direct_local_vol_violations = local_vol_density_violations(&surface, &forwards, 1e-10);
-    assert!(!direct_local_vol_violations.is_empty());
-
     let config = ArbitrageCheckConfig {
-        check_butterfly: false,
-        check_calendar_spread: false,
-        check_local_vol_density: true,
-        forward_prices: Some(forwards),
+        forward_prices: Some(vec![100.0, 101.0, 102.0]),
         ..Default::default()
     };
-    let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
-
-    assert_eq!(report.violations.len(), direct_local_vol_violations.len());
-    assert!(report.status == ArbitrageStatus::Failed);
-}
-
-#[test]
-fn check_surface_grid_preserves_per_expiry_local_vol_behavior() {
-    let strikes = vec![80.0, 90.0, 100.0, 110.0, 120.0];
-    let expiries = vec![0.5, 1.0, 2.0];
-    let vols = vec![
-        vec![0.30, 0.25, 0.20, 0.25, 0.30],
-        vec![0.30, 0.25, 0.25, 0.25, 0.30],
-        vec![0.20, 0.15, 0.15, 0.15, 0.20],
-    ];
-
-    let report = check_surface_grid(&expiries, &strikes, &vols, vec![100.0, 101.0, 102.0], 1e-10)
-        .expect("grid arbitrage check");
-
+    let report = check_surface(&surface, &config).expect("surface check");
+    assert_eq!(report.status, ArbitrageStatus::Failed);
+    assert_eq!(report.vol_surface_id, "CALENDAR-BAD");
     let local_vol_count = report
         .violations
         .iter()
@@ -229,7 +196,7 @@ fn check_surface_grid_preserves_per_expiry_local_vol_behavior() {
 fn flat_surface_passes_all_checks() {
     let surface = flat_surface();
     let config = ArbitrageCheckConfig {
-        forward_prices: Some(vec![100.0]),
+        forward_prices: Some(vec![100.0; surface.expiries().len()]),
         ..Default::default()
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
@@ -250,7 +217,7 @@ fn flat_surface_passes_all_checks() {
 fn clean_smile_passes_butterfly_and_calendar() {
     let surface = clean_smile_surface();
     let config = ArbitrageCheckConfig {
-        forward_prices: Some(vec![100.0]),
+        forward_prices: Some(vec![100.0; surface.expiries().len()]),
         ..Default::default()
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
@@ -292,7 +259,7 @@ fn butterfly_violation_detected() {
         check_butterfly: true,
         check_calendar_spread: false,
         check_local_vol_density: false,
-        forward_prices: Some(vec![100.0]),
+        forward_prices: Some(vec![100.0; surface.expiries().len()]),
         ..Default::default()
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
@@ -324,7 +291,7 @@ fn calendar_spread_violation_detected() {
         check_butterfly: false,
         check_calendar_spread: true,
         check_local_vol_density: false,
-        forward_prices: Some(vec![100.0]),
+        forward_prices: Some(vec![100.0; surface.expiries().len()]),
         ..Default::default()
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
@@ -374,7 +341,7 @@ fn single_expiry_surface_no_calendar_violations() {
         check_calendar_spread: true,
         check_butterfly: false,
         check_local_vol_density: false,
-        forward_prices: Some(vec![100.0]),
+        forward_prices: Some(vec![100.0; surface.expiries().len()]),
         ..Default::default()
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
@@ -402,7 +369,7 @@ fn two_strikes_no_butterfly_violations() {
         check_butterfly: true,
         check_calendar_spread: false,
         check_local_vol_density: false,
-        forward_prices: Some(vec![100.0]),
+        forward_prices: Some(vec![100.0; surface.expiries().len()]),
         ..Default::default()
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
@@ -422,7 +389,7 @@ fn two_strikes_no_butterfly_violations() {
 fn report_severity_filtering() {
     let surface = calendar_spread_violation_surface();
     let config_all = ArbitrageCheckConfig {
-        forward_prices: Some(vec![100.0]),
+        forward_prices: Some(vec![100.0; surface.expiries().len()]),
         ..Default::default()
     };
     let report = check_surface(&surface, &config_all).expect("arbitrage check should succeed");
@@ -441,7 +408,7 @@ fn report_has_correct_counts() {
         check_butterfly: false,
         check_calendar_spread: true,
         check_local_vol_density: false,
-        forward_prices: Some(vec![100.0]),
+        forward_prices: Some(vec![100.0; surface.expiries().len()]),
         ..Default::default()
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
@@ -510,7 +477,7 @@ fn config_rejects_enabled_checks_without_forwards() {
 fn report_serialization_round_trip() {
     let surface = calendar_spread_violation_surface();
     let config = ArbitrageCheckConfig {
-        forward_prices: Some(vec![100.0]),
+        forward_prices: Some(vec![100.0; surface.expiries().len()]),
         ..Default::default()
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");

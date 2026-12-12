@@ -15,6 +15,7 @@ import pytest
 
 from finstack_quant import statements
 from finstack_quant.calibration import VolQuote
+from finstack_quant.core.market_data import VolSurface
 from finstack_quant.models import liquidity, volatility
 from finstack_quant.portfolio import Portfolio
 from finstack_quant.statements_analytics import (
@@ -130,16 +131,26 @@ def test_liquidity_profile_defaults_and_rejects_unknown_keywords_in_rust() -> No
     assert pickle.loads(pickle.dumps(explicit)) == explicit  # noqa: S301
 
 
-def test_arbitrage_grid_checks_default_to_the_rust_tolerance() -> None:
+def test_arbitrage_checks_default_to_the_rust_tolerance() -> None:
     strikes = [80.0, 90.0, 100.0, 110.0, 120.0]
     expiries = [0.5, 1.0]
     # Total variance at K=100 falls by 5e-8 between the two expiries: a minor
     # calendar-spread arbitrage that a 1e-6 tolerance would hide.
     rows = [[0.30, 0.25, 0.20, 0.25, 0.30], [0.29, 0.245, math.sqrt(0.02 - 5e-8), 0.245, 0.29]]
-    forwards = [100.0, 100.0]
-    default = volatility.check_calendar_spread_grid(expiries, strikes, rows, forwards)
-    explicit = volatility.check_calendar_spread_grid(expiries, strikes, rows, forwards, tolerance=1e-10)
-    assert len(default) == len(explicit) == 1
+    surface = VolSurface(
+        "CALENDAR",
+        expiries,
+        strikes,
+        rows,
+        secondary_axis="strike",
+        quote_type="black_lognormal",
+        interpolation_mode="vol",
+    )
+    config = {"forward_prices": [100.0, 100.0], "check_butterfly": False, "check_local_vol_density": False}
+    default = volatility.check_surface(surface, config)
+    explicit = volatility.check_surface(surface, config | {"tolerance": 1e-10})
+    assert default.violations == explicit.violations
+    assert default.counts_by_type == {"calendar_spread": 1}
 
 
 def test_per_position_metric_json_rejects_unknown_metric_ids() -> None:

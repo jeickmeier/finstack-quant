@@ -501,8 +501,8 @@ fn gamma_errors_on_negative_spot() {
 fn spot_bump_applies_minimum_floor_to_applied_relative_bump() {
     // Very small spot should apply a relative bump that matches the floored denominator.
     let tiny_spot = 1e-12;
-    let bump_pct = 0.01;
-    let bump = super::effective_spot_bump(tiny_spot, bump_pct);
+    let bump_fraction = 0.01;
+    let bump = super::effective_spot_bump(tiny_spot, bump_fraction);
 
     // The market bump and finite-difference denominator should agree.
     assert_eq!(bump.absolute, super::MIN_ABSOLUTE_BUMP);

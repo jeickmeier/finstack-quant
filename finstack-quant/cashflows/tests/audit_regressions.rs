@@ -345,7 +345,7 @@ fn b14_overnight_principal_events_preserve_cumulative_rate_clock() {
 fn amortization_spans_all_step_up_segments() {
     for amort in [
         json!({"linear_to":{"final_notional":{"amount":"0","currency":"USD"}}}),
-        json!({"percent_of_original_per_period":{"pct":0.25}}),
+        json!({"percent_of_original_per_period":{"fraction":"0.25"}}),
     ] {
         let mut v = spec("2025-01-01", "2026-01-01");
         v["notional"]["initial"]["amount"] = json!("1000");

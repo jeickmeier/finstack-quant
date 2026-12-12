@@ -228,7 +228,6 @@ fn heston_price_call_atm_is_reasonable() {
         JsValue::from_str(
             r#"{"kappa": 2.0, "theta": 0.04, "vol_of_vol": 0.3, "rho": -0.7, "v0": 0.04}"#,
         ),
-        None,
     )
     .expect("finite price");
     assert!(p > 5.0 && p < 15.0, "price={p}");

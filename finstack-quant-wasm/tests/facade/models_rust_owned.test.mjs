@@ -101,8 +101,17 @@ test('Fourier Heston delegates typed contracts and variance dynamics to Rust', (
   const parity = call - put - (100 * Math.exp(-0.02) - 100 * Math.exp(-0.05));
   assert.ok(Math.abs(parity) < 1e-8, `parity residual ${parity}`);
   assert.throws(() => models.hestonPrice(hestonContract('call'), { ...dynamics, r: 0.05 }));
-  assert.throws(() =>
-    models.hestonPrice(hestonContract('call'), dynamics, { u_max: 2, panels: 1, gl_order: 3 })
+  const contract = hestonContract('put');
+  const missingSide = { ...contract };
+  delete missingSide.option_type;
+  assert.throws(() => models.hestonPrice(missingSide, dynamics), /option_type/);
+  assert.equal(
+    models.hestonPrice({ ...contract, spot: 2 ** 54, strike: 1, time_to_expiry: 0 }, dynamics),
+    0
+  );
+  assert.throws(
+    () => models.hestonPrice({ ...contract, time_to_expiry: 1e-100 }, dynamics),
+    kind('computation', /cutoff/)
   );
 });
 
@@ -114,7 +123,7 @@ test('Heston prices zero opening variance and zero vol-of-vol', () => {
   assert.ok(Math.abs(models.hestonPrice(contract, dynamics) - expected) < 1e-12);
   const est = models.monteCarlo.priceHeston(contract, dynamics, {
     num_paths: 4096,
-    num_steps: 1,
+    time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
     seed: '7',
   });
   assert.ok(Math.abs(Number(est.mean.amount) - expected) < 5 * est.stderr);
@@ -123,7 +132,11 @@ test('Heston prices zero opening variance and zero vol-of-vol', () => {
 test('one-step Heston preserves the forward with tiny positive vol-of-vol', () => {
   const contract = { ...hestonContract('call'), rate: 0, time_to_expiry: 1 / 12 };
   const dynamics = { ...heston, v0: 0.09, theta: 0.01, vol_of_vol: 0.00001 };
-  const controls = { num_paths: 8192, num_steps: 1, seed: '7' };
+  const controls = {
+    num_paths: 8192,
+    time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
+    seed: '7',
+  };
   const call = models.monteCarlo.priceHeston(contract, dynamics, controls);
   const put = models.monteCarlo.priceHeston(
     { ...contract, option_type: 'put' },
@@ -136,7 +149,11 @@ test('one-step Heston preserves the forward with tiny positive vol-of-vol', () =
 
 test('priceHeston defaults numPaths and seed from the Rust registry and returns MoneyEstimate', () => {
   const contract = hestonContract('call');
-  const est = models.monteCarlo.priceHeston(contract, heston, { num_steps: 1 });
+  assert.throws(() => models.monteCarlo.priceHeston(contract, heston));
+  assert.throws(() => models.monteCarlo.priceHeston(contract, heston, { num_steps: 1 }));
+  const est = models.monteCarlo.priceHeston(contract, heston, {
+    time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
+  });
   assert.equal(est.num_paths, 100000);
   assert.equal(typeof est.mean.amount, 'string');
   assert.equal(est.mean.currency, 'USD');
@@ -148,13 +165,13 @@ test('priceHeston defaults numPaths and seed from the Rust registry and returns 
   const again = models.monteCarlo.priceHeston(contract, heston, {
     num_paths: null,
     seed: null,
-    num_steps: 1,
+    time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
   });
   assert.deepEqual(again, est);
   const explicit = models.monteCarlo.priceHeston(hestonContract('put'), heston, {
     num_paths: 500,
     seed: '7',
-    num_steps: 4,
+    time_grid: { type: 'uniform', expiry: 1, num_steps: 4 },
   });
   assert.equal(explicit.num_paths, 500);
 });
@@ -190,22 +207,17 @@ test('SabrSmile single-strike vol and arbitrage verdict come from Rust', () => {
   params.free();
 });
 
-test('SabrCalibrator.withShift parses "auto" in Rust and rejects booleans', () => {
+test('SabrCalibrator.withShift accepts explicit displacements and rejects strings and booleans', () => {
   const { SabrCalibrator } = models.volatility;
-  new SabrCalibrator().withShift('auto').free();
-  // The host union is the Rust `SabrShift` serde form: null, a number or "auto".
-  assert.throws(
-    () => new SabrCalibrator().withShift(true),
-    kind('validation', /shift: .*got bool/)
-  );
-  assert.throws(() => new SabrCalibrator().withShift(Number.NaN), kind('invalid_type', /^shift:/));
-  const fixed = new SabrCalibrator().withShift(0.02);
+  const calibrator = new SabrCalibrator();
+  for (const invalid of [true, 'auto', 'AUTO']) {
+    assert.throws(() => calibrator.withShift(invalid), kind('invalid_type', /shift/));
+  }
+  assert.throws(() => calibrator.withShift(Number.NaN), kind('validation', /displacement/));
+  const fixed = calibrator.withShift(0.02);
   assert.equal(fixed.shift, 0.02);
+  assert.equal(fixed.withShift(null).shift, null);
   assert.equal(fixed.withShift(undefined).shift, null);
-  assert.throws(
-    () => new SabrCalibrator().withShift('AUTO'),
-    kind('validation', /SABR shift must be null\/None, a number, or "auto"/)
-  );
 });
 
 test('optionCalculation preserves intrinsic and returns null for singular Greeks', () => {

@@ -715,11 +715,11 @@ fn p8_stochastic_price_uses_the_same_face_as_deterministic() {
         .price_with_metrics(
             &mkt,
             close,
-            &[MetricId::DirtyPrice],
+            &[MetricId::DirtyPricePct],
             PricingOptions::default(),
         )
         .expect("deterministic");
-    let det_dirty = det.metric(MetricId::DirtyPrice).expect("DirtyPrice");
+    let det_dirty = det.metric(MetricId::DirtyPricePct).expect("DirtyPricePct");
     let sto = deal
         .price_stochastic_with_mode(
             &mkt,

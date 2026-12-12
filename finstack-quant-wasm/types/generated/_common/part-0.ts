@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { BasketPricingConfig, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FutureContractSpecs, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFutureOption, LeveredRealEstateEquity, ListedFutureTerms, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, SignConventionCheck, Snowball, StructuredCredit, StructuredCreditTranche, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
+import type { BasketPricingConfig, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, SignConventionCheck, Snowball, StructuredCredit, StructuredCreditTranche, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
 
 /**
  * Exact decimal encoded only as a JSON string.
@@ -643,18 +643,19 @@ export type AmortizationSpec =
   | {
       percent_of_original_per_period: {
         /**
-         * Fraction of original notional paid per period (e.g., 0.05 = 5%).
+         * Exact fraction in `[0, 1]`, encoded as a decimal string. `"0.05"` repays
+         * 5% of original principal per boundary, with no annualization.
          */
-        pct: number;
+        fraction: DecimalWire;
       };
     }
   | {
       percent_of_remaining_per_period: {
         /**
-         * Fraction of the outstanding principal paid per period (e.g.,
-         * 0.025 = 2.5%), in `[0, 1]`.
+         * Exact fraction in `[0, 1]`, encoded as a decimal string. `"0.05"` repays
+         * 5% of the remaining balance per boundary, with no annualization.
          */
-        pct: number;
+        fraction: DecimalWire;
       };
     }
   | {
@@ -1821,6 +1822,42 @@ export type CashflowRepresentation = "contractual" | "projected" | "placeholder"
  */
 export type BarrierCrossing = "discrete" | "brownian_bridge";
 /**
+ * Time-varying PIK schedule for the MC engine.
+ *
+ * Controls per-coupon PIK behavior, either uniformly or as a step
+ * function over time.
+ */
+export type PikSchedule =
+  | {
+      uniform: PikMode;
+    }
+  | {
+      stepped: [number, PikMode][];
+    };
+/**
+ * Per-coupon PIK behavior for the MC engine.
+ *
+ * Determines how each coupon payment is handled: paid in cash, accreted
+ * to notional (PIK), split between cash and PIK, or decided dynamically
+ * by a [`ToggleExerciseModel`].
+ */
+export type PikMode =
+  | "cash"
+  | "pik"
+  | {
+      split: {
+        /**
+         * Fraction paid in cash (e.g. 0.5 for 50%).
+         */
+        cash_fraction: number;
+        /**
+         * Fraction accreted to notional.
+         */
+        pik_fraction: number;
+      };
+    }
+  | "toggle";
+/**
  * Which structural parameter to calibrate in the MC engine.
  */
 export type CalibrationParameter = "debt_barrier" | "asset_vol";
@@ -1995,42 +2032,6 @@ export type AssetDynamics =
         mean_recovery: number;
       };
     };
-/**
- * Time-varying PIK schedule for the MC engine.
- *
- * Controls per-coupon PIK behavior, either uniformly or as a step
- * function over time.
- */
-export type PikSchedule =
-  | {
-      uniform: PikMode;
-    }
-  | {
-      stepped: [number, PikMode][];
-    };
-/**
- * Per-coupon PIK behavior for the MC engine.
- *
- * Determines how each coupon payment is handled: paid in cash, accreted
- * to notional (PIK), split between cash and PIK, or decided dynamically
- * by a [`ToggleExerciseModel`].
- */
-export type PikMode =
-  | "cash"
-  | "pik"
-  | {
-      split: {
-        /**
-         * Fraction paid in cash (e.g. 0.5 for 50%).
-         */
-        cash_fraction: number;
-        /**
-         * Fraction accreted to notional.
-         */
-        pik_fraction: number;
-      };
-    }
-  | "toggle";
 /**
  * Toggle exercise model for PIK/cash decision.
  */
@@ -4796,9 +4797,9 @@ export type CovenantConsequence =
   | {
       cash_sweep: {
         /**
-         * Percentage of cash flow to sweep
+         * Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).
          */
-        sweep_percentage: number;
+        sweep_fraction: number;
       };
     }
   | "block_distributions"
@@ -4828,7 +4829,7 @@ export type CovenantConsequence =
         /**
          * Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
          */
-        trap_percentage?: number;
+        trap_fraction?: number;
       };
     };
 /**
@@ -5046,7 +5047,8 @@ export type MarketMapping =
          */
         curve_ids: Id[];
         /**
-         * Units used for the bump magnitude.
+         * Rate and credit factors use additive basis points. Commodity price
+         * curves use relative percent (`5` moves a price of `80` to `84`).
          */
         units: BumpUnits;
       };
@@ -5089,7 +5091,8 @@ export type MarketMapping =
   | {
       vol_shift: {
         /**
-         * Units used for the bump magnitude.
+         * Volatility factors use `Percent` as absolute percentage points
+         * (`1` shifts decimal volatility from `0.20` to `0.21`).
          */
         units: BumpUnits;
         /**
@@ -6189,6 +6192,49 @@ export type ShockBasis =
   | "z_spread"
   | "option_adjusted_spread"
   | "hazard_rate";
+/**
+ * Quantity or reference level underlying a normalized metric.
+ */
+export type MetricDenominator =
+  | "current_face"
+  | "contract_face"
+  | "rate_index"
+  | "equity_underlying"
+  | "total_return_index"
+  | "base_currency"
+  | "commodity_unit"
+  | "pool_balance"
+  | "collateral_value"
+  | "short_rate_sigma"
+  | "market_volatility"
+  | "annualized_variance"
+  | "no_default_pv"
+  | "initial_face";
+/**
+ * Scale of the value relative to its denominator. A quote or fraction
+ * remains unchanged when a portfolio sizes the holding.
+ */
+export type MetricNormalization = "amount" | "fraction" | "per_hundred" | "per_unit" | "per_vol_point" | "index_level";
+/**
+ * Unit family of a metric value.
+ *
+ * The classification follows the unit documented on each `MetricId`
+ * constant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are
+ * reported as [`MetricUnit::Currency`]: the value is a currency amount and
+ * the bump is part of the metric's definition, not of its unit.
+ */
+export type MetricUnit =
+  | "currency"
+  | "decimal"
+  | "basis_points"
+  | "years"
+  | "percent"
+  | "price_points"
+  | "index_points"
+  | "fx_rate"
+  | "currency_per_unit"
+  | "dimensionless"
+  | "unknown";
 /**
  * Records how a captured dataset was selected from the full simulation.
  */
@@ -9918,6 +9964,12 @@ export interface MertonMcConfig {
    */
   barrier_crossing: BarrierCrossing;
   /**
+   * Deterministic cash or PIK elections for toggle dates in the no-default
+   * benchmark only. Fixed cash, PIK and split dates keep their contract.
+   * Without these elections a live toggle leaves loss and spread unavailable.
+   */
+  benchmark_pik_schedule?: PikSchedule | null;
+  /**
    * Optional market-calibration specification.
    *
    * When set, the pricer first calibrates a structural parameter
@@ -9930,8 +9982,8 @@ export interface MertonMcConfig {
    *
    * Each entry is `(year_fraction, discount_factor)`, sorted by time.
    * When set, cashflows are discounted using log-linear interpolation of
-   * these factors instead of the flat `discount_rate`. The flat rate is
-   * still used for the Merton risk-neutral drift.
+   * these factors instead of the flat `discount_rate`. The model's own
+   * risk-free rate drives asset drift on either discount basis.
    */
   cashflow_dfs?: [number, number][] | null;
   /**
@@ -11248,7 +11300,7 @@ export interface ProceedsEvent {
  * Eligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.
  * When `de_minimis_threshold` is configured, only the net excess strictly
  * above the basket is swept:
- * `sweep = (eligible - threshold).max(0) * sweep_percentage`.
+ * `sweep = (eligible - threshold).max(0) * sweep_fraction`.
  */
 export interface ProceedsSweepRule {
   /**
@@ -11277,7 +11329,7 @@ export interface ProceedsSweepRule {
    * Fraction of eligible excess net proceeds swept to mandatory prepayment,
    * as a decimal in `[0, 1]` (for example `1.0` for 100%).
    */
-  sweep_percentage: number;
+  sweep_fraction: number;
 }
 /**
  * Delayed-draw term loan (DDTL) specification.
@@ -11826,7 +11878,8 @@ export interface Autocallable {
    */
   autocall_barriers: number[];
   /**
-   * Cap level for final payoff (maximum return)
+   * Positive cap on the final spot divided by the initial spot, applied before
+   * participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
    */
   cap_level: number;
   /**
@@ -13831,104 +13884,4 @@ export interface BermudanSchedule {
    * Lockout period end (no exercise before this date)
    */
   lockout_end?: DateWire | null;
-}
-/**
- * Interest Rate Future instrument.
- *
- * Position size, multiplier, entry price and lifecycle dates live in the
- * shared [`ListedFutureTerms`]. `terms.multiplier` is the settlement-currency
- * value of one full price point per contract (`tick_value / tick_size`, e.g.
- * $2,500 for CME SR3), `terms.last_trading_date` is the last trading day and
- * `terms.settlement_date` is the date after which the position carries no
- * value (the last trading day for term-rate contracts, the reference-period
- * end for in-arrears overnight contracts).
- */
-export interface InterestRateFuture {
-  /**
-   * Attributes for scenario selection and tagging
-   */
-  attributes: Attributes;
-  /**
-   * Reference-rate method defined by the exchange contract: `simple` (one
-   * term fixing, e.g. EURIBOR / 3M Term), `simple_average` (calendar-day
-   * weighted arithmetic average of overnight fixings, e.g. CME 1M SOFR /
-   * Fed Funds) or `compounded_in_arrears` with zero lookback (daily
-   * compounded overnight fixings, e.g. CME 3M SOFR). Other variants are
-   * rejected by validation.
-   */
-  compounding: FloatingLegCompounding;
-  /**
-   * Contract specifications
-   */
-  contract_specs: FutureContractSpecs;
-  /**
-   * Day count convention
-   */
-  day_count: DayCount;
-  /**
-   * Discount curve identifier
-   */
-  discount_curve_id: Id;
-  /**
-   * Optional overnight fixing calendar identifier.
-   *
-   * Required only when the contract currency has no registered standard
-   * overnight calendar. Otherwise the currency standard is used.
-   */
-  fixing_calendar_id?: Id | null;
-  /**
-   * Underlying rate fixing date.
-   *
-   * Defaults to `terms.last_trading_date` when omitted.
-   */
-  fixing_date?: DateWire | null;
-  /**
-   * Forward curve identifier
-   */
-  forward_curve_id: Id;
-  /**
-   * Unique identifier
-   */
-  id: Id;
-  /**
-   * Optional rate-index identity keying the historical fixing series.
-   *
-   * When omitted, historical fixings use `forward_curve_id`. Fixing series
-   * are looked up strictly as `FIXING:{id}` without alias fallback.
-   */
-  index_id?: Id | null;
-  /**
-   * Instrument-owned pricing inputs.
-   */
-  instrument_pricing_overrides?: InstrumentPricingOverrides;
-  /**
-   * Metric-time pricing configuration.
-   */
-  metric_pricing_overrides?: MetricPricingOverrides;
-  /**
-   * Rate period end date.
-   *
-   * Defaults to `period_start + contract_specs.delivery_months` months when omitted.
-   */
-  period_end?: DateWire | null;
-  /**
-   * Rate period start date.
-   *
-   * Defaults to 2 calendar days after fixing date when omitted.
-   */
-  period_start?: DateWire | null;
-  /**
-   * Scenario-only pricing adjustments.
-   */
-  scenario_pricing_overrides?: ScenarioPricingOverrides;
-  /**
-   * Standard listed position, multiplier, price and lifecycle terms.
-   */
-  terms: ListedFutureTerms;
-  /**
-   * Normal-rate volatility surface for automatic term-rate convexity only.
-   * Overnight automatic convexity instead requires explicit Hull-White
-   * mean reversion and short-rate sigma in `instrument_pricing_overrides.model_config`.
-   */
-  vol_surface_id?: Id | null;
 }

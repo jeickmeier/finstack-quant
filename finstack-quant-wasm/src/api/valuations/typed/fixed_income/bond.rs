@@ -541,7 +541,7 @@ impl JsBond {
     /// @param config - Merton Monte Carlo configuration built with `MertonMcConfig`.
     /// @param discountRate - Flat continuously compounded risk-free rate as a decimal (`0.04` = 4%).
     /// @param asOf - ISO-8601 valuation date.
-    /// @returns `MertonMcResult` with clean and dirty price in percent of par, loss statistics and path statistics.
+    /// @returns `MertonMcResult` with prices per 100 face. `expected_shortfall_95` is the signed benchmark loss over the worst 5% of physical path mass as a fraction of initial face. Benchmark diagnostics are null without a positive no-default PV or explicit elections for toggle dates.
     /// @throws Error - Throws with kind `validation` if `asOf` is malformed or the bond or configuration is invalid, kind `invalid_type` if `discountRate` is not a number, and kind `computation` if the simulation fails.
     #[wasm_bindgen(js_name = priceMertonMc, unchecked_return_type = "generated.valuations.MertonMcResult")]
     pub fn price_merton_mc(

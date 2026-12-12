@@ -9,6 +9,19 @@ await init({
 
 const correlation = models.correlation;
 
+test('tranche percentage inputs produce fractions and exact amount comparisons', () => {
+  const result = correlation.PortfolioLossResult.fromLosses([30_000], 0.99);
+  const equity = result.trancheLossStatistics(0, 3, 1_000_000);
+  assert.equal(equity.detachment, 0.03);
+  assert.equal(equity.tranche_notional, 30_000);
+  assert.equal(equity.prob_full_writedown, 1);
+  assert.throws(() => result.trancheLossStatistics(0, 3, 29_999), /pool/);
+  result.free();
+  const below = correlation.PortfolioLossResult.fromLosses([0.03], 0.99);
+  assert.equal(below.trancheLossStatistics(0, 3, 1).prob_full_writedown, 0);
+  below.free();
+});
+
 /** The Rust `js_uint` boundary rejection for a count that is not a whole u32. */
 const invalidCount = (name) => (error) => {
   assert.ok(error instanceof TypeError, `expected a TypeError, got ${error}`);

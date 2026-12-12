@@ -382,6 +382,8 @@
       "accruedInterestAmount",
       "aggregateByPeriod",
       "aggregateCashflowsChecked",
+      "amortizationSpecPercentOfOriginalPerPeriod",
+      "amortizationSpecPercentOfRemainingPerPeriod",
       "annualToMonthly",
       "buildCashflowSchedule",
       "calendarYearLadder",
@@ -505,6 +507,12 @@
     "kind": "function"
   },
   "cashflows.aggregateCashflowsChecked": {
+    "kind": "function"
+  },
+  "cashflows.amortizationSpecPercentOfOriginalPerPeriod": {
+    "kind": "function"
+  },
+  "cashflows.amortizationSpecPercentOfRemainingPerPeriod": {
     "kind": "function"
   },
   "cashflows.annualToMonthly": {
@@ -2025,7 +2033,7 @@
       "eligibleCollateralScheduleIsEligible",
       "eligibleCollateralScheduleUsTreasuries",
       "excessCollateral",
-      "excessCollateralExcessPercentage",
+      "excessCollateralExcessFraction",
       "excessCollateralHasExcess",
       "excessCollateralHasShortfall",
       "exposureProfileValidate",
@@ -2272,7 +2280,7 @@
   "margin.excessCollateral": {
     "kind": "function"
   },
-  "margin.excessCollateralExcessPercentage": {
+  "margin.excessCollateralExcessFraction": {
     "kind": "function"
   },
   "margin.excessCollateralHasExcess": {
@@ -2733,12 +2741,15 @@
   },
   "models.credit.liabilityManagement": {
     "kind": "namespace",
-    "keys": ["analyzeExchangeOffer", "analyzeLme", "tenderRecommendationHurdle"]
+    "keys": ["analyzeExchangeOffer", "analyzeLme", "lmeTerms", "tenderRecommendationHurdle"]
   },
   "models.credit.liabilityManagement.analyzeExchangeOffer": {
     "kind": "function"
   },
   "models.credit.liabilityManagement.analyzeLme": {
+    "kind": "function"
+  },
+  "models.credit.liabilityManagement.lmeTerms": {
     "kind": "function"
   },
   "models.credit.liabilityManagement.tenderRecommendationHurdle": {
@@ -3195,7 +3206,7 @@
     "constructor": true,
     "statics": ["fromJson"],
     "methods": ["extractFactors", "fit", "fitVar", "forecast", "free", "loadingMatrix", "toJson"],
-    "getters": ["factors", "lambda", "mu", "phi", "qCov", "tenors"]
+    "getters": ["factors", "intercept", "lambda", "longRunMean", "phi", "qCov", "tenors"]
   },
   "models.rates.dtsm.YieldPca": {
     "kind": "class",
@@ -3275,11 +3286,7 @@
       "SabrSmile",
       "calibrateLocalVol",
       "calibrateSvi",
-      "checkButterflyGrid",
-      "checkCalendarSpreadGrid",
-      "checkLocalVolDensityGrid",
       "checkSurface",
-      "checkSurfaceGrid",
       "convertAtmVolatility",
       "deltaToStrike",
       "getCubeExpirySliceVol",
@@ -3406,19 +3413,7 @@
   "models.volatility.sviDurrlemanG": {
     "kind": "function"
   },
-  "models.volatility.checkButterflyGrid": {
-    "kind": "function"
-  },
-  "models.volatility.checkCalendarSpreadGrid": {
-    "kind": "function"
-  },
-  "models.volatility.checkLocalVolDensityGrid": {
-    "kind": "function"
-  },
   "models.volatility.checkSurface": {
-    "kind": "function"
-  },
-  "models.volatility.checkSurfaceGrid": {
     "kind": "function"
   },
   "models.volatility.getSurfaceVol": {
@@ -9512,6 +9507,7 @@
     "statics": ["fromJson"],
     "methods": [
       "barrierCrossing",
+      "benchmarkPikSchedule",
       "calibration",
       "cashflowDfs",
       "dynamicRecovery",

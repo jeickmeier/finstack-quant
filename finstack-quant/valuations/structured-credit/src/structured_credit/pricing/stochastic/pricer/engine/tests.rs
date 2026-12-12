@@ -1359,6 +1359,56 @@ mod per_name_copula_tests {
     }
 
     #[test]
+    fn factor_correlated_curves_fail_before_simulation_or_at_the_invalid_month() {
+        use finstack_quant_cashflows::builder::PrepaymentModelSpec;
+
+        let deal = clo_deal(10);
+        let market = MarketContext::new();
+        let mut config = copula_config(0.05, 0.3, 12, PoolGranularity::LargeHomogeneous, 4);
+        config.tree_config.seasoning_months = 0;
+        config.tree_config.default_spec = StochasticDefaultSpec::factor_correlated(
+            DefaultModelSpec::constant_cdr(-0.1),
+            0.4,
+            0.2,
+        );
+        let mut pricer = StochasticPricer::new(config);
+        assert!(pricer.prepare_run(&deal, &market).is_err());
+        pricer.config.tree_config.default_spec = StochasticDefaultSpec::factor_correlated(
+            DefaultModelSpec::cumulative_loss(vec![0.0, 60.0], 0.5),
+            0.4,
+            0.2,
+        );
+        pricer.config.tree_config.prepay_spec = StochasticPrepaySpec::factor_correlated(
+            PrepaymentModelSpec::constant_cpr(1.1),
+            0.4,
+            0.2,
+        );
+        assert!(pricer.prepare_run(&deal, &market).is_err());
+
+        pricer.config.tree_config.prepay_spec = StochasticPrepaySpec::factor_correlated(
+            PrepaymentModelSpec::constant_cpr(0.0),
+            0.4,
+            0.2,
+        );
+        let prepared = pricer.prepare_run(&deal, &market).unwrap();
+        let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
+        assert!(
+            pricer
+                .conditional_smm(&prepared, 0, &[0.0], &mut prepayment)
+                .is_err()
+        );
+        let first = pricer
+            .monthly_shock(&prepared, 1, 0.0, &mut prepayment)
+            .unwrap();
+        assert_eq!((first.smm, first.mdr), (0.0, 0.0));
+        // The second month's 60% loss at 50% severity requires 120% of the pool.
+        assert!(matches!(
+            pricer.monthly_shock(&prepared, 2, 0.0, &mut prepayment),
+            Err(finstack_quant_core::Error::Validation(message)) if message.contains("surviving balance")
+        ));
+    }
+
+    #[test]
     fn intensity_default_survival_reaches_the_pool_without_a_monthly_cap() {
         let deal = clo_deal(10);
         for hazard in [2.0_f64, 12.0] {

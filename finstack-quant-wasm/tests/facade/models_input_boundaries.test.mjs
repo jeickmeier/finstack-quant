@@ -164,11 +164,21 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
             settings
           );
         assert.throws(
-          () => price({ num_paths: count, seed: '42', num_steps: 1 }),
+          () =>
+            price({
+              num_paths: count,
+              seed: '42',
+              time_grid: { type: 'uniform', expiry: 1, num_steps: 1 },
+            }),
           invalidObjectCount('settings')
         );
         assert.throws(
-          () => price({ num_paths: 2, seed: '42', num_steps: count }),
+          () =>
+            price({
+              num_paths: 2,
+              seed: '42',
+              time_grid: { type: 'uniform', expiry: 1, num_steps: count },
+            }),
           invalidObjectCount('settings')
         );
       }
@@ -190,7 +200,7 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
         option_type: 'call',
       },
       { v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 },
-      { num_paths: 2, seed: '42', num_steps: 1 }
+      { num_paths: 2, seed: '42', time_grid: { type: 'uniform', expiry: 1, num_steps: 1 } }
     );
     assert.equal(estimate.num_paths, 2);
     assert.ok(Number.isFinite(Number(estimate.mean.amount)));

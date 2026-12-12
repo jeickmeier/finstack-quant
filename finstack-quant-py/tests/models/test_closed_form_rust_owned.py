@@ -86,8 +86,12 @@ def test_heston_price_dispatches_put_through_rust() -> None:
     put = heston_price({**market, "option_type": "put"}, HestonParams.from_json(dynamics.to_json()))
     parity = call - put - (100.0 * math.exp(-0.02) - 100.0 * math.exp(-0.05))
     assert abs(parity) < 1e-8
-    with pytest.raises(ValueError, match="gl_order"):
-        heston_price(call_contract, dynamics, {"u_max": 2, "panels": 1, "gl_order": 3})
+    with pytest.raises(ValueError, match="option_type"):
+        heston_price(market, dynamics)
+    expired = {**market, "spot": 2.0**54, "strike": 1.0, "time_to_expiry": 0.0, "option_type": "put"}
+    assert heston_price(expired, dynamics) == 0.0
+    with pytest.raises(RuntimeError, match="cutoff"):
+        heston_price({**market, "time_to_expiry": 1e-100, "option_type": "call"}, dynamics)
 
 
 def test_heston_prices_zero_opening_variance_and_zero_vol_of_vol() -> None:
@@ -103,7 +107,10 @@ def test_heston_prices_zero_opening_variance_and_zero_vol_of_vol() -> None:
     volatility = math.sqrt(0.04 * (1.0 + math.expm1(-2.0) / 2.0))
     expected = bs_price({**contract, "volatility": volatility})
     assert heston_price(contract, dynamics) == pytest.approx(expected, abs=1e-12)
-    estimate = price_heston(contract, dynamics, {"num_paths": 4096, "num_steps": 1, "seed": "7"})
+    with pytest.raises(ValueError, match="time_grid"):
+        price_heston(contract, dynamics, {"num_paths": 4096})
+    grid = {"type": "times", "times": [0.0, 1.0]}
+    estimate = price_heston(contract, dynamics, {"num_paths": 4096, "time_grid": grid, "seed": "7"})
     assert abs(estimate.mean.amount - expected) < 5 * estimate.stderr
 
 
@@ -111,8 +118,9 @@ def test_heston_prices_zero_opening_variance_and_zero_vol_of_vol() -> None:
 def test_one_step_heston_recovers_forward_at_tiny_vol_of_vol(vol_of_vol: float) -> None:
     market = {"spot": 100.0, "strike": 100.0, "rate": 0.0, "dividend_yield": 0.0, "time_to_expiry": 1.0 / 12.0}
     dynamics = HestonParams(v0=0.09, kappa=2.0, theta=0.01, vol_of_vol=vol_of_vol, rho=-0.7)
+    grid = {"type": "uniform", "expiry": market["time_to_expiry"], "num_steps": 1}
     call, put = (
-        price_heston({**market, "option_type": side}, dynamics, {"num_paths": 8192, "num_steps": 1, "seed": "7"})
+        price_heston({**market, "option_type": side}, dynamics, {"num_paths": 8192, "time_grid": grid, "seed": "7"})
         for side in ("call", "put")
     )
     assert abs(call.mean.amount - put.mean.amount) <= 5 * (call.stderr + put.stderr)
@@ -130,12 +138,10 @@ def test_sabr_smile_single_strike_and_arbitrage_verdict_come_from_rust() -> None
         smile.validate_no_arbitrage(strikes)  # type: ignore[call-arg]
 
 
-def test_sabr_with_shift_keyword_is_parsed_by_rust_and_bool_is_rejected() -> None:
-    assert "shift='auto'" in repr(SabrCalibrator().with_shift("auto"))
-    with pytest.raises(ValueError, match="got bool"):
-        SabrCalibrator().with_shift(True)
-    with pytest.raises(ValueError, match='SABR shift must be null/None, a number, or "auto"'):
-        SabrCalibrator().with_shift("AUTO")
+@pytest.mark.parametrize("shift", ["auto", "AUTO", True])
+def test_sabr_with_shift_rejects_strings_and_booleans(shift: object) -> None:
+    with pytest.raises(TypeError, match="shift"):
+        SabrCalibrator().with_shift(shift)  # type: ignore[arg-type]
 
 
 BLACK_SCHOLES = {

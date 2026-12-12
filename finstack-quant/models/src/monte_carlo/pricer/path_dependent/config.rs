@@ -15,11 +15,6 @@ pub(super) const SOBOL_SCRAMBLE_DOMAIN_SALT: u64 = 0x534F_424F_4C53_4352; // "SO
 /// Number of distinct permutation seeds used to estimate variation among replicate means.
 pub(super) const SOBOL_QMC_REPLICATES: usize = 16;
 
-/// Upper bound on captured path points (`num_paths x (num_steps + 1)`) in
-/// [`PathDependentPricer::price_with_lrm_greeks_from_payoff`](super::PathDependentPricer::price_with_lrm_greeks_from_payoff), which keeps every path in
-/// memory to rebuild its shocks. Checked before any path is simulated.
-pub(crate) const MAX_LRM_CAPTURED_POINTS: usize = 4_000_000;
-
 /// Configuration for path-dependent option pricing.
 #[derive(Debug, Clone)]
 pub struct PathDependentPricerConfig {
@@ -118,11 +113,12 @@ impl PathDependentPricerConfig {
         self
     }
 
-    /// Enable Brownian bridge (only used with Sobol RNG).
+    /// Enable Brownian bridge for Sobol sampling.
     ///
     /// # Arguments
     ///
-    /// * `enable` - Whether to enable the optional execution feature.
+    /// * `enable` - Set to true to construct paths by Brownian bridge.
+    ///   This requires Sobol sampling.
     #[must_use]
     pub fn with_brownian_bridge(mut self, enable: bool) -> Self {
         self.use_brownian_bridge = enable;
@@ -200,21 +196,17 @@ impl PathDependentPricerConfig {
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] when:
     ///
-    /// - `num_paths < 2` (sampling uncertainty requires two independent estimators),
+    /// - `num_paths` is outside `2..=10_000_000` independent estimators,
     /// - `chunk_size == 0`,
     /// - `use_sobol && use_parallel` (Sobol cannot be split into independent
     ///   per-thread streams),
     /// - `use_sobol && antithetic` (not currently supported),
+    /// - `use_brownian_bridge` without Sobol sampling,
     /// - `steps_per_year` is non-positive or non-finite,
     /// - sampled path capture is enabled with `count == 0` or
     ///   `count > num_paths`.
     pub fn validate(&self) -> Result<()> {
-        if self.num_paths < 2 {
-            return Err(finstack_quant_core::Error::Validation(
-                "PathDependentPricerConfig: num_paths must provide at least two independent estimators"
-                    .to_string(),
-            ));
-        }
+        crate::monte_carlo::convenience::validate_estimator_count(self.num_paths)?;
         if self.chunk_size == 0 {
             return Err(finstack_quant_core::Error::Validation(
                 "PathDependentPricerConfig: chunk_size must be greater than zero".to_string(),
@@ -225,6 +217,11 @@ impl PathDependentPricerConfig {
                 "PathDependentPricerConfig: steps_per_year must be finite and positive, got {}",
                 self.steps_per_year
             )));
+        }
+        if self.use_brownian_bridge && !self.use_sobol {
+            return Err(finstack_quant_core::Error::Validation(
+                "PathDependentPricerConfig: Brownian bridge requires Sobol sampling".into(),
+            ));
         }
         if self.use_sobol && self.use_parallel {
             return Err(finstack_quant_core::Error::Validation(

@@ -127,15 +127,15 @@ py_getters!(PyReplaySummary("ReplaySummary", module = "finstack_quant.portfolio.
     total_mtm_pnl -> PyMoney = PyMoney::from_inner(s.inner.total_mtm_pnl);
     max_mtm_drawdown -> PyMoney = PyMoney::from_inner(s.inner.max_mtm_drawdown);
     num_steps -> usize = s.inner.num_steps;
-    max_mtm_drawdown_pct -> f64 = s.inner.max_mtm_drawdown_pct;
+    max_mtm_drawdown_fraction -> f64 = s.inner.max_mtm_drawdown_fraction;
 });
 py_py_getters!(PyReplaySummary("ReplaySummary", module = "finstack_quant.portfolio._replay") |s, py, 'py| {
     start_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.start_date);
     end_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.end_date);
     max_mtm_drawdown_peak_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.max_mtm_drawdown_peak_date);
     max_mtm_drawdown_trough_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.max_mtm_drawdown_trough_date);
-    max_mtm_drawdown_pct_peak_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.max_mtm_drawdown_pct_peak_date);
-    max_mtm_drawdown_pct_trough_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.max_mtm_drawdown_pct_trough_date);
+    max_mtm_drawdown_fraction_peak_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.max_mtm_drawdown_fraction_peak_date);
+    max_mtm_drawdown_fraction_trough_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.max_mtm_drawdown_fraction_trough_date);
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._replay", "ReplayResult")]

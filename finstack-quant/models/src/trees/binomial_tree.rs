@@ -1,7 +1,7 @@
 //! Binomial tree models for option pricing.
 //!
 //! Implements the Leisen-Reimer binomial tree for American, Bermudan and
-//! European options on the shared recombining-lattice engine.
+//! European options with a built-in vanilla payoff and backward induction.
 
 use crate::closed_form::d1_d2;
 use crate::types::{OptionMarketParams, OptionType};
@@ -457,6 +457,27 @@ mod tests {
             .collect::<Result<Vec<_>>>()?;
         let nodes = tree.dividend_nodes(horizon, dividends)?;
         tree.price_at_nodes(params, LatticeExercise::Bermudan(&rights), &nodes)
+    }
+
+    #[test]
+    fn one_step_put_call_parity_preserves_spot_and_flat_rate() {
+        let tree = BinomialTree::new(1);
+        let call = OptionMarketParams {
+            spot: 100.0,
+            strike: 101.0,
+            rate: 0.03,
+            volatility: 0.2,
+            time_to_expiry: 1.0,
+            dividend_yield: 0.01,
+            option_type: OptionType::Call,
+        };
+        let put = OptionMarketParams {
+            option_type: OptionType::Put,
+            ..call
+        };
+        let spread = european(&tree, &call).unwrap() - european(&tree, &put).unwrap();
+        let expected = call.spot * (-call.dividend_yield).exp() - call.strike * (-call.rate).exp();
+        assert!((spread - expected).abs() < 1e-12);
     }
 
     /// Bit-exact prices across lattice kinds and exercise styles: the node

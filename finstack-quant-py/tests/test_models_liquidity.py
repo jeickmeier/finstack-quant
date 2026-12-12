@@ -1,5 +1,6 @@
 """Liquidity binding behavior."""
 
+import json
 import pickle
 
 import pytest
@@ -58,6 +59,28 @@ def test_lvar_bangia_returns_typed_scalar() -> None:
     assert result.to_pandas().columns.tolist() == ["var", "spread_cost", "lvar", "lvar_ratio"]
     assert LvarBangiaScalar.from_json(result.to_json()) == result
     assert pickle.loads(pickle.dumps(result)) == result  # noqa: S301
+
+
+@pytest.mark.parametrize("zero", [0.0, -0.0])
+def test_lvar_zero_ratio_survives_all_exits(zero: float) -> None:
+    result = lvar_bangia(zero, 0.02, 0.0, 0.99, 100.0)
+    assert result.lvar_ratio is None
+    assert result.lvar == -1.0
+    assert json.loads(result.to_json())["lvar_ratio"] is None
+    assert LvarBangiaScalar.from_json(result.to_json()) == result
+    assert pickle.loads(pickle.dumps(result)) == result  # noqa: S301
+    assert result.to_series()["lvar_ratio"] is None
+    assert result.to_arrow().to_dict()["lvar_ratio"] == [None]
+    assert result.to_pandas()["lvar_ratio"].isna().all()
+
+
+def test_tiny_nonzero_var_has_a_checked_ratio() -> None:
+    tiny = lvar_bangia(-1e-16, 2e-16, 0.0, 0.99, 1.0)
+    assert tiny.lvar_ratio == 2.0
+    assert tiny.to_series()["lvar_ratio"] == 2.0
+    assert LvarBangiaScalar.from_json(tiny.to_json()) == tiny
+    with pytest.raises(RuntimeError):
+        lvar_bangia(-5e-324, 0.02, 0.0, 0.99, 100.0)
 
 
 def test_kyle_volume_proxy_uses_reference_price() -> None:

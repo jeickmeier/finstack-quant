@@ -222,7 +222,7 @@ floored = (
     .quote_compounding("quarterly")
     .business_day_convention("modified_following")
     .stub("none")
-    .amortization({"percent_of_remaining_per_period": {"pct": 0.025}})
+    .amortization({"percent_of_remaining_per_period": {"fraction": "0.025"}})
     .coupon_type("cash")
     .oid_eir({"include_fees": True})
     .settlement_days(0)

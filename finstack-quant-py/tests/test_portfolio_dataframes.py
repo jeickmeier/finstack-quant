@@ -830,7 +830,7 @@ def test_stress_attribution_to_dataframe() -> None:
     assert list(df.columns) == [
         "position_id",
         "avg_tail_pnl",
-        "pct_of_tail_loss",
+        "tail_loss_share",
         "worst_scenario_pnl",
     ]
     assert len(df) == len(attribution.position_contributions) == 2
@@ -838,9 +838,9 @@ def test_stress_attribution_to_dataframe() -> None:
     assert list(df["position_id"]) == ["LARGE", "SMALL"]
     assert list(df["avg_tail_pnl"]) == pytest.approx([-5.0, -3.0])
     assert list(df["worst_scenario_pnl"]) == pytest.approx([-8.0, -4.0])
-    # pct_of_tail_loss is a fraction, not a percentage.
-    assert list(df["pct_of_tail_loss"]) == pytest.approx([0.625, 0.375])
-    assert df["pct_of_tail_loss"].sum() == pytest.approx(1.0)
+    # tail_loss_share is a fraction, not a percentage.
+    assert list(df["tail_loss_share"]) == pytest.approx([0.625, 0.375])
+    assert df["tail_loss_share"].sum() == pytest.approx(1.0)
 
 
 def test_stress_attribution_to_scenario_dataframe_is_a_matrix() -> None:

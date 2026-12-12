@@ -46,8 +46,10 @@ by the Python/WASM bindings via [`dispatch.rs`](dispatch.rs).
 | [`implied_vol.rs`](implied_vol.rs) | Newton-Raphson + bisection implied-vol solvers |
 | [`dispatch.rs`](dispatch.rs) | String-keyed routing shared by the Python and WASM bindings |
 
-All analytical Greeks live in `vanilla.rs`, on `bs_greeks`,
-`bs_greeks_unchecked`, and the crate-internal `bs_vega_unchecked`.
+The scalar and batch Black-Scholes functions in `vanilla.rs` share the same
+pricing and Greek formulas. Batches precompute discount factors, drift and
+volatility terms once, then evaluate one spot and strike pair per row.
+A singleton broadcasts and an omitted axis uses its market value.
 
 ## Black-Scholes / Garman-Kohlhagen (`vanilla.rs`)
 
@@ -61,24 +63,23 @@ d₂ = d₁ - σ√T
 
 | Item | Signature sketch |
 |------|------------------|
-| `bs_price` | `(spot, strike, r, q, sigma, t, OptionType) -> Result<f64>` |
-| `bs_price_unchecked` | same inputs, `-> f64`; raw formula for validated Rust call sites |
-| `bs_greeks` | `(&OptionMarketParams, theta_days_per_year) -> Result<BsGreeks>` |
-| `bs_greeks_unchecked` | same inputs, `-> BsGreeks`; raw formula for validated Rust call sites |
-| `bs_vega_unchecked` | crate-internal vega primitive |
+| `bs_price` | `(&OptionMarketParams) -> Result<f64>` |
+| `bs_price_many` | `(market, spots, strikes) -> Result<Vec<f64>>` |
+| `bs_price_unchecked` | `(spot, strike, r, q, sigma, t, OptionType) -> f64` |
+| `bs_greeks` | `(&OptionMarketParams, theta_days_per_year) -> Result<Option<BsGreeks>>` |
+| `bs_greeks_many` | `(market, spots, strikes, theta_days_per_year) -> Result<Vec<Option<BsGreeks>>>` |
 | `black_call` / `black_put` | `(forward, strike, sigma, t) -> f64` — undiscounted |
 | `vanilla_expiry_payoff` | `(spot, strike, OptionType) -> Result<f64>` |
 | `checked_closed_form_value` | `(value, what) -> Result<f64>` — the shared finiteness guard |
-| `ONE_PERCENT` | `100.0`, the divisor that puts vega and rho on a per-1% basis |
 
 `BsGreeks` carries `delta`, `gamma`, `vega`, `theta`, `rho_r` (domestic /
 risk-free) and `rho_q` (dividend yield or foreign rate), so the same struct
-serves equity and FX. `is_valid()` deliberately checks the sign of gamma and
+serves equity and FX. At zero expiry or volatility the price remains defined
+and the Greek bundle is `None`. `is_valid()` deliberately checks the sign of gamma and
 vega only: the true delta bound is `|Δ| ≤ e^{−qT}`, which exceeds 1
 under negative carry, and this type does not know `q` or `T`.
 
-`bs_greeks` asserts `theta_days_per_year > 0.0` in release builds; a
-non-positive basis would silently yield infinite theta.
+Both Greek entry points reject nonfinite or nonpositive `theta_days_per_year`.
 
 References: Black & Scholes (1973); Merton (1973); Garman & Kohlhagen (1983).
 
@@ -89,8 +90,7 @@ References: Black & Scholes (1973); Merton (1973); Garman & Kohlhagen (1983).
 | `geometric_asian_price` | Exact under geometric averaging (Kemna-Vorst) |
 | `arithmetic_asian_tw_price` | Turnbull-Wakeman two-moment lognormal match |
 
-Equal-spacing entry points take `(spot, strike, time, rate, div_yield, vol,
-num_fixings, option_type)`. `num_fixings == 0` selects the continuous-monitoring limit for
+Equal-spacing entry points take `(&OptionMarketParams, num_fixings)`. `num_fixings == 0` selects the continuous-monitoring limit for
 the geometric forms; for the arithmetic forms it returns `0.0` (no average can
 be formed).
 
@@ -114,10 +114,10 @@ d₁  = (μ* - ln K + σ*²) / σ*,   d₂ = d₁ - σ*
 Price = df · (M₁·N(d₁) - K·N(d₂))
 ```
 
-The `+σ*²` (not `+σ*²/2`) in `d₁` is correct here: the parameterisation is on
-the log-average directly, not the standard Black-Scholes form. Every return
-path is capped at the no-arbitrage bound `df·M₁`, because the moment-matching
-approximation can overshoot for deep-ITM/high-vol inputs.
+One pass over the fixing times accumulates both moments. For each new
+fixing, a prefix sum accounts for its cross terms with earlier fixings.
+The tests compare this calculation with an independent double sum.
+The upper price bound is `df·M₁` for calls and `df·K` for puts.
 
 References: Kemna & Vorst (1990); Turnbull & Wakeman (1991); Levy (1992);
 Curran (1994); Rogers & Shi (1995); Haug (2007) ch. 3.
@@ -216,42 +216,27 @@ Brigo & Mercurio (2006) §13.16.
 
 ## Heston (`heston/`)
 
-Gil-Pelaez P1/P2 Fourier inversion:
+Pass an `OptionContractParams` with the required `option_type` and a
+checked `HestonParams` to `heston_price(&contract, &model)`. The result is
+a discounted European premium per unit. Expiry uses the requested payoff
+directly. At exactly zero vol-of-vol the price uses the integrated
+deterministic variance.
 
-```text
-C = S·e^(-qT)·P₁ - K·e^(-rT)·P₂
-P_j = 0.5 + (1/π) ∫₀^∞ Re[e^(-iφ·ln K) · ψ_j(φ) / (iφ)] dφ
-```
+For positive vol-of-vol, the [normalized share and cash transforms](../volatility/heston.rs)
+supply a paired Gil-Pelaez inversion. The [scalar pricer](heston/fourier_prices.rs)
+computes out-of-the-money time value and adds any intrinsic value at the
+end. This preserves the small premium when pricing puts.
 
-| Item | Notes |
-|------|-------|
-| `heston_price` | `(&OptionContractParams, &HestonParams, Option<&HestonFourierSettings>) -> Result<f64>`; call or put by `option_type` |
-| `heston_put_price_fourier` | same, via put-call parity |
-| `HestonParams` | Canonical variance dynamics with checked construction |
-| `HestonFourierSettings` | `u_max`, `panels`, `gl_order`; `new()` / `validate()` |
+An analytic tail bound determines the frequency cutoff before mesh
+refinement. At that fixed cutoff, the pricer doubles the panel count of
+the order-16 Gauss–Legendre rule. The cumulative budget is 1,048,576
+nodes. Three consecutive eligible estimates must pass the mesh and
+arithmetic checks against time value. A deep wing can fail even when the
+intrinsic value alone would round to a plausible price. The error names
+the failed cutoff, work budget or time-value check.
 
-The "Little Heston Trap" algebra (Albrecher et al. 2007) lives once in
-`models::volatility::heston`;
-[`characteristic_fn.rs`](heston/characteristic_fn.rs) is a thin adapter that
-maps this module's market-aware parameter grouping onto the volatility engine's
-five stochastic parameters.
-
-Passing `settings: None` selects
-`HestonFourierSettings::for_maturity(time, v0)`, which widens the
-grid for short maturities and for small `v0` — the integrand tail decays on a
-`u`-scale proportional to `1/√(v0·T)`. Buckets: `u_max = 200/panels = 200`
-under 0.05y, `150/150` under 0.25y, the default `100/100` under 1y, `80/80`
-beyond. `gl_order` must be one of `{2, 4, 8, 16}`; anything else fails
-validation because there is no node/weight table for it and the strip pricer
-would silently degrade to the slower per-strike path.
-
-`vol_of_vol < 1e-10` falls back to Black-Scholes evaluated at the *deterministic
-average variance* `v̄(T)`, not at `v0`. A Feller violation (`2κθ ≤ σ_v²`) logs a
-warning but is informational only: the Fourier pricer never simulates the
-variance path.
-
-References: Heston (1993); Carr & Madan (1999); Albrecher, Mayer, Schoutens &
-Tistaert (2007); Lord & Kahl (2010).
+See Heston (1993), Albrecher et al. (2007) and
+[MODELS-ANALYTIC-09](../../../../docs/decisions/financial/models-analytic/heston-fourier-integration.md).
 
 ## Implied volatility (`implied_vol.rs`)
 
@@ -301,7 +286,7 @@ volatility).
 `black_shifted_vega` validate their model's domain, dispatch on `OptionType` and
 finish through `checked_closed_form_value`. The Greeks return `ForwardGreeks
 { delta, gamma, vega }` (undiscounted, vega per unit vol). `heston_price`
-(`heston/fourier_prices.rs`) routes to the call or put Fourier pricer.
+(`heston/fourier_prices.rs`) reads the required payoff side from the contract.
 
 ## Conventions
 
@@ -309,17 +294,16 @@ finish through `checked_closed_form_value`. The Greeks return `ForwardGreeks
 |------------|-------|
 | Compounding | Continuous throughout (`exp(-r·t)`) |
 | Dividends | Continuous yield `q`; also used as the foreign rate for FX |
-| Vega | Per 1% absolute vol move (raw `∂V/∂σ` divided by `ONE_PERCENT`) |
-| Rho | Per 1% rate move |
+| Vega | Black-Scholes vega per percentage point of volatility (0.01 absolute change) |
+| Rho | Black-Scholes rho per percentage point of domestic or foreign rate (0.01 absolute change) |
 | Theta | Per day; divide the annualized value by `theta_days_per_year` (365 calendar, 252 business) |
 | Time | Year fractions; day-count basis is the caller's choice |
 | Scaling | Per unit of underlying — never multiplied by contract size |
 | Rates | Decimals (`0.05` = 5%), never basis points |
 
-Edge cases: `t <= 0` returns intrinsic; `σ <= 0` prices the deterministic
-forward; prices are clamped non-negative. These are `f64` analytics, not
-`Money` — see [INVARIANTS.md](../../../../../INVARIANTS.md) §1 for the
-Decimal/f64 split.
+Checked Black-Scholes prices return intrinsic value at zero expiry and
+discounted deterministic payoff at zero volatility. Negative time or
+volatility produces a validation error.
 
 ## Example
 
@@ -327,19 +311,12 @@ Decimal/f64 split.
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use finstack_quant_models::closed_form::{
-    barrier::{barrier_price, BarrierParams},
-    bs_greeks, bs_price,
-    heston_price,
-    implied_vol::bs_implied_vol,
+    BarrierParams, barrier_price, bs_greeks, bs_implied_vol, bs_price, heston_price,
 };
 
 let (spot, strike, r, q, vol, t) = (100.0, 100.0, 0.05, 0.02, 0.20, 1.0);
 
 // Vanilla price and Greeks on a 365-day theta basis.
-let price = bs_price(&finstack_quant_models::types::OptionMarketParams {
-    spot, strike, rate: r, dividend_yield: q, volatility: vol,
-    time_to_expiry: t, option_type: OptionType::Call,
-})?;
 let market = OptionMarketParams {
     spot,
     strike,
@@ -349,8 +326,9 @@ let market = OptionMarketParams {
     dividend_yield: q,
     option_type: OptionType::Call,
 };
+let price = bs_price(&market)?;
 let greeks = bs_greeks(&market, 365.0)?;
-assert!(greeks.is_valid());
+assert!(greeks.is_some_and(|g| g.is_valid()));
 
 // Invert the same price back to the input vol.
 let iv = bs_implied_vol(spot, strike, r, q, t, price, OptionType::Call)?;
@@ -361,9 +339,9 @@ let params = BarrierParams::new(spot, strike, 90.0, t, r, q, vol);
 let ko = barrier_price(&params, BarrierType::DownAndOut, OptionType::Call);
 assert!(ko < price);
 
-// Heston with adaptive quadrature settings.
+// Heston with a model-selected frequency cutoff.
 let model = finstack_quant_models::volatility::heston::HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7)?;
-let heston = heston_price(&market.contract(), &model, None)?;
+let heston = heston_price(&market.contract(), &model)?;
 assert!(heston > 0.0 && heston < spot);
 # Ok::<(), finstack_quant_core::Error>(())
 ```
@@ -371,7 +349,7 @@ assert!(heston > 0.0 && heston < spot);
 ## Binding exposure
 
 Both hosts (Python `finstack_quant.models`, WASM `models` namespace) bind
-`bs_price`, `vanilla_expiry_payoff`, `bs_greeks` (default
+`bs_price`, `bs_price_many`, `vanilla_expiry_payoff`, `bs_greeks_many`, `bs_greeks` (default
 `DEFAULT_THETA_DAYS_PER_YEAR`), `bs_implied_vol`,
 `black76_price`, `black76_greeks`, `bachelier_price`, `bachelier_greeks`,
 `black_shifted_price`, `black_shifted_vega`, `barrier_option_price`,
@@ -415,7 +393,7 @@ literature reference values.
 4. Add a `*_df` variant if a curve-sourced discount factor is the natural
    input, and route non-finite results through `checked_closed_form_value` on
    any `Result`-returning entry point.
-5. Scale vega and rho by `ONE_PERCENT` if you expose Greeks.
+5. For Black-Scholes vega and rho, divide unit derivatives by `DECIMAL_TO_PERCENT` to quote sensitivity per percentage point.
 6. Document the formula in a ```` ```text ```` block with a full citation
    (author, year, journal, pages) and a `docs/REFERENCES.md#anchor` where one
    exists — see [`.agents/rules/rust/documentation.md`](../../../../../.agents/rules/rust/documentation.md).

@@ -1092,7 +1092,9 @@ fn principal_and_amortization_are_order_independent() {
     let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
     let principal = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
-    let amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.25 };
+    let amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+        fraction: Decimal::new(25, 2),
+    };
 
     let mut principal_first = CashFlowSchedule::builder();
     let _ = principal_first

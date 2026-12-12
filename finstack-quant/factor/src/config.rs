@@ -185,10 +185,10 @@ pub struct BumpSizeConfig {
     /// hazard-intensity bp, which is about `(1 − R)` of a spread bp).
     #[serde(default = "default_one")]
     pub credit_bp: f64,
-    /// Default equity spot bump in percent.
+    /// Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).
     #[serde(default = "default_one")]
     pub equity_pct: f64,
-    /// Default FX spot bump in percent.
+    /// Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).
     #[serde(default = "default_one")]
     pub fx_pct: f64,
     /// Default volatility bump in vol points (`1.0` = one vol point =
@@ -221,8 +221,8 @@ impl BumpSizeConfig {
     /// Return the configured bump size for `factor_id`, checking overrides first.
     ///
     /// The returned `f64` is in the *canonical* units for the factor type:
-    /// basis points for rates/credit/inflation, percent for equity/commodity/FX,
-    /// vol points for volatility. Callers that cannot statically
+    /// basis points for rates/credit/inflation, relative percent for equity/commodity/FX,
+    /// absolute vol points for volatility. Callers that cannot statically
     /// know the unit pair this with [`FactorType::bump_units`], which
     /// carries the unit as a `BumpUnits` tag. Per-factor `overrides`
     /// inherit the factor type's canonical unit.
@@ -261,7 +261,7 @@ pub struct FactorModelConfig {
     pub risk_measure: RiskMeasure,
     /// Optional finite-difference bump overrides for sensitivity engines;
     /// `None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %
-    /// equity/FX, one vol point).
+    /// equity/commodity/FX, one vol point).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bump_config: Option<BumpSizeConfig>,
     /// Policy used when a dependency does not map to a configured factor.

@@ -40,13 +40,13 @@ def test_defaults_rust_leaves_to_the_caller_are_required() -> None:
     model = MertonModel(100.0, 0.25, 80.0, 0.05)
     with pytest.raises(TypeError):
         model.to_hazard_curve("X", datetime.date(2025, 1, 15), [1.0, 5.0], 0.4)  # type: ignore[call-arg]
-    with pytest.raises(TypeError):
-        liability_management.LmeTerms(lme_type="tender_offer", notional=100.0, repurchase_price_pct=0.9)  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="participation_fraction"):
+        liability_management.LmeTerms(lme_type="tender_offer", notional=100.0, purchase_price_fraction=0.9)
     with pytest.raises(TypeError):
         liability_management.ExchangeOffer(old_pv=80.0, new_pv=90.0)  # type: ignore[call-arg]
     lme = liability_management.analyze_lme(
         liability_management.LmeTerms(
-            lme_type="tender_offer", notional=100.0, repurchase_price_pct=0.9, opt_acceptance_pct=1.0
+            lme_type="tender_offer", notional=100.0, purchase_price_fraction=0.9, participation_fraction=1.0
         )
     )
     assert lme.cost == pytest.approx(90.0)
@@ -114,6 +114,18 @@ def test_unknown_registry_ids_raise_key_error() -> None:
         lgd.DownturnLgd.from_registry_id(id="nope")
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("nested_paths", 0), ("asset_vol", -0.1), ("horizon", 0.0), ("horizon", -1.0)],
+)
+def test_optimal_toggle_json_rejects_invalid_parameters(field: str, value: float) -> None:
+    model = ToggleExerciseModel.optimal(1, 0.0, -0.01, 1.0)
+    wire = json.loads(model.to_json())
+    wire["optimal_exercise"][field] = value
+    with pytest.raises(ValueError, match=field):
+        ToggleExerciseModel.from_json(json.dumps(wire))
+
+
 def test_optimal_toggle_wire_has_only_decision_parameters() -> None:
     with pytest.raises(TypeError):
         ToggleExerciseModel.optimal(100, 0.05, 0.3, 0.03, 1.0)  # type: ignore[call-arg]
@@ -148,3 +160,31 @@ def test_simulated_path_dataframe_uses_validated_times() -> None:
     wire["times"].pop()
     with pytest.raises(ValueError, match="times length"):
         SimulatedPaths.from_json(json.dumps(wire))
+
+
+def test_lme_terms_are_transaction_specific_fractions() -> None:
+    extension = liability_management.LmeTerms(
+        lme_type="amend_and_extend", notional=500.0, participation_fraction=0.75, fee_fraction=0.02
+    )
+    assert extension.fee_fraction == 0.02
+    assert extension.purchase_price_fraction is None
+    restored = liability_management.LmeTerms.from_json(extension.to_json())
+    result = liability_management.analyze_lme(restored)
+    assert result == liability_management.analyze_lme(json.loads(extension.to_json()))
+    assert result.cost == 7.5
+    assert result.discount_capture_fraction is None
+    assert json.loads(result.to_json())["discount_capture_fraction"] is None
+    dropdown = liability_management.LmeTerms(lme_type="dropdown", asset_basis="IP rights", transfer_fraction=0.35)
+    assert dropdown.participation_fraction is None
+    assert liability_management.analyze_lme(dropdown).remaining_holder_impact_fraction == 0.35
+    invalid = json.loads(extension.to_json()) | {"fee_fraction": -0.02}
+    with pytest.raises(ValueError, match="fee_fraction"):
+        liability_management.analyze_lme(invalid)
+    with pytest.raises(ValueError, match="fee_fraction"):
+        liability_management.LmeTerms.from_json(json.dumps(invalid))
+    for bad in ["repurchase_price_pct", "opt_acceptance_pct", "purchase_price_fraction"]:
+        fields = json.loads(extension.to_json()) | {bad: 0.3}
+        with pytest.raises(ValueError, match=bad):
+            liability_management.LmeTerms(**fields)
+        with pytest.raises(ValueError, match=bad):
+            liability_management.LmeTerms.from_json(json.dumps(fields))

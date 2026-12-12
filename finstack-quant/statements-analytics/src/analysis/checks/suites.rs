@@ -170,7 +170,7 @@ pub fn three_statement_checks(
             interest_expense_node: interest.clone(),
             debt_balance_nodes: mapping.debt_balance_nodes.clone(),
             cs_interest_node: mapping.cs_interest_node.clone(),
-            tolerance_pct: None,
+            tolerance_fraction: None,
         });
     }
 
@@ -199,8 +199,8 @@ pub fn three_statement_checks(
     // Growth-rate plausibility across every mapped node.
     builder = builder.add_check(GrowthRateConsistency {
         nodes: mapping.all_nodes(),
-        max_period_growth_pct: MAX_PERIOD_GROWTH,
-        max_decline_pct: MAX_PERIOD_DECLINE,
+        max_period_growth_fraction: MAX_PERIOD_GROWTH,
+        max_decline_fraction: MAX_PERIOD_DECLINE,
         scope: PeriodScope::AllPeriods,
     });
 

@@ -269,11 +269,11 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Quant
                     self.spot_greek_spec(request.bumps.spot_bump_decimal),
                     as_of,
                     || self.spot_price(market),
-                    |pct| {
+                    |bump_fraction| {
                         finstack_quant_valuations_core::metrics::bump_scalar_price(
                             market,
                             &self.spot_id,
-                            pct,
+                            bump_fraction,
                         )
                     },
                 )?
@@ -285,11 +285,11 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Quant
                     market,
                     as_of,
                     || self.spot_price(market),
-                    |pct| {
+                    |bump_fraction| {
                         finstack_quant_valuations_core::metrics::bump_scalar_price(
                             market,
                             &self.spot_id,
-                            pct,
+                            bump_fraction,
                         )
                     },
                 )?
@@ -345,11 +345,11 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Quant
                             as_of,
                             spot,
                             request.bumps.spot_bump_decimal,
-                            |pct| {
+                            |bump_fraction| {
                                 finstack_quant_valuations_core::metrics::bump_scalar_price(
                                     mkt,
                                     &inst.spot_id,
-                                    pct,
+                                    bump_fraction,
                                 )
                             },
                         )
@@ -371,11 +371,11 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Quant
     }
 }
 impl QuantoOption {
-    fn spot_greek_spec(&self, bump_pct: f64) -> crate::market_inputs::FxSpotGreekSpec {
+    fn spot_greek_spec(&self, bump_fraction: f64) -> crate::market_inputs::FxSpotGreekSpec {
         crate::market_inputs::FxSpotGreekSpec {
             day_count: self.day_count,
             expiry: self.expiry,
-            bump_pct,
+            bump_fraction,
         }
     }
 

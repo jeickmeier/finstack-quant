@@ -4,12 +4,10 @@
 //!
 //! Hagan SABR (2002): see docs/REFERENCES.md#hagan-2002-sabr.
 
-use crate::utils::input::{js_bool, js_f64, js_f64_seq, js_json_value, js_opt_f64, js_uint};
+use crate::utils::input::{js_bool, js_f64, js_f64_seq, js_opt_f64, js_uint};
 use crate::utils::wire::js_wire;
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_models::volatility::sabr::{
-    SabrCalibrator, SabrParameters, SabrShift, SabrSmile,
-};
+use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters, SabrSmile};
 use wasm_bindgen::prelude::*;
 
 /// SABR model parameters `(alpha, beta, nu, rho)` with optional `shift`.
@@ -465,9 +463,8 @@ wasm_getters!(JsSabrCalibrator, SabrCalibrator |s| {
     tolerance -> f64 = s.inner.tolerance();
     /// Iteration cap before the solver reports non-convergence.
     max_iterations as maxIterations -> usize = s.inner.max_iterations();
-    /// Displacement policy: `null` (no shift), a fixed numeric shift in the
-    /// forward's units, or `"auto"` — the same forms `withShift` accepts.
-    shift returns "number | 'auto' | null" -> Result<JsValue, JsValue> = to_js_value(&s.inner.shift());
+    /// Signed displacement in forward units, or `null` for no displacement.
+    shift returns "number | null" -> Result<JsValue, JsValue> = to_js_value(&s.inner.shift());
     /// Whether alpha is pinned to the interpolated ATM volatility.
     atm_pinning as atmPinning -> bool = s.inner.atm_pinning();
 });
@@ -576,46 +573,28 @@ impl JsSabrCalibrator {
             .and_then(|outcome| to_js_value(&outcome))
     }
 
-    /// Return a copy of this calibrator with an overridden displacement
-    /// policy, preserving all other settings.
-    /// @param shift - `null`/`undefined` fits the quotes as-is; a number is a
-    /// fixed additive shift in the forward's units (decimal rate or price);
-    /// `"auto"` picks the smallest standardized shift (1-4%) that leaves 10bp
-    /// of headroom above the most negative forward or strike, or none when
-    /// every input is non-negative. The shift used is stored on the fitted
-    /// `SabrParameters`.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `FinstackError` (`kind: "validation"`) for a boolean, a string
-    /// other than `"auto"` or any other shape the Rust `SabrShift` wire form
-    /// rejects, and a `TypeError` (`kind: "invalid_type"`) for a non-finite
-    /// number or a value JSON cannot represent.
-    /// @returns A `SabrCalibrator` handle.
+    /// Return a copy of this calibrator with an explicit model displacement.
+    /// @param shift - Finite signed displacement in forward units, or `null` or `undefined`
+    /// to clear it. Shifted Black requires a number, including explicit zero.
+    /// Black requires no displacement. Normal accepts either.
+    /// @returns A new calibrator retaining the other settings.
+    /// @throws A type error for a nonnumeric shift, or a validation error for a non-finite number.
     #[wasm_bindgen(js_name = withShift)]
     pub fn with_shift(
         &self,
-        #[wasm_bindgen(unchecked_param_type = "number | 'auto' | null | undefined")] shift: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | null | undefined")] shift: JsValue,
     ) -> Result<JsSabrCalibrator, JsValue> {
-        // `undefined` is the omitted argument: the same as `null`.
-        let wire = if shift.is_undefined() {
-            serde_json::Value::Null
-        } else {
-            js_json_value(&shift, "shift")?
-        };
-        let policy: SabrShift = serde_json::from_value(wire).map_err(|error| {
-            to_js_err(finstack_quant_core::Error::Validation(format!(
-                "shift: {error}"
-            )))
-        })?;
-        Ok(Self {
-            inner: self.inner.clone().with_shift(policy),
-        })
+        let shift = js_opt_f64(Some(&shift), "shift")?;
+        self.inner
+            .clone()
+            .with_shift(shift)
+            .map(|inner| Self { inner })
+            .map_err(to_js_err)
     }
 
     /// Return a copy of this calibrator with exact ATM pinning enabled or
     /// disabled, preserving all other settings.
-    /// @param atmPinning - When `true`, alpha is solved analytically so the
+    /// @param atmPinning - When `true`, alpha is solved numerically so the
     /// model reproduces the ATM volatility interpolated from the quotes
     /// exactly, and only nu and rho are fitted to the smile.
     /// @returns A `SabrCalibrator` handle.

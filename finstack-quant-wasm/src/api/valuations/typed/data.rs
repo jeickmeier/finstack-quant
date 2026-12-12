@@ -89,6 +89,23 @@ impl JsMertonMcConfig {
         })
     }
 
+    /// Choose the deterministic no-default benchmark on toggle coupon dates.
+    /// @param schedule - Cash or PIK elections as a `PikSchedule` object or JSON string. Stepped schedules start at year zero and increase strictly in model years.
+    /// @returns A copy with the benchmark set. Simulated elections and fixed coupons are unchanged.
+    /// @throws Error - Throws with kind `validation` if the schedule is malformed, incomplete or contains split or toggle elections.
+    #[wasm_bindgen(js_name = benchmarkPikSchedule)]
+    pub fn benchmark_pik_schedule(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "generated.valuations.PikSchedule | string")]
+        schedule: JsValue,
+    ) -> Result<JsMertonMcConfig, JsValue> {
+        self.inner
+            .clone()
+            .benchmark_pik_schedule(from_js_json(&schedule, "schedule")?)
+            .map(|inner| Self { inner })
+            .map_err(to_js_err)
+    }
+
     /// Return a copy with a different number of simulation steps per year.
     /// @param n - Time steps per year; more steps monitor the default barrier more finely.
     /// @returns A new configuration; the receiver is not modified.
@@ -212,8 +229,8 @@ impl JsMertonMcConfig {
     /// Return a copy with term-structure discount factors for cashflow discounting.
     ///
     /// Cashflows are then discounted by log-linear interpolation of these
-    /// factors instead of the flat discount rate; the flat rate still drives
-    /// the risk-neutral asset drift.
+    /// factors. The Merton model's risk-free rate drives risk-neutral
+    /// asset drift on either discount basis.
     /// @param dfs - `[yearFraction, discountFactor]` pairs sorted by time, with year fractions measured from the valuation date.
     /// @returns A new configuration; the receiver is not modified.
     /// @throws Error - Throws with kind `validation` if `dfs` is not an array of number pairs.
@@ -229,7 +246,7 @@ impl JsMertonMcConfig {
     }
 }
 
-json_round_trip!(JsMertonMcConfig, MertonMcConfig);
+json_round_trip!(JsMertonMcConfig, MertonMcConfig, validate);
 
 /// The PIK mode in force at a time (mirrors Rust `PikSchedule::mode_at`).
 /// @param schedule - `PikSchedule` plain object or JSON string.

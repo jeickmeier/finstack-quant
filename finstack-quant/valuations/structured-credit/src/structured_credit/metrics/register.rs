@@ -128,6 +128,8 @@ fn register_scope_metrics(
             (Accrued, super::pricing::AccruedCalculator),
             (DirtyPrice, super::pricing::DirtyPriceCalculator),
             (CleanPrice, super::pricing::CleanPriceCalculator),
+            (CleanPricePct, finstack_quant_valuations_core::metrics::PricePctCalculator::Clean),
+            (DirtyPricePct, finstack_quant_valuations_core::metrics::PricePctCalculator::Dirty),
             (WAL, super::pricing::WalCalculator),
             (DurationMac, super::risk::MacaulayDurationCalculator),
             (DurationMod, super::risk::ModifiedDurationCalculator),

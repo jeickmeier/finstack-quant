@@ -3,11 +3,11 @@
 
 #[cfg(test)]
 use super::pool::HomogeneousPool;
-use super::pool::PreparedPool;
-#[cfg(test)]
+use super::pool::{PoolPayoff, PreparedPool};
 use super::pricer::PoolExposure;
 use super::pricer::{CdsTranchePricer, ElWdPoint, INTEGRATION_TOLERANCE};
 use crate::cds_tranche::CdsTranche;
+use crate::cds_tranche::basis::Erosion;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::{BaseCorrelationCurve, CreditIndexData};
 use finstack_quant_core::{Error, Result};
@@ -18,61 +18,48 @@ use std::sync::{Arc, Mutex};
 /// Pre-computed invariants for EL fraction evaluation (hoisted out of the date loop).
 #[derive(Clone, Copy)]
 struct ElInvariants {
-    eff_attach: f64,
-    eff_detach: f64,
-    pool_factor: f64,
-    orig_width: f64,
-    prior_loss: f64,
-    /// Fraction of tranche notional already written down from the top by
-    /// realized recoveries (senior-side amortization).
-    prior_wd: f64,
-    /// Original (contractual) attachment point, percent. Retained for
-    /// base-correlation arbitrage diagnostics.
-    attach_pct: f64,
-    /// Original (contractual) detachment point, percent.
-    detach_pct: f64,
+    erosion: Erosion,
     /// Tranche maturity: the horizon the base-correlation curve is quoted for
     /// and the only date at which a negative tranchelet loss is arbitrage.
     maturity: Date,
 }
 
-impl CdsTranchePricer {
-    /// Compute the date-independent invariants needed for EL fraction evaluation.
-    fn el_invariants(
-        &self,
-        tranche: &CdsTranche,
-        _index_data: &CreditIndexData,
-    ) -> Result<ElInvariants> {
-        let eff = self.calculate_effective_structure(tranche);
-        if eff.eff_detach <= eff.eff_attach {
-            return Ok(ElInvariants {
-                eff_attach: 0.0,
-                eff_detach: 0.0,
-                pool_factor: 0.0,
-                orig_width: 0.0,
-                prior_loss: self.calculate_prior_tranche_loss(tranche),
-                prior_wd: self.calculate_prior_tranche_writedown(tranche),
-                attach_pct: tranche.attach_pct,
-                detach_pct: tranche.detach_pct,
-                maturity: tranche.maturity,
-            });
-        }
-        let orig_width = (tranche.detach_pct - tranche.attach_pct) / 100.0;
-        let prior_loss = self.calculate_prior_tranche_loss(tranche);
-        let prior_wd = self.calculate_prior_tranche_writedown(tranche);
-        Ok(ElInvariants {
-            eff_attach: eff.eff_attach,
-            eff_detach: eff.eff_detach,
-            pool_factor: eff.pool_factor,
-            orig_width,
-            prior_loss,
-            prior_wd,
-            attach_pct: tranche.attach_pct,
-            detach_pct: tranche.detach_pct,
-            maturity: tranche.maturity,
-        })
+impl ElInvariants {
+    fn direct_band(
+        self,
+        pricer: &CdsTranchePricer,
+        pool: &PreparedPool,
+        correlation: f64,
+    ) -> Result<(f64, f64)> {
+        let erosion = self.erosion;
+        let width_pct = (erosion.interval.detachment_pct() - erosion.interval.attachment_pct())
+            * erosion.outstanding
+            / erosion.pool_factor;
+        let loss = pool.expectation(
+            pricer,
+            PoolPayoff::Band {
+                attach_pct: erosion.remaining_attach_pct / erosion.pool_factor,
+                width_pct,
+            },
+            correlation,
+            PoolExposure::Loss,
+        )?;
+        let recovery = pool.expectation(
+            pricer,
+            PoolPayoff::RecoveryBand {
+                detach_pct: (erosion.remaining_detach_pct / erosion.pool_factor).min(100.0),
+                width_pct,
+            },
+            correlation,
+            PoolExposure::Recovery,
+        )?;
+        let el = erosion.prior_loss + erosion.outstanding * loss.clamp(0.0, 1.0);
+        let wd = erosion.prior_wd + erosion.outstanding * recovery.clamp(0.0, 1.0);
+        Ok((el.min(1.0), wd))
     }
+}
 
+impl CdsTranchePricer {
     /// EL and recovery-writedown fractions at a date using pre-computed
     /// invariants (avoids redundant effective-structure and base-correlation
     /// lookups per date). Returns `(el_fraction, wd_fraction)` with
@@ -103,8 +90,8 @@ impl CdsTranchePricer {
             }
             if diff < 0.0 {
                 tracing::debug!(
-                    attach_pct = inv.attach_pct,
-                    detach_pct = inv.detach_pct,
+                    attach_pct = inv.erosion.interval.attachment_pct(),
+                    detach_pct = inv.erosion.interval.detachment_pct(),
                     ?date,
                     gap = diff,
                     "interim base-correlation tranchelet loss floored at zero"
@@ -115,14 +102,14 @@ impl CdsTranchePricer {
             self.resolve_tranchelet_difference(
                 el_to_detach,
                 el_to_attach,
-                inv.attach_pct,
-                inv.detach_pct,
+                inv.erosion.interval.attachment_pct(),
+                inv.erosion.interval.detachment_pct(),
                 date,
             )?
         };
-        let tranche_loss_fraction =
-            (current_portfolio_loss_fraction * inv.pool_factor) / inv.orig_width;
-        let el_fraction = (tranche_loss_fraction + inv.prior_loss).clamp(0.0, 1.0);
+        let tranche_loss_fraction = (current_portfolio_loss_fraction * inv.erosion.pool_factor)
+            / inv.erosion.interval.width();
+        let el_fraction = (tranche_loss_fraction + inv.erosion.prior_loss).clamp(0.0, 1.0);
 
         // Senior-side recovery writedown: recovered pool notional G erodes
         // the structure from the top, so the tranche [A, D] (current-pool
@@ -137,9 +124,10 @@ impl CdsTranchePricer {
         // correlation mismatch is benign and clamped to zero (the recovery
         // leg has no arbitrage-validation contract).
         let current_portfolio_wd_fraction = (rec_to_attach_cap - rec_to_detach_cap).max(0.0);
-        let tranche_wd_fraction =
-            (current_portfolio_wd_fraction * inv.pool_factor) / inv.orig_width;
-        let wd_fraction = (tranche_wd_fraction + inv.prior_wd).clamp(0.0, 1.0 - el_fraction);
+        let tranche_wd_fraction = (current_portfolio_wd_fraction * inv.erosion.pool_factor)
+            / inv.erosion.interval.width();
+        let wd_fraction =
+            (tranche_wd_fraction + inv.erosion.prior_wd).clamp(0.0, 1.0 - el_fraction);
 
         Ok((el_fraction, wd_fraction))
     }
@@ -222,13 +210,24 @@ impl CdsTranchePricer {
         index_data: &CreditIndexData,
         dates: &[Date],
     ) -> Result<PreparedExpectedLoss> {
-        let inv = self.el_invariants(tranche, index_data)?;
-        let pools = if inv.eff_detach <= inv.eff_attach || inv.orig_width <= 1e-9 {
+        let inv = ElInvariants {
+            erosion: tranche.erosion()?,
+            maturity: tranche.maturity,
+        };
+        let pools = if inv.erosion.exhausted() {
             Vec::new()
         } else {
             dates
                 .iter()
-                .map(|&date| PreparedPool::new(self, index_data, date, &tranche.credit_events))
+                .map(|&date| {
+                    PreparedPool::new(
+                        self,
+                        index_data,
+                        date,
+                        &tranche.credit_events,
+                        inv.erosion.pool_factor,
+                    )
+                })
                 .collect::<Result<Vec<_>>>()?
         };
         Ok(PreparedExpectedLoss {
@@ -268,9 +267,9 @@ impl CdsTranchePricer {
         maturity: Date,
         exposure: PoolExposure,
     ) -> Result<f64> {
-        PreparedPool::new(self, index_data, maturity, &[])?.capped(
+        PreparedPool::new(self, index_data, maturity, &[], 1.0)?.expectation(
             self,
-            cap_pct / 100.0,
+            PoolPayoff::Cap(cap_pct / 100.0),
             self.smooth_correlation_boundary(correlation),
             exposure,
         )
@@ -321,9 +320,9 @@ impl CdsTranchePricer {
         correlation: f64,
         exposure: PoolExposure,
     ) -> Result<f64> {
-        HomogeneousPool::new(self, count, default_prob, base_recovery)?.capped(
+        HomogeneousPool::new(self, count, default_prob, base_recovery)?.expectation(
             self,
-            cap,
+            PoolPayoff::Cap(cap),
             correlation,
             exposure,
         )
@@ -362,8 +361,11 @@ impl CdsTranchePricer {
         index_data: &CreditIndexData,
         date: Date,
     ) -> Result<[f64; 4]> {
-        let inv = self.el_invariants(tranche, index_data)?;
-        if inv.eff_detach <= inv.eff_attach || inv.orig_width <= 1e-9 {
+        let inv = ElInvariants {
+            erosion: tranche.erosion()?,
+            maturity: tranche.maturity,
+        };
+        if inv.erosion.exhausted() {
             return Ok([0.0; 4]);
         }
         let curve = index_data.base_correlation_curve();
@@ -375,18 +377,24 @@ impl CdsTranchePricer {
                 ),
             ))
         };
-        let pool = PreparedPool::new(self, index_data, date, &tranche.credit_events)?;
+        let pool = PreparedPool::new(
+            self,
+            index_data,
+            date,
+            &tranche.credit_events,
+            inv.erosion.pool_factor,
+        )?;
         let attach = pool.pair(
             self,
-            (inv.eff_attach * 100.0) / 100.0,
-            ((1.0 - inv.eff_attach) * 100.0) / 100.0,
-            smoothed(inv.attach_pct)?,
+            inv.erosion.eff_attach,
+            1.0 - inv.erosion.eff_attach,
+            smoothed(inv.erosion.interval.attachment_pct())?,
         )?;
         let detach = pool.pair(
             self,
-            (inv.eff_detach * 100.0) / 100.0,
-            ((1.0 - inv.eff_detach) * 100.0) / 100.0,
-            smoothed(inv.detach_pct)?,
+            inv.erosion.eff_detach,
+            1.0 - inv.erosion.eff_detach,
+            smoothed(inv.erosion.interval.detachment_pct())?,
         )?;
         Ok([attach.0, attach.1, detach.0, detach.1])
     }
@@ -415,31 +423,42 @@ impl PreparedExpectedLoss {
         correlation: &BaseCorrelationCurve,
     ) -> Result<Vec<ElWdPoint>> {
         let inv = self.inv;
-        if inv.eff_detach <= inv.eff_attach || inv.orig_width <= 1e-9 {
+        if inv.erosion.exhausted() {
             return Ok(vec![
                 ElWdPoint {
-                    el_fraction: inv.prior_loss,
-                    wd_fraction: inv.prior_wd
+                    el_fraction: inv.erosion.prior_loss,
+                    wd_fraction: inv.erosion.prior_wd
                 };
                 self.dates.len()
             ]);
         }
         // Preserve both established smoothing passes, including their rounding
         // near boundaries. Preparation does not change the correlation model.
-        let corr_attach = pricer.smooth_correlation_boundary(
+        let corr_attach =
             pricer.smooth_correlation_boundary(
-                pricer
-                    .fixed_correlation
-                    .unwrap_or(correlation.get_correlation(inv.attach_pct)?),
-            ),
-        );
-        let corr_detach = pricer.smooth_correlation_boundary(
+                pricer.smooth_correlation_boundary(pricer.fixed_correlation.unwrap_or(
+                    correlation.get_correlation(inv.erosion.interval.attachment_pct())?,
+                )),
+            );
+        let corr_detach =
             pricer.smooth_correlation_boundary(
-                pricer
-                    .fixed_correlation
-                    .unwrap_or(correlation.get_correlation(inv.detach_pct)?),
-            ),
-        );
+                pricer.smooth_correlation_boundary(pricer.fixed_correlation.unwrap_or(
+                    correlation.get_correlation(inv.erosion.interval.detachment_pct())?,
+                )),
+            );
+        // Two independent cap integrals can lose the entire live width
+        // inside their combined absolute quadrature budget. At a common
+        // correlation integrate the normalized band instead. Different
+        // correlations define different distributions, so the same shortcut
+        // would silently discard the base-correlation skew.
+        let direct = inv.erosion.eff_detach - inv.erosion.eff_attach <= 2.0 * INTEGRATION_TOLERANCE;
+        if direct && corr_attach.to_bits() != corr_detach.to_bits() {
+            return Err(Error::Validation(format!(
+                "tranche [{}, {}]% cannot be resolved by separate base-correlation integrals at the requested precision",
+                inv.erosion.interval.attachment_pct(),
+                inv.erosion.interval.detachment_pct()
+            )));
+        }
         let correlation_bits = corr_attach.to_bits();
         let cached_attachment = self.attachment.as_ref().and_then(|cache| {
             cache
@@ -460,28 +479,31 @@ impl PreparedExpectedLoss {
         let mut prev_el = 0.0;
         let mut prev_wd = 0.0;
         for (i, (&date, pool)) in self.dates.iter().zip(&self.pools).enumerate() {
-            let attachment = if let Some(cached) = &cached_attachment {
-                cached[i]
+            let (mut el_fraction, mut wd_fraction) = if direct {
+                inv.direct_band(pricer, pool, corr_attach)?
             } else {
-                let caps = pool.pair(
+                let attachment = if let Some(cached) = &cached_attachment {
+                    cached[i]
+                } else {
+                    let caps = pool.pair(
+                        pricer,
+                        inv.erosion.eff_attach,
+                        1.0 - inv.erosion.eff_attach,
+                        corr_attach,
+                    )?;
+                    if self.attachment.is_some() {
+                        new_attachment.push(caps);
+                    }
+                    caps
+                };
+                let detachment = pool.pair(
                     pricer,
-                    (inv.eff_attach * 100.0) / 100.0,
-                    ((1.0 - inv.eff_attach) * 100.0) / 100.0,
-                    corr_attach,
+                    inv.erosion.eff_detach,
+                    1.0 - inv.erosion.eff_detach,
+                    corr_detach,
                 )?;
-                if self.attachment.is_some() {
-                    new_attachment.push(caps);
-                }
-                caps
+                pricer.el_wd_fraction_from_caps(&inv, date, [attachment, detachment])?
             };
-            let detachment = pool.pair(
-                pricer,
-                (inv.eff_detach * 100.0) / 100.0,
-                ((1.0 - inv.eff_detach) * 100.0) / 100.0,
-                corr_detach,
-            )?;
-            let (mut el_fraction, mut wd_fraction) =
-                pricer.el_wd_fraction_from_caps(&inv, date, [attachment, detachment])?;
             if el_fraction < prev_el - 1e-6 {
                 tracing::debug!(
                     "EL decreased from {:.6} to {:.6} at {:?} (delta={:.6}) - enforcing monotonicity",
@@ -501,7 +523,8 @@ impl PreparedExpectedLoss {
             prev_el = el_fraction;
             prev_wd = wd_fraction;
         }
-        if cached_attachment.is_none()
+        if !direct
+            && cached_attachment.is_none()
             && let Some(cache) = &self.attachment
         {
             *cache

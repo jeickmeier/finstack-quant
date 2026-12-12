@@ -1,23 +1,17 @@
 //! Path-dependent Monte Carlo pricing engine and LRM Greeks.
 
-use super::super::super::engine::{
-    McEngine, McPricingInputs, PathCaptureConfig, PathInputs, PathScratch, parallel_path_chunks,
-};
+use super::super::super::engine::{McEngine, McPricingInputs, PathInputs, PathScratch};
 use super::super::super::results::{MoneyEstimate, MonteCarloResult};
-use super::super::super::traits::{Discretization, PathState, Payoff, RandomStream, StepInterval};
+use super::super::super::traits::Payoff;
 use super::config::*;
 use super::sobol_bridge::*;
-use crate::monte_carlo::captured_path_stats::apply_captured_path_statistics_from_values;
 use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::estimate::Estimate;
-use crate::monte_carlo::greeks::lrm::LrmGreeks;
-use crate::monte_carlo::payoff::asian::{Asian, AsianPair, AveragingMethod, default_fixing_steps};
+use crate::monte_carlo::payoff::asian::{Asian, AsianPair};
 use crate::monte_carlo::process::gbm::GbmProcess;
 use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::traits::ProcessMetadata;
 use crate::monte_carlo::traits::StochasticProcess;
-use crate::types::OptionMarketParams;
-use finstack_quant_core::cashflow::flat_discount_factor;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::random::{MAX_SOBOL_DIMENSION, SOBOL_PERIOD, SobolRng};
 use finstack_quant_core::math::stats::{OnlineCovariance, OnlineStats};
@@ -75,9 +69,9 @@ impl PathDependentPricer {
         Self { config }
     }
 
-    fn validate_sobol_configuration(
+    pub(super) fn validate_sobol_configuration(
         &self,
-        time_grid: &TimeGrid,
+        steps: usize,
         num_factors: usize,
     ) -> Result<usize> {
         // Generic-config invariants (parallel/antithetic/sample-count) are
@@ -100,10 +94,9 @@ impl PathDependentPricer {
         }
 
         let sobol_dimension = if self.config.use_brownian_bridge {
-            time_grid.num_steps()
+            steps
         } else {
-            time_grid
-                .num_steps()
+            steps
                 .checked_mul(num_factors)
                 .ok_or_else(|| Error::Validation("Sobol path dimension overflow".into()))?
         };
@@ -137,7 +130,7 @@ impl PathDependentPricer {
         P: Payoff,
     {
         let sobol_dimension =
-            self.validate_sobol_configuration(&time_grid, process.num_factors())?;
+            self.validate_sobol_configuration(time_grid.num_steps(), process.num_factors())?;
         let disc = ExactGbm::new();
         let initial_state = [initial_spot];
         let capture_enabled = self.config.path_capture.enabled;
@@ -366,8 +359,10 @@ impl PathDependentPricer {
             );
         }
 
-        let sobol_dimension =
-            self.validate_sobol_configuration(&engine.config().time_grid, process.num_factors())?;
+        let sobol_dimension = self.validate_sobol_configuration(
+            engine.config().time_grid.num_steps(),
+            process.num_factors(),
+        )?;
         engine.validate_runtime(process, &initial_state, discount_factor, None)?;
         McEngine::validate_scheme_pairing(process, &disc)?;
         engine.validate_payoff_schedule(&pair)?;
@@ -441,156 +436,6 @@ impl PathDependentPricer {
             discount_factor,
         )
         .map(|result| result.estimate)
-    }
-
-    /// Price an arithmetic Asian option under risk-neutral GBM.
-    ///
-    /// Uses unit notional, arithmetic averaging, and the default post-step
-    /// fixing schedule [`default_fixing_steps`]. Discounting is the flat
-    /// continuous factor `exp(-rT)`.
-    ///
-    /// This is the canonical composition behind the host-binding
-    /// `PathDependentPricer` Asian pricing methods; both hosts delegate here
-    /// rather than assembling process, discount factor, and payoff themselves.
-    ///
-    /// # Arguments
-    ///
-    /// * `params` - Call or put on the arithmetic average, spot at time `0`,
-    ///   strike in spot units, continuously compounded decimal annual rate and
-    ///   dividend yield, decimal annual GBM volatility, and time to expiry in
-    ///   years (also the uniform-grid horizon); see [`OptionMarketParams`].
-    /// * `num_steps` - Number of time-grid steps between `0` and expiry;
-    ///   `None` uses the registry default
-    ///   `convenience.path_dependent_pricer.num_steps`.
-    /// * `currency` - Currency stamped on the returned estimate; `None` uses the
-    ///   registry default `convenience.default_currency`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the embedded registry defaults cannot be loaded,
-    /// GBM parameters fail validation, the flat discount factor is invalid,
-    /// the uniform grid is invalid, or the underlying engine rejects the run.
-    pub fn price_asian(
-        &self,
-        params: &OptionMarketParams,
-        num_steps: Option<usize>,
-        currency: Option<Currency>,
-    ) -> Result<MoneyEstimate> {
-        let &OptionMarketParams {
-            option_type,
-            spot,
-            strike,
-            rate,
-            dividend_yield: div_yield,
-            volatility: vol,
-            time_to_expiry: expiry,
-        } = params;
-        let currency = crate::monte_carlo::convenience::resolve_currency(currency)?;
-        let num_steps = num_steps.unwrap_or(
-            crate::monte_carlo::registry::embedded_defaults()?
-                .convenience
-                .path_dependent_pricer
-                .num_steps,
-        );
-        crate::monte_carlo::require_positive_vol(vol)?;
-        let process = crate::monte_carlo::process::gbm::GbmParams::new(rate, div_yield, vol)
-            .map(GbmProcess::new)?;
-        let discount_factor = flat_discount_factor(rate, expiry)?;
-        let payoff = Asian::new(
-            option_type,
-            strike,
-            1.0,
-            AveragingMethod::Arithmetic,
-            default_fixing_steps(num_steps),
-        )?;
-        let time_grid = TimeGrid::uniform(expiry, num_steps)?;
-        self.price(
-            &process,
-            spot,
-            time_grid,
-            &payoff,
-            currency,
-            discount_factor,
-        )
-    }
-
-    /// Price an arithmetic Asian option under risk-neutral GBM together with
-    /// its likelihood-ratio delta and vega.
-    ///
-    /// Uses unit notional, arithmetic averaging over the default post-step
-    /// fixing schedule [`default_fixing_steps`], and the flat continuous
-    /// discount factor `exp(-rT)`: the contract of
-    /// [`Self::price_asian`], run through [`Self::price_with_lrm_greeks_from_payoff`].
-    /// This is the canonical composition behind the host-binding
-    /// `PathDependentPricer.price_with_lrm_greeks` methods.
-    ///
-    /// # Arguments
-    ///
-    /// * `params` - Call or put on the arithmetic average, finite and strictly
-    ///   positive spot at time `0`, strike in spot units, continuously
-    ///   compounded decimal annual rate and dividend yield, strictly positive
-    ///   decimal annual GBM volatility, and time to expiry in years (also the
-    ///   uniform-grid horizon); see [`OptionMarketParams`].
-    /// * `num_steps` - Number of time-grid steps between `0` and expiry,
-    ///   each of which is an averaging date. `None` uses the registry default
-    ///   `convenience.greeks.lrm_num_steps`, which is smaller than the
-    ///   [`Self::price_asian`] default because the likelihood-ratio estimator
-    ///   keeps every path in memory (at most four million path points,
-    ///   `num_paths x (num_steps + 1)`).
-    /// * `currency` - Currency stamped on the returned price estimate; `None`
-    ///   uses the registry default `convenience.default_currency`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the embedded registry defaults cannot be loaded,
-    /// a validation error when the GBM parameters, discount factor or
-    /// grid are invalid, and in every case listed on
-    /// [`Self::price_with_lrm_greeks_from_payoff`]: Sobol or antithetic sampling, or more
-    /// than four million captured path points.
-    pub fn price_with_lrm_greeks(
-        &self,
-        params: &OptionMarketParams,
-        num_steps: Option<usize>,
-        currency: Option<Currency>,
-    ) -> Result<LrmGreeks> {
-        let &OptionMarketParams {
-            option_type,
-            spot,
-            strike,
-            rate,
-            dividend_yield: div_yield,
-            volatility: vol,
-            time_to_expiry: expiry,
-        } = params;
-        let currency = crate::monte_carlo::convenience::resolve_currency(currency)?;
-        let num_steps = num_steps.unwrap_or(
-            crate::monte_carlo::registry::embedded_defaults()?
-                .convenience
-                .greeks
-                .lrm_num_steps,
-        );
-        crate::monte_carlo::require_positive_vol(vol)?;
-        // Before the fixing schedule, which holds one entry per step.
-        self.require_lrm_capture_fits(num_steps)?;
-        let process = crate::monte_carlo::process::gbm::GbmParams::new(rate, div_yield, vol)
-            .map(GbmProcess::new)?;
-        let discount_factor = flat_discount_factor(rate, expiry)?;
-        let payoff = Asian::new(
-            option_type,
-            strike,
-            1.0,
-            AveragingMethod::Arithmetic,
-            default_fixing_steps(num_steps),
-        )?;
-        let time_grid = TimeGrid::uniform(expiry, num_steps)?;
-        self.price_with_lrm_greeks_from_payoff(
-            &process,
-            spot,
-            time_grid,
-            &payoff,
-            currency,
-            discount_factor,
-        )
     }
 
     /// Price with captured paths on a grid containing the contractual events.
@@ -687,287 +532,6 @@ impl PathDependentPricer {
             run.seed = Some(self.config.seed);
         }
         Ok(result)
-    }
-
-    /// Price and compute LRM Greeks (delta, vega) for GBM using captured paths.
-    ///
-    /// Uses the Likelihood Ratio Method with the score of the **joint path
-    /// density** (Glasserman 2003, §7.3), so the estimators are unbiased for
-    /// path-dependent payoffs (Asian averages, lookbacks, discretely
-    /// monitored barriers), not just terminal payoffs:
-    ///
-    /// - **Delta** — only the first transition density depends on `S₀`, so
-    ///   the score is `z₁ / (S₀ σ √Δt)` where `z₁` is the first step's
-    ///   standardized shock.
-    /// - **Vega** — the score is the per-step sum
-    ///   `Σᵢ [(zᵢ² − 1)/σ − √Δt·zᵢ]`.
-    ///
-    /// Per-step shocks are reconstructed exactly from consecutive captured
-    /// spots under the exact-GBM step:
-    /// `zᵢ = (ln(Sᵢ/Sᵢ₋₁) − (r − q − σ²/2)Δt) / (σ √Δt)`.
-    ///
-    /// # Caveat
-    ///
-    /// The LR estimator differentiates the path density only. Payoffs must
-    /// opt in through [`Payoff::supports_lrm_greeks`], confirming that they
-    /// have no explicit dependence on initial spot or volatility. Time-zero
-    /// observations and continuous barrier corrections are rejected; use the
-    /// CRN finite-difference helpers in [`crate::monte_carlo::greeks::finite_diff`]
-    /// for payoffs with explicit parameter dependence. The score reads the
-    /// rate, dividend yield, and volatility of the process; time-varying
-    /// drift schedules are unsupported by this constant-parameter score.
-    ///
-    /// # Memory
-    ///
-    /// Every path is captured in full to rebuild its shocks, so the run is
-    /// limited to four million path points, `num_paths x (num_steps + 1)`.
-    ///
-    /// # Returns
-    ///
-    /// The price estimate with delta (per unit of spot) and vega (per one
-    /// volatility point), each with its standard error and 95% confidence
-    /// interval over the same paths.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for unsupported payoff sensitivity, Sobol
-    /// sampling, antithetic sampling, a drift schedule, a non-uniform
-    /// `time_grid`, a non-positive or non-finite initial spot, volatility or
-    /// discount factor, more than four million captured path points, or a
-    /// captured path without one spot per grid time. Propagates simulation
-    /// errors.
-    ///
-    /// # Arguments
-    ///
-    /// * `process` - GBM dynamics with constant drift; its rate, dividend
-    ///   yield and strictly positive volatility enter the score.
-    /// * `initial_spot` - Finite, strictly positive initial spot in payoff price units.
-    /// * `time_grid` - Uniform simulation grid from `0` to the horizon in
-    ///   years, for example [`TimeGrid::uniform`]`(maturity, num_steps)`.
-    /// * `payoff` - Path payoff that reports
-    ///   [`Payoff::supports_lrm_greeks`]; evaluated at the grid's step indices.
-    /// * `currency` - Currency of the returned price estimate.
-    /// * `discount_factor` - Finite, strictly positive present-value factor
-    ///   from payoff payment to valuation.
-    pub fn price_with_lrm_greeks_from_payoff<P>(
-        &self,
-        process: &GbmProcess,
-        initial_spot: f64,
-        time_grid: TimeGrid,
-        payoff: &P,
-        currency: Currency,
-        discount_factor: f64,
-    ) -> Result<LrmGreeks>
-    where
-        P: Payoff,
-    {
-        self.config.validate()?;
-        if !payoff.supports_lrm_greeks() {
-            return Err(Error::Validation(
-                "LRM Greeks require a payoff independent of initial spot and volatility \
-                 when post-zero spots are fixed; use common-random-number finite differences \
-                 for time-zero observations, continuous barrier corrections, or custom payoffs \
-                 without a verified density-only sensitivity contract"
-                    .to_string(),
-            ));
-        }
-        if self.config.use_sobol {
-            return Err(Error::Validation(
-                "price_with_lrm_greeks does not support Sobol sampling".to_string(),
-            ));
-        }
-        let vol = process.params().sigma;
-        if process.drift_schedule().is_some() {
-            return Err(Error::Validation(
-                "LRM score parameters must come from a GBM process with constant drift".to_string(),
-            ));
-        }
-        if !time_grid.is_uniform() {
-            return Err(Error::Validation(
-                "price_with_lrm_greeks requires a uniform time grid".to_string(),
-            ));
-        }
-        let num_steps = time_grid.num_steps();
-        if num_steps == 0 {
-            return Err(Error::Validation(
-                "price_with_lrm_greeks needs at least one transition".into(),
-            ));
-        }
-        // LRM Greeks require full path capture, which is incompatible with
-        // antithetic pairing; fail loudly rather than silently changing the
-        // estimator the caller configured.
-        if self.config.antithetic {
-            return Err(Error::Validation(
-                "price_with_lrm_greeks cannot honor antithetic = true: it requires \
-                 full path capture, which is mutually exclusive with antithetic \
-                 sampling."
-                    .to_string(),
-            ));
-        }
-        // The scores divide by spot, volatility and the discount factor.
-        for (name, value) in [
-            ("initial_spot", initial_spot),
-            ("vol", vol),
-            ("discount_factor", discount_factor),
-        ] {
-            if !(value.is_finite() && value > 0.0) {
-                return Err(Error::Validation(format!(
-                    "price_with_lrm_greeks requires a finite, strictly positive {name}, \
-                     got {value}"
-                )));
-            }
-        }
-        self.require_lrm_capture_fits(num_steps)?;
-        // Stream per-path prices and joint-density scores directly without
-        // materializing a full PathDataset; keep the same validation checks
-        // and chunk-reduction tree so price mean/stderr/quantiles stay exact.
-        let mut engine_config = self.config.engine_config(time_grid);
-        engine_config.path_capture = PathCaptureConfig::new();
-        engine_config.antithetic = false;
-        let engine = McEngine::new(engine_config);
-
-        let rng = PhiloxRng::new(self.config.seed);
-        let disc = ExactGbm::new();
-        let initial_state = [initial_spot];
-        engine.validate_runtime(process, &initial_state, discount_factor, None)?;
-        McEngine::validate_scheme_pairing(process, &disc)?;
-        engine.validate_payoff_schedule(payoff)?;
-        let (disc, _) = engine.prepare_run(process, &disc)?;
-
-        let times = engine.config().time_grid.times();
-        let dts = engine.config().time_grid.dts();
-        let sqrt_dts: Vec<f64> = dts.iter().map(|&dt| dt.sqrt()).collect();
-        let inv_vol = 1.0 / vol;
-        let delta_score_mult = 1.0 / (initial_spot * vol * sqrt_dts[0]);
-        let needs_uniform = payoff.needs_uniform_random();
-        let chunks = parallel_path_chunks(self.config.num_paths, self.config.chunk_size);
-
-        struct LrmChunkResult {
-            price: OnlineStats,
-            delta: OnlineStats,
-            vega: OnlineStats,
-            final_values: Vec<f64>,
-        }
-
-        let run_lrm_chunk = |range: std::ops::Range<usize>| -> Result<LrmChunkResult> {
-            let mut payoff_local = payoff.clone();
-            let mut path_state = PathState::new(0, 0.0);
-            let mut price_stats = OnlineStats::new();
-            let mut delta_stats = OnlineStats::new();
-            let mut vega_stats = OnlineStats::new();
-            let mut final_values = Vec::with_capacity(range.len());
-
-            for path_id in range {
-                let mut path_rng = rng.substream(path_id as u64);
-                let mut state = [initial_spot];
-                let mut z = [0.0];
-                payoff_local.reset();
-                path_state.reset(0, 0.0);
-                process.populate_path_state(&state, &mut path_state);
-                if needs_uniform {
-                    path_state.set_uniform_random(path_rng.next_u01());
-                }
-                payoff_local.on_event(&mut path_state)?;
-
-                let mut first_shock = 0.0;
-                let mut vega_score = 0.0;
-                for (step, ((&dt, &sqrt_dt), window)) in
-                    dts.iter().zip(&sqrt_dts).zip(times.windows(2)).enumerate()
-                {
-                    path_rng.fill_std_normals(&mut z)?;
-                    let shock = z[0];
-                    if step == 0 {
-                        first_shock = shock;
-                    }
-                    vega_score += (shock * shock - 1.0) * inv_vol - sqrt_dt * shock;
-                    disc.step_at(
-                        StepInterval {
-                            index: step,
-                            t: window[0],
-                            dt,
-                        },
-                        process,
-                        &mut state,
-                        &z,
-                        &mut [],
-                    )?;
-                    path_state.set_step_time(step + 1, window[1]);
-                    process.populate_path_state(&state, &mut path_state);
-                    if needs_uniform {
-                        path_state.set_uniform_random(path_rng.next_u01());
-                    }
-                    payoff_local.on_event(&mut path_state)?;
-                }
-
-                let undiscounted = payoff_local.value_amount(currency)?;
-                let discounted = undiscounted * discount_factor;
-                if !discounted.is_finite() {
-                    return Err(Error::Validation(format!(
-                        "non-finite discounted payoff on path {path_id}: payoff={undiscounted}, discount_factor={discount_factor}"
-                    )));
-                }
-                price_stats.update(discounted)?;
-                delta_stats.update(discounted * (first_shock * delta_score_mult))?;
-                vega_stats.update(discounted * vega_score * 0.01)?;
-                final_values.push(discounted);
-            }
-            Ok(LrmChunkResult {
-                price: price_stats,
-                delta: delta_stats,
-                vega: vega_stats,
-                final_values,
-            })
-        };
-
-        #[cfg(not(target_arch = "wasm32"))]
-        let chunk_results: Vec<Result<LrmChunkResult>> = if self.config.use_parallel {
-            use rayon::prelude::*;
-            chunks.into_par_iter().map(run_lrm_chunk).collect()
-        } else {
-            chunks.into_iter().map(run_lrm_chunk).collect()
-        };
-        #[cfg(target_arch = "wasm32")]
-        let chunk_results: Vec<Result<LrmChunkResult>> =
-            chunks.into_iter().map(run_lrm_chunk).collect();
-
-        let mut combined_price = OnlineStats::new();
-        let mut combined_delta = OnlineStats::new();
-        let mut combined_vega = OnlineStats::new();
-        let mut all_final_values = Vec::with_capacity(self.config.num_paths);
-        for chunk_result in chunk_results {
-            let chunk = chunk_result?;
-            combined_price.merge(&chunk.price)?;
-            combined_delta.merge(&chunk.delta)?;
-            combined_vega.merge(&chunk.vega)?;
-            all_final_values.extend(chunk.final_values);
-        }
-
-        let price_est = Estimate::from_stats(&combined_price)?
-            .with_num_simulated_paths(combined_price.get_count());
-        let price_est =
-            apply_captured_path_statistics_from_values(price_est, &mut all_final_values)?;
-        let price = MoneyEstimate::from_estimate(price_est, currency)?;
-        let delta = Estimate::from_stats(&combined_delta)?;
-        let vega = Estimate::from_stats(&combined_vega)?;
-        Ok(LrmGreeks { price, delta, vega })
-    }
-
-    /// Reject a likelihood-ratio run whose captured paths would exceed
-    /// [`MAX_LRM_CAPTURED_POINTS`], before any schedule or path is allocated.
-    fn require_lrm_capture_fits(&self, num_steps: usize) -> Result<()> {
-        if num_steps
-            .checked_add(1)
-            .and_then(|points| points.checked_mul(self.config.num_paths))
-            .is_none_or(|points| points > MAX_LRM_CAPTURED_POINTS)
-        {
-            return Err(Error::Validation(format!(
-                "price_with_lrm_greeks captures every path: num_paths x (num_steps + 1) must \
-                 not exceed {MAX_LRM_CAPTURED_POINTS}, got {} paths and {num_steps} steps; \
-                 use fewer paths or fewer steps",
-                self.config.num_paths
-            )));
-        }
-        Ok(())
     }
 
     /// Get configuration.

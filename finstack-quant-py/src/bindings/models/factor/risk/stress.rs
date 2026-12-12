@@ -36,7 +36,7 @@ wire_methods!(
 py_getters!(PyStressPositionEntry("StressPositionEntry", module = "finstack_quant.models.factor.risk._stress") |s| {
     position_id -> String = s.inner.position_id.as_str().to_owned();
     avg_tail_pnl -> f64 = s.inner.avg_tail_pnl;
-    pct_of_tail_loss -> f64 = s.inner.pct_of_tail_loss;
+    tail_loss_share -> f64 = s.inner.tail_loss_share;
     worst_scenario_pnl -> f64 = s.inner.worst_scenario_pnl;
 });
 

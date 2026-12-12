@@ -9,6 +9,7 @@ import * as wasm from '../../pkg/finstack_quant_wasm.js';
  * const contract = models.optionContractParams({ spot: 100, strike: 100, rate: 0.05, dividend_yield: 0, time_to_expiry: 1, option_type: "call" });
  * const heston = models.hestonParams({ v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 });
  * const estimate = models.monteCarlo.priceHeston(contract, heston, {
+ *   time_grid: { type: "uniform", expiry: 1, num_steps: 52 },
  *   num_paths: 5000,
  *   seed: "42",
  * });

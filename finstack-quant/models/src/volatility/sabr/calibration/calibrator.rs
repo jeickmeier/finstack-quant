@@ -1,12 +1,13 @@
 //! SABR smile calibrator and deterministic calibration outcome.
 
+use super::super::expansion::resolve_quote_convention;
 use super::super::parameters::SabrParameters;
 use super::fit::{PreparedSabrFit, initial_alpha_guess, normalized_quote_weights};
 use super::multi_start::{
     bounded_to_unconstrained, compute_sabr_jacobian, deterministic_sabr_starts,
     run_deterministic_sabr_starts, unconstrained_to_bounded,
 };
-use super::shift::{SabrShift, standard_shift};
+use crate::volatility::VolatilityConvention;
 use finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver;
 use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
 
@@ -26,9 +27,9 @@ pub struct SabrCalibrator {
     tolerance: f64,
     /// Maximum iterations for the optimizer.
     max_iterations: usize,
-    /// Displacement policy applied to the forward and strikes before fitting.
-    shift: SabrShift,
-    /// Whether alpha is solved analytically for an exact ATM match.
+    /// Model displacement applied to the forward and strikes before fitting.
+    shift: Option<f64>,
+    /// Whether alpha is solved numerically for an exact ATM match.
     atm_pinning: bool,
 }
 
@@ -71,7 +72,7 @@ impl SabrCalibrator {
         Self {
             tolerance: 1e-4,
             max_iterations: 2000,
-            shift: SabrShift::None,
+            shift: None,
             atm_pinning: false,
         }
     }
@@ -81,29 +82,37 @@ impl SabrCalibrator {
         Self {
             tolerance: 1e-8,
             max_iterations: 200,
-            shift: SabrShift::None,
+            shift: None,
             atm_pinning: false,
         }
     }
 
-    /// Set the displacement policy applied before fitting.
+    /// Set the model displacement applied before fitting.
     ///
     /// # Arguments
     ///
-    /// * `shift` - [`SabrShift::None`] for strictly positive inputs,
-    ///   [`SabrShift::Fixed`] for an explicit additive displacement in the
-    ///   forward's units, or [`SabrShift::Auto`] to pick a standardized shift
-    ///   only when the forward or a strike is negative.
-    pub fn with_shift(mut self, shift: SabrShift) -> Self {
+    /// * `shift` - Signed finite displacement in forward and strike units.
+    ///   Shifted Black requires an explicit value, including zero. Black
+    ///   requires `None`. Normal admits either. Calibration checks the quote type.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a non-finite displacement.
+    pub fn with_shift(mut self, shift: Option<f64>) -> Result<Self> {
+        if shift.is_some_and(|value| !value.is_finite()) {
+            return Err(Error::Validation(
+                "SABR model displacement must be finite".into(),
+            ));
+        }
         self.shift = shift;
-        self
+        Ok(self)
     }
 
     /// Enable or disable exact ATM pinning.
     ///
     /// # Arguments
     ///
-    /// * `atm_pinning` - When `true`, alpha is solved analytically so the
+    /// * `atm_pinning` - When `true`, alpha is solved numerically so the
     ///   model reproduces the ATM volatility interpolated from the quotes
     ///   exactly, and only nu and rho are fitted to the smile.
     pub fn with_atm_pinning(mut self, atm_pinning: bool) -> Self {
@@ -141,8 +150,8 @@ impl SabrCalibrator {
         self.max_iterations
     }
 
-    /// Displacement policy applied before fitting.
-    pub fn shift(&self) -> SabrShift {
+    /// Model displacement applied before fitting.
+    pub fn shift(&self) -> Option<f64> {
         self.shift
     }
 
@@ -172,7 +181,7 @@ impl SabrCalibrator {
     /// * `time_to_expiry` - Time to expiry in years.
     /// * `beta` - Fixed SABR elasticity parameter in `[0, 1]`.
     /// * `quote_type` - Input annualized Normal or Black quote type. Shifted Black requires an explicit
-    ///   displacement policy.
+    ///   model displacement.
     pub fn calibrate(
         &self,
         forward: f64,
@@ -189,82 +198,35 @@ impl SabrCalibrator {
                 market_vols.len()
             )));
         }
-        let fit_quote = if quote_type == VolQuoteType::Normal {
-            VolQuoteType::Normal
-        } else {
-            VolQuoteType::BlackLognormal
+        let fit_quote = match resolve_quote_convention(quote_type, self.shift)? {
+            VolatilityConvention::Normal => VolQuoteType::Normal,
+            VolatilityConvention::Lognormal | VolatilityConvention::ShiftedLognormal { .. } => {
+                VolQuoteType::BlackLognormal
+            }
         };
-        match (quote_type, self.shift) {
-            (VolQuoteType::BlackLognormal, SabrShift::None)
-            | (VolQuoteType::Normal, SabrShift::None) => {
-                return self.fit(
-                    forward,
-                    strikes,
-                    market_vols,
-                    time_to_expiry,
-                    beta,
-                    fit_quote,
-                );
+        // Beta-zero Normal uses raw F - K. Applying even a common displacement
+        // before subtraction can round distinct strikes to the same value.
+        let shifted_strikes: Vec<f64>;
+        let (fit_forward, fit_strikes) = match self.shift {
+            Some(shift) if !(quote_type == VolQuoteType::Normal && beta == 0.0) => {
+                shifted_strikes = strikes.iter().map(|&strike| strike + shift).collect();
+                (forward + shift, shifted_strikes.as_slice())
             }
-            (VolQuoteType::BlackLognormal, _)
-            | (VolQuoteType::ShiftedBlackLognormal, SabrShift::None) => {
-                return Err(Error::Validation(
-                    "SABR calibration quote type disagrees with the displacement policy".into(),
-                ));
-            }
-            _ => {}
-        }
-        let shift = self.resolve_shift(forward, strikes)?;
-        let shifted_forward = forward + shift;
-        let shifted_strikes: Vec<f64> = strikes.iter().map(|&strike| strike + shift).collect();
-        if shifted_forward <= 0.0 || shifted_strikes.iter().any(|&strike| strike <= 0.0) {
-            return Err(Error::Validation(format!(
-                "Shifted SABR calibration: shift={shift:.6} is insufficient"
-            )));
-        }
+            _ => (forward, strikes),
+        };
         let mut outcome = self.fit(
-            shifted_forward,
-            &shifted_strikes,
+            fit_forward,
+            fit_strikes,
             market_vols,
             time_to_expiry,
             beta,
             fit_quote,
         )?;
-        outcome.parameters = SabrParameters::new_with_shift(
-            outcome.parameters.alpha,
-            beta,
-            outcome.parameters.nu,
-            outcome.parameters.rho,
-            shift,
-        )?;
+        outcome.parameters.shift = self.shift;
         Ok(outcome)
     }
 
-    /// Resolve the configured [`SabrShift`] to a concrete displacement.
-    fn resolve_shift(&self, forward: f64, strikes: &[f64]) -> Result<f64> {
-        match self.shift {
-            SabrShift::None => Ok(0.0),
-            SabrShift::Fixed(shift) if shift.is_finite() => Ok(shift),
-            SabrShift::Fixed(shift) => Err(Error::Validation(format!(
-                "SABR calibration: fixed shift must be finite, got {shift}"
-            ))),
-            SabrShift::Auto => {
-                let min_strike = strikes
-                    .iter()
-                    .copied()
-                    .min_by(f64::total_cmp)
-                    .ok_or_else(|| Error::Validation("Strikes should not be empty".to_string()))?;
-                let min_rate = forward.min(min_strike);
-                if min_rate < 0.0 {
-                    standard_shift(min_rate)
-                } else {
-                    Ok(0.0)
-                }
-            }
-        }
-    }
-
-    /// Dispatch to the free or ATM-pinned fit on already-shifted inputs.
+    /// Dispatch to the free or ATM-pinned fit on effective model coordinates.
     fn fit(
         &self,
         forward: f64,
@@ -501,7 +463,7 @@ impl SabrCalibrator {
         Ok(first.1)
     }
 
-    /// Fit nu and rho with alpha solved analytically for an exact ATM match.
+    /// Fit nu and rho with alpha solved numerically for an exact ATM match.
     ///
     /// The ATM target is the volatility interpolated (linearly in variance)
     /// to the forward from the quoted smile; see [`Self::find_atm_vol`].
@@ -628,8 +590,7 @@ pub(crate) fn solve_alpha_for_atm(
     }
 
     // Non-convergence is an error: silently returning the last iterate breaks
-    // the ATM-pinning contract (the pinning objective excludes the ATM strike,
-    // so nothing downstream would catch a mismatched ATM vol).
+    // the ATM-pinning contract (the final quote budget may be looser than the pin tolerance).
     Err(Error::Calibration {
         message: format!(
             "solve_alpha_for_atm did not converge within {MAX_ITER} Newton iterations: \

@@ -177,7 +177,7 @@ fn count_caps_match_contractual_subsets_at_kinks_and_recovery_endpoints() {
                     mass * amount.min(cap)
                 }))
                 .expect("finite subset expectation");
-                let actual = count_capped_expectation(&pmf, weight, exposure, cap)
+                let actual = count_expectation(&pmf, weight, exposure, PoolPayoff::Cap(cap))
                     .expect("finite capped expectation");
                 assert!((actual - expected).abs() < 1e-13);
             }
@@ -185,8 +185,8 @@ fn count_caps_match_contractual_subsets_at_kinks_and_recovery_endpoints() {
     }
     let expected =
         weight * 0.6 * neumaier_sum(probabilities.iter().copied()).expect("finite probs");
-    let actual =
-        count_capped_expectation(&pmf, weight, 0.6, 2.0).expect("finite capped expectation");
+    let actual = count_expectation(&pmf, weight, 0.6, PoolPayoff::Cap(2.0))
+        .expect("finite capped expectation");
     assert!((actual - expected).abs() < 1e-14);
     assert!((actual - expected * (0.1 / weight)).abs() > 1e-11);
 }

@@ -385,7 +385,7 @@ test('SABR parameters, smile and calibrator expose the Rust members', () => {
 
   const defaults = new SabrCalibrator();
   assert.equal(defaults.shift, null);
-  assert.equal(defaults.withShift('auto').shift, 'auto');
+  assert.equal(defaults.withShift(0).shift, 0);
   const calibrator = defaults
     .withTolerance(1e-8)
     .withMaxIterations(77)

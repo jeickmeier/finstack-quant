@@ -40,14 +40,12 @@
     "european_pricer": {
       "num_paths": 100000,
       "seed": "42",
-      "use_parallel": false,
-      "num_steps": 252
+      "use_parallel": false
     },
     "path_dependent_pricer": {
       "num_paths": 100000,
       "seed": "42",
-      "use_parallel": false,
-      "num_steps": 252
+      "use_parallel": false
     },
     "lsmc": {
       "num_paths": 100000,
@@ -62,7 +60,6 @@
       "num_paths": 10000,
       "seed": "42",
       "num_steps": 50,
-      "lrm_num_steps": 32,
       "bump_size": 0.01,
       "use_parallel": false,
       "chunk_size": 1000,

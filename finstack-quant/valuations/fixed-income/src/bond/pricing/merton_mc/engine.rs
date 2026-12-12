@@ -2,6 +2,7 @@ use super::{MertonMcResult, MertonMcRun, PathStatistics};
 use crate::{BarrierCrossing, MertonMcConfig, PikMode, PikSchedule};
 use finstack_quant_core::Result;
 use finstack_quant_core::math::random::Pcg64Rng;
+use finstack_quant_core::math::stats::{self, exact};
 use finstack_quant_models::credit::CreditState;
 use finstack_quant_models::credit::{AssetDynamics, MertonBarrierType};
 use smallvec::SmallVec;
@@ -24,6 +25,12 @@ pub(crate) struct MertonBondTerms {
     pub(crate) accrued: f64,
 }
 
+/// Discounted no-default coupon and redemption amounts on the simulation clock.
+struct Benchmark {
+    payments: Vec<(f64, f64)>,
+    pv: f64,
+}
+
 /// Merton Monte Carlo pricing engine for PIK bonds.
 pub struct MertonMcEngine;
 
@@ -33,8 +40,9 @@ impl MertonMcEngine {
     /// Asset paths evolve under the risk-neutral measure using the Merton
     /// model's `risk_free_rate` as drift (GBM only). Cashflows are discounted
     /// using `config.cashflow_dfs` when available, falling back to
-    /// `exp(-discount_rate * t)`. The flat `discount_rate` is always used for
-    /// the Merton risk-neutral drift.
+    /// `exp(-discount_rate * t)`. The same factors discount the no-default
+    /// benchmark. Without explicit benchmark elections for toggle coupons,
+    /// expected loss, tail loss and effective spread are unavailable.
     ///
     /// Per-coupon PIK behavior is controlled by `config.pik_schedule`:
     /// - `PikMode::Cash` → coupon paid in cash
@@ -58,8 +66,8 @@ impl MertonMcEngine {
     ///   semi-annual); must be at least 1
     /// * `config` - Structural model, PIK schedule, recovery and time grid
     /// * `run` - Independent-estimator count, root seed and antithetic flag
-    /// * `discount_rate` - Continuous discount rate for Merton drift and the flat-rate
-    ///   fallback when `cashflow_dfs` is not set
+    /// * `discount_rate` - Annual continuous decimal rate used to discount
+    ///   cash flows when `cashflow_dfs` is absent.
     ///
     /// # Errors
     ///
@@ -113,6 +121,7 @@ impl MertonMcEngine {
                 "Merton MC engine requires geometric Brownian asset dynamics".to_string(),
             ));
         }
+        config.validate()?;
         Self::validate_pik_schedule(&config.pik_schedule)?;
         // A single estimator has no variance estimate (division by n-1 = 0)
         // and no meaningful MC statistics.
@@ -160,6 +169,7 @@ impl MertonMcEngine {
         let num_coupons = coupon_schedule.len();
 
         let dfs_ref = config.cashflow_dfs.as_deref();
+        let benchmark = Self::benchmark_payments(terms, config, discount_rate)?;
 
         // Barrier parameters
         let debt_barrier = config.merton.debt_barrier();
@@ -484,76 +494,53 @@ impl MertonMcEngine {
             }
         }
 
-        // Aggregate statistics
+        // Physical-leg dispersion and estimator uncertainty use different samples.
         let actual_paths = path_pvs.len() as f64;
-        let mean_pv = path_pvs.iter().sum::<f64>() / actual_paths;
+        let missing_sample = || {
+            finstack_quant_core::Error::Internal(
+                "Merton simulation returned fewer than two observations".into(),
+            )
+        };
+        let mean_pv = stats::mean(&path_pvs)?.ok_or_else(missing_sample)?;
         let dirty_price_pct = mean_pv / notional * 100.0;
         let clean_price_pct = dirty_price_pct - terms.accrued / notional * 100.0;
-
-        // PIK-aware risk-free PV for expected loss calculation
-        let risk_free_pv =
-            Self::risk_free_pv_spread(terms, discount_rate, &config.pik_schedule, dfs_ref, 0.0);
-        let expected_loss = if risk_free_pv > 0.0 {
-            1.0 - mean_pv / risk_free_pv
-        } else {
-            0.0
-        };
-
-        // Effective spread: solve for the constant spread s such that the
-        // risk-free PV with every cashflow's discount factor bumped by
-        // e^{-s·t} equals mean_pv. Solving on the SAME discount basis as
-        // mean_pv (term-structure DFs when set) keeps curve shape out of the
-        // spread.
-        let effective_spread_bp = Self::solve_effective_spread(
-            terms,
-            discount_rate,
-            mean_pv,
-            &config.pik_schedule,
-            dfs_ref,
-        );
-
-        // Unexpected loss (std dev of path PVs / notional) — a distribution
-        // measure over individual paths, so it always uses the raw PVs.
-        let variance = path_pvs
-            .iter()
-            .map(|&pv| (pv - mean_pv).powi(2))
-            .sum::<f64>()
-            / (actual_paths - 1.0);
-        let std_dev = variance.sqrt();
-        let unexpected_loss = std_dev / notional;
-
-        // Standard error of the MEAN estimate. Antithetic legs are
-        // negatively correlated by construction, so the i.i.d. samples are
-        // the PAIR AVERAGES (adjacent in path order), not the individual
-        // legs — treating 2N legs as independent misstates the SE.
-        let standard_error = if run.antithetic {
-            let pair_means: Vec<f64> = path_pvs
-                .chunks(2)
-                .map(|pair| pair.iter().sum::<f64>() / pair.len() as f64)
+        let std_dev = stats::std_dev(&path_pvs)?.ok_or_else(missing_sample)?;
+        let path_pv_dispersion_fraction = std_dev / notional;
+        let estimator_std = if run.antithetic {
+            let pairs: Vec<_> = path_pvs
+                .chunks_exact(2)
+                .map(|pair| pair[0].midpoint(pair[1]))
                 .collect();
-            let m = pair_means.len() as f64;
-            let pair_mean = pair_means.iter().sum::<f64>() / m;
-            let pair_var = if pair_means.len() > 1 {
-                pair_means
-                    .iter()
-                    .map(|&x| (x - pair_mean).powi(2))
-                    .sum::<f64>()
-                    / (m - 1.0)
-            } else {
-                0.0
-            };
-            (pair_var / m).sqrt() / notional * 100.0
+            stats::std_dev(&pairs)?.ok_or_else(missing_sample)?
         } else {
-            std_dev / actual_paths.sqrt() / notional * 100.0
+            std_dev
         };
+        let standard_error = estimator_std / (num_paths as f64).sqrt() / notional * 100.0;
+        if [
+            dirty_price_pct,
+            clean_price_pct,
+            path_pv_dispersion_fraction,
+            standard_error,
+        ]
+        .iter()
+        .any(|x| !x.is_finite())
+        {
+            return Err(finstack_quant_core::Error::Internal(
+                "Merton price or dispersion is outside the finite binary64 range".into(),
+            ));
+        }
 
-        // Expected shortfall at 95% (average of worst 5% of paths)
-        // Sort in place — mean_pv and variance are already computed above.
-        path_pvs.sort_by(|a, b| a.total_cmp(b));
-        let cutoff = (0.05 * actual_paths).ceil() as usize;
-        let cutoff = cutoff.max(1);
-        let es_sum: f64 = path_pvs.iter().take(cutoff).sum();
-        let expected_shortfall_95 = es_sum / cutoff as f64 / notional * 100.0;
+        // Tail selection may permute legs, so it follows all paired calculations.
+        let (expected_loss, expected_shortfall_95, effective_spread_bp) =
+            if let Some(reference) = benchmark {
+                let pv = exact::rational(reference.pv)?;
+                let relative = exact::rational_to_f64(&((&pv - exact::rational(mean_pv)?) / pv))?;
+                let tail = Self::tail_loss_95(&mut path_pvs, reference.pv, notional)?;
+                let spread = Self::solve_effective_spread(terms, mean_pv, &reference);
+                (Some(relative), Some(tail), Some(spread))
+            } else {
+                (None, None, None)
+            };
 
         // Average PIK fraction
         let average_pik_fraction = if total_coupon_periods > 0 {
@@ -585,7 +572,7 @@ impl MertonMcEngine {
             clean_price_pct,
             dirty_price_pct,
             expected_loss,
-            unexpected_loss,
+            path_pv_dispersion_fraction,
             expected_shortfall_95,
             average_pik_fraction,
             effective_spread_bp,
@@ -611,7 +598,9 @@ impl MertonMcEngine {
                 cash_fraction,
                 pik_fraction,
             } = mode
-                && (*cash_fraction < 0.0
+                && (!cash_fraction.is_finite()
+                    || !pik_fraction.is_finite()
+                    || *cash_fraction < 0.0
                     || *pik_fraction < 0.0
                     || (*cash_fraction + *pik_fraction - 1.0).abs() > 1e-10)
             {
@@ -694,69 +683,86 @@ impl MertonMcEngine {
             .collect()
     }
 
-    /// PIK-aware risk-free PV (no-default scenario) with each cashflow's
-    /// discount factor bumped by `e^{-spread·t}` on top of the base discount
-    /// basis (term-structure DFs when set, flat rate otherwise).
-    ///
-    /// For Toggle periods the risk-free scenario assumes cash payment
-    /// (zero hazard implies no PIK trigger).
-    fn risk_free_pv_spread(
+    /// Take one twentieth of the physical sample by mass. The smallest PVs
+    /// are the largest losses. Give full observations weight 20 and the
+    /// boundary weight L mod 20, then divide by L. Round only after scaling
+    /// the signed benchmark difference by face, including in near ties.
+    fn tail_loss_95(path_pvs: &mut [f64], reference: f64, face: f64) -> Result<f64> {
+        let count = path_pvs.len();
+        let (whole, boundary, _) = path_pvs.select_nth_unstable_by(count / 20, f64::total_cmp);
+        let weighted = exact::sum(whole)? * exact::rational(20.0)?
+            + exact::rational(*boundary)? * exact::rational((count % 20) as f64)?;
+        let loss = exact::rational(reference)? - weighted / exact::rational(count as f64)?;
+        exact::rational_to_f64(&(loss / exact::rational(face)?))
+    }
+
+    /// Freeze the same discounted coupon and principal amounts for both the
+    /// benchmark diagnostics and the spread fit. Only a toggle date can use
+    /// a user-selected reference election.
+    fn benchmark_payments(
         terms: &MertonBondTerms,
+        config: &MertonMcConfig,
         discount_rate: f64,
-        pik_schedule: &PikSchedule,
-        cashflow_dfs: Option<&[(f64, f64)]>,
-        spread: f64,
-    ) -> f64 {
-        let mut pv = 0.0;
+    ) -> Result<Option<Benchmark>> {
+        let df = |time| Self::df_at_time(config.cashflow_dfs.as_deref(), time, discount_rate);
+        let mut payments = Vec::with_capacity(terms.coupons.len() + 1);
         let mut n = terms.notional;
-
         for &(t, accrual, coupon_rate) in &terms.coupons {
-            let df = Self::df_at_time(cashflow_dfs, t, discount_rate) * (-spread * t).exp();
             let coupon = n * coupon_rate * accrual;
-
-            match pik_schedule.mode_at(t) {
-                PikMode::Cash | PikMode::Toggle => {
-                    pv += coupon * df;
+            let mode = match config.pik_schedule.mode_at(t) {
+                PikMode::Toggle => {
+                    let Some(schedule) = &config.benchmark_pik_schedule else {
+                        return Ok(None);
+                    };
+                    schedule.mode_at(t)
                 }
-                PikMode::Pik => {
-                    n += coupon;
-                }
+                mode => mode,
+            };
+            match mode {
+                PikMode::Cash => payments.push((t, coupon * df(t))),
+                PikMode::Pik => n += coupon,
                 PikMode::Split {
                     cash_fraction,
                     pik_fraction,
                 } => {
-                    pv += coupon * cash_fraction * df;
+                    payments.push((t, coupon * cash_fraction * df(t)));
                     n += coupon * pik_fraction;
+                }
+                PikMode::Toggle => {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "Merton benchmark must resolve each toggle".into(),
+                    ));
                 }
             }
         }
-        pv += n
-            * Self::df_at_time(cashflow_dfs, terms.maturity_years, discount_rate)
-            * (-spread * terms.maturity_years).exp();
-        pv
+        payments.push((terms.maturity_years, n * df(terms.maturity_years)));
+        let pv = payments.iter().map(|(_, pv)| pv).sum::<f64>();
+        if !pv.is_finite() {
+            return Err(finstack_quant_core::Error::Internal(
+                "Merton benchmark PV is non-finite".into(),
+            ));
+        }
+        Ok((pv > 0.0).then_some(Benchmark { payments, pv }))
     }
 
-    /// Solve for the constant spread `s` (in bp) such that the PIK-aware
-    /// risk-free PV with every cashflow's discount factor bumped by
-    /// `e^{-s·t}` equals `target_pv`.
-    ///
-    /// The base discount basis (term-structure `cashflow_dfs` when set) is
-    /// the SAME one used to compute `target_pv`, so curve shape cancels out
-    /// of the spread instead of leaking into it.
+    /// Fit the continuous spread in bp to the frozen no-default payments.
     fn solve_effective_spread(
         terms: &MertonBondTerms,
-        discount_rate: f64,
         target_pv: f64,
-        pik_schedule: &PikSchedule,
-        cashflow_dfs: Option<&[(f64, f64)]>,
+        reference: &Benchmark,
     ) -> f64 {
         let (notional, maturity_years) = (terms.notional, terms.maturity_years);
         if target_pv <= 0.0 || maturity_years <= 0.0 {
             return 0.0;
         }
-        let pv_at =
-            |s: f64| Self::risk_free_pv_spread(terms, discount_rate, pik_schedule, cashflow_dfs, s);
-        let rf_pv = pv_at(0.0);
+        let pv_at = |s: f64| {
+            reference
+                .payments
+                .iter()
+                .map(|&(t, pv)| pv * (-s * t).exp())
+                .sum::<f64>()
+        };
+        let rf_pv = reference.pv;
         if target_pv >= rf_pv {
             return 0.0;
         }

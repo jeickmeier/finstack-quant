@@ -1442,7 +1442,6 @@ mod tests {
                         option_type: crate::types::OptionType::Call,
                     },
                     &dynamics.model,
-                    None,
                 )
             }
             .expect("checked Heston price");

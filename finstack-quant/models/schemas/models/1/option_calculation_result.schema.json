@@ -22,12 +22,12 @@
               "type": "string"
             },
             "rho_q": {
-              "description": "Rho to the foreign/dividend yield per 1%.",
+              "description": "Rho per percentage point (0.01) of foreign rate or dividend yield.",
               "format": "double",
               "type": "number"
             },
             "rho_r": {
-              "description": "Rho to the domestic/risk-free rate per 1%.",
+              "description": "Rho per percentage point (0.01) of domestic risk-free rate.",
               "format": "double",
               "type": "number"
             },
@@ -37,7 +37,7 @@
               "type": "number"
             },
             "vega": {
-              "description": "Vega per 1% volatility move.",
+              "description": "Vega per percentage point (0.01) of volatility.",
               "format": "double",
               "type": "number"
             }

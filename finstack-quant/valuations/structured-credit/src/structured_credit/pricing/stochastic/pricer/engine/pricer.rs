@@ -36,15 +36,15 @@ pub(super) enum PreparedDefault {
 
 impl PreparedDefault {
     pub(super) fn new(spec: &StochasticDefaultSpec) -> Result<Self> {
-        if let StochasticDefaultSpec::Deterministic(spec) = spec {
-            spec.validate()?;
-            return Ok(Self::Deterministic(spec.clone()));
-        }
-        spec.build()?.map(Self::Model).ok_or_else(|| {
-            finstack_quant_core::Error::Internal(
+        match (spec.build()?, spec) {
+            (Some(model), _) => Ok(Self::Model(model)),
+            (None, StochasticDefaultSpec::Deterministic(base)) => {
+                Ok(Self::Deterministic(base.clone()))
+            }
+            (None, _) => Err(finstack_quant_core::Error::Internal(
                 "stochastic default specification built no model".into(),
-            )
-        })
+            )),
+        }
     }
 }
 
@@ -56,15 +56,15 @@ pub(super) enum PreparedPrepayment {
 
 impl PreparedPrepayment {
     pub(super) fn new(spec: &StochasticPrepaySpec) -> Result<Self> {
-        if let StochasticPrepaySpec::Deterministic(spec) = spec {
-            spec.validate()?;
-            return Ok(Self::Deterministic(spec.clone()));
-        }
-        spec.build().map(Self::Model).ok_or_else(|| {
-            finstack_quant_core::Error::Internal(
+        match (spec.build()?, spec) {
+            (Some(model), _) => Ok(Self::Model(model)),
+            (None, StochasticPrepaySpec::Deterministic(base)) => {
+                Ok(Self::Deterministic(base.clone()))
+            }
+            (None, _) => Err(finstack_quant_core::Error::Internal(
                 "stochastic prepayment specification built no model".into(),
-            )
-        })
+            )),
+        }
     }
 }
 

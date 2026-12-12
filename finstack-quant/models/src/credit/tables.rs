@@ -306,12 +306,12 @@ impl LmeAnalysis {
                     TableColumnData::Float64(vec![self.discount_capture]),
                 ),
                 TableColumn::new(
-                    "discount_capture_pct",
-                    TableColumnData::Float64(vec![self.discount_capture_pct]),
+                    "discount_capture_fraction",
+                    TableColumnData::NullableFloat64(vec![self.discount_capture_fraction]),
                 ),
                 TableColumn::new(
-                    "remaining_holder_impact_pct",
-                    TableColumnData::Float64(vec![self.remaining_holder_impact_pct]),
+                    "remaining_holder_impact_fraction",
+                    TableColumnData::Float64(vec![self.remaining_holder_impact_fraction]),
                 ),
                 TableColumn::new(
                     "pre_total_debt",

@@ -215,13 +215,13 @@
         },
         "equity_pct": {
           "default": 1.0,
-          "description": "Default equity spot bump in percent.",
+          "description": "Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).",
           "format": "double",
           "type": "number"
         },
         "fx_pct": {
           "default": 1.0,
-          "description": "Default FX spot bump in percent.",
+          "description": "Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).",
           "format": "double",
           "type": "number"
         },
@@ -2999,7 +2999,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional finite-difference bump overrides for sensitivity engines;\n`None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %\nequity/FX, one vol point)."
+          "description": "Optional finite-difference bump overrides for sensitivity engines;\n`None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %\nequity/commodity/FX, one vol point)."
         },
         "covariance": {
           "$ref": "#/$defs/FactorCovarianceMatrix",
@@ -4485,7 +4485,7 @@
                 },
                 "units": {
                   "$ref": "#/$defs/BumpUnits",
-                  "description": "Units used for the bump magnitude."
+                  "description": "Rate and credit factors use additive basis points. Commodity price\ncurves use relative percent (`5` moves a price of `80` to `84`)."
                 }
               },
               "required": [
@@ -4611,7 +4611,7 @@
               "properties": {
                 "units": {
                   "$ref": "#/$defs/BumpUnits",
-                  "description": "Units used for the bump magnitude."
+                  "description": "Volatility factors use `Percent` as absolute percentage points\n(`1` shifts decimal volatility from `0.20` to `0.21`)."
                 },
                 "vol_surface_ids": {
                   "description": "Volatility surfaces moved by the factor.",
@@ -6640,7 +6640,7 @@
       ]
     },
     "tolerance_pct": {
-      "description": "Percentage tolerance for residual validation (optional)",
+      "description": "Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).",
       "format": "double",
       "type": [
         "number",

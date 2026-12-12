@@ -702,9 +702,9 @@ class CovenantCushionRow(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.statements_analytics import CovenantCushionRow
-    >>> payload = '{"period":"2025Q1","date":"2025-03-31","covenant_id":"max_lev","passed":true,"actual_value":3.0,"threshold":4.0,"ebitda_cushion_pct":0.25}'
+    >>> payload = '{"period":"2025Q1","date":"2025-03-31","covenant_id":"max_lev","passed":true,"actual_value":3.0,"threshold":4.0,"ebitda_cushion_fraction":0.25}'
     >>> row = CovenantCushionRow.from_json(payload)
-    >>> (row.covenant_id, row.ebitda_cushion_pct)
+    >>> (row.covenant_id, row.ebitda_cushion_fraction)
     ('max_lev', 0.25)
     """
 
@@ -800,7 +800,7 @@ class CovenantCushionRow(_FactoryOnly):
         ...
 
     @property
-    def ebitda_cushion_pct(self) -> float | None:
+    def ebitda_cushion_fraction(self) -> float | None:
         """Return percentage EBITDA drop before breach as a decimal.
 
         Returns
@@ -916,7 +916,7 @@ def compute_covenant_cushions(
     results: StatementResult,
     bindings: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[CovenantCushionRow]:
-    """Compute per-period EBITDA percentage cushions, dollar cushions, equity cures, and debt paydowns.
+    """Compute per-period EBITDA fractional cushions, dollar cushions, equity cures, and debt paydowns.
 
     Parameters
     ----------
@@ -928,7 +928,7 @@ def compute_covenant_cushions(
     bindings : Sequence[Mapping[str, Any]] | None, default None
         Optional list of ``{"covenant_id": str, "numerator_node": str | None,
         "denominator_node": str | None}`` bindings for dollar cushion and cure sizing.
-        Covenants without a binding still receive ``ebitda_cushion_pct`` when assessed.
+        Covenants without a binding still receive ``ebitda_cushion_fraction`` when assessed.
 
     Returns
     -------
@@ -967,7 +967,7 @@ def compute_covenant_cushions(
     ...     bindings={"total_leverage": {"node": "lev", "unit": {"kind": "ratio"}}},
     ... )
     >>> rows = compute_covenant_cushions(assess_statement_covenants(engine, model, res, spec), res)
-    >>> rows[0].ebitda_cushion_pct
+    >>> rows[0].ebitda_cushion_fraction
     0.25
     """
     ...

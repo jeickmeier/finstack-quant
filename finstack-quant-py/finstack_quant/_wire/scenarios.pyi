@@ -729,7 +729,9 @@ class OperationSpecBaseCorrBucketPts(TypedDict):
 
     detachment_bp: NotRequired[list[int] | None]
     """
-    Optional detachment points in basis points (e.g., 300 for 3%).
+    Unique original-pool detachments in whole basis points from 0 through
+    10,000, e.g. 700 for 7%. Each must identify an exact curve knot.
+    Omitting the filter selects all knots and an empty list selects none.
     """
     kind: Literal["base_corr_bucket_pts"]
     points: float

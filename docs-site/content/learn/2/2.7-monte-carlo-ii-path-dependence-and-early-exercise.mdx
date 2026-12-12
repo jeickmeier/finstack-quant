@@ -96,10 +96,18 @@ call = {
 # One fixing: the Asian call is the vanilla call, by formula and by simulation.
 vanilla = bs_price(call)
 one_fixing = asian_option_price(call, 1, "arithmetic")
-eu_one = EuropeanPricer(num_paths=4096, seed=17, use_parallel=False).price_gbm(call, num_steps=1)
+
+one_step = {"type": "times", "times": [0.0, 1.0]}
+one_observation = {
+    "time_grid": one_step,
+    "averaging": "arithmetic",
+    "fixings": [{"step": 1, "multiplier": 1.0}],
+    "history": [],
+}
+eu_one = EuropeanPricer(num_paths=4096, seed=17, use_parallel=False).price_gbm(call, one_step)
 asian_one = PathDependentPricer(
     num_paths=4096, seed=17, use_parallel=False, antithetic=False
-).price_asian(call, num_steps=1)
+).price_asian(call, one_observation)
 print(f"One-fixing analytical Asian={one_fixing:.8f}; BS={vanilla:.8f}")
 print(f"One-fixing MC Asian={asian_one.mean.amount:.8f}; European MC={eu_one.mean.amount:.8f}")
 

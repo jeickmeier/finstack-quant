@@ -12,7 +12,7 @@ use finstack_quant_models::credit::migration::{
     GeneratorMatrix, MigrationSimulator, RatingScale, TransitionMatrix,
 };
 use finstack_quant_models::credit::pd::MasterScale;
-use finstack_quant_models::liquidity::LiquidityProfile;
+use finstack_quant_models::liquidity::{LiquidityProfile, lvar_bangia};
 use finstack_quant_models::monte_carlo::paths::PathPoint;
 use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
 use finstack_quant_models::rates::dtsm::{DieboldLi, YieldPanel, YieldPca};
@@ -138,6 +138,18 @@ fn raw_parameter_wires_validate_against_their_schemas() {
 }
 
 #[test]
+fn bangia_ratio_is_required_and_nullable_in_the_schema() {
+    for var in [0.0, -1e-16] {
+        let result = lvar_bangia(var, 0.02, 0.0, 0.99, 100.0).expect("valid adjustment");
+        assert_wire_matches_schema("LvarBangiaScalar", &result);
+    }
+    let validator = jsonschema::options()
+        .build(&schema_for("LvarBangiaScalar"))
+        .expect("schema compiles");
+    assert!(!validator.is_valid(&json!({"var": 0.0, "spread_cost": 1.0, "lvar": -1.0})));
+}
+
+#[test]
 fn liquidity_profile_and_path_point_validate_against_their_schemas() {
     let profile =
         LiquidityProfile::new("BOND-1", 100.0, 99.5, 100.5, 1.0e6, 0.02).expect("profile");
@@ -218,6 +230,26 @@ fn checked_exposure_recovery_and_factor_schemas_reject_out_of_range_wire_values(
         "LatentFactorSpec",
         &LatentFactorSpec::single_factor(3.0, 20.0).expect("factors"),
     );
+}
+
+#[test]
+fn optimal_toggle_schema_matches_constructor_bounds() {
+    use finstack_quant_models::credit::ToggleExerciseModel;
+    let validator = jsonschema::options()
+        .build(&schema_for("ToggleExerciseModel"))
+        .expect("schema");
+    let model = ToggleExerciseModel::optimal(1, 0.0, -0.01, 1.0).unwrap();
+    let wire = serde_json::to_value(&model).unwrap();
+    assert!(validator.is_valid(&wire));
+    for (field, invalid) in [
+        ("nested_paths", json!(0)),
+        ("asset_vol", json!(-0.1)),
+        ("horizon", json!(0.0)),
+    ] {
+        let mut payload = wire.clone();
+        payload["optimal_exercise"][field] = invalid;
+        assert!(!validator.is_valid(&payload), "{field} should be rejected");
+    }
 }
 
 #[test]

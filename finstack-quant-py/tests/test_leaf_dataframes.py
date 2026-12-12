@@ -370,8 +370,8 @@ _LME_COLUMNS = [
     "cost",
     "notional_reduction",
     "discount_capture",
-    "discount_capture_pct",
-    "remaining_holder_impact_pct",
+    "discount_capture_fraction",
+    "remaining_holder_impact_fraction",
     "pre_total_debt",
     "post_total_debt",
     "pre_leverage",
@@ -385,8 +385,8 @@ def test_lme_analysis_to_dataframe_flattens_leverage_impact() -> None:
         liability_management.LmeTerms(
             lme_type="open_market_repurchase",
             notional=100.0,
-            repurchase_price_pct=0.70,
-            opt_acceptance_pct=0.50,
+            purchase_price_fraction=0.70,
+            participation_fraction=0.50,
             ebitda=12.5,
         )
     )
@@ -404,7 +404,7 @@ def test_lme_analysis_to_dataframe_flattens_leverage_impact() -> None:
 def test_lme_analysis_to_dataframe_nulls_leverage_without_ebitda() -> None:
     analysis = liability_management.analyze_lme(
         liability_management.LmeTerms(
-            lme_type="open_market_repurchase", notional=100.0, repurchase_price_pct=0.70, opt_acceptance_pct=0.50
+            lme_type="open_market_repurchase", notional=100.0, purchase_price_fraction=0.70, participation_fraction=0.50
         )
     )
     df = analysis.to_pandas()

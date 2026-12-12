@@ -48,20 +48,22 @@ class ParameterSpec:
         period : str
             Period-id string of the perturbed value.
         base_value : float
-            Unperturbed value the percentages are applied to.
+            Finite, nonzero level in node units. Each run checks this value
+            against the model's evaluated forecast cell.
         pct_range : list[float]
-            Percentage bumps (``[-10.0, 0.0, 10.0]`` = -10%, 0%, +10%).
+            Nonempty relative percentage moves. A move of ``10.0`` takes
+            ``100`` to ``110`` and a decimal rate of ``0.05`` to ``0.055``.
 
         Returns
         -------
         ParameterSpec
-            Build a spec whose perturbations are ``base_value * (1 + pct / 100)``.
+            Single-cell shocks. The JSON form retains the original percentage range.
 
         Raises
         ------
         ValueError
-            If ``period`` does not parse, ``base_value`` or a percentage is not
-            finite (``NaN`` or infinite), or a converted shock overflows.
+            If ``period`` does not parse, ``base_value`` is zero, the range is
+            empty, any input is non-finite, or a converted shock overflows.
 
         Examples
         --------
@@ -87,7 +89,9 @@ class ParameterSpec:
             ``"additive"`` adds it to each baseline forecast period;
             ``"multiplicative_pct"`` scales baseline forecast periods by ``1 + pct / 100``.
         perturbations : list[float]
-            Ordered shock values applied one scenario at a time.
+            Direct levels or changes in node units for absolute or additive
+            mode. Adding ``0.01`` to a decimal rate adds one percentage point.
+            In multiplicative mode ``10`` scales each level by ``1.10``.
 
         Returns
         -------
@@ -121,7 +125,8 @@ class ParameterSpec:
         curve_kind : Literal["forward", "discount"]
             Curve registry target (``"forward"`` or ``"discount"``).
         perturbations : list[float]
-            Parallel shifts in basis points (e.g. ``[-100.0, 0.0, 200.0]``).
+            Parallel shifts in basis points. A shift of ``100`` adds one
+            percentage point (``0.01`` in decimal rate units).
 
         Returns
         -------
@@ -185,7 +190,8 @@ class ParameterSpec:
         Returns
         -------
         list[float]
-            Shock values applied one at a time.
+            Absolute levels for cells, including resolved percentage ranges.
+            Forecast paths retain the mode's units and curves retain basis points.
         """
     @property
     def parameter_key(self) -> str:
@@ -250,7 +256,9 @@ class ParameterSpec:
         Raises
         ------
         ValueError
-            If ``json`` is not a valid ``ParameterSpec`` document.
+            If ``json`` is invalid. Supply exactly one of ``perturbations``
+            and ``pct_range``. The latter requires a single cell with a finite,
+            nonzero ``base_value``.
 
         Examples
         --------

@@ -98,6 +98,64 @@ impl PathCaptureConfig {
         self
     }
 
+    /// Budget the actual deterministic sample, including the initial point
+    /// and any state vector that spills beyond the inline capacity.
+    pub(in crate::monte_carlo) fn storage_bytes(
+        &self,
+        num_paths: usize,
+        steps: usize,
+        state_dim: usize,
+    ) -> finstack_quant_core::Result<usize> {
+        use super::config::MAX_CAPTURED_PATHS;
+        use crate::monte_carlo::paths::{PathPoint, SimulatedPath};
+        use crate::monte_carlo::simulate::MAX_STORED_VALUES;
+        use finstack_quant_core::Error;
+
+        if !self.enabled {
+            return Ok(0);
+        }
+        let requested = match self.capture_mode {
+            PathCaptureMode::All => num_paths,
+            PathCaptureMode::Sample { count, .. } if count == 0 || count > num_paths => {
+                return Err(Error::Validation(format!(
+                    "Path capture sample count must be between 1 and num_paths (got {count})"
+                )));
+            }
+            PathCaptureMode::Sample { count, .. } => count,
+        };
+        let over_budget = || {
+            Error::Validation(format!(
+                "Path capture budget exceeded (maximum {MAX_CAPTURED_PATHS} paths and {MAX_STORED_VALUES} stored f64 equivalents)"
+            ))
+        };
+        if requested > MAX_CAPTURED_PATHS {
+            return Err(over_budget());
+        }
+        let retained = match self.capture_mode {
+            PathCaptureMode::All => num_paths,
+            PathCaptureMode::Sample { .. } => (0..num_paths)
+                .filter(|&id| self.should_capture(id, num_paths))
+                .count(),
+        };
+        if retained > MAX_CAPTURED_PATHS {
+            return Err(over_budget());
+        }
+        let spilled = if state_dim > PathPoint::new(0, 0.0).state.inline_size() {
+            state_dim
+                .checked_mul(size_of::<f64>())
+                .ok_or_else(over_budget)?
+        } else {
+            0
+        };
+        size_of::<PathPoint>()
+            .checked_add(spilled)
+            .and_then(|n| n.checked_mul(steps.checked_add(1)?))
+            .and_then(|n| n.checked_add(size_of::<SimulatedPath>()))
+            .and_then(|n| n.checked_mul(retained))
+            .filter(|&bytes| bytes <= MAX_STORED_VALUES * size_of::<f64>())
+            .ok_or_else(over_budget)
+    }
+
     /// Decide whether a particular path should be captured.
     ///
     /// # Arguments
@@ -146,6 +204,41 @@ impl Default for PathCaptureConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_storage_is_charged_only_for_the_retained_paths() {
+        let steps = 252;
+        let paths = 100_000;
+        assert_eq!(
+            PathCaptureConfig::default()
+                .storage_bytes(paths, steps, 1)
+                .unwrap(),
+            0
+        );
+        assert!(
+            PathCaptureConfig::all()
+                .storage_bytes(paths, steps, 1)
+                .is_err()
+        );
+        assert!(
+            PathCaptureConfig::all()
+                .storage_bytes(2, usize::MAX, 1)
+                .is_err()
+        );
+        let sampled = PathCaptureConfig::sample(100, 7);
+        let retained = (0..paths)
+            .filter(|&id| sampled.should_capture(id, paths))
+            .count();
+        let full = PathCaptureConfig::all();
+        assert_eq!(
+            sampled.storage_bytes(paths, steps, 1).unwrap(),
+            full.storage_bytes(retained, steps, 1).unwrap()
+        );
+        assert!(
+            full.storage_bytes(retained, steps, 16).unwrap()
+                > full.storage_bytes(retained, steps, 1).unwrap()
+        );
+    }
 
     #[test]
     fn capture_modes_cover_disabled_all_and_deterministic_sampling() {

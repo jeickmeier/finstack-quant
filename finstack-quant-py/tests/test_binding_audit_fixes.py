@@ -309,7 +309,7 @@ def test_zero_target_breach_reports_infinite_utilization_everywhere() -> None:
     result = evaluate_risk_budget(
         position_ids=["A", "B"],
         actual_var=[-50.0, -50.0],
-        target_var_pct=[0.0, 1.0],
+        target_var_share=[0.0, 1.0],
         portfolio_var=-100.0,
     )
     entry = result.positions[0]

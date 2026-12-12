@@ -592,7 +592,9 @@ fn bench_credit_pool(c: &mut Criterion) {
             let mut sum = 0.0_f64;
             for (idx, &z) in zs.iter().enumerate() {
                 let month = (idx % 60) as u32 + 1;
-                sum += model.conditional_mdr(month, &[z]);
+                sum += model
+                    .conditional_mdr(month, &[z])
+                    .expect("valid monthly rate");
             }
             sum
         };
@@ -601,11 +603,22 @@ fn bench_credit_pool(c: &mut Criterion) {
         let s2 = eval(&draws);
         assert!(s1.is_finite() && s1 > 0.0);
         assert_eq!(s1.to_bits(), s2.to_bits());
-        assert!(model.conditional_mdr(12, &[-2.0]) > model.conditional_mdr(12, &[2.0]));
+        assert!(
+            model
+                .conditional_mdr(12, &[-2.0])
+                .expect("valid monthly rate")
+                > model
+                    .conditional_mdr(12, &[2.0])
+                    .expect("valid monthly rate")
+        );
         let mdrs: Vec<f64> = draws
             .iter()
             .enumerate()
-            .map(|(idx, &z)| model.conditional_mdr((idx % 60) as u32 + 1, &[z]))
+            .map(|(idx, &z)| {
+                model
+                    .conditional_mdr((idx % 60) as u32 + 1, &[z])
+                    .expect("valid monthly rate")
+            })
             .collect();
         assert!(mdrs.iter().all(|&m| m.is_finite() && m > 0.0 && m < 1.0));
         let (mean_mdr, se_mdr) = sample_mean_stderr(&mdrs);
@@ -620,6 +633,7 @@ fn bench_credit_pool(c: &mut Criterion) {
         let model: Box<dyn StochasticPrepayment> =
             StochasticPrepaySpec::richard_roll(0.06, 2.0, 0.055, 0.15)
                 .build()
+                .expect("valid prepayment spec")
                 .expect("stochastic prepayment model");
         let mut rng = PhiloxRng::new(SEED);
         let scenarios: Vec<(f64, f64)> = (0..6_000)
@@ -641,7 +655,9 @@ fn bench_credit_pool(c: &mut Criterion) {
                 let mut burnout = 1.0_f64;
                 for (idx, &(z, rate)) in path.iter().enumerate() {
                     let month = (idx + 1) as u32;
-                    let smm = model.sample_smm(month, &[z], rate, burnout, &mut state, 0.5);
+                    let smm = model
+                        .sample_smm(month, &[z], rate, burnout, &mut state, 0.5)
+                        .expect("valid monthly rate");
                     burnout = model.update_burnout(burnout, smm, expected_smms[idx]);
                     sum_smm += smm;
                 }
@@ -655,8 +671,12 @@ fn bench_credit_pool(c: &mut Criterion) {
         assert!(smm1.is_finite() && smm1 > 0.0 && smm1 < 6_000.0);
         assert!(bo1.is_finite() && bo1 >= 0.0 && bo1 <= 100.0);
         assert!(
-            model.conditional_smm(36, &[0.0], 0.035, 1.0)
-                > model.conditional_smm(36, &[0.0], 0.075, 1.0)
+            model
+                .conditional_smm(36, &[0.0], 0.035, 1.0)
+                .expect("valid monthly rate")
+                > model
+                    .conditional_smm(36, &[0.0], 0.075, 1.0)
+                    .expect("valid monthly rate")
         );
         assert_eq!(smm1.to_bits(), smm2.to_bits());
         assert_eq!(bo1.to_bits(), bo2.to_bits());

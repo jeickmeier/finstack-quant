@@ -10,14 +10,15 @@
 //! # Algorithm
 //!
 //! For each Monte Carlo path:
-//! 1. Evolve asset value via GBM (or jump-diffusion) time steps.
+//! 1. Evolve asset value via GBM time steps.
 //! 2. Determine the hazard rate (endogenous or Merton-implied).
-//! 3. Check for default via first-passage barrier breach.
+//! 3. Check the selected terminal or first-passage default barrier.
 //! 4. At coupon dates, apply PIK/cash toggle logic.
 //! 5. Compute terminal payment for surviving paths.
 //!
-//! Aggregate across paths to produce clean price, expected/unexpected loss,
-//! expected shortfall, and path statistics.
+//! Price uncertainty uses independent estimators. Dispersion and signed
+//! 95% expected shortfall use physical legs, with losses measured relative
+//! to a no-default program and normalized by initial face.
 //!
 //! # Runtime Contract
 //!

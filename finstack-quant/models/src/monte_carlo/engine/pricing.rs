@@ -1,6 +1,6 @@
 //! Execution, configuration, and diagnostics for Monte Carlo pricing.
 //!
-use super::config::{MAX_CAPTURED_PATHS, MAX_NUM_PATHS, McEngineConfig};
+use super::config::{MAX_NUM_PATHS, McEngineConfig};
 use super::path_capture::PathCaptureMode;
 use super::simulation::{NoiseHook, PathBuffers, PathLoop, run_path_loop};
 use crate::monte_carlo::captured_path_stats::apply_captured_path_statistics;
@@ -23,6 +23,13 @@ use std::ops::Range;
 /// parallel and optionally capture paths for diagnostics.
 pub struct McEngine {
     pub(super) config: McEngineConfig,
+}
+
+/// One observation for statistics, retaining both legs for pathwise scores.
+pub(crate) struct DiscountedGroup {
+    pub(crate) price: f64,
+    pub(crate) primary: f64,
+    pub(crate) reflected: Option<f64>,
 }
 
 /// Minimum number of samples required before the serial auto-stop logic is
@@ -272,25 +279,11 @@ impl McEngine {
                 ));
             }
 
-            let requested_captured_paths = match self.config.path_capture.capture_mode {
-                PathCaptureMode::All => self.config.num_paths,
-                PathCaptureMode::Sample { count, .. } => count,
-            };
-
-            if requested_captured_paths > MAX_CAPTURED_PATHS {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Path capture budget exceeded: requested {requested_captured_paths} captured \
-                     paths, maximum is {MAX_CAPTURED_PATHS}; use sampled capture for diagnostics"
-                )));
-            }
-
-            if let PathCaptureMode::Sample { count, .. } = self.config.path_capture.capture_mode
-                && (count == 0 || count > self.config.num_paths)
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Path capture sample count must be between 1 and num_paths (got {count})"
-                )));
-            }
+            self.config.path_capture.storage_bytes(
+                self.config.num_paths,
+                self.config.time_grid.num_steps(),
+                process.dim(),
+            )?;
         }
 
         process.validate_time_grid(&self.config.time_grid)?;
@@ -790,6 +783,27 @@ impl McEngine {
         D: Discretization<P>,
         F: Payoff,
     {
+        Ok(self
+            .simulate_discounted_group(rng, inputs, scratch, path_id, captured)?
+            .price)
+    }
+
+    /// Preserve both discounted contributions until the estimator has applied
+    /// each leg's own score. Every leg must be finite before pairing.
+    pub(crate) fn simulate_discounted_group<R, P, D, F>(
+        &self,
+        rng: &mut R,
+        inputs: PathInputs<'_, P, D>,
+        scratch: &mut PathScratch<F>,
+        path_id: usize,
+        captured: Option<&mut Vec<SimulatedPath>>,
+    ) -> Result<DiscountedGroup>
+    where
+        R: RandomStream,
+        P: StochasticProcess,
+        D: Discretization<P>,
+        F: Payoff,
+    {
         let s = scratch;
         s.payoff.reset();
         let captured = captured.filter(|_| {
@@ -804,7 +818,16 @@ impl McEngine {
             paths.push(path);
             v
         } else if s.payoff_anti.is_some() {
-            self.simulate_antithetic_pair(rng, inputs, s)?
+            let (primary, reflected) = self.simulate_antithetic_pair(rng, inputs, s)?;
+            // The seeded price and finite-difference replay both discount
+            // the group average. Keep each discounted leg for LRM scores.
+            let discount =
+                |amount| validate_discounted_payoff(path_id, amount, inputs.discount_factor);
+            return Ok(DiscountedGroup {
+                price: discount(primary.midpoint(reflected))?,
+                primary: discount(primary)?,
+                reflected: Some(discount(reflected)?),
+            });
         } else {
             let (payoff, buffers) = s.primary();
             let path = PathLoop {
@@ -817,7 +840,12 @@ impl McEngine {
             };
             run_path_loop(rng, &path, payoff, buffers)?
         };
-        validate_discounted_payoff(path_id, payoff_value, inputs.discount_factor)
+        let price = validate_discounted_payoff(path_id, payoff_value, inputs.discount_factor)?;
+        Ok(DiscountedGroup {
+            price,
+            primary: price,
+            reflected: None,
+        })
     }
 
     /// Simulate one path and read both discounted payoff values from it.

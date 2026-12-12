@@ -343,7 +343,7 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxTou
                     crate::market_inputs::FxSpotGreekSpec {
                         day_count: self.day_count,
                         expiry: self.expiry,
-                        bump_pct: request.bumps.spot_bump_decimal,
+                        bump_fraction: request.bumps.spot_bump_decimal,
                     },
                     as_of,
                     || {
@@ -356,13 +356,13 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxTou
                             None,
                         )
                     },
-                    |pct| {
+                    |bump_fraction| {
                         crate::market_inputs::fx_matrix_bumped_market(
                             market,
                             self.base_currency,
                             self.quote_currency,
                             as_of,
-                            pct,
+                            bump_fraction,
                         )
                     },
                 )?
@@ -373,7 +373,7 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxTou
                     crate::market_inputs::FxSpotGreekSpec {
                         day_count: self.day_count,
                         expiry: self.expiry,
-                        bump_pct: request.bumps.spot_bump_decimal,
+                        bump_fraction: request.bumps.spot_bump_decimal,
                     },
                     market,
                     as_of,
@@ -387,13 +387,13 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxTou
                             None,
                         )
                     },
-                    |pct| {
+                    |bump_fraction| {
                         crate::market_inputs::fx_matrix_bumped_market(
                             market,
                             self.base_currency,
                             self.quote_currency,
                             as_of,
-                            pct,
+                            bump_fraction,
                         )
                     },
                 )?

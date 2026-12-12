@@ -177,6 +177,10 @@ pub struct MertonMcConfig {
     pub merton: MertonModel,
     /// PIK schedule controlling per-coupon cash/PIK/toggle behavior.
     pub pik_schedule: PikSchedule,
+    /// Deterministic cash or PIK elections for toggle dates in the no-default
+    /// benchmark only. Fixed cash, PIK and split dates keep their contract.
+    /// Without these elections a live toggle leaves loss and spread unavailable.
+    pub benchmark_pik_schedule: Option<PikSchedule>,
     /// Optional endogenous (leverage-dependent) hazard rate model.
     pub endogenous_hazard: Option<EndogenousHazardSpec>,
     /// Optional dynamic (notional-dependent) recovery rate model.
@@ -213,8 +217,8 @@ pub struct MertonMcConfig {
     ///
     /// Each entry is `(year_fraction, discount_factor)`, sorted by time.
     /// When set, cashflows are discounted using log-linear interpolation of
-    /// these factors instead of the flat `discount_rate`. The flat rate is
-    /// still used for the Merton risk-neutral drift.
+    /// these factors instead of the flat `discount_rate`. The model's own
+    /// risk-free rate drives asset drift on either discount basis.
     pub cashflow_dfs: Option<Vec<(f64, f64)>>,
 }
 
@@ -253,6 +257,7 @@ impl MertonMcConfig {
         Ok(Self {
             merton,
             pik_schedule: PikSchedule::default(),
+            benchmark_pik_schedule: None,
             endogenous_hazard: None,
             dynamic_recovery: None,
             toggle_model: None,
@@ -264,11 +269,35 @@ impl MertonMcConfig {
         })
     }
 
-    /// Set the PIK schedule.
+    /// Set the simulated coupon elections.
+    ///
+    /// # Arguments
+    ///
+    /// * `s` - Cash, PIK, split or toggle schedule on the model clock.
     #[must_use]
     pub fn pik_schedule(mut self, s: PikSchedule) -> Self {
         self.pik_schedule = s;
         self
+    }
+
+    /// Elect the no-default payment program for toggle dates only.
+    ///
+    /// # Arguments
+    ///
+    /// * `schedule` - Cash or PIK, uniform or stepped from year zero on the
+    ///   model clock. The simulated paths keep their original elections.
+    ///
+    /// # Errors
+    ///
+    /// Rejects non-deterministic or split elections and incomplete or
+    /// unordered stepped schedules.
+    pub fn benchmark_pik_schedule(
+        mut self,
+        schedule: PikSchedule,
+    ) -> finstack_quant_core::Result<Self> {
+        self.benchmark_pik_schedule = Some(schedule);
+        self.validate()?;
+        Ok(self)
     }
 
     /// Set the simulation time-grid density.
@@ -350,17 +379,36 @@ impl MertonMcConfig {
         self
     }
 
-    /// Validate that recovery rate and configuration invariants hold.
+    /// Validate recovery and the optional deterministic benchmark elections.
     ///
     /// # Errors
     ///
-    /// Returns a validation error when `recovery_rate` is non-finite or lies
-    /// outside `[0, 1]`.
+    /// Returns a validation error for an invalid recovery rate or a benchmark
+    /// without explicit cash or PIK elections from year zero.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         finstack_quant_core::validation::validate_f64_unit_interval(
             self.recovery_rate,
             "MertonMcConfig recovery_rate",
-        )
+        )?;
+        if let Some(schedule) = &self.benchmark_pik_schedule {
+            let elected = |mode: &PikMode| matches!(mode, PikMode::Cash | PikMode::Pik);
+            let valid = match schedule {
+                PikSchedule::Uniform(mode) => elected(mode),
+                PikSchedule::Stepped(steps) => {
+                    steps.first().is_some_and(|(time, _)| *time == 0.0)
+                        && steps.windows(2).all(|pair| pair[0].0 < pair[1].0)
+                        && steps
+                            .iter()
+                            .all(|(time, mode)| time.is_finite() && elected(mode))
+                }
+            };
+            if !valid {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Merton benchmark requires cash or PIK elections from year zero with finite, strictly increasing times".into(),
+                ));
+            }
+        }
+        Ok(())
     }
 }
 

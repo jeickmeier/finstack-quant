@@ -210,17 +210,88 @@ pub struct StochasticToggle {
 /// that under cash.  The nested simulation uses a simple GBM forward
 /// evolution of asset value with a first-passage barrier check.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "OptimalToggleWire")]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct OptimalToggle {
     /// Number of nested Monte Carlo paths for continuation value estimation.
     /// Recommended range: 100–500.
-    pub nested_paths: usize,
+    #[schemars(range(min = 1))]
+    nested_paths: usize,
     /// Annualised asset volatility for the nested GBM simulation.
-    pub asset_vol: f64,
+    #[schemars(range(min = 0.0))]
+    asset_vol: f64,
     /// Risk-free rate (continuous) used as drift in the nested simulation.
-    pub risk_free_rate: f64,
+    risk_free_rate: f64,
     /// Forward-looking horizon in years for the nested simulation (e.g. 1.0).
-    pub horizon: f64,
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
+    horizon: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OptimalToggleWire {
+    nested_paths: usize,
+    asset_vol: f64,
+    risk_free_rate: f64,
+    horizon: f64,
+}
+
+impl TryFrom<OptimalToggleWire> for OptimalToggle {
+    type Error = Error;
+
+    fn try_from(wire: OptimalToggleWire) -> Result<Self> {
+        Self::new(
+            wire.nested_paths,
+            wire.asset_vol,
+            wire.risk_free_rate,
+            wire.horizon,
+        )
+    }
+}
+
+impl OptimalToggle {
+    fn new(nested_paths: usize, asset_vol: f64, risk_free_rate: f64, horizon: f64) -> Result<Self> {
+        if nested_paths == 0 {
+            return Err(Error::Validation(
+                "optimal toggle: nested_paths must be at least 1".to_string(),
+            ));
+        }
+        finstack_quant_core::validation::validate_f64_finite(
+            risk_free_rate,
+            "optimal toggle: risk_free_rate",
+        )?;
+        finstack_quant_core::validation::validate_f64_non_negative(
+            asset_vol,
+            "optimal toggle: asset_vol",
+        )?;
+        finstack_quant_core::validation::validate_f64_positive(horizon, "optimal toggle: horizon")?;
+        Ok(Self {
+            nested_paths,
+            asset_vol,
+            risk_free_rate,
+            horizon,
+        })
+    }
+
+    /// Number of Monte Carlo paths used for each exercise decision.
+    pub fn get_nested_paths(&self) -> usize {
+        self.nested_paths
+    }
+
+    /// Annualised decimal volatility of the firm's assets.
+    pub fn get_asset_vol(&self) -> f64 {
+        self.asset_vol
+    }
+
+    /// Continuously compounded annual drift as a decimal.
+    pub fn get_risk_free_rate(&self) -> f64 {
+        self.risk_free_rate
+    }
+
+    /// Forward simulation horizon in years.
+    pub fn get_horizon(&self) -> f64 {
+        self.horizon
+    }
 }
 
 /// Extract the relevant state value for the toggle decision.
@@ -341,10 +412,6 @@ fn nested_equity_mc(
         risk_free_rate,
         horizon,
     } = model;
-
-    if num_paths == 0 || horizon <= 0.0 || v_start <= 0.0 {
-        return Ok(0.0);
-    }
 
     // Already in default at start.
     if v_start <= barrier {
@@ -486,26 +553,8 @@ impl ToggleExerciseModel {
         risk_free_rate: f64,
         horizon: f64,
     ) -> Result<Self> {
-        if nested_paths == 0 {
-            return Err(Error::Validation(
-                "optimal toggle: nested_paths must be at least 1".to_string(),
-            ));
-        }
-        finstack_quant_core::validation::validate_f64_finite(
-            risk_free_rate,
-            "optimal toggle: risk_free_rate",
-        )?;
-        finstack_quant_core::validation::validate_f64_non_negative(
-            asset_vol,
-            "optimal toggle: asset_vol",
-        )?;
-        finstack_quant_core::validation::validate_f64_positive(horizon, "optimal toggle: horizon")?;
-        Ok(Self::OptimalExercise(OptimalToggle {
-            nested_paths,
-            asset_vol,
-            risk_free_rate,
-            horizon,
-        }))
+        OptimalToggle::new(nested_paths, asset_vol, risk_free_rate, horizon)
+            .map(Self::OptimalExercise)
     }
 
     /// Returns `true` if the borrower elects PIK at this coupon date.
@@ -846,6 +895,30 @@ mod tests {
             positive_decisions > 0,
             "grid must exercise a decision lost by discounted underflow"
         );
+    }
+
+    #[test]
+    fn optimal_toggle_rejects_invalid_parameters_on_direct_and_nested_decode() {
+        let valid = ToggleExerciseModel::optimal(1, 0.0, -0.01, 1.0).unwrap();
+        let wire = serde_json::to_value(&valid).unwrap();
+        assert_eq!(
+            serde_json::from_value::<ToggleExerciseModel>(wire.clone()).unwrap(),
+            valid
+        );
+        for (field, value) in [
+            ("nested_paths", serde_json::json!(0)),
+            ("asset_vol", serde_json::json!(-0.1)),
+            ("horizon", serde_json::json!(0.0)),
+            ("horizon", serde_json::json!(-1.0)),
+        ] {
+            let mut invalid = wire.clone();
+            invalid["optimal_exercise"][field] = value;
+            let direct =
+                serde_json::from_value::<OptimalToggle>(invalid["optimal_exercise"].clone());
+            let nested = serde_json::from_value::<ToggleExerciseModel>(invalid);
+            assert!(direct.unwrap_err().to_string().contains(field));
+            assert!(nested.unwrap_err().to_string().contains(field));
+        }
     }
 
     #[test]

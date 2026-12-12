@@ -192,7 +192,7 @@ pub struct StressPositionEntry {
     pub avg_tail_pnl: f64,
 
     /// Fraction of total portfolio tail loss attributable to this position.
-    pub pct_of_tail_loss: f64,
+    pub tail_loss_share: f64,
 
     /// Worst single-scenario P&L for this position.
     pub worst_scenario_pnl: f64,
@@ -217,8 +217,8 @@ fn stress_position_table(rows: &[StressPositionEntry]) -> Result<TableEnvelope> 
                 TableColumnData::Float64(rows.iter().map(|row| row.avg_tail_pnl).collect()),
             ),
             TableColumn::new(
-                "pct_of_tail_loss",
-                TableColumnData::Float64(rows.iter().map(|row| row.pct_of_tail_loss).collect()),
+                "tail_loss_share",
+                TableColumnData::Float64(rows.iter().map(|row| row.tail_loss_share).collect()),
             ),
             TableColumn::new(
                 "worst_scenario_pnl",
@@ -437,7 +437,7 @@ pub(super) fn build_stress_attribution_prepared(
         .enumerate()
         .map(|(idx, position_id)| {
             let avg_tail_pnl = pnl_sums[idx] / weights.tail_mass;
-            let pct_of_tail_loss = if avg_tail_loss.abs() > f64::EPSILON {
+            let tail_loss_share = if avg_tail_loss.abs() > f64::EPSILON {
                 -avg_tail_pnl / avg_tail_loss
             } else {
                 0.0
@@ -445,7 +445,7 @@ pub(super) fn build_stress_attribution_prepared(
             StressPositionEntry {
                 position_id: position_id.clone(),
                 avg_tail_pnl,
-                pct_of_tail_loss,
+                tail_loss_share,
                 worst_scenario_pnl: worst_pnls[idx],
             }
         })
@@ -568,8 +568,8 @@ mod tests {
             String::from("A")
         );
         assert!((attr.position_contributions[0].avg_tail_pnl + 8.0).abs() < 1e-12);
-        assert!((attr.position_contributions[0].pct_of_tail_loss - 0.8).abs() < 1e-12);
-        assert!((attr.position_contributions[1].pct_of_tail_loss - 0.2).abs() < 1e-12);
+        assert!((attr.position_contributions[0].tail_loss_share - 0.8).abs() < 1e-12);
+        assert!((attr.position_contributions[1].tail_loss_share - 0.2).abs() < 1e-12);
 
         Ok(())
     }
@@ -616,8 +616,8 @@ mod tests {
 
         assert!((contrib_a.avg_tail_pnl + 5.0).abs() < 1e-12);
         assert!((contrib_b.avg_tail_pnl + 3.0).abs() < 1e-12);
-        assert!((contrib_a.pct_of_tail_loss - 0.625).abs() < 1e-12);
-        assert!((contrib_b.pct_of_tail_loss - 0.375).abs() < 1e-12);
+        assert!((contrib_a.tail_loss_share - 0.625).abs() < 1e-12);
+        assert!((contrib_b.tail_loss_share - 0.375).abs() < 1e-12);
 
         Ok(())
     }
@@ -670,7 +670,7 @@ mod tests {
             attr.position_contributions
                 .iter()
                 .find(|entry| entry.position_id == id)
-                .map(|entry| (entry.avg_tail_pnl, entry.pct_of_tail_loss))
+                .map(|entry| (entry.avg_tail_pnl, entry.tail_loss_share))
                 .expect("position")
         };
         let (a_avg, a_pct) = avg("A");

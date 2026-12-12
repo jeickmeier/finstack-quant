@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from typing import Any, Literal
+from finstack_quant._wire.models import AsianMcSettings, TimeGridSpec
 from finstack_quant.core.currency import Currency
 from finstack_quant.models._closed_form import OptionMarketParams
 from finstack_quant.models.monte_carlo._results import LrmGreeks, LsmcResult, MoneyEstimate
@@ -13,15 +14,18 @@ class EuropeanPricer:
     Examples
     --------
     >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-    >>> EuropeanPricer(num_paths=1000, seed=1).price_gbm({
-    ...     "spot": 100,
-    ...     "strike": 100,
-    ...     "rate": 0.05,
-    ...     "dividend_yield": 0.0,
-    ...     "volatility": 0.2,
-    ...     "time_to_expiry": 1.0,
-    ...     "option_type": "call",
-    ... }).num_paths
+    >>> EuropeanPricer(num_paths=1000, seed=1).price_gbm(
+    ...     {
+    ...         "spot": 100,
+    ...         "strike": 100,
+    ...         "rate": 0.05,
+    ...         "dividend_yield": 0.0,
+    ...         "volatility": 0.2,
+    ...         "time_to_expiry": 1.0,
+    ...         "option_type": "call",
+    ...     },
+    ...     {"type": "times", "times": [0.0, 1.0]},
+    ... ).num_paths
     1000
     """
 
@@ -38,7 +42,7 @@ class EuropeanPricer:
         ----------
         num_paths : int, optional
             Independent path count in ``[2, 10_000_000]``. Defaults to the
-            registry default (``100_000``); the upper limit is checked when pricing.
+            registry default (``100_000``).
         seed : int, optional
             RNG seed. Defaults to the registry default (``42``).
         use_parallel : bool, optional
@@ -120,71 +124,62 @@ class EuropeanPricer:
     def price_gbm(
         self,
         market: OptionMarketParams | dict[str, Any],
-        num_steps: int | None = None,
+        time_grid: TimeGridSpec,
         currency: Currency | str | None = None,
     ) -> MoneyEstimate:
         """
-        Monte Carlo present value of a European option under exact GBM.
+        Price a European option under exact GBM on an explicit grid.
 
         Parameters
         ----------
-        market : dict
-            Serde form of the Rust ``OptionMarketParams``, as a dict. Every
-            key is required: ``spot`` (spot level at time 0) and
-            ``strike`` (same units); ``rate`` (continuously compounded
-            risk-free rate, decimal); ``dividend_yield`` (continuous dividend
-            yield, decimal); ``volatility`` (annualized GBM volatility,
-            decimal); ``time_to_expiry`` (years); ``option_type`` (``"call"``
-            or ``"put"``).
-        num_steps : int, optional
-            Time steps. Defaults to the registry default (``1``).
-            Exact GBM is unbiased for any step size, so a European payoff
-            only needs one step.
-        currency : Currency | str | None, optional
-            Currency instance or ISO currency code. Defaults to USD.
+        market : OptionMarketParams or dict
+            Positive ``spot`` and ``strike`` in quote currency, continuous annual
+            ``rate`` and ``dividend_yield`` as decimals, positive ``time_to_expiry``
+            in years and ``option_type`` of ``"call"`` or ``"put"``. Annualized
+            decimal ``volatility`` must be nonnegative.
+        time_grid : TimeGridSpec
+            Supply ``type="uniform"`` with ``expiry`` and positive ``num_steps``
+            or ``type="times"`` with strictly increasing ``times`` in years.
+            Start at zero and end at the market expiry. One step suffices
+            for an exact terminal GBM draw.
+        currency : Currency or str, optional
+            Currency or ISO currency code for the price. Defaults to USD.
 
         Returns
         -------
         MoneyEstimate
-            Monte Carlo price with stderr and confidence bands.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> EuropeanPricer(800, 0).price_gbm(
-        ...     {
-        ...         "spot": 100,
-        ...         "strike": 100,
-        ...         "rate": 0.05,
-        ...         "dividend_yield": 0.0,
-        ...         "volatility": 0.2,
-        ...         "time_to_expiry": 1.0,
-        ...         "option_type": "call",
-        ...     },
-        ...     num_steps=52,
-        ... ).num_paths
-        800
-        >>> EuropeanPricer(800, 0).price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "put",
-        ... }).mean.amount > 0
-        True
+            Discounted price, standard error, 95% confidence interval and path counts.
 
         Raises
         ------
         ValueError
-            If ``market`` has an unknown or missing key or a wrongly typed value, or ``rate`` or ``div_yield`` is non-finite, ``vol`` is negative or non-finite,
-            ``expiry`` is non-finite or not strictly positive, ``num_steps`` is zero, the
-            configured path count is zero or exceeds ``10_000_000``,
-            ``currency`` is unknown, or discounting produces a non-finite value.
+            If the market, grid, currency or payoff is invalid, the grid ends
+            away from expiry, or the run exceeds a simulation budget.
         TypeError
-            If a non-``None`` ``currency`` is neither a string nor a ``Currency`` instance.
+            If a supplied currency is neither a string nor a Currency instance.
+        RuntimeError
+            If a numerical failure prevents estimation.
 
+        Sources
+        -------
+        - docs/REFERENCES.md#fixed-budget-monte-carlo-pricing-and-estimation
+
+        Examples
+        --------
+        >>> from finstack_quant.models.monte_carlo import EuropeanPricer
+        >>> market = dict(
+        ...     spot=100,
+        ...     strike=100,
+        ...     rate=0.04,
+        ...     dividend_yield=0.01,
+        ...     volatility=0.25,
+        ...     time_to_expiry=1.0,
+        ...     option_type="call",
+        ... )
+        >>> grid = {"type": "times", "times": [0.0, 1.0]}
+        >>> result = EuropeanPricer(2000, 7).price_gbm(market, grid)
+        >>> result.num_paths
+        2000
         """
         ...
 
@@ -195,15 +190,23 @@ class PathDependentPricer:
     Examples
     --------
     >>> from finstack_quant.models.monte_carlo import PathDependentPricer
-    >>> PathDependentPricer(600, 2).price_asian({
-    ...     "spot": 100,
-    ...     "strike": 100,
-    ...     "rate": 0.05,
-    ...     "dividend_yield": 0.0,
-    ...     "volatility": 0.2,
-    ...     "time_to_expiry": 1.0,
-    ...     "option_type": "call",
-    ... }).num_paths
+    >>> PathDependentPricer(600, 2).price_asian(
+    ...     {
+    ...         "spot": 100,
+    ...         "strike": 100,
+    ...         "rate": 0.05,
+    ...         "dividend_yield": 0.0,
+    ...         "volatility": 0.2,
+    ...         "time_to_expiry": 1.0,
+    ...         "option_type": "call",
+    ...     },
+    ...     {
+    ...         "time_grid": {"type": "times", "times": [0.0, 0.25, 1.0]},
+    ...         "averaging": "arithmetic",
+    ...         "fixings": [{"step": 1, "multiplier": 1.0}, {"step": 2, "multiplier": 1.0}],
+    ...         "history": [],
+    ...     },
+    ... ).num_paths
     600
     """
 
@@ -222,7 +225,7 @@ class PathDependentPricer:
         Parameters
         ----------
         num_paths : int, optional
-            Path budget of at least two. Without Sobol, counts independent
+            Path budget in ``[2, 10_000_000]``. Without Sobol, counts independent
             estimators, with each antithetic pair counted once; with Sobol,
             counts points across independent scrambles. Defaults to the registry default.
         seed : int, optional
@@ -239,15 +242,15 @@ class PathDependentPricer:
             ``use_brownian_bridge`` is passed explicitly. Defaults to the
             registry default.
         use_brownian_bridge : bool, optional
-            Brownian-bridge path construction (Sobol only). Defaults to the
-            registry default.
+            Build paths by Brownian bridge. Requires Sobol sampling and
+            defaults to true with Sobol and false otherwise.
 
         Raises
         ------
         ValueError
             If the path budget is less than two, embedded defaults cannot be loaded, or
-            the configuration is inconsistent (``use_sobol`` with
-            ``use_parallel``).
+            the configuration combines Sobol with parallel execution or
+            antithetic variates, or requests a Brownian bridge without Sobol.
 
         Examples
         --------
@@ -262,146 +265,150 @@ class PathDependentPricer:
     def price_asian(
         self,
         market: OptionMarketParams | dict[str, Any],
-        num_steps: int | None = None,
+        settings: AsianMcSettings,
         currency: Currency | str | None = None,
     ) -> MoneyEstimate:
         """
-        Price an arithmetic Asian option (post-initial fixings at every step).
+        Price an arithmetic or geometric Asian option under GBM.
 
         Parameters
         ----------
-        market : dict
-            Serde form of the Rust ``OptionMarketParams``, as a dict. Every
-            key is required: ``spot`` (spot level at time 0) and
-            ``strike`` (same units); ``rate`` (continuously compounded
-            risk-free rate, decimal); ``dividend_yield`` (continuous dividend
-            yield, decimal); ``volatility`` (annualized GBM volatility,
-            decimal); ``time_to_expiry`` (years); ``option_type`` (``"call"``
-            or ``"put"``).
-        num_steps : int, optional
-            Steps. Defaults to the registry default. The default fixing
-            schedule is steps ``1..=num_steps`` and excludes the initial spot
-            at step ``0``.
-        currency : Currency | str | None, optional
-            Currency instance or ISO currency code. Defaults to USD.
+        market : OptionMarketParams or dict
+            Positive ``spot`` and ``strike`` in quote currency, continuous annual
+            ``rate`` and ``dividend_yield`` as decimals, positive ``time_to_expiry``
+            in years and ``option_type`` of ``"call"`` or ``"put"``. Annualized
+            decimal ``volatility`` must be nonnegative.
+        settings : AsianMcSettings
+            Supply a ``time_grid`` in years from zero to expiry, either uniform
+            with positive ``num_steps`` or explicit increasing ``times``. Choose
+            ``averaging`` of ``"arithmetic"`` or ``"geometric"``. Each row of
+            ``fixings`` contributes spot at its grid ``step`` times its positive
+            ``multiplier``. Steps are nondecreasing and tied rows count separately.
+            Supply finite prior observations in strike units as ``history``.
+            Use ``[]`` for no history. Geometric averaging requires nonnegative
+            levels. A zero level gives a zero geometric average.
+            Step zero is the initial spot. Use empty ``fixings`` only when
+            the full average is already observed.
+        currency : Currency or str, optional
+            Currency or ISO currency code for the price. Defaults to USD.
 
         Returns
         -------
         MoneyEstimate
-            Monte Carlo price with stderr and confidence bands.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.monte_carlo import PathDependentPricer
-        >>> pricer = PathDependentPricer(400, 0)
-        >>> pricer.price_asian(
-        ...     {
-        ...         "spot": 100,
-        ...         "strike": 100,
-        ...         "rate": 0.05,
-        ...         "dividend_yield": 0.0,
-        ...         "volatility": 0.2,
-        ...         "time_to_expiry": 1.0,
-        ...         "option_type": "call",
-        ...     },
-        ...     num_steps=12,
-        ... ).num_paths
-        400
-        >>> pricer.price_asian(
-        ...     {
-        ...         "spot": 100,
-        ...         "strike": 100,
-        ...         "rate": 0.05,
-        ...         "dividend_yield": 0.0,
-        ...         "volatility": 0.2,
-        ...         "time_to_expiry": 1.0,
-        ...         "option_type": "put",
-        ...     },
-        ...     num_steps=12,
-        ... ).mean.amount > 0
-        True
+            Discounted price, standard error, 95% confidence interval and path counts.
 
         Raises
         ------
         ValueError
-            If ``market`` has an unknown or missing key or a wrongly typed value, or ``rate`` or ``div_yield`` is non-finite, ``vol`` is negative or non-finite,
-            ``expiry`` is non-finite or not strictly positive, ``num_steps`` is zero, the
-            configured path count is zero or exceeds ``10_000_000``,
-            ``currency`` is unknown, or discounting produces a non-finite value.
+            If the market, grid, currency or payoff is invalid, the grid ends
+            away from expiry, or the run exceeds a simulation budget.
         TypeError
-            If a non-``None`` ``currency`` is neither a string nor a ``Currency`` instance.
+            If a supplied currency is neither a string nor a Currency instance.
+        RuntimeError
+            If a numerical failure prevents estimation.
 
+        Sources
+        -------
+        - docs/REFERENCES.md#discrete-asian-payoff-and-settlement
+
+        Examples
+        --------
+        >>> from finstack_quant.models.monte_carlo import PathDependentPricer
+        >>> market = dict(
+        ...     spot=100,
+        ...     strike=100,
+        ...     rate=0.04,
+        ...     dividend_yield=0.01,
+        ...     volatility=0.25,
+        ...     time_to_expiry=1.0,
+        ...     option_type="call",
+        ... )
+        >>> settings = {
+        ...     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 12},
+        ...     "averaging": "arithmetic",
+        ...     "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
+        ...     "history": [],
+        ... }
+        >>> result = PathDependentPricer(2000, 7).price_asian(market, settings)
+        >>> result.num_paths
+        2000
         """
         ...
 
     def price_with_lrm_greeks(
         self,
         market: OptionMarketParams | dict[str, Any],
-        num_steps: int | None = None,
+        settings: AsianMcSettings,
         currency: Currency | str | None = None,
     ) -> LrmGreeks:
         """
-        Price an arithmetic Asian option with likelihood-ratio delta and vega.
+        Estimate an Asian option price and likelihood-ratio delta and vega on the same GBM paths.
 
-        The price, delta and vega come from one set of GBM paths: the Greeks
-        weight each discounted payoff by the score of the path density
-        (Glasserman 2003, section 7.3), so no bumped re-simulation is needed.
-        The payoff is the one :meth:`price_asian`
-        price: unit notional, fixings at steps ``1..=num_steps``.
+        Paths are streamed. Each antithetic pair contributes one observation to
+        the price and each Greek, with standard errors computed across pairs.
 
         Parameters
         ----------
-        market : dict
-            Serde form of the Rust ``OptionMarketParams``, as a dict. Every
-            key is required: ``spot`` (spot level at time 0) and
-            ``strike`` (same units); ``rate`` (continuously compounded
-            risk-free rate, decimal); ``dividend_yield`` (continuous dividend
-            yield, decimal); ``volatility`` (annualized GBM volatility,
-            decimal); ``time_to_expiry`` (years); ``option_type`` (``"call"``
-            or ``"put"``).
-        num_steps : int, optional
-            Time-grid steps, each an averaging date. Defaults to the registry
-            value ``convenience.greeks.lrm_num_steps`` (32), not the 252 steps
-            of :meth:`price_asian`: every path is kept in memory, so
-            ``num_paths * (num_steps + 1)`` may not exceed ``4_000_000``. A
-            default pricer (100,000 paths) therefore accepts at most 39 steps.
-        currency : Currency | str | None, optional
-            Currency instance or ISO currency code. Defaults to USD.
+        market : OptionMarketParams or dict
+            Positive ``spot`` and ``strike`` in quote currency, continuous annual
+            ``rate`` and ``dividend_yield`` as decimals, positive ``time_to_expiry``
+            in years and ``option_type`` of ``"call"`` or ``"put"``. Annualized
+            decimal ``volatility`` must be positive.
+        settings : AsianMcSettings
+            Supply a ``time_grid`` in years from zero to expiry, either uniform
+            with positive ``num_steps`` or explicit increasing ``times``. Choose
+            ``averaging`` of ``"arithmetic"`` or ``"geometric"``. Each row of
+            ``fixings`` contributes spot at its grid ``step`` times its positive
+            ``multiplier``. Steps are nondecreasing and tied rows count separately.
+            Supply finite prior observations in strike units as ``history``.
+            Use ``[]`` for no history. Geometric averaging requires nonnegative
+            levels. A zero level gives a zero geometric average.
+            At least one fixing is required and all steps must be positive.
+        currency : Currency or str, optional
+            Currency or ISO currency code for the price. Defaults to USD.
 
         Returns
         -------
         LrmGreeks
-            Price in ``currency``, delta per unit of spot and vega per
-            volatility point (``0.01``), each with its standard error and 95%
-            confidence interval.
+            Discounted price, delta per unit of spot and vega per volatility
+            point (0.01), each with a standard error and 95% confidence interval.
 
         Raises
         ------
         ValueError
-            If ``market`` has an unknown or missing key or a wrongly typed value, or ``spot``, ``vol`` or ``expiry`` is not finite and strictly
-            positive, ``rate`` or ``div_yield`` is non-finite, ``num_steps``
-            is zero, the pricer uses Sobol or antithetic sampling,
-            ``num_paths`` exceeds ``100_000``, ``num_paths * (num_steps + 1)``
-            exceeds ``4_000_000``, or ``currency`` is unknown.
+            If the market, grid, currency or payoff is invalid, the grid ends
+            away from expiry, or the run exceeds a simulation budget.
+            Sobol sampling, Brownian bridges and zero volatility are unsupported for these Greeks.
         TypeError
-            If a non-``None`` ``currency`` is neither a string nor a ``Currency`` instance.
+            If a supplied currency is neither a string nor a Currency instance.
+        RuntimeError
+            If a numerical failure prevents estimation.
+
+        Sources
+        -------
+        - docs/REFERENCES.md#gbm-likelihood-ratio-delta-and-vega
 
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import PathDependentPricer
-        >>> greeks = PathDependentPricer().price_with_lrm_greeks({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.04,
-        ...     "dividend_yield": 0.01,
-        ...     "volatility": 0.25,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... })
-        >>> 0.0 < greeks.delta.mean < 1.0
-        True
-        >>> greeks.vega.stderr > 0.0
-        True
+        >>> market = dict(
+        ...     spot=100,
+        ...     strike=100,
+        ...     rate=0.04,
+        ...     dividend_yield=0.01,
+        ...     volatility=0.25,
+        ...     time_to_expiry=1.0,
+        ...     option_type="call",
+        ... )
+        >>> settings = {
+        ...     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 12},
+        ...     "averaging": "arithmetic",
+        ...     "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
+        ...     "history": [],
+        ... }
+        >>> result = PathDependentPricer(2000, 7).price_with_lrm_greeks(market, settings)
+        >>> result.delta.num_paths
+        2000
         """
         ...
 

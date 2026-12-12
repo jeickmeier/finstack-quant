@@ -10,6 +10,25 @@ use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 
+/// Sum finite binary64 amounts exactly, retaining cancellation and subnormal
+/// residuals until the caller has applied any further weights or divisors.
+///
+/// # Arguments
+///
+/// * `values` - Observations in a common unit, each with weight one. An empty
+///   slice has sum zero. No rounding or range restriction applies to the total.
+///
+/// # Errors
+///
+/// Rejects non-finite observations or counts above the statistics limit of 2^53.
+pub fn sum(values: &[f64]) -> crate::Result<BigRational> {
+    super::validate_finite_slice(values)?;
+    if values.is_empty() {
+        return Ok(BigRational::zero());
+    }
+    Ok(dyadic_mean(values, None) * BigInt::from(values.len()))
+}
+
 /// Exact mean with one integer accumulation and no per-observation GCDs.
 ///
 /// # Arguments
@@ -350,6 +369,16 @@ pub fn excess_kurtosis(xs: &[f64]) -> crate::Result<Option<f64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_sum_retains_tiny_residuals_and_accepts_empty_slices() {
+        assert_eq!(sum(&[]).expect("empty sum"), BigRational::zero());
+        let u = f64::from_bits(1);
+        let xs = [f64::MAX, u, f64::MAX, -f64::MAX, -f64::MAX];
+        assert_eq!(sum(&xs).expect("exact sum"), rational(u).expect("finite"));
+        assert!(sum(&[1.0, f64::NAN]).is_err());
+        assert!(sum(&[f64::INFINITY]).is_err());
+    }
 
     #[test]
     fn covariance_cancellation_keeps_a_representable_subnormal_correlation() {

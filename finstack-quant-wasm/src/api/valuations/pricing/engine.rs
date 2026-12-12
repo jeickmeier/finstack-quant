@@ -417,7 +417,7 @@ pub fn metrics_for_instrument(
 ///   key has a unit only when Rust declares one; one the standard registry holds gets the group
 ///   `"Instrument Specific"`, any other gets no group; malformed or obsolete
 ///   encodings are rejected.
-/// @returns Ordered metadata records preserving original keys, decoded components, the coordinates that order them, native unit families, display groups, and bucket eligibility.
+/// @returns Ordered records with original keys, decoded components, ordering coordinates, unit, display group and bucket eligibility. Optional normalization and denominator specify the economic scale. For futures_price, by_instrument supplies the quote convention by contract type.
 /// @throws Error - Throws a validation error for malformed canonical metric keys or a serialization error when conversion fails.
 /// @param keys - Canonical scalar or qualified wire keys in output order. A custom key has a unit only when Rust declares one; one the standard registry holds gets the group `"Instrument Specific"`, any other gets no group; malformed or obsolete encodings are rejected.
 ///

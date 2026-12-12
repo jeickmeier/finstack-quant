@@ -424,7 +424,6 @@ mod tests {
                     option_type: finstack_quant_models::types::OptionType::Call,
                 },
                 &dynamics.model,
-                None,
             )
         }
         .expect("Fourier reference")

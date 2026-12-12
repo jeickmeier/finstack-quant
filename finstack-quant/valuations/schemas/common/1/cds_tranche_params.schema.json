@@ -181,7 +181,7 @@
   ],
   "properties": {
     "attach_pct": {
-      "description": "Attachment point as percentage",
+      "description": "Attachment in percentage points of original pool notional (0.5 for 0.5%).",
       "format": "double",
       "type": "number"
     },
@@ -202,7 +202,7 @@
       "type": "array"
     },
     "detach_pct": {
-      "description": "Detachment point as percentage",
+      "description": "Detachment in percentage points of original pool notional (3.0 for 3%).",
       "format": "double",
       "type": "number"
     },

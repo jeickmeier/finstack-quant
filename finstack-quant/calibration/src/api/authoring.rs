@@ -634,7 +634,7 @@ mod tests {
             },
             pillar: "5Y".parse().expect("tenor"),
             coupon_bp: 100.0,
-            upfront_pct: 0.01,
+            upfront_fraction: 0.01,
             upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
             recovery_rate: 0.4,
         };
@@ -749,7 +749,7 @@ mod tests {
             attachment,
             detachment: 0.07,
             maturity: date!(2031 - 06 - 20),
-            upfront_pct: 0.01,
+            upfront_fraction: 0.01,
             coupon_bp: 100.0,
             convention: CdsConventionKey {
                 currency: Currency::USD,

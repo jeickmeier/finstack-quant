@@ -89,9 +89,9 @@
         "id": "synergy",
         "name": "Synergies",
         "value": {
-          "type": "percentage_of_node",
+          "type": "fraction_of_node",
           "node_id": "revenue",
-          "percentage": 0.1
+          "fraction": 0.1
         }
       }
     ]

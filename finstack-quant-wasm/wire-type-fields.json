@@ -14,7 +14,7 @@
   "Adjustment": ["cap", "category", "id", "name", "value"],
   "AdjustmentBasketCap": ["cap", "id", "name", "selector"],
   "AdjustmentCap": ["type"],
-  "AdjustmentValue": ["amounts", "node_id", "percentage", "type"],
+  "AdjustmentValue": ["type"],
   "AdvanceRate": ["asset_class", "eligibility", "rate"],
   "AdvancingPolicy": ["policy"],
   "AfcSpec": ["capped_tranches", "carryover", "net_wac_fee_bp"],
@@ -172,6 +172,8 @@
   "ArbitrageStatus": [],
   "ArbitrageType": [],
   "ArbitrageViolation": ["description", "location", "magnitude", "violation_type"],
+  "AsianFixing": ["multiplier", "step"],
+  "AsianMcSettings": ["averaging", "fixings", "history", "time_grid"],
   "AsianOption": [
     "attributes",
     "averaging_method",
@@ -968,7 +970,7 @@
   ],
   "CashSettlementMethod": [],
   "CashSweepEvent": ["amount", "date"],
-  "CashTrapSpec": ["trap_percentage", "trigger"],
+  "CashTrapSpec": ["trap_fraction", "trigger"],
   "CashTrapTrigger": ["type"],
   "CashflowAggregationOptions": ["allow_partial"],
   "CashflowBreakdown": [
@@ -1184,7 +1186,7 @@
     "series",
     "settlement_date",
     "upfront_basis",
-    "upfront_pct"
+    "upfront_fraction"
   ],
   "CdsUpfrontBasis": [],
   "CdsUpfrontParams": [
@@ -1195,7 +1197,7 @@
     "pillar",
     "recovery_rate",
     "upfront_basis",
-    "upfront_pct"
+    "upfront_fraction"
   ],
   "CdsValuationConvention": [],
   "CeclConfig": [
@@ -1823,7 +1825,7 @@
     "date",
     "debt_paydown_required",
     "denominator_cushion_amount",
-    "ebitda_cushion_pct",
+    "ebitda_cushion_fraction",
     "equity_cure_required",
     "passed",
     "period",
@@ -2289,7 +2291,7 @@
     "revision_id",
     "severity"
   ],
-  "DieboldLi": ["factors", "lambda", "mu", "phi", "q_cov", "tenors"],
+  "DieboldLi": ["dynamics", "factors", "lambda", "tenors"],
   "DietzFlow": ["amount", "fraction_of_period_remaining"],
   "DigitalPayoutType": [],
   "DilutionEvent": ["date", "new_issue_price", "new_shares_issued", "shares_outstanding_before"],
@@ -2437,9 +2439,9 @@
     "facilities",
     "payment_lag_days",
     "step_down",
-    "sweep_percentage"
+    "sweep_fraction"
   ],
-  "EcfSweepTier": ["max_threshold", "sweep_percentage"],
+  "EcfSweepTier": ["max_threshold", "sweep_fraction"],
   "EcfTerm": ["type"],
   "EclBucket": ["discount_factor", "ead", "ecl", "lgd", "marginal_pd", "t_end", "t_start"],
   "EclConfig": ["bucket_width_years", "downturn_lgd", "lgd_type", "ttc_lgd"],
@@ -3536,8 +3538,7 @@
     "weighting_scheme"
   ],
   "HedgeSwap": ["notional", "priority", "swap"],
-  "HestonFourierSettings": ["gl_order", "panels", "u_max"],
-  "HestonMcSettings": ["currency", "num_paths", "num_steps", "seed"],
+  "HestonMcSettings": ["currency", "num_paths", "seed", "time_grid"],
   "HestonParams": ["kappa", "rho", "theta", "v0", "vol_of_vol"],
   "HierarchicalConfig": ["dependency_filter", "root"],
   "HierarchyDimension": [],
@@ -3568,6 +3569,7 @@
     "instrument_id",
     "measures",
     "meta",
+    "metric_conventions",
     "metric_failure",
     "provenance",
     "schema_version",
@@ -3985,8 +3987,8 @@
     "ati_node",
     "ebit_node",
     "interest_expense_node",
-    "interest_limit_pct",
-    "nol_utilization_cap_pct",
+    "interest_limit_fraction",
+    "nol_utilization_cap_fraction",
     "opening_disallowed_interest",
     "opening_nol",
     "prefix",
@@ -4053,13 +4055,13 @@
   "LmeAnalysis": [
     "cost",
     "discount_capture",
-    "discount_capture_pct",
+    "discount_capture_fraction",
     "leverage_impact",
     "lme_type",
     "notional_reduction",
-    "remaining_holder_impact_pct"
+    "remaining_holder_impact_fraction"
   ],
-  "LmeTerms": ["ebitda", "lme_type", "notional", "opt_acceptance_pct", "repurchase_price_pct"],
+  "LmeTerms": ["lme_type"],
   "LmeType": [],
   "LmmParams": [
     "accrual_factors",
@@ -4274,6 +4276,7 @@
   ],
   "MertonMcConfig": [
     "barrier_crossing",
+    "benchmark_pik_schedule",
     "calibration",
     "cashflow_dfs",
     "dynamic_recovery",
@@ -4292,9 +4295,9 @@
     "expected_loss",
     "expected_shortfall_95",
     "num_paths",
+    "path_pv_dispersion_fraction",
     "path_statistics",
-    "standard_error",
-    "unexpected_loss"
+    "standard_error"
   ],
   "MertonModel": [
     "asset_value",
@@ -4331,6 +4334,7 @@
   ],
   "MetricAggregation": [],
   "MetricBasis": ["aggregation", "shock"],
+  "MetricConvention": ["denominator", "normalization", "unit"],
   "MetricCoordinate": ["group", "value"],
   "MetricDefinition": [
     "category",
@@ -4344,12 +4348,25 @@
     "tags",
     "unit_type"
   ],
+  "MetricDenominator": [],
   "MetricExpr": [],
   "MetricExtractor": [],
   "MetricFailure": ["cause", "message", "metric_id", "withheld_metrics"],
   "MetricFieldUnit": ["field", "label", "source"],
   "MetricId": [],
-  "MetricMetadata": ["bucketed", "components", "coordinates", "group", "key", "metric", "unit"],
+  "MetricMetadata": [
+    "bucketed",
+    "by_instrument",
+    "components",
+    "coordinates",
+    "denominator",
+    "group",
+    "key",
+    "metric",
+    "normalization",
+    "unit"
+  ],
+  "MetricNormalization": [],
   "MetricPricingOverrides": [
     "bond_risk_basis",
     "breakeven_config",
@@ -4606,7 +4623,7 @@
   "NonWaterfallSource": [],
   "NormalizationConfig": ["adjustments", "basket_caps", "output_node", "target_node"],
   "NormalizationResult": [
-    "addbacks_pct_of_adjusted",
+    "addbacks_share_of_adjusted",
     "adjustments",
     "base_value",
     "baskets",
@@ -5136,6 +5153,7 @@
   "PositionMetrics": [
     "currency",
     "metric_bases",
+    "metric_conventions",
     "metric_failure",
     "metrics",
     "unrepresentable_metrics"
@@ -5277,7 +5295,7 @@
     "de_minimis_threshold",
     "reinvestment_window_days",
     "source",
-    "sweep_percentage"
+    "sweep_fraction"
   ],
   "ProcessParams": ["correlation", "factor_names", "parameters", "process_type"],
   "ProcessSpec": ["type"],
@@ -5493,7 +5511,7 @@
     "residual_equity_value",
     "total_claims",
     "total_recovered",
-    "total_recovery_pct",
+    "total_recovery_fraction",
     "tranches"
   ],
   "RecoveryClaim": [
@@ -5537,7 +5555,7 @@
     "undistributed_estate"
   ],
   "RecoveryWaterfallSpec": [
-    "admin_cost_pct",
+    "admin_cost_fraction",
     "cases",
     "include_accrued_interest",
     "include_cash",
@@ -5648,9 +5666,9 @@
     "end_date",
     "end_value",
     "max_mtm_drawdown",
-    "max_mtm_drawdown_pct",
-    "max_mtm_drawdown_pct_peak_date",
-    "max_mtm_drawdown_pct_trough_date",
+    "max_mtm_drawdown_fraction",
+    "max_mtm_drawdown_fraction_peak_date",
+    "max_mtm_drawdown_fraction_trough_date",
     "max_mtm_drawdown_peak_date",
     "max_mtm_drawdown_trough_date",
     "num_steps",
@@ -6275,7 +6293,7 @@
     "var_threshold"
   ],
   "StressPnl": ["position_pnl", "total_pnl"],
-  "StressPositionEntry": ["avg_tail_pnl", "pct_of_tail_loss", "position_id", "worst_scenario_pnl"],
+  "StressPositionEntry": ["avg_tail_pnl", "position_id", "tail_loss_share", "worst_scenario_pnl"],
   "StressResult": ["position_pnl", "stressed_decomposition", "total_pnl"],
   "StrictLoadDiagnostic": [
     "actual_version",
@@ -6697,7 +6715,7 @@
     "payment_class",
     "rank",
     "recovered",
-    "recovery_pct",
+    "recovery_fraction",
     "shortfall"
   ],
   "TrancheSeniority": [],
@@ -6755,6 +6773,7 @@
     "instrument_id",
     "measures",
     "meta",
+    "metric_conventions",
     "metric_failure",
     "provenance",
     "schema_version",
@@ -6771,7 +6790,7 @@
   ],
   "VarianceConfig": ["baseline_label", "comparison_label", "metrics", "periods"],
   "VarianceReport": ["baseline_label", "comparison_label", "rows"],
-  "VarianceRow": ["abs_var", "baseline", "comparison", "metric", "pct_var", "period"],
+  "VarianceRow": ["abs_var", "baseline", "comparison", "metric", "period", "variance_fraction"],
   "VarianceSwap": [
     "attributes",
     "close_series_id",

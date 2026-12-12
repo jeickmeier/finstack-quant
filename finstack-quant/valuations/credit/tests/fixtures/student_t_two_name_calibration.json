@@ -44,7 +44,7 @@
       "attachment": 0.03,
       "detachment": 0.07,
       "maturity": "2025-06-20",
-      "upfront_pct": 0.19556561676932266,
+      "upfront_fraction": 0.19556561676932266,
       "coupon_bp": 500,
       "convention": {
         "currency": "USD",

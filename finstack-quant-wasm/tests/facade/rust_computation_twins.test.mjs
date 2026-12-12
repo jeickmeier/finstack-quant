@@ -846,7 +846,7 @@ test('scenarioComparisonTable and percentage sensitivity parameters run the Rust
   assert.deepEqual(frac.data, { type: 'nullable_float64', values: [3] });
   assert.throws(() => statements_analytics.scenarioComparisonTable(results, []));
 
-  // Rust ParameterSpec deserialization turns `pct_range` into absolute shocks.
+  // Keep the range on the configuration so rerunning it can verify the base again.
   const sensitivity = statements_analytics.runSensitivity(MODEL, {
     mode: 'diagonal',
     parameters: [
@@ -858,9 +858,18 @@ test('scenarioComparisonTable and percentage sensitivity parameters run the Rust
     ],
     target_metrics: ['revenue'],
   });
+  assert.deepEqual(sensitivity.config.parameters[0].pct_range, [-10, 0, 10]);
   assert.deepEqual(
-    sensitivity.config.parameters[0].perturbations.map((v) => Math.round(v)),
+    sensitivity.scenarios.map((scenario) =>
+      Math.round(scenario.parameter_values['revenue@2025Q1'])
+    ),
     [90000, 100000, 110000]
+  );
+  assert.throws(() =>
+    statements_analytics.runSensitivity(MODEL, {
+      ...sensitivity.config,
+      parameters: [{ ...sensitivity.config.parameters[0], base_value: 90000 }],
+    })
   );
   assert.throws(
     () =>

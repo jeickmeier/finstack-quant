@@ -731,8 +731,8 @@ fn evaluate_and_enforce_covenants(
                         })?;
                         desired_penalty_bp += bp;
                     }
-                    CovenantConsequence::CashSweep { sweep_percentage } => {
-                        sweep_floor = sweep_floor.max(*sweep_percentage);
+                    CovenantConsequence::CashSweep { sweep_fraction } => {
+                        sweep_floor = sweep_floor.max(*sweep_fraction);
                     }
                     CovenantConsequence::BlockDistributions => {
                         block_distributions = true;
@@ -742,10 +742,10 @@ fn evaluate_and_enforce_covenants(
                     }
                     CovenantConsequence::CashTrap {
                         reserve_id,
-                        trap_percentage,
+                        trap_fraction,
                     } => {
                         let entry = trapped_reserves.entry(reserve_id.clone()).or_insert(0.0);
-                        *entry = entry.max(*trap_percentage);
+                        *entry = entry.max(*trap_fraction);
                     }
                     CovenantConsequence::AccelerateMaturity { new_maturity } => {
                         let candidate = (*new_maturity).max(period.end);

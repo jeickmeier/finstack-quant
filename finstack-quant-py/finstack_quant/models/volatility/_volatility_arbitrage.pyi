@@ -36,15 +36,23 @@ class ArbitrageReport(_FactoryOnly):
     """
     Aggregated model-free arbitrage report for a volatility grid.
 
-    Returned by :func:`check_surface` and :func:`check_surface_grid`. Picklable and JSON round-trippable;
+    Returned by :func:`check_surface`. Picklable and JSON round-trippable;
     ``to_pandas()`` / ``to_arrow()`` gives one row per violation.
 
     Examples
     --------
-    >>> from finstack_quant.models.volatility import check_surface_grid
-    >>> strikes, expiries = [90.0, 100.0, 110.0], [1.0, 2.0]
-    >>> vols, forwards = [[0.2, 0.2, 0.2], [0.2, 0.2, 0.2]], [100.0, 100.0]
-    >>> report = check_surface_grid(expiries, strikes, vols, forwards)
+    >>> from finstack_quant.core.market_data import VolSurface
+    >>> from finstack_quant.models.volatility import check_surface
+    >>> surface = VolSurface(
+    ...     "SPX",
+    ...     [1.0, 2.0],
+    ...     [90.0, 100.0, 110.0],
+    ...     [[0.2] * 3] * 2,
+    ...     secondary_axis="strike",
+    ...     quote_type="black_lognormal",
+    ...     interpolation_mode="vol",
+    ... )
+    >>> report = check_surface(surface, {"forward_prices": [100.0, 100.0]})
     >>> (report.status, report.total_violations)
     ('passed', 0)
     """
@@ -52,12 +60,12 @@ class ArbitrageReport(_FactoryOnly):
     @property
     def vol_surface_id(self) -> str:
         """
-        Identifier of the checked surface (``"grid"`` for array inputs).
+        Identifier of the checked surface.
 
         Returns
         -------
         str
-            The surface identifier carried through from the input, or the literal ``"grid"`` when the check ran on raw arrays.
+            The surface identifier carried through from the input.
 
         Notes
         -----
@@ -273,8 +281,18 @@ class ArbitrageReport(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.volatility import ArbitrageReport, check_surface_grid
-        >>> r = check_surface_grid([1.0, 2.0], [90.0, 100.0, 110.0], [[0.2] * 3, [0.2] * 3], [100.0])
+        >>> from finstack_quant.core.market_data import VolSurface
+        >>> from finstack_quant.models.volatility import ArbitrageReport, check_surface
+        >>> surface = VolSurface(
+        ...     "SPX",
+        ...     [1.0, 2.0],
+        ...     [90.0, 100.0, 110.0],
+        ...     [[0.2] * 3] * 2,
+        ...     secondary_axis="strike",
+        ...     quote_type="black_lognormal",
+        ...     interpolation_mode="vol",
+        ... )
+        >>> r = check_surface(surface, {"forward_prices": [100.0, 100.0]})
         >>> ArbitrageReport.from_json(r.to_json()).status
         'passed'
         """
@@ -295,146 +313,6 @@ class ArbitrageReport(_FactoryOnly):
             stored value, including non-finite floats unsupported by its schema.
         """
         ...
-
-def check_butterfly_grid(
-    expiries: list[float],
-    strikes: list[float],
-    vols: list[list[float]],
-    forward_prices: list[float],
-    tolerance: float = 1e-10,
-) -> list[_ArbitrageViolation]:
-    """
-    Check butterfly arbitrage via Durrleman's ``g(k)`` density condition.
-
-    Parameters
-    ----------
-    strikes : list[float]
-        Monotonically increasing strike grid.
-    expiries : list[float]
-        Monotonically increasing expiry grid in years.
-    vols : list[list[float]]
-        Implied volatilities shaped ``[n_expiries][n_strikes]`` (decimal, e.g.
-        ``0.20`` for 20%).
-    forward_prices : list[float]
-        Forward prices per expiry, or a single value broadcast across expiries.
-    tolerance : float, optional
-        Tolerance in total-variance units. Default ``1e-10`` (Rust ``DEFAULT_ARBITRAGE_TOLERANCE``, the same default as every Rust arbitrage check); pass a looser value to screen noisy market quotes.
-
-    Returns
-    -------
-    list[_ArbitrageViolation]
-        One serde dict per violation with keys ``violation_type``,
-        ``location`` (``strike``, ``expiry``, ``adjacent_expiry``),
-        ``magnitude``, and ``description``.
-
-    Raises
-    ------
-    ValueError
-        If grid dimensions are inconsistent or inputs are non-finite.
-
-    Sources
-    -------
-    See ``docs/REFERENCES.md#dupire-1994`` for local-volatility density context.
-
-    Examples
-    --------
-    >>> from finstack_quant.models.volatility import check_butterfly_grid
-    >>> strikes, expiries = [90.0, 100.0, 110.0], [1.0, 2.0]
-    >>> vols, forwards = [[0.2, 0.2, 0.2], [0.2, 0.2, 0.2]], [100.0, 100.0]
-    >>> check_butterfly_grid(expiries, strikes, vols, forwards)
-    []
-
-    """
-    ...
-
-def check_calendar_spread_grid(
-    expiries: list[float],
-    strikes: list[float],
-    vols: list[list[float]],
-    forward_prices: list[float],
-    tolerance: float = 1e-10,
-) -> list[_ArbitrageViolation]:
-    """
-    Check calendar-spread arbitrage (total-variance monotonicity in log-moneyness).
-
-    Parameters
-    ----------
-    strikes : list[float]
-        Monotonically increasing strike grid.
-    expiries : list[float]
-        Monotonically increasing expiry grid in years.
-    vols : list[list[float]]
-        Implied vols shaped ``[n_expiries][n_strikes]``.
-    forward_prices : list[float]
-        Forward prices per expiry or one broadcast value.
-    tolerance : float, optional
-        Tolerance in total-variance units. Default ``1e-10`` (Rust ``DEFAULT_ARBITRAGE_TOLERANCE``, the same default as every Rust arbitrage check); pass a looser value to screen noisy market quotes.
-
-    Returns
-    -------
-    list[_ArbitrageViolation]
-        Violation dicts with the same schema as :func:`check_butterfly_grid`.
-
-    Raises
-    ------
-    ValueError
-        If grid dimensions are inconsistent or inputs are non-finite.
-
-    Examples
-    --------
-    >>> from finstack_quant.models.volatility import check_calendar_spread_grid
-    >>> strikes, expiries = [90.0, 100.0, 110.0], [1.0, 2.0]
-    >>> vols, forwards = [[0.2, 0.2, 0.2], [0.2, 0.2, 0.2]], [100.0, 100.0]
-    >>> check_calendar_spread_grid(expiries, strikes, vols, forwards)
-    []
-
-    """
-    ...
-
-def check_local_vol_density_grid(
-    expiries: list[float],
-    strikes: list[float],
-    vols: list[list[float]],
-    forward_prices: list[float],
-) -> list[_ArbitrageViolation]:
-    """
-    Check Dupire local-volatility density positivity on the implied-vol grid.
-
-    Parameters
-    ----------
-    strikes : list[float]
-        Monotonically increasing strike grid.
-    expiries : list[float]
-        Monotonically increasing expiry grid in years.
-    vols : list[list[float]]
-        Implied vols shaped ``[n_expiries][n_strikes]``.
-    forward_prices : list[float]
-        One finite positive forward per expiry; no single-value broadcasting.
-
-    Returns
-    -------
-    list[_ArbitrageViolation]
-        Violation dicts with the same schema as :func:`check_butterfly_grid`.
-
-    Raises
-    ------
-    ValueError
-        If grid dimensions are inconsistent, inputs are non-finite, or forwards are non-positive.
-
-    Sources
-    -------
-    See ``docs/REFERENCES.md#dupire-1994``.
-
-    Examples
-    --------
-    >>> from finstack_quant.models.volatility import check_local_vol_density_grid
-    >>> strikes, expiries = [90.0, 100.0, 110.0], [1.0, 2.0]
-    >>> vols, forwards = [[0.2, 0.2, 0.2], [0.2, 0.2, 0.2]], [100.0, 100.0]
-    >>> check_local_vol_density_grid(expiries, strikes, vols, forwards)
-    []
-
-    """
-    ...
 
 def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> ArbitrageReport:
     """
@@ -459,9 +337,9 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
         ``check_call_price_spreads`` to test Black premium convexity and vertical
         payoff bounds. Calendar probes default to ``"earlier_clamped"``; use
         ``"common_overlap"`` to probe strikes from both rows throughout their
-        overlapping support at common moneyness. Call-price spreads and overlap calendars
-        require one positive finite ``forward_prices`` entry per expiry; other
-        forward-dependent checks can broadcast a single forward. Setting
+        overlapping support at common moneyness. All forward-dependent checks
+        require one finite positive ``forward_prices`` entry per expiry in surface order.
+        Setting
         ``max_volatility`` checks every grid volatility is positive and at or
         below that cap in the surface's native annualized quote units. That
         check alone requires no forward prices. The default ``tolerance`` is 1e-10 in total variance units;
@@ -497,54 +375,9 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
     ...     quote_type="black_lognormal",
     ...     interpolation_mode="vol",
     ... )
-    >>> report = check_surface(surface, {"forward_prices": [100.0]})
+    >>> report = check_surface(surface, {"forward_prices": [100.0, 100.0]})
     >>> (report.status, report.vol_surface_id)
     ('passed', 'SPX-VOL')
-
-    """
-    ...
-
-def check_surface_grid(
-    expiries: list[float],
-    strikes: list[float],
-    vols: list[list[float]],
-    forward_prices: list[float],
-    tolerance: float = 1e-10,
-) -> ArbitrageReport:
-    """
-    Run butterfly, calendar-spread, and local-vol density checks together.
-
-    Parameters
-    ----------
-    strikes : list[float]
-        Monotonically increasing strike grid.
-    expiries : list[float]
-        Monotonically increasing expiry grid in years.
-    vols : list[list[float]]
-        Implied vols shaped ``[n_expiries][n_strikes]``.
-    forward_prices : list[float]
-        One forward price to broadcast or one price per expiry.
-    tolerance : float, optional
-        Tolerance in total-variance units. Default ``1e-10`` (Rust ``DEFAULT_ARBITRAGE_TOLERANCE``, the same default as every Rust arbitrage check); pass a looser value to screen noisy market quotes.
-
-    Returns
-    -------
-    ArbitrageReport
-        Typed report with ``total_violations``, ``status``, ``coverage``,
-        ``counts_by_type``, ``violations`` and ``to_pandas()`` / ``to_arrow()``.
-
-    Raises
-    ------
-    ValueError
-        If the forward-price shape or grid inputs are invalid.
-
-    Examples
-    --------
-    >>> from finstack_quant.models.volatility import check_surface_grid
-    >>> strikes, expiries = [90.0, 100.0, 110.0], [1.0, 2.0]
-    >>> vols, forwards = [[0.2, 0.2, 0.2], [0.2, 0.2, 0.2]], [100.0, 100.0]
-    >>> check_surface_grid(expiries, strikes, vols, forwards).status
-    'passed'
 
     """
     ...

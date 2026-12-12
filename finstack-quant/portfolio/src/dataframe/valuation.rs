@@ -183,7 +183,11 @@ pub fn metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEnvelope> {
                 Some(MetricAggregation::NativeMoney | MetricAggregation::ThetaPeriodMoney) => {
                     "currency"
                 }
-                _ => metric_id.unit().as_str(),
+                _ => position_metrics
+                    .metric_conventions
+                    .get(metric_id)
+                    .map_or_else(|| metric_id.unit(), |c| c.unit)
+                    .as_str(),
             };
             currencies.push(
                 (unit == MetricUnit::Currency.as_str())

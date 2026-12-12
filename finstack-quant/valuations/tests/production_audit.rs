@@ -451,7 +451,9 @@ fn b14_ddtl_usage_fee_begins_at_the_draw_date() {
 #[test]
 fn b14_ddtl_original_principal_excludes_future_draws() {
     let mut loan = delayed_draw_loan();
-    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.05 };
+    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+        fraction: rust_decimal::Decimal::new(5, 2),
+    };
     let schedule = loan
         .cashflow_schedule(&MarketContext::new(), loan.issue_date)
         .expect("cashflows");
@@ -505,7 +507,9 @@ fn m28_coupon_date_purchase_uses_balance_after_settled_amortization() {
     let mut loan = delayed_draw_loan();
     loan.ddtl = None;
     loan.notional_limit = Money::from((1_000_000_i64, Currency::USD));
-    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.25 };
+    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+        fraction: rust_decimal::Decimal::new(25, 2),
+    };
     loan.day_count = DayCount::Act365F;
     // The yield is quoted on the matching ACT/365F basis (resolution O11).
     loan.yield_basis = finstack_quant_valuations::metrics::returns::YieldBasis::Act365F;

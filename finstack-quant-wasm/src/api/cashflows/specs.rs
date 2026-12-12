@@ -11,11 +11,43 @@ use crate::utils::input::{js_currency, js_f64, js_f64_seq, js_uint};
 use crate::utils::wire::{js_decimal, js_opt_wire, js_wire};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_cashflows::builder::{
-    CouponType, DefaultModelSpec, FeeSpec, FloatingLegCompounding, FloatingRateSpec, Notional,
-    PrepaymentModelSpec, RecoveryModelSpec, ScheduleParams,
+    AmortizationSpec, CouponType, DefaultModelSpec, FeeSpec, FloatingLegCompounding,
+    FloatingRateSpec, Notional, PrepaymentModelSpec, RecoveryModelSpec, ScheduleParams,
 };
 use finstack_quant_core::wire::DecimalWire;
 use wasm_bindgen::prelude::*;
+
+/// Repay a fixed share of original principal at every coupon accrual boundary.
+///
+/// @param fraction - Exact decimal string in `[0, 1]`. `"0.05"` means 5% per boundary regardless of its length.
+/// @returns A `percent_of_original_per_period` rule with the fraction encoded as a canonical decimal string.
+/// @throws If `fraction` is not a string (kind `invalid_type`), is malformed, exceeds decimal precision or falls outside the allowed range (kind `validation`).
+#[wasm_bindgen(
+    js_name = amortizationSpecPercentOfOriginalPerPeriod,
+    unchecked_return_type = "generated.cashflows.AmortizationSpec"
+)]
+pub fn amortization_spec_percent_of_original_per_period(
+    #[wasm_bindgen(unchecked_param_type = "string")] fraction: JsValue,
+) -> Result<JsValue, JsValue> {
+    let fraction = js_decimal(&fraction, "fraction")?.0;
+    to_js_value(&AmortizationSpec::percent_of_original_per_period(fraction).map_err(to_js_err)?)
+}
+
+/// Repay a fixed share of the remaining principal at every coupon accrual boundary.
+///
+/// @param fraction - Exact decimal string in `[0, 1]`. `"0.05"` means 5% per boundary regardless of its length.
+/// @returns A `percent_of_remaining_per_period` rule with the fraction encoded as a canonical decimal string.
+/// @throws If `fraction` is not a string (kind `invalid_type`), is malformed, exceeds decimal precision or falls outside the allowed range (kind `validation`).
+#[wasm_bindgen(
+    js_name = amortizationSpecPercentOfRemainingPerPeriod,
+    unchecked_return_type = "generated.cashflows.AmortizationSpec"
+)]
+pub fn amortization_spec_percent_of_remaining_per_period(
+    #[wasm_bindgen(unchecked_param_type = "string")] fraction: JsValue,
+) -> Result<JsValue, JsValue> {
+    let fraction = js_decimal(&fraction, "fraction")?.0;
+    to_js_value(&AmortizationSpec::percent_of_remaining_per_period(fraction).map_err(to_js_err)?)
+}
 
 /// Return the quoted share of a coupon paid in cash.
 ///

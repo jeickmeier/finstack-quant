@@ -63,5 +63,5 @@ def test_matches_the_join_a_caller_would_write() -> None:
 
 
 def test_rejects_targets_that_do_not_cover_every_position() -> None:
-    with pytest.raises(ValueError, match="target_var_pct length"):
+    with pytest.raises(ValueError, match="target_var_share length"):
         evaluate_risk_budget_from_decomposition(_decomposition(), [1.0])

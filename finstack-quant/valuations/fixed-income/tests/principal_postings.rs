@@ -160,7 +160,9 @@ fn later_term_loan_principal_is_sized_on_what_remains() {
     let mut loan = semiannual_loan(CouponType::Cash);
     loan.frequency = Tenor::quarterly();
     loan.day_count = DayCount::Act365F;
-    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.30 };
+    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+        fraction: rust_decimal::Decimal::new(3, 1),
+    };
     let effective = date!(2025 - 02 - 15);
     let rebuilt = loan
         .cashflow_schedule_with_adjustments(
@@ -367,7 +369,9 @@ fn a_capitalizing_loan_amortizes_what_remains_after_a_posting() {
         pik_fraction: rust_decimal::Decimal::new(5, 1),
     });
     loan.frequency = Tenor::quarterly();
-    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.30 };
+    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+        fraction: rust_decimal::Decimal::new(3, 1),
+    };
     let rebuilt = loan
         .cashflow_schedule_with_adjustments(
             &MarketContext::new(),

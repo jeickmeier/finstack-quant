@@ -21,9 +21,7 @@ use finstack_quant_models::monte_carlo::discretization::qe_cir::QeCir;
 use finstack_quant_models::monte_carlo::discretization::qe_heston::QeHeston;
 use finstack_quant_models::monte_carlo::discretization::schwartz_smith::ExactSchwartzSmith;
 use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig, PathCaptureConfig};
-use finstack_quant_models::monte_carlo::payoff::asian::{
-    Asian, AveragingMethod, default_fixing_steps,
-};
+use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::payoff::barrier::{BarrierMonitoring, BarrierOptionPayoff};
 use finstack_quant_models::monte_carlo::payoff::lookback::Lookback;
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
@@ -91,7 +89,7 @@ pub fn asian_call(num_steps: usize) -> Asian {
         STRIKE,
         1.0,
         AveragingMethod::Arithmetic,
-        default_fixing_steps(num_steps),
+        (1..=num_steps).collect(),
     )
     .expect("benchmark fixing schedule must be nonempty")
 }

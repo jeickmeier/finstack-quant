@@ -22,6 +22,15 @@ from finstack_quant.models.monte_carlo import (
 GreekFunction = Callable[..., Estimate]
 
 
+_ONE_STEP = {"type": "uniform", "expiry": 1.0, "num_steps": 1}
+_MONTHLY = {
+    "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 12},
+    "averaging": "arithmetic",
+    "fixings": [{"step": step, "multiplier": 1.0} for step in range(1, 13)],
+    "history": [],
+}
+
+
 class TestEuropeanPricer:
     """EuropeanPricer produces reasonable option prices under GBM."""
 
@@ -32,73 +41,91 @@ class TestEuropeanPricer:
 
     def test_call_price_positive(self, pricer: EuropeanPricer) -> None:
         """ATM call price should be positive."""
-        result = pricer.price_gbm({
-            "spot": 100.0,
-            "strike": 100.0,
-            "rate": 0.05,
-            "dividend_yield": 0.0,
-            "volatility": 0.20,
-            "time_to_expiry": 1.0,
-            "option_type": "call",
-        })
+        result = pricer.price_gbm(
+            {
+                "spot": 100.0,
+                "strike": 100.0,
+                "rate": 0.05,
+                "dividend_yield": 0.0,
+                "volatility": 0.20,
+                "time_to_expiry": 1.0,
+                "option_type": "call",
+            },
+            _ONE_STEP,
+        )
         assert result.mean.amount > 0.0
 
     def test_put_price_positive(self, pricer: EuropeanPricer) -> None:
         """ATM put price should be positive."""
-        result = pricer.price_gbm({
-            "spot": 100.0,
-            "strike": 100.0,
-            "rate": 0.05,
-            "dividend_yield": 0.0,
-            "volatility": 0.20,
-            "time_to_expiry": 1.0,
-            "option_type": "put",
-        })
+        result = pricer.price_gbm(
+            {
+                "spot": 100.0,
+                "strike": 100.0,
+                "rate": 0.05,
+                "dividend_yield": 0.0,
+                "volatility": 0.20,
+                "time_to_expiry": 1.0,
+                "option_type": "put",
+            },
+            _ONE_STEP,
+        )
         assert result.mean.amount > 0.0
 
     def test_call_itm_more_expensive(self, pricer: EuropeanPricer) -> None:
         """A lower strike (deeper ITM) call should be more expensive."""
-        atm = pricer.price_gbm({
-            "spot": 100.0,
-            "strike": 100.0,
-            "rate": 0.05,
-            "dividend_yield": 0.0,
-            "volatility": 0.20,
-            "time_to_expiry": 1.0,
-            "option_type": "call",
-        })
-        itm = pricer.price_gbm({
-            "spot": 100.0,
-            "strike": 80.0,
-            "rate": 0.05,
-            "dividend_yield": 0.0,
-            "volatility": 0.20,
-            "time_to_expiry": 1.0,
-            "option_type": "call",
-        })
+        atm = pricer.price_gbm(
+            {
+                "spot": 100.0,
+                "strike": 100.0,
+                "rate": 0.05,
+                "dividend_yield": 0.0,
+                "volatility": 0.20,
+                "time_to_expiry": 1.0,
+                "option_type": "call",
+            },
+            _ONE_STEP,
+        )
+        itm = pricer.price_gbm(
+            {
+                "spot": 100.0,
+                "strike": 80.0,
+                "rate": 0.05,
+                "dividend_yield": 0.0,
+                "volatility": 0.20,
+                "time_to_expiry": 1.0,
+                "option_type": "call",
+            },
+            _ONE_STEP,
+        )
         assert itm.mean.amount > atm.mean.amount
 
     def test_put_call_parity_approx(self, pricer: EuropeanPricer) -> None:
         """Put-call parity: C - P ≈ e^(-rT) * (S*e^((r-q)T) - K)."""
         spot, strike, r, q, vol, expiry = 100.0, 100.0, 0.05, 0.0, 0.20, 1.0
-        call = pricer.price_gbm({
-            "spot": spot,
-            "strike": strike,
-            "rate": r,
-            "dividend_yield": q,
-            "volatility": vol,
-            "time_to_expiry": expiry,
-            "option_type": "call",
-        })
-        put = pricer.price_gbm({
-            "spot": spot,
-            "strike": strike,
-            "rate": r,
-            "dividend_yield": q,
-            "volatility": vol,
-            "time_to_expiry": expiry,
-            "option_type": "put",
-        })
+        call = pricer.price_gbm(
+            {
+                "spot": spot,
+                "strike": strike,
+                "rate": r,
+                "dividend_yield": q,
+                "volatility": vol,
+                "time_to_expiry": expiry,
+                "option_type": "call",
+            },
+            _ONE_STEP,
+        )
+        put = pricer.price_gbm(
+            {
+                "spot": spot,
+                "strike": strike,
+                "rate": r,
+                "dividend_yield": q,
+                "volatility": vol,
+                "time_to_expiry": expiry,
+                "option_type": "put",
+            },
+            _ONE_STEP,
+        )
         lhs = call.mean.amount - put.mean.amount
         forward = spot * math.exp((r - q) * expiry)
         rhs = math.exp(-r * expiry) * (forward - strike)
@@ -106,15 +133,18 @@ class TestEuropeanPricer:
 
     def test_result_attributes(self, pricer: EuropeanPricer) -> None:
         """MoneyEstimate exposes stderr, ci_lower, ci_upper, num_paths."""
-        result = pricer.price_gbm({
-            "spot": 100.0,
-            "strike": 100.0,
-            "rate": 0.05,
-            "dividend_yield": 0.0,
-            "volatility": 0.20,
-            "time_to_expiry": 1.0,
-            "option_type": "call",
-        })
+        result = pricer.price_gbm(
+            {
+                "spot": 100.0,
+                "strike": 100.0,
+                "rate": 0.05,
+                "dividend_yield": 0.0,
+                "volatility": 0.20,
+                "time_to_expiry": 1.0,
+                "option_type": "call",
+            },
+            _ONE_STEP,
+        )
         assert result.stderr > 0.0
         assert result.ci_lower.amount < result.mean.amount
         assert result.ci_upper.amount > result.mean.amount
@@ -124,24 +154,30 @@ class TestEuropeanPricer:
         """Same seed produces identical results."""
         p1 = EuropeanPricer(num_paths=10_000, seed=123)
         p2 = EuropeanPricer(num_paths=10_000, seed=123)
-        r1 = p1.price_gbm({
-            "spot": 100.0,
-            "strike": 100.0,
-            "rate": 0.05,
-            "dividend_yield": 0.0,
-            "volatility": 0.20,
-            "time_to_expiry": 1.0,
-            "option_type": "call",
-        })
-        r2 = p2.price_gbm({
-            "spot": 100.0,
-            "strike": 100.0,
-            "rate": 0.05,
-            "dividend_yield": 0.0,
-            "volatility": 0.20,
-            "time_to_expiry": 1.0,
-            "option_type": "call",
-        })
+        r1 = p1.price_gbm(
+            {
+                "spot": 100.0,
+                "strike": 100.0,
+                "rate": 0.05,
+                "dividend_yield": 0.0,
+                "volatility": 0.20,
+                "time_to_expiry": 1.0,
+                "option_type": "call",
+            },
+            _ONE_STEP,
+        )
+        r2 = p2.price_gbm(
+            {
+                "spot": 100.0,
+                "strike": 100.0,
+                "rate": 0.05,
+                "dividend_yield": 0.0,
+                "volatility": 0.20,
+                "time_to_expiry": 1.0,
+                "option_type": "call",
+            },
+            _ONE_STEP,
+        )
         assert r1.mean.amount == pytest.approx(r2.mean.amount, abs=1e-10)
 
 
@@ -307,20 +343,20 @@ def test_lrm_greeks_share_the_plain_asian_price_and_bracket_the_bump_delta() -> 
         "time_to_expiry": 1.0,
         "option_type": "call",
     }
-    greeks = pricer.price_with_lrm_greeks(call, num_steps=12)
+    greeks = pricer.price_with_lrm_greeks(call, settings=_MONTHLY)
 
     assert isinstance(greeks, LrmGreeks)
-    assert greeks.price.mean.amount == pricer.price_asian(call, num_steps=12).mean.amount
+    assert greeks.price.mean.amount == pricer.price_asian(call, settings=_MONTHLY).mean.amount
     assert str(greeks.price.mean.currency) == "USD"
     assert greeks.delta.num_paths == greeks.vega.num_paths == 20_000
 
     bump = 0.5
-    up = pricer.price_asian({**call, "spot": 100.0 + bump}, num_steps=12).mean.amount
-    down = pricer.price_asian({**call, "spot": 100.0 - bump}, num_steps=12).mean.amount
+    up = pricer.price_asian({**call, "spot": 100.0 + bump}, settings=_MONTHLY).mean.amount
+    down = pricer.price_asian({**call, "spot": 100.0 - bump}, settings=_MONTHLY).mean.amount
     assert abs(greeks.delta.mean - (up - down) / (2 * bump)) < 5 * greeks.delta.stderr
     assert greeks.vega.stderr > 0.0
 
-    put = pricer.price_with_lrm_greeks({**call, "option_type": "put"}, num_steps=12, currency="EUR")
+    put = pricer.price_with_lrm_greeks({**call, "option_type": "put"}, settings=_MONTHLY, currency="EUR")
     assert put.delta.mean < 0.0
     assert str(put.price.mean.currency) == "EUR"
 
@@ -336,7 +372,7 @@ def test_lrm_greeks_round_trip_and_tabulate() -> None:
             "time_to_expiry": 1.0,
             "option_type": "call",
         },
-        num_steps=12,
+        settings=_MONTHLY,
     )
 
     assert set(json.loads(greeks.to_json())) == {"price", "delta", "vega"}
@@ -356,47 +392,84 @@ def test_lrm_greeks_round_trip_and_tabulate() -> None:
     assert "price=" in repr(greeks)
 
 
-def test_lrm_greeks_default_arguments_fit_the_capture_cap() -> None:
-    # 100,000 default paths x (32 default steps + 1) stays under 4,000,000 points.
-    greeks = PathDependentPricer().price_with_lrm_greeks({
-        "spot": 100.0,
-        "strike": 100.0,
-        "rate": 0.04,
-        "dividend_yield": 0.01,
-        "volatility": 0.25,
-        "time_to_expiry": 1.0,
-        "option_type": "call",
-    })
-    assert greeks.price.num_paths == 100_000
+_CALL = {
+    "spot": 100.0,
+    "strike": 100.0,
+    "rate": 0.04,
+    "dividend_yield": 0.01,
+    "volatility": 0.25,
+    "time_to_expiry": 1.0,
+    "option_type": "call",
+}
+
+
+def test_lrm_streams_more_than_four_million_grid_points() -> None:
+    settings = {**_MONTHLY, "time_grid": {**_ONE_STEP, "num_steps": 40}}
+    greeks = PathDependentPricer(100_001).price_with_lrm_greeks(_CALL, settings)
+    assert greeks.price.num_paths == 100_001
     assert 0.0 < greeks.delta.mean < 1.0
 
 
 @pytest.mark.parametrize(
-    ("pricer_kwargs", "overrides", "message"),
-    [
-        ({}, {"num_steps": 252}, "must not exceed 4000000"),
-        ({"num_paths": 500}, {"spot": 0.0}, "initial_spot|spot"),
-        ({"num_paths": 500}, {"volatility": 0.0}, "vol"),
-        ({"num_paths": 500}, {"time_to_expiry": 0.0}, "."),
-        ({"num_paths": 500, "antithetic": True}, {}, "antithetic"),
-        ({"num_paths": 512, "use_sobol": True, "use_parallel": False}, {}, "Sobol"),
-    ],
+    ("field", "value"), [("spot", 0.0), ("strike", -1.0), ("volatility", -0.2), ("time_to_expiry", 0.0)]
 )
-def test_lrm_greeks_map_unsupported_runs_to_value_error(
-    pricer_kwargs: dict[str, object], overrides: dict[str, float], message: str
-) -> None:
-    num_steps = int(overrides.pop("num_steps", 12))
-    market = {
-        "spot": 100.0,
-        "strike": 100.0,
-        "rate": 0.04,
-        "dividend_yield": 0.01,
-        "volatility": 0.25,
-        "time_to_expiry": 1.0,
-        "option_type": "call",
-    } | overrides
-    with pytest.raises(ValueError, match=message):
-        PathDependentPricer(**pricer_kwargs).price_with_lrm_greeks(market, num_steps=num_steps)
+def test_mc_raw_market_validation(field: str, value: float) -> None:
+    market = {**_CALL, field: value}
+    with pytest.raises(ValueError, match=field):
+        EuropeanPricer(500).price_gbm(market, _ONE_STEP)
+    asian = PathDependentPricer(500)
+    for price in (asian.price_asian, asian.price_with_lrm_greeks):
+        with pytest.raises(ValueError, match=field):
+            price(market, _MONTHLY)
+
+
+@pytest.mark.parametrize("averaging", ["arithmetic", "geometric"])
+def test_asian_schedule_duplicates_and_history(averaging: str) -> None:
+    settings = {
+        "time_grid": {"type": "times", "times": [0.0, 0.2, 0.9, 1.0]},
+        "averaging": averaging,
+        "fixings": [{"step": 2, "multiplier": 1.0}, {"step": 2, "multiplier": 2.0}],
+        "history": [80.0],
+    }
+    pricer = PathDependentPricer(500, 7, use_parallel=False, antithetic=True)
+    fixed = {**_CALL, "rate": 0.0, "dividend_yield": 0.0, "volatility": 0.0, "strike": 90.0}
+    assert EuropeanPricer(500).price_gbm(fixed, _ONE_STEP).mean.amount == pytest.approx(10.0)
+    average = 380.0 / 3.0 if averaging == "arithmetic" else (100.0 * 200.0 * 80.0) ** (1 / 3)
+    assert pricer.price_asian(fixed, settings).mean.amount == pytest.approx(average - 90.0)
+    with pytest.raises(ValueError, match="vol"):
+        pricer.price_with_lrm_greeks(fixed, settings)
+    greeks = pricer.price_with_lrm_greeks(_CALL, settings)
+    assert greeks.price.mean.amount == pytest.approx(pricer.price_asian(_CALL, settings).mean.amount)
+    assert greeks.price.num_paths == greeks.delta.num_paths == greeks.vega.num_paths == 500
+    assert greeks.price.num_simulated_paths == 1000
+
+
+def test_mc_requires_matching_grid_and_explicit_fixings() -> None:
+    short_grid = {"type": "uniform", "expiry": 0.5, "num_steps": 12}
+    with pytest.raises(ValueError, match="expiry"):
+        EuropeanPricer(500).price_gbm(_CALL, short_grid)
+    asian = PathDependentPricer(500)
+    for price in (asian.price_asian, asian.price_with_lrm_greeks):
+        for key in ("time_grid", "averaging", "fixings", "history"):
+            with pytest.raises(ValueError, match=key):
+                price(_CALL, {k: v for k, v in _MONTHLY.items() if k != key})
+        with pytest.raises(ValueError, match="expiry"):
+            price(_CALL, {**_MONTHLY, "time_grid": short_grid})
+    with pytest.raises(ValueError, match="Sobol"):
+        PathDependentPricer(512, use_sobol=True, use_parallel=False).price_with_lrm_greeks(_CALL, _MONTHLY)
+    with pytest.raises(ValueError, match="Sobol"):
+        PathDependentPricer(512, use_brownian_bridge=True, use_sobol=False, use_parallel=False)
+
+
+def test_mc_rejects_oversized_runs_before_building_the_grid() -> None:
+    with pytest.raises(ValueError, match="10000000"):
+        EuropeanPricer(10_000_001).price_gbm(_CALL, _ONE_STEP)
+    for name in ("price_asian", "price_with_lrm_greeks"):
+        with pytest.raises(ValueError, match="10000000"):
+            getattr(PathDependentPricer(10_000_001), name)(_CALL, _MONTHLY)
+    huge_grid = {**_ONE_STEP, "num_steps": 1_000_000_000}
+    with pytest.raises(ValueError, match=r"storage|overflow"):
+        EuropeanPricer(2).price_gbm(_CALL, huge_grid)
 
 
 def test_heston_params_feller_condition_includes_the_boundary() -> None:

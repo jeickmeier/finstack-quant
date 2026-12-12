@@ -13,6 +13,7 @@ use finstack_quant_core::FxHashMap;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::BaseCorrelationCurve;
+use finstack_quant_core::types::TrancheStrike;
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 #[cfg(test)]
 use finstack_quant_valuations_credit::CdsDateRegime;
@@ -23,9 +24,6 @@ use std::sync::Arc;
 #[path = "../../tests/performance/base_correlation.rs"]
 mod performance_diagnostics;
 
-// Detachments in a published curve are expressed in percentage points.
-const KNOT_TOLERANCE_PCT: f64 = 1e-12;
-
 /// Prepared CDS tranche quote paired with its normalized detachment percentage.
 #[derive(Debug, Clone)]
 pub(crate) struct CdsTrancheCalibrationQuote {
@@ -35,12 +33,20 @@ pub(crate) struct CdsTrancheCalibrationQuote {
     pub(crate) detachment_pct: f64,
 }
 
-/// Validate that all detachment points in params are decimals in `(0, 1]`.
+/// A full-pool cap is independent of correlation and cannot identify a fitted knot.
 fn validate_detachment_points(points: &[f64]) -> Result<()> {
+    let mut knots = finstack_quant_core::FxHashSet::default();
     for d in points {
-        if !d.is_finite() || *d <= 0.0 || *d > 1.0 {
+        if !d.is_finite() || *d <= 0.0 || *d >= 1.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "detachment point {d} must be a decimal in (0, 1] (e.g. 0.03 for 3%)"
+                "fitted detachment point {d} must be a fraction in (0, 1) (e.g. 0.03 for 3%)"
+            )));
+        }
+        let strike = TrancheStrike::from_fraction(*d)?;
+        if !knots.insert(strike.as_percent().to_bits()) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "duplicate or colliding detachment at {}%",
+                strike.as_percent()
             )));
         }
     }
@@ -58,14 +64,14 @@ fn validate_quote_index(quote_index: &str, expected_index: &str) -> Result<()> {
 }
 
 /// Validate that a detachment point is in the expected set (if non-empty).
-fn validate_detachment_in_expected(detachment_pct: f64, expected: &[f64]) -> Result<()> {
+fn validate_detachment_in_expected(detachment: f64, expected: &[f64]) -> Result<()> {
     if expected.is_empty() {
         return Ok(());
     }
-    let found = expected.contains(&detachment_pct);
+    let found = expected.contains(&detachment);
     if !found {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "Tranche detachment {detachment_pct} not in params.detachment_points {expected:?}"
+            "Tranche detachment fraction {detachment} not in params.detachment_points {expected:?}"
         )));
     }
     Ok(())
@@ -82,14 +88,6 @@ fn validate_all_detachments_seen(expected: &[f64], seen: &[f64]) -> Result<()> {
     }
     Ok(())
 }
-
-/// Convert a decimal detachment (`0.03`) to the percent knot (`3.0`) that
-/// [`BaseCorrelationCurve`] stores.
-fn detachment_to_pct(detachment: f64) -> f64 {
-    detachment * 100.0
-}
-
-// Main Bootstrapper
 
 /// Bootstrapper that calibrates a [`BaseCorrelationCurve`] from tranche quotes.
 pub(crate) struct BaseCorrelationTarget {
@@ -120,9 +118,9 @@ impl BaseCorrelationTarget {
         }
 
         for (detachment, corr) in knots {
-            if !detachment.is_finite() || *detachment <= 0.0 || *detachment > 100.0 {
+            if !detachment.is_finite() || *detachment <= 0.0 || *detachment >= 100.0 {
                 return Err(finstack_quant_core::Error::Validation(
-                    "base correlation detachment must be finite and in (0, 100]".to_string(),
+                    "fitted base correlation detachment must be finite and in (0, 100)".to_string(),
                 ));
             }
             if !corr.is_finite() || *corr < 0.0 || *corr > 1.0 {
@@ -154,14 +152,6 @@ impl BaseCorrelationTarget {
         }
     }
 
-    fn expected_detachments_pct(&self) -> Vec<f64> {
-        self.params
-            .detachment_points
-            .iter()
-            .map(|d| detachment_to_pct(*d))
-            .collect()
-    }
-
     /// Build a single calibration quote from a tranche quote.
     fn build_calibration_quote(
         &self,
@@ -186,7 +176,7 @@ impl BaseCorrelationTarget {
                 self.params.base_date,
             )?),
             notional: instrument.notional.amount(),
-            detachment_pct: detachment_to_pct(quote.detachment),
+            detachment_pct: instrument.detach_pct,
         })
     }
 
@@ -194,11 +184,10 @@ impl BaseCorrelationTarget {
         &self,
         quotes: Vec<CdsTrancheQuote>,
     ) -> Result<Vec<CdsTrancheCalibrationQuote>> {
-        if !self.params.detachment_points.is_empty() {
-            validate_detachment_points(&self.params.detachment_points)?;
-        }
-
-        let expected_detachments = self.expected_detachments_pct();
+        // Compare source fractions before rounding to percent so two fractions
+        // that map to one knot cannot satisfy each other's quote requirements.
+        let expected_detachments = &self.params.detachment_points;
+        validate_detachment_points(expected_detachments)?;
         let build_ctx = self.build_ctx();
         let overrides = self.build_overrides();
 
@@ -229,8 +218,7 @@ impl BaseCorrelationTarget {
             }
             ConventionRegistry::try_global()?.resolve_cds(&q.convention)?;
 
-            let detachment_pct = detachment_to_pct(q.detachment);
-            validate_detachment_in_expected(detachment_pct, &expected_detachments)?;
+            validate_detachment_in_expected(q.detachment, expected_detachments)?;
             if q.index_version != self.params.index_version || q.maturity != self.params.maturity {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "Tranche quote {} has version {} and maturity {}, expected version {} and maturity {}",
@@ -243,30 +231,30 @@ impl BaseCorrelationTarget {
             }
 
             let calib_quote = self.build_calibration_quote(&q, &build_ctx, &overrides)?;
-            seen_detachments.push(detachment_pct);
+            seen_detachments.push(q.detachment);
             prepared.push(calib_quote);
         }
 
         prepared.sort_by(|a, b| a.detachment_pct.total_cmp(&b.detachment_pct));
-        let mut fitted: Vec<f64> = Vec::with_capacity(prepared.len());
-        for row in &prepared {
+        for (i, row) in prepared.iter().enumerate() {
             let a = row.quote.attachment;
             let d = row.quote.detachment;
-            let duplicate = fitted.last().is_some_and(|&last| {
-                row.detachment_pct - detachment_to_pct(last) <= KNOT_TOLERANCE_PCT
-            });
-            if d == 1.0 || duplicate || (a != 0.0 && !fitted.contains(&a)) {
+            let duplicate = i > 0 && row.detachment_pct <= prepared[i - 1].detachment_pct;
+            let fitted_attachment = a == 0.0
+                || prepared[..i]
+                    .binary_search_by(|previous| previous.quote.detachment.total_cmp(&a))
+                    .is_ok();
+            if d == 1.0 || duplicate || !fitted_attachment {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "tranche {} does not identify a new base correlation: require a unique detachment below 100% and zero or previously fitted attachment",
                     row.quote.id
                 )));
             }
-            fitted.push(d);
         }
 
         // Validate all expected detachments were seen
         if !expected_detachments.is_empty() {
-            validate_all_detachments_seen(&expected_detachments, &seen_detachments)?;
+            validate_all_detachments_seen(expected_detachments, &seen_detachments)?;
         }
 
         Ok(prepared)
@@ -374,7 +362,7 @@ impl BootstrapTarget for BaseCorrelationTarget {
     type Curve = BaseCorrelationCurve;
 
     fn quote_value(&self, quote: &Self::Quote) -> Option<f64> {
-        Some(quote.quote.upfront_pct)
+        Some(quote.quote.upfront_fraction)
     }
 
     fn residual_key(&self, quote: &Self::Quote, _idx: usize) -> String {
@@ -394,7 +382,6 @@ impl BootstrapTarget for BaseCorrelationTarget {
         }
 
         sorted_knots.sort_by(|a, b| a.0.total_cmp(&b.0));
-        sorted_knots.dedup_by(|a, b| (a.0 - b.0).abs() <= KNOT_TOLERANCE_PCT);
 
         if sorted_knots.is_empty() {
             return Err(finstack_quant_core::Error::Input(
@@ -597,10 +584,23 @@ mod tests {
     #[test]
     fn detachment_validator_covers_boundary_cases() {
         // Detachment points are decimals, like the tranche quotes they match.
-        assert!(validate_detachment_points(&[0.03, 0.07, 0.1, 1.0]).is_ok());
+        assert!(
+            validate_detachment_points(&[0.005, 0.01, 0.03, 0.07, 0.1, 1.0_f64.next_down()])
+                .is_ok()
+        );
         assert!(validate_detachment_points(&[0.0]).is_err());
+        assert!(validate_detachment_points(&[1.0]).is_err());
         assert!(validate_detachment_points(&[1.01]).is_err());
         assert!(validate_detachment_points(&[3.0, 7.0]).is_err());
+        assert!(validate_detachment_points(&[0.03, 0.03]).is_err());
+        assert!(validate_detachment_points(&[0.03, 0.03_f64.next_up()]).is_err());
+        let mut wire = serde_json::to_value(test_params()).expect("params");
+        wire["detachment_points"] = serde_json::json!([0.01]);
+        assert!(serde_json::from_value::<BaseCorrelationParams>(wire.clone()).is_ok());
+        for invalid in [0.0, 1.0] {
+            wire["detachment_points"] = serde_json::json!([invalid]);
+            assert!(serde_json::from_value::<BaseCorrelationParams>(wire.clone()).is_err());
+        }
     }
 
     #[test]
@@ -617,6 +617,7 @@ mod tests {
             BaseCorrelationTarget::validate_monotone_and_bounds(&[(0.0, 0.25), (7.0, 0.45)])
                 .is_err()
         );
+        assert!(BaseCorrelationTarget::validate_monotone_and_bounds(&[(100.0, 0.45)]).is_err());
         assert!(
             BaseCorrelationTarget::validate_monotone_and_bounds(&[(3.0, 1.2), (7.0, 0.45)])
                 .is_err()
@@ -635,9 +636,14 @@ mod tests {
 
         let unsorted = target
             .build_curve_for_solver(&[(10.0, 0.4), (3.0, 0.2), (10.0 + 1e-13, 0.4)])
-            .expect("unsorted near-duplicate knots should normalize");
-        assert_eq!(unsorted.detachment_points(), &[3.0, 10.0]);
-        assert_eq!(unsorted.correlations(), &[0.2, 0.4]);
+            .expect("distinct knots survive sorting");
+        assert_eq!(unsorted.detachment_points(), &[3.0, 10.0, 10.0 + 1e-13]);
+        assert_eq!(unsorted.correlations(), &[0.2, 0.4, 0.4]);
+        assert!(
+            target
+                .build_curve_for_solver(&[(7.0, 0.25), (7.0, 0.45)])
+                .is_err()
+        );
     }
 
     #[test]
@@ -652,9 +658,10 @@ mod tests {
     fn helper_accessors_and_validate_knot_respect_bounds() {
         let target = test_target();
 
-        let expected = target.expected_detachments_pct();
-        assert_eq!(expected.len(), 2);
-        assert!((expected[0] - 3.0).abs() < 1e-12 && (expected[1] - 7.0).abs() < 1e-12);
+        assert!(
+            validate_detachment_in_expected(0.03_f64.next_up(), &target.params.detachment_points)
+                .is_err()
+        );
         let ctx = target.build_ctx();
         assert_eq!(ctx.as_of(), target.params.base_date);
         assert!((ctx.notional() - 1_000_000.0).abs() < 1e-12);

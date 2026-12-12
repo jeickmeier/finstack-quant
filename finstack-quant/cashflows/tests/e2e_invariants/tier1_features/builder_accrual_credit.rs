@@ -681,8 +681,12 @@ fn tier1_builder_amortization_all_variants_conservation() {
                 (d(2028, Month::January, 1), usd_i(250_000)),
             ],
         },
-        AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.20 },
-        AmortizationSpec::PercentOfRemainingPerPeriod { pct: 0.25 },
+        AmortizationSpec::PercentOfOriginalPerPeriod {
+            fraction: Decimal::new(2, 1),
+        },
+        AmortizationSpec::PercentOfRemainingPerPeriod {
+            fraction: Decimal::new(25, 2),
+        },
         AmortizationSpec::LinearBetween {
             start: d(2026, Month::January, 1),
             end: d(2028, Month::January, 1),

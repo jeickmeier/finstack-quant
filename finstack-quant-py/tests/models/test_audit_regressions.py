@@ -20,8 +20,6 @@ from finstack_quant.models.volatility import (
     SabrCalibrator,
     SabrParameters,
     SabrSmile,
-    check_local_vol_density_grid,
-    check_surface_grid,
     implied_vol_bachelier,
     implied_vol_black,
 )
@@ -182,26 +180,6 @@ def test_sabr_repair_enforces_maximum_spread_payoff() -> None:
     assert 0 <= calls[0] - calls[1] <= 5.0 + 1e-8
 
 
-@pytest.mark.parametrize("forward", [0.0, -100.0, math.nan, math.inf])
-def test_arbitrage_check_rejects_invalid_forwards(forward: float) -> None:
-    with pytest.raises(ValueError, match="forward"):
-        check_surface_grid([1.0, 2.0], [90.0, 100.0, 110.0], [[0.3] * 3, [0.1] * 3], [forward])
-
-
-def test_density_check_requires_one_forward_per_expiry() -> None:
-    with pytest.raises(ValueError, match="entries"):
-        check_local_vol_density_grid([1.0, 2.0], [90.0, 100.0, 110.0], [[0.2] * 3] * 2, [100.0])
-    assert (
-        check_local_vol_density_grid(
-            [1.0, 2.0],
-            [90.0, 100.0, 110.0],
-            [[0.2] * 3] * 2,
-            [100.0, 100.0],
-        )
-        == []
-    )
-
-
 # MODB-019: a normal-model price inverts to its normal vol, including the
 # negative forward/strike case the lognormal solvers reject.
 @pytest.mark.parametrize(
@@ -273,7 +251,8 @@ def test_sabr_calibrator_getters_read_back_settings() -> None:
     assert (default.shift, default.atm_pinning) == (None, False)
     cal = default.with_tolerance(1e-8).with_max_iterations(77).with_shift(0.01).with_atm_pinning(True)
     assert (cal.tolerance, cal.max_iterations, cal.shift, cal.atm_pinning) == (1e-8, 77, 0.01, True)
-    assert default.with_shift("auto").shift == "auto"
+    assert default.with_shift(0.0).shift == 0.0
+    assert cal.with_shift(None).shift is None
 
 
 def test_sabr_smile_dataframe_log_moneyness_is_shift_aware() -> None:

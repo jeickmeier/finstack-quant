@@ -54,7 +54,8 @@ impl MetricId {
     /// Expected discounted credit loss implied by default probabilities and
     /// recovery assumptions.
     ///
-    /// Units: currency.
+    /// In native currency, except for a Merton Monte Carlo bond, whose
+    /// loss is a decimal fraction of the no-default benchmark PV.
     pub const ExpectedLoss: Self = Self(Cow::Borrowed("expected_loss"));
 
     /// PV change per +1% (0.01 absolute) recovery-rate move.
@@ -106,7 +107,8 @@ impl MetricId {
     /// Excess spread - Spread available to absorb losses
     pub const AbsExcessSpread: Self = Self(Cow::Borrowed("abs_excess_spread"));
 
-    /// Credit enhancement level - Subordination as % of pool
+    /// Senior credit enhancement in percent of collateral including funded
+    /// accounts and outstanding recovery claims.
     pub const AbsCreditEnhancement: Self = Self(Cow::Borrowed("abs_ce_level"));
 
     /// Monthly principal payment rate of a card master trust, percent per month

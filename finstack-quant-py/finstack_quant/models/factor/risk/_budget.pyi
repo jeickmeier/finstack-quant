@@ -12,7 +12,7 @@ from finstack_quant.models.factor.risk._contributions import PositionRiskDecompo
 
 def evaluate_risk_budget_from_decomposition(
     decomp: PositionRiskDecomposition,
-    target_var_pct: list[float],
+    target_var_share: list[float],
     utilization_threshold: float | None = None,
 ) -> RiskBudgetResult:
     """
@@ -27,7 +27,7 @@ def evaluate_risk_budget_from_decomposition(
     decomp : PositionRiskDecomposition
         Decomposition supplying the position ids, component VaRs (losses
         negative) and portfolio VaR.
-    target_var_pct : list[float]
+    target_var_share : list[float]
         Target fraction of portfolio VaR in ``[0, 1]`` per position, aligned
         with ``decomp.var_contributions``; a non-empty budget must sum to one
         within 0.05.
@@ -43,7 +43,7 @@ def evaluate_risk_budget_from_decomposition(
     Raises
     ------
     ValueError
-        If ``target_var_pct`` does not have one entry per position, a target is
+        If ``target_var_share`` does not have one entry per position, a target is
         non-finite or outside ``[0, 1]``, targets do not sum to one, the threshold
         is non-positive, or non-zero component VaR is paired with zero portfolio VaR.
 
@@ -59,7 +59,7 @@ def evaluate_risk_budget_from_decomposition(
 def evaluate_risk_budget(
     position_ids: list[str],
     actual_var: list[float],
-    target_var_pct: list[float],
+    target_var_share: list[float],
     portfolio_var: float,
     utilization_threshold: float = 1.2,
 ) -> RiskBudgetResult:
@@ -70,14 +70,14 @@ def evaluate_risk_budget(
     ----------
     position_ids : list[str]
         Position identifiers aligned with ``actual_var`` and
-        ``target_var_pct``.
+        ``target_var_share``.
     actual_var : list[float]
         Finite position component VaR amounts.
-    target_var_pct : list[float]
+    target_var_share : list[float]
         Finite target share in ``[0, 1]`` per position; shares must sum to one
         within an absolute tolerance of ``0.05``.
     portfolio_var : float
-        Finite total portfolio VaR used to convert target percentages
+        Finite total portfolio VaR used to convert target shares
         into target VaR amounts.
     utilization_threshold : float, default 1.2
         Positive finite breach threshold for actual / target utilization. The default is

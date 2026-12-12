@@ -435,11 +435,11 @@ impl TermLoan {
                     )));
                 }
             }
-            AmortizationSpec::PercentOfRemainingPerPeriod { pct }
-            | AmortizationSpec::PercentOfOriginalPerPeriod { pct } => {
-                if !(pct.is_finite() && (0.0..=1.0).contains(pct)) {
+            AmortizationSpec::PercentOfRemainingPerPeriod { fraction }
+            | AmortizationSpec::PercentOfOriginalPerPeriod { fraction } => {
+                if !(Decimal::ZERO..=Decimal::ONE).contains(fraction) {
                     return Err(finstack_quant_core::Error::Validation(format!(
-                        "{context} amortization pct must be a decimal in [0, 1]"
+                        "{context} amortization fraction must be a decimal in [0, 1]"
                     )));
                 }
             }
@@ -798,7 +798,9 @@ impl TermLoan {
             .stub(StubKind::None)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .credit_curve_id_opt(None)
-            .amortization(AmortizationSpec::PercentOfRemainingPerPeriod { pct: 0.025 })
+            .amortization(AmortizationSpec::PercentOfRemainingPerPeriod {
+                fraction: Decimal::new(25, 3),
+            })
             .coupon_type(finstack_quant_cashflows::builder::CouponType::Cash)
             .upfront_fee_opt(None)
             .ddtl_opt(None)
@@ -884,7 +886,9 @@ impl TermLoan {
             .stub(StubKind::ShortFront)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .credit_curve_id_opt(None)
-            .amortization(AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.01 })
+            .amortization(AmortizationSpec::PercentOfOriginalPerPeriod {
+                fraction: Decimal::new(1, 2),
+            })
             .coupon_type(CouponType::Cash)
             .upfront_fee_opt(None)
             .ddtl_opt(Some(ddtl))

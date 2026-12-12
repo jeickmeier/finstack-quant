@@ -121,7 +121,7 @@ fn toggle_exercise_optimal_keeps_a_reasonable_path_count() {
     let parsed: ToggleExerciseModel =
         serde_json::from_str(&json).expect("payload must deserialize");
     match parsed {
-        ToggleExerciseModel::OptimalExercise(o) => assert_eq!(o.nested_paths, 10_000),
+        ToggleExerciseModel::OptimalExercise(o) => assert_eq!(o.get_nested_paths(), 10_000),
         other => panic!("expected OptimalExercise, got {other:?}"),
     }
 }

@@ -290,7 +290,7 @@ impl Instrument for StructuredCredit {
             Money::from((0_i64, self.tranches.currency())),
             |acc, tranche| acc.checked_add(tranche.current_balance),
         );
-        context.notional = current_face.ok().or(self.tranches.total_size().ok());
+        context.notional = current_face.ok();
         // The discounting pricer seeds the flows of the run it priced; any
         // other path runs the waterfall here.
         if context.tagged_cashflows.is_some() {

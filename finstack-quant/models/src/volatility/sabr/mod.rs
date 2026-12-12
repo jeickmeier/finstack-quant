@@ -27,7 +27,7 @@
 //! |-----------|-----------|-------|
 //! | Forward (F) | Underlying forward rate/price | Decimal for rates, price units for equity |
 //! | Strike (K) | Same units as forward | Decimal for rates, price units for equity |
-//! | Alpha (α) | Initial stochastic vol | Same scale as F^β |
+//! | Alpha (α) | Initial stochastic vol | F^(1−β) per square root year |
 //! | Time (T) | Time to expiry | Years |
 //! | Output | Implied volatility — explicit Black, shifted Black, or Normal (Bachelier) output | Decimal (0.20 = 20%) / absolute rate units |
 
@@ -40,6 +40,5 @@ mod smile_grid;
 mod tests;
 
 pub use calibration::calibrator::{SabrCalibrationOutcome, SabrCalibrator};
-pub use calibration::shift::SabrShift;
 pub use parameters::SabrParameters;
 pub use smile::SabrSmile;

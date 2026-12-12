@@ -1,19 +1,20 @@
-//! Bond price, yield, spread, duration, and risk metric calculations.
-//!
+//! Signed holder cash sensitivity of embedded exercise rights per +0.01 model sigma.
+
 use super::embedded_option_value::{holder_option_value, resolve_oas_decimal};
 use crate::bond::Bond;
 use crate::bond::pricing::tree::{TreeModelChoice, bond_tree_config};
+use finstack_quant_core::Error;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 use finstack_quant_valuations_core::pricer::ModelKey;
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct BondVegaCalculator;
+pub(crate) struct EmbeddedOptionVegaCalculator;
 
 /// The short-rate volatility input the selected bond model reads.
 #[derive(Debug, Clone, Copy)]
 enum ShortRateSigma {
-    /// Rates-credit lattice: `model_config.hw1f_sigma` (unset means 0).
+    /// Rates-credit lattice with a scalar short-rate sigma.
     RatesCredit,
     /// Rates-only Hull-White tree with the resolved mean reversion, pinned on
     /// every bumped clone so the bump moves σ alone.
@@ -36,7 +37,11 @@ fn short_rate_sigma(
             .instrument_pricing_overrides
             .model_config
             .hw1f_sigma
-            .unwrap_or(0.0);
+            .ok_or_else(|| {
+                Error::Validation(
+                    "embedded_option_vega requires explicit rates-credit hw1f_sigma".into(),
+                )
+            })?;
         return Ok((ShortRateSigma::RatesCredit, sigma));
     }
     match bond_tree_config(bond, context.curves.as_ref())?.tree_model {
@@ -48,7 +53,7 @@ fn short_rate_sigma(
             Ok((ShortRateSigma::BlackKarasinski, sigma))
         }
         TreeModelChoice::HoLee { .. } => Err(finstack_quant_core::Error::Validation(format!(
-            "bond '{}' vega: the tree selected no short-rate volatility input",
+            "bond '{}' embedded_option_vega: the tree selected no short-rate volatility input",
             bond.id
         ))),
     }
@@ -82,7 +87,24 @@ fn holder_option_value_at_vol(
     )
 }
 
-impl MetricCalculator for BondVegaCalculator {
+/// A one-sided move is admissible only when the full lower side crosses zero.
+fn sigma_endpoints(sigma: f64, step: f64) -> finstack_quant_core::Result<(f64, f64)> {
+    let upper = sigma + step;
+    let lower = if step > sigma { sigma } else { sigma - step };
+    if !sigma.is_finite()
+        || sigma < 0.0
+        || !upper.is_finite()
+        || upper <= sigma
+        || (step <= sigma && lower >= sigma)
+    {
+        return Err(Error::Validation(
+            "embedded_option_vega requires a nonnegative model sigma and finite, represented positive bump".into()
+        ));
+    }
+    Ok((lower, upper))
+}
+
+impl MetricCalculator for EmbeddedOptionVegaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let bond: &Bond = context.instrument_as()?;
         if !bond.has_exercise_rights() {
@@ -92,7 +114,7 @@ impl MetricCalculator for BondVegaCalculator {
         let model = crate::bond::metrics::active_model(context, bond);
         if !matches!(model, ModelKey::Tree | ModelKey::RatesCredit) {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "bond vega requires model 'tree' or 'rates_credit'; selected '{}'",
+                "embedded_option_vega requires model 'tree' or 'rates_credit'; selected '{}'",
                 model.as_str()
             )));
         }
@@ -100,21 +122,32 @@ impl MetricCalculator for BondVegaCalculator {
         let defaults = bump_config::resolve(context)?;
         let bump = defaults.vol_bump_decimal;
         let (channel, base_vol) = short_rate_sigma(bond, context, model)?;
-        let down_vol = (base_vol - bump).max(1e-8);
-        let up_vol = base_vol + bump;
+        let (down_vol, up_vol) = sigma_endpoints(base_vol, bump)?;
+        if matches!(channel, ShortRateSigma::RatesCredit)
+            && down_vol == 0.0
+            && bond
+                .instrument_pricing_overrides
+                .model_config
+                .hazard_sigma
+                .is_some_and(|sigma| sigma > 0.0)
+        {
+            return Err(Error::Validation(
+                "embedded_option_vega cannot change the rates-credit stochastic axes".into(),
+            ));
+        }
         let oas_decimal = resolve_oas_decimal(bond, context)?;
-
         let up = holder_option_value_at_vol(bond, context, model, channel, oas_decimal, up_vol)?;
         let down =
             holder_option_value_at_vol(bond, context, model, channel, oas_decimal, down_vol)?;
-        let width = up_vol - down_vol;
-        if width.abs() < f64::EPSILON {
-            return Ok(0.0);
+        // E is the matched holder difference in whole native currency on each
+        // side. The reporting increment is independent of the calculation step.
+        let cash_vega = (up - down) / (up_vol - down_vol) * 0.01;
+        if !cash_vega.is_finite() {
+            return Err(Error::Validation(
+                "embedded_option_vega returned non-finite cash sensitivity".into(),
+            ));
         }
-
-        // Bloomberg OAS screens display bond vega in price points for a 1 vol
-        // point move in the model's short-rate volatility.
-        Ok((up - down) / bond.notional.amount() * 100.0 / width * 0.01)
+        Ok(cash_vega)
     }
 }
 
@@ -130,6 +163,17 @@ mod tests {
     use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
     use std::sync::Arc;
     use time::macros::date;
+
+    #[test]
+    fn represented_sigma_endpoints_keep_zero_and_only_use_the_center_at_the_boundary() {
+        assert_eq!(sigma_endpoints(0.01, 0.01).unwrap(), (0.0, 0.02));
+        assert_eq!(sigma_endpoints(0.0, 0.01).unwrap(), (0.0, 0.01));
+        assert_eq!(sigma_endpoints(0.005, 0.01).unwrap(), (0.005, 0.015));
+        for bump in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::MIN_POSITIVE] {
+            assert!(sigma_endpoints(0.01, bump).is_err());
+        }
+        assert!(sigma_endpoints(f64::MAX, f64::MAX).is_err());
+    }
 
     #[test]
     fn rates_credit_vega_preserves_model_configuration_on_straight_leg() {
@@ -157,7 +201,7 @@ mod tests {
         });
         bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
             .with_quoted_oas(0.0)
-            .with_hw1f_sigma(0.01)
+            .with_hw1f_sigma(0.015)
             .with_hazard_sigma(0.005)
             .with_tree_steps(16)
             .with_mc_paths(128);
@@ -201,7 +245,7 @@ mod tests {
                 Money::from((1_000_i64, Currency::USD)),
                 MetricContext::default_config(),
             );
-            let vega = BondVegaCalculator
+            let vega = EmbeddedOptionVegaCalculator
                 .calculate(&mut context)
                 .unwrap_or_else(|error| panic!("{label} vega failed: {error}"));
             assert!(
@@ -217,10 +261,9 @@ mod tests {
         }
     }
 
-    /// The default 1 vol point bump floors a 1% rate vol at 1e-8. On a stepped
-    /// log-linear forward curve that saturates the rate marginal at exactly 1, so
-    /// with mean reversion and a nonzero correlation the lattice reaches nodes
-    /// whose Fréchet interval rounds to inverted. Pricing them must not panic.
+    /// With positive hazard sigma a zero rate sigma changes the joint
+    /// process. A smaller authorized bump keeps both axes active, even
+    /// when the rate marginal is numerically saturated.
     #[test]
     fn rates_credit_vega_survives_a_saturated_rate_marginal() {
         let as_of = date!(2024 - 07 - 15);
@@ -284,7 +327,15 @@ mod tests {
             Money::from((1_000_000_i64, Currency::USD)),
             MetricContext::default_config(),
         );
-        let vega = BondVegaCalculator
+        let error = EmbeddedOptionVegaCalculator
+            .calculate(&mut context)
+            .expect_err("axis change");
+        assert!(error.to_string().contains("stochastic axes"));
+        context.set_metric_pricing_overrides(Some(
+            finstack_quant_valuations_core::instruments::pricing_overrides::MetricPricingOverrides::default()
+                .with_vol_bump_decimal(0.01 - 1e-8),
+        ));
+        let vega = EmbeddedOptionVegaCalculator
             .calculate(&mut context)
             .expect("vega should price");
         assert!(vega.is_finite(), "vega must be finite, got {vega}");
@@ -355,7 +406,7 @@ mod tests {
                 Money::from((1_000_i64, Currency::USD)),
                 MetricContext::default_config(),
             );
-            BondVegaCalculator
+            EmbeddedOptionVegaCalculator
                 .calculate(&mut context)
                 .expect("standalone vega")
         };

@@ -231,7 +231,7 @@ def test_model_rejects_rate_hedge_as_pik_target() -> None:
 
 
 def test_adjustment_cap_is_one_of_the_two_rust_forms() -> None:
-    adjustment = s.Adjustment.percentage("synergies", "Synergies", "revenue", 0.05)
+    adjustment = s.Adjustment.fraction("synergies", "Synergies", "revenue", 0.05)
     reference = {"type": "reference", "base_node": "ebitda", "fraction": 0.20}
     # A cap on the target defaults to its reported value; progressive is explicit.
     assert adjustment.with_cap(reference).cap == reference

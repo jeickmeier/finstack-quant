@@ -2,6 +2,7 @@
 
 use super::parameters::SabrParameters;
 use super::smile_grid::Grid;
+use crate::volatility::VolatilityConvention;
 use crate::volatility::arbitrage::{ArbitrageReport, ArbitrageStatus};
 use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
 
@@ -46,6 +47,11 @@ impl SabrSmile {
         self.time_to_expiry
     }
 
+    /// Convention determining the units of each implied volatility on this smile.
+    pub fn quote_type(&self) -> VolQuoteType {
+        self.quote_type
+    }
+
     /// Underlying SABR parameters.
     pub fn parameters(&self) -> &SabrParameters {
         &self.params
@@ -78,7 +84,7 @@ impl SabrSmile {
     ///
     /// # Returns
     ///
-    /// ATM implied volatility as a decimal (e.g., 0.20 for 20% vol).
+    /// Annualized Normal volatility in forward units or relative Black volatility, as selected.
     ///
     /// # Errors
     ///
@@ -127,8 +133,7 @@ impl SabrSmile {
 
     /// Generate volatility smile for given strikes.
     ///
-    /// The output quoting convention is β-dependent; see
-    /// [`SabrParameters::quote_convention`](super::SabrParameters::quote_convention).
+    /// The quote type selected when constructing the smile determines all output units.
     ///
     /// # Arguments
     ///
@@ -296,10 +301,10 @@ impl SabrSmile {
     }
 
     fn grid(&self, strikes: &[f64], prices: &[f64]) -> Result<Grid> {
-        let shift = match self.quote_type {
-            VolQuoteType::Normal => None,
-            VolQuoteType::BlackLognormal => Some(0.0),
-            VolQuoteType::ShiftedBlackLognormal => Some(self.params.shift.unwrap_or(0.0)),
+        let shift = match self.params.quote_convention(self.quote_type)? {
+            VolatilityConvention::Normal => None,
+            VolatilityConvention::Lognormal => Some(0.0),
+            VolatilityConvention::ShiftedLognormal { shift } => Some(shift),
         };
         Grid::new(self.forward, strikes, prices, shift)
     }

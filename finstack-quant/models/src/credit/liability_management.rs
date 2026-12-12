@@ -57,7 +57,10 @@
 
 use crate::invalid_input;
 use finstack_quant_core::Result;
-use finstack_quant_core::validation::validate_f64_non_negative;
+use finstack_quant_core::validation::{
+    require_finite_f64, validate_f64_non_negative, validate_f64_positive,
+    validate_f64_unit_interval,
+};
 
 /// Multiple of the hold-out present value that the tender consideration must
 /// exceed before tendering is recommended.
@@ -227,11 +230,7 @@ pub fn analyze_exchange_offer(offer: &ExchangeOffer) -> Result<ExchangeOfferAnal
     })
 }
 
-/// Structure of a liability management exercise.
-///
-/// Each variant reinterprets the `repurchase_price_pct` field of
-/// [`LmeTerms`]; see that function's documentation for the per-variant
-/// meaning and admissible range.
+/// Structure of a liability management exercise, retained in the issuer result.
 #[derive(
     Debug,
     Clone,
@@ -245,39 +244,109 @@ pub fn analyze_exchange_offer(offer: &ExchangeOffer) -> Result<ExchangeOfferAnal
 )]
 #[serde(rename_all = "snake_case")]
 pub enum LmeType {
-    /// Open-market repurchase of debt below par.
+    /// Open-market repurchase of debt at the stated price.
     OpenMarketRepurchase,
     /// Public tender offer for debt at a stated price.
     TenderOffer,
     /// Maturity extension in exchange for a consent fee; no par is retired.
     AmendAndExtend,
-    /// Transfer of collateral to an unrestricted subsidiary; no par is
-    /// retired and remaining holders are structurally diluted.
+    /// Transfer of an identified asset fraction without extinguishing debt.
     Dropdown,
 }
 
-/// Terms of a liability management exercise, from the issuer's side.
+/// Issuer terms tagged by `lme_type`. Each branch admits only its own fields.
 ///
-/// Amounts are in one caller-defined monetary unit; percentages are
-/// fractions, never points.
-#[derive(
-    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+/// Amounts use one caller-defined currency. A fraction of `0.05` represents 5%.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(
+    remote = "Self",
+    tag = "lme_type",
+    rename_all = "snake_case",
+    deny_unknown_fields
 )]
-#[serde(deny_unknown_fields)]
-pub struct LmeTerms {
-    /// Structure of the exercise, which selects how `repurchase_price_pct` is
-    /// interpreted (see [`analyze_lme`]).
-    pub lme_type: LmeType,
-    /// Outstanding face amount of the target instrument; strictly positive.
-    pub notional: f64,
-    /// Price, extension fee, or transferred-asset fraction, by `lme_type`.
-    pub repurchase_price_pct: f64,
-    /// Fraction of holders participating, in `[0, 1]`.
-    pub opt_acceptance_pct: f64,
-    /// Optional EBITDA in the same unit as `notional`; a positive value
-    /// produces the leverage-impact block.
-    #[serde(default)]
-    pub ebitda: Option<f64>,
+pub enum LmeTerms {
+    /// Repurchase of accepted principal in the open market.
+    OpenMarketRepurchase {
+        /// Positive face amount in the caller’s currency.
+        #[schemars(extend("exclusiveMinimum" = 0.0))]
+        notional: f64,
+        /// Fraction of target principal participating after proration, in [0, 1].
+        #[schemars(range(min = 0.0, max = 1.0))]
+        participation_fraction: f64,
+        /// Positive EBITDA in the same currency for optional target leverage.
+        ebitda: Option<f64>,
+        /// Positive cash price per unit of participating par, including premiums.
+        #[schemars(extend("exclusiveMinimum" = 0.0))]
+        purchase_price_fraction: f64,
+    },
+    /// Cash tender extinguishing the accepted principal.
+    TenderOffer {
+        /// Positive face amount in the caller’s currency.
+        #[schemars(extend("exclusiveMinimum" = 0.0))]
+        notional: f64,
+        /// Fraction of target principal participating after proration, in [0, 1].
+        #[schemars(range(min = 0.0, max = 1.0))]
+        participation_fraction: f64,
+        /// Positive EBITDA in the same currency for optional target leverage.
+        ebitda: Option<f64>,
+        /// Positive cash price per unit of participating par, including premiums.
+        #[schemars(extend("exclusiveMinimum" = 0.0))]
+        purchase_price_fraction: f64,
+    },
+    /// Extension fee on participating debt which remains outstanding.
+    AmendAndExtend {
+        /// Positive face amount in the caller’s currency.
+        #[schemars(extend("exclusiveMinimum" = 0.0))]
+        notional: f64,
+        /// Fraction of target principal participating after proration, in [0, 1].
+        #[schemars(range(min = 0.0, max = 1.0))]
+        participation_fraction: f64,
+        /// Positive EBITDA in the same currency for optional target leverage.
+        ebitda: Option<f64>,
+        /// Nonnegative fee per unit of participating par.
+        #[schemars(range(min = 0.0))]
+        fee_fraction: f64,
+    },
+    /// Transfer of assets without debt participation or cash consideration.
+    Dropdown {
+        /// Description of the assets forming the denominator of the transfer.
+        #[schemars(length(min = 1))]
+        asset_basis: String,
+        /// Share of the named asset basis transferred, in [0, 1].
+        #[schemars(range(min = 0.0, max = 1.0))]
+        transfer_fraction: f64,
+    },
+}
+
+impl serde::Serialize for LmeTerms {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for LmeTerms {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let terms = Self::deserialize(deserializer)?;
+        analyze_lme(&terms).map_err(serde::de::Error::custom)?;
+        Ok(terms)
+    }
+}
+
+impl LmeTerms {
+    /// Identify the transaction structure of these terms.
+    pub fn lme_type(&self) -> LmeType {
+        match self {
+            Self::OpenMarketRepurchase { .. } => LmeType::OpenMarketRepurchase,
+            Self::TenderOffer { .. } => LmeType::TenderOffer,
+            Self::AmendAndExtend { .. } => LmeType::AmendAndExtend,
+            Self::Dropdown { .. } => LmeType::Dropdown,
+        }
+    }
 }
 
 /// Gross-leverage impact of a liability management exercise.
@@ -301,6 +370,7 @@ pub struct LeverageImpact {
 
 /// Issuer-side economics of a liability management exercise.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct LmeAnalysis {
     /// Structure of the exercise, echoed back in canonical form.
     pub lme_type: LmeType,
@@ -310,65 +380,41 @@ pub struct LmeAnalysis {
     pub notional_reduction: f64,
     /// Par retired less cash paid — the discount captured by the issuer.
     pub discount_capture: f64,
-    /// Discount captured as a fraction of par retired; zero when no par is
-    /// retired.
-    pub discount_capture_pct: f64,
-    /// Fraction of value diverted away from non-participating holders; nonzero
-    /// only for a [`LmeType::Dropdown`].
-    pub remaining_holder_impact_pct: f64,
-    /// Gross-leverage impact, present only when a positive EBITDA is supplied.
+    /// Signed price discount per unit of retired par. Unavailable without retirement.
+    pub discount_capture_fraction: Option<f64>,
+    /// Share of the named assets transferred on a dropdown, zero otherwise.
+    /// This is the exposure transferred, with no separate valuation of impairment.
+    pub remaining_holder_impact_fraction: f64,
+    /// Target debt over EBITDA, present only when positive EBITDA is supplied.
     pub leverage_impact: Option<LeverageImpact>,
 }
 
-/// Compute discount capture and leverage impact for an LME transaction.
+/// Compute cash cost, par retired and discount capture for an issuer transaction.
 ///
-/// The participating amount is `notional * opt_acceptance_pct`. What happens to
-/// that amount depends on the structure, and `repurchase_price_pct` is
-/// reinterpreted accordingly:
-///
-/// | `lme_type` | `repurchase_price_pct` means | Range | Par retired | Cash cost |
-/// |---|---|---|---|---|
-/// | [`OpenMarketRepurchase`][LmeType::OpenMarketRepurchase] | price as a fraction of par | `(0, 1.5]` | participating | participating × price |
-/// | [`TenderOffer`][LmeType::TenderOffer] | price as a fraction of par | `(0, 1.5]` | participating | participating × price |
-/// | [`AmendAndExtend`][LmeType::AmendAndExtend] | extension fee as a fraction of par | `[0, 0.10]` | none | participating × fee |
-/// | [`Dropdown`][LmeType::Dropdown] | fraction of assets transferred away | `[0, 1]` | none | none |
-///
-/// The upper bound of `1.5` on repurchase prices admits premium tenders for
-/// deeply discounted or high-coupon paper while still rejecting a price quoted
-/// in points (for example `60` instead of `0.60`).
-///
-/// # Errors
-///
-/// Returns [`finstack_quant_core::Error::Validation`] when `notional` is not positive and finite,
-/// `opt_acceptance_pct` falls outside `[0, 1]`, or `repurchase_price_pct`
-/// falls outside the range admitted by `lme_type`.
+/// Purchases retire the participating par and pay its stated price. An extension
+/// pays only a fee on the participating par. A dropdown reports the transferred
+/// share of the named asset basis without inferring monetary losses.
 ///
 /// # Arguments
 ///
-/// * `terms` - The exercise structure, the target notional (strictly
-///   positive), the price, fee or transferred-asset fraction described in the
-///   table above (always a fraction, never points), the participating
-///   fraction in `[0, 1]`, and an optional EBITDA in the notional's unit (a
-///   positive value produces the `leverage_impact` block; `None` or a
-///   non-positive value omits it). See [`LmeTerms`].
+/// * `terms` - Transaction-specific cash price, fee or transfer fraction.
+///   Debt transactions use the accepted principal fraction after proration.
+///   Optional EBITDA measures leverage of the target debt in isolation.
 ///
-/// # Returns
+/// # Errors
 ///
-/// An [`LmeAnalysis`] with cash cost, par retired, discount captured in
-/// absolute and percentage terms, the impact on non-participating holders, and
-/// the optional leverage block.
+/// Returns a validation error for non-finite inputs, invalid denominators,
+/// out-of-range fractions, unnamed asset bases or unrepresentable amounts.
 ///
 /// # Examples
 ///
 /// ```
-/// use finstack_quant_models::credit::liability_management::{analyze_lme, LmeTerms, LmeType};
+/// use finstack_quant_models::credit::liability_management::{analyze_lme, LmeTerms};
 /// # fn main() -> finstack_quant_core::Result<()> {
-/// // Buy back 40% of a 200mm bond at 60 cents, against 25mm of EBITDA.
-/// let lme = analyze_lme(&LmeTerms {
-///     lme_type: LmeType::OpenMarketRepurchase,
+/// let lme = analyze_lme(&LmeTerms::OpenMarketRepurchase {
 ///     notional: 200_000_000.0,
-///     repurchase_price_pct: 0.60,
-///     opt_acceptance_pct: 0.40,
+///     purchase_price_fraction: 0.60,
+///     participation_fraction: 0.40,
 ///     ebitda: Some(25_000_000.0),
 /// })?;
 /// assert_eq!(lme.cost, 48_000_000.0);
@@ -378,78 +424,107 @@ pub struct LmeAnalysis {
 /// # }
 /// ```
 pub fn analyze_lme(terms: &LmeTerms) -> Result<LmeAnalysis> {
-    let LmeTerms {
-        lme_type,
-        notional,
-        repurchase_price_pct,
-        opt_acceptance_pct,
-        ebitda,
-    } = *terms;
-    if !notional.is_finite() || notional <= 0.0 {
-        return Err(invalid_input(format!(
-            "notional must be finite and positive, got {notional}"
-        )));
-    }
-    if !(0.0..=1.0).contains(&opt_acceptance_pct) {
-        return Err(invalid_input(format!(
-            "opt_acceptance_pct must be in [0.0, 1.0], got {opt_acceptance_pct}"
-        )));
-    }
-
-    let participating = notional * opt_acceptance_pct;
-
-    let (par_retired, cost, remaining_holder_impact_pct) = match lme_type {
-        LmeType::OpenMarketRepurchase | LmeType::TenderOffer => {
-            if !(repurchase_price_pct > 0.0 && repurchase_price_pct <= 1.5) {
-                return Err(invalid_input(format!(
-                    "repurchase_price_pct must be in (0.0, 1.5], got {repurchase_price_pct}"
-                )));
-            }
-            (participating, participating * repurchase_price_pct, 0.0)
+    let lme_type = terms.lme_type();
+    let (notional, participation, price_or_fee, ebitda, retires_debt) = match *terms {
+        LmeTerms::OpenMarketRepurchase {
+            notional,
+            participation_fraction,
+            purchase_price_fraction,
+            ebitda,
         }
-        LmeType::AmendAndExtend => {
-            if !(0.0..=0.10).contains(&repurchase_price_pct) {
-                return Err(invalid_input(format!(
-                    "extension_fee must be in [0.0, 0.10], got {repurchase_price_pct}"
-                )));
-            }
-            (0.0, participating * repurchase_price_pct, 0.0)
+        | LmeTerms::TenderOffer {
+            notional,
+            participation_fraction,
+            purchase_price_fraction,
+            ebitda,
+        } => {
+            validate_f64_positive(purchase_price_fraction, "purchase_price_fraction")?;
+            (
+                notional,
+                participation_fraction,
+                purchase_price_fraction,
+                ebitda,
+                true,
+            )
         }
-        LmeType::Dropdown => {
-            if !(0.0..=1.0).contains(&repurchase_price_pct) {
-                return Err(invalid_input(format!(
-                    "transferred-asset fraction must be in [0.0, 1.0], got {repurchase_price_pct}"
-                )));
+        LmeTerms::AmendAndExtend {
+            notional,
+            participation_fraction,
+            fee_fraction,
+            ebitda,
+        } => {
+            validate_f64_non_negative(fee_fraction, "fee_fraction")?;
+            (
+                notional,
+                participation_fraction,
+                fee_fraction,
+                ebitda,
+                false,
+            )
+        }
+        LmeTerms::Dropdown {
+            ref asset_basis,
+            transfer_fraction,
+        } => {
+            if asset_basis.trim().is_empty() {
+                return Err(invalid_input(
+                    "asset_basis must name the transferred assets",
+                ));
             }
-            (0.0, 0.0, repurchase_price_pct)
+            validate_f64_unit_interval(transfer_fraction, "transfer_fraction")?;
+            return Ok(LmeAnalysis {
+                lme_type,
+                cost: 0.0,
+                notional_reduction: 0.0,
+                discount_capture: 0.0,
+                discount_capture_fraction: None,
+                remaining_holder_impact_fraction: transfer_fraction,
+                leverage_impact: None,
+            });
         }
     };
+    validate_f64_positive(notional, "notional")?;
+    validate_f64_unit_interval(participation, "participation_fraction")?;
+    let participating = notional * participation;
+    if (participation > 0.0 && participating == 0.0)
+        || (participation < 1.0 && participating >= notional)
+    {
+        return Err(invalid_input(
+            "participating par loses a positive principal balance",
+        ));
+    }
+    let cost = require_finite_f64(participating * price_or_fee, "cost")?;
+    if participating > 0.0 && price_or_fee > 0.0 && cost == 0.0 {
+        return Err(invalid_input("positive cash cost underflowed"));
+    }
+    let par_retired = if retires_debt { participating } else { 0.0 };
+    // Cash and price must retain the same ordering relative to par.
+    if par_retired > 0.0 && price_or_fee.total_cmp(&1.0) != cost.total_cmp(&par_retired) {
+        return Err(invalid_input(
+            "cash cost loses the purchase discount or premium",
+        ));
+    }
 
-    let discount_capture = par_retired - cost;
-    let discount_capture_pct = if par_retired > 0.0 {
-        discount_capture / par_retired
-    } else {
-        0.0
-    };
-
-    let leverage_impact = ebitda.filter(|value| *value > 0.0).map(|ebitda| {
+    let leverage_impact = if let Some(ebitda) = ebitda {
+        validate_f64_positive(ebitda, "ebitda")?;
         let post_total_debt = notional - par_retired;
-        LeverageImpact {
+        Some(LeverageImpact {
             pre_total_debt: notional,
             post_total_debt,
-            pre_leverage: notional / ebitda,
-            post_leverage: post_total_debt / ebitda,
-            leverage_reduction: (notional - post_total_debt) / ebitda,
-        }
-    });
-
+            pre_leverage: require_finite_f64(notional / ebitda, "pre_leverage")?,
+            post_leverage: require_finite_f64(post_total_debt / ebitda, "post_leverage")?,
+            leverage_reduction: require_finite_f64(par_retired / ebitda, "leverage_reduction")?,
+        })
+    } else {
+        None
+    };
     Ok(LmeAnalysis {
         lme_type,
         cost,
         notional_reduction: par_retired,
-        discount_capture,
-        discount_capture_pct,
-        remaining_holder_impact_pct,
+        discount_capture: par_retired - cost,
+        discount_capture_fraction: (par_retired > 0.0).then_some(1.0 - price_or_fee),
+        remaining_holder_impact_fraction: 0.0,
         leverage_impact,
     })
 }

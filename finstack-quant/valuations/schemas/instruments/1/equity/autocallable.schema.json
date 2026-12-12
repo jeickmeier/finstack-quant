@@ -17,7 +17,7 @@
           "type": "array"
         },
         "cap_level": {
-          "description": "Cap level for final payoff (maximum return)",
+          "description": "Positive cap on the final spot divided by the initial spot, applied before\nparticipation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.",
           "format": "double",
           "type": "number"
         },

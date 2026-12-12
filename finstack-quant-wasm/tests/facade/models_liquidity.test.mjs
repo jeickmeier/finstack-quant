@@ -97,6 +97,20 @@ test('models.liquidity preserves estimator and risk results', () => {
   ]);
 });
 
+test('Bangia ratios are null only at zero VaR and reject overflow', () => {
+  for (const zero of [0, -0]) {
+    const result = liquidity.lvarBangia(zero, 0.02, 0, 0.99, 100);
+    assert.equal(result.lvar, -1);
+    assert.equal(result.lvar_ratio, null);
+    assert.equal(JSON.parse(JSON.stringify(result)).lvar_ratio, null);
+  }
+  assert.equal(liquidity.lvarBangia(-1e-16, 2e-16, 0, 0.99, 1).lvar_ratio, 2);
+  assert.throws(
+    () => liquidity.lvarBangia(-Number.MIN_VALUE, 0.02, 0, 0.99, 100),
+    (error) => error.kind === 'computation'
+  );
+});
+
 test('numeric series are arrays, not JSON strings', () => {
   for (const call of [
     () => liquidity.rollEffectiveSpread('[0.01,-0.01,0.01,-0.01]'),

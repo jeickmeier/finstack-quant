@@ -314,7 +314,7 @@ Each amortization case repays exactly the original cash-only principal. Read bot
 amortizations = {
     "bullet": AmortizationSpec.NONE,
     "linear_to_zero": AmortizationSpec.linear_to(Money(0.0, "USD")),
-    "ten_percent_original": AmortizationSpec.percent_of_original_per_period(0.10),
+    "ten_percent_original": AmortizationSpec.percent_of_original_per_period("0.10"),
     "custom": AmortizationSpec.custom_principal([(date(2026, 1, 15), Money(400_000.0, "USD"))]),
 }
 

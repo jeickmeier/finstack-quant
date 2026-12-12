@@ -318,6 +318,43 @@ ArbitrageType: TypeAlias = Literal[
 Classification of the arbitrage condition that was violated.
 """
 
+class AsianFixing(TypedDict):
+    """
+    One observation of the simulated spot on an Asian option's model grid.
+    """
+
+    multiplier: float
+    """
+    Finite, strictly positive level multiplier. Each row counts once in the average.
+    """
+    step: int
+    """
+    Zero-based grid index. Step zero observes the initial spot and is ineligible for LRM.
+    """
+
+class AsianMcSettings(TypedDict):
+    """
+    Simulation grid, averaging rule, future rows and observed levels for Asian pricing and Greeks.
+    """
+
+    averaging: AveragingMethod
+    """
+    Arithmetic or geometric average of the history and all scheduled observations.
+    """
+    fixings: list[AsianFixing]
+    """
+    Nondecreasing grid indices. Tied rows observe the same spot with their own multipliers.
+    """
+    history: list[float]
+    """
+    Already observed contractual levels in strike units. Supply an empty list for a new trade.
+    Arithmetic levels may be signed. Geometric levels must be nonnegative.
+    """
+    time_grid: TimeGridSpec
+    """
+    Model years from zero to the exact market expiry, including all future fixing times.
+    """
+
 BasisKind: TypeAlias = Literal["laguerre", "polynomial", "normalized_polynomial"]
 """
 Supported regression basis families for LSMC pricers.
@@ -396,11 +433,11 @@ class BsGreeksDict(TypedDict):
     """
     rho_q: float
     """
-    Rho to the foreign/dividend yield per 1%.
+    Rho per percentage point (0.01) of foreign rate or dividend yield.
     """
     rho_r: float
     """
-    Rho to the domestic/risk-free rate per 1%.
+    Rho per percentage point (0.01) of domestic risk-free rate.
     """
     theta: float
     """
@@ -408,7 +445,7 @@ class BsGreeksDict(TypedDict):
     """
     vega: float
     """
-    Vega per 1% volatility move.
+    Vega per percentage point (0.01) of volatility.
     """
 
 class BucketSizeThresholds(TypedDict):
@@ -596,11 +633,29 @@ DecompositionMethod: TypeAlias = Literal["parametric", "historical"]
 Method used for position-level VaR/ES decomposition.
 """
 
-MuItem: TypeAlias = int
+InnovationRootItem: TypeAlias = int
+
+InterceptItem: TypeAlias = int
 
 PhiItem: TypeAlias = int
 
-QCovItem: TypeAlias = int
+class Dynamics(TypedDict):
+    """
+    Stable affine VAR dynamics, available after fitting the factor history.
+    """
+
+    innovation_root: tuple[list[float], InnovationRootItem, InnovationRootItem] | list[list[float] | InnovationRootItem]
+    """
+    Lower-triangular innovation root G in decimal yield units, with covariance G Gᵀ.
+    """
+    intercept: tuple[list[float], InterceptItem, None] | list[list[float] | InterceptItem | None]
+    """
+    One-step affine intercept in decimal yield units, ordered level, slope, curvature.
+    """
+    phi: tuple[list[float], PhiItem, PhiItem] | list[list[float] | PhiItem]
+    """
+    Strictly stable three-by-three transition matrix in factor order.
+    """
 
 class EadCalculatorDict(TypedDict):
     """
@@ -870,24 +925,6 @@ class GenericFactorSeries(TypedDict):
     Decimal units (`0.01` = 100 bp), same convention as issuer spreads.
     """
 
-class HestonFourierSettings(TypedDict):
-    """
-    Numerical settings for Heston Fourier integration.
-    """
-
-    gl_order: int
-    """
-    Gauss-Legendre order per panel (default: 16)
-    """
-    panels: int
-    """
-    Number of panels for composite Gauss-Legendre (default: 100)
-    """
-    u_max: float
-    """
-    Upper limit for Fourier integral (default: 100)
-    """
-
 class HestonMcSettings(TypedDict):
     """
     Monte Carlo run settings of the Heston European pricer.
@@ -902,14 +939,14 @@ class HestonMcSettings(TypedDict):
     Independent path estimators in `2..=10_000_000`; each antithetic pair
     counts once.
     """
-    num_steps: NotRequired[int | None]
-    """
-    Uniform time steps per path between `0` and expiry.
-    """
     seed: NotRequired[SeedWire | None]
     """
     Root seed of the Philox path streams, a canonical decimal string in
     JSON.
+    """
+    time_grid: TimeGridSpec
+    """
+    Uniform or explicit year fractions starting at zero and ending at contract expiry.
     """
 
 class HestonParamsDict(TypedDict):
@@ -1180,13 +1217,100 @@ LiquidityTier: TypeAlias = Literal["tier1", "tier2", "tier3", "tier4", "tier5"]
 Liquidity tier classification based on days-to-liquidate.
 """
 
+class LmeTermsOpenMarketRepurchase(TypedDict):
+    """
+    Repurchase of accepted principal in the open market.
+    """
+
+    ebitda: NotRequired[float | None]
+    """
+    Positive EBITDA in the same currency for optional target leverage.
+    """
+    lme_type: Literal["open_market_repurchase"]
+    notional: float
+    """
+    Positive face amount in the caller’s currency.
+    """
+    participation_fraction: float
+    """
+    Fraction of target principal participating after proration, in [0, 1].
+    """
+    purchase_price_fraction: float
+    """
+    Positive cash price per unit of participating par, including premiums.
+    """
+
+class LmeTermsTenderOffer(TypedDict):
+    """
+    Cash tender extinguishing the accepted principal.
+    """
+
+    ebitda: NotRequired[float | None]
+    """
+    Positive EBITDA in the same currency for optional target leverage.
+    """
+    lme_type: Literal["tender_offer"]
+    notional: float
+    """
+    Positive face amount in the caller’s currency.
+    """
+    participation_fraction: float
+    """
+    Fraction of target principal participating after proration, in [0, 1].
+    """
+    purchase_price_fraction: float
+    """
+    Positive cash price per unit of participating par, including premiums.
+    """
+
+class LmeTermsAmendAndExtend(TypedDict):
+    """
+    Extension fee on participating debt which remains outstanding.
+    """
+
+    ebitda: NotRequired[float | None]
+    """
+    Positive EBITDA in the same currency for optional target leverage.
+    """
+    fee_fraction: float
+    """
+    Nonnegative fee per unit of participating par.
+    """
+    lme_type: Literal["amend_and_extend"]
+    notional: float
+    """
+    Positive face amount in the caller’s currency.
+    """
+    participation_fraction: float
+    """
+    Fraction of target principal participating after proration, in [0, 1].
+    """
+
+class LmeTermsDropdown(TypedDict):
+    """
+    Transfer of assets without debt participation or cash consideration.
+    """
+
+    asset_basis: str
+    """
+    Description of the assets forming the denominator of the transfer.
+    """
+    lme_type: Literal["dropdown"]
+    transfer_fraction: float
+    """
+    Share of the named asset basis transferred, in [0, 1].
+    """
+
+LmeTerms: TypeAlias = (
+    _host_LmeTerms | LmeTermsOpenMarketRepurchase | LmeTermsTenderOffer | LmeTermsAmendAndExtend | LmeTermsDropdown
+)
+"""
+Terms of a liability management exercise, from the issuer's side.
+"""
+
 LmeType: TypeAlias = Literal["open_market_repurchase", "tender_offer", "amend_and_extend", "dropdown"]
 """
-Structure of a liability management exercise.
-
-Each variant reinterprets the `repurchase_price_pct` field of
-[`LmeTerms`]; see that function's documentation for the per-variant
-meaning and admissible range.
+Structure of a liability management exercise, retained in the issuer result.
 """
 
 class LmmParams(TypedDict):
@@ -1293,9 +1417,9 @@ class LvarBangiaScalarDict(TypedDict):
     """
     Bangia-adjusted LVaR (non-positive loss number, `lvar <= var <= 0`).
     """
-    lvar_ratio: float
+    lvar_ratio: float | None
     """
-    Ratio `lvar / var`. `NaN` when `var == 0`.
+    Adjusted VaR divided by base VaR before amount rounding, null only at zero base VaR.
     """
     spread_cost: float
     """
@@ -1623,11 +1747,11 @@ class OptionGreeksBlackScholes(TypedDict):
     kind: Literal["black_scholes"]
     rho_q: float
     """
-    Rho to the foreign/dividend yield per 1%.
+    Rho per percentage point (0.01) of foreign rate or dividend yield.
     """
     rho_r: float
     """
-    Rho to the domestic/risk-free rate per 1%.
+    Rho per percentage point (0.01) of domestic risk-free rate.
     """
     theta: float
     """
@@ -1635,7 +1759,7 @@ class OptionGreeksBlackScholes(TypedDict):
     """
     vega: float
     """
-    Vega per 1% volatility move.
+    Vega per percentage point (0.01) of volatility.
     """
 
 class OptionGreeksForward(TypedDict):
@@ -2516,13 +2640,13 @@ class StressPositionEntryDict(TypedDict):
     (boundary ties at a fractional weight), so it equals the position's
     historical expected-shortfall contribution.
     """
-    pct_of_tail_loss: float
-    """
-    Fraction of total portfolio tail loss attributable to this position.
-    """
     position_id: str
     """
     Position identifier.
+    """
+    tail_loss_share: float
+    """
+    Fraction of total portfolio tail loss attributable to this position.
     """
     worst_scenario_pnl: float
     """
@@ -2585,15 +2709,15 @@ class TrancheLossStatisticsDict(TypedDict):
     """
     prob_attachment_breached: float
     """
-    Share of paths whose pool loss fraction strictly exceeds `attachment`.
+    Share of paths whose loss strictly exceeds the exact attachment amount.
     """
     prob_full_writedown: float
     """
-    Share of paths whose pool loss fraction reaches or exceeds `detachment`.
+    Share of paths whose loss reaches or exceeds the exact detachment amount.
     """
     tranche_notional: float
     """
-    Tranche notional `(detachment - attachment) * pool_notional`.
+    Original pool amount times the exact percentage-point width divided by 100.
     """
     var_amount: float
     """
@@ -2920,12 +3044,8 @@ class ArbitrageCheckConfig(TypedDict):
     """
     forward_prices: NotRequired[list[float] | None]
     """
-    Optional per-expiry forward prices used by butterfly, calendar, and
-    local-vol density checks.
-
-    Required for forward-dependent checks. Use one positive finite forward
-    per expiry for call-price or overlap calendar checks. Other checks may
-    broadcast one forward to every expiry.
+    One finite positive forward per expiry in surface order, in the strike's units.
+    May be omitted only when checking volatility bounds alone.
     """
     max_volatility: NotRequired[float | None]
     """
@@ -3110,11 +3230,9 @@ One scoring model and its input ratios.
 DieboldLiDict = TypedDict(
     "DieboldLiDict",
     {
+        "dynamics": NotRequired[Dynamics | None],
         "factors": NotRequired[FactorTimeSeries | None],
         "lambda": float,
-        "mu": NotRequired[tuple[list[float], MuItem, None] | list[list[float] | MuItem | None] | None],
-        "phi": NotRequired[tuple[list[float], PhiItem, PhiItem] | list[list[float] | PhiItem] | None],
-        "q_cov": NotRequired[tuple[list[float], QCovItem, QCovItem] | list[list[float] | QCovItem] | None],
         "tenors": list[float],
     },
 )
@@ -3303,14 +3421,13 @@ class LmeAnalysisDict(TypedDict):
     """
     Par retired less cash paid — the discount captured by the issuer.
     """
-    discount_capture_pct: float
+    discount_capture_fraction: NotRequired[float | None]
     """
-    Discount captured as a fraction of par retired; zero when no par is
-    retired.
+    Signed price discount per unit of retired par. Unavailable without retirement.
     """
     leverage_impact: NotRequired[LeverageImpact | None]
     """
-    Gross-leverage impact, present only when a positive EBITDA is supplied.
+    Target debt over EBITDA, present only when positive EBITDA is supplied.
     """
     lme_type: LmeType
     """
@@ -3320,38 +3437,10 @@ class LmeAnalysisDict(TypedDict):
     """
     Face amount retired; zero for structures that do not extinguish debt.
     """
-    remaining_holder_impact_pct: float
+    remaining_holder_impact_fraction: float
     """
-    Fraction of value diverted away from non-participating holders; nonzero
-    only for a [`LmeType::Dropdown`].
-    """
-
-class LmeTermsDict(TypedDict):
-    """
-    Terms of a liability management exercise, from the issuer's side.
-    """
-
-    ebitda: NotRequired[float | None]
-    """
-    Optional EBITDA in the same unit as `notional`; a positive value
-    produces the leverage-impact block.
-    """
-    lme_type: LmeType
-    """
-    Structure of the exercise, which selects how `repurchase_price_pct` is
-    interpreted (see [`analyze_lme`]).
-    """
-    notional: float
-    """
-    Outstanding face amount of the target instrument; strictly positive.
-    """
-    opt_acceptance_pct: float
-    """
-    Fraction of holders participating, in `[0, 1]`.
-    """
-    repurchase_price_pct: float
-    """
-    Price, extension fee, or transferred-asset fraction, by `lme_type`.
+    Share of the named assets transferred on a dropdown, zero otherwise.
+    This is the exposure transferred, with no separate valuation of impairment.
     """
 
 class MasterScaleDict(TypedDict):
@@ -3782,8 +3871,6 @@ LiquidityProfile: TypeAlias = _host_LiquidityProfile | LiquidityProfileDict
 
 LmeAnalysis: TypeAlias = _host_LmeAnalysis | LmeAnalysisDict
 
-LmeTerms: TypeAlias = _host_LmeTerms | LmeTermsDict
-
 LrmGreeks: TypeAlias = _host_LrmGreeks | LrmGreeksDict
 
 LsmcResult: TypeAlias = _host_LsmcResult | LsmcResultDict
@@ -3891,6 +3978,8 @@ __all__ = [
     "ArbitrageStatus",
     "ArbitrageType",
     "ArbitrageViolation",
+    "AsianFixing",
+    "AsianMcSettings",
     "AssetDynamics",
     "AttributeFilter",
     "AveragingMethod",
@@ -3973,7 +4062,6 @@ __all__ = [
     "GeneratorMatrix",
     "GenericFactorSeries",
     "GenericFactorSpec",
-    "HestonFourierSettings",
     "HestonMcSettings",
     "HestonParams",
     "HierarchicalConfig",

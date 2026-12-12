@@ -549,8 +549,8 @@ CASES: dict[str, Callable[[], Any]] = {
     "specs.amortization": lambda: wire([
         AmortizationSpec.linear_to(usd(250_000)),
         AmortizationSpec.step_remaining([(dt.date(2026, 1, 15), usd(750_000)), (dt.date(2027, 1, 15), usd(0))]),
-        AmortizationSpec.percent_of_original_per_period(0.05),
-        AmortizationSpec.percent_of_remaining_per_period(0.1),
+        AmortizationSpec.percent_of_original_per_period("0.05"),
+        AmortizationSpec.percent_of_remaining_per_period("0.1"),
         AmortizationSpec.linear_between(dt.date(2025, 7, 15), dt.date(2027, 1, 15)),
         AmortizationSpec.custom_principal([(dt.date(2026, 1, 15), usd(250_000))]),
     ]),

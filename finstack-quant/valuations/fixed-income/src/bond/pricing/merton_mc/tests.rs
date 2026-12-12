@@ -6,6 +6,120 @@ use finstack_quant_models::credit::{
     MertonBarrierType, MertonModel, ToggleExerciseModel,
 };
 
+#[test]
+fn tail_uses_exact_fractional_leg_mass_and_signed_loss_on_face() {
+    // The worst 1.05 legs contribute 80 plus 0.05 × 40 in currency.
+    let mut sample = [100.0; 21];
+    sample[19] = 60.0;
+    sample[20] = 20.0;
+    let tail = MertonMcEngine::tail_loss_95(&mut sample, 100.0, 100.0).expect("tail");
+    assert_eq!(tail, 82.0 / 105.0);
+    for count in [2, 19, 20, 21, 40, 41] {
+        let mut tied = vec![110.0; count];
+        assert_eq!(
+            MertonMcEngine::tail_loss_95(&mut tied, 90.0, 80.0).expect("signed gain"),
+            -0.25
+        );
+        assert_eq!(
+            MertonMcEngine::tail_loss_95(&mut tied, 110.0, 80.0).expect("zero"),
+            0.0
+        );
+    }
+    let mut huge = [f64::MAX; 40];
+    assert_eq!(
+        MertonMcEngine::tail_loss_95(&mut huge, f64::MAX * 0.5, f64::MAX)
+            .expect("weighted PV sum overflows but tail fraction is representable"),
+        -0.5
+    );
+}
+
+#[test]
+fn toggle_requires_explicit_no_default_elections_for_loss_diagnostics() {
+    use finstack_quant_core::table::TableColumnData;
+    let config = MertonMcConfig::new(test_merton(), 0.4)
+        .expect("valid config")
+        .pik_schedule(PikSchedule::Uniform(PikMode::Toggle));
+    let run = MertonMcRun {
+        num_paths: 21,
+        seed: 42,
+        antithetic: false,
+    };
+    let price = |cfg: &MertonMcConfig| MertonMcEngine::price(80.0, 0.1, 2.0, 1, cfg, &run, 0.0);
+    let result = price(&config).expect("price without benchmark");
+    let wire = serde_json::to_value(&result).expect("serialize");
+    let table = result.to_table().expect("table");
+    for field in [
+        "expected_loss",
+        "expected_shortfall_95",
+        "effective_spread_bp",
+    ] {
+        assert_eq!(wire.get(field), Some(&serde_json::Value::Null));
+        let column = table
+            .columns
+            .iter()
+            .find(|c| c.name == field)
+            .expect("column");
+        assert_eq!(column.data, TableColumnData::NullableFloat64(vec![None]));
+    }
+    let mut retired = wire;
+    retired["unexpected_loss"] = 0.0.into();
+    assert!(serde_json::from_value::<MertonMcResult>(retired).is_err());
+    let elected = config
+        .clone()
+        .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Pik))
+        .expect("deterministic elections");
+    let with_reference = price(&elected).expect("explicit benchmark");
+    assert_eq!(result.dirty_price_pct, with_reference.dirty_price_pct);
+    assert_eq!(
+        result.path_pv_dispersion_fraction,
+        with_reference.path_pv_dispersion_fraction
+    );
+    let expected = 1.0 - result.dirty_price_pct / 121.0;
+    assert!((with_reference.expected_loss.expect("loss") - expected).abs() < 1e-14);
+    assert!(with_reference.expected_shortfall_95.is_some());
+    assert!(
+        config
+            .clone()
+            .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Toggle))
+            .is_err()
+    );
+    assert!(
+        config
+            .benchmark_pik_schedule(PikSchedule::Stepped(vec![(2.0, PikMode::Cash)]))
+            .is_err()
+    );
+}
+
+#[test]
+fn physical_leg_tail_and_dispersion_stay_separate_from_antithetic_group_error() {
+    // Matched assets and barrier with zero log drift produce one default
+    // per antithetic pair. The benchmark is discounted par.
+    let model = MertonModel::new(
+        100.0,
+        0.2,
+        100.0,
+        0.02,
+        None,
+        Some(MertonBarrierType::Terminal),
+        None,
+    )
+    .expect("model");
+    let config = MertonMcConfig::new(model, 0.4)
+        .expect("config")
+        .cashflow_dfs(vec![(1.0, 0.95)]);
+    let run = MertonMcRun {
+        num_paths: 21,
+        seed: 42,
+        antithetic: true,
+    };
+    let result = MertonMcEngine::price(80.0, 0.0, 1.0, 1, &config, &run, 0.0).expect("price");
+    assert_eq!(result.path_statistics.default_rate, 0.5);
+    assert!((result.expected_loss.expect("loss") - 0.30).abs() < 1e-14);
+    assert!((result.expected_shortfall_95.expect("tail") - 0.57).abs() < 1e-14);
+    assert!((result.path_pv_dispersion_fraction - 0.285 * (42.0_f64 / 41.0).sqrt()).abs() < 1e-14);
+    assert!(result.standard_error < 1e-14);
+}
+
 fn test_merton() -> MertonModel {
     MertonModel::new(
         200.0,
@@ -281,10 +395,10 @@ fn stub_maturity_mc_matches_risk_free_pv_without_default_risk() {
         // risk off, the two legs must agree (shared coupon schedule,
         // grid ending exactly at maturity).
         assert!(
-            result.expected_loss.abs() < 1e-6,
+            result.expected_loss.expect("deterministic benchmark").abs() < 1e-6,
             "default-free MC price must equal the risk-free PV at maturity \
              {maturity}: expected_loss = {}",
-            result.expected_loss
+            result.expected_loss.expect("deterministic benchmark")
         );
     }
 }
@@ -770,7 +884,7 @@ fn antithetic_se_uses_pair_averages() {
         MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
 
     // Naive SE treating all legs as i.i.d.
-    let naive_se = result.unexpected_loss * 100.0 / (result.num_paths as f64).sqrt();
+    let naive_se = result.path_pv_dispersion_fraction * 100.0 / (result.num_paths as f64).sqrt();
     assert!(
         result.standard_error > 0.0 && (result.standard_error - naive_se).abs() > 1e-12,
         "pair-aware SE ({}) should differ from naive per-leg SE ({naive_se})",
@@ -813,9 +927,13 @@ fn effective_spread_zero_for_default_free_bond_on_term_structure_basis() {
     let result =
         MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
     assert!(
-        result.effective_spread_bp.abs() < 0.1,
+        result
+            .effective_spread_bp
+            .expect("deterministic benchmark")
+            .abs()
+            < 0.1,
         "default-free bond must imply ~zero spread on the curve basis, got {} bp",
-        result.effective_spread_bp
+        result.effective_spread_bp.expect("deterministic benchmark")
     );
 }
 
@@ -890,9 +1008,9 @@ fn effective_spread_positive_for_risky_bond() {
     let result =
         MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
     assert!(
-        result.effective_spread_bp > 0.0,
+        result.effective_spread_bp.expect("deterministic benchmark") > 0.0,
         "Risky bond should have positive effective spread, got {}",
-        result.effective_spread_bp
+        result.effective_spread_bp.expect("deterministic benchmark")
     );
 }
 

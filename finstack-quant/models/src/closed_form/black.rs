@@ -92,11 +92,32 @@ pub fn d1_d2(spot: f64, strike: f64, r: f64, sigma: f64, t: f64, q: f64) -> (f64
         return (limit, limit);
     }
 
-    let sqrt_t = t.sqrt();
-    let sigma_sqrt_t = sigma * sqrt_t;
-    let d1 = ((spot / strike).ln() + (r - q + 0.5 * sigma * sigma) * t) / sigma_sqrt_t;
-    let d2 = d1 - sigma_sqrt_t;
-    (d1, d2)
+    D1D2Terms::new(r, q, sigma, t).evaluate(spot, strike)
+}
+
+/// Spot- and strike-independent terms for positive expiry and volatility.
+pub(super) struct D1D2Terms {
+    pub(super) sqrt_t: f64,
+    sigma_sqrt_t: f64,
+    drift_t: f64,
+}
+
+impl D1D2Terms {
+    #[inline]
+    pub(super) fn new(r: f64, q: f64, sigma: f64, t: f64) -> Self {
+        let sqrt_t = t.sqrt();
+        Self {
+            sqrt_t,
+            sigma_sqrt_t: sigma * sqrt_t,
+            drift_t: (r - q + 0.5 * sigma * sigma) * t,
+        }
+    }
+
+    #[inline]
+    pub(super) fn evaluate(&self, spot: f64, strike: f64) -> (f64, f64) {
+        let d1 = ((spot / strike).ln() + self.drift_t) / self.sigma_sqrt_t;
+        (d1, d1 - self.sigma_sqrt_t)
+    }
 }
 
 #[inline]

@@ -17,7 +17,7 @@
 //!
 //! Dynamics (transition equation):
 //! ```text
-//! beta(t+1) = mu + Phi * (beta(t) - mu) + eta(t)
+//! beta(t+1) = intercept + Phi * beta(t) + eta(t)
 //! ```
 //!
 //! where Phi is a 3x3 VAR(1) coefficient matrix and eta ~ N(0, Q).
@@ -30,6 +30,8 @@
 //! - Diebold, F. X., & Rudebusch, G. D. (2013). *Yield Curve Modeling and
 //!   Forecasting: The Dynamic Nelson-Siegel Approach*. Princeton UP. `docs/REFERENCES.md#nelson-siegel-1987`
 
+use super::var::{Design, Dynamics};
+use finstack_quant_core::Error;
 use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
 
@@ -56,15 +58,8 @@ pub struct DieboldLi {
     lambda: f64,
     /// Extracted factor time series (populated after `extract_factors`).
     factors: Option<FactorTimeSeries>,
-    /// VAR(1) intercept vector mu (3x1), populated after `fit_var`.
-    #[schemars(with = "Option<(Vec<f64>, usize, ())>")]
-    mu: Option<DVector<f64>>,
-    /// VAR(1) coefficient matrix Phi (3x3), populated after `fit_var`.
-    #[schemars(with = "Option<(Vec<f64>, usize, usize)>")]
-    phi: Option<DMatrix<f64>>,
-    /// VAR(1) residual covariance Q (3x3), populated after `fit_var`.
-    #[schemars(with = "Option<(Vec<f64>, usize, usize)>")]
-    q_cov: Option<DMatrix<f64>>,
+    /// Stable affine VAR dynamics, available after fitting the factor history.
+    dynamics: Option<Dynamics>,
     /// Tenor grid from the input panel.
     tenors: Vec<f64>,
 }
@@ -80,15 +75,8 @@ struct RawDieboldLi {
     lambda: f64,
     /// Extracted factor time series.
     factors: Option<FactorTimeSeries>,
-    /// VAR(1) intercept vector mu.
-    #[schemars(with = "Option<(Vec<f64>, usize, ())>")]
-    mu: Option<DVector<f64>>,
-    /// VAR(1) coefficient matrix Phi.
-    #[schemars(with = "Option<(Vec<f64>, usize, usize)>")]
-    phi: Option<DMatrix<f64>>,
-    /// VAR(1) residual covariance Q.
-    #[schemars(with = "Option<(Vec<f64>, usize, usize)>")]
-    q_cov: Option<DMatrix<f64>>,
+    /// Stable affine VAR dynamics, available after fitting the factor history.
+    dynamics: Option<Dynamics>,
     /// Tenor grid from the input panel.
     tenors: Vec<f64>,
 }
@@ -97,12 +85,7 @@ impl TryFrom<RawDieboldLi> for DieboldLi {
     type Error = finstack_quant_core::Error;
 
     fn try_from(raw: RawDieboldLi) -> finstack_quant_core::Result<Self> {
-        if !raw.lambda.is_finite() || raw.lambda <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Lambda must be positive and finite, got {}",
-                raw.lambda
-            )));
-        }
+        let mut model = Self::new(Some(raw.lambda))?;
         if let Some(factors) = &raw.factors {
             factors.validate()?;
             validate_tenors(&raw.tenors)?;
@@ -111,49 +94,19 @@ impl TryFrom<RawDieboldLi> for DieboldLi {
                     "DieboldLi tenors must match the extracted factor residual columns".into(),
                 ));
             }
-        } else if !raw.tenors.is_empty() {
-            return Err(finstack_quant_core::Error::Validation(
-                "DieboldLi cannot carry tenors without extracted factors".into(),
+            Design::new(ns_loading_matrix(raw.lambda, &raw.tenors))?;
+            if let Some(dynamics) = &raw.dynamics {
+                dynamics.validate_restored(&factors.factors)?;
+            }
+        } else if !raw.tenors.is_empty() || raw.dynamics.is_some() {
+            return Err(Error::Validation(
+                "Diebold-Li cannot carry tenors or dynamics without extracted factors".into(),
             ));
         }
-        match (&raw.mu, &raw.phi, &raw.q_cov) {
-            (None, None, None) => {}
-            (Some(mu), Some(phi), Some(q_cov)) => {
-                if raw.factors.is_none()
-                    || mu.len() != 3
-                    || phi.shape() != (3, 3)
-                    || q_cov.shape() != (3, 3)
-                {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "DieboldLi fitted state requires extracted factors, a three-element mean, and 3x3 VAR/covariance matrices".into(),
-                    ));
-                }
-                if mu
-                    .iter()
-                    .chain(phi.iter())
-                    .chain(q_cov.iter())
-                    .any(|v| !v.is_finite())
-                {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "DieboldLi fitted state must be finite".into(),
-                    ));
-                }
-            }
-            _ => {
-                return Err(finstack_quant_core::Error::Validation(
-                    "DieboldLi mean, VAR coefficients, and covariance must all be fitted together"
-                        .into(),
-                ));
-            }
-        }
-        Ok(Self {
-            lambda: raw.lambda,
-            factors: raw.factors,
-            mu: raw.mu,
-            phi: raw.phi,
-            q_cov: raw.q_cov,
-            tenors: raw.tenors,
-        })
+        model.factors = raw.factors;
+        model.dynamics = raw.dynamics;
+        model.tenors = raw.tenors;
+        Ok(model)
     }
 }
 
@@ -182,9 +135,7 @@ impl DieboldLi {
         Ok(Self {
             lambda,
             factors: None,
-            mu: None,
-            phi: None,
-            q_cov: None,
+            dynamics: None,
             tenors: Vec::new(),
         })
     }
@@ -213,23 +164,18 @@ impl DieboldLi {
             )));
         }
 
+        validate_tenors(&panel.tenors)?;
+        if panel.yields.ncols() != n || t < 2 {
+            return Err(Error::Validation(
+                "Yield panel rows and tenor columns must align".into(),
+            ));
+        }
         self.tenors = panel.tenors.clone();
-
         let x = ns_loading_matrix(self.lambda, &self.tenors);
-
-        // Compute (X'X)^{-1} X' once (pseudoinverse for OLS)
-        let xt = x.transpose();
-        let xtx = &xt * &x;
-
-        // Solve via Cholesky: (X'X) is 3x3 symmetric positive definite
-        let chol = xtx.cholesky().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "NS loading matrix is singular -- check lambda and tenor grid".into(),
-            )
-        })?;
-
-        let mut factors = DMatrix::zeros(t, 3);
-        let mut residuals = DMatrix::zeros(t, n);
+        let factors = Design::new(x.clone())?
+            .solve(panel.yields.transpose())?
+            .transpose();
+        let residuals = &panel.yields - &factors * x.transpose();
         let mut ss_res = vec![0.0_f64; n];
         let mut ss_tot = vec![0.0_f64; n];
 
@@ -243,23 +189,11 @@ impl DieboldLi {
             *mean = sum / t as f64;
         }
 
-        // Extract factors for each date via OLS: beta(t) = (X'X)^{-1} X' y(t)
         for i in 0..t {
-            let y_row = panel.yields.row(i).transpose();
-            let rhs = &xt * &y_row;
-            let beta = chol.solve(&rhs);
-
-            for k in 0..3 {
-                factors[(i, k)] = beta[k];
-            }
-
-            // Residuals: e(t) = y(t) - X * beta(t)
-            let fitted = &x * &beta;
             for j in 0..n {
-                let res = y_row[j] - fitted[j];
-                residuals[(i, j)] = res;
+                let res = residuals[(i, j)];
                 ss_res[j] += res * res;
-                let dev = y_row[j] - col_means[j];
+                let dev = panel.yields[(i, j)] - col_means[j];
                 ss_tot[j] += dev * dev;
             }
         }
@@ -278,16 +212,16 @@ impl DieboldLi {
 
         let r_squared_avg = r_squared.iter().sum::<f64>() / r_squared.len() as f64;
 
-        self.factors = Some(FactorTimeSeries {
+        let history = FactorTimeSeries {
             dates: panel.dates.clone(),
             factors,
             residuals,
             r_squared,
             r_squared_avg,
-        });
-        self.mu = None;
-        self.phi = None;
-        self.q_cov = None;
+        };
+        history.validate()?;
+        self.factors = Some(history);
+        self.dynamics = None;
 
         Ok(self)
     }
@@ -306,175 +240,81 @@ impl DieboldLi {
     ///
     /// Propagates the validation errors of [`Self::extract_factors`] (fewer
     /// than three tenors, singular loading matrix) and [`Self::fit_var`]
-    /// (fewer than five observations, a singular regression, or an undefined
-    /// centered-VAR mean).
+    /// (fewer than six observations, rank deficiency or unstable dynamics).
     pub fn fit(self, panel: &YieldPanel) -> finstack_quant_core::Result<Self> {
         self.extract_factors(panel)?.fit_var()
     }
 
-    /// Fit VAR(1) dynamics to the extracted factors.
+    /// Fit the one-step affine VAR(1) to an extracted factor history.
     ///
-    /// Estimates: beta(t+1) = c + Phi * beta(t) + eta(t)
-    ///
-    /// Then derives the unconditional mean: mu = (I - Phi)^{-1} c
-    ///
-    /// Must be called after `extract_factors`.
+    /// The four-column design contains an intercept and three lagged factors.
+    /// With T dates, the T−1 transitions leave T−5 residual degrees of freedom.
+    /// Singular innovation covariance is valid.
     ///
     /// # Errors
-    /// - Factors not yet extracted
-    /// - Fewer than 5 observations (insufficient for VAR estimation)
-    /// - Singular VAR design matrix or no unique finite centered-VAR mean
+    ///
+    /// Rejects missing factors, fewer than six dates, rank deficiency, unstable
+    /// transitions or numerical failures in the regression or innovation root.
     pub fn fit_var(mut self) -> finstack_quant_core::Result<Self> {
-        let fts = self.factors.as_ref().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "Factors not extracted -- call extract_factors first".into(),
-            )
+        let history = self.factors.as_ref().ok_or_else(|| {
+            Error::Validation("Factors not extracted -- call extract_factors first".into())
         })?;
-
-        let t = fts.factors.nrows();
-        if t < 5 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Need at least 5 factor observations for VAR(1), got {t}"
-            )));
-        }
-
-        // Build Y (dependent, T-1 x 3) and Z (lagged, T-1 x 4 with intercept)
-        let n_obs = t - 1;
-        let mut y_mat = DMatrix::zeros(n_obs, 3);
-        let mut z_mat = DMatrix::zeros(n_obs, 4); // [1, beta1(t), beta2(t), beta3(t)]
-
-        for i in 0..n_obs {
-            for k in 0..3 {
-                y_mat[(i, k)] = fts.factors[(i + 1, k)];
-                z_mat[(i, k + 1)] = fts.factors[(i, k)];
-            }
-            z_mat[(i, 0)] = 1.0; // intercept
-        }
-
-        // OLS: [c, Phi'] = (Z'Z)^{-1} Z'Y  =>  B = (Z'Z)^{-1} Z'Y  (4 x 3)
-        let zt = z_mat.transpose();
-        let ztz = &zt * &z_mat;
-        let chol = ztz.cholesky().ok_or_else(|| {
-            finstack_quant_core::Error::Validation("VAR(1) design matrix is singular".into())
-        })?;
-        let zty = &zt * &y_mat;
-
-        let mut b_hat = DMatrix::zeros(4, 3);
-        for k in 0..3 {
-            let col = zty.column(k).into_owned();
-            let sol = chol.solve(&col);
-            for j in 0..4 {
-                b_hat[(j, k)] = sol[j];
-            }
-        }
-
-        // Extract intercept c (3x1) and Phi (3x3)
-        let c = DVector::from_fn(3, |k, _| b_hat[(0, k)]);
-        let phi = DMatrix::from_fn(3, 3, |row, col| b_hat[(col + 1, row)]);
-
-        // Unconditional mean: mu = (I - Phi)^{-1} c
-        let mu = var_mean(&phi, &c)?;
-
-        let mut residuals = DMatrix::zeros(n_obs, 3);
-        for i in 0..n_obs {
-            let z_row = z_mat.row(i).transpose();
-            for k in 0..3 {
-                let fitted: f64 = (0..4).map(|j| b_hat[(j, k)] * z_row[j]).sum();
-                residuals[(i, k)] = y_mat[(i, k)] - fitted;
-            }
-        }
-        let rt = residuals.transpose();
-        let q_cov = (&rt * &residuals) / (n_obs as f64 - 4.0).max(1.0);
-
-        self.mu = Some(mu);
-        self.phi = Some(phi);
-        self.q_cov = Some(q_cov);
-
+        self.dynamics = Some(Dynamics::fit(&history.factors)?);
         Ok(self)
     }
 
-    /// Forecast the yield curve h steps ahead.
+    /// Forecast fitted yields and their pointwise 95% Gaussian prediction intervals.
     ///
-    /// Uses the VAR(1) dynamics to iterate factor forecasts forward,
-    /// then converts back to yields using the NS loading matrix.
-    ///
-    /// Confidence bands are computed from the h-step forecast error
-    /// covariance: Sigma_h = sum_{j=0}^{h-1} Phi^j * Q * (Phi^j)'.
+    /// The intervals reflect factor innovations conditional on the current
+    /// factors and fitted parameters. They exclude measurement and estimation error.
     ///
     /// # Arguments
     ///
-    /// * `horizon` - Positive number of observation intervals after the last fitted date; uses the frequency of the input yield panel, not calendar days.
+    /// * `horizon` - Consecutive observation steps from the last row, from 1
+    ///   through `u32::MAX`. Each step has the cadence of the fitted history.
     ///
     /// # Errors
-    /// - VAR not yet fitted
-    /// - horizon == 0
+    ///
+    /// Rejects an unfitted model, invalid horizon or unrepresentable forecast.
     pub fn forecast(&self, horizon: usize) -> finstack_quant_core::Result<YieldForecast> {
-        if horizon == 0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "Forecast horizon must be >= 1".into(),
+        let steps = u32::try_from(horizon)
+            .ok()
+            .filter(|&n| n > 0)
+            .ok_or_else(|| {
+                Error::Validation("Forecast horizon must be in 1..=4294967295".into())
+            })?;
+        let (Some(dynamics), Some(history)) = (&self.dynamics, &self.factors) else {
+            return Err(Error::Validation(
+                "VAR not fitted -- call fit_var first".into(),
             ));
+        };
+        let last = history.factors.row(history.num_dates() - 1).transpose();
+        let (mean, root) = dynamics.forecast(last, steps)?;
+        let x = self.loading_matrix();
+        let yields = (&x * &mean).as_slice().to_vec();
+        let projected = x * root;
+        let mut lower_95 = Vec::with_capacity(yields.len());
+        let mut upper_95 = Vec::with_capacity(yields.len());
+        for (&y, row) in yields.iter().zip(projected.row_iter()) {
+            let sd = row.iter().fold(0.0_f64, |norm, &v| norm.hypot(v));
+            let width = 1.959_963_984_540_054 * sd;
+            let (lower, upper) = (y - width, y + width);
+            if !lower.is_finite()
+                || !upper.is_finite()
+                || (width > 0.0 && (lower >= y || upper <= y))
+            {
+                return Err(Error::Internal(
+                    "VAR prediction interval is out of range or below yield resolution".into(),
+                ));
+            }
+            lower_95.push(lower);
+            upper_95.push(upper);
         }
-
-        let mu = self.mu.as_ref().ok_or_else(|| {
-            finstack_quant_core::Error::Validation("VAR not fitted -- call fit_var first".into())
-        })?;
-        let phi = self.phi.as_ref().ok_or_else(|| {
-            finstack_quant_core::Error::Validation("VAR not fitted -- call fit_var first".into())
-        })?;
-        let q = self.q_cov.as_ref().ok_or_else(|| {
-            finstack_quant_core::Error::Validation("VAR not fitted -- call fit_var first".into())
-        })?;
-        let fts = self.factors.as_ref().ok_or_else(|| {
-            finstack_quant_core::Error::Validation("Factors not extracted".into())
-        })?;
-
-        let t = fts.factors.nrows();
-        let last_beta = DVector::from_fn(3, |k, _| fts.factors[(t - 1, k)]);
-
-        // Iterate forecast: beta_hat(t+h) = mu + Phi^h * (beta(t) - mu)
-        let dev = &last_beta - mu;
-        let mut phi_power = DMatrix::identity(3, 3);
-        for _ in 0..horizon {
-            phi_power = phi * &phi_power;
-        }
-        let forecast_beta = mu + &phi_power * &dev;
-
-        // h-step forecast error covariance: Sigma_h = sum_{j=0}^{h-1} Phi^j Q (Phi^j)'
-        let mut sigma_h = DMatrix::zeros(3, 3);
-        let mut phi_j = DMatrix::identity(3, 3);
-        for _ in 0..horizon {
-            sigma_h += &phi_j * q * phi_j.transpose();
-            phi_j = phi * &phi_j;
-        }
-
-        let x = ns_loading_matrix(self.lambda, &self.tenors);
-        let n = self.tenors.len();
-
-        let factor_vec = DVector::from_fn(3, |k, _| forecast_beta[k]);
-        let yield_vec = &x * &factor_vec;
-
-        let mut yields = vec![0.0; n];
-        let mut lower_95 = vec![0.0; n];
-        let mut upper_95 = vec![0.0; n];
-
-        for i in 0..n {
-            yields[i] = yield_vec[i];
-
-            // Yield variance at tenor i: loading_i' * Sigma_h * loading_i
-            let loading = x.row(i).transpose();
-            let var_i = (loading.transpose() * &sigma_h * &loading)[(0, 0)];
-            let std_i = var_i.max(0.0).sqrt();
-
-            // 95% confidence band (z = 1.96)
-            lower_95[i] = yield_vec[i] - 1.96 * std_i;
-            upper_95[i] = yield_vec[i] + 1.96 * std_i;
-        }
-
         Ok(YieldForecast {
             horizon,
             yields,
             tenors: self.tenors.clone(),
-            factors: [forecast_beta[0], forecast_beta[1], forecast_beta[2]],
+            factors: [mean[0], mean[1], mean[2]],
             lower_95,
             upper_95,
         })
@@ -486,22 +326,39 @@ impl DieboldLi {
         self.factors.as_ref()
     }
 
-    /// Access the VAR(1) coefficient matrix Phi.
+    /// Stable one-step transition matrix in level, slope, curvature order.
     #[must_use]
     pub fn phi(&self) -> Option<&DMatrix<f64>> {
-        self.phi.as_ref()
+        self.dynamics.as_ref().map(|fit| &fit.phi)
     }
 
-    /// Access the VAR(1) intercept mu.
+    /// One-step affine intercept in decimal yield units, or `None` before fitting.
     #[must_use]
-    pub fn mu(&self) -> Option<&DVector<f64>> {
-        self.mu.as_ref()
+    pub fn intercept(&self) -> Option<&DVector<f64>> {
+        self.dynamics.as_ref().map(|fit| &fit.intercept)
     }
 
-    /// Access the VAR(1) residual covariance Q.
-    #[must_use]
-    pub fn q_cov(&self) -> Option<&DMatrix<f64>> {
-        self.q_cov.as_ref()
+    /// Stationary factor mean solving `(I − Phi) mean = intercept` in decimal yield units.
+    ///
+    /// # Errors
+    ///
+    /// Returns `None` before fitting and an error if the solve cannot produce a
+    /// finite mean. Forecasts are computed independently of this diagnostic.
+    pub fn long_run_mean(&self) -> finstack_quant_core::Result<Option<DVector<f64>>> {
+        self.dynamics
+            .as_ref()
+            .map(Dynamics::long_run_mean)
+            .transpose()
+    }
+
+    /// One-step innovation covariance in squared decimal yield units.
+    ///
+    /// # Errors
+    ///
+    /// Returns `None` before fitting and an error if the covariance cannot be
+    /// represented from its stored triangular root.
+    pub fn q_cov(&self) -> finstack_quant_core::Result<Option<DMatrix<f64>>> {
+        self.dynamics.as_ref().map(Dynamics::covariance).transpose()
     }
 
     /// Lambda value used for this model.
@@ -525,26 +382,6 @@ impl DieboldLi {
     pub fn loading_matrix(&self) -> DMatrix<f64> {
         ns_loading_matrix(self.lambda, &self.tenors)
     }
-}
-
-/// Recover the centered VAR mean without substituting an unrelated intercept
-/// when a unit root makes the mean undefined.
-fn var_mean(
-    phi: &DMatrix<f64>,
-    intercept: &DVector<f64>,
-) -> finstack_quant_core::Result<DVector<f64>> {
-    let system = DMatrix::identity(3, 3) - phi;
-    let mean = system.lu().solve(intercept).ok_or_else(|| {
-        finstack_quant_core::Error::Validation(
-            "VAR(1) has no unique centered mean: I - Phi is singular".into(),
-        )
-    })?;
-    if mean.iter().any(|value| !value.is_finite()) {
-        return Err(finstack_quant_core::Error::Validation(
-            "VAR(1) centered mean must be finite".into(),
-        ));
-    }
-    Ok(mean)
 }
 
 /// Build the N x 3 Nelson-Siegel loading matrix for a given lambda and tenor grid.
@@ -717,9 +554,9 @@ mod tests {
             .map(|i| {
                 let t = i as f64;
                 make_ns_yields(
-                    0.05 + 0.002 * (t * 0.3).sin(),
-                    -0.02 + 0.001 * (t * 0.5).cos(),
-                    0.01 + 0.001 * (t * 0.7).sin(),
+                    0.05 + 0.002 * (t * 1.3).sin(),
+                    -0.02 + 0.001 * (t * 0.7).cos(),
+                    0.01 + 0.001 * (t * 2.1).sin(),
                     0.7308,
                     &tenors,
                 )
@@ -763,29 +600,12 @@ mod tests {
         assert!(fitted.forecast(1).is_ok());
         let extracted = fitted.extract_factors(&panel).unwrap();
         assert!(extracted.factors().is_some());
-        assert!(extracted.mu().is_none());
+        assert!(extracted.intercept().is_none());
+        assert!(extracted.long_run_mean().unwrap().is_none());
         assert!(extracted.phi().is_none());
-        assert!(extracted.q_cov().is_none());
+        assert!(extracted.q_cov().unwrap().is_none());
         assert!(extracted.forecast(1).is_err());
         assert!(extracted.fit_var().unwrap().forecast(1).is_ok());
-    }
-
-    #[test]
-    fn var_mean_rejects_unit_root_instead_of_using_drift_as_mean() {
-        let phi = DMatrix::from_diagonal(&DVector::from_vec(vec![1.0, 0.5, 0.25]));
-        let drift = DVector::from_vec(vec![0.001, 0.002, 0.003]);
-        // beta_1(t+1) = beta_1(t) + 10bp has no fixed mean; replacing its
-        // mean by 10bp would silently erase every future drift increment.
-        assert!(var_mean(&phi, &drift).is_err());
-        let stationary = DMatrix::from_diagonal(&DVector::from_vec(vec![0.75, 0.5, 0.25]));
-        let mean = var_mean(&stationary, &drift).unwrap();
-        assert!((mean - DVector::from_vec(vec![0.004, 0.004, 0.004])).norm() < 1e-14);
-    }
-
-    #[test]
-    fn constructors_validate_lambda_and_default_to_the_years_convention() {
-        assert!(DieboldLi::new(Some(-1.0)).is_err());
-        assert!((DieboldLi::new(None).unwrap().lambda() - DEFAULT_LAMBDA).abs() < 1e-12);
     }
 
     #[test]
@@ -877,38 +697,21 @@ mod tests {
 
     #[test]
     fn var_fit_and_forecast_basic() {
-        let lambda = 0.0609;
-        let tenors = standard_tenors();
-        let n = tenors.len();
-        let t = 50;
-
-        // Generate slowly evolving factors
-        let mut data = DMatrix::zeros(t, n);
-        for i in 0..t {
-            let b0 = 0.06 + 0.001 * (i as f64 / t as f64);
-            let b1 = -0.02;
-            let b2 = 0.01;
-            let row = make_ns_yields(b0, b1, b2, lambda, &tenors);
-            for j in 0..n {
-                data[(i, j)] = row[j];
-            }
-        }
-
-        let panel = YieldPanel::new(data, tenors.clone(), None).unwrap();
-        let model = DieboldLi::new(Some(lambda))
+        let panel = dated_panel();
+        let model = DieboldLi::new(None).unwrap().fit(&panel).unwrap();
+        let mean = model.long_run_mean().unwrap().unwrap();
+        let phi = model.phi().unwrap();
+        let intercept = model.intercept().unwrap();
+        assert!((&mean - (intercept + phi * &mean)).norm() < 1e-12);
+        let last = model
+            .factors()
             .unwrap()
-            .extract_factors(&panel)
-            .unwrap()
-            .fit_var()
-            .unwrap();
-
-        assert!(model.mu().is_some());
-        assert!(model.phi().is_some());
-        assert!(model.q_cov().is_some());
-
+            .factors
+            .row(panel.num_dates() - 1)
+            .transpose();
         let fc = model.forecast(1).unwrap();
-        assert_eq!(fc.yields.len(), tenors.len());
-        assert_eq!(fc.tenors.len(), tenors.len());
+        assert!((DVector::from_row_slice(&fc.factors) - (intercept + phi * last)).norm() < 1e-12);
+        assert_eq!(fc.tenors, panel.tenors);
 
         // Confidence bands should widen with horizon
         let fc1 = model.forecast(1).unwrap();

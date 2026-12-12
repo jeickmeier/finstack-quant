@@ -1510,6 +1510,220 @@ fn test_realized_loss_impact() {
 // ========================= EDGE CASE TESTS =========================
 
 #[test]
+fn subpercent_contracts_use_percentage_points_without_a_minimum_width() {
+    let market = sample_market_context();
+    let pricer = CdsTranchePricer::new();
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    // One of 125 names at 60% LGD loses 0.48 percentage points.
+    for (detach, expected_share) in [(0.5, 0.96), (1.0, 0.48)] {
+        let tranche = super_senior_tranche(0.0, detach);
+        let jump = pricer
+            .calculate_jump_to_default(&tranche, &market, as_of)
+            .expect("jump");
+        assert!((jump / tranche.notional.amount() - expected_share).abs() < 1e-12);
+    }
+
+    // All three bands exhaust on exactly the first default. Even the raised
+    // one must retain the full payoff, without subtracting near-equal caps.
+    let first_default = pricer
+        .calculate_expected_loss(&super_senior_tranche(0.0, 0.25), &market)
+        .expect("first-default loss");
+    assert!(first_default > 0.0);
+    let width = 100.0 * 2.0_f64.powi(-44);
+    for attach in [0.0, 0.390625] {
+        let tranche = super_senior_tranche(attach, attach + width);
+        let loss = pricer
+            .calculate_expected_loss(&tranche, &market)
+            .expect("thin loss");
+        assert!((loss - first_default).abs() < 1e-6 * first_default);
+        let jump = pricer
+            .calculate_jump_to_default(&tranche, &market, as_of)
+            .expect("thin jump");
+        assert!((jump / tranche.notional.amount() - 1.0).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn thin_bands_on_a_concentrated_pool_use_the_issuer_default_probability() {
+    // The larger name loses 54% and recovers 36% on default. The smaller
+    // name alone cannot touch either band, regardless of the copula.
+    let index = concentration_test_index(2, 0.9);
+    let pricer = CdsTranchePricer::new();
+    let date = time::macros::date!(2026 - 01 - 01);
+    let expected = 1.0 - (-0.05_f64).exp();
+    for (attach, expected_loss, expected_wd) in [(20.0, expected, 0.0), (75.0, 0.0, expected)] {
+        let tranche = super_senior_tranche(attach, attach + 1e-10);
+        let points = pricer
+            .build_el_wd_curve(&tranche, &index, &[date])
+            .expect("resolved band");
+        assert!((points[0].el_fraction - expected_loss).abs() < 1e-8);
+        assert!((points[0].wd_fraction - expected_wd).abs() < 1e-8);
+    }
+}
+
+#[test]
+fn recovery_does_not_hit_a_lower_band_when_complementary_strikes_round_together() {
+    let market = recovery_market_context(0.97, 1.0);
+    let index = market.get_credit_index("CDX.NA.IG.42").expect("index");
+    let index = index
+        .to_builder()
+        .num_constituents(1)
+        .build()
+        .expect("one name");
+    let tranche = super_senior_tranche(3.0, 3.0_f64.next_up());
+    let pricer = CdsTranchePricer::new();
+    let point = pricer
+        .build_el_wd_curve(&tranche, &index, &[tranche.maturity])
+        .expect("thin band")[0];
+    assert!(point.el_fraction > 0.0);
+    assert_eq!(point.wd_fraction, 0.0);
+}
+
+#[test]
+fn ulp_wide_band_uses_the_same_quoted_width_for_loss_and_jump() {
+    let recovery = 0.5_f64.next_down().next_down();
+    let market = recovery_market_context(recovery, 1.0);
+    let index = market.get_credit_index("CDX.NA.IG.42").expect("index");
+    let one = index
+        .to_builder()
+        .num_constituents(1)
+        .build()
+        .expect("one name");
+    let market = market
+        .insert_credit_index("CDX.NA.IG.42", one)
+        .expect("single-name index");
+    let mut tranche = super_senior_tranche(50.0, 50.0_f64.next_up().next_up());
+    let pricer = CdsTranchePricer::new();
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let index = market.get_credit_index("CDX.NA.IG.42").expect("index");
+    let pd = pricer
+        .get_default_probability(
+            &index,
+            pricer
+                .years_from_base(&index, tranche.maturity)
+                .expect("time"),
+        )
+        .expect("PD");
+    // The name hits 2^-53 of the pool against 2^-46 percentage points of face.
+    let share = 100.0 / 128.0;
+    let jump = pricer
+        .calculate_jump_to_default(&tranche, &market, as_of)
+        .expect("jump");
+    assert!((jump / tranche.notional.amount() - share).abs() < 1e-12);
+    let projected = pricer
+        .build_el_wd_curve(&tranche, &index, &[tranche.maturity])
+        .expect("projection")[0];
+    assert!((projected.el_fraction - pd * share).abs() < 1e-12);
+    assert!((projected.wd_fraction - pd * (1.0 - share)).abs() < 1e-12);
+    tranche
+        .credit_events
+        .push(crate::cds_tranche::TrancheCreditEvent {
+            date: as_of,
+            exited_issuers: Vec::new(),
+            loss: 1.0 - recovery,
+            recovered: recovery,
+        });
+    let realized = tranche.erosion().expect("realized erosion");
+    assert!((realized.prior_loss - share).abs() < 1e-12);
+    assert!((realized.prior_wd - (1.0 - share)).abs() < 1e-12);
+}
+
+#[test]
+fn unresolved_live_strikes_and_different_correlations_are_errors() {
+    let market = sample_market_context();
+    let pricer = CdsTranchePricer::new();
+    let tranche = super_senior_tranche(4.0, 4.0 + 1e-10);
+    let error = pricer
+        .calculate_expected_loss(&tranche, &market)
+        .expect_err("unresolved skew");
+    assert!(
+        error
+            .to_string()
+            .contains("separate base-correlation integrals")
+    );
+
+    // These distinct fractional strikes round to the same surviving-pool
+    // strike after 47 of the 125 equal-weight names exit at par.
+    let mut tranche = super_senior_tranche(4.0, 4.0_f64.next_up());
+    tranche
+        .credit_events
+        .push(crate::cds_tranche::TrancheCreditEvent {
+            date: time::macros::date!(2024 - 12 - 20),
+            exited_issuers: Vec::new(),
+            loss: 0.0,
+            recovered: 0.376,
+        });
+    let error = pricer
+        .calculate_expected_loss(&tranche, &market)
+        .expect_err("collapsed strikes");
+    assert!(
+        error
+            .to_string()
+            .contains("cannot be resolved after loss and recovery")
+    );
+
+    // Addition rounds the gross exit to one, but the remaining 2^-54 of
+    // principal is positive and cannot represent a whole surviving name.
+    tranche.attach_pct = 50.0;
+    tranche.detach_pct = 50.0_f64.next_up();
+    tranche.credit_events[0].loss = 0.5;
+    tranche.credit_events[0].recovered = 0.5_f64.next_down();
+    assert!(pricer.calculate_expected_loss(&tranche, &market).is_err());
+    assert!(
+        pricer
+            .calculate_jump_to_default(&tranche, &market, time::macros::date!(2025 - 01 - 01))
+            .is_err()
+    );
+}
+
+#[test]
+fn thin_tranche_erosion_applies_from_both_ends_on_the_event_date() {
+    let width = 2.0_f64.powi(-40);
+    let start = time::macros::date!(2025 - 01 - 01);
+    let end = time::macros::date!(2025 - 01 - 21);
+    for (attach, detach, loss, recovered) in [
+        (0.0, 100.0 * width, width / 2.0, 0.0),
+        (100.0 - 100.0 * width, 100.0, 0.0, width / 2.0),
+    ] {
+        let mut tranche = super_senior_tranche(attach, detach);
+        tranche
+            .credit_events
+            .push(crate::cds_tranche::TrancheCreditEvent {
+                date: time::macros::date!(2025 - 01 - 10),
+                exited_issuers: Vec::new(),
+                loss,
+                recovered,
+            });
+        let state = tranche.erosion().expect("half eroded");
+        assert!((state.prior_loss - loss / width).abs() < 1e-12);
+        assert!((state.prior_wd - recovered / width).abs() < 1e-12);
+        let accrued = tranche.historical_accrual(start, end).expect("accrued");
+        assert!((accrued - 15.0 / 360.0).abs() < 1e-12);
+        tranche.credit_events[0].loss *= 2.0;
+        tranche.credit_events[0].recovered *= 2.0;
+        assert!(tranche.erosion().expect("eroded").exhausted());
+    }
+}
+
+#[test]
+fn unrepresentable_positive_tranche_is_an_error_instead_of_a_wipeout() {
+    let mut tranche = sample_tranche();
+    tranche.attach_pct = 0.0;
+    tranche.detach_pct = f64::from_bits(1);
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let market = sample_market_context();
+    let pricer = CdsTranchePricer::new();
+    assert!(tranche.validate().is_err());
+    assert!(tranche.clean_quote_accrual(as_of).is_err());
+    assert!(pricer.calculate_expected_loss(&tranche, &market).is_err());
+    assert!(
+        pricer
+            .calculate_jump_to_default(&tranche, &market, as_of)
+            .is_err()
+    );
+}
+
+#[test]
 fn test_thin_tranche_stability() {
     // Test very thin tranches (width < 1%) for numerical stability
     let model = CdsTranchePricer::new();
@@ -2515,7 +2729,9 @@ fn zero_recovery_has_no_senior_writedown() {
         loss: 0.05,
         recovered: 0.0,
     }];
-    let (defaulted, recovered) = pricer.realized_default_state(&seasoned);
+    let state = seasoned.erosion().expect("zero recovery");
+    let defaulted = 1.0 - state.pool_factor;
+    let recovered = state.prior_wd;
     assert!((defaulted - 0.05).abs() < 1e-12, "X must equal L at R=0");
     assert!(recovered.abs() < 1e-15, "G must be zero at R=0");
 }
@@ -2581,7 +2797,6 @@ fn super_senior_premium_falls_as_hazard_rises() {
 /// effective detach erodes to `1 − G`.
 #[test]
 fn seasoned_recovery_writedown_matches_hand_computation() {
-    let pricer = CdsTranchePricer::new();
     let mut tranche = super_senior_tranche(95.0, 100.0);
     tranche.credit_events = vec![crate::cds_tranche::TrancheCreditEvent {
         exited_issuers: Vec::new(),
@@ -2589,19 +2804,20 @@ fn seasoned_recovery_writedown_matches_hand_computation() {
         loss: 0.06,
         recovered: 0.04,
     }];
-    let (defaulted, recovered) = pricer.realized_default_state(&tranche);
+    let eff = tranche.erosion().expect("seasoned structure");
+    let defaulted = 1.0 - eff.pool_factor;
+    let recovered = defaulted - tranche.recognized_loss();
     assert!((defaulted - 0.10).abs() < 1e-12, "loss + recovery = 10%");
     assert!((recovered - 0.04).abs() < 1e-12, "realized recovery = 4%");
 
-    let prior_wd = pricer.calculate_prior_tranche_writedown(&tranche);
+    let prior_wd = eff.prior_wd;
     assert!(
         (prior_wd - 0.80).abs() < 1e-12,
         "writedown fraction must be (0.04 − 0)/0.05 = 0.80, got {prior_wd}"
     );
     // No loss reaches a 95% attachment at L = 6%.
-    assert!(pricer.calculate_prior_tranche_loss(&tranche).abs() < 1e-15);
+    assert!(eff.prior_loss.abs() < 1e-15);
 
-    let eff = pricer.calculate_effective_structure(&tranche);
     assert!((eff.pool_factor - 0.90).abs() < 1e-12, "pool factor 1 − X");
     let expected_detach = ((1.0 - recovered).min(1.0) - 0.06) / 0.90;
     assert!(
@@ -3468,11 +3684,21 @@ fn named_pool_removes_recognized_exits_and_reconciles_their_original_weights() {
         loss: 0.50,
         recovered: 0.40,
     };
-    let pool =
-        super::pool::PreparedPool::new(&pricer, &index, maturity, std::slice::from_ref(&event))
-            .expect("single surviving name");
+    let pool = super::pool::PreparedPool::new(
+        &pricer,
+        &index,
+        maturity,
+        std::slice::from_ref(&event),
+        0.1,
+    )
+    .expect("single surviving name");
     let loss = pool
-        .capped(&pricer, 1.0, 0.3, PoolExposure::Loss)
+        .expectation(
+            &pricer,
+            super::pool::PoolPayoff::Cap(1.0),
+            0.3,
+            PoolExposure::Loss,
+        )
         .expect("live pool loss");
     assert!(
         (loss - (1.0 - (-0.05_f64).exp()) * 0.60).abs() < 1e-7,
@@ -3482,5 +3708,5 @@ fn named_pool_removes_recognized_exits_and_reconciles_their_original_weights() {
         exited_issuers: vec!["NAME-1".into()],
         ..event
     };
-    assert!(super::pool::PreparedPool::new(&pricer, &index, maturity, &[invalid]).is_err());
+    assert!(super::pool::PreparedPool::new(&pricer, &index, maturity, &[invalid], 0.1).is_err());
 }

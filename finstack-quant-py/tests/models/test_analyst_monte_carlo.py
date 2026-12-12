@@ -51,7 +51,7 @@ def test_european_serial_parallel_and_seed_replay_are_identical() -> None:
                 "time_to_expiry": 1.0,
                 "option_type": "call",
             },
-            num_steps=1,
+            time_grid={"type": "uniform", "expiry": 1.0, "num_steps": 1},
         )
         for parallel in (False, True, False)
     ]
@@ -219,8 +219,17 @@ def test_asian_exact_one_fixing_and_geometric_benchmark() -> None:
     vanilla = bs_price(call)
     for convention in ("arithmetic", "geometric"):
         assert asian_option_price(call, 1, convention) == pytest.approx(vanilla, abs=1e-12)
-    european = EuropeanPricer(4096, 17, False).price_gbm(call, num_steps=1)
-    asian = PathDependentPricer(4096, 17, False, False).price_asian(call, num_steps=1)
+    time_grid = {"type": "uniform", "expiry": 1.0, "num_steps": 1}
+    european = EuropeanPricer(4096, 17, False).price_gbm(call, time_grid)
+    asian = PathDependentPricer(4096, 17, False, False).price_asian(
+        call,
+        {
+            "time_grid": time_grid,
+            "averaging": "arithmetic",
+            "fixings": [{"step": 1, "multiplier": 1.0}],
+            "history": [],
+        },
+    )
     # The two payoff reducers sum in different orders, so their sample mean and
     # variance may differ by a few ulps; Money keeps each mean's shortest
     # round-trip text instead of rounding both to 15 significant digits.

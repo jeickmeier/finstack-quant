@@ -287,9 +287,11 @@ plain object/array, and objects get the same unknown-field checks as text;
 No value crosses as a `bigint`: a returned 64-bit Monte Carlo seed is a decimal string,
 in a result and on a pricer handle alike.
 
-**Determinism.** Simulation entry points are seeded; where the seed is optional
-(`models.monteCarlo.priceHeston`) the Rust registry supplies a fixed
-default, so the same seed and path count always reproduce the same estimate.
+**Determinism.** The Rust registry supplies a fixed seed when callers omit
+one, including for `models.monteCarlo.priceHeston`. Reusing the same market,
+model, grid, path count and seed reproduces the estimate. Asian prices and
+likelihood-ratio Greeks also require the same averaging convention, fixing
+rows and observed history.
 
 **Serde strictness.** JSON envelopes deny unknown fields and are versioned
 (`finstack_quant.instrument/1`, `finstack_quant.calibration/1`, …). See

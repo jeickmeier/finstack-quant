@@ -2,6 +2,7 @@
 
 use super::results::{PyLrmGreeks, PyLsmcResult, PyMoneyEstimate};
 use crate::bindings::core::currency::extract_currency;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::py_getters;
 use crate::bindings::models::closed_form::option_market;
 use crate::bindings::pydoc::pydoc;
@@ -39,18 +40,19 @@ impl PyEuropeanPricer {
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "EuropeanPricer.price_gbm")]
-    #[pyo3(signature = (market, num_steps=None, currency=None))]
+    #[pyo3(signature = (market, time_grid, currency=None))]
     fn price_gbm(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
-        num_steps: Option<usize>,
+        time_grid: &Bound<'_, PyAny>,
         currency: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyMoneyEstimate> {
         let market = option_market(market)?;
+        let time_grid = py_to_serde(py, time_grid, "TimeGridSpec")?;
         let ccy = currency.map(extract_currency).transpose()?;
         let pricer = &self.inner;
-        py.detach(|| pricer.price_gbm(&market, num_steps, ccy))
+        py.detach(|| pricer.price_gbm(&market, &time_grid, ccy))
             .map(PyMoneyEstimate::from_inner)
             .map_err(core_to_py)
     }
@@ -110,35 +112,37 @@ impl PyPathDependentPricer {
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.price_asian")]
-    #[pyo3(signature = (market, num_steps=None, currency=None))]
+    #[pyo3(signature = (market, settings, currency=None))]
     fn price_asian(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
-        num_steps: Option<usize>,
+        settings: &Bound<'_, PyAny>,
         currency: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyMoneyEstimate> {
         let market = option_market(market)?;
+        let settings = py_to_serde(py, settings, "AsianMcSettings")?;
         let ccy = currency.map(extract_currency).transpose()?;
         let pricer = &self.inner;
-        py.detach(|| pricer.price_asian(&market, num_steps, ccy))
+        py.detach(|| pricer.price_asian(&market, &settings, ccy))
             .map(PyMoneyEstimate::from_inner)
             .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.price_with_lrm_greeks")]
-    #[pyo3(signature = (market, num_steps=None, currency=None))]
+    #[pyo3(signature = (market, settings, currency=None))]
     fn price_with_lrm_greeks(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
-        num_steps: Option<usize>,
+        settings: &Bound<'_, PyAny>,
         currency: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyLrmGreeks> {
         let market = option_market(market)?;
+        let settings = py_to_serde(py, settings, "AsianMcSettings")?;
         let ccy = currency.map(extract_currency).transpose()?;
         let pricer = &self.inner;
-        py.detach(|| pricer.price_with_lrm_greeks(&market, num_steps, ccy))
+        py.detach(|| pricer.price_with_lrm_greeks(&market, &settings, ccy))
             .map(PyLrmGreeks::from_inner)
             .map_err(core_to_py)
     }

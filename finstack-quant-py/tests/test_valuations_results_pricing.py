@@ -404,6 +404,31 @@ def test_instrument_cashflows_accepts_typed_instrument_and_date() -> None:
     assert envelope.total_pv == pytest.approx(price_instrument(_bond(), _market(), AS_OF).price, abs=0.01)
 
 
+def test_metric_metadata_exposes_price_and_contract_conventions() -> None:
+    quote, cash, vega, futures, charge_off = metric_metadata([
+        "clean_price_pct",
+        "clean_price",
+        "embedded_option_vega",
+        "futures_price",
+        "abs_charge_off",
+    ])
+    assert (quote["unit"], quote["normalization"]) == ("percent", "per_hundred")
+    assert quote["by_instrument"]["bond"]["denominator"] == "initial_face"
+    assert quote["by_instrument"]["structured_credit"]["denominator"] == "current_face"
+    assert (cash["unit"], cash["normalization"]) == ("currency", "amount")
+    assert (vega["unit"], vega["denominator"]) == ("currency", "short_rate_sigma")
+    assert charge_off["unit"] == "percent"
+    assert futures["unit"] == "unknown"
+    assert {key: row["unit"] for key, row in futures["by_instrument"].items()} == {
+        "bond_future": "price_points",
+        "interest_rate_future": "index_points",
+        "equity_future": "price_points",
+        "equity_total_return_future": "index_points",
+        "fx_future": "fx_rate",
+        "commodity_future": "currency_per_unit",
+    }
+
+
 def test_metric_metadata_describes_canonical_keys() -> None:
     keys = [
         "ytm",

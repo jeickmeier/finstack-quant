@@ -282,7 +282,7 @@ fn simulation_rejects_invalid_paths_confidence_exposures_and_loadings() {
 ///
 /// Pool notional is 100, so the path loss fractions are
 /// `[0.00, 0.01, 0.02, 0.05, 0.10]`. At confidence 0.75 the nearest-rank VaR
-/// index is `ceil(0.75 * 5) - 1 = 3`, i.e. the fourth-worst observation.
+/// index is `ceil(0.75 * 5) - 1 = 3`, i.e. the fourth-smallest observation.
 fn tranche_pool() -> PortfolioLossResult {
     PortfolioLossResult::from_losses(vec![0.0, 1.0, 2.0, 5.0, 10.0], 0.75)
         .expect("valid loss distribution")
@@ -371,8 +371,69 @@ fn thin_equity_tranche_below_every_positive_loss_is_fully_written_down() {
 }
 
 #[test]
+fn tranche_counts_compare_loss_amounts_before_rounding() {
+    // 0.03 is just below the exact 3/100, while 0.05 is just above 5/100.
+    let below = PortfolioLossResult::from_losses(vec![0.03], 0.75).expect("valid loss");
+    let equity = below
+        .tranche_loss_statistics(0.0, 3.0, 1.0)
+        .expect("equity");
+    assert_eq!(equity.expected_loss_fraction, 1.0);
+    assert_eq!(equity.prob_full_writedown, 0.0);
+
+    let above = PortfolioLossResult::from_losses(vec![0.05], 0.75).expect("valid loss");
+    let senior = above
+        .tranche_loss_statistics(5.0, 100.0, 1.0)
+        .expect("senior");
+    assert_eq!(senior.prob_attachment_breached, 1.0);
+    // Binary64 0.05 exceeds 1/20 by exactly 1 / (80 * 2^52).
+    assert_eq!(senior.expected_loss_amount, f64::EPSILON / 80.0);
+    assert!(senior.expected_loss_fraction > 0.0);
+
+    let at = PortfolioLossResult::from_losses(vec![3.0, 5.0], 0.75).expect("valid losses");
+    let mezzanine = at
+        .tranche_loss_statistics(3.0, 5.0, 100.0)
+        .expect("mezzanine");
+    assert_eq!(mezzanine.prob_attachment_breached, 0.5);
+    assert_eq!(mezzanine.prob_full_writedown, 0.5);
+}
+
+#[test]
+fn tranche_es_weights_the_partial_loss_at_the_tail_boundary() {
+    let pool =
+        PortfolioLossResult::from_losses(vec![0.0, 1.0, 3.0, 10.0], 0.625).expect("valid losses");
+    let tranche = pool
+        .tranche_loss_statistics(2.0, 6.0, 100.0)
+        .expect("mezzanine");
+    // Payoffs are 0, 0, 1, 4. The worst 1.5 paths average (4 + 0.5) / 1.5.
+    assert_eq!(tranche.expected_loss_amount, 1.25);
+    assert_eq!(tranche.var_amount, 1.0);
+    assert_eq!(tranche.expected_shortfall_amount, 3.0);
+    assert_eq!(tranche.expected_shortfall_fraction, 0.75);
+}
+
+#[test]
+fn tranche_notional_preserves_thin_width_and_large_pool() {
+    let result = PortfolioLossResult::from_losses(vec![50.0, 51.0], 0.75).expect("valid losses");
+    let thin = result
+        .tranche_loss_statistics(50.0, 50.0_f64.next_up(), 100.0)
+        .expect("thin");
+    assert_eq!(thin.tranche_notional, 50.0_f64.next_up() - 50.0);
+    assert_eq!(thin.expected_loss_fraction, 0.5);
+    let whole = result
+        .tranche_loss_statistics(0.0, 100.0, f64::MAX)
+        .expect("large pool");
+    assert_eq!(whole.tranche_notional, f64::MAX);
+    assert_eq!(whole.expected_loss_amount, 50.5);
+}
+
+#[test]
 fn tranche_statistics_reject_invalid_boundaries_and_pool_notional() {
     let pool = tranche_pool();
+    assert!(
+        pool.tranche_loss_statistics(0.0, 3.0, 10.0_f64.next_down())
+            .is_err()
+    );
+    assert!(pool.tranche_loss_statistics(0.0, 3.0, 10.0).is_ok());
 
     // attachment >= detachment
     assert!(pool.tranche_loss_statistics(10.0, 10.0, 100.0).is_err());

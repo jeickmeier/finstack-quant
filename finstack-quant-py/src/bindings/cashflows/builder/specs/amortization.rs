@@ -7,7 +7,7 @@ use finstack_quant_cashflows::builder::{AmortizationSpec, LevelPaymentResetPolic
 use pyo3::prelude::*;
 
 use crate::bindings::core::currency::extract_currency;
-use crate::bindings::core::money::PyMoney;
+use crate::bindings::core::money::{PyMoney, decimal_to_py, extract_exact_decimal};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::parse_label;
 use crate::bindings::repr_support::enum_repr_from_serde as enum_repr;
@@ -34,6 +34,13 @@ wire_methods!(
     "AmortizationSpec",
     module = "finstack_quant.cashflows.builder._specs.amortization"
 );
+
+fn exact_fraction(value: &Bound<'_, PyAny>) -> PyResult<rust_decimal::Decimal> {
+    extract_exact_decimal(
+        value,
+        "fraction must be a decimal.Decimal, int or decimal string",
+    )
+}
 
 #[pymethods]
 impl PyAmortizationSpec {
@@ -66,20 +73,22 @@ impl PyAmortizationSpec {
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.percent_of_original_per_period")]
     #[staticmethod]
-    #[pyo3(text_signature = "(pct)")]
-    fn percent_of_original_per_period(pct: f64) -> Self {
-        Self {
-            inner: AmortizationSpec::PercentOfOriginalPerPeriod { pct },
-        }
+    #[pyo3(text_signature = "(fraction)")]
+    fn percent_of_original_per_period(fraction: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(Self {
+            inner: AmortizationSpec::percent_of_original_per_period(exact_fraction(fraction)?)
+                .map_err(core_to_py)?,
+        })
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.percent_of_remaining_per_period")]
     #[staticmethod]
-    #[pyo3(text_signature = "(pct)")]
-    fn percent_of_remaining_per_period(pct: f64) -> Self {
-        Self {
-            inner: AmortizationSpec::PercentOfRemainingPerPeriod { pct },
-        }
+    #[pyo3(text_signature = "(fraction)")]
+    fn percent_of_remaining_per_period(fraction: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(Self {
+            inner: AmortizationSpec::percent_of_remaining_per_period(exact_fraction(fraction)?)
+                .map_err(core_to_py)?,
+        })
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.linear_between")]
@@ -161,6 +170,11 @@ impl PyAmortizationSpec {
 serde_repr!(PyAmortizationSpec, "AmortizationSpec", enum_fields);
 
 py_py_getters!(PyAmortizationSpec("AmortizationSpec", module = "finstack_quant.cashflows.builder._specs.amortization") |s, py, 'py| {
+    fraction -> PyResult<Option<Bound<'py, PyAny>>> = match s.inner {
+        AmortizationSpec::PercentOfOriginalPerPeriod { fraction }
+        | AmortizationSpec::PercentOfRemainingPerPeriod { fraction } => decimal_to_py(py, fraction).map(Some),
+        _ => Ok(None),
+    };
     schedule -> PyResult<Option<DateMoneyRows<'py>>> = match &s.inner {
         AmortizationSpec::StepRemaining { schedule } => date_money_to_py(py, schedule).map(Some),
         _ => Ok(None),
@@ -187,12 +201,6 @@ py_getters!(PyAmortizationSpec("AmortizationSpec", module = "finstack_quant.cash
         | AmortizationSpec::WeightedSchedule { final_notional, .. } => {
             final_notional.map(PyMoney::from_inner)
         }
-        _ => None,
-    };
-
-    pct -> Option<f64> = match s.inner {
-        AmortizationSpec::PercentOfOriginalPerPeriod { pct }
-        | AmortizationSpec::PercentOfRemainingPerPeriod { pct } => Some(pct),
         _ => None,
     };
 

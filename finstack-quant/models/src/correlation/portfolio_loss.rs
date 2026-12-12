@@ -3,8 +3,8 @@
 //! Losses are positive amounts:
 //! `loss = Σ 1{default_i} × notional_i × LGD_i`.
 //! VaR uses the nearest-rank empirical loss quantile at `confidence`, with
-//! index `ceil(confidence × num_paths) - 1`. Expected shortfall is the mean
-//! of that VaR observation and every worse loss.
+//! index `ceil(confidence × num_paths) - 1`. Expected shortfall averages the
+//! worst `1 - confidence` mass with fractional weight at the boundary.
 
 use std::collections::HashSet;
 
@@ -12,10 +12,16 @@ use super::{Copula, CopulaSpec, RecoveryModel, RecoverySpec};
 use crate::invalid_input;
 use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::traits::RandomStream;
-use finstack_quant_core::math::stats::empirical_upper_tail_mean;
+use finstack_quant_core::math::stats::{
+    empirical_upper_tail_mean,
+    exact::{rational, rational_to_f64, sum},
+};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::types::TrancheInterval;
 use finstack_quant_core::validation::{validate_f64_non_negative, validate_f64_unit_interval};
 use finstack_quant_core::{Error, Result};
+use num_rational::BigRational;
+use num_traits::{ToPrimitive, Zero};
 
 /// Maximum number of paths accepted by the portfolio-loss simulation.
 ///
@@ -152,7 +158,7 @@ pub struct TrancheLossStatistics {
     pub attachment: f64,
     /// Tranche detachment point as a fraction of pool notional, in `(0, 1]`.
     pub detachment: f64,
-    /// Tranche notional `(detachment - attachment) * pool_notional`.
+    /// Original pool amount times the exact percentage-point width divided by 100.
     pub tranche_notional: f64,
     /// Mean tranche loss as a fraction of tranche notional, in `[0, 1]`.
     pub expected_loss_fraction: f64,
@@ -166,9 +172,9 @@ pub struct TrancheLossStatistics {
     pub expected_shortfall_fraction: f64,
     /// Probability-weighted mean tranche loss amount in the worst confidence tail.
     pub expected_shortfall_amount: f64,
-    /// Share of paths whose pool loss fraction strictly exceeds `attachment`.
+    /// Share of paths whose loss strictly exceeds the exact attachment amount.
     pub prob_attachment_breached: f64,
-    /// Share of paths whose pool loss fraction reaches or exceeds `detachment`.
+    /// Share of paths whose loss reaches or exceeds the exact detachment amount.
     pub prob_full_writedown: f64,
 }
 
@@ -293,40 +299,9 @@ impl PortfolioLossResult {
     ///   ES averages the worst `1 - confidence` probability mass, with fractional
     ///   weight on the boundary observation when necessary.
     pub fn from_losses(losses: Vec<f64>, confidence: f64) -> Result<Self> {
-        finstack_quant_core::validation::validate_f64_open_unit_interval(
-            confidence,
-            "portfolio loss confidence",
-        )?;
-        if losses.is_empty() {
-            return Err(invalid_input(
-                "portfolio loss distribution must not be empty",
-            ));
-        }
-        if let Some((index, loss)) = losses
-            .iter()
-            .copied()
-            .enumerate()
-            .find(|(_, loss)| !loss.is_finite() || *loss < 0.0)
-        {
-            return Err(invalid_input(format!(
-                "portfolio loss at index {index} must be finite and non-negative, got {loss}"
-            )));
-        }
-
+        let sorted = sorted_losses(&losses, confidence)?;
         let expected_loss = scaled_mean(&losses, "expected loss")?;
-        let mut sorted = Vec::new();
-        sorted.try_reserve_exact(losses.len()).map_err(|error| {
-            Error::Internal(format!(
-                "could not reserve {} losses for tail-statistic sorting: {error}",
-                losses.len()
-            ))
-        })?;
-        sorted.extend_from_slice(&losses);
-        sorted.sort_unstable_by(f64::total_cmp);
-        let var_index = ((confidence * sorted.len() as f64).ceil() as usize)
-            .saturating_sub(1)
-            .min(sorted.len() - 1);
-        let var = sorted[var_index];
+        let var = sorted[var_index(sorted.len(), confidence)];
         let expected_shortfall = empirical_upper_tail_mean(&sorted, 1.0 - confidence)?;
         if !var.is_finite() || !expected_loss.is_finite() || !expected_shortfall.is_finite() {
             return Err(invalid_input("portfolio loss statistics must be finite"));
@@ -341,47 +316,32 @@ impl PortfolioLossResult {
         })
     }
 
-    /// Tranche loss statistics for an attachment/detachment pair over this
-    /// simulated pool loss distribution.
+    /// Allocate portfolio losses to a static tranche and summarize at this
+    /// result's confidence using the portfolio's nearest-rank VaR and weighted ES.
     ///
-    /// Each path's pool loss is converted to a pool loss fraction
-    /// `L = loss / pool_notional` and mapped through the standard tranche loss
-    /// function
-    ///
-    /// ```text
-    /// tranche_loss_fraction(L) = clamp(L - A, 0, D - A) / (D - A)
-    /// ```
-    ///
-    /// so the tranche absorbs nothing until the pool loss breaches `A` and is
-    /// fully written down once it reaches `D`. Expected loss, VaR, and expected
-    /// shortfall are then aggregated from that per-path fraction distribution
-    /// using the same loss-positive nearest-rank VaR and probability-weighted ES as
-    /// [`PortfolioLossResult::from_losses`], evaluated at this result's own
-    /// [`Self::confidence`].
-    ///
-    /// # Units
-    ///
-    /// `attachment` and `detachment` are **fractions of pool notional in
-    /// `[0, 1]`** — a 0–3% equity tranche is `(0.0, 0.03)`, not `(0.0, 3.0)`.
-    /// This deliberately differs from
-    /// Valuation-instrument tranche allocation may use percentage attachment
-    /// points; that product-specific convention is intentionally not reused here.
+    /// A 0–3% equity tranche takes `(0.0, 3.0)` and returns attachment and
+    /// detachment fractions `(0.0, 0.03)`. For each loss `L`, the tranche
+    /// absorbs `clamp(L - A, 0, D - A)` in amount units. The exact thresholds
+    /// are `A = pool_notional * attach_pct / 100` and
+    /// `D = pool_notional * detach_pct / 100`. A breach requires `L > A`
+    /// and a full writedown requires `L >= D`, even if a displayed fraction
+    /// rounds to zero or one.
     ///
     /// # Errors
     ///
-    /// Returns `Error::Validation` when `attachment` or `detachment` is outside
-    /// `[0, 1]`, when `attachment >= detachment`, when `pool_notional` is not
-    /// finite and strictly positive, or when a derived tranche statistic is not
-    /// finite.
+    /// Returns a validation error for invalid or indistinguishable boundaries,
+    /// an invalid pool or sample, or any loss outside `[0, pool_notional]`.
+    /// Returns a computation error when a nonzero output is unrepresentable
+    /// or the sorting workspace cannot be allocated.
     ///
     /// # Arguments
     ///
-    /// * `attach_pct` - Lower tranche boundary in percentage points of pool notional;
-    ///   losses below this point are absorbed by more junior tranches.
-    /// * `detach_pct` - Upper tranche boundary in percentage points of pool notional;
-    ///   losses above this point are absorbed by more senior tranches.
-    /// * `pool_notional` - Total pool notional in the same scalar unit as the
-    ///   simulated losses; used to convert path losses to loss fractions.
+    /// * `attach_pct` - Lower boundary in percentage points of original pool
+    ///   notional in `[0, 100)`. Junior tranches absorb losses up to this point.
+    /// * `detach_pct` - Upper boundary in percentage points, strictly above
+    ///   `attach_pct` and at most 100. Losses above this point are senior.
+    /// * `pool_notional` - Finite positive original pool amount in the same
+    ///   unit as every loss in this sample.
     ///
     /// # Returns
     ///
@@ -401,74 +361,128 @@ impl PortfolioLossResult {
         detach_pct: f64,
         pool_notional: f64,
     ) -> Result<TrancheLossStatistics> {
-        if !(0.0..=100.0).contains(&attach_pct) || !(0.0..=100.0).contains(&detach_pct) {
-            return Err(invalid_input(
-                "tranche boundaries must be percentages in [0, 100]",
-            ));
-        }
-        if attach_pct >= detach_pct {
-            return Err(invalid_input(format!(
-                "tranche attachment must be strictly below detachment, got {attach_pct} >= {detach_pct}"
-            )));
-        }
+        let interval = TrancheInterval::from_percent(attach_pct, detach_pct)?;
         if !pool_notional.is_finite() || pool_notional <= 0.0 {
             return Err(invalid_input(format!(
                 "tranche pool_notional must be finite and strictly positive, got {pool_notional}"
             )));
         }
-
-        let attachment = attach_pct / 100.0;
-        let detachment = detach_pct / 100.0;
-        let width = (detach_pct - attach_pct) / 100.0;
-        if width <= 0.0 || attachment >= detachment {
-            return Err(invalid_input("tranche boundary fractions must be distinct"));
-        }
-        let tranche_notional = width * pool_notional;
-        if !tranche_notional.is_finite() || tranche_notional <= 0.0 {
+        let sorted = sorted_losses(&self.losses, self.confidence)?;
+        let n = sorted.len();
+        if sorted[n - 1] > pool_notional {
             return Err(invalid_input(
-                "derived tranche notional must be finite and positive",
+                "portfolio loss exceeds the supplied pool notional",
             ));
         }
-        let mut fractions = Vec::new();
-        fractions
-            .try_reserve_exact(self.losses.len())
-            .map_err(|error| {
-                Error::Internal(format!(
-                    "could not reserve {} tranche loss fractions: {error}",
-                    self.losses.len()
-                ))
-            })?;
-        let mut breached = 0_usize;
-        let mut written_down = 0_usize;
-        for loss in &self.losses {
-            let pool_fraction = loss / pool_notional;
-            if pool_fraction > attachment {
-                breached += 1;
-            }
-            if pool_fraction >= detachment {
-                written_down += 1;
-                fractions.push(1.0);
-            } else {
-                fractions.push((pool_fraction - attachment).clamp(0.0, width) / width);
-            }
-        }
 
-        let path_count = self.losses.len() as f64;
-        let aggregated = Self::from_losses(fractions, self.confidence)?;
+        let point = rational(pool_notional)? / rational(100.0)?;
+        let lower = &point * rational(interval.attachment_pct())?;
+        let upper = &point * rational(interval.detachment_pct())?;
+        let width = &upper - &lower;
+        let tranche_notional = rational_to_f64(&width)?;
+
+        // The payoff is monotone. Between these two cuts the tranche pays
+        // L - A, so one exact slice sum suffices for any set of whole paths.
+        let first_loss = first_tranche_hit(&sorted, &lower, false)?;
+        let first_full = first_tranche_hit(&sorted, &upper, true)?;
+        let sum_from = |start: usize| -> Result<BigRational> {
+            let partial = &sorted[start.clamp(first_loss, first_full)..first_full];
+            let full_count = n - start.max(first_full);
+            Ok(sum(partial)? - &lower * rational(partial.len() as f64)?
+                + &width * rational(full_count as f64)?)
+        };
+        let payoff = |index: usize| -> Result<BigRational> {
+            Ok((rational(sorted[index])? - &lower).clamp(BigRational::zero(), width.clone()))
+        };
+        let count = rational(n as f64)?;
+        let mean = sum_from(0)? / &count;
+        let var = payoff(var_index(n, self.confidence))?;
+
+        // Match empirical_upper_tail_mean's binary64 tail probability,
+        // applying the fractional boundary weight before amount rounding.
+        let mass = rational(1.0 - self.confidence)? * count;
+        let whole = mass
+            .to_integer()
+            .to_usize()
+            .ok_or_else(|| Error::Internal("tranche tail count is out of range".into()))?;
+        let start = n - whole;
+        let mut tail = sum_from(start)?;
+        if !mass.is_integer() {
+            tail += mass.fract() * payoff(start - 1)?;
+        }
+        let es = tail / mass;
+
         Ok(TrancheLossStatistics {
-            attachment,
-            detachment,
+            attachment: interval.attachment(),
+            detachment: interval.detachment(),
             tranche_notional,
-            expected_loss_fraction: aggregated.expected_loss,
-            expected_loss_amount: aggregated.expected_loss * tranche_notional,
-            var_fraction: aggregated.var,
-            var_amount: aggregated.var * tranche_notional,
-            expected_shortfall_fraction: aggregated.expected_shortfall,
-            expected_shortfall_amount: aggregated.expected_shortfall * tranche_notional,
-            prob_attachment_breached: breached as f64 / path_count,
-            prob_full_writedown: written_down as f64 / path_count,
+            expected_loss_fraction: rational_to_f64(&(&mean / &width))?,
+            expected_loss_amount: rational_to_f64(&mean)?,
+            var_fraction: rational_to_f64(&(&var / &width))?,
+            var_amount: rational_to_f64(&var)?,
+            expected_shortfall_fraction: rational_to_f64(&(&es / &width))?,
+            expected_shortfall_amount: rational_to_f64(&es)?,
+            prob_attachment_breached: (n - first_loss) as f64 / n as f64,
+            prob_full_writedown: (n - first_full) as f64 / n as f64,
         })
     }
+}
+
+// Only a loss equal to the rounded threshold needs an exact comparison.
+// This also handles a positive attachment smaller than one binary64 unit.
+fn first_tranche_hit(sorted: &[f64], threshold: &BigRational, inclusive: bool) -> Result<usize> {
+    let rounded = threshold
+        .to_f64()
+        .ok_or_else(|| Error::Internal("tranche amount boundary is out of range".into()))?;
+    let at_boundary = rational(rounded)?;
+    let hits = if inclusive {
+        &at_boundary >= threshold
+    } else {
+        &at_boundary > threshold
+    };
+    Ok(if hits {
+        sorted.partition_point(|&loss| loss < rounded)
+    } else {
+        sorted.partition_point(|&loss| loss <= rounded)
+    })
+}
+
+fn var_index(count: usize, confidence: f64) -> usize {
+    ((confidence * count as f64).ceil() as usize)
+        .saturating_sub(1)
+        .min(count - 1)
+}
+
+fn sorted_losses(losses: &[f64], confidence: f64) -> Result<Vec<f64>> {
+    finstack_quant_core::validation::validate_f64_open_unit_interval(
+        confidence,
+        "portfolio loss confidence",
+    )?;
+    if losses.is_empty() {
+        return Err(invalid_input(
+            "portfolio loss distribution must not be empty",
+        ));
+    }
+    if let Some((index, loss)) = losses
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|(_, loss)| !loss.is_finite() || *loss < 0.0)
+    {
+        return Err(invalid_input(format!(
+            "portfolio loss at index {index} must be finite and non-negative, got {loss}"
+        )));
+    }
+    let mut sorted = Vec::new();
+    sorted.try_reserve_exact(losses.len()).map_err(|error| {
+        Error::Internal(format!(
+            "could not reserve {} losses for tail-statistic sorting: {error}",
+            losses.len()
+        ))
+    })?;
+    sorted.extend_from_slice(losses);
+    sorted.sort_unstable_by(f64::total_cmp);
+    Ok(sorted)
 }
 
 /// Simulate portfolio losses using deterministic path-indexed Philox streams.
@@ -774,9 +788,9 @@ impl ValidatedSimulation {
                 let contribution = self.notionals[i] * lgd;
                 let next_loss = total_loss + contribution;
                 if !contribution.is_finite() || !next_loss.is_finite() {
-                    return Err(invalid_input(
-                        "portfolio path loss overflowed finite f64 range",
-                    ));
+                    return Err(invalid_input(format!(
+                        "portfolio path loss overflowed finite f64 range at path {path_index}"
+                    )));
                 }
                 total_loss = next_loss;
             }
@@ -970,47 +984,55 @@ mod tests {
 
     #[test]
     fn parallel_fill_reports_the_lowest_failing_path() {
-        let simulate_path = |path_index: usize| {
-            if path_index % 13 == 9 {
-                Err(invalid_input(format!("path {path_index} failed")))
-            } else {
-                Ok(path_index as f64)
-            }
+        // Find the first joint default at unit notional. With maximal
+        // notionals the same paths, and only those paths, must overflow.
+        let name = |id: &str| CreditExposure {
+            id: id.to_owned(),
+            notional: 1.0,
+            default_probability: 0.25,
+            lgd: 1.0,
+            factor_loadings: vec![0.0],
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        let collect_lowest = |losses: &mut [f64]| -> Result<()> {
-            use rayon::prelude::*;
-            let first_error = losses
-                .par_iter_mut()
-                .enumerate()
-                .filter_map(|(path_index, loss)| match simulate_path(path_index) {
-                    Ok(value) => {
-                        *loss = value;
-                        None
-                    }
-                    Err(error) => Some((path_index, error)),
-                })
-                .min_by_key(|(path_index, _)| *path_index);
-            match first_error {
-                Some((_, error)) => Err(error),
-                None => Ok(()),
-            }
+        let mut exposures = [name("a"), name("b")];
+        let config = PortfolioLossConfig {
+            num_paths: 4096,
+            seed: 42,
+            confidence: 0.99,
+            copula: CopulaSpec::Gaussian,
+            recovery_factor_index: None,
         };
-        #[cfg(target_arch = "wasm32")]
-        let collect_lowest = |losses: &mut [f64]| -> Result<()> {
-            for (path_index, loss) in losses.iter_mut().enumerate() {
-                *loss = simulate_path(path_index)?;
-            }
-            Ok(())
-        };
-        for _ in 0..30 {
-            let mut losses = allocate_loss_buffer(4_096).expect("buffer");
-            let error = collect_lowest(&mut losses).expect_err("several paths fail");
+        let reference = simulate_portfolio_loss_serial(&exposures, &config).expect("unit losses");
+        let mut joint_defaults = reference
+            .losses
+            .iter()
+            .enumerate()
+            .filter(|(_, loss)| **loss > 1.0);
+        let (first, _) = joint_defaults.next().expect("first joint default");
+        assert!(joint_defaults.next().is_some());
+        for exposure in &mut exposures {
+            exposure.notional = f64::MAX;
+        }
+        let check = || {
+            let error = simulate_portfolio_loss(&exposures, &config, None)
+                .expect_err("joint defaults overflow");
             assert_eq!(
                 error.to_string(),
-                invalid_input("path 9 failed").to_string()
+                invalid_input(format!(
+                    "portfolio path loss overflowed finite f64 range at path {first}"
+                ))
+                .to_string()
             );
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        for threads in [1, 2, 4] {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .expect("test thread pool")
+                .install(check);
         }
+        #[cfg(target_arch = "wasm32")]
+        check();
     }
 
     #[test]

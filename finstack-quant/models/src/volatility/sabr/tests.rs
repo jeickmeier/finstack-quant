@@ -346,7 +346,7 @@ fn test_sabr_atm_stability() {
 }
 
 #[test]
-fn test_sabr_auto_shift_calibration() {
+fn explicit_normal_shift_allows_cross_zero_additive_dynamics() {
     let forward = -0.002; // Negative forward
     let strikes = vec![-0.005, -0.002, 0.0, 0.002, 0.005];
     let reference = SabrParameters::normal(0.01, 0.5, -0.2).expect("valid parameters");
@@ -363,7 +363,8 @@ fn test_sabr_auto_shift_calibration() {
 
     let calibrator = SabrCalibrator::new().with_tolerance(1e-6);
     let params = calibrator
-        .with_shift(SabrShift::Auto)
+        .with_shift(Some(-0.001))
+        .unwrap()
         .calibrate(
             forward,
             &strikes,
@@ -376,7 +377,7 @@ fn test_sabr_auto_shift_calibration() {
         .parameters;
 
     assert!(params.is_shifted());
-    assert!(params.shift().expect("Shift should be Some") > 0.0);
+    assert_eq!(params.shift(), Some(-0.001));
 
     for &strike in &strikes {
         let vol = params.implied_vol(forward, strike, time_to_expiry, VolQuoteType::Normal);
@@ -1578,17 +1579,27 @@ fn normal_and_shifted_delta_strikes_follow_active_vol_convention() {
 }
 
 #[test]
-fn sabr_shift_keyword_round_trips_through_from_str_and_display() {
-    assert_eq!("auto".parse::<SabrShift>().expect("auto"), SabrShift::Auto);
-    for bad in ["AUTO", "none", "0.02", ""] {
-        let err = bad
-            .parse::<SabrShift>()
-            .expect_err("only \"auto\" is a keyword");
-        assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
-    }
-    assert_eq!(SabrShift::Auto.to_string(), "auto");
-    assert_eq!(SabrShift::None.to_string(), "none");
-    assert_eq!(SabrShift::Fixed(0.02).to_string(), "0.02");
+fn shifted_black_requires_an_explicit_finite_shift_even_at_zero() {
+    let forward = 0.03;
+    let strikes = [0.025, forward, 0.035];
+    let quotes = SabrSmile::new(
+        SabrParameters::rates_default(),
+        forward,
+        1.0,
+        VolQuoteType::BlackLognormal,
+    )
+    .generate_smile(&strikes)
+    .unwrap();
+    let fit = |shift, quote_type| {
+        SabrCalibrator::new()
+            .with_shift(shift)?
+            .calibrate(forward, &strikes, &quotes, 1.0, 0.5, quote_type)
+    };
+    assert!(fit(None, VolQuoteType::ShiftedBlackLognormal).is_err());
+    assert!(fit(Some(f64::NAN), VolQuoteType::ShiftedBlackLognormal).is_err());
+    assert!(fit(Some(0.0), VolQuoteType::BlackLognormal).is_err());
+    let fit = fit(Some(0.0), VolQuoteType::ShiftedBlackLognormal).unwrap();
+    assert_eq!(fit.parameters.shift(), Some(0.0));
 }
 
 #[test]

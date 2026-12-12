@@ -19,6 +19,7 @@ use finstack_quant_core::market_data::bumps::{
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
+use finstack_quant_core::math::units::DECIMAL_TO_PERCENT;
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxQuery};
 use finstack_quant_core::types::CurveId;
 use std::sync::Arc;
@@ -64,14 +65,14 @@ pub enum FactorBumper {
         /// Scalar price identifier shifted proportionally.
         price_id: String,
         /// Relative shift as a decimal fraction (`0.01` = 1%).
-        bump_pct: f64,
+        bump_fraction: f64,
     },
-    /// Percentage bump to one or more FX pairs.
+    /// Relative bump to one or more FX pairs.
     Fx {
         /// Currency pairs bumped together.
         pairs: Vec<FxPair>,
         /// Relative shift as a decimal fraction (`0.01` = 1%).
-        bump_pct: f64,
+        bump_fraction: f64,
     },
 }
 
@@ -169,16 +170,20 @@ impl FactorBumper {
                 }
                 Ok(bumped)
             }
-            Self::Spot { price_id, bump_pct } => {
-                bump_scalar_price(market, price_id, bump_pct * direction)
-            }
-            Self::Fx { pairs, bump_pct } => {
+            Self::Spot {
+                price_id,
+                bump_fraction,
+            } => bump_scalar_price(market, price_id, bump_fraction * direction),
+            Self::Fx {
+                pairs,
+                bump_fraction,
+            } => {
                 let bumps: Vec<MarketBump> = pairs
                     .iter()
                     .map(|pair| MarketBump::FxPct {
                         base: pair.base,
                         quote: pair.quote,
-                        pct: bump_pct * direction * 100.0,
+                        pct: bump_fraction * direction * DECIMAL_TO_PERCENT,
                         as_of,
                         policy: FxConversionPolicy::CashflowDate,
                     })
@@ -188,12 +193,15 @@ impl FactorBumper {
         }
     }
 
-    /// Reporting-unit step size used to normalize the mixed finite difference.
+    /// Reporting step in basis points for rates and credit, volatility points
+    /// for volatility, or relative percent for spot and FX.
     pub fn bump_size(&self) -> f64 {
         match self {
             Self::ParallelCurve { bump_bp, .. } | Self::CreditQuote { bump_bp, .. } => *bump_bp,
-            Self::VolParallel { bump_abs, .. } => *bump_abs * 100.0,
-            Self::Spot { bump_pct, .. } | Self::Fx { bump_pct, .. } => *bump_pct * 100.0,
+            Self::VolParallel { bump_abs, .. } => *bump_abs * DECIMAL_TO_PERCENT,
+            Self::Spot { bump_fraction, .. } | Self::Fx { bump_fraction, .. } => {
+                *bump_fraction * DECIMAL_TO_PERCENT
+            }
         }
     }
 
@@ -413,7 +421,7 @@ pub fn make_spot_bumper(context: &MetricContext) -> Result<Option<FactorBumper>>
     let defaults = bump_config::resolve(context)?;
     Ok(Some(FactorBumper::Spot {
         price_id: price_id.clone(),
-        bump_pct: defaults.spot_bump_decimal,
+        bump_fraction: defaults.spot_bump_decimal,
     }))
 }
 
@@ -431,7 +439,7 @@ pub fn make_fx_bumper(context: &MetricContext) -> Result<Option<FactorBumper>> {
     let defaults = bump_config::resolve(context)?;
     Ok(Some(FactorBumper::Fx {
         pairs: deps.fx_pairs,
-        bump_pct: defaults.spot_bump_decimal,
+        bump_fraction: defaults.spot_bump_decimal,
     }))
 }
 
@@ -558,6 +566,43 @@ mod tests {
             .row(&[vol])
             .build()
             .expect("surface")
+    }
+
+    #[test]
+    fn spot_and_fx_use_the_same_relative_fraction_and_reporting_scale() {
+        use super::{FxConversionPolicy, FxPair, FxQuery, MarketScalar};
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+        use std::sync::Arc;
+
+        let fx = FxMatrix::new(Arc::new(SimpleFxProvider::new()), None);
+        fx.set_quotes(&[(Currency::EUR, Currency::USD, 1.25)])
+            .unwrap();
+        let market = MarketContext::new()
+            .insert_price("EQ", MarketScalar::unitless(80.0).unwrap())
+            .insert_fx(fx);
+        let spot = FactorBumper::Spot {
+            price_id: "EQ".into(),
+            bump_fraction: 0.025,
+        };
+        let fx = FactorBumper::Fx {
+            pairs: vec![FxPair::new(Currency::EUR, Currency::USD)],
+            bump_fraction: 0.025,
+        };
+        assert_eq!(spot.bump_size(), 2.5);
+        assert_eq!(fx.bump_size(), 2.5);
+        let query = FxQuery::new(
+            Currency::EUR,
+            Currency::USD,
+            Date::MIN,
+            FxConversionPolicy::CashflowDate,
+        );
+        let bumped_spot = spot.bump_market(&market, Date::MIN, 1.0).unwrap();
+        let bumped_fx = fx.bump_market(&market, Date::MIN, 1.0).unwrap();
+        let price = bumped_spot.get_price("EQ").unwrap().get_unitless().unwrap();
+        let quote = bumped_fx.fx_required().unwrap().rate(query).unwrap().rate;
+        assert!((price - 82.0).abs() < 1e-12);
+        assert!((quote - 1.28125).abs() < 1e-12);
     }
 
     #[test]

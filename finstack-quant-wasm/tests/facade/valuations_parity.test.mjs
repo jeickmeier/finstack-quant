@@ -402,9 +402,20 @@ test('CDS tranche parameter constructor validates its wire fields', () => {
     credit_events: [],
   };
   assert.deepEqual(instruments.cdsTrancheParams(fields).credit_events, []);
+  for (const detach_pct of [0.5, 1, 1e-10]) {
+    const params = instruments.cdsTrancheParams({ ...fields, attach_pct: 0, detach_pct });
+    const tranche = instruments.CdsTranche.standard(
+      'CDX-THIN',
+      params,
+      'USD-OIS',
+      'CDX.NA.IG.HAZARD',
+      'pay'
+    );
+    assert.equal(JSON.parse(tranche.toJson()).instrument.spec.detach_pct, detach_pct);
+  }
   assert.throws(
     () => instruments.cdsTrancheParams({ ...fields, attach_pct: 7 }),
-    (error) => error.kind === 'validation' && /attach_pct/.test(error.message)
+    (error) => error.kind === 'validation' && /attachment/.test(error.message)
   );
 });
 
@@ -635,6 +646,35 @@ test('Merton Monte Carlo bond pricing matches Python', () => {
   assert.equal(result.num_paths, merton.num_paths);
   close(result.clean_price_pct, merton.clean_price_pct, LOOSE, 'clean price');
   close(result.expected_loss, merton.expected_loss, LOOSE, 'expected loss');
+  close(result.expected_shortfall_95, merton.expected_shortfall_95, LOOSE, 'tail loss fraction');
+  close(
+    result.path_pv_dispersion_fraction,
+    merton.path_pv_dispersion_fraction,
+    LOOSE,
+    'path dispersion'
+  );
+  const toggle = config.pikSchedule({ uniform: 'toggle' });
+  const bond = instruments.Bond.fromJson(merton.bond);
+  const withoutBenchmark = bond.priceMertonMc(toggle, 0.04, '2024-01-15');
+  assert.equal(withoutBenchmark.expected_loss, null);
+  assert.equal(withoutBenchmark.expected_shortfall_95, null);
+  assert.equal(withoutBenchmark.effective_spread_bp, null);
+  assert.throws(
+    () => toggle.benchmarkPikSchedule({ uniform: 'toggle' }),
+    (error) => error.kind === 'validation'
+  );
+  const malformed = {
+    ...JSON.parse(toggle.toJson()),
+    benchmark_pik_schedule: { uniform: 'toggle' },
+  };
+  assert.throws(
+    () => instruments.MertonMcConfig.fromJson(malformed),
+    (error) => error.kind === 'validation'
+  );
+  const benchmark = toggle.benchmarkPikSchedule('{"uniform":"cash"}');
+  const elected = bond.priceMertonMc(benchmark, 0.04, '2024-01-15');
+  assert.equal(elected.dirty_price_pct, withoutBenchmark.dirty_price_pct);
+  assert.ok(Number.isFinite(elected.expected_shortfall_95));
   close(result.path_statistics.default_rate, merton.default_rate, LOOSE, 'default rate');
   assert.throws(
     () => new instruments.MertonMcConfig(merton.model, 1.5),

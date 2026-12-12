@@ -439,8 +439,8 @@ const cases = {
         ],
       },
     },
-    { percent_of_original_per_period: { pct: 0.05 } },
-    { percent_of_remaining_per_period: { pct: 0.1 } },
+    cashflows.amortizationSpecPercentOfOriginalPerPeriod('0.05'),
+    cashflows.amortizationSpecPercentOfRemainingPerPeriod('0.1'),
     { linear_between: { start: '2025-07-15', end: '2027-01-15' } },
     { custom_principal: { items: [['2026-01-15', usd('250000')]] } },
   ],
@@ -567,6 +567,29 @@ const kind = (expected, pattern) => (error) => {
   assert.match(error.message, pattern);
   return true;
 };
+
+test('per-period amortization uses exact fractions on both input paths', () => {
+  const fraction = '0.1234567890123456789012345678';
+  for (const [variant, construct] of [
+    ['percent_of_original_per_period', cashflows.amortizationSpecPercentOfOriginalPerPeriod],
+    ['percent_of_remaining_per_period', cashflows.amortizationSpecPercentOfRemainingPerPeriod],
+  ]) {
+    for (const value of ['0', fraction, '1']) {
+      assert.deepEqual(construct(value), { [variant]: { fraction: value } });
+    }
+    for (const invalid of [0.05, '5%', '-1e-28', '1e-29', '1.0000000000000000000000000001']) {
+      assert.throws(() => construct(invalid));
+      assert.throws(() =>
+        cashflows.CashFlowSchedule.builder().amortization({ [variant]: { fraction: invalid } })
+      );
+    }
+    for (const payload of [{ pct: 0.05 }, { fraction, pct: 0.05 }]) {
+      assert.throws(() =>
+        cashflows.CashFlowSchedule.builder().amortization({ [variant]: payload })
+      );
+    }
+  }
+});
 
 test('standalone validation and funded balloons use exact principal', () => {
   assert.throws(() => cashflows.notionalPar(-1, 'USD'), kind('validation', /non-negative/));

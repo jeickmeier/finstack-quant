@@ -179,10 +179,16 @@
    extrapolation beyond the finite sample or generator resolution.
    [Rockafellar and Uryasev](../../../REFERENCES.md#rockafellarUryasevGeneralLoss).
 
-9. **Compute static tranche summaries from the same path sample.** Require
-   explicitly supplied same-unit `P>0` and finite fractions
-   `0<=A<D<=1`. Reject any sample loss outside `[0,P]` for this
-   operation. Let `N_tr=P(D−A)` be the original tranche notional. The
+9. **Compute static tranche summaries from the same path sample.**
+   **Amended 2026-12-12.** Supply a finite same-unit pool amount `P>0`
+   and finite percentage points `0<=attach_pct<detach_pct<=100` in Rust,
+   Python and WASM. A 0–3% equity tranche takes `(0.0, 3.0)` and returns
+   fraction fields `attachment=0.0` and `detachment=0.03`. A literal
+   `0.03` input means 0.03%. Define `A=attach_pct/100` and
+   `D=detach_pct/100` before rounding. Reject any sample loss outside
+   `[0,P]` for this operation and any interval whose reported fractions
+   cannot preserve distinct boundaries or a positive strike and width.
+   Let `N_tr=P(detach_pct−attach_pct)/100` be the original tranche notional. The
    path amount is `min(max(L−PA,0),N_tr)`, and the path fraction is
    that amount divided by `N_tr`. Compare the represented loss against
    the exact products `PA` and `PD` for the clipping cases and
@@ -194,8 +200,8 @@
    tranche notional and required positive outputs. Aggregate amounts
    and fractions from the same underlying payoff at the portfolio
    result's confidence and divide each event count by `N`. No implicit
-   rescaling of the pool, fallback notional, product settlement rule
-   or percentage-point interpretation.
+   unit inference, rescaling of the pool, fallback notional or product
+   settlement rule.
 
 10. **Keep one Rust authority and the existing host routes.** Retain one
     checked simulator, one checked constructor for supplied losses,
@@ -239,7 +245,7 @@ Nonnegative finite exposure notional, probability/LGD in [0,1], unique trimmed I
 1. Each path uses Philox(seed,path index), one shared Student-t mixing draw where selected and independent standard-normal systematic factors. For name i form normalized loading dot product, rho=loading squared norm, add idiosyncratic copula shock, and default when latent≤marginal threshold.
 2. Loss sums notional×LGD for defaulted names. Without a recovery model use exposure LGD; with it sample recovery using normalized systematic projection (or first factor for zero loading) and an independent recovery normal when needed. Recovery shocks are drawn consistently for every name before checking default.
 3. Correlated recovery is sigmoid(logit(m)+[vol/(m(1−m))]×[corr×Z+√(1−corr²)ε]). Endpoints/zero volatility are deterministic. The supplied mean parameter is the zero-shock center; actual expectation is numerically integrated and cached. Conditional expectation integrates residual normal risk. Adaptive Simpson uses tolerance 1e−12/depth24 with a normal correction on [0,10] for small scaled variance and a logistic-density transformation on [0,36] for large variance.
-4. Loss mean uses scaled compensated summation. VaR uses the ascending order statistic ceil(confidence×N)−1 after rounded multiplication. ES uses a separately rounded (1−confidence)×N upper-tail mass, including fractional weight on the boundary observation, and caps its normalized result at one. Tranche losses clip `(loss/poolNotional−A)` to [0,D−A] and divide by width; attachment breach uses >A and full writedown ≥D after the initial pool-fraction division.
+4. Loss mean uses scaled compensated summation. VaR uses the ascending order statistic ceil(confidence×N)−1 after rounded multiplication. ES uses the supplied binary64 tail probability `1−confidence`, including fractional weight on the boundary observation. Static tranche allocation compares losses against exact percentage-derived amounts. It aggregates partial losses and full writedowns before rounding the reported amounts and fractions.
 5. Native parallel paths preserve deterministic indexed streams and report the lowest-index failure; WASM fills serially. Recovery draws are interleaved with name default draws. Deserialization rebuilds and exactly compares carried aggregate statistics, while Rust result fields are public.
 
 ### Selection and controls
@@ -248,7 +254,7 @@ Caller supplies copula, path count, seed, confidence, factor loadings and option
 
 ### Conventions
 
-Exposure losses are money amounts in a common external unit; portfolio tranche A/D are fractions, unlike CDS tranche percent inputs. Positive recovery correlation lowers recovery in adverse negative systematic states; logistic-normal volatility parameter is a local scale, not exact output standard deviation.
+Exposure losses are money amounts in a common external unit. Portfolio tranche inputs use percentage points of the original pool and the returned boundaries use fractions. Positive recovery correlation lowers recovery in adverse negative systematic states. Logistic-normal volatility is a local scale.
 
 ### Limitations, failure and fallback
 

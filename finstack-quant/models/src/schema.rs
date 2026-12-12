@@ -11,12 +11,10 @@
 
 use finstack_quant_core::schema::SchemaArtifact;
 
-use crate::closed_form::{
-    BsGreeks, ForwardGreeks, HestonFourierSettings, OptionCalculation, OptionCalculationResult,
-};
+use crate::closed_form::{BsGreeks, ForwardGreeks, OptionCalculation, OptionCalculationResult};
 use crate::monte_carlo::pricer::lsmc::LsmcResult;
 use crate::monte_carlo::simulate::{
-    FbmSpec, PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec,
+    FbmSpec, PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec, TimeGridSpec,
 };
 use crate::types::{ExerciseStyle, OptionContractParams, OptionMarketParams, OptionType};
 use crate::{
@@ -79,6 +77,7 @@ use crate::{
     monte_carlo::payoff::asian::AveragingMethod,
     monte_carlo::pricer::basis::BasisKind,
     monte_carlo::pricer::heston::HestonMcSettings,
+    monte_carlo::pricer::path_dependent::AsianMcSettings,
     monte_carlo::process::brownian::BrownianParams,
     monte_carlo::process::cheyette_rough::CheyetteRoughVolParams,
     monte_carlo::process::cir::CirParams,
@@ -159,6 +158,13 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "arbitrage_report",
         Output,
         "Aggregated arbitrage report for a volatility surface."
+    ),
+    finstack_quant_core::schema_artifact!(
+        AsianMcSettings,
+        "models",
+        "asian_mc_settings",
+        Input,
+        "Simulation grid, averaging rule, future rows and observed levels for Asian pricing and Greeks."
     ),
     finstack_quant_core::schema_artifact!(
         AveragingMethod,
@@ -355,13 +361,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "heston_mc_settings",
         Input,
         "Monte Carlo run settings of the Heston European pricer."
-    ),
-    finstack_quant_core::schema_artifact!(
-        HestonFourierSettings,
-        "models",
-        "heston_fourier_settings",
-        Input,
-        "Numerical settings for Heston Fourier integration."
     ),
     finstack_quant_core::schema_artifact!(
         HestonParams,
@@ -754,6 +753,13 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "toggle_exercise_model",
         Input,
         "Toggle exercise model for PIK/cash decision."
+    ),
+    finstack_quant_core::schema_artifact!(
+        TimeGridSpec,
+        "models",
+        "time_grid_spec",
+        Input,
+        "Explicit uniform grid or ordered model times for Monte Carlo simulation and pricing."
     ),
     finstack_quant_core::schema_artifact!(
         TradeParams,

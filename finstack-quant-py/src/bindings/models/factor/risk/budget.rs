@@ -109,15 +109,15 @@ tabular_methods!(
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "evaluate_risk_budget")]
 #[pyfunction]
-#[pyo3(signature = (position_ids, actual_var, target_var_pct, portfolio_var, utilization_threshold = finstack_quant_factor::risk::DEFAULT_UTILIZATION_THRESHOLD))]
+#[pyo3(signature = (position_ids, actual_var, target_var_share, portfolio_var, utilization_threshold = finstack_quant_factor::risk::DEFAULT_UTILIZATION_THRESHOLD))]
 #[pyo3(
-    text_signature = "(position_ids, actual_var, target_var_pct, portfolio_var, utilization_threshold=1.2)"
+    text_signature = "(position_ids, actual_var, target_var_share, portfolio_var, utilization_threshold=1.2)"
 )]
 pub(super) fn evaluate_risk_budget(
     py: Python<'_>,
     position_ids: Vec<String>,
     actual_var: Vec<f64>,
-    target_var_pct: Vec<f64>,
+    target_var_share: Vec<f64>,
     portfolio_var: f64,
     utilization_threshold: f64,
 ) -> PyResult<PyRiskBudgetResult> {
@@ -126,7 +126,7 @@ pub(super) fn evaluate_risk_budget(
             model_risk::evaluate_risk_budget(
                 position_ids,
                 &actual_var,
-                &target_var_pct,
+                &target_var_share,
                 portfolio_var,
                 utilization_threshold,
             )
@@ -138,15 +138,15 @@ pub(super) fn evaluate_risk_budget(
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "evaluate_risk_budget_from_decomposition")]
 #[pyfunction]
-#[pyo3(signature = (decomp, target_var_pct, utilization_threshold = None))]
+#[pyo3(signature = (decomp, target_var_share, utilization_threshold = None))]
 pub(super) fn evaluate_risk_budget_from_decomposition(
     decomp: &PyPositionRiskDecomposition,
-    target_var_pct: Vec<f64>,
+    target_var_share: Vec<f64>,
     utilization_threshold: Option<f64>,
 ) -> PyResult<PyRiskBudgetResult> {
     model_risk::evaluate_risk_budget_from_decomposition(
         &decomp.inner,
-        &target_var_pct,
+        &target_var_share,
         utilization_threshold,
     )
     .map(PyRiskBudgetResult::from_inner)

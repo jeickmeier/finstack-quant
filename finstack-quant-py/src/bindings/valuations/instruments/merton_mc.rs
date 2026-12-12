@@ -266,15 +266,15 @@ crate::bindings::macros::py_getters!(PyMertonMcResult("MertonMcResult", module =
 
     dirty_price_pct -> f64 = s.inner.dirty_price_pct;
 
-    expected_loss -> f64 = s.inner.expected_loss;
+    expected_loss -> Option<f64> = s.inner.expected_loss;
 
-    unexpected_loss -> f64 = s.inner.unexpected_loss;
+    path_pv_dispersion_fraction -> f64 = s.inner.path_pv_dispersion_fraction;
 
-    expected_shortfall_95 -> f64 = s.inner.expected_shortfall_95;
+    expected_shortfall_95 -> Option<f64> = s.inner.expected_shortfall_95;
 
     average_pik_fraction -> f64 = s.inner.average_pik_fraction;
 
-    effective_spread_bp -> f64 = s.inner.effective_spread_bp;
+    effective_spread_bp -> Option<f64> = s.inner.effective_spread_bp;
 
     path_statistics -> PyPathStatistics =
         PyPathStatistics::from_inner(s.inner.path_statistics.clone());
@@ -389,6 +389,18 @@ impl PyMertonMcConfig {
         Self {
             inner: self.inner.clone().pik_schedule(s.inner.clone()),
         }
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcConfig.benchmark_pik_schedule")]
+    #[pyo3(text_signature = "($self, schedule)")]
+    fn benchmark_pik_schedule(&self, schedule: PyRef<'_, PyPikSchedule>) -> PyResult<Self> {
+        Ok(Self {
+            inner: self
+                .inner
+                .clone()
+                .benchmark_pik_schedule(schedule.inner.clone())
+                .map_err(core_to_py)?,
+        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcConfig.steps_per_year")]

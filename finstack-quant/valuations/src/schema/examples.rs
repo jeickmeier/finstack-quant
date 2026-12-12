@@ -580,7 +580,7 @@ pub(super) fn merton_mc_result() -> Result<Vec<Value>> {
             "clean_price_pct": 94.8,
             "dirty_price_pct": 96.1,
             "expected_loss": 0.031,
-            "unexpected_loss": 0.094,
+            "path_pv_dispersion_fraction": 0.094,
             "expected_shortfall_95": 0.41,
             "average_pik_fraction": 0.22,
             "effective_spread_bp": 485.0,

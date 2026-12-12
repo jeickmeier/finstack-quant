@@ -548,10 +548,11 @@ fn higher_default_rate_implies_higher_expected_loss() {
             .expect("risky ok");
 
     assert!(
-        result_risky.expected_loss > result_safe.expected_loss,
+        result_risky.expected_loss.expect("deterministic benchmark")
+            > result_safe.expected_loss.expect("deterministic benchmark"),
         "Risky expected loss ({}) should exceed safe ({})",
-        result_risky.expected_loss,
-        result_safe.expected_loss,
+        result_risky.expected_loss.expect("deterministic benchmark"),
+        result_safe.expected_loss.expect("deterministic benchmark"),
     );
 
     // Riskier bond should have a lower price
@@ -625,9 +626,10 @@ fn longer_maturity_increases_expected_loss() {
     );
 
     assert!(
-        result_10y.expected_loss > result_2y.expected_loss,
+        result_10y.expected_loss.expect("deterministic benchmark")
+            > result_2y.expected_loss.expect("deterministic benchmark"),
         "10Y expected loss ({}) should exceed 2Y ({})",
-        result_10y.expected_loss,
-        result_2y.expected_loss,
+        result_10y.expected_loss.expect("deterministic benchmark"),
+        result_2y.expected_loss.expect("deterministic benchmark"),
     );
 }

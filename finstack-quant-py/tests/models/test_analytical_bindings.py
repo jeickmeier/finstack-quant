@@ -256,7 +256,7 @@ def test_sabr_unshifted_positive_rates_fit() -> None:
     assert fitted.alpha > 0.0
 
 
-def test_sabr_auto_shift_negative_rates_uses_shift() -> None:
+def test_sabr_negative_rates_preserve_quote_shift() -> None:
     params = SabrParameters(0.05, 0.5, 0.4, -0.1, shift=0.02)
     forward = -0.005
     strikes = [-0.015, -0.01, -0.005, 0.0, 0.005]
@@ -264,7 +264,7 @@ def test_sabr_auto_shift_negative_rates_uses_shift() -> None:
     vols = smile.generate_smile(strikes)
     fitted = (
         SabrCalibrator()
-        .with_shift("auto")
+        .with_shift(0.02)
         .calibrate(forward, strikes, vols, 1.0, 0.5, "shifted_black_lognormal")
         .parameters
     )
@@ -286,9 +286,18 @@ def test_sabr_fixed_shift_and_atm_pinning() -> None:
     fitted = calibrator.calibrate(forward, strikes, vols, 1.0, 0.5, "shifted_black_lognormal").parameters
     assert fitted.shift == 0.03
     repriced = SabrSmile(fitted, forward, 1.0, "shifted_black_lognormal").generate_smile(strikes)
-    assert abs(repriced[2] - vols[2]) / vols[2] <= 1e-4
-    with pytest.raises(ValueError, match="auto"):
-        SabrCalibrator().with_shift("later")
+    for actual, quote in zip(repriced, vols, strict=True):
+        assert abs(actual - quote) / quote <= calibrator.tolerance
+    with pytest.raises(ValueError, match="displacement"):
+        SabrCalibrator().calibrate(forward, strikes, vols, 1.0, 0.5, "shifted_black_lognormal")
+
+
+def test_smile_table_uses_the_selected_quote_type() -> None:
+    params = SabrParameters(0.02, 0.5, 0.4, -0.1)
+    for convention in ("normal", "black_lognormal"):
+        smile = SabrSmile(params, 0.03, 1.0, convention)
+        assert f"quote_type='{convention}'" in repr(smile)
+        assert smile.to_pandas([0.03])["vol"].iloc[0] == params.implied_vol(0.03, 0.03, 1.0, convention)
 
 
 # B5 — Closed-form exotics

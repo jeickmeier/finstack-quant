@@ -284,7 +284,7 @@ fn hazard_recipe_act365f_inputs_replay_round_trip_and_reject_tampering() {
         entity,
         pillar,
         coupon_bp: 100.0,
-        upfront_pct: 2.0,
+        upfront_fraction: 0.02,
         upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
         recovery_rate,
         convention,
@@ -569,7 +569,7 @@ fn hazard_calibration_rejects_non_standard_upfront_running_coupon() {
         entity: "NONSTANDARD-UPFRONT".to_string(),
         pillar: Pillar::Date(Date::from_calendar_date(2028, Month::March, 20).unwrap()),
         coupon_bp: 250.0,
-        upfront_pct: 0.02,
+        upfront_fraction: 0.02,
         upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
         recovery_rate: 0.40,
         convention: CdsConventionKey {
@@ -643,7 +643,7 @@ fn hazard_calibration_upfront_reprices_to_zero_dirty_pv() {
         entity: "UPFRONT".to_string(),
         pillar: Pillar::Date(Date::from_calendar_date(2028, Month::March, 20).unwrap()),
         coupon_bp: 100.0,
-        upfront_pct: 0.02,
+        upfront_fraction: 0.02,
         upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
         recovery_rate: 0.40,
         convention: CdsConventionKey {

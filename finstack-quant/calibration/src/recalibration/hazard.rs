@@ -1223,7 +1223,7 @@ mod tests {
             quote.insert("type".into(), "cds_upfront".into());
             quote.insert("coupon_bp".into(), 100.0.into());
             quote.insert("upfront_basis".into(), "clean".into());
-            quote.insert("upfront_pct".into(), 0.003.into());
+            quote.insert("upfront_fraction".into(), 0.003.into());
         }
         let envelope =
             crate::api::validate::parse_envelope(&document.to_string()).expect("envelope");

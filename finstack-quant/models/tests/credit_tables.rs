@@ -8,7 +8,7 @@ use finstack_quant_models::credit::lgd::{
     BetaRecovery, CollateralPiece, WorkoutCollateralType, WorkoutCosts, WorkoutLgd,
 };
 use finstack_quant_models::credit::liability_management::{
-    ExchangeOffer, ExchangeType, LmeTerms, LmeType, analyze_exchange_offer, analyze_lme,
+    ExchangeOffer, ExchangeType, LmeTerms, analyze_exchange_offer, analyze_lme,
 };
 use finstack_quant_models::credit::migration::{GeneratorMatrix, RatingScale, TransitionMatrix};
 use finstack_quant_models::credit::pd::{MasterScale, MasterScaleGrade, MasterScaleResult};
@@ -295,11 +295,10 @@ fn liability_management_tables_export_offer_and_exercise_economics() {
         TableColumnData::Boolean(vec![offer.tender_recommended])
     );
 
-    let lme = analyze_lme(&LmeTerms {
-        lme_type: LmeType::TenderOffer,
+    let lme = analyze_lme(&LmeTerms::TenderOffer {
         notional: 100.0,
-        repurchase_price_pct: 0.9,
-        opt_acceptance_pct: 1.0,
+        purchase_price_fraction: 0.9,
+        participation_fraction: 1.0,
         ebitda: Some(10.0),
     })
     .expect("lme");
@@ -311,8 +310,8 @@ fn liability_management_tables_export_offer_and_exercise_economics() {
             "cost",
             "notional_reduction",
             "discount_capture",
-            "discount_capture_pct",
-            "remaining_holder_impact_pct",
+            "discount_capture_fraction",
+            "remaining_holder_impact_fraction",
             "pre_total_debt",
             "post_total_debt",
             "pre_leverage",
@@ -327,6 +326,10 @@ fn liability_management_tables_export_offer_and_exercise_economics() {
     assert!((float_cell(&table, "cost") - 90.0).abs() < 1e-12);
     assert!((float_cell(&table, "notional_reduction") - 100.0).abs() < 1e-12);
     assert!((float_cell(&table, "discount_capture") - 10.0).abs() < 1e-12);
+    assert_eq!(
+        *data(&table, "discount_capture_fraction"),
+        TableColumnData::NullableFloat64(vec![lme.discount_capture_fraction])
+    );
     let impact = lme.leverage_impact.as_ref().expect("leverage impact");
     assert_eq!(
         *data(&table, "pre_leverage"),
@@ -355,11 +358,26 @@ fn liability_management_tables_export_offer_and_exercise_economics() {
         f64s(&[impact.pre_leverage - impact.post_leverage])
     );
 
-    let unlevered = analyze_lme(&LmeTerms {
-        lme_type: LmeType::TenderOffer,
+    let dropdown = analyze_lme(&LmeTerms::Dropdown {
+        asset_basis: "IP portfolio".into(),
+        transfer_fraction: 0.35,
+    })
+    .expect("dropdown")
+    .to_table()
+    .expect("dropdown table");
+    assert_eq!(
+        *data(&dropdown, "discount_capture_fraction"),
+        TableColumnData::NullableFloat64(vec![None])
+    );
+    assert_eq!(
+        *data(&dropdown, "remaining_holder_impact_fraction"),
+        f64s(&[0.35])
+    );
+
+    let unlevered = analyze_lme(&LmeTerms::TenderOffer {
         notional: 100.0,
-        repurchase_price_pct: 0.9,
-        opt_acceptance_pct: 1.0,
+        purchase_price_fraction: 0.9,
+        participation_fraction: 1.0,
         ebitda: None,
     })
     .expect("lme without ebitda");

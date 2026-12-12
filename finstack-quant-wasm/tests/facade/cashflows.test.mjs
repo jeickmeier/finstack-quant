@@ -114,6 +114,8 @@ const EXPORTED_KEYS = [
   'accruedInterestAmount',
   'aggregateByPeriod',
   'aggregateCashflowsChecked',
+  'amortizationSpecPercentOfOriginalPerPeriod',
+  'amortizationSpecPercentOfRemainingPerPeriod',
   'annualToMonthly',
   'buildCashflowSchedule',
   'calendarYearLadder',

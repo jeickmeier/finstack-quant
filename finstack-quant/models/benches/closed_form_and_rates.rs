@@ -1265,9 +1265,9 @@ fn bench_rates_dtsm(c: &mut Criterion) {
         assert!(fit1.factors().expect("factors").r_squared_avg > 0.95);
         let phi1 = fit1.phi().expect("phi");
         let phi2 = fit2.phi().expect("phi repeat");
-        let mu1 = fit1.mu().expect("mu");
-        let mu2 = fit2.mu().expect("mu repeat");
-        let q1 = fit1.q_cov().expect("q_cov");
+        let mu1 = fit1.long_run_mean().expect("mean solve").expect("fitted");
+        let mu2 = fit2.long_run_mean().expect("mean solve").expect("fitted");
+        let q1 = fit1.q_cov().expect("covariance").expect("fitted");
         assert!(phi1.iter().all(|v| v.is_finite()));
         assert!(mu1.iter().all(|v| v.is_finite()));
         assert!(q1.iter().all(|v| v.is_finite()));

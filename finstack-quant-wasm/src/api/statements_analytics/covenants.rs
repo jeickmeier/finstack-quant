@@ -86,12 +86,12 @@ pub fn statement_covenant_forecast_table(
     crate::utils::to_js_table_numeric(&result.to_table().map_err(to_js_err)?)
 }
 
-/// Compute per-period EBITDA percentage cushions, dollar EBITDA cushions, equity cures, and debt paydowns.
+/// Compute per-period EBITDA cushions as decimal fractions, dollar EBITDA cushions, equity cures, and debt paydowns.
 ///
 /// Twin of Python `compute_covenant_cushions` (Rust `compute_covenant_cushions`).
 /// @param assessment - `StatementCovenantAssessment` returned by `assessStatementCovenants` (object or JSON).
 /// @param results - Evaluated `StatementResult` (object or JSON) holding any monetary numerator/denominator nodes referenced in `bindings`.
-/// @param bindings - Optional array of `CovenantCushionBinding` objects (`covenant_id`, optional `numerator_node`, optional `denominator_node`); omitted computes percentage cushions only.
+/// @param bindings - Optional array of `CovenantCushionBinding` objects (`covenant_id`, optional `numerator_node`, optional `denominator_node`); omitted computes fractional cushions only.
 /// @returns Array of `CovenantCushionRow` objects in period and covenant order.
 /// @throws Error with kind `validation` if inputs are malformed, `bindings` duplicates a covenant ID, or bound nodes have mismatched currencies.
 #[wasm_bindgen(
@@ -127,7 +127,7 @@ pub fn compute_covenant_cushions(
 /// Export covenant cushion rows using the Rust `CovenantCushionRow::to_table` contract.
 ///
 /// @param rows - Array of `CovenantCushionRow` objects returned by `computeCovenantCushions` (or JSON).
-/// @returns `TableEnvelope` with period, date, covenant_id, passed, actual_value, threshold, ebitda_cushion_pct, dollar cushion, cure, paydown, and currency columns.
+/// @returns `TableEnvelope` with period, date, covenant_id, passed, actual_value, threshold, ebitda_cushion_fraction, dollar cushion, cure, paydown, and currency columns.
 /// @throws Error with kind `validation` if `rows` does not decode or table construction fails.
 #[wasm_bindgen(js_name = covenantCushionsTable, unchecked_return_type = "TableEnvelope")]
 pub fn covenant_cushions_table(

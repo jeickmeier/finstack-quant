@@ -955,7 +955,7 @@ class AttributionInputsDict(TypedDict):
     """
     tolerance_pct: NotRequired[float | None]
     """
-    Percentage tolerance for residual validation (optional)
+    Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).
     """
 
 class AttributionOptions(TypedDict):
@@ -1053,7 +1053,7 @@ class AttributionOptions(TypedDict):
     """
     tolerance_pct: NotRequired[float | None]
     """
-    Percentage tolerance for residual validation (optional)
+    Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).
     """
 
 class AttributionResultEnvelopeDict(TypedDict):
@@ -1183,7 +1183,7 @@ class AttributionSpec(TypedDict):
     """
     tolerance_pct: NotRequired[float | None]
     """
-    Percentage tolerance for residual validation (optional)
+    Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).
     """
 
 class ReturnContributionSpec(TypedDict):

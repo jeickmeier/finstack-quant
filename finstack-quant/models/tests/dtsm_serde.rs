@@ -94,23 +94,53 @@ fn diebold_li_deserialization_rejects_incomplete_or_misaligned_fitted_state() {
     let model = DieboldLi::new(None).unwrap().fit(&panel()).unwrap();
     let value = serde_json::to_value(model).unwrap();
     for (field, replacement) in [
-        ("q_cov", serde_json::Value::Null),
+        ("innovation_root", serde_json::Value::Null),
         (
-            "mu",
+            "intercept",
             serde_json::to_value(DVector::<f64>::zeros(2)).unwrap(),
         ),
         (
             "phi",
             serde_json::to_value(DMatrix::<f64>::zeros(2, 2)).unwrap(),
         ),
-        ("tenors", serde_json::json!([1.0])),
+        (
+            "phi",
+            serde_json::to_value(DMatrix::<f64>::identity(3, 3)).unwrap(),
+        ),
+        (
+            "innovation_root",
+            serde_json::to_value(DMatrix::<f64>::from_element(3, 3, 1.0)).unwrap(),
+        ),
+        (
+            "innovation_root",
+            serde_json::to_value(-DMatrix::<f64>::identity(3, 3)).unwrap(),
+        ),
     ] {
         let mut invalid = value.clone();
-        invalid[field] = replacement;
+        invalid["dynamics"][field] = replacement;
         assert!(
             serde_json::from_value::<DieboldLi>(invalid).is_err(),
             "accepted invalid {field}"
         );
+    }
+    let mut invalid = value.clone();
+    invalid["tenors"] = serde_json::json!([1.0]);
+    assert!(serde_json::from_value::<DieboldLi>(invalid).is_err());
+    for rows in [5, 6] {
+        let mut panel = panel();
+        panel.yields = panel.yields.rows(0, rows).into_owned();
+        let extracted = DieboldLi::new(None)
+            .unwrap()
+            .extract_factors(&panel)
+            .unwrap();
+        let mut invalid = serde_json::to_value(&extracted).unwrap();
+        assert!(serde_json::from_value::<DieboldLi>(invalid.clone()).is_ok());
+        invalid["dynamics"] = value["dynamics"].clone();
+        if rows == 6 {
+            invalid["factors"]["factors"] =
+                serde_json::to_value(DMatrix::<f64>::zeros(6, 3)).unwrap();
+        }
+        assert!(serde_json::from_value::<DieboldLi>(invalid).is_err());
     }
     let mut invalid = value;
     invalid["factors"]["factors"] = serde_json::json!([[], 0, 3]);

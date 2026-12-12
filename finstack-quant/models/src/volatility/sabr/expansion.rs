@@ -60,6 +60,22 @@ use super::parameters::SabrParameters;
 use crate::volatility::VolatilityConvention;
 use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
 
+pub(super) fn resolve_quote_convention(
+    quote_type: VolQuoteType,
+    shift: Option<f64>,
+) -> Result<VolatilityConvention> {
+    match (quote_type, shift) {
+        (VolQuoteType::Normal, _) => Ok(VolatilityConvention::Normal),
+        (VolQuoteType::BlackLognormal, None) => Ok(VolatilityConvention::Lognormal),
+        (VolQuoteType::ShiftedBlackLognormal, Some(shift)) if shift.is_finite() => {
+            Ok(VolatilityConvention::ShiftedLognormal { shift })
+        }
+        _ => Err(Error::Validation(
+            "SABR Black quote type disagrees with the model displacement".into(),
+        )),
+    }
+}
+
 impl SabrParameters {
     /// Resolve the selected quote type against the stored SABR displacement.
     ///
@@ -71,16 +87,7 @@ impl SabrParameters {
     ///
     /// Returns a validation error when the requested Black type disagrees with shift presence.
     pub fn quote_convention(&self, quote_type: VolQuoteType) -> Result<VolatilityConvention> {
-        match (quote_type, self.shift) {
-            (VolQuoteType::Normal, _) => Ok(VolatilityConvention::Normal),
-            (VolQuoteType::BlackLognormal, None) => Ok(VolatilityConvention::Lognormal),
-            (VolQuoteType::ShiftedBlackLognormal, Some(shift)) if shift.is_finite() => {
-                Ok(VolatilityConvention::ShiftedLognormal { shift })
-            }
-            _ => Err(Error::Validation(
-                "SABR Black quote type disagrees with the model displacement".into(),
-            )),
-        }
+        resolve_quote_convention(quote_type, self.shift)
     }
 
     /// Evaluate the Hagan SABR expansion in an explicitly selected quote type.

@@ -17,6 +17,7 @@ from finstack_quant.valuations.instruments import (
     BarrierCrossing,
     Bond,
     MertonMcConfig,
+    MertonMcResult,
     PikMode,
     PikSchedule,
     price_instrument,
@@ -67,11 +68,38 @@ def test_merton_mc_bond_price_smoke() -> None:
     result = bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15))
     assert result.num_paths == 64
     assert result.clean_price_pct > 0.0
+    assert result.expected_shortfall_95 is not None
     assert 0.0 <= result.path_statistics.default_rate <= 1.0
     for value in (result, result.path_statistics):
         restored = pickle.loads(pickle.dumps(value))  # noqa: S301
         assert type(restored) is type(value)
         assert restored.to_json() == value.to_json()
+
+
+def test_merton_mc_toggle_benchmark_diagnostics() -> None:
+    as_of = datetime.date(2025, 1, 15)
+    toggle = MertonMcConfig(MertonModel(100.0, 0.25, 60.0, 0.04), 0.4).pik_schedule(
+        PikSchedule.uniform(PikMode.toggle())
+    )
+    bond = _merton_bond_with_config(toggle, as_of)
+    result = bond.price_merton_mc(toggle, 0.04, as_of)
+    assert result.expected_loss is result.expected_shortfall_95 is result.effective_spread_bp is None
+    wire = json.loads(result.to_json())
+    assert wire["expected_shortfall_95"] is None
+    assert MertonMcResult.from_json(result.to_json()).expected_shortfall_95 is None
+    with pytest.raises(ValueError, match="unexpected_loss"):
+        MertonMcResult.from_json(json.dumps({**wire, "unexpected_loss": 0.0}))
+    with pytest.raises(ValueError, match="benchmark"):
+        toggle.benchmark_pik_schedule(PikSchedule.uniform(PikMode.toggle()))
+    malformed = json.loads(toggle.to_json())
+    malformed["benchmark_pik_schedule"] = {"uniform": "toggle"}
+    with pytest.raises(ValueError, match="benchmark"):
+        MertonMcConfig.from_json(json.dumps(malformed))
+    elected = toggle.benchmark_pik_schedule(PikSchedule.uniform(PikMode.cash()))
+    priced = bond.price_merton_mc(MertonMcConfig.from_json(elected.to_json()), 0.04, as_of)
+    assert priced.dirty_price_pct == result.dirty_price_pct
+    assert priced.path_pv_dispersion_fraction == result.path_pv_dispersion_fraction
+    assert priced.expected_shortfall_95 is not None
 
 
 def _merton_bond_with_config(config: MertonMcConfig, as_of: datetime.date) -> Bond:

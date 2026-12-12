@@ -65,6 +65,7 @@ ZERO_RISK_METRICS_REQUIRING_REASON = {
     "delta",
     "duration_mod",
     "dv01",
+    "embedded_option_vega",
     "foreign_rho",
     "gamma",
     "inflation01",

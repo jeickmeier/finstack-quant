@@ -324,33 +324,39 @@ For GBM European contracts specifically, host bindings must go through
 
 ### Compact entry points
 
-`pricer::european::EuropeanPricer` wires a uniform time grid, `PhiloxRng`,
-`ExactGbm`, and `McEngine` internally for European-style payoffs under GBM:
+The European GBM and Heston pricers require a `simulate::TimeGridSpec`. Choose
+a uniform grid or supply strictly increasing year fractions from zero to
+expiry. One exact GBM step suffices for a terminal European payoff. The Heston
+QE pricer takes its grid in `HestonMcSettings.time_grid`.
 
 ```rust
-use finstack_quant_core::currency::Currency;
-use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_models::monte_carlo::payoff::vanilla::European;
-use finstack_quant_models::types::OptionType;
 use finstack_quant_models::monte_carlo::pricer::european::EuropeanPricer;
-use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
+use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
+use finstack_quant_models::types::{OptionMarketParams, OptionType};
 
 let pricer = EuropeanPricer::new(25_000)
-    .expect("positive path count")
+    .expect("valid path count")
     .with_seed(19)
     .with_parallel(false);
-let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.03, 0.01, 0.20).map(GbmProcess::new).expect("valid GBM parameters");
-let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
-
-let grid = TimeGrid::uniform(1.0, 252).expect("valid time grid");
-let result = pricer
-    .price(&process, 100.0, grid, &payoff, Currency::USD, (-0.03_f64).exp())
-    .expect("pricing should succeed");
+let market = OptionMarketParams {
+    spot: 100.0, strike: 100.0, rate: 0.03, dividend_yield: 0.01,
+    volatility: 0.20, time_to_expiry: 1.0, option_type: OptionType::Call,
+};
+let grid = TimeGridSpec::Uniform { expiry: 1.0, num_steps: 1 };
+let price = pricer.price_gbm(&market, &grid, None).expect("valid GBM inputs");
 ```
 
-`PathDependentPricer` covers path-dependent contracts (with optional Sobol and
-Brownian-bridge construction), and `pricer::heston::price_heston` is the
-canonical Heston European entry point shared with the host bindings.
+`PathDependentPricer::price_asian` and `price_with_lrm_greeks` take the same
+`AsianMcSettings`. Each fixing row contributes its multiplier times spot at the
+specified step. Tied rows count separately. Arithmetic and geometric averages
+include the historical levels unchanged. Additional simulation knots have no
+fixing unless explicitly listed.
+
+Plain GBM prices admit zero volatility. Likelihood-ratio Greeks need positive
+volatility and expiry, at least one future fixing and no step-zero fixing.
+They stream Philox paths and retain one price per independent group for price
+quantiles. Each antithetic pair contributes one observation to the price,
+delta and vega statistics.
 
 ## Determinism and parallelism
 
@@ -405,8 +411,9 @@ The engine rejects these configurations instead of proceeding:
   `use_parallel = true`.
 - `use_parallel = true` with a non-splittable RNG.
 - Path capture combined with `antithetic = true`.
-- Requested captured paths above `MAX_CAPTURED_PATHS` (`100_000`), or a sample
-  `count` outside `1..=num_paths`.
+- Requested or retained paths above `MAX_CAPTURED_PATHS` (`100_000`), a sample
+  `count` outside `1..=num_paths`, or captured points exceeding the storage
+  budget of 64 million `f64` values. The budget includes each point’s state.
 - An invalid `ProcessParams` (`price_with_capture` only).
 
 `PathCaptureMode::Sample { count, seed }` uses deterministic hash-based Bernoulli

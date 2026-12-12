@@ -353,9 +353,9 @@ test('margin metric constructors and methods match Python', () => {
   assert.equal(margin.excessCollateralHasExcess(excess), metrics.excess.has_excess);
   assert.equal(margin.excessCollateralHasShortfall(excess), metrics.excess.has_shortfall);
   close(
-    margin.excessCollateralExcessPercentage(excess),
-    metrics.excess.excess_percentage,
-    'excess_percentage'
+    margin.excessCollateralExcessFraction(excess),
+    metrics.excess.excess_fraction,
+    'excess_fraction'
   );
 
   const fundingCost = margin.marginFundingCost(10_000_000, 0.05, 0.03, 'USD');

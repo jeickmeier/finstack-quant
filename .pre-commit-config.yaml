@@ -109,6 +109,13 @@ repos:
         files: (\.rs|scripts/check_lint_suppressions\.py|scripts/rust_source\.py)$
         pass_filenames: false
 
+      - id: rust-percentage-units
+        name: Public percentage field units
+        entry: uv run --no-sync python scripts/check_percentage_units.py
+        language: system
+        files: (\.rs|scripts/check_percentage_units\.py|scripts/rust_source\.py)$
+        pass_filenames: false
+
       - id: rust-mod-purity
         name: Rust mod.rs purity and mixed-root check (check_mod_rs_purity.py)
         entry: uv run --no-sync python scripts/check_mod_rs_purity.py

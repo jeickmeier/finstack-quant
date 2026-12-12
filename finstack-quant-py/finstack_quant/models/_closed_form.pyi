@@ -9,7 +9,7 @@ import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable, LabeledSeries
-from finstack_quant._wire.models import HestonFourierSettings, OptionCalculation
+from finstack_quant._wire.models import OptionCalculation
 
 class OptionMarketParams:
     """Immutable market inputs for a vanilla option or option model.
@@ -1256,7 +1256,8 @@ def bs_greeks_many(
     -------
     list[BsGreeks | None]
         The bundle is unavailable (None) at zero volatility or expiry.
-        One result per pair in the supplied order, in the scalar bs_greeks units.
+        One result per pair in the supplied order. Vega and both rhos are per
+        percentage point (0.01 absolute change). Theta is per day.
 
     Raises
     ------
@@ -1399,7 +1400,8 @@ def bs_greeks(
     """
     Black-Scholes / Garman-Kohlhagen Greeks as a typed :class:`BsGreeks`.
 
-    ``vega``, ``rho_r`` and ``rho_q`` are per 1% move; ``theta`` is per-day
+    ``vega``, ``rho_r`` and ``rho_q`` are per percentage point (0.01 absolute
+    change in volatility or rate). ``theta`` is per day
     using the ``theta_days_per_year`` day-count denominator (ACT/365 by default).
 
     Parameters
@@ -1989,7 +1991,6 @@ class HestonParams:
 def heston_price(
     contract: OptionContractParams | dict[str, Any],
     heston: HestonParams | dict[str, Any],
-    settings: HestonFourierSettings | None = None,
 ) -> float:
     """Price a European option by Heston Fourier inversion.
 
@@ -1998,13 +1999,9 @@ def heston_price(
     contract : OptionContractParams or dict
         Option payoff, with positive spot and strike, finite annual continuously
         compounded rates, and nonnegative expiry in years. At expiry, the price
-        equals the intrinsic payoff.
+        equals the intrinsic payoff. The option_type field must be "call" or "put".
     heston : HestonParams or dict
         Validated variance parameters or their canonical structured form.
-    settings : HestonFourierSettings | None, optional
-        Fourier quadrature with positive upper frequency u_max, positive
-        composite panel count panels, and Gauss-Legendre order gl_order in
-        {2, 4, 8, 16}. Omission selects a grid from maturity and variance.
 
     Returns
     -------
@@ -2014,9 +2011,11 @@ def heston_price(
     Raises
     ------
     ValueError
-        If any structured input is malformed or an input or discount factor is invalid.
+        If a structured input is malformed or a model or contract term is invalid.
     RuntimeError
-        If integration or put-call parity cannot resolve a finite price.
+        If the price is unrepresentable, or Fourier inversion cannot resolve
+        positive time value within the cumulative 1,048,576-node budget.
+        This can occur for deep in-the-money and out-of-the-money options.
 
     Examples
     --------

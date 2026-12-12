@@ -407,7 +407,7 @@ impl StochasticPricer {
                         prepayment.burnout,
                         &mut prepayment.model_state,
                         uniform,
-                    )
+                    )?
                     .clamp(0.0, 0.50);
                 if model.has_burnout() {
                     let expected = model.expected_smm(seasoning)?;
@@ -429,7 +429,7 @@ impl StochasticPricer {
         factors: &[f64],
     ) -> Result<f64> {
         let rate = match &prepared.default_model {
-            PreparedDefault::Model(model) => model.conditional_mdr(seasoning, factors),
+            PreparedDefault::Model(model) => model.conditional_mdr(seasoning, factors)?,
             PreparedDefault::Deterministic(spec) => spec.mdr(seasoning)?,
         };
         if !(0.0..=1.0).contains(&rate) {

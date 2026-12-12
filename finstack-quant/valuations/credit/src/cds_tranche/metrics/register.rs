@@ -23,7 +23,7 @@ pub(crate) fn register_cds_tranche_metrics(
             (Cs01, super::cs01::CdsTrancheCs01Calculator),
             (BucketedCs01, super::cs01::CdsTrancheBucketedCs01Calculator),
             (ParSpread, ParSpreadCalculator),
-            (ExpectedLoss, ExpectedLossCalculator),
+            (ExpectedLoss, ExpectedLossCalculator, PositionOnly),
             (JumpToDefault, JumpToDefaultCalculator),
             (Dv01, super::dv01::CdsTrancheDv01Calculator(false)),
             (BucketedDv01, super::dv01::CdsTrancheDv01Calculator(true)),

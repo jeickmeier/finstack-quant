@@ -87,11 +87,11 @@ impl NonFiniteFields for PositionBudgetEntry {
 /// # Arguments
 ///
 /// * `position_ids` - Position identifiers, one per entry of `actual_var` and
-///   `target_var_pct`. Duplicates are rejected.
+///   `target_var_share`. Duplicates are rejected.
 /// * `actual_var` - Finite actual component VaR per position (loss convention;
 ///   signs are kept — a component whose sign opposes `portfolio_var` is a
 ///   diversifier and reports negative utilization).
-/// * `target_var_pct` - Finite target fraction in `[0, 1]` per position; a
+/// * `target_var_share` - Finite target fraction in `[0, 1]` per position; a
 ///   non-empty budget must sum to ~1.0 (within 0.05).
 /// * `portfolio_var` - Finite total portfolio VaR used to convert target fractions
 ///   into levels.
@@ -108,7 +108,7 @@ impl NonFiniteFields for PositionBudgetEntry {
 pub fn evaluate_risk_budget(
     position_ids: Vec<String>,
     actual_var: &[f64],
-    target_var_pct: &[f64],
+    target_var_share: &[f64],
     portfolio_var: f64,
     utilization_threshold: f64,
 ) -> finstack_quant_core::Result<RiskBudgetResult> {
@@ -119,10 +119,10 @@ pub fn evaluate_risk_budget(
             actual_var.len()
         )));
     }
-    if target_var_pct.len() != n {
+    if target_var_share.len() != n {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "target_var_pct length ({}) must match position_ids length ({n})",
-            target_var_pct.len()
+            "target_var_share length ({}) must match position_ids length ({n})",
+            target_var_share.len()
         )));
     }
 
@@ -144,14 +144,14 @@ pub fn evaluate_risk_budget(
             "utilization_threshold must be finite and strictly positive".into(),
         ));
     }
-    for (position_id, target) in position_ids.iter().zip(target_var_pct) {
+    for (position_id, target) in position_ids.iter().zip(target_var_share) {
         if !target.is_finite() || !(0.0..=1.0).contains(target) {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "risk budget target for '{position_id}' must be finite and in [0, 1]"
             )));
         }
     }
-    let target_sum: f64 = target_var_pct.iter().sum();
+    let target_sum: f64 = target_var_share.iter().sum();
     if n > 0 && (target_sum - 1.0).abs() > 0.05 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "risk budget targets must sum to ~1.0, got {target_sum}"
@@ -181,8 +181,10 @@ pub fn evaluate_risk_budget(
     let mut total_overbudget = 0.0;
     let mut has_breach = false;
 
-    for ((position_id, &signed_actual), &target_frac) in
-        position_ids.into_iter().zip(actual_var).zip(target_var_pct)
+    for ((position_id, &signed_actual), &target_frac) in position_ids
+        .into_iter()
+        .zip(actual_var)
+        .zip(target_var_share)
     {
         // Positive when the position consumes portfolio risk, negative
         // for diversifiers.
@@ -245,7 +247,7 @@ pub fn evaluate_risk_budget(
 ///
 /// * `decomposition` - Decomposition supplying the position ids, component VaRs
 ///   (losses negative) and portfolio VaR.
-/// * `target_var_pct` - Finite target fraction in `[0, 1]` per position, aligned
+/// * `target_var_share` - Finite target fraction in `[0, 1]` per position, aligned
 ///   with `decomposition.var_contributions`; a non-empty budget must sum to ~1.0
 ///   (within 0.05).
 /// * `utilization_threshold` - Finite, strictly positive utilization ratio above
@@ -254,11 +256,11 @@ pub fn evaluate_risk_budget(
 /// # Errors
 ///
 /// Returns [`finstack_quant_core::Error::Validation`] under the conditions
-/// listed on [`evaluate_risk_budget`], including when `target_var_pct` does not
+/// listed on [`evaluate_risk_budget`], including when `target_var_share` does not
 /// have one entry per position.
 pub fn evaluate_risk_budget_from_decomposition(
     decomposition: &PositionRiskDecomposition,
-    target_var_pct: &[f64],
+    target_var_share: &[f64],
     utilization_threshold: Option<f64>,
 ) -> finstack_quant_core::Result<RiskBudgetResult> {
     let (position_ids, actual_var): (Vec<String>, Vec<f64>) = decomposition
@@ -269,7 +271,7 @@ pub fn evaluate_risk_budget_from_decomposition(
     evaluate_risk_budget(
         position_ids,
         &actual_var,
-        target_var_pct,
+        target_var_share,
         decomposition.portfolio_var,
         utilization_threshold.unwrap_or(DEFAULT_UTILIZATION_THRESHOLD),
     )
@@ -347,10 +349,10 @@ mod tests {
                 .map(|c| c.position_id.as_str())
                 .eq(targets.iter().map(|(id, _)| *id))
         );
-        let target_pct: Vec<f64> = targets.iter().map(|(_, pct)| *pct).collect();
+        let target_share: Vec<f64> = targets.iter().map(|(_, pct)| *pct).collect();
         evaluate_risk_budget_from_decomposition(
             decomposition,
-            &target_pct,
+            &target_share,
             Some(utilization_threshold),
         )
     }
@@ -636,7 +638,7 @@ mod tests {
 
         let err = evaluate_risk_budget_from_decomposition(&decomposition, &[1.0], None)
             .expect_err("one target per position");
-        assert!(err.to_string().contains("target_var_pct length"));
+        assert!(err.to_string().contains("target_var_share length"));
         Ok(())
     }
 
@@ -679,10 +681,10 @@ mod tests {
             100.0,
             DEFAULT_UTILIZATION_THRESHOLD,
         )
-        .expect_err("target_var_pct length mismatch must be rejected");
+        .expect_err("target_var_share length mismatch must be rejected");
         assert!(
             err.to_string()
-                .contains("target_var_pct length (1) must match position_ids length (2)"),
+                .contains("target_var_share length (1) must match position_ids length (2)"),
             "unexpected error: {err}"
         );
     }

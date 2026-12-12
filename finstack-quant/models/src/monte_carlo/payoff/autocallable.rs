@@ -59,7 +59,7 @@ pub struct AutocallableParams {
     pub final_barrier: f64,
     /// Final payoff structure applied when the product is not autocalled.
     pub final_payoff_type: FinalPayoffType,
-    /// Cap on the performance ratio `S_T / S_0` (e.g. `1.2` for a 20% cap).
+    /// Cap on `S_T / S_0` before participation (1.20 for 20% upside). Ignored for knock-in puts.
     pub cap_level: f64,
     /// Notional amount in payoff currency units.
     pub notional: f64,
@@ -92,7 +92,7 @@ pub struct AutocallablePayoff {
     pub final_barrier: f64,
     /// Final payoff structure
     pub final_payoff_type: FinalPayoffType,
-    /// Cap level for returns (e.g., 1.2 for 20% cap)
+    /// Cap on `S_T / S_0` before participation (1.20 for 20% upside). Ignored for knock-in puts.
     pub cap_level: f64,
     /// Notional amount
     pub notional: f64,
@@ -652,11 +652,22 @@ mod tests {
     }
 
     #[test]
-    fn test_participation_payoff_respects_cap_level() {
-        let mut payoff = AutocallablePayoff::new(AutocallableParams { observation_dates: vec![1.0], autocall_barriers: vec![2.0], coupon_barriers: vec![2.0], coupons: vec![0.0], memory_coupons: false, final_barrier: // memory_coupons
-            0.6, final_payoff_type: FinalPayoffType::Participation {
-                participation_rate: 1.0,
-            }, cap_level: 1.2, notional: 100_000.0, initial_spot: 100.0, payment_df_ratios: vec![1.0] })
+    fn participation_caps_the_spot_ratio_before_applying_the_rate() {
+        let mut payoff = AutocallablePayoff::new(AutocallableParams {
+            observation_dates: vec![1.0],
+            autocall_barriers: vec![2.0],
+            coupon_barriers: vec![2.0],
+            coupons: vec![0.0],
+            memory_coupons: false,
+            final_barrier: 0.6,
+            final_payoff_type: FinalPayoffType::Participation {
+                participation_rate: 0.5,
+            },
+            cap_level: 1.2,
+            notional: 100_000.0,
+            initial_spot: 100.0,
+            payment_df_ratios: vec![1.0],
+        })
         .expect("test fixture is well-formed");
 
         let mut state = PathState::new(100, 1.0);
@@ -664,10 +675,10 @@ mod tests {
         payoff.on_event(&mut state).expect("valid payoff event");
 
         let value = payoff.value(Currency::USD).expect("valid payoff");
-        let expected = 1.2 * 100_000.0;
+        let expected = 1.1 * 100_000.0;
         assert!(
             (value.amount() - expected).abs() < 1e-6,
-            "Participation payoff should cap at 120% of notional: expected {expected}, got {}",
+            "50% of 20% capped upside should pay 110% of notional: expected {expected}, got {}",
             value.amount()
         );
     }

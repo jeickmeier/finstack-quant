@@ -10,7 +10,6 @@
 
 use crate::utils::input::{
     from_js_json, js_opt_bool, js_opt_currency, js_opt_string, js_opt_u64, js_opt_uint, js_u64,
-    opt_from_js_json,
 };
 
 use crate::utils::{to_js_err, to_js_value};
@@ -28,7 +27,7 @@ use wasm_bindgen::prelude::*;
 /// Price a European Heston option by quadratic-exponential Monte Carlo.
 /// @param contract - Spot and strike in quote currency, positive expiry in years, annual continuous rates, and call or put payoff.
 /// @param heston - Checked opening variance, mean reversion, long-run variance, vol-of-vol and spot/variance correlation.
-/// @param settings - Optional independent path estimator count, Philox seed, uniform step count, and ISO currency. Omitted values use the registry defaults.
+/// @param settings - Required `time_grid` in years ending at expiry (uniform or explicit times from zero). Optional `num_paths` from 2 to 10,000,000 independent groups, decimal string Philox seed and ISO currency use registry defaults.
 /// @returns Discounted price, standard error, confidence interval, and path counts as MoneyEstimate.
 /// @throws TypeError for non-JSON inputs and FinstackError for invalid dynamics, settings, or simulated discounted payoffs.
 /// @example
@@ -37,7 +36,7 @@ use wasm_bindgen::prelude::*;
 /// await init();
 /// const contract = models.optionContractParams({ spot: 100, strike: 100, rate: 0.03, dividend_yield: 0, time_to_expiry: 1, option_type: "call" });
 /// const model = models.hestonParams({ v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 });
-/// const estimate = models.monteCarlo.priceHeston(contract, model, { num_paths: 2000, seed: "42" });
+/// const estimate = models.monteCarlo.priceHeston(contract, model, { time_grid: { type: "uniform", expiry: 1, num_steps: 52 }, num_paths: 2000, seed: "42" });
 /// console.log(estimate.mean.amount, estimate.stderr);
 /// ```
 #[wasm_bindgen(js_name = priceHeston, unchecked_return_type = "MoneyEstimate")]
@@ -46,16 +45,14 @@ pub fn price_heston(
     contract: JsValue,
     #[wasm_bindgen(unchecked_param_type = "generated.models.HestonParams | string")]
     heston: JsValue,
-    #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.models.HestonMcSettings | string | null"
-    )]
-    settings: Option<JsValue>,
+    #[wasm_bindgen(unchecked_param_type = "generated.models.HestonMcSettings | string")]
+    settings: JsValue,
 ) -> Result<JsValue, JsValue> {
     let contract: OptionContractParams = from_js_json(&contract, "contract")?;
     let heston: HestonParams = from_js_json(&heston, "heston")?;
-    let settings = opt_from_js_json(settings.as_ref(), "settings")?;
+    let settings = from_js_json(&settings, "settings")?;
     let estimate = finstack_quant_models::monte_carlo::pricer::heston::price_heston(
-        &contract, &heston, settings,
+        &contract, &heston, &settings,
     )
     .map_err(to_js_err)?;
     crate::utils::to_js_value(&estimate)
@@ -188,7 +185,7 @@ pub fn finite_diff_gamma(
 /// const call = pricer.priceGbm({
 ///   spot: 100, strike: 100, rate: 0.05, dividend_yield: 0.0,
 ///   volatility: 0.2, time_to_expiry: 1.0, option_type: "call",
-/// });
+/// }, { type: "times", times: [0, 1] });
 /// console.log(call.mean.amount, call.stderr);
 /// pricer.free();
 /// ```
@@ -209,13 +206,13 @@ wasm_getters!(JsEuropeanPricer, EuropeanPricer |s| {
 #[wasm_bindgen(js_class = EuropeanPricer)]
 impl JsEuropeanPricer {
     /// Pricer whose omitted settings come from the Rust Monte Carlo registry.
-    /// @param numPaths - Optional number of paths; a positive safe integer. Omitted uses the registry default.
+    /// @param numPaths - Optional independent estimator count from 2 to 10,000,000. Omission uses the registry default.
     /// @param seed - Optional seed of the path-indexed random streams, as a safe integer or a decimal string. Omitted uses the registry default.
     /// @param useParallel - Optional; run paths on the thread pool. WebAssembly always runs sequentially with identical results. Omitted uses the registry default.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if `numPaths` is zero.
+    /// Throws a `validation` error if `numPaths` is below two. The upper bound is checked before simulation.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(js_name = "numPaths", unchecked_optional_param_type = "number")]
@@ -233,37 +230,36 @@ impl JsEuropeanPricer {
         .map_err(to_js_err)
     }
 
-    /// Price a European option under GBM.
-    /// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
-    /// @param numSteps - Optional time-grid steps; omitted uses the registry default.
-    /// @param currency - Optional ISO-4217 code stamped on the estimate; omitted uses the registry default.
-    /// @returns The `MoneyEstimate` object (`mean`, `stderr`, `ci_lower`, `ci_upper`, `num_paths`).
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if an input is non-finite or out of range or
-    /// the currency code is unknown.
+    /// Price a European option by exact GBM transitions on an explicit grid.
+    /// @param market - `OptionMarketParams` object or JSON text with positive spot and strike in quote currency, annual continuous rate and dividend yield as decimals, nonnegative annualized decimal volatility, positive expiry in years and call or put direction.
+    /// @param timeGrid - Object or JSON text specifying a uniform grid with positive `num_steps` or strictly increasing `times` in years, starting at zero and ending at market expiry.
+    /// @param currency - Optional ISO-4217 currency for the price. Omission uses the registry default.
+    /// @returns Discounted price, sampling standard error, 95% confidence interval and path counts.
+    /// @throws TypeError for non-JSON inputs and FinstackError for invalid market, grid, payoff or currency, or exceeded simulation budgets.
     #[wasm_bindgen(js_name = priceGbm, unchecked_return_type = "MoneyEstimate")]
     pub fn price_gbm(
         &self,
         #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
         market: JsValue,
-        #[wasm_bindgen(js_name = "numSteps", unchecked_optional_param_type = "number")]
-        num_steps: Option<JsValue>,
+        #[wasm_bindgen(
+            js_name = "timeGrid",
+            unchecked_param_type = "generated.models.TimeGridSpec | string"
+        )]
+        time_grid: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "string")] currency: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
         let market: OptionMarketParams = from_js_json(&market, "market")?;
-        let num_steps = js_opt_uint(num_steps.as_ref(), "numSteps")?;
+        let time_grid = from_js_json(&time_grid, "timeGrid")?;
         let currency = js_opt_currency(currency.as_ref(), "currency")?;
         let estimate = self
             .inner
-            .price_gbm(&market, num_steps, currency)
+            .price_gbm(&market, &time_grid, currency)
             .map_err(to_js_err)?;
         to_js_value(&estimate)
     }
 }
 
-/// Monte Carlo pricer for arithmetic-average Asian options under GBM.
+/// Monte Carlo pricer for arithmetic and geometric Asian options under GBM.
 ///
 /// @example
 /// ```typescript
@@ -272,7 +268,8 @@ impl JsEuropeanPricer {
 /// const pricer = new models.monteCarlo.PathDependentPricer(10000, 42);
 /// const call = pricer.priceAsian(
 ///   { spot: 100, strike: 100, rate: 0.05, dividend_yield: 0.0, volatility: 0.2, time_to_expiry: 1.0, option_type: "call" },
-///   12,
+///   { time_grid: { type: "times", times: [0, 0.25, 1] }, averaging: "arithmetic",
+///     fixings: [{ step: 1, multiplier: 1 }, { step: 2, multiplier: 1 }], history: [] },
 /// );
 /// console.log(call.mean.amount, pricer.antithetic);
 /// pricer.free();
@@ -300,17 +297,18 @@ wasm_getters!(JsPathDependentPricer, PathDependentPricer |s| {
 #[wasm_bindgen(js_class = PathDependentPricer)]
 impl JsPathDependentPricer {
     /// Pricer whose omitted settings come from the Rust Monte Carlo registry.
-    /// @param numPaths - Optional number of paths; a positive safe integer. Omitted uses the registry default.
+    /// @param numPaths - Optional path budget from 2 to 10,000,000. Each antithetic pair counts once. Omission uses the registry default.
     /// @param seed - Optional seed of the random streams, as a safe integer or a decimal string. Omitted uses the registry default.
     /// @param useParallel - Optional; run paths on the thread pool. WebAssembly always runs sequentially with identical results. Omitted uses the registry default.
     /// @param antithetic - Optional; use antithetic variates. Omitted keeps the Rust configuration default.
     /// @param useSobol - Optional; use Sobol quasi-random numbers. Omitted keeps the Rust configuration default.
-    /// @param useBrownianBridge - Optional; build paths by Brownian bridge. Omitted keeps the Rust configuration default.
+    /// @param useBrownianBridge - Build paths by Brownian bridge. Requires Sobol sampling and defaults to true with Sobol and false otherwise.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error if the configuration is invalid, for example
-    /// a zero path count or Sobol combined with antithetic variates.
+    /// an invalid path count, Sobol combined with antithetic variates or
+    /// parallel execution, or a Brownian bridge without Sobol.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(js_name = "numPaths", unchecked_optional_param_type = "number")]
@@ -338,44 +336,38 @@ impl JsPathDependentPricer {
         .map_err(to_js_err)
     }
 
-    /// Price an arithmetic-average Asian option under GBM.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if an input is non-finite or out of range or the currency code is unknown.
-    /// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
-    /// @param numSteps - Optional number of averaging steps; omitted uses the registry default.
-    /// @param currency - Optional ISO-4217 code stamped on the estimate; omitted uses the registry default.
-    /// @returns The `MoneyEstimate` object (`mean`, `stderr`, `ci_lower`, `ci_upper`, `num_paths`).
+    /// Price a scheduled arithmetic or geometric Asian option under GBM.
+    /// @param market - `OptionMarketParams` object or JSON text with positive spot and strike in quote currency, annual continuous rate and dividend yield as decimals, nonnegative annualized decimal volatility, positive expiry in years and call or put direction.
+    /// @param settings - Object or JSON text with `time_grid` in years from zero to expiry, `averaging` ("arithmetic" or "geometric"), ordered `fixings` (steps from zero through the final grid index) and `history` of finite observed levels in strike units (nonnegative for geometric averaging). Each fixing contributes spot at `step` times its positive `multiplier` once, including repeated steps. Use [] for no history.
+    /// @param currency - Optional ISO-4217 currency for the price. Omission uses the registry default.
+    /// @returns Discounted price, sampling standard error, 95% confidence interval and path counts.
+    /// @throws TypeError for non-JSON inputs and FinstackError for invalid market, grid, payoff or currency, or exceeded simulation budgets.
     #[wasm_bindgen(js_name = priceAsian, unchecked_return_type = "MoneyEstimate")]
     pub fn price_asian(
         &self,
         #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
         market: JsValue,
-        #[wasm_bindgen(js_name = "numSteps", unchecked_optional_param_type = "number")]
-        num_steps: Option<JsValue>,
+        #[wasm_bindgen(unchecked_param_type = "generated.models.AsianMcSettings | string")]
+        settings: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "string")] currency: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
         let market: OptionMarketParams = from_js_json(&market, "market")?;
-        let num_steps = js_opt_uint(num_steps.as_ref(), "numSteps")?;
+        let settings = from_js_json(&settings, "settings")?;
         let currency = js_opt_currency(currency.as_ref(), "currency")?;
         let estimate = self
             .inner
-            .price_asian(&market, num_steps, currency)
+            .price_asian(&market, &settings, currency)
             .map_err(to_js_err)?;
         to_js_value(&estimate)
     }
 
-    /// Price an arithmetic-average Asian option under GBM with
-    /// likelihood-ratio delta and vega estimated from the same paths.
-    ///
-    /// Every path is kept in memory, so `numPaths x (numSteps + 1)` may not
-    /// exceed 4,000,000 and the default step count is 32, not the 252 steps
-    /// of `priceAsian`.
-    /// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
-    /// @param numSteps - Optional number of time-grid steps, each an averaging date; omitted uses the registry default `convenience.greeks.lrm_num_steps` (32).
-    /// @param currency - Optional ISO-4217 code stamped on the price estimate; omitted uses the registry default.
-    /// @returns The `LrmGreeks` object: `price` (a `MoneyEstimate`), `delta` per unit of spot and `vega` per volatility point (`0.01`), each an `Estimate` with `mean`, `stderr` and `ci_95`.
+    /// Stream an Asian option price, likelihood-ratio delta and vega over the same GBM paths.
+    /// Antithetic pairs each contribute one independent sample. No path capture is needed.
+    /// @param market - `OptionMarketParams` object or JSON text with positive spot and strike in quote currency, annual continuous rate and dividend yield as decimals, positive annualized decimal volatility, positive expiry in years and call or put direction.
+    /// @param settings - Object or JSON text with `time_grid` in years from zero to expiry, `averaging` ("arithmetic" or "geometric"), ordered `fixings` (at least one positive-time fixing, excluding step zero) and `history` of finite observed levels in strike units (nonnegative for geometric averaging). Each fixing contributes spot at `step` times its positive `multiplier` once, including repeated steps. Use [] for no history.
+    /// @param currency - Optional ISO-4217 currency for the price. Omission uses the registry default.
+    /// @returns The discounted price and sampling error, delta per unit of spot and vega per volatility point (0.01), each with a 95% confidence interval.
+    /// @throws TypeError for non-JSON inputs and FinstackError for Sobol sampling, Brownian bridges, invalid market, settings or currency, or exceeded simulation budgets.
     ///
     /// @example
     /// ```typescript
@@ -384,35 +376,27 @@ impl JsPathDependentPricer {
     /// const pricer = new models.monteCarlo.PathDependentPricer(20000, 7);
     /// const greeks = pricer.priceWithLrmGreeks(
     ///   { spot: 100, strike: 100, rate: 0.04, dividend_yield: 0.01, volatility: 0.25, time_to_expiry: 1.0, option_type: "call" },
-    ///   12,
+    ///   { time_grid: { type: "uniform", expiry: 1, num_steps: 12 }, averaging: "arithmetic",
+    ///     fixings: Array.from({ length: 12 }, (_, i) => ({ step: i + 1, multiplier: 1 })), history: [] },
     /// );
-    /// console.log(greeks.price.mean.amount, greeks.price.mean.currency);
-    /// console.log(greeks.delta.mean > 0 && greeks.delta.mean < 1); // true
-    /// console.log(greeks.vega.stderr > 0); // true
+    /// console.log(greeks.price.mean.amount, greeks.delta.mean, greeks.vega.mean);
+    /// pricer.free();
     /// ```
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` if an argument has the wrong JavaScript type, and
-    /// a `validation` error if `spot`, `vol` or `expiry` is not finite and
-    /// strictly positive, `numSteps` is zero, the currency code is unknown,
-    /// the pricer uses Sobol or antithetic sampling, `numPaths` exceeds
-    /// 100,000, or `numPaths x (numSteps + 1)` exceeds 4,000,000.
     #[wasm_bindgen(js_name = priceWithLrmGreeks, unchecked_return_type = "generated.models.LrmGreeks")]
     pub fn price_with_lrm_greeks(
         &self,
         #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
         market: JsValue,
-        #[wasm_bindgen(js_name = "numSteps", unchecked_optional_param_type = "number")]
-        num_steps: Option<JsValue>,
+        #[wasm_bindgen(unchecked_param_type = "generated.models.AsianMcSettings | string")]
+        settings: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "string")] currency: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
         let market: OptionMarketParams = from_js_json(&market, "market")?;
-        let num_steps = js_opt_uint(num_steps.as_ref(), "numSteps")?;
+        let settings = from_js_json(&settings, "settings")?;
         let currency = js_opt_currency(currency.as_ref(), "currency")?;
         let greeks = self
             .inner
-            .price_with_lrm_greeks(&market, num_steps, currency)
+            .price_with_lrm_greeks(&market, &settings, currency)
             .map_err(to_js_err)?;
         to_js_value(&greeks)
     }

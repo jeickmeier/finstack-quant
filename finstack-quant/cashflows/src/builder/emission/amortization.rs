@@ -312,11 +312,17 @@ pub(in crate::builder) fn emit_amortization_on(
             }
         }
         PreparedAmortization::OriginalPercent { fraction } if on_boundary => {
-            let base = (prior_funded * *fraction).max(Decimal::ZERO) * state.pro_rata_scale;
+            let base = Money::from_decimal(prior_funded, ccy)
+                .checked_mul(*fraction)?
+                .checked_mul(state.pro_rata_scale)?
+                .amount_decimal();
             apply_forward_credit(base, state)
         }
         PreparedAmortization::RemainingPercent { fraction } if on_boundary => {
-            let raw = (state.outstanding - funded_today).max(Decimal::ZERO) * *fraction;
+            let available = payoff_to(Decimal::ZERO, funded_today)?;
+            let raw = Money::from_decimal(available, ccy)
+                .checked_mul(*fraction)?
+                .amount_decimal();
             apply_forward_credit(raw, state)
         }
         PreparedAmortization::LinearBetween { boundaries } => {

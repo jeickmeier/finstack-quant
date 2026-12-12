@@ -18,6 +18,7 @@ _COMMON_TOP_LEVEL_KEYS = {
 }
 _PRICING_BODY_KEYS = {"model", "market", "instrument"}
 _SABR_BODY_KEYS = {
+    "quote_type",
     "alpha",
     "beta",
     "nu",

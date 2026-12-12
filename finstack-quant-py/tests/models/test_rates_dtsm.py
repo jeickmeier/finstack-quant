@@ -14,10 +14,11 @@ from finstack_quant.models.rates.dtsm import (
     YieldPanel,
     YieldPca,
     YieldPcaView,
+    nelson_siegel_yields,
 )
 
 TENORS = [1.0, 2.0, 5.0, 10.0]
-YIELDS = [
+UNSTABLE_YIELDS = [
     [0.020, 0.025, 0.030, 0.035],
     [0.021, 0.024, 0.031, 0.034],
     [0.019, 0.026, 0.029, 0.036],
@@ -25,6 +26,7 @@ YIELDS = [
     [0.020, 0.027, 0.030, 0.037],
     [0.023, 0.026, 0.033, 0.035],
 ]
+YIELDS = UNSTABLE_YIELDS[3:] + UNSTABLE_YIELDS[:3]
 DATES = [datetime.date(2025, 1, d) for d in range(1, 7)]
 
 
@@ -67,6 +69,33 @@ def test_diebold_li_typed_pipeline() -> None:
         DieboldLi(-1.0)
 
 
+def test_var_requires_residual_degrees_of_freedom_and_stability() -> None:
+    short = YieldPanel(TENORS, YIELDS[:5], DATES[:5])
+    extracted = DieboldLi().extract_factors(short)
+    assert extracted.factors is not None
+    with pytest.raises(ValueError, match="at least 6"):
+        extracted.fit_var()
+    with pytest.raises(ValueError, match="at least 6"):
+        DieboldLi().fit(short)
+    with pytest.raises(ValueError, match="strictly stable"):
+        DieboldLi().fit(YieldPanel(TENORS, UNSTABLE_YIELDS, DATES))
+
+
+def test_var_intercept_stationary_mean_and_rank_one_innovation() -> None:
+    # MODELS-ANALYTIC-27 six-row regression has one residual degree of freedom.
+    rows = [(1, 0, 1), (0, 1, 1), (1, 1, -1), (0, -1, 1), (-1, -1, -1), (0, 0, -1)]
+    panel = YieldPanel(TENORS, [nelson_siegel_yields(0.7308, row, TENORS) for row in rows])
+    model = DieboldLi().fit(panel)
+    assert model.intercept is not None
+    assert model.long_run_mean is not None
+    assert model.phi is not None
+    assert model.q_cov is not None
+    np.testing.assert_allclose(model.intercept, [0.1, 0.0, -0.4], atol=1e-12)
+    np.testing.assert_allclose((np.eye(3) - model.phi) @ model.long_run_mean, model.intercept, atol=1e-12)
+    np.testing.assert_allclose(model.q_cov, [[0.4, 1, 0.4], [1, 2.5, 1], [0.4, 1, 0.4]], atol=1e-12)
+    np.testing.assert_allclose(model.forecast(1).factors, [0.0, -0.5, 0.0], atol=1e-12)
+
+
 def test_yield_pca_view_from_yield_changes() -> None:
     panel = YieldPanel(TENORS, YIELDS)
     view = YieldPca.fit_yield_changes(panel.yield_changes()).truncated(2)
@@ -94,7 +123,8 @@ def test_reextracting_factors_clears_stale_var_state() -> None:
     replacement = original.extract_factors(YieldPanel(TENORS, replacement_yields))
     assert original.phi is not None
     assert replacement.phi is None
-    assert replacement.mu is None
+    assert replacement.intercept is None
+    assert replacement.long_run_mean is None
     assert replacement.q_cov is None
     with pytest.raises(ValueError, match="fit_var"):
         replacement.forecast(1)

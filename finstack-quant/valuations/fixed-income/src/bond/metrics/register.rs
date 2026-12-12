@@ -3,9 +3,9 @@
 use super::{
     AccruedInterestCalculator, AssetSwapMarketCalculator, AssetSwapParCalculator,
     BondBucketedCs01Calculator, BondBucketedDv01Calculator, BondCs01Calculator, BondDv01Calculator,
-    BondSpreadDurationCalculator, BondVegaCalculator, BondWalCalculator, CleanPriceCalculator,
-    ConvexityCalculator, DirtyPriceCalculator, DiscountMarginCalculator,
-    EmbeddedOptionValueCalculator, GSpreadCalculator, ISpreadCalculator,
+    BondSpreadDurationCalculator, BondWalCalculator, CleanPriceCalculator, ConvexityCalculator,
+    DirtyPriceCalculator, DiscountMarginCalculator, EmbeddedOptionValueCalculator,
+    EmbeddedOptionVegaCalculator, GSpreadCalculator, ISpreadCalculator,
     JapaneseSimpleYieldCalculator, MacaulayDurationCalculator, ModifiedDurationCalculator,
     OasCalculator, YieldDv01Calculator, YtmCalculator, YtwCalculator, ZSpreadCalculator,
 };
@@ -227,6 +227,8 @@ pub(crate) fn register_bond_metrics(
             (Accrued, AccruedInterestCalculator),
             (DirtyPrice, DirtyPriceCalculator),
             (CleanPrice, CleanPriceCalculator),
+            (CleanPricePct, finstack_quant_valuations_core::metrics::PricePctCalculator::Clean),
+            (DirtyPricePct, finstack_quant_valuations_core::metrics::PricePctCalculator::Dirty),
             (Ytm, YtmCalculator { compounding: YieldCompounding::Street }),
             (Ytw, YtwCalculator),
             (JapaneseSimpleYield, JapaneseSimpleYieldCalculator),
@@ -239,7 +241,7 @@ pub(crate) fn register_bond_metrics(
 
             (Oas, OasCalculator),
             (EmbeddedOptionValue, EmbeddedOptionValueCalculator),
-            (Vega, BondVegaCalculator),
+            (EmbeddedOptionVega, EmbeddedOptionVegaCalculator),
             (ZSpread, ZSpreadCalculator),
             (ISpread, ISpreadCalculator),
             (GSpread, GSpreadCalculator),

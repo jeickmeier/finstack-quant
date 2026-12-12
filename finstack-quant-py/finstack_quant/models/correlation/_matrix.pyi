@@ -540,12 +540,13 @@ class PortfolioLossResult(_FactoryOnly):
         """
         Compute tranche loss statistics over this simulated loss distribution.
 
-        Each path's pool loss fraction ``L = loss / pool_notional`` maps through
-        the standard tranche loss function
-        ``clamp(L - attachment, 0, detachment - attachment) / (detachment - attachment)``,
-        where the boundaries in the formula are fractions. The resulting
-        distribution is aggregated at this result's own
-        :attr:`confidence`.
+        For a 0–3% equity tranche, pass ``0.0, 3.0``. The result reports
+        ``attachment=0.0`` and ``detachment=0.03``. Each path's loss is
+        compared with the exact boundary amounts
+        ``pool_notional * attach_pct / 100`` and
+        ``pool_notional * detach_pct / 100`` before rounding. Losses strictly
+        above the lower boundary breach the tranche. Losses at or above
+        the upper boundary fully write it down.
 
         Parameters
         ----------
@@ -570,7 +571,11 @@ class PortfolioLossResult(_FactoryOnly):
         ------
         ValueError
             If a boundary lies outside ``[0, 100]``, ``attach_pct >= detach_pct``,
-            or ``pool_notional`` is not finite and strictly positive.
+            the boundaries collapse as fractions, the pool is nonpositive or
+            nonfinite, or a loss exceeds the pool amount.
+        RuntimeError
+            If a required nonzero output is unrepresentable or the sorting
+            workspace cannot be allocated.
         """
         ...
 
@@ -916,12 +921,12 @@ class TrancheLossStatistics(_FactoryOnly):
     @property
     def prob_attachment_breached(self) -> float:
         """
-        Share of paths whose pool loss fraction strictly exceeds the attachment.
+        Measure the frequency of a loss above the exact attachment amount.
 
         Returns
         -------
         float
-            Share of paths whose pool loss fraction strictly exceeds the attachment.
+            Share of paths whose pool loss strictly exceeds the attachment amount.
 
         Notes
         -----
@@ -932,12 +937,12 @@ class TrancheLossStatistics(_FactoryOnly):
     @property
     def prob_full_writedown(self) -> float:
         """
-        Share of paths whose pool loss fraction reaches or exceeds the detachment.
+        Measure the frequency of a loss reaching the exact detachment amount.
 
         Returns
         -------
         float
-            Share of paths whose pool loss fraction reaches or exceeds the detachment.
+            Share of paths whose pool loss reaches or exceeds the detachment amount.
 
         Notes
         -----

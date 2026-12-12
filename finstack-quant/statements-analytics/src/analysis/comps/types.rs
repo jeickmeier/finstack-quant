@@ -153,7 +153,7 @@ pub struct CompanyMetrics {
     pub share_price: Option<f64>,
     /// Option-adjusted spread in basis points.
     pub oas_bp: Option<f64>,
-    /// Yield to worst / yield to maturity.
+    /// Yield to worst or yield to maturity in percent (`5.0` means 5%).
     pub yield_pct: Option<f64>,
 
     /// EBITDA (period basis determined by the PeerSet context).

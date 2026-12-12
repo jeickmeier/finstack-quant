@@ -39,3 +39,39 @@ test('nelsonSiegelYields takes factors as one [level, slope, curvature] array li
     (err) => err.kind === 'invalid_type'
   );
 });
+
+test('VAR needs six dates, distinguishes intercept from mean and admits singular innovations', () => {
+  const { DieboldLi, YieldPanel, nelsonSiegelYields } = facade.models.rates.dtsm;
+  const tenors = [1, 2, 5, 10];
+  const factors = [
+    [1, 0, 1],
+    [0, 1, 1],
+    [1, 1, -1],
+    [0, -1, 1],
+    [-1, -1, -1],
+    [0, 0, -1],
+  ];
+  const yields = factors.map((row) => Array.from(nelsonSiegelYields(0.7308, row, tenors)));
+  const unfitted = new DieboldLi();
+  const short = new YieldPanel(tenors, yields.slice(0, 5));
+  const extracted = unfitted.extractFactors(short);
+  const tooShort = (err) => err.kind === 'validation' && /at least 6/.test(err.message);
+  assert.throws(() => extracted.fitVar(), tooShort);
+  assert.throws(() => unfitted.fit(short), tooShort);
+  const panel = new YieldPanel(tenors, yields);
+  const model = unfitted.fit(panel);
+  const mean = Array.from(model.longRunMean);
+  const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-12);
+  const intercept = Array.from(model.intercept);
+  const forecast = model.forecast(1);
+  for (let i = 0; i < 3; i++) {
+    close(intercept[i], [0.1, 0, -0.4][i]);
+    close(mean[i], intercept[i] + model.phi[i].reduce((sum, x, j) => sum + x * mean[j], 0));
+    close(forecast.factors[i], [0, -0.5, 0][i]);
+    close(model.qCov[0][i], [0.4, 1, 0.4][i]);
+  }
+  const snapshot = JSON.parse(model.toJson());
+  snapshot.dynamics.phi = [[1, 0, 0, 0, 0.5, 0, 0, 0, 0.5], 3, 3];
+  assert.throws(() => DieboldLi.fromJson(snapshot), /strictly stable/);
+  for (const handle of [model, panel, extracted, short, unfitted]) handle.free();
+});

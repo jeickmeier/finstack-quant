@@ -220,7 +220,6 @@ fn bench_heston_qe_pricer(c: &mut Criterion) {
                     option_type: finstack_quant_models::types::OptionType::Call,
                 },
                 &dynamics.model,
-                None,
             )
         }
         .expect("converged Heston Fourier reference");

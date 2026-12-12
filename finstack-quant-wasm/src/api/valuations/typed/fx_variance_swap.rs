@@ -52,10 +52,10 @@ getters!(JsFxVarianceSwap, "FxVarianceSwap", |i| {
     /// @returns Optional spot identifier used to look up historical series.
     spot_id as spotId: "string | null" => json(i.spot_id),
     /// Read the contract's notional.
-    /// @returns Variance notional (in quote currency units)
+    /// @returns Amount in quote currency per 1.0 of annualized decimal variance.
     notional as notional: "Money" => money(i.notional),
     /// Read the contract's strike variance.
-    /// @returns Strike variance (annualized)
+    /// @returns Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
     strike_variance as strikeVariance: "number" => json(i.strike_variance),
     /// Read the contract's start date.
     /// @returns Start date of observation period
@@ -165,7 +165,7 @@ setters!(JsFxVarianceSwapBuilder, "FxVarianceSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     spot_id as spotId: "string | null" => optional_id via spot_id_opt,
     /// Set the contract's strike variance.
-    /// @param value - Strike variance (annualized)
+    /// @param value - Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     strike_variance as strikeVariance: "number" => js_f64,
@@ -269,7 +269,7 @@ common_setters!(JsFxVarianceSwapBuilder, "FxVarianceSwapBuilder");
 
 handle_setters!(JsFxVarianceSwapBuilder, "FxVarianceSwapBuilder", {
     /// Set the contract's notional.
-    /// @param value - Variance notional (in quote currency units)
+    /// @param value - Amount in quote currency per 1.0 of annualized decimal variance.
     /// @returns The active builder.
     /// @throws FinstackError if the builder has already been consumed.
     notional as notional => JsMoney,

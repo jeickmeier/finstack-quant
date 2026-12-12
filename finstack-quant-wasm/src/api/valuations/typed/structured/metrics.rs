@@ -206,7 +206,7 @@ pub fn tranche_scenario_table(
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
 /// @param marketPricePct - Optional clean settlement quote as a percentage of CURRENT balance; omit to use the deal quote, or its model clean price when no quote is supplied.
 /// @param metrics - Optional registry metric ids to value on this note; omit or pass an empty array for none.
-/// @returns Typed `TrancheMetrics` object (PV, clean/dirty price, accrued, WAL, yield, z-spread, CS01, effective duration and convexity, requested registry metrics).
+/// @returns Typed `TrancheMetrics` with native PV, accrued, WAL, yield, spreads, risk and registry metrics. Per-100 clean and dirty quotes are null without positive current face. The target quote is null when no solve was performed.
 #[wasm_bindgen(js_name = trancheMetrics, unchecked_return_type = "TrancheMetrics")]
 pub fn tranche_metrics(
     deal: &JsStructuredCredit,

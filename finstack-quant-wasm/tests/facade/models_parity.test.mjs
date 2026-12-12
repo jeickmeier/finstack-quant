@@ -160,6 +160,13 @@ test('Heston paths derive opening variance from the variance dynamics', () => {
 
 const GBM = [100.0, 100.0, 0.05, 0.0, 0.2, 1.0];
 /** `GBM` as the `OptionMarketParams` object of the closed-form and Monte Carlo pricers. */
+const gbmGrid = { type: 'uniform', expiry: 1, num_steps: 252 };
+const asianSettings = {
+  time_grid: { ...gbmGrid, num_steps: 12 },
+  averaging: 'arithmetic',
+  fixings: Array.from({ length: 12 }, (_, i) => ({ step: i + 1, multiplier: 1 })),
+  history: [],
+};
 const gbmMarket = (optionType) => {
   const [spot, strike, rate, dividendYield, volatility, timeToExpiry] = GBM;
   return {
@@ -730,22 +737,22 @@ const CASES = {
   'monte_carlo.european': () => {
     const european = new monteCarlo.EuropeanPricer(2000, 42, false);
     return [
-      money(european.priceGbm(gbmMarket('call'))),
-      money(european.priceGbm(gbmMarket('put'), 16, 'EUR')),
+      money(european.priceGbm(gbmMarket('call'), gbmGrid)),
+      money(european.priceGbm(gbmMarket('put'), { ...gbmGrid, num_steps: 16 }, 'EUR')),
     ];
   },
   'monte_carlo.asian': () => {
     const asian = new monteCarlo.PathDependentPricer(2000, 42, false);
     return [
-      money(asian.priceAsian(gbmMarket('call'), 12)),
-      money(asian.priceAsian(gbmMarket('put'), 12)),
+      money(asian.priceAsian(gbmMarket('call'), asianSettings)),
+      money(asian.priceAsian(gbmMarket('put'), asianSettings)),
     ];
   },
   'monte_carlo.lrm_greeks': () => {
     const asian = new monteCarlo.PathDependentPricer(2000, 42, false);
     return [
-      numericAmounts(asian.priceWithLrmGreeks(gbmMarket('call'), 12)),
-      numericAmounts(asian.priceWithLrmGreeks(gbmMarket('put'), 12, 'EUR')),
+      numericAmounts(asian.priceWithLrmGreeks(gbmMarket('call'), asianSettings)),
+      numericAmounts(asian.priceWithLrmGreeks(gbmMarket('put'), asianSettings, 'EUR')),
     ];
   },
   'monte_carlo.lsmc': () => {
@@ -785,7 +792,10 @@ const CASES = {
     ),
   ],
   'monte_carlo.relative_stderr': () => {
-    const estimate = new monteCarlo.EuropeanPricer(2000, 42, false).priceGbm(gbmMarket('call'));
+    const estimate = new monteCarlo.EuropeanPricer(2000, 42, false).priceGbm(
+      gbmMarket('call'),
+      gbmGrid
+    );
     return [
       monteCarlo.relativeStderr(estimate),
       estimate.stderr / Math.abs(Number(estimate.mean.amount)),
@@ -831,7 +841,7 @@ const CASES = {
       model.forecast(1).yields,
       model.loadingMatrix(),
       model.phi,
-      list(model.mu),
+      list(model.longRunMean),
       model.factors.r_squared_avg,
       new dtsm.DieboldLi().extractFactors(panel()).factors.r_squared_avg,
       model.forecast(2).yields,
@@ -872,12 +882,15 @@ const CASES = {
     volatility.sviDurrlemanG(SVI, 0.1),
     volatility.sviImpliedVol(SVI, 0.1, 1.0),
   ],
-  'volatility.arbitrage': () => [
-    volatility.checkSurfaceGrid(EXPIRIES, STRIKES, VOLS, [100.0, 100.0]),
-    volatility.checkButterflyGrid(EXPIRIES, STRIKES, VOLS, [100.0, 100.0]).length,
-    volatility.checkCalendarSpreadGrid(EXPIRIES, STRIKES, VOLS, [100.0, 100.0]).length,
-    volatility.checkLocalVolDensityGrid(EXPIRIES, STRIKES, VOLS, [100.0, 100.0]).length,
-  ],
+  'volatility.arbitrage': () =>
+    volatility.checkSurface(
+      new core.VolSurface('ARBITRAGE', EXPIRIES, STRIKES, VOLS.flat(), {
+        secondaryAxis: 'strike',
+        quoteType: 'black_lognormal',
+        interpolationMode: 'vol',
+      }),
+      { forward_prices: [100, 100] }
+    ),
   'volatility.cube_slices': () => {
     const strikes = [0.02, 0.03, 0.04];
     const tenorSlice = volatility.materializeCubeTenorSlice(

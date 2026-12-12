@@ -14,8 +14,7 @@ use finstack_quant_models::monte_carlo::{
 use finstack_quant_models::pde::{BlackScholesPde, Grid1D, PdeProblem1D, Solver1D};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::arbitrage::{
-    ArbitrageCheckConfig, ArbitrageStatus, DEFAULT_ARBITRAGE_TOLERANCE,
-    check_local_vol_density_grid, check_surface, check_surface_grid,
+    ArbitrageCheckConfig, ArbitrageStatus, DEFAULT_ARBITRAGE_TOLERANCE, check_surface,
 };
 
 #[test]
@@ -196,13 +195,29 @@ fn local_density_uses_log_moneyness_derivatives_and_is_price_scale_invariant() {
     let vols = vec![vec![0.024_f64.sqrt(), 0.04_f64.sqrt(), 0.056_f64.sqrt()]; 2];
     let mut magnitudes = Vec::new();
     for scale in [1.0, 0.01, 100.0] {
-        let violations = check_local_vol_density_grid(
-            &[1.0, 2.0],
-            &[98.0 * scale, 100.0 * scale, 102.0 * scale],
-            &vols,
-            vec![100.0 * scale; 2],
+        use finstack_quant_core::market_data::surfaces::{
+            VolInterpolationMode, VolQuoteType, VolSurfaceAxis,
+        };
+        let surface = VolSurface::builder("density")
+            .expiries(&[1.0, 2.0])
+            .secondary_values(&[98.0 * scale, 100.0 * scale, 102.0 * scale])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .rows(&vols)
+            .build()
+            .unwrap();
+        let violations = check_surface(
+            &surface,
+            &ArbitrageCheckConfig {
+                check_butterfly: false,
+                check_calendar_spread: false,
+                forward_prices: Some(vec![100.0 * scale; 2]),
+                ..Default::default()
+            },
         )
-        .unwrap();
+        .unwrap()
+        .violations;
         assert_eq!(violations.len(), 6);
         let atm = violations
             .iter()
@@ -237,22 +252,27 @@ fn arbitrage_checks_reject_missing_or_invalid_forwards_and_tolerance() {
         .build()
         .unwrap();
     assert!(check_surface(&surface, &ArbitrageCheckConfig::default()).is_err());
+    let check = |forwards, tolerance| {
+        check_surface(
+            &surface,
+            &ArbitrageCheckConfig {
+                forward_prices: Some(forwards),
+                tolerance,
+                ..Default::default()
+            },
+        )
+    };
     for forward in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        assert!(check_surface_grid(&expiries, &strikes, &vols, vec![forward], 1e-10).is_err());
-        assert!(
-            check_local_vol_density_grid(&expiries, &strikes, &vols, vec![forward; 2]).is_err()
-        );
+        assert!(check(vec![100.0, forward], 1e-10).is_err());
     }
     for tolerance in [-1.0, f64::NAN, f64::INFINITY] {
-        assert!(check_surface_grid(&expiries, &strikes, &vols, vec![100.0], tolerance).is_err());
+        assert!(check(vec![100.0; 2], tolerance).is_err());
     }
-    assert!(
-        check_surface_grid(&expiries, &strikes, &vols, vec![100.0], 1e-10)
-            .unwrap()
-            .status
-            == ArbitrageStatus::Failed
+    assert_eq!(
+        check(vec![100.0; 2], 1e-10).unwrap().status,
+        ArbitrageStatus::Failed
     );
-    assert!(check_local_vol_density_grid(&expiries, &strikes, &vols, vec![100.0]).is_err());
+    assert!(check(vec![100.0], 1e-10).is_err());
 }
 
 #[test]
@@ -300,8 +320,8 @@ fn pde_rejects_exercise_dates_that_would_be_silently_dropped() {
 #[test]
 fn arbitrage_check_config_fills_omitted_fields_from_default_and_rejects_unknown_ones() {
     let config: ArbitrageCheckConfig =
-        serde_json::from_str(r#"{"forward_prices":[100.0]}"#).unwrap();
-    assert_eq!(config.forward_prices, Some(vec![100.0]));
+        serde_json::from_str(r#"{"forward_prices":[100.0,100.0]}"#).unwrap();
+    assert_eq!(config.forward_prices, Some(vec![100.0; 2]));
     assert!(config.check_butterfly && config.check_calendar_spread);
     assert!(config.check_local_vol_density);
     assert_eq!(config.tolerance, DEFAULT_ARBITRAGE_TOLERANCE);

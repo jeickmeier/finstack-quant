@@ -56,7 +56,7 @@ class YieldPanel:
         ``yields[date_idx][tenor_idx]`` decimal zero rates (``T >= 2`` rows
         of ``N`` finite values).
     dates : Sequence[datetime.date | datetime.datetime | pandas.Timestamp | str] or None, default None
-        Optional observation labels (length ``T``); ISO strings are accepted.
+        Optional strictly increasing observation dates (length ``T``). ISO strings are accepted.
 
     Raises
     ------
@@ -64,7 +64,7 @@ class YieldPanel:
         If the tenor grid is not strictly ascending and positive, the yield
         rows are empty/ragged/non-finite or do not match the tenor count,
         fewer than two observations are supplied, or ``dates`` has the wrong
-        length.
+        length or does not increase strictly.
 
     Examples
     --------
@@ -725,12 +725,12 @@ class DieboldLi:
     >>> panel = YieldPanel(
     ...     [1.0, 2.0, 5.0, 10.0],
     ...     [
-    ...         [0.020, 0.025, 0.030, 0.035],
-    ...         [0.021, 0.024, 0.031, 0.034],
-    ...         [0.019, 0.026, 0.029, 0.036],
     ...         [0.022, 0.025, 0.032, 0.033],
     ...         [0.020, 0.027, 0.030, 0.037],
     ...         [0.023, 0.026, 0.033, 0.035],
+    ...         [0.020, 0.025, 0.030, 0.035],
+    ...         [0.021, 0.024, 0.031, 0.034],
+    ...         [0.019, 0.026, 0.029, 0.036],
     ...     ],
     ... )
     >>> model = DieboldLi().fit(panel)
@@ -747,7 +747,7 @@ class DieboldLi:
         Returns
         -------
         float
-            ``lambda`` in inverse years, applied to tenors measured in years; it fixes where the curvature loading peaks (``0.0609`` peaks near 30 months). Named ``lambda_`` because ``lambda`` is a Python keyword.
+            ``lambda`` in inverse years, applied to tenors measured in years; it fixes where the curvature loading peaks (``0.7308`` peaks near 30 months). Named ``lambda_`` because ``lambda`` is a Python keyword.
 
         Notes
         -----
@@ -804,34 +804,55 @@ class DieboldLi:
         ...
 
     @property
-    def mu(self) -> list[float] | None:
-        """
-        Long-run mean the fitted factor VAR(1) reverts to.
+    def intercept(self) -> list[float] | None:
+        """One-step affine intercept of the fitted VAR(1).
 
         Returns
         -------
         list[float] | None
-            Three decimal-yield-unit means for level, slope and curvature, or ``None`` before :meth:`fit_var` has run.
+            Decimal yield increments in level, slope and curvature order, or
+            ``None`` before fitting. The conditional mean at the next step is
+            ``intercept + phi @ last_factors``.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        Reading the stored intercept does not raise.
+        """
+        ...
+
+    @property
+    def long_run_mean(self) -> list[float] | None:
+        """Stationary mean of the fitted factor process.
+
+        Returns
+        -------
+        list[float] | None
+            Level, slope and curvature in decimal yields solving
+            ``(I - phi) @ long_run_mean = intercept``, or ``None`` before fitting.
+
+        Raises
+        ------
+        RuntimeError
+            If the stationary mean cannot be represented. Forecasts use the
+            affine transition independently of this solve.
         """
         ...
 
     @property
     def q_cov(self) -> list[list[float]] | None:
-        """
-        Innovation covariance of the fitted factor VAR(1).
+        """Innovation covariance of the fitted factor VAR(1).
 
         Returns
         -------
         list[list[float]] | None
-            Row-major 3x3 covariance of the one-step residuals in squared decimal yield units, or ``None`` before :meth:`fit_var` has run.
+            A 3 by 3 matrix of one-step residual cross-products divided by
+            ``T - 5`` for T dates, in squared decimal yield units. May be singular.
+            Returns ``None`` before fitting.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
+        Raises
+        ------
+        RuntimeError
+            If the covariance cannot be represented from its triangular root.
         """
         ...
 
@@ -872,8 +893,9 @@ class DieboldLi:
         Raises
         ------
         ValueError
-            If the panel has fewer than three tenors or the loading matrix is
-            singular.
+            If the panel has fewer than three tenors or the loading matrix lacks rank.
+        RuntimeError
+            If the decomposition fails or coefficients are out of range.
 
         Examples
         --------
@@ -890,14 +912,16 @@ class DieboldLi:
         Returns
         -------
         DieboldLi
-            New model carrying ``phi``, ``mu`` and ``q_cov``.
+            New model carrying ``phi``, ``intercept`` and an innovation root.
 
         Raises
         ------
         ValueError
-            If factors have not been extracted, fewer than five observations are
-            available, or the fitted dynamics have no finite unconditional mean
-            because ``I - Phi`` is singular.
+            If factors have not been extracted, fewer than six dates are
+            available, the lagged design lacks rank four, or the fitted
+            transition has spectral radius at least one.
+        RuntimeError
+            If the decomposition fails or results are out of range.
 
         Examples
         --------
@@ -905,15 +929,15 @@ class DieboldLi:
         >>> panel = YieldPanel(
         ...     [1.0, 2.0, 5.0, 10.0],
         ...     [
-        ...         [0.020, 0.025, 0.030, 0.035],
-        ...         [0.021, 0.024, 0.031, 0.034],
-        ...         [0.019, 0.026, 0.029, 0.036],
         ...         [0.022, 0.025, 0.032, 0.033],
         ...         [0.020, 0.027, 0.030, 0.037],
         ...         [0.023, 0.026, 0.033, 0.035],
+        ...         [0.020, 0.025, 0.030, 0.035],
+        ...         [0.021, 0.024, 0.031, 0.034],
+        ...         [0.019, 0.026, 0.029, 0.036],
         ...     ],
         ... )
-        >>> len(DieboldLi().extract_factors(panel).fit_var().mu)
+        >>> len(DieboldLi().extract_factors(panel).fit_var().intercept)
         3
         """
         ...
@@ -924,7 +948,7 @@ class DieboldLi:
         Parameters
         ----------
         panel : YieldPanel
-            Yield panel with at least three tenors and five observations.
+            Yield panel with at least three tenors and six successive observations.
 
         Returns
         -------
@@ -934,7 +958,9 @@ class DieboldLi:
         Raises
         ------
         ValueError
-            On any validation failure of either step.
+            For too few observations or tenors, rank deficiency or an unstable transition.
+        RuntimeError
+            If the decomposition fails or results are out of range.
 
         Examples
         --------
@@ -942,12 +968,12 @@ class DieboldLi:
         >>> panel = YieldPanel(
         ...     [1.0, 2.0, 5.0, 10.0],
         ...     [
-        ...         [0.020, 0.025, 0.030, 0.035],
-        ...         [0.021, 0.024, 0.031, 0.034],
-        ...         [0.019, 0.026, 0.029, 0.036],
         ...         [0.022, 0.025, 0.032, 0.033],
         ...         [0.020, 0.027, 0.030, 0.037],
         ...         [0.023, 0.026, 0.033, 0.035],
+        ...         [0.020, 0.025, 0.030, 0.035],
+        ...         [0.021, 0.024, 0.031, 0.034],
+        ...         [0.019, 0.026, 0.029, 0.036],
         ...     ],
         ... )
         >>> DieboldLi().fit(panel).phi is not None
@@ -961,17 +987,23 @@ class DieboldLi:
         Parameters
         ----------
         horizon : int
-            Forecast horizon in observation periods (``>= 1``).
+            Forecast horizon from 1 through 4294967295 observation periods.
 
         Returns
         -------
         YieldForecast
-            Point forecast, factor triple and 95% bands.
+            Point forecast, factor triple and marginal Gaussian 95% prediction
+            intervals for fitted yields, conditional on fitted parameters and
+            the last observed factors. Only factor innovations contribute.
 
         Raises
         ------
         ValueError
-            If the VAR has not been fitted or ``horizon`` is zero.
+            If the VAR has not been fitted or the horizon is outside the supported range.
+        OverflowError
+            If the horizon cannot be converted to an unsigned platform integer.
+        RuntimeError
+            If the forecast or its prediction intervals cannot be represented.
 
         Examples
         --------
@@ -979,12 +1011,12 @@ class DieboldLi:
         >>> panel = YieldPanel(
         ...     [1.0, 2.0, 5.0, 10.0],
         ...     [
-        ...         [0.020, 0.025, 0.030, 0.035],
-        ...         [0.021, 0.024, 0.031, 0.034],
-        ...         [0.019, 0.026, 0.029, 0.036],
         ...         [0.022, 0.025, 0.032, 0.033],
         ...         [0.020, 0.027, 0.030, 0.037],
         ...         [0.023, 0.026, 0.033, 0.035],
+        ...         [0.020, 0.025, 0.030, 0.035],
+        ...         [0.021, 0.024, 0.031, 0.034],
+        ...         [0.019, 0.026, 0.029, 0.036],
         ...     ],
         ... )
         >>> len(DieboldLi().fit(panel).forecast(3).yields)
@@ -1066,12 +1098,12 @@ class YieldForecast(_FactoryOnly):
     >>> from finstack_quant.models.rates.dtsm import DieboldLi, YieldPanel
     >>> tenors = [1.0, 2.0, 5.0, 10.0]
     >>> yields = [
-    ...     [0.020, 0.025, 0.030, 0.035],
-    ...     [0.021, 0.024, 0.031, 0.034],
-    ...     [0.019, 0.026, 0.029, 0.036],
     ...     [0.022, 0.025, 0.032, 0.033],
     ...     [0.020, 0.027, 0.030, 0.037],
     ...     [0.023, 0.026, 0.033, 0.035],
+    ...     [0.020, 0.025, 0.030, 0.035],
+    ...     [0.021, 0.024, 0.031, 0.034],
+    ...     [0.019, 0.026, 0.029, 0.036],
     ... ]
     >>> fc = DieboldLi().fit(YieldPanel(tenors, yields)).forecast(2)
     >>> (fc.horizon, len(fc.yields), len(fc.factors))
@@ -1209,12 +1241,12 @@ class YieldForecast(_FactoryOnly):
         >>> from finstack_quant.models.rates.dtsm import DieboldLi, YieldPanel
         >>> tenors = [1.0, 2.0, 5.0, 10.0]
         >>> yields = [
-        ...     [0.020, 0.025, 0.030, 0.035],
-        ...     [0.021, 0.024, 0.031, 0.034],
-        ...     [0.019, 0.026, 0.029, 0.036],
         ...     [0.022, 0.025, 0.032, 0.033],
         ...     [0.020, 0.027, 0.030, 0.037],
         ...     [0.023, 0.026, 0.033, 0.035],
+        ...     [0.020, 0.025, 0.030, 0.035],
+        ...     [0.021, 0.024, 0.031, 0.034],
+        ...     [0.019, 0.026, 0.029, 0.036],
         ... ]
         >>> DieboldLi().fit(YieldPanel(tenors, yields)).forecast(2).to_pandas().columns.tolist()
         ['tenor', 'yield', 'lower_95', 'upper_95']

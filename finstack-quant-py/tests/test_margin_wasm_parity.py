@@ -360,7 +360,7 @@ def compute() -> dict[str, Any]:
             "wire": _wire(excess),
             "has_excess": excess.has_excess(),
             "has_shortfall": excess.has_shortfall(),
-            "excess_percentage": excess.excess_percentage(),
+            "excess_fraction": excess.excess_fraction(),
         },
         "funding_cost": {
             "wire": _wire(funding_cost),

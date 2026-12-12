@@ -418,6 +418,13 @@
         }
       ]
     },
+    "OpenUnitIntervalF64Wire": {
+      "description": "Finite JSON number in the open interval `(0, 1)`.",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
     "OvernightProjection": {
       "additionalProperties": false,
       "description": "A named overnight projection role supplied by the fitted discount evaluator.",
@@ -1146,10 +1153,9 @@
         },
         "detachment_points": {
           "default": [],
-          "description": "Expected tranche detachment points as decimals in `(0, 1]` (e.g. `0.03`\nfor 3%), the same unit as `CdsTrancheQuote.detachment`. When non-empty,\nevery quote must match one point and every point must be quoted.",
+          "description": "Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.\n`0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,\nevery quote must match one point and every point must be quoted. Distinct\nfractions must also resolve to distinct percentage-point curve knots.",
           "items": {
-            "format": "double",
-            "type": "number"
+            "$ref": "#/$defs/OpenUnitIntervalF64Wire"
           },
           "type": "array"
         },
@@ -1190,7 +1196,7 @@
         },
         "notional": {
           "default": 1.0,
-          "description": "Notional used to price synthetic tranches during calibration.\n\nCalibration can be expressed in upfront % terms, so this is typically left\nas unit-notional unless you have a specific reason to change it.",
+          "description": "Positive original pool notional in the pool currency, defaulting to one.\nEach tranche receives the pool amount times its exact fractional width.",
           "format": "double",
           "type": "number"
         },

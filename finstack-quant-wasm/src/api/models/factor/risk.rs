@@ -74,7 +74,7 @@ fn restore_budget_non_finite(budget_js: &JsValue) -> Result<(), JsValue> {
 /// `DEFAULT_UTILIZATION_THRESHOLD` path shared with the Python binding.
 /// @param positionIds - Position identifiers, one per budget row.
 /// @param actualVar - Actual component VaR per position, in portfolio currency (loss-signed as the engine reports it).
-/// @param targetVarPct - Target share of portfolio VaR per position; non-empty targets must sum to one.
+/// @param targetVarShare - Target share of portfolio VaR per position; non-empty targets must sum to one.
 /// @param portfolioVar - Total portfolio VaR used to convert risk-budget shares into absolute amounts.
 /// @param utilizationThreshold - Optional actual-to-target risk ratio that
 ///   flags a budget breach; omit for the Rust default of 1.2.
@@ -94,7 +94,8 @@ pub fn evaluate_risk_budget(
     position_ids: JsValue,
     #[wasm_bindgen(js_name = "actualVar", unchecked_param_type = "NumericArray")]
     actual_var: JsValue,
-    #[wasm_bindgen(js_name = "targetVarPct", unchecked_param_type = "NumericArray")] target_var_pct: JsValue,
+    #[wasm_bindgen(js_name = "targetVarShare", unchecked_param_type = "NumericArray")]
+    target_var_share: JsValue,
     #[wasm_bindgen(js_name = "portfolioVar", unchecked_param_type = "number")]
     portfolio_var: JsValue,
     #[wasm_bindgen(
@@ -110,11 +111,17 @@ pub fn evaluate_risk_budget(
     };
     let ids = js_string_seq(&position_ids, "positionIds")?;
     let actual_var = js_f64_seq(&actual_var, "actualVar")?;
-    let target_var_pct = js_f64_seq(&target_var_pct, "targetVarPct")?;
+    let target_var_share = js_f64_seq(&target_var_share, "targetVarShare")?;
     let threshold = utilization_threshold.unwrap_or(DEFAULT_UTILIZATION_THRESHOLD);
 
-    let result = eval_risk_budget(ids, &actual_var, &target_var_pct, portfolio_var, threshold)
-        .map_err(to_js_err)?;
+    let result = eval_risk_budget(
+        ids,
+        &actual_var,
+        &target_var_share,
+        portfolio_var,
+        threshold,
+    )
+    .map_err(to_js_err)?;
     let js = crate::utils::to_js_value(&result)?;
     restore_budget_non_finite(&js)?;
     Ok(js)
@@ -126,22 +133,22 @@ pub fn evaluate_risk_budget(
 /// `evaluate_risk_budget_from_decomposition`): reads each position's component
 /// VaR and the portfolio VaR from `decomp`. Rows keep the decomposition's order.
 /// @param decomp - `PositionRiskDecomposition` object or JSON, such as a `positionRiskReport` result's `decomposition`.
-/// @param targetVarPct - Target fraction of portfolio VaR in `[0, 1]` per position, aligned with `decomp.var_contributions`; non-empty targets must sum to one within 0.05.
+/// @param targetVarShare - Target fraction of portfolio VaR in `[0, 1]` per position, aligned with `decomp.var_contributions`; non-empty targets must sum to one within 0.05.
 /// @param utilizationThreshold - Optional actual-to-target ratio that flags a budget breach; omit for the Rust default of 1.2.
 /// @returns The `RiskBudgetResult` with each position's threshold breach status, total excess and aggregate breach flag.
 ///
 /// # Errors
 ///
 /// Throws a `TypeError` if an argument has the wrong JavaScript type, and a
-/// `validation` error if `decomp` is malformed, `targetVarPct` does not have one
+/// `validation` error if `decomp` is malformed, `targetVarShare` does not have one
 /// entry per position, targets are non-finite, outside [0, 1] or do not sum to
 /// one, the threshold is non-positive, or nonzero component VaR is paired with
 /// zero portfolio VaR.
 #[wasm_bindgen(js_name = evaluateRiskBudgetFromDecomposition, unchecked_return_type = "RiskBudgetResult")]
 pub fn evaluate_risk_budget_from_decomposition(
     #[wasm_bindgen(unchecked_param_type = "PositionRiskDecomposition | string")] decomp: JsValue,
-    #[wasm_bindgen(js_name = "targetVarPct", unchecked_param_type = "NumericArray")]
-    target_var_pct: JsValue,
+    #[wasm_bindgen(js_name = "targetVarShare", unchecked_param_type = "NumericArray")]
+    target_var_share: JsValue,
     #[wasm_bindgen(
         js_name = "utilizationThreshold",
         unchecked_optional_param_type = "number | null"
@@ -149,11 +156,11 @@ pub fn evaluate_risk_budget_from_decomposition(
     utilization_threshold: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let decomp: PositionRiskDecomposition = from_js_json(&decomp, "decomp")?;
-    let target_var_pct = js_f64_seq(&target_var_pct, "targetVarPct")?;
+    let target_var_share = js_f64_seq(&target_var_share, "targetVarShare")?;
     let utilization_threshold = js_opt_f64(utilization_threshold.as_ref(), "utilizationThreshold")?;
     let result = finstack_quant_factor::risk::evaluate_risk_budget_from_decomposition(
         &decomp,
-        &target_var_pct,
+        &target_var_share,
         utilization_threshold,
     )
     .map_err(to_js_err)?;

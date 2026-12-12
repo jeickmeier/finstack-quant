@@ -193,11 +193,9 @@ pub struct MetricContext {
     /// Cached day count convention.
     pub day_count: Option<DayCount>,
 
-    /// Original notional amount for price calculations.
-    ///
-    /// For structured credit: typically pool original balance or tranche original balance.
-    /// For bonds: face amount. For other instruments: principal amount.
-    /// Used by price calculators to avoid instrument downcasts.
+    /// Instrument-supplied face for settlement quotes. Bonds use their contractual
+    /// quote face. Structured credit uses the current balance of the note or
+    /// the sum of the current balances in the quoted deal.
     pub notional: Option<Money>,
 }
 

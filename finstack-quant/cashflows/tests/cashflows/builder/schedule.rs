@@ -348,7 +348,9 @@ fn ordering_invariants_within_date() {
     let mut b = CashFlowSchedule::builder();
     let _ = b
         .principal(init, issue, maturity)
-        .amortization(AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.25 })
+        .amortization(AmortizationSpec::PercentOfOriginalPerPeriod {
+            fraction: Decimal::new(25, 2),
+        })
         .fixed_cf(fixed);
     let s = b.build(None).unwrap();
 
@@ -599,7 +601,9 @@ fn outstanding_by_date_dedup_and_values() {
     let mut b = CashFlowSchedule::builder();
     let _ = b
         .principal(init, issue, maturity)
-        .amortization(AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.25 })
+        .amortization(AmortizationSpec::PercentOfOriginalPerPeriod {
+            fraction: Decimal::new(25, 2),
+        })
         .fixed_cf(fixed);
     let s = b.build(None).unwrap();
 

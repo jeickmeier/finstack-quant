@@ -897,10 +897,17 @@ test('computed statement analytics properties use the canonical Rust operations'
   assert.equal(pctSpec.target.node_id, 'revenue');
   assert.equal(pctSpec.target.period_id, '2025Q2');
   assert.equal(pctSpec.base_value, 110);
-  assert.equal(pctSpec.perturbations.length, 2);
-  assert.ok(Math.abs(pctSpec.perturbations[0] - 99) < 1e-9);
-  assert.ok(Math.abs(pctSpec.perturbations[1] - 121) < 1e-9);
+  assert.deepEqual(pctSpec.pct_range, [-10, 10]);
+  assert.equal(pctSpec.perturbations, undefined);
+  assert.throws(() => sa.parameterSpecWithPercentages('revenue', '2025Q2', 0, [10]));
   assert.throws(() => sa.parameterSpecWithPercentages('revenue', '2025Q2', Number.NaN, [-10]));
+  const path = sa.parameterSpecForecastPath('revenue', 'multiplicative_pct', [10]);
+  const curve = sa.parameterSpecCurveParallelBp('USD-OIS', 'discount', [100]);
+  assert.deepEqual(path.perturbations, [10]);
+  assert.deepEqual(curve.perturbations, [100]);
+  for (const { target } of [path, curve]) {
+    assert.throws(() => sa.parameterSpecParameterKey({ target, base_value: 100, pct_range: [10] }));
+  }
   assert.deepEqual(
     sa.threeStatementMappingAllNodes({
       assets_nodes: ['assets', 'cash'],

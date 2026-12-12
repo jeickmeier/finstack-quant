@@ -1034,7 +1034,10 @@ fn price_instrument_returns_requested_present_metrics() {
         &market_context(),
         "2024-01-01",
         "discounting",
-        &["dirty_price".to_string(), "vega".to_string()],
+        &[
+            "dirty_price".to_string(),
+            "embedded_option_vega".to_string(),
+        ],
         None,
     )
     .expect("metrics");
@@ -1042,5 +1045,5 @@ fn price_instrument_returns_requested_present_metrics() {
         .get_metric("dirty_price")
         .expect("requested metric is present");
     assert!(dirty_price.is_finite());
-    assert_eq!(result.get_metric("vega"), Some(0.0));
+    assert_eq!(result.get_metric("embedded_option_vega"), Some(0.0));
 }

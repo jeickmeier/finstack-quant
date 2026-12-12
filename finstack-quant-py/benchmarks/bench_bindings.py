@@ -985,7 +985,7 @@ class TestMonteCarloBenchmarks:
                     "time_to_expiry": 1.0,
                     "option_type": "call",
                 },
-                num_steps=252,
+                time_grid={"type": "uniform", "expiry": 1.0, "num_steps": 252},
                 currency="USD",
             )
 
@@ -1030,6 +1030,13 @@ class TestMonteCarloBenchmarks:
         assert pricer.use_sobol is False
         assert pricer.use_brownian_bridge is False
 
+        settings = {
+            "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 50},
+            "averaging": "arithmetic",
+            "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 51)],
+            "history": [],
+        }
+
         def _price():
             return pricer.price_asian(
                 {
@@ -1041,7 +1048,7 @@ class TestMonteCarloBenchmarks:
                     "time_to_expiry": 1.0,
                     "option_type": "call",
                 },
-                num_steps=50,
+                settings=settings,
                 currency="USD",
             )
 

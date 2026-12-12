@@ -377,8 +377,27 @@ fn compute_arithmetic_mean_moments(
     vol: f64,
     num_fixings: usize,
 ) -> (f64, f64) {
-    let n = num_fixings as f64;
-    let dt = time / n;
+    let dt = time / num_fixings as f64;
+    arithmetic_mean_moments_times(
+        spot,
+        rate,
+        div_yield,
+        vol,
+        (0..num_fixings).map(|i| ((i + 1) as f64) * dt),
+    )
+}
+
+/// Single pass over sorted fixing times. For i < j the second-moment term
+/// factors into exp((a − b)tᵢ) · exp(btⱼ). Accumulate the first factor as a
+/// prefix sum, then double the upper triangle and add the diagonal.
+fn arithmetic_mean_moments_times(
+    spot: f64,
+    rate: f64,
+    div_yield: f64,
+    vol: f64,
+    fixing_times: impl ExactSizeIterator<Item = f64>,
+) -> (f64, f64) {
+    let n = fixing_times.len() as f64;
     let b = rate - div_yield;
     let a = 2.0 * rate - 2.0 * div_yield + vol * vol;
     let a_minus_b = a - b;
@@ -388,8 +407,7 @@ fn compute_arithmetic_mean_moments(
     let mut upper_acc = NeumaierAccumulator::new();
     let mut prefix_ab = 0.0_f64;
 
-    for i in 0..num_fixings {
-        let tk = ((i + 1) as f64) * dt;
+    for tk in fixing_times {
         let e_b = (b * tk).exp();
         if m1_acc.add(e_b).is_err() {
             return (f64::NAN, f64::NAN);
@@ -427,36 +445,6 @@ fn arithmetic_mean_first_moment_times(
         acc.add((drift * t_i).exp())?;
     }
     Ok(spot * acc.get_total()? / n)
-}
-
-/// `E[A²]` for an arithmetic average on arbitrary (sorted) fixing times.
-///
-/// Same O(n) prefix-sum reduction as [`compute_arithmetic_mean_second_moment`]
-/// — the algorithm only requires the times to be sorted, not equally spaced.
-#[cfg(test)]
-fn arithmetic_mean_second_moment_times(
-    spot: f64,
-    rate: f64,
-    div_yield: f64,
-    vol: f64,
-    fixing_times: impl ExactSizeIterator<Item = f64>,
-) -> Result<f64> {
-    let n = fixing_times.len() as f64;
-    let a = 2.0 * rate - 2.0 * div_yield + vol * vol;
-    let b = rate - div_yield;
-    let a_minus_b = a - b;
-
-    let mut diag_acc = NeumaierAccumulator::new();
-    let mut upper_acc = NeumaierAccumulator::new();
-    let mut prefix_ab = 0.0_f64;
-
-    for tk in fixing_times {
-        diag_acc.add((a * tk).exp())?;
-        upper_acc.add((b * tk).exp() * prefix_ab)?;
-        prefix_ab += (a_minus_b * tk).exp();
-    }
-
-    Ok(spot * spot * (diag_acc.get_total()? + 2.0 * upper_acc.get_total()?) / (n * n))
 }
 
 /// Deterministic geometric average of `S * exp((r - q) t_i)` over discrete
@@ -498,46 +486,6 @@ fn compute_arithmetic_mean_first_moment(
         spot,
         rate,
         div_yield,
-        (0..num_fixings).map(|i| ((i + 1) as f64) * dt),
-    )
-    .unwrap_or(f64::NAN)
-}
-
-/// Compute `E[A²]` for arithmetic average with discrete fixings using O(n) algorithm.
-///
-/// The naive double-sum is O(n²). We reduce to O(n) by decomposing:
-///
-/// Σᵢ Σⱼ exp(a·min(tᵢ,tⱼ) + b·|tᵢ-tⱼ|)
-///   = Σᵢ exp(a·tᵢ)                    [diagonal, i=j]
-///   + 2 · Σᵢ<ⱼ exp((a-b)·tᵢ + b·tⱼ) [off-diagonal: both (i,j) and (j,i) give the same value]
-///
-/// where a = 2r - 2q + σ², b = r - q.
-///
-/// The symmetry exp(a·min(tᵢ,tⱼ) + b·|tᵢ-tⱼ|) = exp((a-b)·min + b·max) means the
-/// (i,j) and (j,i) entries with i≠j are equal, so the full double sum equals:
-///   diagonal + 2 · Σᵢ<ⱼ exp((a-b)·tᵢ + b·tⱼ)
-///
-/// The upper-triangle sum factors as:
-///   Σⱼ exp(b·tⱼ) · Σᵢ<ⱼ exp((a-b)·tᵢ)
-///
-/// The inner sum is a prefix sum updated in O(1) per step → total O(n).
-///
-/// Reference: Turnbull & Wakeman (1991), moment expansion for arithmetic Asian options.
-#[cfg(test)]
-fn compute_arithmetic_mean_second_moment(
-    spot: f64,
-    time: f64,
-    rate: f64,
-    div_yield: f64,
-    vol: f64,
-    num_fixings: usize,
-) -> f64 {
-    let dt = time / num_fixings as f64;
-    arithmetic_mean_second_moment_times(
-        spot,
-        rate,
-        div_yield,
-        vol,
         (0..num_fixings).map(|i| ((i + 1) as f64) * dt),
     )
     .unwrap_or(f64::NAN)
@@ -1007,22 +955,10 @@ mod tests {
         );
     }
 
-    /// W-51: compensated summation test for long-tenor daily-fixing Asian (>1000 fixings).
-    ///
-    /// Computes first and second arithmetic moments for a 5-year daily Asian (1260 fixings)
-    /// and asserts they match high-precision reference values. The reference is computed via
-    /// the closed-form geometric-series formula for the first moment and the O(n²) brute-force
-    /// formula for the second moment (evaluated at small n), scaled to the large-n case via
-    /// a direct Python/SymPy cross-check:
-    ///
-    ///   M1 = S/n * Σᵢ₌₁ⁿ exp((r-q)·i·Δt)  — geometric series → (S/n) * exp(b·Δt) * (exp(n·b·Δt) - 1) / (exp(b·Δt) - 1)
-    ///
-    /// For the large-n second moment the brute-force double-loop is too slow, so we validate
-    /// that (a) the first moment matches the analytic series sum to within 1 ULP relative error,
-    /// and (b) the second moment satisfies E[A²] >= (E[A])² (Jensen's inequality / log-normal
-    /// moment consistency).
+    /// Compare the first moment to its analytic geometric series and check
+    /// Jensen's inequality for five years of daily fixings.
     #[test]
-    fn test_w51_long_tenor_neumaier_moments() {
+    fn long_tenor_neumaier_moments() {
         // 5-year daily Asian: 5 * 252 = 1260 fixings (well above the 1000-fixing threshold)
         let spot = 100.0_f64;
         let time = 5.0_f64;
@@ -1045,38 +981,33 @@ mod tests {
             (spot / n) * bdt.exp() * ((n * bdt).exp() - 1.0) / (bdt.exp() - 1.0)
         };
 
-        let m1 = compute_arithmetic_mean_first_moment(spot, time, rate, div_yield, num_fixings);
+        let (m1, m2) =
+            compute_arithmetic_mean_moments(spot, time, rate, div_yield, vol, num_fixings);
 
         let m1_rel_err = (m1 - m1_ref).abs() / m1_ref.abs();
         assert!(
             m1_rel_err < 1e-10,
-            "W-51 first moment mismatch for {num_fixings} fixings: computed={m1:.10}, reference={m1_ref:.10}, rel_err={m1_rel_err:.2e}"
+            "first moment mismatch for {num_fixings} fixings: computed={m1:.10}, reference={m1_ref:.10}, rel_err={m1_rel_err:.2e}"
         );
 
         // --- Second moment: Jensen inequality E[A²] >= (E[A])² ---
-        let m2 =
-            compute_arithmetic_mean_second_moment(spot, time, rate, div_yield, vol, num_fixings);
-
         assert!(
             m2 >= m1 * m1,
-            "W-51 second moment violates Jensen's inequality for {num_fixings} fixings: E[A²]={m2:.10} < (E[A])²={:.10}",
+            "second moment violates Jensen's inequality for {num_fixings} fixings: E[A²]={m2:.10} < (E[A])²={:.10}",
             m1 * m1
         );
 
         // --- Second moment sanity: should be finite and positive ---
         assert!(
             m2.is_finite() && m2 > 0.0,
-            "W-51 second moment not finite/positive: {m2}"
+            "second moment not finite/positive: {m2}"
         );
 
-        // --- Cross-check: second moment consistent with small-n O(n) vs O(n²) ---
-        // Already covered by test_second_moment_on_algorithm_matches_brute_force above;
-        // here we just verify the 1260-fixing result is in a plausible range relative to m1.
         // For a lognormal with vol σ and time T the variance ratio E[A²]/(E[A])² is bounded.
         let var_ratio = m2 / (m1 * m1);
         assert!(
             (1.0..10.0).contains(&var_ratio),
-            "W-51 variance ratio out of range for {num_fixings} fixings: {var_ratio:.6}"
+            "variance ratio out of range for {num_fixings} fixings: {var_ratio:.6}"
         );
     }
 
@@ -1204,7 +1135,7 @@ mod tests {
         let vol = 0.20;
 
         for n in [2, 5, 10, 20, 50] {
-            let fast = compute_arithmetic_mean_second_moment(spot, time, rate, div, vol, n);
+            let (_, fast) = compute_arithmetic_mean_moments(spot, time, rate, div, vol, n);
             let slow = brute_force_second_moment(spot, time, rate, div, vol, n);
             let rel_err = (fast - slow).abs() / slow.abs().max(1e-15);
             assert!(
@@ -1240,17 +1171,8 @@ mod tests {
                     }
                 }
                 second /= n * n;
-                let actual_first =
-                    arithmetic_mean_first_moment_times(spot, rate, div, times.iter().copied())
-                        .expect("finite first moment");
-                let actual_second = arithmetic_mean_second_moment_times(
-                    spot,
-                    rate,
-                    div,
-                    vol,
-                    times.iter().copied(),
-                )
-                .expect("finite second moment");
+                let (actual_first, actual_second) =
+                    arithmetic_mean_moments_times(spot, rate, div, vol, times.iter().copied());
                 assert!((actual_first - first).abs() < 1e-12);
                 assert!((actual_second - second).abs() / second < 1e-14);
             }

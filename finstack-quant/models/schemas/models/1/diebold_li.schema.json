@@ -96,6 +96,94 @@
   "additionalProperties": false,
   "description": "Diebold-Li (2006) dynamic Nelson-Siegel model.",
   "properties": {
+    "dynamics": {
+      "additionalProperties": false,
+      "description": "Stable affine VAR dynamics, available after fitting the factor history.",
+      "properties": {
+        "innovation_root": {
+          "description": "Lower-triangular innovation root G in decimal yield units, with covariance G Gᵀ.",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          ],
+          "type": "array"
+        },
+        "intercept": {
+          "description": "One-step affine intercept in decimal yield units, ordered level, slope, curvature.",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "type": "array"
+        },
+        "phi": {
+          "description": "Strictly stable three-by-three transition matrix in factor order.",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          ],
+          "type": "array"
+        }
+      },
+      "required": [
+        "intercept",
+        "phi",
+        "innovation_root"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
     "factors": {
       "anyOf": [
         {
@@ -111,88 +199,6 @@
       "description": "Decay parameter lambda.",
       "format": "double",
       "type": "number"
-    },
-    "mu": {
-      "description": "VAR(1) intercept vector mu.",
-      "maxItems": 3,
-      "minItems": 3,
-      "prefixItems": [
-        {
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "type": [
-        "array",
-        "null"
-      ]
-    },
-    "phi": {
-      "description": "VAR(1) coefficient matrix Phi.",
-      "maxItems": 3,
-      "minItems": 3,
-      "prefixItems": [
-        {
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        }
-      ],
-      "type": [
-        "array",
-        "null"
-      ]
-    },
-    "q_cov": {
-      "description": "VAR(1) residual covariance Q.",
-      "maxItems": 3,
-      "minItems": 3,
-      "prefixItems": [
-        {
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        }
-      ],
-      "type": [
-        "array",
-        "null"
-      ]
     },
     "tenors": {
       "description": "Tenor grid from the input panel.",

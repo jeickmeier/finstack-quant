@@ -61,21 +61,20 @@ pub struct MertonMcResult {
     /// Dirty price as percentage of par: the mean simulated present value at
     /// the valuation date, including the full next coupon.
     pub dirty_price_pct: f64,
-    /// Expected loss as fraction of PIK-aware risk-free PV.
-    ///
-    /// Defined as `1 - mean_mc_pv / risk_free_pv` where the risk-free PV
-    /// accounts for the PIK schedule (accreted notional in the no-default
-    /// scenario). For Toggle periods, the risk-free scenario assumes cash
-    /// (zero hazard implies no PIK trigger).
-    pub expected_loss: f64,
-    /// Unexpected loss (standard deviation of path PVs / notional).
-    pub unexpected_loss: f64,
-    /// Expected shortfall at the 95% confidence level.
-    pub expected_shortfall_95: f64,
+    /// Signed relative PV shortfall, `1 - mean(PV) / benchmark_PV`, as a
+    /// decimal fraction. Null without a positive no-default benchmark PV.
+    pub expected_loss: Option<f64>,
+    /// Physical-leg PV sample standard deviation (L−1) divided by initial face.
+    pub path_pv_dispersion_fraction: f64,
+    /// Mean signed loss `(benchmark_PV - PV) / initial_face` over the worst
+    /// 5% of physical legs by exact mass. A decimal fraction, negative for
+    /// gains and null without a positive no-default benchmark PV.
+    pub expected_shortfall_95: Option<f64>,
     /// Average PIK fraction across all coupon dates and paths.
     pub average_pik_fraction: f64,
-    /// Effective spread in basis points implied by MC price vs risk-free.
-    pub effective_spread_bp: f64,
+    /// Effective spread in basis points against the same no-default payments.
+    /// Null when the benchmark is unavailable.
+    pub effective_spread_bp: Option<f64>,
     /// Path-level statistics.
     pub path_statistics: PathStatistics,
     /// Number of independent estimators used (antithetic pairs count once).
@@ -101,7 +100,8 @@ pub struct PathStatistics {
 }
 
 impl MertonMcResult {
-    /// Project the headline pricing and path statistics into one row, retaining decimal price percentages, loss fractions and spread basis points.
+    /// Export one row with prices per 100 face, decimal loss fractions,
+    /// spread in basis points and nulls for unavailable benchmark diagnostics.
     ///
     /// The independent-estimator count is a signed 64-bit column; counts beyond
     /// that range return an error. Path statistics retain their original units.
@@ -120,15 +120,15 @@ impl MertonMcResult {
             ),
             TableColumn::new(
                 "expected_loss",
-                TableColumnData::Float64(vec![self.expected_loss]),
+                TableColumnData::NullableFloat64(vec![self.expected_loss]),
             ),
             TableColumn::new(
-                "unexpected_loss",
-                TableColumnData::Float64(vec![self.unexpected_loss]),
+                "path_pv_dispersion_fraction",
+                TableColumnData::Float64(vec![self.path_pv_dispersion_fraction]),
             ),
             TableColumn::new(
                 "expected_shortfall_95",
-                TableColumnData::Float64(vec![self.expected_shortfall_95]),
+                TableColumnData::NullableFloat64(vec![self.expected_shortfall_95]),
             ),
             TableColumn::new(
                 "average_pik_fraction",
@@ -136,7 +136,7 @@ impl MertonMcResult {
             ),
             TableColumn::new(
                 "effective_spread_bp",
-                TableColumnData::Float64(vec![self.effective_spread_bp]),
+                TableColumnData::NullableFloat64(vec![self.effective_spread_bp]),
             ),
         ];
         columns.push(TableColumn::new(

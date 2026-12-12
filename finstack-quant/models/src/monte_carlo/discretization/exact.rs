@@ -37,6 +37,8 @@ pub struct ExactGbm {
 }
 
 impl ExactGbm {
+    pub(in crate::monte_carlo) const STEP_BYTES: usize = size_of::<PreparedGbmStep>();
+
     /// Create a new exact GBM discretization.
     pub fn new() -> Self {
         Self {

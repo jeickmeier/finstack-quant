@@ -48,18 +48,19 @@ test('an exchange offer is recommended only beyond the tender hurdle', () => {
   );
 });
 
-test('a liability-management exercise reports its effects and rejects a price in points', () => {
+test('a liability-management exercise reports signed fractions and rejects zero price', () => {
   const tender = lm.analyzeLme({
     lme_type: 'tender_offer',
     notional: 1000,
-    repurchase_price_pct: 0.6,
-    opt_acceptance_pct: 0.8,
+    purchase_price_fraction: 0.6,
+    participation_fraction: 0.8,
     ebitda: 125,
   });
   // 80% of 1,000 accepted at 60 cents: 800 retired for 480.
   assert.equal(tender.notional_reduction, 800);
   assert.equal(tender.cost, 480);
   assert.equal(tender.discount_capture, 320);
+  assert.equal(tender.discount_capture_fraction, 0.4);
   assert.equal(tender.leverage_impact.pre_leverage, 8);
   assert.equal(tender.leverage_impact.post_leverage, 1.6);
   assert.throws(
@@ -67,10 +68,40 @@ test('a liability-management exercise reports its effects and rejects a price in
       lm.analyzeLme({
         lme_type: 'open_market_repurchase',
         notional: 1000,
-        repurchase_price_pct: 60,
-        opt_acceptance_pct: 0.8,
+        purchase_price_fraction: 0,
+        participation_fraction: 0.8,
         ebitda: null,
       }),
     (e) => e.kind === 'validation'
   );
+});
+
+test('issuer fractions belong to one transaction type and survive JSON round trips', () => {
+  const extension = {
+    lme_type: 'amend_and_extend',
+    notional: 500,
+    participation_fraction: 0.75,
+    fee_fraction: 0.02,
+  };
+  const result = lm.analyzeLme(lm.lmeTerms(JSON.stringify(extension)));
+  assert.equal(result.cost, 7.5);
+  assert.equal(result.discount_capture_fraction, null);
+  const dropdown = { lme_type: 'dropdown', asset_basis: 'IP rights', transfer_fraction: 0.35 };
+  assert.equal(lm.analyzeLme(dropdown).remaining_holder_impact_fraction, 0.35);
+  for (const invalid of [
+    { ...extension, repurchase_price_pct: 0.6 },
+    { ...extension, purchase_price_fraction: 0.6 },
+    { ...extension, opt_acceptance_pct: 0.9 },
+    { ...extension, fee_fraction: -0.02 },
+    { ...dropdown, participation_fraction: 0.4 },
+  ]) {
+    assert.throws(
+      () => lm.lmeTerms(invalid),
+      (e) => e.kind === 'validation'
+    );
+    assert.throws(
+      () => lm.analyzeLme(invalid),
+      (e) => e.kind === 'validation'
+    );
+  }
 });

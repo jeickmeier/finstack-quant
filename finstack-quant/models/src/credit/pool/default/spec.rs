@@ -130,6 +130,15 @@ impl StochasticDefaultSpec {
     }
 
     /// Create a factor-correlated default spec.
+    ///
+    /// # Arguments
+    ///
+    /// * `base_spec` - Deterministic default curve validated by [`Self::build`].
+    ///   The first monthly default probability is at seasoning one.
+    /// * `factor_loading` - Systematic loading clamped to `[-1, 1]`. A positive
+    ///   loading raises conditional defaults when the credit factor falls.
+    /// * `cdr_volatility` - Scale of the lognormal shock to the monthly
+    ///   default rate, clamped to `[0, 1]`.
     pub fn factor_correlated(
         base_spec: DefaultModelSpec,
         factor_loading: f64,
@@ -148,13 +157,14 @@ impl StochasticDefaultSpec {
     ///
     /// # Errors
     ///
-    /// Returns an error for invalid copula specs (e.g. Student-t with
-    /// `dof ≤ 2`) instead of silently falling back to a Gaussian copula
-    /// against t-quantile thresholds.
-    ///
+    /// Returns an error for an invalid base curve, intensity or copula
+    /// configuration. Month-specific curve checks run at evaluation.
     pub fn build(&self) -> finstack_quant_core::Result<Option<Box<dyn StochasticDefault>>> {
         Ok(match self {
-            StochasticDefaultSpec::Deterministic(_) => None,
+            StochasticDefaultSpec::Deterministic(base) => {
+                base.validate()?;
+                None
+            }
 
             StochasticDefaultSpec::Copula {
                 base_cdr,
@@ -185,7 +195,7 @@ impl StochasticDefaultSpec {
                 base_spec.clone(),
                 *factor_loading,
                 *cdr_volatility,
-            ))),
+            )?)),
         })
     }
 
@@ -268,7 +278,7 @@ mod tests {
             let restored: StochasticDefaultSpec = serde_json::from_value(wire).expect("restore");
             let model = restored.build().expect("build").expect("intensity model");
             let expected = -(-hazard / 12.0).exp_m1();
-            assert_eq!(model.conditional_mdr(0, &[0.0]), expected);
+            assert_eq!(model.conditional_mdr(0, &[0.0]).unwrap(), expected);
             assert_eq!(model.expected_mdr(0).expect("mean"), expected);
         }
 
@@ -341,6 +351,29 @@ mod tests {
     }
 
     #[test]
+    fn factor_correlated_default_rejects_bad_curves_and_preserves_zero() {
+        for base in [
+            DefaultModelSpec::constant_cdr(-0.01),
+            DefaultModelSpec::vector(vec![]),
+        ] {
+            assert!(
+                StochasticDefaultSpec::factor_correlated(base, 0.4, 0.2)
+                    .build()
+                    .is_err()
+            );
+        }
+        let model =
+            StochasticDefaultSpec::factor_correlated(DefaultModelSpec::constant_cdr(0.0), 0.4, 0.2)
+                .build()
+                .unwrap()
+                .unwrap();
+        assert_eq!(model.conditional_mdr(1, &[-2.0]).unwrap(), 0.0);
+        assert_eq!(model.expected_mdr(1).unwrap(), 0.0);
+        assert!(model.conditional_mdr(0, &[]).is_err());
+        assert!(model.expected_mdr(0).is_err());
+    }
+
+    #[test]
     fn test_factor_correlated_spec_builds_model() {
         let spec = StochasticDefaultSpec::factor_correlated(
             DefaultModelSpec::constant_cdr(0.02),
@@ -358,7 +391,7 @@ mod tests {
         assert!(format!("{model:?}").starts_with("FactorCorrelatedDefault"));
         // Canonical convention: low factor = stress, so a negative factor
         // realization must raise the conditional MDR above its expectation.
-        assert!(model.conditional_mdr(12, &[-2.0]) > model.expected_mdr(12).unwrap());
+        assert!(model.conditional_mdr(12, &[-2.0]).unwrap() > model.expected_mdr(12).unwrap());
     }
 
     #[test]
@@ -367,5 +400,10 @@ mod tests {
 
         assert!(!spec.is_stochastic());
         assert!(spec.build().expect("deterministic spec is valid").is_none());
+        assert!(
+            StochasticDefaultSpec::Deterministic(DefaultModelSpec::constant_cdr(-0.01))
+                .build()
+                .is_err()
+        );
     }
 }

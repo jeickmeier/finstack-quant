@@ -1346,7 +1346,9 @@ fn convertible_amortization_and_pik_follow_the_live_debt_schedule() {
         };
         bond.cashflow_spec = CashflowSpec::amortizing(
             CashflowSpec::Fixed(spec),
-            AmortizationSpec::PercentOfRemainingPerPeriod { pct: 0.5 },
+            AmortizationSpec::PercentOfRemainingPerPeriod {
+                fraction: rust_decimal::Decimal::new(5, 1),
+            },
         );
         for recovery in [0.0, 0.4] {
             let hazard = 0.07;

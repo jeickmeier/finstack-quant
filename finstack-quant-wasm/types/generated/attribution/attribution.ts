@@ -740,7 +740,7 @@ export interface AttributionSpec {
    */
   tolerance_abs?: number | null;
   /**
-   * Percentage tolerance for residual validation (optional)
+   * Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).
    */
   tolerance_pct?: number | null;
 }
@@ -863,7 +863,7 @@ export interface AttributionInputs {
    */
   tolerance_abs?: number | null;
   /**
-   * Percentage tolerance for residual validation (optional)
+   * Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).
    */
   tolerance_pct?: number | null;
 }
@@ -960,7 +960,7 @@ export interface AttributionOptions {
    */
   tolerance_abs?: number | null;
   /**
-   * Percentage tolerance for residual validation (optional)
+   * Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).
    */
   tolerance_pct?: number | null;
 }

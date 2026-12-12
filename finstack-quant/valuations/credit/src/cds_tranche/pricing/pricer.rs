@@ -115,17 +115,6 @@ pub(super) struct ElWdPoint {
     pub(super) wd_fraction: f64,
 }
 
-/// Effective tranche structure after realized losses and recoveries.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct EffectiveStructure {
-    /// Attachment re-normalized to the surviving pool, in `[0, 1]`.
-    pub(super) eff_attach: f64,
-    /// Detachment re-normalized to the surviving pool, in `[0, 1]`.
-    pub(super) eff_detach: f64,
-    /// Surviving pool fraction `1 − defaulted_notional` (NOT `1 − loss`).
-    pub(super) pool_factor: f64,
-}
-
 /// Where to discount a projected tranche cashflow.
 ///
 /// All discounting is performed on the DISCOUNT curve's own time axis

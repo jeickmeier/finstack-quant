@@ -304,7 +304,6 @@ fn bench_mc_parallel_scaling(c: &mut Criterion) {
                     option_type: OptionType::Call,
                 },
                 &process.params().model,
-                None,
             )
             .expect("Heston Fourier ref");
             check_against_reference(&primary, heston_ref, 0.05);

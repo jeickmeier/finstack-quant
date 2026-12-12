@@ -132,10 +132,7 @@ fn run_gbm_fd(spec: GbmEuropeanFdSpec, kind: FdKind) -> Result<Estimate> {
     let bump_size = spec.bump_size.unwrap_or(defaults.bump_size);
     let currency = crate::monte_carlo::convenience::resolve_currency(spec.currency)?;
 
-    #[cfg(target_arch = "wasm32")]
-    let use_parallel = false;
-    #[cfg(not(target_arch = "wasm32"))]
-    let use_parallel = defaults.use_parallel;
+    let use_parallel = !cfg!(target_arch = "wasm32") && defaults.use_parallel;
 
     crate::monte_carlo::require_positive_vol(spec.volatility)?;
     let time_grid = TimeGrid::uniform(spec.time_to_expiry, num_steps)?;
